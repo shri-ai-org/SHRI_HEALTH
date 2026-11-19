@@ -67,7 +67,11 @@ schema changes, never for serving a request.
 `shri_app`, `shri_integration` and `shri_fhir_reader` also have `USAGE` (never `CREATE`) on
 schema `public`, where the rule functions that every trigger calls live (migration 0003). The
 database image revokes all access to `public` from PUBLIC, so without it no write could fire
-its triggers.
+its triggers. `public.shri_qualified_table(text)` (0030) is the one rule function not left to
+PUBLIC: only `shri_app`, `shri_integration` and `shri_portal` (and its owner, `shri_migrator`)
+may execute it, exactly the roles that write a table whose touch or frozen-child trigger calls
+it. A grant of writes on such a table to another role needs `EXECUTE` too, in the same
+migration; `tests/test_search_path_pin.py` fails until the two sets match.
 
 Role **creation** happens outside this package: locally/CI via
 `infra/compose/postgres/initdb/10-service-roles.sh` (Thulasi); on RDS, by the master role plus

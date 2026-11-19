@@ -28,7 +28,9 @@ a caller's behalf resolves a name through a schema anyone could write to:
       admin.service_request_aoe_answer is frozen by clinical.service_request). It returns the
       quoted schema.table of the first of clinical, admin and audit that has the table, the
       order the roles' search_path gave, and raises 42P01 when none has it. The triggers keep
-      their arguments, so none is dropped or recreated.
+      their arguments, so none is dropped or recreated. EXECUTE is revoked from PUBLIC and
+      granted to shri_app, shri_integration and shri_portal, the service roles that write a
+      table carrying those triggers (the owner, shri_migrator, keeps it).
 
 The ten trigger functions and eighteen definer functions already pinned this way (0005 onwards)
 don't change. tests/test_search_path_pin.py fails if any trigger or definer function in

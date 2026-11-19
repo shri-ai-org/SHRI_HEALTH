@@ -27,6 +27,14 @@ BEGIN
   END IF;
   RETURN qualified;
 END $$;
+-- Only the roles whose own writes fire those triggers may call it: the triggers are SECURITY
+-- INVOKER, so each service role that can insert, update or delete a table carrying
+-- shri_fhir_touch_parent or shri_child_frozen_guard needs EXECUTE or its write fails.
+-- shri_migrator owns it (and the definer functions that write, as it); shri_fhir_reader,
+-- shri_reporting, shri_maintenance and shri_public write no such table.
+REVOKE EXECUTE ON FUNCTION public.shri_qualified_table(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.shri_qualified_table(text)
+  TO shri_app, shri_integration, shri_portal;
 
 -- The trigger functions whose bodies name tables or our functions.
 
