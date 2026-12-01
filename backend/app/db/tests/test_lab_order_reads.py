@@ -1,5 +1,6 @@
 """Migration 0035: the partner worker reads what the LabOrder needs (the order's test, its lab and
-the note to the performer), in its clinic only, and changes none of it (Thulasi on #85).
+the note to the performer), in its clinic only, and changes none of it (Thulasi on #85). Of the
+clinic's notes it sees only those on orders (integration_order_notes_only, Thulasi's review).
 
 The worker runs as shri_integration (SET ROLE from the superuser URL, see conftest.py) in the
 clinic of the message it sends, as core's system_session sets it. Synthetic data only.
@@ -33,6 +34,7 @@ pytestmark = [pytest.mark.db, SKIP_WITHOUT_DATABASE]
 
 M = MAPPERS
 NOTE = "Synthetic note to the lab."
+CONDITION_NOTE = "Synthetic note on a problem."
 
 #: The three tables 0035 opens (gen_db_rules.INTEGRATION_READ_TABLES): a column and which of
 #: the clinic's rows it should find there.
@@ -53,8 +55,8 @@ def worker() -> Iterator[Engine]:
 
 @pytest.fixture(scope="module")
 def clinic(app_engine: Engine, admin_engine: Engine) -> dict[str, Any]:
-    """A clinic with a lab, one of its tests, a code for it, and a draft order of that test
-    with a note to the performer."""
+    """A clinic with a lab, one of its tests, a code for it, a draft order of that test with a
+    note to the performer, and a problem with a note of its own."""
     tenant = make_tenant(admin_engine)
     s = open_session(app_engine, tenant)
     try:
@@ -79,9 +81,12 @@ def clinic(app_engine: Engine, admin_engine: Engine) -> dict[str, Any]:
         order.note = [M["annotation"](text=NOTE)]
         s.add(order)
         s.flush()
+        problem = b.condition(s, pt)
+        problem.note = [M["annotation"](text=CONDITION_NOTE)]
+        s.flush()
         s.commit()
         return {"tenant": tenant, "lab": lab.id, "test": test.id, "order": order.id,
-                "patient": pt.id}
+                "patient": pt.id, "condition": problem.id}
     finally:
         conn = s.bind
         s.close()
@@ -103,6 +108,21 @@ def test_the_worker_reads_the_test_the_lab_and_the_note_in_its_clinic_only(
         assert _in_clinic(c, clinic["tenant"]).execute(query, key).scalar_one() == 1
     with worker.begin() as c:
         assert _in_clinic(c, make_tenant(admin_engine)).execute(query, key).scalar_one() == 0
+
+
+def test_the_worker_sees_the_notes_on_orders_and_no_other_note(
+        worker: Engine, admin_engine: Engine, clinic: dict[str, Any]) -> None:
+    """integration_order_notes_only: the condition's note is there (the owner sees it), but
+    not for the worker, whatever it asks for."""
+    with admin_engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM clinical.annotation WHERE condition_id = :c"),
+                         {"c": clinic["condition"]}).scalar_one() == 1
+    with worker.begin() as c:
+        _in_clinic(c, clinic["tenant"])
+        seen = c.execute(text("SELECT text, service_request_id FROM clinical.annotation")).all()
+        assert [tuple(r) for r in seen] == [(NOTE, clinic["order"])]
+        assert c.execute(text("SELECT count(*) FROM clinical.annotation WHERE condition_id = :c"),
+                         {"c": clinic["condition"]}).scalar_one() == 0
 
 
 async def test_the_lab_order_builder_reads_everything_as_the_worker(
