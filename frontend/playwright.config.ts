@@ -15,6 +15,8 @@ export const portalPort = 5193
 export const frontOfficeAdminPort = 5195
 /** The front office as the development medical assistant (ma), for rooming (e2e/roomingCoded.e2e.ts). */
 export const frontOfficeMaPort = 5196
+/** The doctors' portal as the development physician with the D126 mics on (e2e/doctorDictation.e2e.ts). */
+export const doctorsDictationPort = 5197
 const portalPatient = process.env.SHRI_E2E_PORTAL_PATIENT
 
 export default defineConfig({
@@ -52,6 +54,15 @@ export default defineConfig({
              VITE_FEATURE_AI_MORNING_BRIEF: 'on', VITE_FEATURE_AI_DIFFERENTIAL: 'on',
              // Refill requests (e2e/doctorRefills.e2e.ts).
              VITE_FEATURE_REFILL_REQUESTS: 'on' },
+    },
+    {
+      // The doctors' portal again, with the D126 mics on (VITE_FEATURE_DICTATION_FIELDS); the
+      // server above keeps the flag off, as a build does by default (e2e/doctorDictation.e2e.ts).
+      command: `npm run dev -w doctors-portal -- --port ${doctorsDictationPort} --strictPort`,
+      url: `http://localhost:${doctorsDictationPort}`,
+      reuseExistingServer: !process.env.CI,
+      env: { SHRI_API: 'real', SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443', SHRI_DEV_USER: 'md',
+             VITE_FEATURE_DICTATION_FIELDS: 'on' },
     },
     {
       // The front office as the development front desk (fd), for the desk's screens
