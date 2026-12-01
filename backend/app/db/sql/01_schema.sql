@@ -5559,7 +5559,7 @@ CREATE TABLE admin.lab_requisition (
 	CONSTRAINT fk_lab_requisition_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT ck_lab_requisition_bill_to_codes CHECK (bill_to IN ('insurance', 'patient', 'client')), 
 	CONSTRAINT ck_lab_requisition_collection_mode_codes CHECK (collection_mode IN ('in-office', 'psc', 'home')), 
-	CONSTRAINT ck_lab_requisition_fulfillment_status_codes CHECK (fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error')), 
+	CONSTRAINT ck_lab_requisition_fulfillment_status_codes CHECK (fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'scheduled', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error')), 
 	CONSTRAINT uq_lab_requisition_tenant_id_id UNIQUE (tenant_id, id), 
 	CONSTRAINT uq_lab_requisition_patient_id_id UNIQUE (patient_id, id)
 );
@@ -6410,7 +6410,7 @@ CREATE TABLE clinical.service_request (
 	CONSTRAINT ck_service_request_status_codes CHECK (status IN ('draft', 'active', 'on-hold', 'revoked', 'completed', 'entered-in-error', 'unknown')), 
 	CONSTRAINT ck_service_request_intent_codes CHECK (intent IN ('proposal', 'plan', 'directive', 'order', 'original-order', 'reflex-order', 'filler-order', 'instance-order', 'option')), 
 	CONSTRAINT ck_service_request_priority_codes CHECK (priority IN ('routine', 'urgent', 'asap', 'stat')), 
-	CONSTRAINT ck_service_request_ext_fulfillment_status_codes CHECK (ext_fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error')), 
+	CONSTRAINT ck_service_request_ext_fulfillment_status_codes CHECK (ext_fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'scheduled', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error')), 
 	CONSTRAINT ck_service_request_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
 	CONSTRAINT ck_service_request_fhir_code_coding CHECK ((code_code IS NULL) = (code_system IS NULL)), 
 	CONSTRAINT ck_service_request_fhir_code_display CHECK (code_display IS NULL OR code_code IS NOT NULL), 
@@ -6548,7 +6548,7 @@ CREATE TABLE admin.service_request_status_event (
 	CONSTRAINT fk_service_request_status_event_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_service_request_status_event_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_service_request_status_event_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_service_request_status_event_fulfillment_status_codes CHECK (fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error'))
+	CONSTRAINT ck_service_request_status_event_fulfillment_status_codes CHECK (fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'scheduled', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error'))
 );
 
 CREATE INDEX ix_service_request_status_event_tenant_id ON admin.service_request_status_event (tenant_id);
