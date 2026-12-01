@@ -2,6 +2,7 @@
 re-runnable, and what the demo screens read through the API role."""
 from __future__ import annotations
 
+import collections
 import datetime as dt
 import re
 from collections.abc import Iterator
@@ -243,12 +244,10 @@ def test_the_shown_patients_are_vimals_list() -> None:
         "Emily Carter": (34, False, False), "Daniel Brooks": (52, False, False),
         "Sofia Ramirez": (41, False, False), "Michael Chen": (63, False, False),
         "Aisha Johnson": (29, False, False)}
-    every = [(p.given, p.family) for p in demo.PATIENTS + demo.population()]
-    assert len(every) == len(set(every))                    # every name is unique
+    every = [(p.given, p.family, p.birth_date) for p in demo.PATIENTS + demo.population()]
+    assert len(every) == len(set(every))        # no two people share a name and birth date
     assert {p.n for p in demo.SHOWN_PATIENTS if p.history} == set(history.HISTORY)
     assert all(p.payer and p.email and p.emergency for p in demo.SHOWN_PATIENTS)
-    # The bulk patients keep their generated names, with digits (D112 as amended).
-    assert all(any(ch.isdigit() for ch in p.given) for p in demo.population())
 
 
 #: The demo accounts' and practitioners' realistic invented names (D112 as amended), each with
@@ -259,7 +258,7 @@ ACCOUNT_NAMES = {"Hannah Price": "female", "Gloria Reyes": "female", "Kevin Tran
 
 
 def _named_people() -> dict[str, list[str]]:
-    """Every full name the seed writes but the 500's, by kind."""
+    """Every full name the seed writes but the 500's, by kind (the 500 must clash with none)."""
     return {
         "patient": [f"{p.given} {p.family}" for p in demo.PATIENTS],
         "emergency contact": [f"{p.emergency.given} {p.emergency.family}"
@@ -270,13 +269,16 @@ def _named_people() -> dict[str, list[str]]:
     }
 
 
-def test_no_seeded_name_has_a_digit_but_the_500s() -> None:
-    """D112 as amended: what the demo shows has realistic invented names, so no patient,
-    contact, practitioner or account the seed names has a digit, nor any prescriber the history
-    names. The 500 keep their generated names (bulk test data)."""
+def test_no_seeded_name_has_a_digit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Realistic invented names everywhere (D112 as amended, and its extension to the 500): no
+    patient, contact, practitioner or account the seed names has a digit, nor any prescriber
+    the history names."""
     from app.db.seed import history
 
-    for kind, names in _named_people().items():
+    monkeypatch.setattr(demo, "POPULATION_SIZE", 500)    # the full 500, not the fixture's 5
+    people = {**_named_people(),
+              "population": [f"{p.given} {p.family}" for p in demo.population()]}
+    for kind, names in people.items():
         assert not [n for n in names if re.search(r"\d", n)], kind
     assert not [n for n in (history.DR_BENNETT, history.DR_GREENE, history.NP_OKAFOR)
                 if re.search(r"\d", n)]
@@ -527,21 +529,101 @@ def test_the_starters_office_hours_stay(migrator_engine: Engine, admin_engine: E
 
 
 # ======================================================================= the population
-def test_the_500_are_the_same_people_every_run_and_obviously_fictional(
+def test_the_500_are_the_same_people_every_run_with_realistic_names(
         monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.undo()                                  # the full 500, not the fixture's 5
     first, again = demo.population(), demo.population()
     assert first == again and len(first) == demo.POPULATION_SIZE == 500
     numbers = [p.n for p in first]
     assert len(set(numbers)) == 500 and not set(numbers) & {p.n for p in demo.PATIENTS}
-    synthea = re.compile(r"^[A-Z][a-z]+\d{2,3}$")         # D112: names with digits
-    assert all(synthea.match(p.given) and synthea.match(p.family) for p in first)
+    # Letters only, capitalized; at most one hyphen or apostrophe (none in today's lists).
+    name = re.compile(r"^[A-Z][A-Za-z]*(?:['-][A-Z][A-Za-z]*)?$")
+    assert all(name.match(p.given) and name.match(p.family) for p in first)
     assert all(re.fullmatch(r"\+14085550[12]\d\d", p.phone) for p in first)  # 555-01xx
     assert all(p.visit is None for p in first)         # the demo day is unchanged
     ages = [(dt.date(2026, 11, 20) - p.birth_date).days // 365 for p in first]
     assert min(ages) >= 6 and max(ages) <= 86
     assert {p.payer for p in first} == {1, 2, 3, None} and {p.gender for p in first} == {
         "female", "male"}
+
+
+#: SHA-256 of every non-name field of the 500 (n, birth date, sex, phone, street, payer, visit)
+#: as main made them before the names became realistic (c694d47b): the new names draw nothing
+#: from the random stream, so nothing else about anyone may change.
+POPULATION_FIELDS = "ee4a4b81dbe284a1fb92b5ccd4a3b5f47da63bd82b672fd5c4131960c2ed7b64"
+
+
+def test_the_500_keep_every_field_but_their_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    import hashlib
+
+    monkeypatch.undo()                                  # the full 500, not the fixture's 5
+    rows = "\n".join(f"{p.n}|{p.birth_date.isoformat()}|{p.gender}|{p.phone}|{p.street}|"
+                     f"{p.payer}|{p.visit}" for p in demo.population())
+    assert hashlib.sha256(rows.encode()).hexdigest() == POPULATION_FIELDS
+
+
+def test_the_500s_names_follow_the_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given names from the SSA list of the patient's sex and birth decade, surnames from the
+    2010 Census list, no two with the same name and birth date, none with the full name of
+    anyone else the seed names (named patients, contacts, providers, staff, dev users: so a
+    named patient added later is covered), no famous or placeholder name, and no team or
+    audience first name as either part."""
+    from app.db.seed import names
+
+    monkeypatch.undo()                                  # the full 500, not the fixture's 5
+    first = demo.population()
+    surnames = {s for s, _ in names.SURNAMES}
+    for p in first:
+        assert p.given in names.GIVEN[(p.gender, names.decade(p.birth_date))], p.n
+        assert p.family in surnames and p.given.lower() != p.family.lower(), p.n
+    assert len({(p.given, p.family, p.birth_date) for p in first}) == len(first)
+    others = {n.lower() for kind in _named_people().values() for n in kind}
+    full = {f"{p.given} {p.family}".lower() for p in first}
+    assert not full & others
+    assert not full & names.FAMOUS
+    team = {"vimal", "thulasi", "minalini", "sena", "anand", "rajesh"}
+    assert names.TEAM == team
+    assert not {part.lower() for p in first for part in (p.given, p.family)} & team
+    # The mix follows the Census weights: many surnames, the commonest from its top ten.
+    counts = collections.Counter(p.family for p in first)
+    assert len(counts) >= 150
+    assert counts.most_common(1)[0][0] in {s for s, _ in names.SURNAMES[:10]}
+
+
+def test_every_seeded_given_name_matches_the_patients_sex(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """A given name on the SSA lists is on the list of the patient's own sex (none is on both),
+    for everyone the seed makes: the named patients and the 500."""
+    from app.db.seed import names
+
+    monkeypatch.undo()
+    by_sex: dict[str, set[str]] = collections.defaultdict(set)
+    for (sex, _), given in names.GIVEN.items():
+        by_sex[sex].update(given)
+    assert not by_sex["female"] & by_sex["male"]
+    for p in demo.PATIENTS + demo.population():
+        other = "male" if p.gender == "female" else "female"
+        assert p.given not in by_sex[other], (p.n, p.given, p.gender)
+
+
+def test_a_name_depends_only_on_the_patients_number_sex_and_decade() -> None:
+    """A SHA-256 of n, never Python's per-process hash(): the same candidates on every run."""
+    from app.db.seed import names
+
+    born = dt.date(1969, 3, 18)
+    assert names.candidate(1234, "female", born, 0) == names.candidate(1234, "female", born, 0)
+    assert names.candidate(1234, "female", born, 0) != names.candidate(1234, "female", born, 1)
+    assert names.decade(dt.date(1939, 12, 31)) == 1940
+    assert names.decade(dt.date(2019, 1, 1)) == 2010
+    rules = names.Rules(named=[("Linda", "Thompson"), ("Daniel", "Brooks")], reserved=[])
+    assert not rules.allows("Linda", "Thomson", born)        # registration's possible duplicate
+    assert not rules.allows("Danielle", "Brooks", born)      # searching "Daniel Brooks" finds it
+    assert not rules.allows("Michael", "Jordan", born)       # famous
+    assert not rules.allows("Jordan", "Jordan", born)
+    assert rules.allows("Linda", "Garcia", born)
+    rules.taken.add(("Linda Garcia", born))
+    assert not rules.allows("Linda", "Garcia", born)
+    assert rules.allows("Linda", "Garcia", born + dt.timedelta(days=1))
 
 
 def test_eligibility_has_one_connection_to_send_through(

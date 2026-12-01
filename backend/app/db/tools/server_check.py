@@ -109,8 +109,9 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
     accounts = [(demo.DEMO_PATIENT_SUBJECT, demo.DEMO_PORTAL_PATIENT),
                 *((subject, n) for _, n, _, subject in demo.PORTAL_USERS)]
     pairs = ", ".join(f"('{s}', '{sid(demo.PATIENT, n)}')" for s, n in accounts)
-    # Whom the demo shows by name: the named patients (not the 500), the providers, the staff.
-    named = ", ".join(f"'{sid(demo.PATIENT, p.n)}'" for p in demo.PATIENTS)
+    # Everyone the seed names: every seeded patient (their fixed IDs share one prefix, so a
+    # patient registered live, such as a dry run's, never counts), the providers, the staff.
+    seeded = str(sid(demo.PATIENT, 0))[:24]
     providers = ", ".join(f"'{sid(PRACTITIONER, i)}'"
                           for i in range(1, len(starter.PROVIDERS) + 1))
     staff = ", ".join(f"'{sid(demo.DEMO_USER, n)}'" for n, *_ in demo.DEMO_USERS)
@@ -171,8 +172,8 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
         # Realistic invented names (D112 as amended): a server seeded before the rename keeps
         # the old names with digits, since the additive seed never changes a row it finds.
         Check("no seeded patient or practitioner name contains a digit",
-              "SELECT (SELECT count(*) FROM clinical.human_name WHERE (patient_id IN "
-              f"({named}) OR practitioner_id IN ({providers})) AND (family ~ '[0-9]' "
+              "SELECT (SELECT count(*) FROM clinical.human_name WHERE (patient_id::text LIKE "
+              f"'{seeded}%' OR practitioner_id IN ({providers})) AND (family ~ '[0-9]' "
               "OR array_to_string(given, ' ') ~ '[0-9]')) + (SELECT count(*) FROM "
               f"admin.app_user WHERE id IN ({staff}) AND display_name ~ '[0-9]')", "0",
               fix=RESET),

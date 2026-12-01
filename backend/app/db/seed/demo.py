@@ -289,21 +289,18 @@ SHOWN_PATIENTS = tuple(p for p in PATIENTS if p.emergency is not None)
 #: The rest of the practice's synthetic patients (Vimal's order, 10 Nov): enough for a realistic
 #: patient search and schedule, with no appointments, so the demo day above is unchanged. They
 #: come from a fixed seed, so every run makes the same people with the same IDs (n 1001 to
-#: 1500), and the names are obviously fictional, Synthea-style with digits (D112).
+#: 1500). Their names are realistic invented ones (app.db.seed.names: SSA given names by sex and
+#: birth decade, 2010 Census surnames), chosen by n alone, never by the random stream below.
 POPULATION_SIZE = 500
 POPULATION_FIRST = 1001
-_GIVEN = ("Avery", "Jordan", "Riley", "Morgan", "Casey", "Quinn", "Rowan", "Sage", "Emery",
-          "Harper", "Reese", "Dakota", "Skyler", "Finley", "Hayden", "Kendall", "Marlowe",
-          "Oakley", "Peyton", "Tatum")
-_FAMILY = ("Abernathy", "Brightwater", "Castellan", "Dunmore", "Elsworth", "Fairbanks",
-           "Greystone", "Halloway", "Ironwood", "Juniper", "Kingsley", "Lockridge", "Merriweather",
-           "Northcott", "Oakhurst", "Pemberton", "Quillfeather", "Ravensworth", "Stonebridge",
-           "Thistlewood")
+#: How many stems the old generated names drew from (20 given, 20 family): population() still
+#: makes those draws and discards them, so every other field keeps the values it always had.
+_RETIRED_NAME_STEMS = 20
 
 
 #: Home towns in Santa Clara County, California (real city names and ZIP codes; the streets are
 #: invented). The shown patients live in San Jose; the bulk patients take one by their number,
-#: so their names, drawn from the fixed seed, never change.
+#: so their homes, like their names, never change.
 PLACES = (("San Jose", "95112"), ("San Jose", "95125"), ("San Jose", "95126"),
           ("Santa Clara", "95050"), ("Sunnyvale", "94086"), ("Campbell", "95008"),
           ("Milpitas", "95035"), ("Cupertino", "95014"))
@@ -315,15 +312,28 @@ def home_place(n: int) -> tuple[str, str]:
 
 
 def population() -> tuple[DemoPatient, ...]:
-    """The 500 patients, the same on every run: a fixed seed, never the clock or chance."""
+    """The 500 patients, the same on every run: a fixed seed, never the clock or chance. The
+    random stream is drawn exactly as when the names were generated with digits (the name draws
+    are made and discarded), so birth dates, sex, phones, streets and payers are unchanged; the
+    names come from ``names.Rules``, which keeps them clear of everyone else the seed names."""
+    from app.db.seed import names
+
     rng = random.Random(20261120)  # noqa: S311 (the same people every run, not a secret)
+    rules = names.Rules(
+        named=[(p.given, p.family) for p in PATIENTS],
+        reserved=[*(f"{p.emergency.given} {p.emergency.family}" for p in PATIENTS if p.emergency),
+                  *(f"{given} {family}" for _, family, given, *_ in starter.PROVIDERS),
+                  *(name for _, _, _, name, _, _ in DEMO_USERS)])
     out = []
     for n in range(POPULATION_FIRST, POPULATION_FIRST + POPULATION_SIZE):
         gender = rng.choice(("female", "male"))
         born = dt.date(1940, 1, 1) + dt.timedelta(days=rng.randrange(80 * 365))
+        for low in (100, 10):           # the retired given and family draws: stem, then digits
+            rng.randrange(_RETIRED_NAME_STEMS)
+            rng.randrange(low, 1000)
+        given, family = rules.take(n, gender, born)
         out.append(DemoPatient(
-            n, f"{rng.choice(_GIVEN)}{rng.randrange(100, 1000)}",
-            f"{rng.choice(_FAMILY)}{rng.randrange(10, 1000)}", born, gender,
+            n, given, family, born, gender,
             f"+1408555{rng.randrange(100, 200):04d}",     # the fictional 555-01xx range
             f"{rng.randrange(1, 999)} Sample Avenue", rng.choice((1, 2, 3, None)), None))
     return tuple(out)
