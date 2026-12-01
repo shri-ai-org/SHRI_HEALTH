@@ -1,5 +1,5 @@
-"""The simulated payer and pharmacy (integration/simulated.py): their fixed answers, and that a
-send builds through the module's builder and posts a reply our receivers accept. No database;
+"""The simulated payer, pharmacy and lab (integration/simulated.py): their fixed answers, and that
+a send builds through the module's builder and posts a reply our receivers accept. No database;
 synthetic data only (the names follow the seed's digits rule)."""
 
 import json
@@ -92,7 +92,43 @@ def test_the_pharmacy_accepts_or_rejects() -> None:
 
 def test_adapters_exist_only_when_enabled() -> None:
     assert simulated_adapters(Settings(environment="test")) == {}
-    assert set(simulated_adapters(_settings())) == {"simulated-clearinghouse", "simulated-erx"}
+    assert set(simulated_adapters(_settings())) == {"simulated-clearinghouse", "simulated-erx",
+                                                    "simulated-lab"}
+
+
+async def test_the_lab_takes_a_lab_order_and_posts_nothing_yet(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The simulated lab answers the send itself with its own message ID (no reply is posted
+    until the /hooks/lab receiver exists); anything not a LabOrder is a permanent failure."""
+    posted: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        posted.append(request)
+        return httpx.Response(200)
+
+    built: dict[str, Any] = {"messageType": "LabOrder", "schemaVersion": "1.0",
+                             "orderControl": "NW", "correlationId": CORRELATION}
+
+    async def build_order(db: Any, payload: dict[str, Any]) -> dict[str, Any]:
+        assert payload == {"orderId": CORRELATION, "orderControl": "NW"}
+        return built
+
+    monkeypatch.setitem(outbound._BUILDERS, ("lab", "ORM^O01"), build_order)
+    lab = SimulatedPartner(_settings(), "lab", delay=0,
+                           client=httpx.AsyncClient(transport=httpx.MockTransport(answer)))
+    message = OutboundMessage(id=uuid4(), tenant_id=uuid4(), endpoint_id=uuid4(),
+                              adapter="simulated-lab", message_type="ORM^O01",
+                              payload={"orderId": CORRELATION, "orderControl": "NW"},
+                              idempotency_key=None, ordering_key=None, attempts=1,
+                              max_attempts=8, correlation_id=None, partner="lab")
+    delivered = await lab.send(message, session=None)  # type: ignore[arg-type]
+    assert delivered.control_id is not None and delivered.control_id.startswith("SIM-LAB-")
+    built["messageType"] = "NewRx"
+    with pytest.raises(DeliveryError) as refused:
+        await lab.send(message, session=None)  # type: ignore[arg-type]
+    assert (refused.value.code, refused.value.permanent) == ("invalid-message", True)
+    await lab.aclose()
+    assert posted == []
 
 
 def _message(message_type: str) -> OutboundMessage:
