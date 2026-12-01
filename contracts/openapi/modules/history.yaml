@@ -156,7 +156,10 @@ paths:
         never adds, ranks or suppresses one. Each gap names its rule, why the rule applies (the records it rests on), when
         it was last done (the record, when there is one) and its public-domain source; the ADA Standards of Care are not
         used. Computed on every read; nothing is stored. Entered-in-error records never count. Intervals are confirmed by
-        the clinical advisors (Q38).'
+        the clinical advisors (Q38). **Each rule reads its inputs through their own module''s service with the caller''s
+        permissions, facility scope and restricted-chart check** (for example results need `results:read`, procedures and
+        immunizations their own read permissions); a rule whose inputs the caller may not read is not run, is left out, and
+        the list says `partial: true`. A gap never reveals a record the caller could not open directly.'
       tags:
       - history
       x-owner: anand
@@ -191,6 +194,7 @@ paths:
                   value:
                     patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
                     evaluatedAt: '2026-12-01T16:00:00Z'
+                    partial: false
                     gaps:
                     - ruleId: diabetes-eye-exam
                       category: diabetes
@@ -1920,6 +1924,7 @@ components:
       - patientId
       - evaluatedAt
       - gaps
+      - partial
       properties:
         patientId:
           $ref: ../components/schemas/Id.yaml
@@ -1936,6 +1941,10 @@ components:
             $ref: '#/components/schemas/CareGap'
           description: The open gaps, overdue first. Empty when none.
           x-phi: clinical
+        partial:
+          type: boolean
+          description: True when some rules were not run because the caller may not read their inputs.
+          x-phi: none
     ClinicianRef:
       description: A clinician or staff member, for display.
       type: object

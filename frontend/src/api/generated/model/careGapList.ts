@@ -31,4 +31,6 @@ export interface CareGapList {
      * @maxItems 100
      */
   gaps: CareGap[];
+  /** True when some rules were not run because the caller may not read their inputs. */
+  partial: boolean;
 }
