@@ -500,12 +500,14 @@ def test_roberts_eight_hba1c_values_and_his_care_gaps_on_the_demo_day(
     robert = sid(demo.PATIENT, 2)
     with admin_engine.connect() as c:
         a1c = c.execute(text(
-            "SELECT o.value_quantity_value AS v, r.code_text AS report, g.name AS by "
-            "FROM clinical.observation o "
+            "SELECT o.value_quantity_value AS v, r.code_text AS report, g.name AS by, "
+            "q.reason_code_text AS why FROM clinical.observation o "
             "JOIN clinical.diagnostic_report_result x ON x.observation_id = o.id "
             "JOIN clinical.diagnostic_report r ON r.id = x.diagnostic_report_id "
             "JOIN clinical.diagnostic_report_performer f ON f.diagnostic_report_id = r.id "
             "JOIN clinical.organization g ON g.id = f.organization_id "
+            "JOIN clinical.diagnostic_report_based_on b ON b.diagnostic_report_id = r.id "
+            "JOIN clinical.service_request_reason q ON q.service_request_id = b.service_request_id "
             "WHERE o.subject_patient_id = :p AND o.code_code = '4548-4' AND o.status = 'final' "
             "AND EXISTS (SELECT 1 FROM clinical.observation_category k WHERE "
             "k.observation_id = o.id AND k.category_code = 'laboratory') "
@@ -514,10 +516,11 @@ def test_roberts_eight_hba1c_values_and_his_care_gaps_on_the_demo_day(
             "SELECT to_regprocedure('admin.care_gaps(uuid,date)') IS NOT NULL")).scalar_one()
     assert [r.v for r in a1c] == [Decimal(v) for v in ("6.8", "7.0", "7.4", "7.6", "7.9", "7.4",
                                                        "7.2", "7.1")]
-    assert [r.report.endswith("(point-of-care)") for r in a1c] == [False] * 5 + [True, False,
-                                                                                 True]
-    assert {r.by for r in a1c if r.report.endswith("(point-of-care)")} == {
-        "Riverbend Family Medicine (synthetic)"}
+    assert {r.report for r in a1c} == {"Hemoglobin A1c"}           # one series on the screen
+    poc = [(r.why == results.POC_REASON, r.by) for r in a1c]
+    practice, lab = "Riverbend Family Medicine (synthetic)", "Example Reference Laboratory " \
+                                                             "(synthetic)"
+    assert poc == [(False, lab)] * 5 + [(True, practice), (False, lab), (True, practice)]
     if not installed:
         pytest.skip("admin.care_gaps() is not installed: it comes with #484 (migration 0034)")
     with admin_engine.connect() as c, c.begin():       # as the API calls it, in the clinic

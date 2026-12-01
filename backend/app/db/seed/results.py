@@ -30,7 +30,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from decimal import Decimal
 
 from sqlalchemy import Engine, text
@@ -269,6 +269,9 @@ def _spiro(fev1: str, fvc: str, ratio: str, predicted: str, fev1_post: str, rati
 D, T = dt.date, dt.time
 MORNING = T(10, 0)   # the visit starts at 09:30; blood is drawn after the visit
 POC = T(9, 50)       # a point-of-care test, as soon as the order is signed
+#: A point-of-care test's order says so; its report has the lab's code and short name, and the
+#: practice as its performer.
+POC_REASON = "Type 2 diabetes: point-of-care test at the visit"
 #: The order is signed this long after the visit starts; nothing is collected before it.
 SIGNED_AFTER = dt.timedelta(minutes=20)
 #: The studies, by patient. Robert Miller's A1c, LDL and potassium match his signed notes (eight
@@ -297,14 +300,14 @@ STUDIES: tuple[Study, ...] = (
     Study(2, D(2026, 6, 16), "24331-1", (D(2026, 6, 16), MORNING), "Hyperlipidemia",
           _lipids("168", "44", "92", "158")),
     # September's HbA1c is the point-of-care test at the visit, no longer a lab study.
-    Study(2, D(2026, 9, 15), "4548-4", (D(2026, 9, 15), POC), "Type 2 diabetes",
+    Study(2, D(2026, 9, 15), "4548-4", (D(2026, 9, 15), POC), POC_REASON,
           (("4548-4", "7.1"),), point_of_care=True),
     Study(2, D(2026, 9, 15), "24331-1", (D(2026, 9, 15), MORNING),
           "Hyperlipidemia on atorvastatin 40 mg", _lipids("153", "45", "81", "135")),
     Study(2, D(2026, 9, 15), "24321-2", (D(2026, 9, 15), MORNING), "Diabetes and hypertension",
           _bmp("128", "17", "1.03", "140", "4.5", "102", "26", "9.4", "79")),
     # The urine ACR this slot held is gone; its ID is March's point-of-care HbA1c.
-    Study(2, D(2026, 3, 10), "4548-4", (D(2026, 3, 10), POC), "Type 2 diabetes",
+    Study(2, D(2026, 3, 10), "4548-4", (D(2026, 3, 10), POC), POC_REASON,
           (("4548-4", "7.4"),), point_of_care=True),
     # ------------------------------------------------ 3 Linda Thompson, 57: chronic back pain
     Study(3, D(2025, 11, 18), "24323-8", (D(2025, 11, 18), MORNING),
@@ -499,11 +502,6 @@ def issued(s: Study) -> dt.datetime:
     return performed(s) + dt.timedelta(hours=6 if s.category == "RAD" else 4)
 
 
-def report_code(s: Study) -> fs.Coded:
-    """The report's code; a point-of-care test says so in its name."""
-    code = loinc(s.code)
-    return replace(code, text=f"{code.text} (point-of-care)") if s.point_of_care else code
-
 
 def _sex(n: int) -> str:
     return next("F" if p.gender == "female" else "M" for p in PATIENTS if p.n == n)
@@ -600,7 +598,7 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
                                if v.day == s.ordered_at)
             await store.record_order(db, fs.OrderIn(
                 id=sid(LAB_ORDER, k), patient_id=sid(PATIENT, s.patient),
-                encounter_id=encounter, code=report_code(s),
+                encounter_id=encounter, code=loinc(s.code),
                 category="imaging" if s.category == "RAD" else "laboratory",
                 requester_practitioner_id=DOCTOR,
                 signed_at=order_start + SIGNED_AFTER, reason=s.reason))
@@ -609,7 +607,7 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
             await store.record_report(db, fs.ReportIn(
                 id=sid(LAB_REPORT, k), patient_id=sid(PATIENT, s.patient),
                 encounter_id=encounter, order_id=sid(LAB_ORDER, k), category=s.category,
-                code=report_code(s), effective=performed(s), issued=issued(s),
+                code=loinc(s.code), effective=performed(s), issued=issued(s),
                 performer_organization_id=(RADIOLOGY if s.findings else PRACTICE
                                            if s.point_of_care else LAB),
                 results=results, conclusion=s.impression,
