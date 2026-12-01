@@ -364,7 +364,7 @@ export function RefillRequestsView(props: RefillRequestsViewProps) {
     <ScreenFrame
       screenId="S-06-21"
       heading="Refill requests"
-      sub="Patients’ refill requests from the portal, oldest first. Approving makes a draft prescription for you to check, sign and send."
+      sub="Patients’ refill requests from the portal, oldest first. Approving makes a draft prescription; nothing goes to the pharmacy until it is signed."
       chips={count !== undefined ? <Chip num={String(count)} word="waiting" tone={count > 0 ? 'pend' : 'neu'} /> : undefined}
     >
       <Card className="flex flex-col gap-[8px]">
@@ -379,7 +379,7 @@ export function RefillRequestsView(props: RefillRequestsViewProps) {
       <ConfirmDialog
         open={ask?.kind === 'approve'}
         title="Approve this refill?"
-        consequence={ask?.kind === 'approve' ? `A draft prescription of ${ask.row.drug ?? 'this medication'} is made for ${ask.row.patientName ?? 'the patient'} from the earlier one. Check it, then sign and send it; the safety checks run as for any prescription.` : ''}
+        consequence={ask?.kind === 'approve' ? `A draft prescription of ${ask.row.drug ?? 'this medication'} is made for ${ask.row.patientName ?? 'the patient'} from the earlier one. It stays a draft, and nothing goes to the pharmacy, until it is signed; the safety checks run then as for any prescription.` : ''}
         confirmLabel={busy ? 'Approving…' : 'Approve'}
         confirmDisabled={busy}
         onConfirm={() => ask?.kind === 'approve' && onApprove(ask.row)}
