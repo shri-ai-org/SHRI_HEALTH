@@ -17,7 +17,7 @@
 import type { Id } from './id';
 
 /**
- * Body to draft a note (inventory #110), from a transcription or from dictated text. Send exactly one: `transcriptionId`, or `encounterId` with `dictation`.
+ * Body to draft a note (inventory #110), from a transcription or from dictated text. Send exactly one: `transcriptionId`, or `encounterId` with `dictation`. "Prepare today's note" (D127) adds `includeChartHistory: true`, and may then send `encounterId` alone: the draft is filled from the interval history (the signed notes, results, medication changes and diagnoses since the patient's previous visit), each section citing its records, plus the transcript or dictation when one is sent.
  */
 export interface NoteDraftCreate {
   /** The transcription; the draft goes on its encounter. Not with `encounterId` or `dictation`. */
@@ -32,4 +32,6 @@ export interface NoteDraftCreate {
   dictation?: string;
   /** A practice or personal note template (`/note-templates`); the model fills its sections. */
   templateId: Id;
+  /** True to fill the draft from the interval history since the previous visit as well (D127); each section it fills cites its records. With `encounterId`, `dictation` becomes optional. */
+  includeChartHistory?: boolean;
 }

@@ -14946,7 +14946,7 @@ paths:
     post:
       operationId: createChartQuestion
       summary: Ask a question about a patient's chart
-      description: 'Chart question and answer (FRS §3.4; the screens'' AI bubble): a question in plain words, with the page it is asked from. Returns `202` and an operation of kind `ai.chart-answer`; its result is the answer (`GET /ai/chart-answers/{chartAnswerId}`). The gateway reads the chart within the caller''s own request, through each module''s service, with the same permissions, facility scope and restricted-chart check as the caller''s own reads, audited as `ai`. A part the caller may not read is never read. **The front desk gets scheduling answers only**: for a role without clinical read permissions, only the patient''s appointments are read, never clinical data. The model answers only from the records it was given: every statement cites at least one of them, a statement that cites none is dropped, and when the chart does not answer the question the answer says so (`insufficientEvidence`). The answer is AI output, never part of the chart, and readable by its requester only. The question and the answer are never logged. Governed by the `chart-summary` switch: refused with `409 feature-disabled` while AI or `chart-summary` is off for the clinic. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected`.'
+      description: 'Chart question and answer (FRS §3.4; the screens'' AI bubble): a question in plain words, with the page it is asked from. Returns `202` and an operation of kind `ai.chart-answer`; its result is the answer (`GET /ai/chart-answers/{chartAnswerId}`). The gateway reads the chart within the caller''s own request, through each module''s service, with the same permissions, facility scope and restricted-chart check as the caller''s own reads, audited as `ai`. A part the caller may not read is never read. **The front desk gets scheduling answers only**: for a role without clinical read permissions, only the patient''s appointments are read, never clinical data. The model answers only from the records it was given: every statement cites at least one of them, a statement that cites none is dropped, and when the chart does not answer the question the answer says so (`insufficientEvidence`). The answer is AI output, never part of the chart, and readable by its requester only. The question and the answer are never logged. Governed by the `chart-summary` switch: refused with `409 feature-disabled` while AI or `chart-summary` is off for the clinic. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected`. **Clinical Copilot (D127):** an optional `intent` names one of the workspace''s questions (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`, `follow-up-plan`); without it the question is `free-text`. For `lab-trend` the answer also carries `labTrend`, the series read from the observations (never produced by the model), for the screen to draw. For `medication-concerns` and `care-gaps` the fixed rules run first (`GET /patients/{patientId}/medication-alerts`, `GET /patients/{patientId}/care-gaps`; D99) and the model only explains their results, each statement naming its `ruleId`; it never adds, ranks or suppresses a rule result. For `investigations` and `follow-up-plan` the answer may carry `suggestedActions`: **drafts, never actions**. Nothing is created until the clinician confirms one, one at a time, through the action''s own endpoint (`POST /orders`, `POST /referrals`, `PUT /encounters/{encounterId}/follow-up`), and `canCreateDraft` is true only for MD and APP; RN and MA see the suggestions but cannot create the drafts. "Prepare today''s note" is `POST /ai/note-drafts` with `includeChartHistory`.'
       tags:
         - ai
       x-owner: vimal
@@ -15121,7 +15121,7 @@ paths:
     get:
       operationId: listSuggestedQuestions
       summary: Suggested questions for a page
-      description: 'A fixed list of suggested questions for the page the AI bubble is on (consultation, prescribing, check-out, chart or front-desk), from a rule table: no model call, no patient data, the same for every patient. Only questions the caller''s role can get an answer to are listed (the front desk gets scheduling questions only).'
+      description: 'A fixed list of suggested questions for the page the AI bubble is on (consultation, prescribing, check-out, chart or front-desk), from a rule table: no model call, no patient data, the same for every patient. Only questions the caller''s role can get an answer to are listed (the front desk gets scheduling questions only). `suggestions` gives each question with its Copilot `intent` (D127), so the screen sends the intent with the question.'
       tags:
         - ai
       x-owner: vimal
@@ -34958,7 +34958,7 @@ components:
           description: When it was made.
           x-phi: none
     NoteDraftCreate:
-      description: 'Body to draft a note (inventory #110), from a transcription or from dictated text. Send exactly one: `transcriptionId`, or `encounterId` with `dictation`.'
+      description: 'Body to draft a note (inventory #110), from a transcription or from dictated text. Send exactly one: `transcriptionId`, or `encounterId` with `dictation`. "Prepare today''s note" (D127) adds `includeChartHistory: true`, and may then send `encounterId` alone: the draft is filled from the interval history (the signed notes, results, medication changes and diagnoses since the patient''s previous visit), each section citing its records, plus the transcript or dictation when one is sent.'
       type: object
       additionalProperties: false
       required:
@@ -34982,6 +34982,11 @@ components:
           $ref: '#/components/schemas/Id'
           description: A practice or personal note template (`/note-templates`); the model fills its sections.
           x-phi: internal-id
+        includeChartHistory:
+          type: boolean
+          default: false
+          description: True to fill the draft from the interval history since the previous visit as well (D127); each section it fills cites its records. With `encounterId`, `dictation` becomes optional.
+          x-phi: none
     ChartSummaryCreate:
       description: 'Body to summarize a chart (inventory #111).'
       type: object
@@ -35132,6 +35137,18 @@ components:
         - check-out
         - chart
         - front-desk
+    ChartQuestionIntent:
+      description: 'Which Clinical Copilot question this is (D127): `free-text` (the default), `history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations` or `follow-up-plan`. An extensible enum (API_STANDARDS §6.5): screens show an unknown value as free text.'
+      type: string
+      maxLength: 32
+      x-extensible-enum:
+        - free-text
+        - history-summary
+        - lab-trend
+        - medication-concerns
+        - care-gaps
+        - investigations
+        - follow-up-plan
     ChartQuestionCreate:
       description: A question about one patient's chart, from a page.
       type: object
@@ -35159,6 +35176,16 @@ components:
           $ref: '#/components/schemas/Id'
           description: The visit, when the page is about one.
           x-phi: internal-id
+        intent:
+          $ref: '#/components/schemas/ChartQuestionIntent'
+          description: The Copilot question (D127); `free-text` when absent.
+          x-phi: none
+        labCode:
+          type: string
+          pattern: ^[0-9]{1,7}-[0-9]$
+          maxLength: 10
+          description: 'For `lab-trend`: the LOINC code of the result to trend, for example `4548-4` (hemoglobin A1c). Without it the trend is for HbA1c.'
+          x-phi: none
     ChartAnswerStatement:
       description: One statement of an answer, with the records it rests on (at least one).
       type: object
@@ -35179,6 +35206,135 @@ components:
           maxLength: 2000
           description: The statement.
           x-phi: clinical
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/AiSourceLink'
+          description: The records behind it.
+          x-phi: clinical
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: 'For `medication-concerns` and `care-gaps`: the fixed rule whose result this statement explains (D99, D127), as in the rule''s own response.'
+          x-phi: none
+    LabTrendPoint:
+      description: One result in a lab trend, from its observation.
+      type: object
+      required:
+        - observationId
+        - effectiveAt
+        - value
+        - unit
+      properties:
+        observationId:
+          $ref: '#/components/schemas/Id'
+          description: The observation; the screen opens it through its own endpoint.
+          x-phi: internal-id
+        effectiveAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the specimen was taken.
+          x-phi: clinical
+        value:
+          type: string
+          pattern: ^-?[0-9]{1,9}(\.[0-9]{1,6})?$
+          maxLength: 17
+          description: The value as an exact decimal string, as stored.
+          x-phi: clinical
+        unit:
+          type: string
+          maxLength: 32
+          description: The UCUM unit as stored, for example `%`.
+          x-phi: none
+        interpretation:
+          type: string
+          maxLength: 8
+          description: The laboratory's flag as stored (`H`, `L`, `N`, `HH`, `LL`), when there is one.
+          x-phi: clinical
+    LabTrend:
+      description: A lab series for the Copilot's trend chart (D127), oldest first, read from the patient's final, amended or corrected observations with that LOINC code (at most 40, the most recent). Entered-in-error results are never included.
+      type: object
+      required:
+        - labCode
+        - display
+        - points
+      properties:
+        labCode:
+          type: string
+          maxLength: 10
+          description: The LOINC code.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: The test's name, for example "Hemoglobin A1c".
+          x-phi: none
+        points:
+          type: array
+          maxItems: 40
+          items:
+            $ref: '#/components/schemas/LabTrendPoint'
+          description: The results, oldest first. Empty when the chart has none.
+          x-phi: clinical
+    SuggestedAction:
+      description: 'A draft the clinician may confirm (D127): an investigation (`order`), a `referral` or a `follow-up` request. Confirming opens the action''s own endpoint pre-filled; nothing exists until the clinician sends it, one at a time.'
+      type: object
+      required:
+        - sequence
+        - kind
+        - text
+        - canCreateDraft
+        - sources
+      properties:
+        sequence:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 10
+          description: Order, from 1.
+          x-phi: none
+        kind:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+            - order
+            - referral
+            - follow-up
+          description: '`order` (`POST /orders`), `referral` (`POST /referrals`) or `follow-up` (`PUT /encounters/{encounterId}/follow-up`).'
+          x-phi: none
+        text:
+          type: string
+          maxLength: 500
+          description: What is suggested and why, in words.
+          x-phi: clinical
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: The care-gap or medication rule behind it, when there is one.
+          x-phi: none
+        orderableTestId:
+          $ref: '#/components/schemas/Id'
+          description: 'For `order`: the orderable test to pre-fill. Only tests in the compendium; never invented.'
+          x-phi: internal-id
+        referralSpecialty:
+          type: string
+          maxLength: 100
+          description: 'For `referral`: the specialty to pre-fill, for example "Ophthalmology".'
+          x-phi: none
+        followUpWeeks:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 104
+          description: 'For `follow-up`: the interval to pre-fill, in weeks from the visit (D98).'
+          x-phi: none
+        canCreateDraft:
+          type: boolean
+          description: True only for MD and APP (D127); RN and MA see the suggestion without the confirm button.
+          x-phi: none
         sources:
           type: array
           minItems: 1
@@ -35233,6 +35389,21 @@ components:
           type: boolean
           description: True when the records do not fully answer the question; the screen says "not in the chart".
           x-phi: none
+        intent:
+          $ref: '#/components/schemas/ChartQuestionIntent'
+          description: The Copilot question it answers (D127).
+          x-phi: none
+        labTrend:
+          $ref: '#/components/schemas/LabTrend'
+          description: 'For `lab-trend`: the series to draw, read from the observations, never produced by the model.'
+          x-phi: clinical
+        suggestedActions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/SuggestedAction'
+          description: 'For `investigations` and `follow-up-plan`: drafts the clinician may confirm, one at a time (D127). Nothing is created by the answer itself.'
+          x-phi: clinical
         aiGenerated:
           type: boolean
           const: true
@@ -35264,6 +35435,26 @@ components:
             type: string
             maxLength: 200
           description: The questions, in order.
+          x-phi: none
+        suggestions:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required:
+              - question
+              - intent
+            properties:
+              question:
+                type: string
+                maxLength: 200
+                description: The question, as in `questions`.
+                x-phi: none
+              intent:
+                $ref: '#/components/schemas/ChartQuestionIntent'
+                description: The Copilot intent to send with it.
+                x-phi: none
+          description: The same questions with their Copilot intent (D127), in order.
           x-phi: none
     MorningBriefCreate:
       description: The day to brief on.
@@ -35404,6 +35595,13 @@ components:
           items:
             $ref: '#/components/schemas/AiSourceLink'
           description: The records behind it.
+          x-phi: clinical
+        evidence:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/ChartAnswerStatement'
+          description: 'Evidence lines (D127): each finding for (or against) the candidate, citing the records it rests on.'
           x-phi: clinical
     Differential:
       description: An AI differential for a visit (AI-03). It suggests and never concludes; read-only, never part of the chart; readable by its requester only.
