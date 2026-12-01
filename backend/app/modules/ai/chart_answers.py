@@ -14,6 +14,15 @@ when the chart doesn't fully answer the question. A statement that cites no line
 dropped; if nothing is left, the answer is "not in the chart" (no statements,
 ``insufficientEvidence`` true). Never ``high`` confidence (no grounding check yet).
 
+**Clinical Copilot (D127).** An optional ``intent`` names one of Sena's questions. Its task line
+is the application's, after the question, and never changes the rules. ``medication-concerns``
+and ``care-gaps`` add the fixed rules' results (D99) as numbered lines, each tied to its rule and
+to a record it rests on, so a statement explaining one carries ``ruleId``. ``lab-trend`` also
+returns the series itself (``labTrend``), read through the lab-series reader, never from the
+model. Each reader reads as the asker; a part it cannot read is "not available". Besides
+``chart-summary``, ``medication-concerns`` needs ``medication-assistance`` and
+``investigations`` and ``follow-up-plan`` need ``order-suggestion``.
+
 **Where it is kept.** One ``ai_suggestion`` (target type chart answer, feature ``chart-summary``,
 whose switch governs it) whose ID is the answer's; readable by its requester only. The question
 and the answer live there, never in a log; the request record keeps hashes, token counts and the
@@ -50,8 +59,10 @@ from .schemas import (
     ChartAnswer,
     ChartAnswerStatement,
     ChartQuestionCreate,
+    LabTrend,
     PromptRef,
     SourceRef,
+    SuggestedQuestion,
     SuggestedQuestionList,
 )
 from .service import BudgetReached, ModelUnavailable, OutputRejected, ensure_enabled, parse
@@ -99,6 +110,62 @@ ANSWER_V1 = "\n".join((
 PROMPT = PromptRef(id=None, code=PROMPT_CODE, version=1, feature=AIFeature.CHART_SUMMARY,
                    template=ANSWER_V1, output_schema=ANSWER_SCHEMA)
 
+# ----------------------------------------------------------------- the Copilot's intents
+HBA1C = "4548-4"
+
+
+@dataclass(frozen=True)
+class Intent:
+    question: str      # how the sidebar offers it
+    task: str          # the application's task line, after the question
+
+
+INTENTS: dict[str, Intent] = {
+    "history-summary": Intent(
+        "Summarize this patient's history.",
+        "Summarize the patient's history in date order: conditions and when they began, how the "
+        "key results changed, medicines and their changes, allergies, and the recent visits."),
+    "lab-trend": Intent(
+        "Show the HbA1c trend.",
+        "Describe how the lab result's values changed over time, citing each value you mention. "
+        "State only what the values and the notes say; never add a target or a cause."),
+    "medication-concerns": Intent(
+        "Are there any medication concerns?",
+        "Explain each medication rule result given (the lines that start with 'Rule'), citing "
+        "it. Add no concern that no rule line states."),
+    "care-gaps": Intent(
+        "Which care is due or overdue?",
+        "Explain each care-gap rule result given (the lines that start with 'Rule'), citing it. "
+        "Add no gap that no rule line states."),
+    "investigations": Intent(
+        "What investigations should be considered?",
+        "From the rule lines and the chart, say which tests are due or worth considering and "
+        "why, citing the lines. Suggest; never decide."),
+    "follow-up-plan": Intent(
+        "What should the follow-up plan be?",
+        "From the chart and the rule lines, draft a follow-up plan (when, and what to check "
+        "before or at the visit), citing the lines. It is a draft for the clinician."),
+}
+#: A Copilot intent that also needs another clinic switch (D127).
+INTENT_FEATURES: dict[str, AIFeature] = {
+    "medication-concerns": AIFeature.MEDICATION_ASSISTANCE,
+    "investigations": AIFeature.ORDER_SUGGESTION,
+    "follow-up-plan": AIFeature.ORDER_SUGGESTION,
+}
+#: Intents that read the fixed rules' results (care gaps, medication rules).
+RULE_INTENTS = ("medication-concerns", "care-gaps", "investigations", "follow-up-plan")
+#: The pages where the Copilot's questions are offered to clinical roles.
+COPILOT_PAGES = ("consultation", "chart")
+
+
+@dataclass(frozen=True)
+class RuleLines:
+    """The fixed rules' results as chart lines, each with the rule behind it."""
+    lines: tuple[ChartLine, ...] = ()
+    rule_ids: tuple[str, ...] = ()
+    unavailable: tuple[str, ...] = ()
+
+
 # ------------------------------------------------------------------ suggested questions
 PAGE_TYPES = ("consultation", "prescribing", "check-out", "chart", "front-desk")
 SCHEDULING_QUESTIONS = (
@@ -132,9 +199,17 @@ def clinical(user: CurrentUser) -> bool:
 
 
 def suggested(user: CurrentUser, page_type: str) -> SuggestedQuestionList:
-    """The page's questions; the front desk (no clinical reads) gets scheduling ones only."""
-    questions = SUGGESTED[page_type] if clinical(user) else SCHEDULING_QUESTIONS
-    return SuggestedQuestionList(page_type=page_type, questions=list(questions))
+    """The page's questions; the front desk (no clinical reads) gets scheduling ones only.
+    Clinical roles on the consultation and chart pages get the Copilot's questions first."""
+    pairs: list[tuple[str, str]] = []
+    if clinical(user) and page_type in COPILOT_PAGES:
+        pairs += [(i.question, name) for name, i in INTENTS.items()]
+    base = SUGGESTED[page_type] if clinical(user) else SCHEDULING_QUESTIONS
+    pairs += [(q, "free-text") for q in base if q not in {p[0] for p in pairs}]
+    pairs = pairs[:10]
+    return SuggestedQuestionList(
+        page_type=page_type, questions=[q for q, _ in pairs],
+        suggestions=[SuggestedQuestion(question=q, intent=i) for q, i in pairs])
 
 
 # ----------------------------------------------------------------------------- the answer
@@ -147,6 +222,9 @@ class QuestionRequest:
     patient_context: str | None
     chart: SummaryChart
     scheduling_only: bool
+    intent: str = "free-text"
+    rule_ids: tuple[str | None, ...] = ()     # per chart line: the rule behind it, if any
+    lab_trend: LabTrend | None = None
 
 
 def render(request: QuestionRequest) -> list[dict[str, str]]:
@@ -159,10 +237,13 @@ def render(request: QuestionRequest) -> list[dict[str, str]]:
         scope + "Chart:\n" + (lines or "(nothing recorded)"),
         "Not available: " + "; ".join(request.chart.unavailable) + "."
         if request.chart.unavailable else "") if p)
+    task = INTENTS.get(request.intent)
+    ask = f"Page: {request.page_type}.\nQuestion: {request.question}"
+    if task is not None:
+        ask += f"\nTask (from the application): {task.task}"
     return [{"role": "system", "content": PROMPT.template},
             {"role": "user", "content": chart, CACHE: "ephemeral"},
-            {"role": "user", "content": f"Page: {request.page_type}.\nQuestion: "
-                                        f"{request.question}"}]
+            {"role": "user", "content": ask}]
 
 
 @dataclass(frozen=True)
@@ -172,7 +253,8 @@ class Kept:
     dropped: list[str]
 
 
-def keep(raw: Any, chart: SummaryChart) -> Kept | None:
+def keep(raw: Any, chart: SummaryChart,
+         rule_ids: Sequence[str | None] = ()) -> Kept | None:
     """The reply pruned to the schema, then to the lines given: a statement citing none of them
     is dropped. None when the reply doesn't fit the schema at all."""
     kept, dropped = prune(raw, ANSWER_SCHEMA)
@@ -185,8 +267,14 @@ def keep(raw: Any, chart: SummaryChart) -> Kept | None:
         if not handles:
             dropped.append(f"/statements/{i}")
             continue
-        statements.append({"sequence": len(statements) + 1, "text": statement["text"].strip(),
-                           "sources": [_link(chart.lines[int(h[1:]) - 1]) for h in handles]})
+        kept_statement: dict[str, Any] = {
+            "sequence": len(statements) + 1, "text": statement["text"].strip(),
+            "sources": [_link(chart.lines[int(h[1:]) - 1]) for h in handles]}
+        rule = next((rule_ids[int(h[1:]) - 1] for h in handles
+                     if int(h[1:]) <= len(rule_ids) and rule_ids[int(h[1:]) - 1]), None)
+        if rule:
+            kept_statement["ruleId"] = rule
+        statements.append(kept_statement)
     insufficient = bool(kept.get("insufficientEvidence", True)) or not statements
     return Kept(statements, insufficient, list(dropped))
 
@@ -237,7 +325,7 @@ async def answer(db: AsyncSession, repo: AIRepository, model: ModelClient,
     except ModelError as err:
         status = AIRequestStatus.TIMEOUT if err.kind == "timeout" else AIRequestStatus.FAILED
         raise ModelUnavailable(await record(status, None, err)) from None
-    kept = keep(parse(reply.content), request.chart)
+    kept = keep(parse(reply.content), request.chart, request.rule_ids)
     if kept is None:
         raise OutputRejected(await record(AIRequestStatus.FAILED, reply,
                                           "output-rejected: nothing matched the schema"))
@@ -248,7 +336,10 @@ async def answer(db: AsyncSession, repo: AIRepository, model: ModelClient,
         request_id=request_id, feature=AIFeature.CHART_SUMMARY, patient_id=request.patient_id,
         encounter_id=request.encounter_id, target_resource_type=CHART_ANSWER,
         content={"pageType": request.page_type, "question": request.question,
-                 "statements": kept.statements, "insufficientEvidence": kept.insufficient},
+                 "statements": kept.statements, "insufficientEvidence": kept.insufficient,
+                 "intent": request.intent,
+                 **({"labTrend": request.lab_trend.model_dump(mode="json", by_alias=True)}
+                    if request.lab_trend is not None else {})},
         confidence=confidence,
         rationale=("Answered by AI from the chart records cited; check them before acting. "
                    + (NOT_IN_CHART if kept.insufficient and not kept.statements else "")).strip(),
@@ -258,10 +349,13 @@ async def answer(db: AsyncSession, repo: AIRepository, model: ModelClient,
 # ------------------------------------------------------------------------------- the rules
 async def create(db: AsyncSession, repo: AIRepository, model: ModelClient, check: Any,
                  visit_patient: Any, read_clinical: Any, read_schedule: Any,
-                 user: CurrentUser, body: ChartQuestionCreate) -> Operation:
-    """createChartQuestion: the switch (409), the chart check (404, 403 D37), the visit's
+                 user: CurrentUser, body: ChartQuestionCreate, read_rules: Any = None,
+                 read_lab_series: Any = None) -> Operation:
+    """createChartQuestion: the switches (409), the chart check (404, 403 D37), the visit's
     patient (404, 422), then the answer as a finished operation."""
     await ensure_enabled(db, repo, AIFeature.CHART_SUMMARY)
+    if body.intent in INTENT_FEATURES:
+        await ensure_enabled(db, repo, INTENT_FEATURES[body.intent])
     await check(db, user, body.patient_id)
     # A visit is read only by a user who may read encounters; for anyone else (the front desk)
     # ``encounterId`` is ignored, never read, so it can't be probed through this route.
@@ -274,11 +368,30 @@ async def create(db: AsyncSession, repo: AIRepository, model: ModelClient, check
     scheduling_only = not clinical(user)
     chart = await (read_schedule(db, user, body.patient_id) if scheduling_only
                    else read_clinical(db, user, body.patient_id))
+    intent = "free-text" if scheduling_only else body.intent
+    rule_ids: tuple[str | None, ...] = ()
+    lab_trend: LabTrend | None = None
+    if intent in RULE_INTENTS:
+        rules = (await read_rules(db, user, body.patient_id, intent) if read_rules is not None
+                 else RuleLines(unavailable=("rule results",)))
+        rule_ids = (None,) * len(chart.lines) + tuple(rules.rule_ids)
+        chart = SummaryChart(lines=chart.lines + rules.lines,
+                             unavailable=chart.unavailable + rules.unavailable,
+                             reason_for_visit=chart.reason_for_visit)
+    if intent == "lab-trend":
+        code = body.lab_code or HBA1C
+        lab_trend = (await read_lab_series(db, user, body.patient_id, code)
+                     if read_lab_series is not None else None)
+        if lab_trend is None:
+            chart = SummaryChart(lines=chart.lines, unavailable=chart.unavailable
+                                 + (f"the lab series for {code}",),
+                                 reason_for_visit=chart.reason_for_visit)
     request = QuestionRequest(
         patient_id=body.patient_id, encounter_id=encounter_id, page_type=body.page_type,
         question=body.question.strip(), chart=chart, scheduling_only=scheduling_only,
         patient_context=None if scheduling_only
-        else await repo.patient_context(db, body.patient_id))
+        else await repo.patient_context(db, body.patient_id),
+        intent=intent, rule_ids=rule_ids, lab_trend=lab_trend)
     operation = await create_operation(db, ANSWER_KIND)
     try:
         answer_id = await answer(db, repo, model, request)
@@ -314,9 +427,13 @@ async def get(db: AsyncSession, repo: AIRepository, check: Any, user: CurrentUse
         page_type=content["pageType"], question=content["question"],
         statements=[ChartAnswerStatement(
             sequence=s["sequence"], text=s["text"],
-            sources=[AiSourceLink.model_validate(link) for link in s["sources"]])
+            sources=[AiSourceLink.model_validate(link) for link in s["sources"]],
+            rule_id=s.get("ruleId"))
             for s in content.get("statements", [])],
         insufficient_evidence=bool(content.get("insufficientEvidence", True)),
+        intent=content.get("intent"),
+        lab_trend=LabTrend.model_validate(content["labTrend"]) if content.get("labTrend")
+        else None,
         ai_generated=True, generated_by=view.generated_by, created_at=view.created_at)
 
 
