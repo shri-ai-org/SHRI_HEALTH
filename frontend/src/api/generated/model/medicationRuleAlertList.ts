@@ -31,4 +31,6 @@ export interface MedicationRuleAlertList {
      * @maxItems 100
      */
   alerts: MedicationRuleAlert[];
+  /** True when some rules were not run because the caller may not read their inputs. */
+  partial: boolean;
 }
