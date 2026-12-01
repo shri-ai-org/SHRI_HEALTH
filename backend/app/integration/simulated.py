@@ -15,15 +15,25 @@ The answers are fixed rules on synthetic data, never on anything real:
 - **Pharmacy (RxStatus):** a medication whose description contains `REJECT` is rejected (not
   stocked); any other is accepted.
 - **Lab and imaging center (LabOrder):** takes every new order (`NW`) and cancel (`CA`) built in
-  the LabOrder shape and answers with its own message ID (`SIM-LAB-…`), which the orders
-  module's send hook files as `sent`. It posts nothing back yet: its acknowledgement and results
-  (LabOrderStatus, LabResult) come with the /hooks/lab receiver.
+  the LabOrder shape and answers the send with its own message ID (`SIM-LAB-…`), which the
+  orders module's send hook files as `sent`. Then it posts to /hooks/lab, each after the delay:
+  for a new order a LabOrderStatus `received` with its filler order number (`SIM-L-…` for a lab
+  test, `SIM-R-…` for imaging), then, once that was taken (`200`), the LabResult for the test;
+  for a cancel a LabOrderStatus `cancelled`. **The result, by the test's name:** a lab test is
+  one analyte under the test's LOINC code, normal (`N`) by default, high (`H`) when the name
+  contains `ABNORMAL` and critical (`HH`, far above the range) when it contains `CRITICAL`; the
+  HbA1c (4548-4), glucose (2345-7) and potassium (2823-3) have their usual units and ranges, any
+  other test a unitless value against 0.5–1.5. An imaging study is a narrative (LOINC 18782-3)
+  with an impression: normal by default, abnormal (`A`) with an urgent finding when the name
+  contains `CRITICAL`. Without HOOK_SECRET_LAB the lab posts nothing (logged, no content).
 """
 
 import asyncio
 import json
 import logging
-from datetime import UTC, datetime
+import re
+from collections.abc import Callable, Coroutine
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -31,6 +41,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.errors import ServiceUnavailable
 from app.core.partner_hooks import sign
 from app.integration.outbound import NoBuilder, build
 from app.integration.worker import Delivered, DeliveryError, OutboundMessage
@@ -110,6 +121,78 @@ def lab_accepts(request: dict[str, Any]) -> str:
     return f"SIM-LAB-{uuid4().hex[:16].upper()}"
 
 
+#: Known analytes: unit, reference range (low, high), and the normal, abnormal (H) and critical
+#: (HH) values. Synthetic, fixed values; any other test uses DEFAULT_ANALYTE.
+ANALYTES: dict[str, tuple[str, str, str, str, str, str]] = {
+    "4548-4": ("%", "4.0", "5.6", "5.4", "6.4", "14.2"),  # HbA1c
+    "2345-7": ("mg/dL", "70", "99", "92", "128", "512"),  # glucose
+    "2823-3": ("mmol/L", "3.5", "5.1", "4.2", "5.4", "6.8"),  # potassium
+}
+DEFAULT_ANALYTE = ("1", "0.5", "1.5", "1.0", "1.8", "9.9")
+NARRATIVE_LOINC = "18782-3"
+LOINC_CODE = re.compile(r"^[0-9]{1,7}-[0-9]$")
+
+
+def _imaging(request: dict[str, Any]) -> bool:
+    return request.get("category") == "imaging"
+
+
+def lab_filler_number(request: dict[str, Any]) -> str:
+    """The center's own order number for a new order (ORC-3)."""
+    return f"SIM-{'R' if _imaging(request) else 'L'}-{uuid4().hex[:12].upper()}"
+
+
+def lab_status(request: dict[str, Any], status: str, filler: str | None = None
+               ) -> dict[str, Any]:
+    """The simulated center's LabOrderStatus: `received` (with its filler order number) or
+    `cancelled` (the answer to a cancel)."""
+    reply = _envelope("LabOrderStatus", request, "SIM-LAB") | {"status": status}
+    return reply | ({"fillerOrderNumber": filler} if filler else {})
+
+
+def lab_result(request: dict[str, Any], filler: str, now: datetime | None = None
+               ) -> dict[str, Any]:
+    """The simulated center's LabResult for a new order (the rules in the module docstring)."""
+    issued = (now or datetime.now(UTC)).replace(microsecond=0)
+    test = request.get("test") or {}
+    name = str(test.get("name") or "Test (synthetic)")[:200]
+    loinc = str(test.get("loinc") or "")
+    loinc = loinc if LOINC_CODE.fullmatch(loinc) else "11502-2"
+    performer = str((request.get("performer") or {}).get("name") or "Simulated lab (synthetic)")
+    critical = "CRITICAL" in name.upper()
+    report: dict[str, Any] = {
+        "loinc": loinc, "name": name, "status": "final",
+        "collectedAt": _utc(issued - timedelta(minutes=1)), "issuedAt": _utc(issued),
+        "performerName": performer[:200]}
+    if _imaging(request):
+        finding = ("A finding that needs urgent attention (synthetic)." if critical
+                   else "No acute abnormality (synthetic).")
+        result: dict[str, Any] = {"loinc": NARRATIVE_LOINC,
+                                  "name": "Radiology Study observation (narrative)",
+                                  "text": f"Technique: standard views. Findings: {finding}",
+                                  "status": "final"}
+        if critical:
+            result["interpretation"] = "A"
+        report |= {"results": [result], "conclusion": (
+            "Critical finding (synthetic): call the ordering clinician." if critical
+            else "No acute abnormality (synthetic).")}
+    else:
+        unit, low, high, normal, abnormal, very_high = ANALYTES.get(loinc, DEFAULT_ANALYTE)
+        value, flag = ((very_high, "HH") if critical
+                       else (abnormal, "H") if "ABNORMAL" in name.upper() else (normal, "N"))
+        report["results"] = [{"loinc": loinc, "name": name,
+                              "value": {"value": value, "unit": unit},
+                              "referenceRange": {"low": low, "high": high, "unit": unit},
+                              "interpretation": flag, "status": "final"}]
+    return _envelope("LabResult", request, "SIM-LAB") | {
+        "fillerOrderNumber": filler, "category": "imaging" if _imaging(request) else "laboratory",
+        "report": report}
+
+
+def _utc(at: datetime) -> str:
+    return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 class SimulatedPartner:
     """An outbox adapter that is also the partner (see the module docstring)."""
 
@@ -131,26 +214,62 @@ class SimulatedPartner:
                                   dict(message.payload))
         except NoBuilder:
             raise DeliveryError("no-builder", permanent=True) from None
-        if self._partner == "lab":  # no reply to post until the /hooks/lab receiver exists
-            return Delivered(control_id=lab_accepts(request))
+        if self._partner == "lab":
+            control_id = lab_accepts(request)
+            self._later(self._answer_lab(request, message))
+            return Delivered(control_id=control_id)
         reply = ANSWERS[self._partner](request)
         body = json.dumps(reply, separators=(",", ":")).encode()
         headers = sign(self._settings, self._partner, reply["responseId"], message.tenant_id, body)
-        task = asyncio.create_task(self._post(body, headers, message))
+        self._later(self._post(body, headers, message))
+        return Delivered(control_id=reply["responseId"])
+
+    def _later(self, work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(work)
         self._pending.add(task)
         task.add_done_callback(self._pending.discard)
-        return Delivered(control_id=reply["responseId"])
 
     async def _post(self, body: bytes, headers: dict[str, str], message: OutboundMessage) -> None:
         await asyncio.sleep(self._delay)
+        await self._deliver(body, headers, message)
+
+    async def _deliver(self, body: bytes, headers: dict[str, str], message: OutboundMessage
+                       ) -> int | None:
+        """Posts one signed reply; its status code, or None when it never arrived."""
         try:
             response = await self._client.post(self._url, content=body, headers=headers)
-            if response.status_code != 200:
-                log.warning("Simulated %s reply to message %s answered %s", self._partner,
-                            message.id, response.status_code)
         except httpx.HTTPError as error:
             log.warning("Simulated %s reply to message %s failed: %s", self._partner,
                         message.id, type(error).__name__)
+            return None
+        if response.status_code != 200:
+            log.warning("Simulated %s reply to message %s answered %s", self._partner,
+                        message.id, response.status_code)
+        status: int = response.status_code
+        return status
+
+    async def _answer_lab(self, request: dict[str, Any], message: OutboundMessage) -> None:
+        """The center's answers to a LabOrder, one after the other (module docstring); a result
+        follows only an acknowledgement our receiver took."""
+        if request.get("orderControl") == "CA":
+            steps: list[Callable[[], dict[str, Any]]] = [lambda: lab_status(request, "cancelled")]
+        else:
+            filler = lab_filler_number(request)
+            steps = [lambda: lab_status(request, "received", filler),
+                     lambda: lab_result(request, filler)]
+        for step in steps:
+            await asyncio.sleep(self._delay)
+            reply = step()  # made now, so its times are after the delay
+            body = json.dumps(reply, separators=(",", ":")).encode()
+            try:
+                headers = sign(self._settings, "lab", reply["responseId"], message.tenant_id,
+                               body)
+            except ServiceUnavailable:
+                log.warning("Simulated lab reply to message %s not posted: no HOOK_SECRET_LAB",
+                            message.id)
+                return
+            if await self._deliver(body, headers, message) != 200:
+                return
 
     async def drain(self) -> None:
         """Waits for the replies still to be posted (tests, shutdown)."""

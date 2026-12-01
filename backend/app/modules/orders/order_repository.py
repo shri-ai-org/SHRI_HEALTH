@@ -22,6 +22,10 @@ own rows). Built by Thulasi on the contract of #400.
   ``transmitted`` and ``error`` as status events: it may insert those (D23) but not update the
   order itself. ``trackingUpdatedAt`` is that event's time, else the signature's.
 - **resultId** is the latest final, amended, corrected or appended DiagnosticReport based on it.
+- **The lab's answers** (/hooks/lab, lab_inbound.py) change the order with no user: an
+  acknowledgement keeps the filler order number (``ext_filler_order_number``) with an
+  ``acknowledged`` event; a filed result sets FHIR ``completed`` with a ``completed`` event.
+  Each status event links the inbound ``integration_message``.
 
 **Writes** happen here, with the ORM, because ``app.db.fhir_store`` has no order helpers yet
 (only ``record_order`` for the results seed): every write records who made it, the version the
@@ -620,3 +624,78 @@ async def lab_order_data(db: AsyncSession, order_id: UUID) -> LabOrderData | Non
 
 def _given(value: Sequence[str] | None) -> tuple[str, ...]:
     return tuple(value or ())
+
+
+# --------------------------------------------------- for the lab's answers (/hooks/lab)
+@dataclass(frozen=True)
+class ResultTarget:
+    """What filing a lab answer needs about its order, read with the order locked."""
+    id: UUID
+    patient_id: UUID
+    encounter_id: UUID | None
+    facility_id: UUID | None  # the encounter's
+    status: str
+    tracking: str
+    latest_event: str | None  # the latest status event's fulfillment status
+    category: str
+    filler_order_number: str | None
+    performer_organization_id: UUID | None  # the test's lab, as an Organization
+    lab_cancelled: bool  # the lab has answered our cancel already
+
+
+_RESULT_TARGET = text("""
+SELECT sr.id, sr.subject_patient_id, sr.encounter_id, e.ext_facility_id, sr.status,
+       sr.ext_filler_order_number, ev.fulfillment_status AS latest_event,
+       """ + _ORDER_CATEGORY + """ AS category, """ + _TRACKING + """ AS tracking,
+       lp.organization_id,
+       EXISTS (SELECT 1 FROM admin.service_request_status_event x
+                 JOIN admin.integration_message m ON m.id = x.integration_message_id
+                WHERE x.service_request_id = sr.id AND x.fulfillment_status = 'cancelled'
+                  AND m.direction = 'inbound') AS lab_cancelled
+FROM clinical.service_request sr
+LEFT JOIN clinical.encounter e ON e.id = sr.encounter_id
+""" + _LATEST_EVENT + """
+LEFT JOIN admin.compendium_test t ON t.id = sr.ext_compendium_test_id
+LEFT JOIN admin.lab_provider lp ON lp.id = t.lab_provider_id
+WHERE sr.id = :id AND sr.intent = 'order'
+FOR UPDATE OF sr
+""")  # noqa: S608 (joins this module's constant fragments; the values are bound)
+
+
+async def result_target(db: AsyncSession, order_id: UUID) -> ResultTarget | None:
+    """The order a lab answer names, locked for this transaction (in the caller's clinic)."""
+    r = (await db.execute(_RESULT_TARGET, _params() | {"id": order_id})).one_or_none()
+    if r is None:
+        return None
+    return ResultTarget(r.id, r.subject_patient_id, r.encounter_id, r.ext_facility_id, r.status,
+                        r.tracking, r.latest_event, r.category, r.ext_filler_order_number,
+                        r.organization_id, r.lab_cancelled)
+
+
+async def _system_update(db: AsyncSession, order_id: UUID, **values: Any) -> None:
+    """Changes the order on the lab's word: no user made it (``updated_by_user_id`` empty)."""
+    order = (await db.execute(select(ServiceRequest).where(ServiceRequest.id == order_id)
+                              .execution_options(populate_existing=True))).scalar_one()
+    for name, value in values.items():
+        setattr(order, name, value)
+    order.updated_by_user_id = None
+    await db.flush()
+
+
+async def acknowledge(db: AsyncSession, order_id: UUID, filler_order_number: str, *,
+                      message_id: UUID | None) -> None:
+    """The lab received the order: its filler order number on the order (the cancel carries
+    it) and an ``acknowledged`` status event."""
+    await _system_update(db, order_id, ext_filler_order_number=filler_order_number,
+                         ext_fulfillment_status="acknowledged")
+    await add_status_event(db, order_id, "acknowledged", message_id=message_id)
+
+
+async def complete(db: AsyncSession, order_id: UUID, filler_order_number: str, *,
+                   message_id: UUID | None) -> None:
+    """The order's result is filed: FHIR ``completed`` (tracking ``resulted``) and a
+    ``completed`` status event; the filler order number is kept when the lab sent none
+    before."""
+    await _system_update(db, order_id, status="completed", ext_fulfillment_status="completed",
+                         ext_filler_order_number=filler_order_number)
+    await add_status_event(db, order_id, "completed", message_id=message_id)

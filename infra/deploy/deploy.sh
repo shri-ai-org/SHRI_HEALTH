@@ -297,6 +297,14 @@ load_env() {
     export SHRI_MAILPIT_UI_PORT SHRI_MAILPIT_WEBROOT SHRI_MAILPIT_AUTH_FILE
     # The partner worker's OpenBao token (read secret/shri-health/api only, for BREVO_API_KEY):
     # made once in the state dir (mode 600), never in the settings file or on a command line.
+    # The lab callback's signing secret (/hooks/lab; the simulated lab signs with it too): made once
+    # in the state dir (mode 600), like the worker's token, so a host set up before it needs nothing.
+    if [ ! -s "$SHRI_STATE_DIR/hook-secret-lab" ]; then
+        (umask 077; secret >"$SHRI_STATE_DIR/hook-secret-lab")
+    fi
+    chmod 600 "$SHRI_STATE_DIR/hook-secret-lab"
+    SHRI_HOOK_SECRET_LAB="$(cat "$SHRI_STATE_DIR/hook-secret-lab")"
+    export SHRI_HOOK_SECRET_LAB
     if [ ! -s "$SHRI_STATE_DIR/openbao-worker-token" ]; then
         (umask 077; secret >"$SHRI_STATE_DIR/openbao-worker-token")
     fi

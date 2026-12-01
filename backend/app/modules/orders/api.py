@@ -12,13 +12,14 @@ dependency, so a caller without it gets 401 or 403 before anything else runs.
 - ``signAndSendOrder`` (If-Match and the required Idempotency-Key, which core's tenant_db
   claims): the signature and the LabOrder in the outbox, in one transaction; the outbox worker
   sends it to the lab (the simulated lab for the demo) and its hooks move it to ``sent``
-  (partner_bridge.py).
+  (partner_bridge.py); the lab's acknowledgement and result come back through ``/hooks/lab``
+  (core's receiveLabMessage), filed by lab_inbound.py, and the reads above show the result.
 - ``cancelOrder``, ``markOrderEnteredInError`` (If-Match): a signed order cancelled with a
   reason (and a cancel to the lab once it has it); a draft written by mistake.
 
 Every order route names the patient for core's audit (x-audit patient "result" or
-"body:/patientId"). Not built here: results coming back through ``/hooks/lab`` (the next PR),
-the AOE questions, medical necessity, lab accounts and providers, and referrals.
+"body:/patientId"). Not built here: the AOE questions, medical necessity, lab accounts and
+providers, and referrals.
 """
 from __future__ import annotations
 
