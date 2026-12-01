@@ -32,6 +32,6 @@ export interface NoteDraftCreate {
   dictation?: string;
   /** A practice or personal note template (`/note-templates`); the model fills its sections. */
   templateId: Id;
-  /** True to fill the draft from the interval history since the previous visit as well (D127); each section it fills cites its records. With `encounterId`, `dictation` becomes optional. */
+  /** True to fill the draft from the interval history since the previous visit as well (D127); each section it fills cites its records. With `encounterId`, `dictation` becomes optional. Every interval-history source is read within the caller's own request, through its own module's service, with the caller's permissions, facility scope and restricted-chart check (D37); a source the caller may not read is never read, and each read is audited as `ai`. Needs the `chart-summary` switch as well as `ambient-documentation`. */
   includeChartHistory?: boolean;
 }
