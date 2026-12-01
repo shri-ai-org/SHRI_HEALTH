@@ -32,8 +32,8 @@ PGVECTOR = "0.8.2"   # RDS's version (D31); the server image pins it
 RESET = "reset needed: deploy.sh reset, after 13:30 IST (up only adds missing rows; Anand's seed)"
 AI_FIX = "switch it on in the AI settings as demo.admin, or reset (D118)"
 CODES = "load the codes: deploy.sh reset loads them (python -m app.db.terminology all)"
-#: The day Robert Miller's story is written for (the clinician AI workspace's demo, #85).
-CARE_GAPS_ON = dt.date(2026, 12, 11)
+#: The demo day Robert Miller's story is checked on: Tue 15 Dec 2026 (Vimal on #85, 7312034878).
+CARE_GAPS_ON = dt.date(2026, 12, 15)
 #: admin.care_gaps() comes with migration 0034 (#484); before it, its line is not applicable.
 CARE_GAPS = ("SELECT to_regprocedure('admin.care_gaps(uuid,date)') IS NOT NULL",
              "n/a: care_gaps not installed (#484)")

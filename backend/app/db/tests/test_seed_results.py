@@ -523,7 +523,7 @@ def test_record_report_takes_clean_imaging_files_on_an_imaging_report_only(
 
 #: The care-gap rules of #484 (migration 0034) that Robert Miller's story leaves open on the
 #: demo day; every other rule that applies to him is met (~/shri-notes/robert-miller-story.md).
-CARE_GAPS_ON = dt.date(2026, 12, 11)
+CARE_GAPS_ON = dt.date(2026, 12, 15)
 OPEN_GAPS = {"diabetes-eye-exam", "diabetes-urine-acr", "diabetes-foot-exam", "influenza-vaccine"}
 
 
@@ -532,8 +532,9 @@ OPEN_GAPS = {"diabetes-eye-exam", "diabetes-urine-acr", "diabetes-foot-exam", "i
 def test_roberts_eight_hba1c_values_and_his_care_gaps_on_the_demo_day(
         migrator_engine: Engine, admin_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     """Eight HbA1c results, six from the lab and two point-of-care, all final laboratory
-    results; and, once admin.care_gaps() exists (#484), exactly four rules due or overdue on 11
-    Dec 2026, each from the record the story says was last: skipped until then."""
+    results; and, once admin.care_gaps() exists (#484), exactly four rules due or overdue on 15
+    Dec 2026, the demo day (Vimal on #85, 7312034878), each from the record the story says was
+    last: skipped until then."""
     monkeypatch.setenv("ENVIRONMENT", "test")
     monkeypatch.setattr(demo, "POPULATION_SIZE", 5)
     with Session(migrator_engine) as db, db.begin():

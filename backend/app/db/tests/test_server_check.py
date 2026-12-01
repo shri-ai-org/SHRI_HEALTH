@@ -142,7 +142,7 @@ def test_lindas_prescriptions_fail_when_they_are_the_old_reported_ones(
 def test_roberts_hba1c_and_care_gap_lines(
         admin_engine: Engine, migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     """On the seed, Robert Miller has his 8 HbA1c values. His care-gap line counts 4 open gaps
-    on 11 Dec 2026 once admin.care_gaps() exists (#484, migration 0034); before that, it says
+    on 15 Dec 2026 once admin.care_gaps() exists (#484, migration 0034); before that, it says
     so and is not a failure."""
     from sqlalchemy.orm import Session
 
@@ -156,7 +156,7 @@ def test_roberts_hba1c_and_care_gap_lines(
     lines = {c.name: c for c in sc.demo_checks(demo.DEMO_DAY)}
     a1c = lines["Robert Miller has 8 HbA1c values"]
     gaps = lines["Robert Miller has 4 open care gaps as of the demo day"]
-    assert "DATE '2026-12-11'" in gaps.sql and "('due', 'overdue')" in gaps.sql
+    assert "DATE '2026-12-15'" in gaps.sql and "('due', 'overdue')" in gaps.sql
     with admin_engine.connect() as conn:
         installed = conn.execute(text(sc.CARE_GAPS[0])).scalar_one()
         got = dict((c.name, v) for c, v in sc.run(conn, [a1c, gaps]))

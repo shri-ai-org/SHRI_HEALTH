@@ -73,14 +73,14 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | history patients short of their vital signs | `0` | The same | The same |
 | the alert scenarios (James aspirin; Robert amoxicillin and metformin) | `3` | The same | The same |
 | Robert Miller has 8 HbA1c values | `8` | A seed older than his 2023–2025 story (1 Dec), or `up` only | Reset |
-| Robert Miller has 4 open care gaps as of the demo day | `4` (on 11 Dec 2026: eye exam, urine ACR, foot exam, influenza vaccine); `SKIP … n/a: care_gaps not installed (#484)` until #484 is merged | The same | Reset; if it stays, Anand |
+| Robert Miller has 4 open care gaps as of the demo day | `4` (on 15 Dec 2026, the demo day: eye exam, urine ACR, foot exam, influenza vaccine); `SKIP … n/a: care_gaps not installed (#484)` until #484 is merged | The same | Reset; if it stays, Anand |
 
 ## The shown patients
 
 | Patient | What's there |
 |---|---|
 | **Kaia401 Lindgren118** | The demo visit's new patient, booked right after Linda; demo.patient's portal account |
-| **Robert Miller** | The clinician AI workspace's patient: three years of diabetes, hypertension and high cholesterol care (eight visits from November 2023); amoxicillin allergy; metformin, lisinopril, atorvastatin; 25 lab reports, 8 HbA1c values (2 point-of-care); a foot exam (2023), an eye exam (2024), a colonoscopy (2019), influenza (Oct 2025) and PCV20 (2024) vaccines; 4 open care gaps on 11 Dec 2026 |
+| **Robert Miller** | The clinician AI workspace's patient: three years of diabetes, hypertension and high cholesterol care (eight visits from November 2023); amoxicillin allergy; metformin, lisinopril, atorvastatin; 25 lab reports, 8 HbA1c values (2 point-of-care); a foot exam (2023), an eye exam (2024), a colonoscopy (2019), influenza (Oct 2025) and PCV20 (2024) vaccines; 4 open care gaps on 15 Dec 2026 (the demo day) |
 | **Linda Thompson** | Chronic low back pain; 5 lab reports, a lumbar spine MRI; a portal account |
 | **James Wilson** | Asthma; aspirin allergy; 6 lab reports, a chest X-ray; a portal account |
 | **Patricia Davis** | Breast cancer on anastrozole; 8 lab reports, a mammogram and a bone density scan |
