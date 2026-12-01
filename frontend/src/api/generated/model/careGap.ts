@@ -15,44 +15,49 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type { CareGapRecordRef } from './careGapRecordRef';
+import type { CareGapReviewStatus } from './careGapReviewStatus';
 import type { CareGapStatus } from './careGapStatus';
 import type { Date } from './date';
 import type { GuidanceSource } from './guidanceSource';
 
 /**
- * One result of a fixed care-gap rule (D99, D127), computed on read.
+ * One care-gap rule that applies to the patient, with its status (D99, D127), computed on read from `admin.care_gaps()` (#484).
  */
 export interface CareGap {
   /**
-     * The rule, for example `diabetes-eye-exam`, `diabetes-urine-albumin`, `flu-vaccine-season`.
+     * The rule's code, for example `diabetes-hba1c`, `diabetes-urine-acr`, `diabetes-eye-exam`, `diabetes-foot-exam`, `influenza-vaccine`.
      * @maxLength 64
      * @pattern ^[a-z0-9][a-z0-9-]{1,63}$
      */
   ruleId: string;
   /**
-     * `diabetes` (diabetes care) or `preventive` (vaccines and screenings).
-     * @maxLength 16
-     */
-  category: string;
-  /**
-     * What is due, in words, for example "Diabetic foot exam".
+     * The rule's name, for example "Diabetic foot exam".
      * @maxLength 200
      */
   title: string;
-  /** `due` (falls due within 30 days or is due now) or `overdue` (past due). */
+  /** `met`, `due` (within 30 days of `nextDueDate`), `overdue` (after it, or never done) or `unknown` (a matching record without a readable date, or a chart without the age or sex the rule needs). */
   status: CareGapStatus;
-  /** When it fell or falls due; absent when it was never done and the rule has no start date. */
-  dueSince?: Date;
+  /**
+     * Why, in words.
+     * @maxLength 500
+     */
+  statusReason: string;
   /** When it was last done; absent when never. */
   lastDoneDate?: Date;
-  /** The record of the last time, when there is one. */
-  lastDone?: CareGapRecordRef;
+  /** When it is next due; absent when it was never done. */
+  nextDueDate?: Date;
   /**
-     * The records that make the rule apply, for example the diabetes Condition, or the Patient for age rules.
-     * @minItems 1
+     * The records that show it done (the latest first). Empty when never done.
+     * @maxItems 20
+     */
+  evidence: CareGapRecordRef[];
+  /**
+     * The records that make the rule apply, for example the diabetes Condition. Empty for an age-only rule.
      * @maxItems 10
      */
-  appliesBecause: CareGapRecordRef[];
+  populationEvidence: CareGapRecordRef[];
   /** The public-domain source the rule follows. */
   source: GuidanceSource;
+  /** Whether the clinical advisors have reviewed the rule (Q38). Screens label an unreviewed rule as such. */
+  reviewStatus: CareGapReviewStatus;
 }

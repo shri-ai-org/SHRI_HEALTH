@@ -11224,7 +11224,7 @@ paths:
     get:
       operationId: listCareGaps
       summary: Run the care-gap rules on a patient's chart
-      description: 'Care gaps (D127): fixed rules for diabetes care and preventive care run on the chart, for example HbA1c at least every 6 months, a diabetic eye exam, urine albumin-creatinine ratio, a diabetic foot exam and eGFR each yearly, the seasonal flu vaccine (CDC/ACIP) and USPSTF screenings by age and sex. **Fixed rules in code, each with its tests; never AI** (D99): the Copilot only explains their results (`createChartQuestion` with `care-gaps`) and never adds, ranks or suppresses one. Each gap names its rule, why the rule applies (the records it rests on), when it was last done (the record, when there is one) and its public-domain source; the ADA Standards of Care are not used. Computed on every read; nothing is stored. Entered-in-error records never count. Intervals are confirmed by the clinical advisors (Q38). **Each rule reads its inputs through their own module''s service with the caller''s permissions, facility scope and restricted-chart check** (for example results need `results:read`, procedures and immunizations their own read permissions); a rule whose inputs the caller may not read is not run, is left out, and the list says `partial: true`. A gap never reveals a record the caller could not open directly.'
+      description: 'Care gaps (D127): the fixed care-gap rules (`admin.care_gaps()`, #484) run on the chart: for diabetes, HbA1c every 6 months; urine albumin-creatinine ratio, kidney function, eye exam, foot exam and lipids every 12 months; blood pressure at every visit; preventive, the influenza vaccine yearly (CDC/ACIP), the pneumococcal vaccine from 65 and colorectal screening from 45 to 75 (USPSTF). **Fixed rules in code, each with its tests; never AI** (D99): the Copilot only explains their results (`createChartQuestion` with `care-gaps`) and never adds, ranks or suppresses one. Each rule that applies is returned with its status, why it applies, when it was last and is next due, the records behind it, its public-domain source and its review status; the ADA Standards of Care are not used. Computed on every read; nothing is stored. Entered-in-error records never count. Intervals are confirmed by the clinical advisors (Q38). **Each rule reads its inputs through their own module''s service with the caller''s permissions, facility scope and restricted-chart check** (for example results need `results:read`, procedures and immunizations their own read permissions); a rule whose inputs the caller may not read is not run, is left out, and the list says `partial: true`. A gap never reveals a record the caller could not open directly.'
       tags:
         - history
       x-owner: anand
@@ -11262,20 +11262,21 @@ paths:
                     partial: false
                     gaps:
                       - ruleId: diabetes-eye-exam
-                        category: diabetes
                         title: Diabetic eye exam
                         status: overdue
-                        dueSince: '2025-11-14'
-                        lastDoneDate: '2024-11-14'
-                        lastDone:
-                          resourceType: Procedure
-                          resourceId: 9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a
-                        appliesBecause:
+                        statusReason: Last diabetic eye exam more than 12 months ago.
+                        lastDoneDate: '2024-08-20'
+                        nextDueDate: '2025-08-20'
+                        evidence:
+                          - resourceType: Procedure
+                            resourceId: 9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a
+                        populationEvidence:
                           - resourceType: Condition
                             resourceId: 0e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b
                         source:
-                          publisher: nih
-                          citation: NIDDK, Diabetic eye disease
+                          text: NIH (NIDDK)
+                          citation: Diabetic eye disease, NIDDK
+                        reviewStatus: to-be-reviewed-by-a-clinician
         '401':
           $ref: '#/components/responses/Unauthorized'
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
@@ -33289,96 +33290,95 @@ components:
           description: The record's ID.
           x-phi: internal-id
     GuidanceSource:
-      description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care.'
+      description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care. Matches the rules'' stored `source_text` and `source_citation`.'
       type: object
       required:
-        - publisher
+        - text
         - citation
       properties:
-        publisher:
+        text:
           type: string
-          maxLength: 16
-          x-extensible-enum:
-            - uspstf
-            - cdc-acip
-            - nih
-            - fda-label
-          description: Who publishes it.
+          maxLength: 200
+          description: The source, for example "USPSTF 2021", "CDC/ACIP 2025", "NIH (NIDDK)" or "FDA label".
           x-phi: none
         citation:
           type: string
           maxLength: 300
-          description: The recommendation, schedule or label section and its date, for example "Metformin label, 5.1 Lactic acidosis (2024)".
-          x-phi: none
-        url:
-          type: string
-          format: uri
-          maxLength: 500
-          description: Where to read it, on the publisher's own site.
+          description: The recommendation, schedule or label section and its date.
           x-phi: none
     CareGap:
-      description: One result of a fixed care-gap rule (D99, D127), computed on read.
+      description: One care-gap rule that applies to the patient, with its status (D99, D127), computed on read from `admin.care_gaps()` (#484).
       type: object
       required:
         - ruleId
-        - category
         - title
         - status
-        - appliesBecause
+        - statusReason
+        - evidence
+        - populationEvidence
         - source
+        - reviewStatus
       properties:
         ruleId:
           type: string
           pattern: ^[a-z0-9][a-z0-9-]{1,63}$
           maxLength: 64
-          description: The rule, for example `diabetes-eye-exam`, `diabetes-urine-albumin`, `flu-vaccine-season`.
-          x-phi: none
-        category:
-          type: string
-          maxLength: 16
-          x-extensible-enum:
-            - diabetes
-            - preventive
-          description: '`diabetes` (diabetes care) or `preventive` (vaccines and screenings).'
+          description: The rule's code, for example `diabetes-hba1c`, `diabetes-urine-acr`, `diabetes-eye-exam`, `diabetes-foot-exam`, `influenza-vaccine`.
           x-phi: none
         title:
           type: string
           maxLength: 200
-          description: What is due, in words, for example "Diabetic foot exam".
+          description: The rule's name, for example "Diabetic foot exam".
           x-phi: none
         status:
           type: string
           enum:
+            - met
             - due
             - overdue
-          description: '`due` (falls due within 30 days or is due now) or `overdue` (past due).'
+            - unknown
+          description: '`met`, `due` (within 30 days of `nextDueDate`), `overdue` (after it, or never done) or `unknown` (a matching record without a readable date, or a chart without the age or sex the rule needs).'
           x-phi: clinical
-        dueSince:
-          $ref: '#/components/schemas/Date'
-          description: When it fell or falls due; absent when it was never done and the rule has no start date.
+        statusReason:
+          type: string
+          maxLength: 500
+          description: Why, in words.
           x-phi: clinical
         lastDoneDate:
           $ref: '#/components/schemas/Date'
           description: When it was last done; absent when never.
           x-phi: clinical
-        lastDone:
-          $ref: '#/components/schemas/CareGapRecordRef'
-          description: The record of the last time, when there is one.
-          x-phi: internal-id
-        appliesBecause:
+        nextDueDate:
+          $ref: '#/components/schemas/Date'
+          description: When it is next due; absent when it was never done.
+          x-phi: clinical
+        evidence:
           type: array
-          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/CareGapRecordRef'
+          description: The records that show it done (the latest first). Empty when never done.
+          x-phi: internal-id
+        populationEvidence:
+          type: array
           maxItems: 10
           items:
             $ref: '#/components/schemas/CareGapRecordRef'
-          description: The records that make the rule apply, for example the diabetes Condition, or the Patient for age rules.
+          description: The records that make the rule apply, for example the diabetes Condition. Empty for an age-only rule.
           x-phi: internal-id
         source:
           $ref: '#/components/schemas/GuidanceSource'
           description: The public-domain source the rule follows.
           x-phi: none
+        reviewStatus:
+          type: string
+          enum:
+            - to-be-reviewed-by-a-clinician
+            - reviewed-by-a-clinician
+          description: Whether the clinical advisors have reviewed the rule (Q38). Screens label an unreviewed rule as such.
+          x-phi: none
     CareGapList:
-      description: The care-gap rules' results for one patient (D127). Only open gaps are listed.
+      description: 'The care-gap rules that apply to one patient, with their status (D127): `met` rules included, so the screen can show what is up to date.'
       type: object
       required:
         - patientId
@@ -33399,7 +33399,7 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/CareGap'
-          description: The open gaps, overdue first. Empty when none.
+          description: The rules that apply, overdue first, then due, unknown and met. Empty when none applies.
           x-phi: clinical
         partial:
           type: boolean

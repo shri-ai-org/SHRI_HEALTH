@@ -125,6 +125,7 @@ export * from './cardSessionStatus';
 export * from './careGap';
 export * from './careGapList';
 export * from './careGapRecordRef';
+export * from './careGapReviewStatus';
 export * from './careGapStatus';
 export * from './chartAnswer';
 export * from './chartAnswerStatement';

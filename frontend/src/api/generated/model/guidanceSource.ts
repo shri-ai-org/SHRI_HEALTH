@@ -16,22 +16,17 @@
  */
 
 /**
- * The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care.
+ * The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care. Matches the rules' stored `source_text` and `source_citation`.
  */
 export interface GuidanceSource {
   /**
-     * Who publishes it.
-     * @maxLength 16
+     * The source, for example "USPSTF 2021", "CDC/ACIP 2025", "NIH (NIDDK)" or "FDA label".
+     * @maxLength 200
      */
-  publisher: string;
+  text: string;
   /**
-     * The recommendation, schedule or label section and its date, for example "Metformin label, 5.1 Lactic acidosis (2024)".
+     * The recommendation, schedule or label section and its date.
      * @maxLength 300
      */
   citation: string;
-  /**
-     * Where to read it, on the publisher's own site.
-     * @maxLength 500
-     */
-  url?: string;
 }

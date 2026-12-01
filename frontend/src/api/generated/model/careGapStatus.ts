@@ -16,12 +16,14 @@
  */
 
 /**
- * `due` (falls due within 30 days or is due now) or `overdue` (past due).
+ * `met`, `due` (within 30 days of `nextDueDate`), `overdue` (after it, or never done) or `unknown` (a matching record without a readable date, or a chart without the age or sex the rule needs).
  */
 export type CareGapStatus = typeof CareGapStatus[keyof typeof CareGapStatus];
 
 
 export const CareGapStatus = {
+  met: 'met',
   due: 'due',
   overdue: 'overdue',
+  unknown: 'unknown',
 } as const;

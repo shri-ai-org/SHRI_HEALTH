@@ -19,7 +19,7 @@ import type { Id } from './id';
 import type { Timestamp } from './timestamp';
 
 /**
- * The care-gap rules' results for one patient (D127). Only open gaps are listed.
+ * The care-gap rules that apply to one patient, with their status (D127): `met` rules included, so the screen can show what is up to date.
  */
 export interface CareGapList {
   /** The patient. */
@@ -27,7 +27,7 @@ export interface CareGapList {
   /** When the rules ran. */
   evaluatedAt: Timestamp;
   /**
-     * The open gaps, overdue first. Empty when none.
+     * The rules that apply, overdue first, then due, unknown and met. Empty when none applies.
      * @maxItems 100
      */
   gaps: CareGap[];
