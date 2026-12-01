@@ -1,10 +1,10 @@
-"""The simulated payer and pharmacy for the demo (D95, D99): outbox adapters that answer the
+"""The simulated payer, pharmacy and lab for the demo (D95, D99): outbox adapters that answer the
 message themselves and post the signed reply back to our own partner callbacks.
 
 Enabled only with SIMULATED_PARTNERS=true, which settings refuse in production. An endpoint uses
-them by its adapter key (admin.integration_endpoint.adapter): `simulated-clearinghouse` or
-`simulated-erx`. Sending is the same as for a real partner: the module's builder makes the
-request from the IDs in the outbox row (outbound.py), then the reply goes to
+them by its adapter key (admin.integration_endpoint.adapter): `simulated-clearinghouse`,
+`simulated-erx` or `simulated-lab`. Sending is the same as for a real partner: the module's
+builder makes the request from the IDs in the outbox row (outbound.py), then the reply goes to
 {SIMULATED_PARTNER_CALLBACK_URL}/hooks/<partner>, signed with that partner's hook secret, after a
 short delay so the send commits first, as a real partner's answer arrives later.
 
@@ -14,6 +14,10 @@ The answers are fixed rules on synthetic data, never on anything real:
   $1,500.00 deductible with $640.00 left, 20% coinsurance and a $5,000.00 out-of-pocket limit.
 - **Pharmacy (RxStatus):** a medication whose description contains `REJECT` is rejected (not
   stocked); any other is accepted.
+- **Lab and imaging center (LabOrder):** takes every new order (`NW`) and cancel (`CA`) built in
+  the LabOrder shape and answers with its own message ID (`SIM-LAB-…`), which the orders
+  module's send hook files as `sent`. It posts nothing back yet: its acknowledgement and results
+  (LabOrderStatus, LabResult) come with the /hooks/lab receiver.
 """
 
 import asyncio
@@ -34,7 +38,8 @@ from app.integration.worker import Delivered, DeliveryError, OutboundMessage
 log = logging.getLogger(__name__)
 
 REPLY_DELAY_SECONDS = 1.0
-ADAPTERS = {"simulated-clearinghouse": "clearinghouse", "simulated-erx": "erx"}
+ADAPTERS = {"simulated-clearinghouse": "clearinghouse", "simulated-erx": "erx",
+            "simulated-lab": "lab"}
 
 
 def _now() -> str:
@@ -96,6 +101,15 @@ def pharmacy_answer(request: dict[str, Any]) -> dict[str, Any]:
 ANSWERS = {"clearinghouse": payer_answer, "erx": pharmacy_answer}
 
 
+def lab_accepts(request: dict[str, Any]) -> str:
+    """The simulated lab and imaging center takes a LabOrder (NW or CA) and returns its own
+    message ID. Anything not in the LabOrder shape can never be taken: a permanent failure."""
+    control = request.get("orderControl")
+    if request.get("messageType") != "LabOrder" or control not in ("NW", "CA"):
+        raise DeliveryError("invalid-message", permanent=True)
+    return f"SIM-LAB-{uuid4().hex[:16].upper()}"
+
+
 class SimulatedPartner:
     """An outbox adapter that is also the partner (see the module docstring)."""
 
@@ -117,6 +131,8 @@ class SimulatedPartner:
                                   dict(message.payload))
         except NoBuilder:
             raise DeliveryError("no-builder", permanent=True) from None
+        if self._partner == "lab":  # no reply to post until the /hooks/lab receiver exists
+            return Delivered(control_id=lab_accepts(request))
         reply = ANSWERS[self._partner](request)
         body = json.dumps(reply, separators=(",", ":")).encode()
         headers = sign(self._settings, self._partner, reply["responseId"], message.tenant_id, body)
