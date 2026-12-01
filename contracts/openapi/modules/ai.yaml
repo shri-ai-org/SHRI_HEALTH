@@ -929,7 +929,11 @@ paths:
         carry `suggestedActions`: **drafts, never actions**. Nothing is created until the clinician confirms one, one at a
         time, through the action''s own endpoint (`POST /orders`, `POST /referrals`, `PUT /encounters/{encounterId}/follow-up`),
         and `canCreateDraft` is true only for MD and APP; RN and MA see the suggestions but cannot create the drafts. "Prepare
-        today''s note" is `POST /ai/note-drafts` with `includeChartHistory`.'
+        today''s note" is `POST /ai/note-drafts` with `includeChartHistory`. **Switches:** every intent needs `chart-summary`;
+        `medication-concerns` also needs `medication-assistance`, and `investigations` and `follow-up-plan` also need `order-suggestion`
+        (the clinic''s existing AI features); otherwise `409 feature-disabled` names the missing one. `lab-trend` reads the
+        series through the database''s lab-series helper (#485), whose LOINC aliases count HbA1c under `4548-4`, `17856-6`
+        and `4549-2`.'
       tags:
       - ai
       x-owner: vimal
@@ -2186,13 +2190,16 @@ components:
           x-phi: none
     AiFeature:
       description: 'An AI feature with its own switch (FRS §3.4): `ambient-documentation` (AI-01: audio, transcript, note
-        draft) and `chart-summary` (AI-02). An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68),
+        draft), `chart-summary` (AI-02 and the Copilot), `medication-assistance` (the Copilot''s medication explanations,
+        D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68),
         so screens show an unknown value as it is.'
       type: string
       maxLength: 64
       x-extensible-enum:
       - ambient-documentation
       - chart-summary
+      - medication-assistance
+      - order-suggestion
     AiConfidence:
       description: 'The qualitative confidence band every AI output carries (FRS §3.4; D70): `high`, `medium` or `low`. Never
         a number.'
@@ -3146,6 +3153,15 @@ components:
           maxLength: 8
           description: The laboratory's flag as stored (`H`, `L`, `N`, `HH`, `LL`), when there is one.
           x-phi: clinical
+        referenceRange:
+          type: string
+          maxLength: 64
+          description: The laboratory's reference range as stored, for example "4.0-5.6", when there is one.
+          x-phi: clinical
+        reportId:
+          $ref: ../components/schemas/Id.yaml
+          description: The report (`DiagnosticReport`) the result belongs to.
+          x-phi: internal-id
     LabTrend:
       description: 'A lab series for the Copilot''s trend chart (D127), oldest first, read from the patient''s final, amended
         or corrected observations with that LOINC code (at most 40, the most recent). Entered-in-error results are never

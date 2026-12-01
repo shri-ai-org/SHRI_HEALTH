@@ -41,4 +41,11 @@ export interface LabTrendPoint {
      * @maxLength 8
      */
   interpretation?: string;
+  /**
+     * The laboratory's reference range as stored, for example "4.0-5.6", when there is one.
+     * @maxLength 64
+     */
+  referenceRange?: string;
+  /** The report (`DiagnosticReport`) the result belongs to. */
+  reportId?: Id;
 }

@@ -14946,7 +14946,7 @@ paths:
     post:
       operationId: createChartQuestion
       summary: Ask a question about a patient's chart
-      description: 'Chart question and answer (FRS §3.4; the screens'' AI bubble): a question in plain words, with the page it is asked from. Returns `202` and an operation of kind `ai.chart-answer`; its result is the answer (`GET /ai/chart-answers/{chartAnswerId}`). The gateway reads the chart within the caller''s own request, through each module''s service, with the same permissions, facility scope and restricted-chart check as the caller''s own reads, audited as `ai`. A part the caller may not read is never read. **The front desk gets scheduling answers only**: for a role without clinical read permissions, only the patient''s appointments are read, never clinical data. The model answers only from the records it was given: every statement cites at least one of them, a statement that cites none is dropped, and when the chart does not answer the question the answer says so (`insufficientEvidence`). The answer is AI output, never part of the chart, and readable by its requester only. The question and the answer are never logged. Governed by the `chart-summary` switch: refused with `409 feature-disabled` while AI or `chart-summary` is off for the clinic. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected`. **Clinical Copilot (D127):** an optional `intent` names one of the workspace''s questions (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`, `follow-up-plan`); without it the question is `free-text`. For `lab-trend` the answer also carries `labTrend`, the series read from the observations (never produced by the model), for the screen to draw. For `medication-concerns` and `care-gaps` the fixed rules run first (`GET /patients/{patientId}/medication-alerts`, `GET /patients/{patientId}/care-gaps`; D99) and the model only explains their results, each statement naming its `ruleId`; it never adds, ranks or suppresses a rule result. For `investigations` and `follow-up-plan` the answer may carry `suggestedActions`: **drafts, never actions**. Nothing is created until the clinician confirms one, one at a time, through the action''s own endpoint (`POST /orders`, `POST /referrals`, `PUT /encounters/{encounterId}/follow-up`), and `canCreateDraft` is true only for MD and APP; RN and MA see the suggestions but cannot create the drafts. "Prepare today''s note" is `POST /ai/note-drafts` with `includeChartHistory`.'
+      description: 'Chart question and answer (FRS §3.4; the screens'' AI bubble): a question in plain words, with the page it is asked from. Returns `202` and an operation of kind `ai.chart-answer`; its result is the answer (`GET /ai/chart-answers/{chartAnswerId}`). The gateway reads the chart within the caller''s own request, through each module''s service, with the same permissions, facility scope and restricted-chart check as the caller''s own reads, audited as `ai`. A part the caller may not read is never read. **The front desk gets scheduling answers only**: for a role without clinical read permissions, only the patient''s appointments are read, never clinical data. The model answers only from the records it was given: every statement cites at least one of them, a statement that cites none is dropped, and when the chart does not answer the question the answer says so (`insufficientEvidence`). The answer is AI output, never part of the chart, and readable by its requester only. The question and the answer are never logged. Governed by the `chart-summary` switch: refused with `409 feature-disabled` while AI or `chart-summary` is off for the clinic. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected`. **Clinical Copilot (D127):** an optional `intent` names one of the workspace''s questions (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`, `follow-up-plan`); without it the question is `free-text`. For `lab-trend` the answer also carries `labTrend`, the series read from the observations (never produced by the model), for the screen to draw. For `medication-concerns` and `care-gaps` the fixed rules run first (`GET /patients/{patientId}/medication-alerts`, `GET /patients/{patientId}/care-gaps`; D99) and the model only explains their results, each statement naming its `ruleId`; it never adds, ranks or suppresses a rule result. For `investigations` and `follow-up-plan` the answer may carry `suggestedActions`: **drafts, never actions**. Nothing is created until the clinician confirms one, one at a time, through the action''s own endpoint (`POST /orders`, `POST /referrals`, `PUT /encounters/{encounterId}/follow-up`), and `canCreateDraft` is true only for MD and APP; RN and MA see the suggestions but cannot create the drafts. "Prepare today''s note" is `POST /ai/note-drafts` with `includeChartHistory`. **Switches:** every intent needs `chart-summary`; `medication-concerns` also needs `medication-assistance`, and `investigations` and `follow-up-plan` also need `order-suggestion` (the clinic''s existing AI features); otherwise `409 feature-disabled` names the missing one. `lab-trend` reads the series through the database''s lab-series helper (#485), whose LOINC aliases count HbA1c under `4548-4`, `17856-6` and `4549-2`.'
       tags:
         - ai
       x-owner: vimal
@@ -32249,12 +32249,14 @@ components:
           description: Title. Defaults to the template's or the note type's name.
           x-phi: clinical
     AiFeature:
-      description: 'An AI feature with its own switch (FRS §3.4): `ambient-documentation` (AI-01: audio, transcript, note draft) and `chart-summary` (AI-02). An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68), so screens show an unknown value as it is.'
+      description: 'An AI feature with its own switch (FRS §3.4): `ambient-documentation` (AI-01: audio, transcript, note draft), `chart-summary` (AI-02 and the Copilot), `medication-assistance` (the Copilot''s medication explanations, D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68), so screens show an unknown value as it is.'
       type: string
       maxLength: 64
       x-extensible-enum:
         - ambient-documentation
         - chart-summary
+        - medication-assistance
+        - order-suggestion
     AiConfidence:
       description: 'The qualitative confidence band every AI output carries (FRS §3.4; D70): `high`, `medium` or `low`. Never a number.'
       type: string
@@ -35253,6 +35255,15 @@ components:
           maxLength: 8
           description: The laboratory's flag as stored (`H`, `L`, `N`, `HH`, `LL`), when there is one.
           x-phi: clinical
+        referenceRange:
+          type: string
+          maxLength: 64
+          description: The laboratory's reference range as stored, for example "4.0-5.6", when there is one.
+          x-phi: clinical
+        reportId:
+          $ref: '#/components/schemas/Id'
+          description: The report (`DiagnosticReport`) the result belongs to.
+          x-phi: internal-id
     LabTrend:
       description: A lab series for the Copilot's trend chart (D127), oldest first, read from the patient's final, amended or corrected observations with that LOINC code (at most 40, the most recent). Entered-in-error results are never included.
       type: object
