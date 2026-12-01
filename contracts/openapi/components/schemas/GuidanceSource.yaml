@@ -1,0 +1,29 @@
+description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label,
+  each recorded in the license exceptions register. Never the ADA Standards of Care.'
+type: object
+required:
+- publisher
+- citation
+properties:
+  publisher:
+    type: string
+    maxLength: 16
+    x-extensible-enum:
+    - uspstf
+    - cdc-acip
+    - nih
+    - fda-label
+    description: Who publishes it.
+    x-phi: none
+  citation:
+    type: string
+    maxLength: 300
+    description: The recommendation, schedule or label section and its date, for example "Metformin label, 5.1 Lactic
+      acidosis (2024)".
+    x-phi: none
+  url:
+    type: string
+    format: uri
+    maxLength: 500
+    description: Where to read it, on the publisher's own site.
+    x-phi: none

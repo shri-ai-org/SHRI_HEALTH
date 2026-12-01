@@ -1479,6 +1479,17 @@
    "path": "/api/v1/booking/providers",
    "permission": "scheduling-reference:read"
   },
+  "listCareGaps": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/care-gaps",
+   "permission": "problems:read"
+  },
   "listConsentRequirements": {
    "audit": {
     "action": "R",

@@ -11213,6 +11213,83 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
           description: 500. `internal-error` (unexpected error).
+  /patients/{patientId}/care-gaps:
+    parameters:
+      - name: patientId
+        in: path
+        required: true
+        description: Patient ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      operationId: listCareGaps
+      summary: Run the care-gap rules on a patient's chart
+      description: 'Care gaps (D127): fixed rules for diabetes care and preventive care run on the chart, for example HbA1c at least every 6 months, a diabetic eye exam, urine albumin-creatinine ratio, a diabetic foot exam and eGFR each yearly, the seasonal flu vaccine (CDC/ACIP) and USPSTF screenings by age and sex. **Fixed rules in code, each with its tests; never AI** (D99): the Copilot only explains their results (`createChartQuestion` with `care-gaps`) and never adds, ranks or suppresses one. Each gap names its rule, why the rule applies (the records it rests on), when it was last done (the record, when there is one) and its public-domain source; the ADA Standards of Care are not used. Computed on every read; nothing is stored. Entered-in-error records never count. Intervals are confirmed by the clinical advisors (Q38).'
+      tags:
+        - history
+      x-owner: anand
+      x-permission: problems:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: patientId
+      x-storage: clinical
+      x-release: P0
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The rule results.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CareGapList'
+              examples:
+                eyeExam:
+                  summary: An overdue diabetic eye exam
+                  value:
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    evaluatedAt: '2026-12-01T16:00:00Z'
+                    gaps:
+                      - ruleId: diabetes-eye-exam
+                        category: diabetes
+                        title: Diabetic eye exam
+                        status: overdue
+                        dueSince: '2025-11-14'
+                        lastDoneDate: '2024-11-14'
+                        lastDone:
+                          resourceType: Procedure
+                          resourceId: 9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a
+                        appliesBecause:
+                          - resourceType: Condition
+                            resourceId: 0e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b
+                        source:
+                          publisher: nih
+                          citation: NIDDK, Diabetic eye disease
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `problems:read`); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such patient in this clinic or the user's facilities).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
   /patients/{patientId}/problems:
     parameters:
       - name: patientId
@@ -33193,6 +33270,135 @@ components:
           $ref: '#/components/schemas/Cursor'
           description: Cursor for the next page. Absent on the last page.
           x-phi: none
+    CareGapRecordRef:
+      description: A chart record a care-gap result rests on (FHIR resource type and our ID).
+      type: object
+      required:
+        - resourceType
+        - resourceId
+      properties:
+        resourceType:
+          type: string
+          pattern: ^[A-Z][A-Za-z]{2,63}$
+          maxLength: 64
+          description: '`Condition`, `Observation`, `Procedure`, `Immunization`, `Encounter` or `Patient`.'
+          x-phi: none
+        resourceId:
+          $ref: '#/components/schemas/Id'
+          description: The record's ID.
+          x-phi: internal-id
+    GuidanceSource:
+      description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care.'
+      type: object
+      required:
+        - publisher
+        - citation
+      properties:
+        publisher:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+            - uspstf
+            - cdc-acip
+            - nih
+            - fda-label
+          description: Who publishes it.
+          x-phi: none
+        citation:
+          type: string
+          maxLength: 300
+          description: The recommendation, schedule or label section and its date, for example "Metformin label, 5.1 Lactic acidosis (2024)".
+          x-phi: none
+        url:
+          type: string
+          format: uri
+          maxLength: 500
+          description: Where to read it, on the publisher's own site.
+          x-phi: none
+    CareGap:
+      description: One result of a fixed care-gap rule (D99, D127), computed on read.
+      type: object
+      required:
+        - ruleId
+        - category
+        - title
+        - status
+        - appliesBecause
+        - source
+      properties:
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: The rule, for example `diabetes-eye-exam`, `diabetes-urine-albumin`, `flu-vaccine-season`.
+          x-phi: none
+        category:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+            - diabetes
+            - preventive
+          description: '`diabetes` (diabetes care) or `preventive` (vaccines and screenings).'
+          x-phi: none
+        title:
+          type: string
+          maxLength: 200
+          description: What is due, in words, for example "Diabetic foot exam".
+          x-phi: none
+        status:
+          type: string
+          enum:
+            - due
+            - overdue
+          description: '`due` (falls due within 30 days or is due now) or `overdue` (past due).'
+          x-phi: clinical
+        dueSince:
+          $ref: '#/components/schemas/Date'
+          description: When it fell or falls due; absent when it was never done and the rule has no start date.
+          x-phi: clinical
+        lastDoneDate:
+          $ref: '#/components/schemas/Date'
+          description: When it was last done; absent when never.
+          x-phi: clinical
+        lastDone:
+          $ref: '#/components/schemas/CareGapRecordRef'
+          description: The record of the last time, when there is one.
+          x-phi: internal-id
+        appliesBecause:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/CareGapRecordRef'
+          description: The records that make the rule apply, for example the diabetes Condition, or the Patient for age rules.
+          x-phi: internal-id
+        source:
+          $ref: '#/components/schemas/GuidanceSource'
+          description: The public-domain source the rule follows.
+          x-phi: none
+    CareGapList:
+      description: The care-gap rules' results for one patient (D127). Only open gaps are listed.
+      type: object
+      required:
+        - patientId
+        - evaluatedAt
+        - gaps
+      properties:
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient.
+          x-phi: internal-id
+        evaluatedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the rules ran.
+          x-phi: none
+        gaps:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CareGap'
+          description: The open gaps, overdue first. Empty when none.
+          x-phi: clinical
     Problem-2:
       description: 'A problem-list entry: a Condition with category `problem-list-item`, separate from encounter diagnoses (FRS FR-PAT-03; US Core Condition Problems and Health Concerns).'
       type: object

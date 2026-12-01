@@ -292,6 +292,8 @@ paths:
     $ref: 'modules/encounters.yaml#/paths/~1cosign-rules~1{cosignRuleId}'
   /patients/{patientId}/timeline:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1timeline'
+  /patients/{patientId}/care-gaps:
+    $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1care-gaps'
   /patients/{patientId}/problems:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1problems'
   /patients/{patientId}/problems/{problemId}:
