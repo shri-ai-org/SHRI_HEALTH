@@ -88,7 +88,7 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | **Maria Gonzalez** | COPD and knee osteoarthritis; 2 lab reports, a chest X-ray and knee X-rays; a portal account |
 | Emily Carter, Daniel Brooks, Sofia Ramirez, Michael Chen, Aisha Johnson | Registration and insurance only, no clinical history, by design |
 
-**Seeded results:** 69 studies for the six history patients, each ordered at a past visit and reported a few hours after collection (Robert Miller's two point-of-care HbA1c tests ten minutes after, by the practice). Lab results carry UCUM units, reference ranges and `H`/`L` flags. Imaging reports are text only: the impression plus the technique and findings, with no images. The screens show each code's short clinical name ("Lipid panel", "LDL cholesterol (calculated)"); the coding keeps the LOINC code and its long name.
+**Seeded results:** 69 studies for the six history patients, each ordered at a past visit and reported a few hours after collection; Robert Miller's two point-of-care HbA1c tests ten minutes after, by the practice, and the draws his notes quote on the morning of the visit, reported before the note is signed. Lab results carry UCUM units, reference ranges and `H`/`L` flags. Imaging reports are text only: the impression plus the technique and findings, with no images. The screens show each code's short clinical name ("Lipid panel", "LDL cholesterol (calculated)"); the coding keeps the LOINC code and its long name.
 
 ## The three alert scenarios (prescribing, as demo.doctor)
 
