@@ -25,9 +25,10 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.permissions import ROLE_PERMISSIONS
 from app.db.base import (
     AdminMixin,
     Base,
@@ -50,16 +51,28 @@ EMBEDDING_DIM = 1024   # Qwen3-Embedding-0.6B
 RESOURCE_TYPE = "resource_type ~ '^[A-Z][A-Za-z]{2,63}$'"
 
 
+#: The staff role codes a feature can be switched on for: exactly core's (ROLE_PERMISSIONS).
+#: A new role code needs a migration that rewrites ck_ai_feature_setting_roles_codes (0037).
+STAFF_ROLE_CODES = tuple(sorted(ROLE_PERMISSIONS))
+
+
 class AIFeatureSetting(Base, AdminMixin):
-    """Feature-level kill switch (the tenant-level switch is tenant.ai_enabled)."""
+    """Feature-level kill switch (the tenant-level switch is tenant.ai_enabled). ``roles`` is the
+    contract's AiFeatureSetting.roles (D125, migration 0037): the staff roles the feature is on
+    for; empty means not set per role (the API applies the feature's default)."""
     __tablename__ = "ai_feature_setting"
     __table_args__ = (UniqueConstraint("tenant_id", "feature"),
                       CheckConstraint("is_enabled OR reason IS NOT NULL",
-                                      name="disabled_has_reason"))
+                                      name="disabled_has_reason"),
+                      CheckConstraint("roles <@ ARRAY[" + ", ".join(
+                          f"'{c}'" for c in STAFF_ROLE_CODES) + "]::varchar[]",
+                                      name="roles_codes"))
 
     feature: Mapped[AIFeature] = mapped_column(enum_type(AIFeature), nullable=False)
     is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     reason: Mapped[str | None] = mapped_column(String(500))
+    roles: Mapped[list[str]] = mapped_column(ARRAY(String(10)), nullable=False, default=list,
+                                             server_default=text("'{}'"))
 
 
 class PromptTemplate(Base, UUIDPKMixin, OptionalTenantMixin, TimestampMixin):
