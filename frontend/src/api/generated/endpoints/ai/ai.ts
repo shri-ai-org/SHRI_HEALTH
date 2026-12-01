@@ -34,6 +34,7 @@ import type {
   CreateCodingSuggestionHeaders,
   CreateDifferentialHeaders,
   CreateEncounterAudioHeaders,
+  CreateHistorySearchTranslationHeaders,
   CreateMorningBriefHeaders,
   CreateNoteDraftHeaders,
   CreateTranscriptionHeaders,
@@ -44,6 +45,8 @@ import type {
   Differential,
   DifferentialCreate,
   ForbiddenResponse,
+  HistorySearchTranslation,
+  HistorySearchTranslationCreate,
   Id,
   InternalErrorResponse,
   ListSuggestedQuestionsParams,
@@ -570,6 +573,157 @@ export const getGetChartSummaryUrl = (chartSummaryId: Id,) => {
 export const getChartSummary = async (chartSummaryId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getChartSummaryResponse> => {
 
   return apiFetch<getChartSummaryResponse>(getGetChartSummaryUrl(chartSummaryId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createHistorySearchTranslationResponse202 = {
+  data: Operation
+  status: 202
+}
+
+export type createHistorySearchTranslationResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createHistorySearchTranslationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createHistorySearchTranslationResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createHistorySearchTranslationResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type createHistorySearchTranslationResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type createHistorySearchTranslationResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createHistorySearchTranslationResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type createHistorySearchTranslationResponseSuccess = (createHistorySearchTranslationResponse202) & {
+  headers: Headers;
+};
+export type createHistorySearchTranslationResponseError = (createHistorySearchTranslationResponse400 | createHistorySearchTranslationResponse401 | createHistorySearchTranslationResponse403 | createHistorySearchTranslationResponse409 | createHistorySearchTranslationResponse422 | createHistorySearchTranslationResponse429 | createHistorySearchTranslationResponse500) & {
+  headers: Headers;
+};
+
+export type createHistorySearchTranslationResponse = (createHistorySearchTranslationResponseSuccess | createHistorySearchTranslationResponseError)
+
+export const getCreateHistorySearchTranslationUrl = () => {
+
+
+
+
+  return `/ai/history-search-translations`
+}
+
+/**
+ * Patient search by history (D125): the AI turns what the clinician typed (for example "diabetics with an HbA1c over 9 last year") into a structured filter. **The AI only translates and never sees a patient record**: the model gets the typed text only and returns terms with their kind (condition, medication, lab with a comparison and a window, visit reason); the server maps each term to codes through our own code tables (ICD-10-CM, RxNorm, LOINC), never to a code the model invents. A term with no code is returned in `unmapped` for the clinician to fix. Returns `202` and an operation of kind `ai.history-search-translation`; its result is the translation (`GET /ai/history-search-translations/{translationId}`). The screen shows the filter as editable chips; nothing is searched until the clinician runs `searchPatientsByHistory`. The typed text is never logged or stored. Governed by the `history-search` switch for the clinic and the user's role (`409 feature-disabled`). The operation fails with `ai-unavailable` or `ai-output-rejected`.
+ * @summary Translate typed text into a history-search filter
+ */
+export const createHistorySearchTranslation = async (historySearchTranslationCreate: HistorySearchTranslationCreate,
+    headers?: CreateHistorySearchTranslationHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<createHistorySearchTranslationResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<createHistorySearchTranslationResponse>(getCreateHistorySearchTranslationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(historySearchTranslationCreate)
+  }
+);}
+
+
+export type getHistorySearchTranslationResponse200 = {
+  data: HistorySearchTranslation
+  status: 200
+}
+
+export type getHistorySearchTranslationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getHistorySearchTranslationResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getHistorySearchTranslationResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getHistorySearchTranslationResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getHistorySearchTranslationResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getHistorySearchTranslationResponseSuccess = (getHistorySearchTranslationResponse200) & {
+  headers: Headers;
+};
+export type getHistorySearchTranslationResponseError = (getHistorySearchTranslationResponse401 | getHistorySearchTranslationResponse403 | getHistorySearchTranslationResponse404 | getHistorySearchTranslationResponse429 | getHistorySearchTranslationResponse500) & {
+  headers: Headers;
+};
+
+export type getHistorySearchTranslationResponse = (getHistorySearchTranslationResponseSuccess | getHistorySearchTranslationResponseError)
+
+export const getGetHistorySearchTranslationUrl = (translationId: Id,) => {
+
+
+
+
+  return `/ai/history-search-translations/${translationId}`
+}
+
+/**
+ * The result of `POST /ai/history-search-translations` (D125): the filter, with every code from our code tables, and the terms that could not be mapped. Labelled as AI output. Readable by its requester only; anyone else gets `404`. The typed text is not kept.
+ * @summary Get a history-search translation
+ */
+export const getHistorySearchTranslation = async (translationId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getHistorySearchTranslationResponse> => {
+
+  return apiFetch<getHistorySearchTranslationResponse>(getGetHistorySearchTranslationUrl(translationId),
   {
     ...options,
     method: 'GET'
