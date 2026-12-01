@@ -2879,6 +2879,8 @@ components:
           enum:
           - ambient-documentation
           - chart-summary
+          - medication-assistance
+          - order-suggestion
           description: The feature.
           x-phi: none
         enabled:
