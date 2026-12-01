@@ -43,6 +43,7 @@ from . import budget
 from .claude_client import CACHE_KEY
 from .model_client import ModelClient, ModelError, ModelReply
 from .output import DROP, prune
+from .prompts import system_message
 from .repository import AIRepository, RequestRecord, SuggestionRecord
 from .schemas import (
     PIPELINE_VERSION,
@@ -159,7 +160,7 @@ def render(request: QuestionRequest) -> list[dict[str, str]]:
         scope + "Chart:\n" + (lines or "(nothing recorded)"),
         "Not available: " + "; ".join(request.chart.unavailable) + "."
         if request.chart.unavailable else "") if p)
-    return [{"role": "system", "content": PROMPT.template},
+    return [system_message(PROMPT.template),
             {"role": "user", "content": chart, CACHE: "ephemeral"},
             {"role": "user", "content": f"Page: {request.page_type}.\nQuestion: "
                                         f"{request.question}"}]
