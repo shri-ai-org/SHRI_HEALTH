@@ -916,8 +916,8 @@ paths:
         never to a code the model invents. A term with no code is returned in `unmapped` for the clinician to fix. Returns
         `202` and an operation of kind `ai.history-search-translation`; its result is the translation (`GET /ai/history-search-translations/{translationId}`).
         The screen shows the filter as editable chips; nothing is searched until the clinician runs `searchPatientsByHistory`.
-        The typed text is never logged or stored. Governed by the `history-search` switch for the clinic and the user''s role
-        (`409 feature-disabled`). The operation fails with `ai-unavailable` or `ai-output-rejected`.'
+        The typed text is never logged or stored. Governed by the `history-search` switch: a role switched off gets `403 permission-denied`
+        (#500), and the clinic''s switch off is `409 feature-disabled`. The operation fails with `ai-unavailable` or `ai-output-rejected`.'
       tags:
       - ai
       x-owner: vimal
@@ -983,12 +983,12 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `patients:history-search`); `csrf-check-failed` (missing or
-            wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `patients:history-search`, or `history-search` is switched
+            off for it); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '409':
           $ref: ../components/responses/Conflict.yaml
           description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `feature-disabled`
-            (AI or `history-search` is off for the clinic or the user's role; the problem carries `feature`).
+            (AI or `history-search` is off for the clinic; the problem carries `feature`).
         '422':
           $ref: ../components/responses/UnprocessableContent.yaml
           description: 422. `validation-failed` (a body field is invalid); `idempotency-key-reused` (the Idempotency-Key was

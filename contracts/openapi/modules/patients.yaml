@@ -117,9 +117,10 @@ paths:
         Every code must exist in our code tables (`GET /codes`), otherwise `422`. Only patients of the clinic at the user''s
         own facilities; **restricted charts are left out of the results and of the count**. At most 50 per page, with `count`;
         no export and no list of every patient (D65). Governed by the `history-search` AI switch for the clinic and the user''s
-        role (MD, APP, RN and MA by default; `409 feature-disabled` otherwise), and limited to 30 searches an hour per user.
-        Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician typed
-        never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations`
+        role (MD, APP, RN and MA by default): a role switched off gets `403 permission-denied`, as a missing permission (core''s
+        gate, #500); AI or `history-search` off for the clinic is `409 feature-disabled`, and limited to 30 searches an hour
+        per user. Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician
+        typed never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations`
         or from the chips the clinician edited. x-owner Vimal; the database search is Anand''s.'
       tags:
       - patients
@@ -200,12 +201,11 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `patients:history-search`); `csrf-check-failed` (missing or
-            wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `patients:history-search`, or `history-search` is switched
+            off for it); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '409':
           $ref: ../components/responses/Conflict.yaml
-          description: 409. `feature-disabled` (AI or `history-search` is off for the clinic or the user's role; the problem
-            carries `feature`).
+          description: 409. `feature-disabled` (AI or `history-search` is off for the clinic; the problem carries `feature`).
         '422':
           $ref: ../components/responses/UnprocessableContent.yaml
           description: '422. `validation-failed` (a body field is invalid); `business-rule-violation` (an empty filter, or

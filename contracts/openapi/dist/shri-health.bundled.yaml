@@ -1917,7 +1917,7 @@ paths:
     post:
       operationId: searchPatientsByHistory
       summary: Search patients by their history
-      description: 'Patient search by history (D125): the structured filter the clinician confirmed as chips (diagnoses as ICD-10-CM codes with their hierarchy, medications as RxNorm ingredients, lab results as LOINC codes with a comparison and a date window, visit reasons as words), run in the database with parameters only. Every condition must match (and). Every code must exist in our code tables (`GET /codes`), otherwise `422`. Only patients of the clinic at the user''s own facilities; **restricted charts are left out of the results and of the count**. At most 50 per page, with `count`; no export and no list of every patient (D65). Governed by the `history-search` AI switch for the clinic and the user''s role (MD, APP, RN and MA by default; `409 feature-disabled` otherwise), and limited to 30 searches an hour per user. Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician typed never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations` or from the chips the clinician edited. x-owner Vimal; the database search is Anand''s.'
+      description: 'Patient search by history (D125): the structured filter the clinician confirmed as chips (diagnoses as ICD-10-CM codes with their hierarchy, medications as RxNorm ingredients, lab results as LOINC codes with a comparison and a date window, visit reasons as words), run in the database with parameters only. Every condition must match (and). Every code must exist in our code tables (`GET /codes`), otherwise `422`. Only patients of the clinic at the user''s own facilities; **restricted charts are left out of the results and of the count**. At most 50 per page, with `count`; no export and no list of every patient (D65). Governed by the `history-search` AI switch for the clinic and the user''s role (MD, APP, RN and MA by default): a role switched off gets `403 permission-denied`, as a missing permission (core''s gate, #500); AI or `history-search` off for the clinic is `409 feature-disabled`, and limited to 30 searches an hour per user. Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician typed never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations` or from the chips the clinician edited. x-owner Vimal; the database search is Anand''s.'
       tags:
         - patients
       x-owner: vimal
@@ -1996,10 +1996,10 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: 403. `permission-denied` (the role lacks `patients:history-search`); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `patients:history-search`, or `history-search` is switched off for it); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '409':
           $ref: '#/components/responses/Conflict'
-          description: 409. `feature-disabled` (AI or `history-search` is off for the clinic or the user's role; the problem carries `feature`).
+          description: 409. `feature-disabled` (AI or `history-search` is off for the clinic; the problem carries `feature`).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (an empty filter, or a code that is not in our code tables).
@@ -15042,7 +15042,7 @@ paths:
     post:
       operationId: createHistorySearchTranslation
       summary: Translate typed text into a history-search filter
-      description: 'Patient search by history (D125): the AI turns what the clinician typed (for example "diabetics with an HbA1c over 9 last year") into a structured filter. **The AI only translates and never sees a patient record**: the model gets the typed text only and returns terms with their kind (condition, medication, lab with a comparison and a window, visit reason); the server maps each term to codes through our own code tables (ICD-10-CM, RxNorm, LOINC), never to a code the model invents. A term with no code is returned in `unmapped` for the clinician to fix. Returns `202` and an operation of kind `ai.history-search-translation`; its result is the translation (`GET /ai/history-search-translations/{translationId}`). The screen shows the filter as editable chips; nothing is searched until the clinician runs `searchPatientsByHistory`. The typed text is never logged or stored. Governed by the `history-search` switch for the clinic and the user''s role (`409 feature-disabled`). The operation fails with `ai-unavailable` or `ai-output-rejected`.'
+      description: 'Patient search by history (D125): the AI turns what the clinician typed (for example "diabetics with an HbA1c over 9 last year") into a structured filter. **The AI only translates and never sees a patient record**: the model gets the typed text only and returns terms with their kind (condition, medication, lab with a comparison and a window, visit reason); the server maps each term to codes through our own code tables (ICD-10-CM, RxNorm, LOINC), never to a code the model invents. A term with no code is returned in `unmapped` for the clinician to fix. Returns `202` and an operation of kind `ai.history-search-translation`; its result is the translation (`GET /ai/history-search-translations/{translationId}`). The screen shows the filter as editable chips; nothing is searched until the clinician runs `searchPatientsByHistory`. The typed text is never logged or stored. Governed by the `history-search` switch: a role switched off gets `403 permission-denied` (#500), and the clinic''s switch off is `409 feature-disabled`. The operation fails with `ai-unavailable` or `ai-output-rejected`.'
       tags:
         - ai
       x-owner: vimal
@@ -15107,10 +15107,10 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: 403. `permission-denied` (the role lacks `patients:history-search`); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `patients:history-search`, or `history-search` is switched off for it); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '409':
           $ref: '#/components/responses/Conflict'
-          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `feature-disabled` (AI or `history-search` is off for the clinic or the user's role; the problem carries `feature`).
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `feature-disabled` (AI or `history-search` is off for the clinic; the problem carries `feature`).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (a body field is invalid); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
