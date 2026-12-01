@@ -14,6 +14,10 @@
   nothing: the order is already ``cancelled``.
 - **Dead-letter** (``@on_dead_letter``): a new order given up on is ``error`` (an ``error``
   status event); an operator's replay sends it again.
+- **The lab's answers** (``@handles("lab", "LabOrderStatus")`` and ``("lab", "LabResult")``,
+  the API's ``/hooks/lab``, as ``shri_app`` in the clinic's system session): core has matched
+  the answer to our LabOrder and passes that outbox payload as ``request``; the answer must name
+  that order. Filed by lab_inbound.py; the result names the patient for core's audit.
 
 The diagnosis codes (DG1) are left out: they need the visit's diagnoses, which the worker's
 role can't read yet (D23, Anand). Nothing here logs or keeps a message: codes and IDs only.
@@ -28,10 +32,13 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import NotFound
 from app.db.models import systems
+from app.integration.inbound import handles
 from app.integration.outbound import builds, on_dead_letter, on_sent
 from app.integration.worker import DeliveryError
 
+from . import lab_inbound
 from . import order_repository as orders
 from .partner import MESSAGE_TYPE, PARTNER, announce
 
@@ -190,3 +197,26 @@ async def dead_lab_order(db: AsyncSession, payload: dict[str, Any], error_code: 
     """The new order was given up on: ``error`` (the adapter's code is not shown)."""
     return await _move(db, payload, "error", "error",
                        note="The order could not be delivered to the lab.")
+
+
+def _answered_order(request: dict[str, Any]) -> UUID:
+    """The order of our LabOrder (NW or CA) that core matched the answer to."""
+    try:
+        order_id, _ = request_of(request)
+    except ValueError:
+        raise NotFound() from None
+    return order_id
+
+
+@handles(PARTNER, "LabOrderStatus")
+async def file_lab_status(db: AsyncSession, message: dict[str, Any],
+                          request: dict[str, Any]) -> lab_inbound.Filed:
+    """The lab's acknowledgement (received, rejected or cancelled)."""
+    return await lab_inbound.file_status(db, message, _answered_order(request))
+
+
+@handles(PARTNER, "LabResult")
+async def file_lab_result(db: AsyncSession, message: dict[str, Any],
+                          request: dict[str, Any]) -> lab_inbound.Filed:
+    """The lab's report for the order."""
+    return await lab_inbound.file_result(db, message, _answered_order(request))
