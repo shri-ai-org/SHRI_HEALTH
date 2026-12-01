@@ -1,0 +1,308 @@
+"""Migration 0034: the care-gap rules and admin.care_gaps(), as shri_app on a live database.
+
+A patient with type 2 diabetes gets the diabetes rules and the preventive rules of her age, each
+met, due, overdue or unknown from her own records (labs filed through record_order and
+record_report, vitals through record_vitals); a patient without diabetes gets only the
+preventive rules of her age. Entered-in-error and preliminary results never count, and another
+clinic sees nothing. Synthetic data only.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import ProgrammingError
+
+from app.core.db import Database
+from app.db import fhir_store as fs
+from app.db.care_gaps import CareGap, care_gaps
+from app.db.models import MAPPERS, systems
+from app.db.models.admin.practice import PLATFORM_CARE_GAP_RULES
+from app.db.tests.conftest import SKIP_WITHOUT_DATABASE, make_tenant
+from app.db.tests.test_fhir_store import STORE, _create, clinic, database, session
+from app.db.tests.test_fhir_store_visits import _facility
+
+__all__ = ["_facility", "clinic", "database"]   # fixtures, used by name
+pytestmark = [pytest.mark.db, SKIP_WITHOUT_DATABASE]
+
+M = MAPPERS
+ZONE = ZoneInfo("America/New_York")             # the test clinic's (admin.tenant's default)
+NOW = dt.datetime.now(dt.UTC).replace(microsecond=0)
+TODAY = NOW.astimezone(ZONE).date()
+DIABETES = fs.Coded(systems.ICD10CM, "E11.9", "Type 2 diabetes mellitus without complications")
+DIABETES_RULES = {"diabetes-hba1c", "diabetes-urine-acr", "diabetes-kidney-function",
+                  "diabetes-eye-exam", "diabetes-foot-exam", "diabetes-lipids",
+                  "diabetes-blood-pressure"}
+
+
+def _loinc(code: str, display: str) -> fs.Coded:
+    return fs.Coded(systems.LOINC, code, display)
+
+
+HBA1C = _loinc("4548-4", "Hemoglobin A1c/Hemoglobin.total in Blood")
+LIPIDS = _loinc("57698-3", "Lipid panel with direct LDL - Serum or Plasma")
+LDL = _loinc("18262-6", "Cholesterol in LDL [Mass/volume] in Serum or Plasma by Direct assay")
+ACR = _loinc("9318-7", "Albumin/Creatinine [Mass Ratio] in Urine")
+FIT = _loinc("29771-3", "Hemoglobin [Presence] in Stool from gastrointestinal lower by "
+                        "Immunoassay")
+
+
+def _day(ts: dt.datetime) -> dt.date:
+    return ts.astimezone(ZONE).date()
+
+
+def _plus_months(day: dt.date, months: int) -> dt.date:
+    """As PostgreSQL adds a month interval: the same day, or the month's last."""
+    year, month = divmod(day.month - 1 + months, 12)
+    for d in range(day.day, 27, -1):
+        try:
+            return day.replace(year=day.year + year, month=month + 1, day=d)
+        except ValueError:
+            continue
+    return day.replace(year=day.year + year, month=month + 1)
+
+
+def _organization(admin_engine: Engine, tenant: uuid.UUID) -> uuid.UUID:
+    with admin_engine.connect() as c:
+        org: uuid.UUID = c.execute(text("SELECT id FROM clinical.organization "
+                                        "WHERE tenant_id = :t LIMIT 1"), {"t": tenant}).scalar_one()
+    return org
+
+
+async def _patient(database: Database, clinic: dict[str, Any], born: dt.date,
+                   diabetic: bool = False) -> tuple[uuid.UUID, uuid.UUID]:
+    """A patient born on ``born``, with a visit (in progress) and, if ``diabetic``, type 2
+    diabetes on the problem list."""
+    patient = await _create(database, clinic, birth_date=born)
+    async with session(database, clinic) as s:
+        enc = await STORE.create_encounter(s, fs.EncounterIn(
+            patient_id=patient.id, facility_id=clinic["facility"], status="in-progress",
+            started_at=NOW - dt.timedelta(days=400),
+            participants=(fs.ParticipantIn(practitioner_id=clinic["practitioner"]),)))
+        if diabetic:
+            await STORE.create_problem(s, fs.ProblemIn(patient_id=patient.id, code=DIABETES))
+        await s.commit()
+    return patient.id, enc.id
+
+
+async def _lab(database: Database, clinic: dict[str, Any], org: uuid.UUID, patient: uuid.UUID,
+               enc: uuid.UUID, report: fs.Coded, result: fs.Coded, value: str, unit: str,
+               at: dt.datetime) -> uuid.UUID:
+    """A final lab report with one result, collected at ``at``; returns the result's ID."""
+    async with session(database, clinic) as s:
+        order = await STORE.record_order(s, fs.OrderIn(
+            patient_id=patient, encounter_id=enc, code=report, category="laboratory",
+            requester_practitioner_id=clinic["practitioner"], signed_at=at))
+        written = await STORE.record_report(s, fs.ReportIn(
+            patient_id=patient, encounter_id=enc, order_id=order.id, category="LAB",
+            code=report, effective=at, issued=at + dt.timedelta(hours=4),
+            performer_organization_id=org,
+            results=(fs.ResultIn(result, fs.Measured(Decimal(value), unit)),)))
+        result_id: uuid.UUID = (await s.execute(text(
+            "SELECT observation_id FROM clinical.diagnostic_report_result "
+            "WHERE diagnostic_report_id = :r"), {"r": written.id})).scalar_one()
+        await s.commit()
+    return result_id
+
+
+async def _gaps(database: Database, clinic: dict[str, Any], patient: uuid.UUID,
+                as_of: dt.date | None = TODAY) -> dict[str, CareGap]:
+    async with session(database, clinic) as s:
+        return {g.rule_code: g for g in await care_gaps(s, patient, as_of)}
+
+
+async def test_a_diabetic_patients_gaps_from_her_own_records(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    org = _organization(admin_engine, clinic["tenant"])
+    patient, enc = await _patient(database, clinic, dt.date(1955, 5, 1), diabetic=True)
+    a1c_at = NOW - dt.timedelta(days=90)                   # 3 months ago: met
+    a1c = await _lab(database, clinic, org, patient, enc, HBA1C, HBA1C, "7.1", "%", a1c_at)
+    lipid_at = NOW - dt.timedelta(days=608)                # 20 months ago: overdue
+    await _lab(database, clinic, org, patient, enc, LIPIDS, LDL, "96", "mg/dL", lipid_at)
+    acr_at = NOW - dt.timedelta(days=350)                  # 11.5 months ago: due
+    acr = await _lab(database, clinic, org, patient, enc, ACR, ACR, "18", "mg/g", acr_at)
+    fit_at = NOW - dt.timedelta(days=100)                  # FIT, the screening's alternative
+    fit = await _lab(database, clinic, org, patient, enc, FIT, FIT, "0", "{presence}", fit_at)
+    foot_at = NOW - dt.timedelta(days=30)
+    async with session(database, clinic) as s:
+        foot = M["procedure"](status="completed", code_system=systems.SNOMED,
+                              code_code="401191002", code_display="Diabetic foot examination",
+                              subject_patient_id=patient, encounter_id=enc,
+                              performed_date_time=foot_at)
+        flu = M["immunization"](status="completed", vaccine_code_system=systems.CVX,
+                                vaccine_code_code="150", patient_id=patient,
+                                occurrence_date_time=NOW - dt.timedelta(days=400))
+        # A pneumococcal dose the patient remembers, with no date: can't be read.
+        pneumo = M["immunization"](status="completed", vaccine_code_system=systems.CVX,
+                                   vaccine_code_code="33", patient_id=patient,
+                                   occurrence_string="as an adult, year not known",
+                                   primary_source=False)
+        s.add_all([foot, flu, pneumo])
+        await s.commit()
+
+    gaps = await _gaps(database, clinic, patient)
+    assert set(gaps) == DIABETES_RULES | {"influenza-vaccine", "pneumococcal-vaccine",
+                                          "colorectal-cancer-screening"}
+    hba1c = gaps["diabetes-hba1c"]
+    assert (hba1c.status, hba1c.last_done, hba1c.next_due, hba1c.evidence) == (
+        "met", _day(a1c_at), _plus_months(_day(a1c_at), 6), (a1c,))
+    assert hba1c.population_evidence and hba1c.review_status == "to-be-reviewed-by-a-clinician"
+    assert hba1c.source_text == "American Diabetes Association, Standards of Care in Diabetes"
+    lipids = gaps["diabetes-lipids"]
+    assert (lipids.status, lipids.last_done) == ("overdue", _day(lipid_at))
+    eye = gaps["diabetes-eye-exam"]
+    assert (eye.status, eye.last_done, eye.next_due, eye.evidence, eye.status_reason) == (
+        "overdue", None, None, (), "no matching record")
+    urine = gaps["diabetes-urine-acr"]
+    assert (urine.status, urine.last_done, urine.next_due, urine.evidence) == (
+        "due", _day(acr_at), _plus_months(_day(acr_at), 12), (acr,))
+    assert gaps["diabetes-kidney-function"].status == "overdue"          # never done
+    assert (gaps["diabetes-foot-exam"].status, gaps["diabetes-foot-exam"].evidence) == (
+        "met", (foot.id,))
+    assert (gaps["influenza-vaccine"].status, gaps["influenza-vaccine"].evidence) == (
+        "overdue", (flu.id,))
+    assert (gaps["pneumococcal-vaccine"].status, gaps["pneumococcal-vaccine"].status_reason) == (
+        "unknown", "a matching record has no readable date")
+    screening = gaps["colorectal-cancer-screening"]                      # FIT, not colonoscopy
+    assert (screening.status, screening.evidence, screening.next_due) == (
+        "met", (fit,), _plus_months(_day(fit_at), 12))
+    pressure = gaps["diabetes-blood-pressure"]
+    assert (pressure.status, pressure.status_reason) == ("overdue", "no reading in the window")
+
+    # Blood pressure at every finished visit: one visit has one, a later one doesn't.
+    async with session(database, clinic) as s:
+        visit = await STORE.create_encounter(s, fs.EncounterIn(
+            patient_id=patient, facility_id=clinic["facility"], status="in-progress",
+            started_at=NOW - dt.timedelta(days=20)))
+        await STORE.record_vitals(s, patient, visit.id, (fs.VitalIn(
+            "blood-pressure", systolic=fs.Measured(Decimal(128), "mm[Hg]"),
+            diastolic=fs.Measured(Decimal(82), "mm[Hg]")),),
+            effective_at=NOW - dt.timedelta(days=20))
+        await STORE.set_encounter_status(s, visit.id, "finished",
+                                         at=NOW - dt.timedelta(days=20, minutes=-30))
+        await s.commit()
+    assert (await _gaps(database, clinic, patient))["diabetes-blood-pressure"].status == "met"
+    async with session(database, clinic) as s:
+        second = await STORE.create_encounter(s, fs.EncounterIn(
+            patient_id=patient, facility_id=clinic["facility"], status="in-progress",
+            started_at=NOW - dt.timedelta(days=10)))
+        await STORE.set_encounter_status(s, second.id, "finished",
+                                         at=NOW - dt.timedelta(days=10))
+        await s.commit()
+    pressure = (await _gaps(database, clinic, patient))["diabetes-blood-pressure"]
+    assert (pressure.status, pressure.status_reason) == (
+        "overdue", "1 finished visit(s) without a reading")
+
+    # Asked about an earlier day, the same records give that day's answer.
+    earlier = await _gaps(database, clinic, patient, _day(acr_at) + dt.timedelta(days=1))
+    assert earlier["diabetes-urine-acr"].status == "met"
+    assert earlier["diabetes-hba1c"].status == "overdue"                 # not done yet then
+    # No date: today in the clinic's time zone.
+    assert (await _gaps(database, clinic, patient, None))["diabetes-urine-acr"].status == "due"
+
+
+async def test_entered_in_error_and_preliminary_results_never_count(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    org = _organization(admin_engine, clinic["tenant"])
+    patient, enc = await _patient(database, clinic, dt.date(1960, 1, 15), diabetic=True)
+    kept_at = NOW - dt.timedelta(days=250)                  # past 6 months: overdue
+    kept = await _lab(database, clinic, org, patient, enc, HBA1C, HBA1C, "7.4", "%", kept_at)
+    wrong = await _lab(database, clinic, org, patient, enc, HBA1C, HBA1C, "6.2", "%",
+                       NOW - dt.timedelta(days=10))
+    async with session(database, clinic) as s:
+        await s.execute(text("UPDATE clinical.observation SET status = 'entered-in-error' "
+                             "WHERE id = :i"), {"i": wrong})
+        pending = M["observation"](status="preliminary", code_system=systems.LOINC,
+                                   code_code=HBA1C.code, code_display=HBA1C.display,
+                                   subject_patient_id=patient, encounter_id=enc,
+                                   effective_date_time=NOW - dt.timedelta(days=5),
+                                   value_quantity_value=Decimal("6.0"),
+                                   value_quantity_unit="%", value_quantity_code="%",
+                                   value_quantity_system=systems.UCUM)
+        pending.category = [M["observation_category"](
+            category_system=systems.OBSERVATION_CATEGORY, category_code="laboratory")]
+        s.add(pending)
+        await s.commit()
+    hba1c = (await _gaps(database, clinic, patient))["diabetes-hba1c"]
+    assert (hba1c.status, hba1c.last_done, hba1c.evidence) == ("overdue", _day(kept_at), (kept,))
+    assert wrong not in hba1c.evidence and pending.id not in hba1c.evidence
+
+
+async def test_without_diabetes_only_the_preventive_rules_of_her_age(
+        database: Database, clinic: dict[str, Any]) -> None:
+    patient, _ = await _patient(database, clinic, dt.date(1984, 3, 9))      # 42
+    async with session(database, clinic) as s:                # a diabetes entry made in error
+        wrong = await STORE.create_problem(s, fs.ProblemIn(patient_id=patient, code=DIABETES))
+        await STORE.problem_entered_in_error(s, wrong.id, fs.Reason(text="wrong chart"))
+        await s.commit()
+    gaps = await _gaps(database, clinic, patient)
+    assert set(gaps) == {"influenza-vaccine"}
+    assert (gaps["influenza-vaccine"].status, gaps["influenza-vaccine"].population_evidence) == (
+        "overdue", ())
+    older, _ = await _patient(database, clinic, dt.date(1958, 6, 1))        # 68
+    assert set(await _gaps(database, clinic, older)) == {
+        "influenza-vaccine", "pneumococcal-vaccine", "colorectal-cancer-screening"}
+
+
+async def test_another_clinic_sees_nothing(database: Database, clinic: dict[str, Any],
+                                           admin_engine: Engine) -> None:
+    patient, _ = await _patient(database, clinic, dt.date(1955, 5, 1), diabetic=True)
+    assert await _gaps(database, clinic, patient)
+    other = make_tenant(admin_engine)
+    async with database.tenant_session(other, uuid.uuid4()) as s:
+        assert await care_gaps(s, patient, TODAY) == []
+    async with session(database, clinic) as s:                 # a patient that doesn't exist
+        assert await care_gaps(s, uuid.uuid4(), TODAY) == []
+
+
+def test_the_function_runs_as_its_caller_with_a_pinned_path(admin_engine: Engine) -> None:
+    with admin_engine.connect() as c:
+        row = c.execute(text(
+            "SELECT p.prosecdef, p.proconfig, p.provolatile, pg_get_userbyid(p.proowner) AS owner, "
+            "p.proacl::text[] AS acl FROM pg_proc p "
+            "WHERE p.oid = 'admin.care_gaps(uuid, date)'::regprocedure")).one()
+        can = {role: c.execute(text("SELECT has_function_privilege(:r, "
+                                    "'admin.care_gaps(uuid, date)', 'EXECUTE')"),
+                               {"r": role}).scalar()
+               for role in ("shri_app", "shri_portal", "shri_fhir_reader", "shri_integration",
+                            "shri_reporting", "shri_public", "shri_maintenance")}
+    assert row.prosecdef is False                                   # SECURITY INVOKER
+    assert row.proconfig == ["search_path=pg_catalog, pg_temp"]
+    assert (row.provolatile, row.owner) == ("s", "shri_migrator")
+    assert not any(entry.startswith("=") for entry in row.acl)     # nothing for PUBLIC
+    assert can == {"shri_app": True, "shri_portal": False, "shri_fhir_reader": False,
+                   "shri_integration": False, "shri_reporting": False, "shri_public": False,
+                   "shri_maintenance": False}
+
+
+def test_no_role_writes_a_rule(admin_engine: Engine, app_engine: Engine) -> None:
+    with admin_engine.connect() as c:
+        privileges = {(role, p): c.execute(text(
+            "SELECT has_table_privilege(:r, 'admin.care_gap_rule', :p)"),
+            {"r": role, "p": p}).scalar()
+            for role in ("shri_app", "shri_portal", "shri_integration", "shri_fhir_reader")
+            for p in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE")}
+    assert {k for k, v in privileges.items() if v} == {("shri_app", "SELECT")}
+    with app_engine.connect() as c, pytest.raises(ProgrammingError, match="permission denied"):
+        c.execute(text("UPDATE admin.care_gap_rule SET is_active = false"))
+
+
+def test_every_platform_rule_is_to_be_reviewed_and_names_its_source(
+        app_engine: Engine) -> None:
+    with app_engine.connect() as c:                  # read as shri_app, with no clinic set
+        rows = c.execute(text("SELECT code, tenant_id, review_status, source_text, "
+                              "source_citation, is_active FROM admin.care_gap_rule")).all()
+    assert sorted(r.code for r in rows) == sorted(r.code for r in PLATFORM_CARE_GAP_RULES)
+    for r in rows:
+        assert (r.tenant_id, r.review_status, r.is_active) == (
+            None, "to-be-reviewed-by-a-clinician", True), r.code
+        assert r.source_text.strip() and r.source_citation.strip(), r.code
+    assert {r.source_text for r in rows} == {
+        "American Diabetes Association, Standards of Care in Diabetes",
+        "U.S. Preventive Services Task Force",
+        "CDC Advisory Committee on Immunization Practices (ACIP), adult immunization schedule"}
