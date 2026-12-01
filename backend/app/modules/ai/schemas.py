@@ -189,7 +189,8 @@ class Out(BaseModel):
 Decision = Literal["pending", "accepted", "edited", "rejected"]
 Confidence = Literal["low", "medium", "high"]
 SourceStatus = Literal["sourced", "no-source", "conflicting"]
-FeatureName = Literal["ambient-documentation", "chart-summary"]
+FeatureName = Literal["ambient-documentation", "chart-summary", "medication-assistance",
+                      "order-suggestion"]
 
 
 class NoteDraftCreate(Closed):
