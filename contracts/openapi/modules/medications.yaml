@@ -424,7 +424,7 @@ paths:
                       medicationId: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
                       observationId: 8c9d0e1f-2a3b-4c4d-8e5f-6a7b8c9d0e1f
                       source:
-                        publisher: fda-label
+                        text: FDA label
                         citation: Metformin hydrochloride label, Dosage and Administration, renal impairment
         '401':
           $ref: ../components/responses/Unauthorized.yaml
