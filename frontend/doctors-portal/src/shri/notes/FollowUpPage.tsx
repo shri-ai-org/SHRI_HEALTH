@@ -25,6 +25,7 @@ import {
   type Unit,
 } from '../../../shri-health/followUp'
 import { ScreenFrame } from '../app/ScreenFrame'
+import { VoiceField } from '../ui/VoiceField'
 
 const UNITS: Unit[] = ['day', 'week', 'month']
 const LIMITS: Record<Unit, number> = { day: 365, week: 104, month: 24 }
@@ -180,12 +181,15 @@ export function FollowUpPage() {
               {choices.providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </select>
           </label>
-          <label className="grid text-sm">
-            Note for the front desk (optional)
-            <textarea maxLength={500} value={form.note}
-                      onChange={(ev) => setForm({ ...form, note: ev.target.value })}
-                      className="rounded border px-2 py-1" rows={2} />
-          </label>
+          {/* D126: the mic shows only with VITE_FEATURE_DICTATION_FIELDS=on; without it the box is as it was. */}
+          <div className="grid text-sm">
+            <label htmlFor="follow-up-note">Note for the front desk (optional)</label>
+            <VoiceField id="follow-up-note" label="Note for the front desk" mic="flag" value={form.note}
+                        onChange={(note) => setForm({ ...form, note })}
+                        box={<textarea id="follow-up-note" maxLength={500} value={form.note}
+                                       onChange={(ev) => setForm({ ...form, note: ev.target.value })}
+                                       className="rounded border px-2 py-1" rows={2} />} />
+          </div>
           <button type="submit" disabled={!valid || busy}
                   className="inline-flex w-fit items-center gap-2 rounded bg-brand px-3 py-1.5 text-sm text-white disabled:opacity-50">
             <CalendarClock size={16} aria-hidden /> {open ? 'Change the follow-up' : 'Ask for a follow-up'}
@@ -203,11 +207,12 @@ export function FollowUpPage() {
             void act(() => withdrawFollowUp(state, reason), 'Follow-up withdrawn.')
           }}
         >
-          <label className="grid text-sm">
-            Reason for withdrawing
-            <input required maxLength={500} value={reason} onChange={(ev) => setReason(ev.target.value)}
-                   className="rounded border px-2 py-1" />
-          </label>
+          <div className="grid text-sm">
+            <label htmlFor="follow-up-withdraw-reason">Reason for withdrawing</label>
+            <VoiceField id="follow-up-withdraw-reason" label="Reason for withdrawing" mic="flag" value={reason} onChange={setReason}
+                        box={<input id="follow-up-withdraw-reason" required maxLength={500} value={reason}
+                                    onChange={(ev) => setReason(ev.target.value)} className="rounded border px-2 py-1" />} />
+          </div>
           <button type="submit" disabled={!reason.trim() || busy}
                   className="inline-flex w-fit items-center gap-2 rounded border px-3 py-1.5 text-sm disabled:opacity-50">
             <Undo2 size={16} aria-hidden /> Withdraw
