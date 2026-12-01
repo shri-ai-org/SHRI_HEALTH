@@ -48,14 +48,17 @@ def test_each_study_is_ordered_at_a_visit_done_after_it_and_reported_before_the_
 
 def test_two_to_four_lab_dates_per_patient_and_every_history_patient_has_results() -> None:
     """Linda Thompson, the demo's patient, has her graph series (Vimal's assignment, 16 Nov):
-    six lab dates, on her visits and nurse checks."""
+    six lab dates, on her visits and nurse checks. Robert Miller, the clinician AI workspace's
+    patient, has three years of them (1 Dec): one at each of his eight visits, and the March
+    2026 metabolic panel two weeks after the lisinopril increase."""
     dates: dict[int, set[dt.date]] = {}
     for s in S:
         if s.category == "LAB":
             dates.setdefault(s.patient, set()).add(s.done[0])
     assert set(dates) == set(history.HISTORY)
-    assert all(2 <= len(d) <= 4 for n, d in dates.items() if n != 3), dates
+    assert all(2 <= len(d) <= 4 for n, d in dates.items() if n not in (2, 3)), dates
     assert len(dates[3]) == 6
+    assert dates[2] == {v.day for v in history.HISTORY[2].visits} | {dt.date(2026, 3, 24)}
 
 
 def test_linda_has_five_to_eight_values_for_each_graph_and_they_fit_her_chart() -> None:
@@ -93,10 +96,24 @@ def test_the_values_match_the_signed_notes() -> None:
     def values(n: int, code: str) -> list[tuple[dt.date, Decimal]]:
         return [(s.done[0], Decimal(v)) for s in S if s.patient == n
                 for c, v in s.values if c == code]
-    a1c = [v for _, v in values(2, "4548-4")]
-    assert a1c == [Decimal("7.9"), Decimal("7.2"), Decimal("7.1")]   # March's was at the visit
+    a1c = sorted((s.done[0], Decimal(v), s.point_of_care) for s in S if s.patient == 2
+                 for c, v in s.values if c == "4548-4")
+    assert [(d.isoformat(), str(v), poc) for d, v, poc in a1c] == [
+        ("2023-11-14", "6.8", False), ("2024-05-21", "7.0", False), ("2024-11-19", "7.4", False),
+        ("2025-06-10", "7.6", False), ("2025-12-09", "7.9", False), ("2026-03-10", "7.4", True),
+        ("2026-06-16", "7.2", False), ("2026-09-15", "7.1", True)]     # 6 lab, 2 point-of-care
+    assert all(s.point_of_care == (s.done[1] == results.POC) for s in S)
+    assert [s for s in S if s.point_of_care and s.patient != 2] == []
     ldl = dict(values(2, "13457-7"))
-    assert ldl[dt.date(2026, 6, 16)] == 92 and ldl[dt.date(2026, 9, 15)] == 66
+    assert {d.isoformat(): int(v) for d, v in ldl.items()} == {
+        "2023-11-14": 98, "2024-11-19": 104, "2025-12-09": 108, "2026-06-16": 92,
+        "2026-09-15": 81}
+    acr = sorted(values(2, "9318-7"))                    # none since June 2025
+    assert [(d.isoformat(), int(v)) for d, v in acr] == [
+        ("2023-11-14", 12), ("2024-11-19", 15), ("2025-06-10", 17)]
+    assert dict(values(2, "2823-3"))[dt.date(2026, 3, 24)] == Decimal("4.6")
+    assert sorted(d for d, _ in values(2, "6690-2")) == [      # a blood count each year
+        dt.date(2023, 11, 14), dt.date(2024, 11, 19), dt.date(2025, 12, 9)]
     for s in S:                                          # Friedewald: LDL = TC - HDL - TG/5
         v = dict(s.values)
         if "13457-7" in v:
@@ -111,6 +128,26 @@ def test_the_values_match_the_signed_notes() -> None:
     mammogram = next(s for s in S if s.code == "26346-7")
     assert mammogram.done[0] == dt.date(2026, 4, 7) and "BI-RADS 2" in (mammogram.impression
                                                                         or "")
+
+
+def test_roberts_egfr_is_the_race_free_ckd_epi_2021_equation_at_his_age() -> None:
+    """NIDDK's adult equation (2021 CKD-EPI creatinine, no race term), male: 142 x
+    min(Scr/0.9, 1)^-0.302 x max(Scr/0.9, 1)^-1.200 x 0.9938^age, rounded."""
+    born = next(p.birth_date for p in demo.PATIENTS if p.n == 2)
+    pairs = []
+    for s in S:
+        v = dict(s.values)
+        if s.patient == 2 and "2160-0" in v:
+            day = s.done[0]
+            age = day.year - born.year - ((day.month, day.day) < (born.month, born.day))
+            scr = float(v["2160-0"])
+            egfr = (142 * min(scr / 0.9, 1) ** -0.302 * max(scr / 0.9, 1) ** -1.200
+                    * 0.9938 ** age)
+            pairs.append((day.isoformat(), v["2160-0"], int(v["98979-8"])))
+            assert int(v["98979-8"]) == round(egfr), (day, scr, egfr)
+    assert sorted(pairs) == [("2023-11-14", "0.98", 86), ("2024-11-19", "1.00", 83),
+                             ("2025-06-10", "1.01", 82), ("2025-12-09", "1.02", 81),
+                             ("2026-03-24", "1.05", 78), ("2026-09-15", "1.03", 79)]
 
 
 def test_flags_follow_the_ranges() -> None:
@@ -440,3 +477,64 @@ def test_record_report_takes_clean_imaging_files_on_an_imaging_report_only(
     assert "at most three" in asyncio.run(refused(report_in("RAD", *[jpeg] * 4)))
     assert "clean imaging file" in asyncio.run(refused(report_in(
         "RAD", fs.ImageIn(sid(demo.PATIENT, 3), "image/jpeg", "not a file"))))
+
+
+#: The care-gap rules of #484 (migration 0034) that Robert Miller's story leaves open on the
+#: demo day; every other rule that applies to him is met (~/shri-notes/robert-miller-story.md).
+CARE_GAPS_ON = dt.date(2026, 12, 11)
+OPEN_GAPS = {"diabetes-eye-exam", "diabetes-urine-acr", "diabetes-foot-exam", "influenza-vaccine"}
+
+
+@pytest.mark.db
+@SKIP_WITHOUT_DATABASE
+def test_roberts_eight_hba1c_values_and_his_care_gaps_on_the_demo_day(
+        migrator_engine: Engine, admin_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Eight HbA1c results, six from the lab and two point-of-care, all final laboratory
+    results; and, once admin.care_gaps() exists (#484), exactly four rules due or overdue on 11
+    Dec 2026, each from the record the story says was last: skipped until then."""
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    monkeypatch.setattr(demo, "POPULATION_SIZE", 5)
+    with Session(migrator_engine) as db, db.begin():
+        demo.load_demo(db)
+    _load()
+    robert = sid(demo.PATIENT, 2)
+    with admin_engine.connect() as c:
+        a1c = c.execute(text(
+            "SELECT o.value_quantity_value AS v, r.code_text AS report, g.name AS by "
+            "FROM clinical.observation o "
+            "JOIN clinical.diagnostic_report_result x ON x.observation_id = o.id "
+            "JOIN clinical.diagnostic_report r ON r.id = x.diagnostic_report_id "
+            "JOIN clinical.diagnostic_report_performer f ON f.diagnostic_report_id = r.id "
+            "JOIN clinical.organization g ON g.id = f.organization_id "
+            "WHERE o.subject_patient_id = :p AND o.code_code = '4548-4' AND o.status = 'final' "
+            "AND EXISTS (SELECT 1 FROM clinical.observation_category k WHERE "
+            "k.observation_id = o.id AND k.category_code = 'laboratory') "
+            "ORDER BY o.effective_date_time"), {"p": robert}).all()
+        installed = c.execute(text(
+            "SELECT to_regprocedure('admin.care_gaps(uuid,date)') IS NOT NULL")).scalar_one()
+    assert [r.v for r in a1c] == [Decimal(v) for v in ("6.8", "7.0", "7.4", "7.6", "7.9", "7.4",
+                                                       "7.2", "7.1")]
+    assert [r.report.endswith("(point-of-care)") for r in a1c] == [False] * 5 + [True, False,
+                                                                                 True]
+    assert {r.by for r in a1c if r.report.endswith("(point-of-care)")} == {
+        "Riverbend Family Medicine (synthetic)"}
+    if not installed:
+        pytest.skip("admin.care_gaps() is not installed: it comes with #484 (migration 0034)")
+    with admin_engine.connect() as c, c.begin():       # as the API calls it, in the clinic
+        c.execute(text("SET LOCAL ROLE shri_app"))
+        c.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"),
+                  {"t": str(CLINIC_A)})
+        gaps = {r.rule_code: r for r in c.execute(text(
+            "SELECT rule_code, status, last_done FROM admin.care_gaps(:p, :d)"),
+            {"p": robert, "d": CARE_GAPS_ON})}
+    assert {k for k, g in gaps.items() if g.status in ("due", "overdue")} == OPEN_GAPS, {
+        k: g.status for k, g in gaps.items()}
+    assert {k: g.status for k, g in gaps.items() if k not in OPEN_GAPS} == {
+        k: "met" for k in gaps if k not in OPEN_GAPS}
+    assert {"diabetes-hba1c", "diabetes-kidney-function", "diabetes-lipids",
+            "diabetes-blood-pressure", "pneumococcal-vaccine",
+            "colorectal-cancer-screening"} <= set(gaps)
+    assert {k: gaps[k].last_done.isoformat() for k in OPEN_GAPS} == {
+        "diabetes-eye-exam": "2024-09-24", "diabetes-urine-acr": "2025-06-10",
+        "diabetes-foot-exam": "2023-11-14", "influenza-vaccine": "2025-10-07"}
+    assert gaps["diabetes-hba1c"].last_done == dt.date(2026, 9, 15)   # the point-of-care test
