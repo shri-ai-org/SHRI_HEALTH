@@ -497,7 +497,7 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `orders:create`); `break-glass-required` (the patient's chart
+          description: 403. `permission-denied` (the role lacks `orders:create`, or sends `aiChartAnswerId` without being MD or APP, D127); `break-glass-required` (the patient's chart
             is restricted and the user holds no break-glass grant and is not on the care team (D37)); `csrf-check-failed`
             (missing or wrong CSRF header or Origin).
         '404':
@@ -1144,7 +1144,7 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `orders:sign-and-send`); `break-glass-required` (the patient's
+          description: 403. `permission-denied` (the role lacks `orders:sign-and-send`, or sends `aiChartAnswerId` without being MD or APP, D127); `break-glass-required` (the patient's
             chart is restricted and the user holds no break-glass grant and is not on the care team (D37)); `csrf-check-failed`
             (missing or wrong CSRF header or Origin).
         '404':
@@ -1798,6 +1798,12 @@ components:
           maxLength: 500
           description: A note for the lab or imaging center.
           x-phi: clinical
+        aiChartAnswerId:
+          $ref: ../components/schemas/Id.yaml
+          description: 'The Copilot answer whose suggested action this draft confirms (D127), kept on the draft as its provenance.
+            Only MD and APP may send it; anyone else gets `403 permission-denied`. The answer must be the caller''s own and about
+            the same patient, otherwise `422 validation-failed`.'
+          x-phi: internal-id
         duplicateOverrideReason:
           type: string
           minLength: 3
@@ -1986,6 +1992,12 @@ components:
           maxLength: 500
           description: A note for the specialist.
           x-phi: clinical
+        aiChartAnswerId:
+          $ref: ../components/schemas/Id.yaml
+          description: 'The Copilot answer whose suggested action this draft confirms (D127), kept on the draft as its provenance.
+            Only MD and APP may send it; anyone else gets `403 permission-denied`. The answer must be the caller''s own and about
+            the same patient, otherwise `422 validation-failed`.'
+          x-phi: internal-id
     ReferralStatusUpdate:
       description: Body to move a referral on. `note` is required with `cancelled`.
       type: object

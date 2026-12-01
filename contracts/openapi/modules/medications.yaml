@@ -360,6 +360,84 @@ paths:
             with a different body).
         '429': *a4
         '500': *a5
+  /patients/{patientId}/medication-alerts:
+    parameters:
+    - name: patientId
+      in: path
+      required: true
+      description: Patient ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: listMedicationAlerts
+      summary: Run the medication rules on a patient's current medications
+      description: 'Medication intelligence (D127): the fixed medication rules run on the patient''s active medication list
+        against their latest results, for example metformin against eGFR (below 45 `review`, below 30 `stop`, per the FDA
+        label) and an ACE inhibitor or ARB with a falling eGFR or a high potassium. **Fixed rules in code, each with its tests;
+        never AI** (D99): the Copilot only explains their results (`createChartQuestion` with `medication-concerns`), and
+        never adds, ranks or suppresses one. Each alert names its rule, the medication, the result behind it and its public-domain
+        source. Computed on every read; nothing is stored. Thresholds are confirmed by the clinical advisors (Q38). Read-only:
+        a prescription''s own safety check still runs at signing (`POST /prescriptions/{prescriptionId}/safety-check`).'
+      tags:
+      - medications
+      x-owner: thulasi
+      x-permission: medications:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: patientId
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: The rule results.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MedicationRuleAlertList'
+              examples:
+                metformin:
+                  summary: Metformin with an eGFR of 42
+                  value:
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    evaluatedAt: '2026-12-01T16:00:00Z'
+                    alerts:
+                    - ruleId: metformin-egfr
+                      kind: renal-function
+                      severity: warning
+                      message: Metformin with eGFR 42 mL/min/1.73m2 (below 45); review the dose.
+                      medicationId: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
+                      observationId: 8c9d0e1f-2a3b-4c4d-8e5f-6a7b8c9d0e1f
+                      source:
+                        publisher: fda-label
+                        citation: Metformin hydrochloride label, Dosage and Administration, renal impairment
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `medications:read`); `break-glass-required` (the patient's
+            chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such patient in this clinic or the user's facilities).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
   /prescriptions:
     post:
       operationId: createPrescription
@@ -1630,6 +1708,80 @@ components:
           description: 'The signer''s display name; only for signed prescriptions (`source: prescription`). Never set for
             patient-reported medicines.'
           x-phi: none
+    MedicationRuleAlert:
+      description: 'One result of a fixed medication rule (D99, D127), computed on read.'
+      type: object
+      required:
+      - ruleId
+      - kind
+      - severity
+      - message
+      - medicationId
+      - source
+      properties:
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: The rule, for example `metformin-egfr` or `acei-arb-potassium`.
+          x-phi: none
+        kind:
+          type: string
+          maxLength: 32
+          x-extensible-enum:
+          - renal-function
+          - lab-monitoring
+          description: '`renal-function` (a drug against eGFR) or `lab-monitoring` (a drug against a monitored result, for
+            example potassium).'
+          x-phi: none
+        severity:
+          type: string
+          enum:
+          - info
+          - warning
+          - high
+          description: '`warning` to review, `high` to stop or change.'
+          x-phi: none
+        message:
+          type: string
+          maxLength: 500
+          description: What the rule found, in words for the prescriber.
+          x-phi: clinical
+        medicationId:
+          $ref: ../components/schemas/Id.yaml
+          description: The medication list entry.
+          x-phi: internal-id
+        observationId:
+          $ref: ../components/schemas/Id.yaml
+          description: The result behind it, when there is one.
+          x-phi: internal-id
+        source:
+          $ref: ../components/schemas/GuidanceSource.yaml
+          description: The public-domain source the rule follows.
+          x-phi: none
+    MedicationRuleAlertList:
+      description: The medication rules' results for one patient (D127).
+      type: object
+      required:
+      - patientId
+      - evaluatedAt
+      - alerts
+      properties:
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: The patient.
+          x-phi: internal-id
+        evaluatedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the rules ran.
+          x-phi: none
+        alerts:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/MedicationRuleAlert'
+          description: The results, most serious first. Empty when no rule applies.
+          x-phi: clinical
     MedicationList:
       description: The patient's medication list, active first.
       type: object
@@ -1741,9 +1893,11 @@ components:
           - allergy
           - duplicate-medication
           - interaction
+          - renal-function
           maxLength: 32
           description: '`allergy` (an active allergy to an ingredient of the drug), `duplicate-medication` (an active medication
-            with the same ingredient), `interaction` (later, Q13).'
+            with the same ingredient), `interaction` (later, Q13), `renal-function` (the drug against the patient''s latest
+            eGFR, a fixed rule from its FDA label, D127).'
           x-phi: none
         severity:
           type: string
@@ -1766,6 +1920,20 @@ components:
           $ref: ../components/schemas/Id.yaml
           description: The list entry behind a `duplicate-medication` alert.
           x-phi: internal-id
+        observationId:
+          $ref: ../components/schemas/Id.yaml
+          description: The result behind a `renal-function` alert (D127).
+          x-phi: internal-id
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: The fixed rule that raised it, for example `metformin-egfr` (D127).
+          x-phi: none
+        source:
+          $ref: ../components/schemas/GuidanceSource.yaml
+          description: The public-domain source the rule follows (D127).
+          x-phi: none
         overrideRequired:
           type: boolean
           description: True when signing needs an override with a reason.
