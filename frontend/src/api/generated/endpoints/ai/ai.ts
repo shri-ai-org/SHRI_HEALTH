@@ -19,6 +19,8 @@ import type {
   AiSettingsUpdate,
   AiSuggestion,
   AiSuggestionDecision,
+  AssistantAnswer,
+  AssistantQuestionCreate,
   AudioRecording,
   AudioRecordingCreate,
   BadRequestResponse,
@@ -29,6 +31,7 @@ import type {
   CodingSuggestion,
   CodingSuggestionCreate,
   ConflictResponse,
+  CreateAssistantQuestionHeaders,
   CreateChartQuestionHeaders,
   CreateChartSummaryHeaders,
   CreateCodingSuggestionHeaders,
@@ -573,6 +576,162 @@ export const getGetChartSummaryUrl = (chartSummaryId: Id,) => {
 export const getChartSummary = async (chartSummaryId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getChartSummaryResponse> => {
 
   return apiFetch<getChartSummaryResponse>(getGetChartSummaryUrl(chartSummaryId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createAssistantQuestionResponse202 = {
+  data: Operation
+  status: 202
+}
+
+export type createAssistantQuestionResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createAssistantQuestionResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createAssistantQuestionResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createAssistantQuestionResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type createAssistantQuestionResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type createAssistantQuestionResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type createAssistantQuestionResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createAssistantQuestionResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type createAssistantQuestionResponseSuccess = (createAssistantQuestionResponse202) & {
+  headers: Headers;
+};
+export type createAssistantQuestionResponseError = (createAssistantQuestionResponse400 | createAssistantQuestionResponse401 | createAssistantQuestionResponse403 | createAssistantQuestionResponse404 | createAssistantQuestionResponse409 | createAssistantQuestionResponse422 | createAssistantQuestionResponse429 | createAssistantQuestionResponse500) & {
+  headers: Headers;
+};
+
+export type createAssistantQuestionResponse = (createAssistantQuestionResponseSuccess | createAssistantQuestionResponseError)
+
+export const getCreateAssistantQuestionUrl = () => {
+
+
+
+
+  return `/ai/assistant-questions`
+}
+
+/**
+ * The Clinical Copilot is the assistant bubble (D128), on every page. **Dashboard mode** (no `patientId`): `summarize-my-day` (today's schedule, waiting patients, pending items: unsigned notes, results to acknowledge, refill requests, messages, the to-do notes; plus the morning brief), `pending-for-me` (the same items by priority), `consultations` (past and upcoming, in `dateFrom`..`dateTo`) and `history-search` (the typed text becomes editable criteria, D125; the screen then runs `searchPatientsByHistory`). **Patient mode** (`patientId`): the six questions of D127 (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`, `follow-up-plan`) or `free-text`. **The AI only classifies the question (when `intent` is absent) and writes the short narrative; every item comes from deterministic readers** (scheduling, encounters, the inbox's work items, refill requests, results, history search, to-do notes), each read within the caller's own request with their permissions, facility scope and restricted-chart check (D37); a part the caller may not read is never read, and the answer names it in `unavailable`. Returns `202` and an operation of kind `ai.assistant-answer`; its result is the answer (`GET /ai/assistant-answers/{assistantAnswerId}`), made of typed `blocks` the screens render as given. **No HTML or Markdown from the model reaches the screen:** every text is plain. Action blocks hold drafts only, created one at a time through their own endpoints, by MD and APP only. Governed by the `assistant` switch for the user's role (MD, APP, RN and MA by default; FD, ADM and billing only when the admin turns it on): a role switched off gets `403 permission-denied` (D125), and `409 feature-disabled` when AI or the feature an intent needs (`chart-summary`; `medication-assistance`; `order-suggestion`; `history-search`) is off for the clinic. The question is never logged. Fails with `ai-unavailable` or `ai-output-rejected`.
+ * @summary Ask the assistant bubble (the Clinical Copilot)
+ */
+export const createAssistantQuestion = async (assistantQuestionCreate: AssistantQuestionCreate,
+    headers?: CreateAssistantQuestionHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<createAssistantQuestionResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<createAssistantQuestionResponse>(getCreateAssistantQuestionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(assistantQuestionCreate)
+  }
+);}
+
+
+export type getAssistantAnswerResponse200 = {
+  data: AssistantAnswer
+  status: 200
+}
+
+export type getAssistantAnswerResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getAssistantAnswerResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getAssistantAnswerResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getAssistantAnswerResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getAssistantAnswerResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getAssistantAnswerResponseSuccess = (getAssistantAnswerResponse200) & {
+  headers: Headers;
+};
+export type getAssistantAnswerResponseError = (getAssistantAnswerResponse401 | getAssistantAnswerResponse403 | getAssistantAnswerResponse404 | getAssistantAnswerResponse429 | getAssistantAnswerResponse500) & {
+  headers: Headers;
+};
+
+export type getAssistantAnswerResponse = (getAssistantAnswerResponseSuccess | getAssistantAnswerResponseError)
+
+export const getGetAssistantAnswerUrl = (assistantAnswerId: Id,) => {
+
+
+
+
+  return `/ai/assistant-answers/${assistantAnswerId}`
+}
+
+/**
+ * The result of `POST /ai/assistant-questions` (D128): typed blocks the screens render as given, each item linking to its record. Labelled as AI output; only the narrative is the model's, every item is from the readers. Readable by its requester only, who must still be able to read what it shows (D37); anyone else gets `404`.
+ * @summary Get an assistant answer
+ */
+export const getAssistantAnswer = async (assistantAnswerId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getAssistantAnswerResponse> => {
+
+  return apiFetch<getAssistantAnswerResponse>(getGetAssistantAnswerUrl(assistantAnswerId),
   {
     ...options,
     method: 'GET'

@@ -865,8 +865,357 @@ paths:
             (the Idempotency-Key was used with a different body).'
         '429': *id007
         '500': *id008
+  /me/todo-notes:
+    get:
+      operationId: listTodoNotes
+      summary: List my to-do notes
+      description: 'The signed-in user''s own to-do notes (D128), formerly kept only in the browser, so the assistant''s "summarize
+        my day" and "pending for me" can read them. Open notes by default, due first. A user sees only their own notes; no
+        one else can read them. x-owner Anand (storage); contract Vimal.'
+      tags:
+      - inbox
+      x-owner: anand
+      x-permission: inbox:read
+      x-audit:
+        action: R
+        category: none
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: ../components/parameters/Limit.yaml
+      - $ref: ../components/parameters/Cursor.yaml
+      - name: done
+        in: query
+        required: false
+        description: True for done notes, false (the default) for open ones.
+        schema:
+          type: boolean
+      responses:
+        '200':
+          description: One page of notes.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoNoteList'
+              examples:
+                open:
+                  summary: One open note
+                  value:
+                    items:
+                    - id: 1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e
+                      text: Call the lab about the repeat potassium
+                      dueDate: '2026-12-02'
+                      done: false
+                      createdAt: '2026-12-01T09:00:00Z'
+                      updatedAt: '2026-12-01T09:00:00Z'
+                      version: W/"1"
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `invalid-cursor` (the cursor is expired or tampered with).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `inbox:read`).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a parameter is invalid).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+    post:
+      operationId: createTodoNote
+      summary: Add a to-do note
+      description: 'A to-do note for the signed-in user (D128). Free text, for the user only; it may hold clinical words,
+        so it is never logged.'
+      tags:
+      - inbox
+      x-owner: anand
+      x-permission: inbox:read
+      x-audit:
+        action: C
+        category: admin
+      x-idempotency: supported
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TodoNoteCreate'
+            examples:
+              note:
+                summary: A note with a due date
+                value:
+                  text: Call the lab about the repeat potassium
+                  dueDate: '2026-12-02'
+      responses:
+        '201':
+          description: The note.
+          headers:
+            Location:
+              $ref: ../components/headers/Location.yaml
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoNote'
+              examples:
+                note:
+                  summary: Created
+                  value:
+                    id: 1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e
+                    text: Call the lab about the repeat potassium
+                    dueDate: '2026-12-02'
+                    done: false
+                    createdAt: '2026-12-01T09:00:00Z'
+                    updatedAt: '2026-12-01T09:00:00Z'
+                    version: W/"1"
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `inbox:read`); `csrf-check-failed` (missing or wrong CSRF
+            header or Origin).
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field is invalid); `business-rule-violation` (more than 200 open
+            notes); `idempotency-key-reused` (the Idempotency-Key was used with a different body).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /me/todo-notes/{todoNoteId}:
+    parameters:
+    - name: todoNoteId
+      in: path
+      required: true
+      description: To-do note ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    patch:
+      operationId: updateTodoNote
+      summary: Change or tick off a to-do note
+      description: 'Changes the text or due date, or marks it done or open again (D128). The user''s own notes only; anyone
+        else''s is `404`. Nothing is deleted: a done note leaves the open list.'
+      tags:
+      - inbox
+      x-owner: anand
+      x-permission: inbox:read
+      x-audit:
+        action: U
+        category: admin
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IfMatch.yaml
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/TodoNoteUpdate'
+            examples:
+              done:
+                summary: Tick it off
+                value:
+                  done: true
+      responses:
+        '200':
+          description: The note.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoNote'
+              examples:
+                done:
+                  summary: Done
+                  value:
+                    id: 1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e
+                    text: Call the lab about the repeat potassium
+                    dueDate: '2026-12-02'
+                    done: true
+                    createdAt: '2026-12-01T09:00:00Z'
+                    updatedAt: '2026-12-02T10:00:00Z'
+                    version: W/"2"
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `inbox:read`); `csrf-check-failed` (missing or wrong CSRF
+            header or Origin).
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such note of this user).
+        '412':
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: 412. `precondition-failed` (`If-Match` is not the note's current version).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field is invalid).
+        '428':
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: 428. `precondition-required` (`If-Match` is missing).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
 components:
   schemas:
+    TodoNoteCreate:
+      description: A new to-do note (D128).
+      type: object
+      additionalProperties: false
+      required:
+      - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The note. Never logged.
+          x-phi: clinical
+        dueDate:
+          $ref: ../components/schemas/Date.yaml
+          description: When it is due, in the user's facility time zone.
+          x-phi: none
+    TodoNoteUpdate:
+      description: The fields to change (JSON Merge Patch); at least one.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The new text.
+          x-phi: clinical
+        dueDate:
+          $ref: ../components/schemas/Date.yaml
+          description: The new due date; null clears it.
+          x-phi: none
+        done:
+          type: boolean
+          description: True to tick it off, false to reopen it.
+          x-phi: none
+    TodoNote:
+      description: A to-do note of the signed-in user (D128).
+      type: object
+      required:
+      - id
+      - text
+      - done
+      - createdAt
+      - updatedAt
+      - version
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: To-do note ID.
+          x-phi: internal-id
+        text:
+          type: string
+          maxLength: 500
+          description: The note.
+          x-phi: clinical
+        dueDate:
+          $ref: ../components/schemas/Date.yaml
+          description: When it is due.
+          x-phi: none
+        done:
+          type: boolean
+          description: Ticked off.
+          x-phi: none
+        createdAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was added.
+          x-phi: none
+        updatedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: Last change.
+          x-phi: none
+        version:
+          type: string
+          maxLength: 64
+          description: The version for `If-Match`.
+          x-phi: none
+    TodoNoteList:
+      description: One page of to-do notes.
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/TodoNote'
+          description: The notes on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
     InboxItemType:
       description: 'Kind of inbox item (BATCH3_PLAN §3). An extensible enum (API_STANDARDS §6.5): later batches add kinds,
         so screens show an unknown kind as a generic item. `message` and `task` come from `POST /messages`; every other kind

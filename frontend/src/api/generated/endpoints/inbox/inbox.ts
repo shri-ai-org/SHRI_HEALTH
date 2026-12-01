@@ -18,6 +18,7 @@ import type {
   BadRequestResponse,
   ConflictResponse,
   CreateMessageHeaders,
+  CreateTodoNoteHeaders,
   ForbiddenResponse,
   Id,
   InboxCancelRequest,
@@ -29,18 +30,286 @@ import type {
   InboxSummary,
   InternalErrorResponse,
   ListInboxItemsParams,
+  ListTodoNotesParams,
   MessageCreate,
   NotFoundResponse,
   PreconditionFailedResponse,
   PreconditionRequiredResponse,
   ReplyToInboxItemHeaders,
+  TodoNote,
+  TodoNoteCreate,
+  TodoNoteList,
+  TodoNoteUpdate,
   TooManyRequestsResponse,
   UnauthorizedResponse,
   UnprocessableContentResponse,
-  UpdateInboxItemHeaders
+  UpdateInboxItemHeaders,
+  UpdateTodoNoteHeaders
 } from '../../model';
 
 import { apiFetch } from '../../../client';
+
+export type listTodoNotesResponse200 = {
+  data: TodoNoteList
+  status: 200
+}
+
+export type listTodoNotesResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listTodoNotesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listTodoNotesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listTodoNotesResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type listTodoNotesResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listTodoNotesResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listTodoNotesResponseSuccess = (listTodoNotesResponse200) & {
+  headers: Headers;
+};
+export type listTodoNotesResponseError = (listTodoNotesResponse400 | listTodoNotesResponse401 | listTodoNotesResponse403 | listTodoNotesResponse422 | listTodoNotesResponse429 | listTodoNotesResponse500) & {
+  headers: Headers;
+};
+
+export type listTodoNotesResponse = (listTodoNotesResponseSuccess | listTodoNotesResponseError)
+
+export const getListTodoNotesUrl = (params?: ListTodoNotesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/me/todo-notes?${stringifiedParams}` : `/me/todo-notes`
+}
+
+/**
+ * The signed-in user's own to-do notes (D128), formerly kept only in the browser, so the assistant's "summarize my day" and "pending for me" can read them. Open notes by default, due first. A user sees only their own notes; no one else can read them. x-owner Anand (storage); contract Vimal.
+ * @summary List my to-do notes
+ */
+export const listTodoNotes = async (params?: ListTodoNotesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listTodoNotesResponse> => {
+
+  return apiFetch<listTodoNotesResponse>(getListTodoNotesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createTodoNoteResponse201 = {
+  data: TodoNote
+  status: 201
+}
+
+export type createTodoNoteResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createTodoNoteResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createTodoNoteResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createTodoNoteResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type createTodoNoteResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type createTodoNoteResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createTodoNoteResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type createTodoNoteResponseSuccess = (createTodoNoteResponse201) & {
+  headers: Headers;
+};
+export type createTodoNoteResponseError = (createTodoNoteResponse400 | createTodoNoteResponse401 | createTodoNoteResponse403 | createTodoNoteResponse409 | createTodoNoteResponse422 | createTodoNoteResponse429 | createTodoNoteResponse500) & {
+  headers: Headers;
+};
+
+export type createTodoNoteResponse = (createTodoNoteResponseSuccess | createTodoNoteResponseError)
+
+export const getCreateTodoNoteUrl = () => {
+
+
+
+
+  return `/me/todo-notes`
+}
+
+/**
+ * A to-do note for the signed-in user (D128). Free text, for the user only; it may hold clinical words, so it is never logged.
+ * @summary Add a to-do note
+ */
+export const createTodoNote = async (todoNoteCreate: TodoNoteCreate,
+    headers?: CreateTodoNoteHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<createTodoNoteResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<createTodoNoteResponse>(getCreateTodoNoteUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(todoNoteCreate)
+  }
+);}
+
+
+export type updateTodoNoteResponse200 = {
+  data: TodoNote
+  status: 200
+}
+
+export type updateTodoNoteResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type updateTodoNoteResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type updateTodoNoteResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type updateTodoNoteResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type updateTodoNoteResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type updateTodoNoteResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type updateTodoNoteResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type updateTodoNoteResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type updateTodoNoteResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type updateTodoNoteResponseSuccess = (updateTodoNoteResponse200) & {
+  headers: Headers;
+};
+export type updateTodoNoteResponseError = (updateTodoNoteResponse400 | updateTodoNoteResponse401 | updateTodoNoteResponse403 | updateTodoNoteResponse404 | updateTodoNoteResponse412 | updateTodoNoteResponse422 | updateTodoNoteResponse428 | updateTodoNoteResponse429 | updateTodoNoteResponse500) & {
+  headers: Headers;
+};
+
+export type updateTodoNoteResponse = (updateTodoNoteResponseSuccess | updateTodoNoteResponseError)
+
+export const getUpdateTodoNoteUrl = (todoNoteId: Id,) => {
+
+
+
+
+  return `/me/todo-notes/${todoNoteId}`
+}
+
+/**
+ * Changes the text or due date, or marks it done or open again (D128). The user's own notes only; anyone else's is `404`. Nothing is deleted: a done note leaves the open list.
+ * @summary Change or tick off a to-do note
+ */
+export const updateTodoNote = async (todoNoteId: Id,
+    todoNoteUpdate: TodoNoteUpdate,
+    headers: UpdateTodoNoteHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<updateTodoNoteResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<updateTodoNoteResponse>(getUpdateTodoNoteUrl(todoNoteId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/merge-patch+json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(todoNoteUpdate)
+  }
+);}
+
 
 export type listInboxItemsResponse200 = {
   data: InboxItemList
