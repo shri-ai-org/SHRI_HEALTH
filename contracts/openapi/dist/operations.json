@@ -1283,7 +1283,8 @@
   "getPreRegistration": {
    "audit": {
     "action": "R",
-    "category": "phi-read"
+    "category": "phi-read",
+    "patient": "result"
    },
    "idempotency": null,
    "method": "GET",
@@ -1963,7 +1964,8 @@
   "listPreRegistrations": {
    "audit": {
     "action": "R",
-    "category": "phi-read"
+    "category": "phi-read",
+    "patient": "result"
    },
    "idempotency": null,
    "method": "GET",
