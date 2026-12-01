@@ -367,3 +367,27 @@ def test_roberts_exams_and_vaccines_are_written_as_the_care_gap_rules_read_them(
          history.IMPORT_REASON),
         ("Immunization", cvx, "216", dt.date(2024, 11, 19), True, "completed", 1,
          history.IMPORT_REASON)}
+
+
+def test_roberts_june_2025_recheck_is_3_months_and_september_has_no_visit(
+        seeded: None, admin_engine: Engine) -> None:
+    """The June 2025 note asks for a recheck in 3 months; he missed it, so there is no visit or
+    booking in September 2025 and the request is booked as the December visit."""
+    with admin_engine.connect() as c:
+        rows = c.execute(text(
+            "SELECT (e.period_start AT TIME ZONE 'America/Los_Angeles')::date AS day, "
+            "f.interval_value, f.interval_unit, f.status, "
+            "(b.start AT TIME ZONE 'America/Los_Angeles')::date AS booked "
+            "FROM clinical.encounter_follow_up f JOIN clinical.encounter e "
+            "ON e.id = f.encounter_id LEFT JOIN clinical.appointment b "
+            "ON b.id = f.booked_appointment_id WHERE f.patient_id = :p ORDER BY 1"),
+            {"p": sid(demo.PATIENT, 2)}).all()
+        september = c.execute(text(
+            "SELECT count(*) FROM clinical.appointment WHERE subject_patient_id = :p "
+            "AND start >= '2025-09-01' AND start < '2025-10-01'"),
+            {"p": sid(demo.PATIENT, 2)}).scalar_one()
+    june = next(r for r in rows if r.day == dt.date(2025, 6, 10))
+    assert (june.interval_value, june.interval_unit, june.status, june.booked) == (
+        3, "month", "booked", dt.date(2025, 12, 9))
+    assert september == 0
+    assert [r.interval_value for r in rows] == [6, 6, 6, 3, 3, 3, 3, 3]

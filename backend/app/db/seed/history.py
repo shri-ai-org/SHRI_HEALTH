@@ -164,6 +164,10 @@ class PastVisit:
     plan: str
     instructions: str
     diagnoses: tuple[fs.Coded, ...]
+    #: The revisit the doctor asks for, in months, when it isn't the time to the next visit,
+    #: rounded (Robert Miller's November 2024 "6 months", seen in 7; his June 2025 recheck in 3
+    #: months, which he missed: the next visit is in December). It is booked as the next visit.
+    revisit_months: int | None = None
 
     @property
     def start(self) -> dt.datetime:           # 09:30 at the clinic (San Jose), all year
@@ -385,19 +389,21 @@ HISTORY: dict[int, History] = {
                       "Weight gain after retirement.",
                       "Pneumococcal conjugate vaccine (PCV20) given. HbA1c, lipid panel, basic "
                       "metabolic panel, urine albumin/creatinine ratio and blood count today. "
-                      "Diet and activity reviewed. Revisit in 6 months.",
+                      "Diet and activity reviewed. Revisit in 6 months, with HbA1c, basic "
+                      "metabolic panel and urine albumin/creatinine ratio that morning.",
                       "Same medicines. Walk most days.",
-                      (E11_9, I10, E78_5)),
+                      (E11_9, I10, E78_5), revisit_months=6),
             PastVisit(dt.date(2025, 6, 10), "Six-month diabetes check",
                       "Feels well. Snacking more since retiring. Taking his medicines every "
                       "day.",
                       "Heart regular, lungs clear, no edema.",
                       "Type 2 diabetes. HbA1c 7.6%, slightly above goal: diet, recheck in 3 "
                       "months. Hypertension.",
-                      "Continue metformin, lisinopril and atorvastatin. Diet review. Basic "
-                      "metabolic panel and urine albumin/creatinine ratio today.",
+                      "Continue metformin, lisinopril and atorvastatin. Diet review. Revisit in "
+                      "3 months, with HbA1c, lipid panel, metabolic panel and blood count that "
+                      "morning.",
                       "Cut down on snacks between meals. Same medicines.",
-                      (E11_9, I10)),
+                      (E11_9, I10), revisit_months=3),
             PastVisit(dt.date(2025, 12, 9), "Diabetes and blood pressure follow-up",
                       "Home blood pressure not checked recently. Missed the September recheck. "
                       "Misses atorvastatin some evenings. Eating out more over the holidays. No "
@@ -473,13 +479,11 @@ HISTORY: dict[int, History] = {
                        "20 mg (1 tablet) by mouth at bedtime",
                        dt.date(2016, 11, 8), DR_LINDQVIST, "For hyperlipidemia.",
                        ended=dt.date(2026, 6, 16),
-                       stop_reason=f"increased to 40 mg by {DR_HALVORSEN} (LDL 92; goal under "
-                                   "70 with diabetes)."),
+                       stop_reason=f"increased to 40 mg by {DR_HALVORSEN} (LDL 92 on 20 mg)."),
             Medication(rx("617311", "atorvastatin calcium 40 MG Oral Tablet"),
                        "40 mg (1 tablet) by mouth at bedtime",
                        dt.date(2026, 6, 16), DR_HALVORSEN,
-                       "For hyperlipidemia; increased from 20 mg (LDL goal under 70 with "
-                       "diabetes)."),
+                       "For hyperlipidemia; increased from 20 mg (LDL 92 on 20 mg)."),
         ),
         family=(
             Relative(role("FTH", "father"), "male",
@@ -1125,7 +1129,7 @@ async def _patient_history(store: fs.SqlFhirStore, db: AsyncSession, p: DemoPati
     for i, v in enumerate(h.visits, start=1):
         follow_up: tuple[int, uuid.UUID | None, str | None]
         if i < len(h.visits):               # booked as the next past visit
-            follow_up = (_months(v.day, h.visits[i].day), booked[i], None)
+            follow_up = (v.revisit_months or _months(v.day, h.visits[i].day), booked[i], None)
         elif h.last_follow_up is None:      # the demo-day appointment books it
             follow_up = (_months(v.day, DEMO_DAY), sid(APPOINTMENT, p.n), None)
         else:

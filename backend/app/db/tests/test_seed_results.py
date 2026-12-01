@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import re
 import shutil
 from collections import Counter
 from decimal import Decimal
@@ -42,7 +43,10 @@ def test_each_study_is_ordered_at_a_visit_done_after_it_and_reported_before_the_
         assert results.performed(s) >= order + results.SIGNED_AFTER, (s.patient, s.code)
         assert results.issued(s) > results.performed(s)
         if later:                                        # reported before the next visit
-            assert results.issued(s).date() < later[0], (s.patient, s.code)
+            nxt = next(v.start for v in history.HISTORY[s.patient].visits if v.day == later[0])
+            assert results.issued(s) < nxt, (s.patient, s.code)
+        # A draw on a later visit's morning is that visit's day, before it starts.
+        assert s.before_visit == (s.done[0] in later and s.done[1] == results.EARLY), s
         assert results.issued(s) < dt.datetime(2026, 11, 1, tzinfo=dt.UTC)   # all in the past
 
 
@@ -148,6 +152,44 @@ def test_roberts_egfr_is_the_race_free_ckd_epi_2021_equation_at_his_age() -> Non
     assert sorted(pairs) == [("2023-11-14", "0.98", 86), ("2024-11-19", "1.00", 83),
                              ("2025-06-10", "1.01", 82), ("2025-12-09", "1.02", 81),
                              ("2026-03-24", "1.05", 78), ("2026-09-15", "1.03", 79)]
+
+
+#: The time a past visit's note is signed (history's ``_sign_as_imported``: the visit's end).
+NOTE_SIGNED_AFTER = dt.timedelta(minutes=40)
+
+
+def quoted_too_early(n: int) -> list[tuple[dt.date, str, str]]:
+    """Results a patient's signed note quotes that were reported after the note was signed:
+    (visit day, LOINC, value) for each value of a study collected on a visit's day, reported
+    after that visit's note, whose number appears in the note's text."""
+    found = []
+    for v in history.HISTORY[n].visits:
+        note = " ".join((v.subjective, v.objective, v.assessment, v.plan, v.instructions))
+        signed = v.start + NOTE_SIGNED_AFTER
+        for s in S:
+            if s.patient != n or s.done[0] != v.day or results.issued(s) <= signed:
+                continue
+            for code, value in s.values:
+                if re.search(rf"(?<![\d.]){re.escape(value)}(?![\d])", note):
+                    found.append((v.day, code, value))
+    return found
+
+
+def test_roberts_notes_quote_only_results_reported_before_they_are_signed() -> None:
+    """Each HbA1c and LDL his notes quote was reported before the note was signed: the lab's
+    on the morning of the visit (08:00, reported 08:30), a point-of-care test at the visit
+    (09:50, reported 10:00); the note is signed at 10:10."""
+    assert quoted_too_early(2) == []
+    quotes = {(dt.date(2025, 6, 10), "4548-4", "7.6"), (dt.date(2025, 12, 9), "4548-4", "7.9"),
+              (dt.date(2026, 3, 10), "4548-4", "7.4"), (dt.date(2026, 6, 16), "4548-4", "7.2"),
+              (dt.date(2026, 6, 16), "13457-7", "92"), (dt.date(2026, 9, 15), "4548-4", "7.1"),
+              (dt.date(2026, 9, 15), "13457-7", "81")}
+    visits = {v.day: v for v in history.HISTORY[2].visits}
+    for day, code, value in quotes:
+        study = next(s for s in S if s.patient == 2 and s.done[0] == day
+                     and (code, value) in s.values)
+        assert results.issued(study) < visits[day].start + NOTE_SIGNED_AFTER, (day, code)
+        assert value in " ".join((visits[day].objective, visits[day].assessment)), (day, code)
 
 
 def test_flags_follow_the_ranges() -> None:
