@@ -3212,7 +3212,9 @@ components:
           - order
           - referral
           - follow-up
-          description: '`order` (`POST /orders`), `referral` (`POST /referrals`) or `follow-up` (`PUT /encounters/{encounterId}/follow-up`).'
+          description: '`order` (`POST /orders`), `referral` (`POST /referrals`) or `follow-up` (`PUT /encounters/{encounterId}/follow-up`).
+            A `follow-up` is offered only when the question names a visit (`encounterId`), since a follow-up request belongs
+            to one (D98).'
           x-phi: none
         text:
           type: string

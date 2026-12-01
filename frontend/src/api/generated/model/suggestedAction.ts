@@ -29,7 +29,7 @@ export interface SuggestedAction {
      */
   sequence: number;
   /**
-     * `order` (`POST /orders`), `referral` (`POST /referrals`) or `follow-up` (`PUT /encounters/{encounterId}/follow-up`).
+     * `order` (`POST /orders`), `referral` (`POST /referrals`) or `follow-up` (`PUT /encounters/{encounterId}/follow-up`). A `follow-up` is offered only when the question names a visit (`encounterId`), since a follow-up request belongs to one (D98).
      * @maxLength 16
      */
   kind: string;
