@@ -203,6 +203,24 @@ def test_a_shown_patient_has_every_registration_field(migrator_engine: Engine,
         assert cover.subscriber_id and cover.plan and cover.copay is not None, p.family
 
 
+def test_searching_a_named_patients_full_name_finds_only_them(
+        migrator_engine: Engine, front_desk: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Patient search as the front desk types a name (the patients module's query, D117: every
+    word starts one of the patient's names): each named patient's full name finds that patient
+    and no other seeded one, among all 512 (patients other tests register don't count)."""
+    from app.modules.patients.repository import _SEARCH
+
+    monkeypatch.setattr(demo, "POPULATION_SIZE", 500)
+    _seed(migrator_engine)
+    seeded = {sid(demo.PATIENT, p.n) for p in demo.PATIENTS + demo.population()}
+    for p in demo.PATIENTS:
+        found = front_desk.execute(_SEARCH, {
+            "include_inactive": False, "birth_date": None, "family": None, "given": None,
+            "phone": None, "mrn": None, "dl": None, "member_id": None, "limit": 1000,
+            "offset": 0, "words": f"{p.given} {p.family}".lower().split()}).scalars()
+        assert [i for i in found if i in seeded] == [sid(demo.PATIENT, p.n)], p.family
+
+
 # ============================================================== the shown patients, no database
 ON_THE_DEMO_DAY = dt.date(2026, 11, 20)  # ages are the demo's, whatever day the seed books
 
@@ -231,6 +249,78 @@ def test_the_shown_patients_are_vimals_list() -> None:
     assert all(p.payer and p.email and p.emergency for p in demo.SHOWN_PATIENTS)
     # The bulk patients keep their generated names, with digits (D112 as amended).
     assert all(any(ch.isdigit() for ch in p.given) for p in demo.population())
+
+
+#: The demo accounts' and practitioners' realistic invented names (D112 as amended), each with
+#: the sex its first name reads as: the portal patient, the four staff accounts, the providers.
+ACCOUNT_NAMES = {"Hannah Price": "female", "Gloria Reyes": "female", "Kevin Tran": "male",
+                 "Rachel Bennett": "female", "Laura Mitchell": "female",
+                 "Thomas Greene": "male", "Grace Okafor": "female"}
+
+
+def _named_people() -> dict[str, list[str]]:
+    """Every full name the seed writes but the 500's, by kind."""
+    return {
+        "patient": [f"{p.given} {p.family}" for p in demo.PATIENTS],
+        "emergency contact": [f"{p.emergency.given} {p.emergency.family}"
+                              for p in demo.SHOWN_PATIENTS if p.emergency],
+        "practitioner": [f"{given} {family}" for _, family, given, *_ in starter.PROVIDERS],
+        "staff account": [name for _, _, _, name, _, _ in demo.DEMO_USERS],
+        "dev user": [u.display_name for u in DEV_USERS.values()],
+    }
+
+
+def test_no_seeded_name_has_a_digit_but_the_500s() -> None:
+    """D112 as amended: what the demo shows has realistic invented names, so no patient,
+    contact, practitioner or account the seed names has a digit, nor any prescriber the history
+    names. The 500 keep their generated names (bulk test data)."""
+    from app.db.seed import history
+
+    for kind, names in _named_people().items():
+        assert not [n for n in names if re.search(r"\d", n)], kind
+    assert not [n for n in (history.DR_BENNETT, history.DR_GREENE, history.NP_OKAFOR)
+                if re.search(r"\d", n)]
+
+
+def test_the_accounts_names_match_their_sex_and_no_shown_patients() -> None:
+    """The renamed accounts (realistic names; usernames and IDs unchanged): each first name
+    matches the person's sex where the seed records one (the portal patient), and no account
+    shares a full name with a shown patient or an emergency contact."""
+    from app.db.seed import history
+
+    people = _named_people()
+    accounts = [people["patient"][0], *people["practitioner"], *people["staff account"]]
+    assert set(accounts) == set(ACCOUNT_NAMES)
+    portal = next(p for p in demo.PATIENTS if p.n == demo.DEMO_PORTAL_PATIENT)
+    assert ACCOUNT_NAMES[f"{portal.given} {portal.family}"] == portal.gender == "female"
+    shown = set(people["patient"][1:]) | set(people["emergency contact"])
+    assert not set(ACCOUNT_NAMES) & shown
+    # The demo doctor is one person in the seed: account, practitioner and the history's notes.
+    doctor = next(p for p in starter.PROVIDERS if p[0] == "demo")
+    assert (doctor[2], doctor[1], doctor[3], doctor[4]) == ("Rachel", "Bennett", "Dr.", "MD")
+    assert next(name for _, u, _, name, _, _ in demo.DEMO_USERS if u == "demo.doctor") == (
+        "Rachel Bennett")
+    assert history.DR_BENNETT == "Dr. Rachel Bennett (this practice)"
+    assert history.DR_GREENE == "Dr. Thomas Greene (this practice)"
+    assert history.NP_OKAFOR == "Grace Okafor, NP (this practice)"
+
+
+def test_each_shown_patient_is_their_own_only_possible_duplicate(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Registration's duplicate check (the patients module's rule) for each named patient
+    registered again, with the same name, birth date and phone, against everyone the seed makes:
+    exactly one candidate, the patient (Linda's duplicate warning on the demo's registration
+    step names only her chart)."""
+    from app.modules.patients.matching import Person, possible_duplicates
+
+    def person(p: demo.DemoPatient) -> Person:
+        return Person(family=p.family, given=(p.given,), birth_date=p.birth_date,
+                      phones=frozenset({p.phone}))
+
+    monkeypatch.setattr(demo, "POPULATION_SIZE", 500)    # the full 500, not the fixture's 5
+    pool = {str(p.n): person(p) for p in demo.PATIENTS + demo.population()}
+    for p in demo.PATIENTS:
+        assert [pid for pid, _ in possible_duplicates(person(p), pool)] == [str(p.n)], p.family
 
 
 def test_each_history_patients_conditions() -> None:

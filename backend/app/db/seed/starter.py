@@ -73,14 +73,15 @@ PRACTICES = (
                ("300 Sample Avenue", "Denver", "CO", "80202")),)),
 )
 
-#: (dev user who is this provider, family, given, prefix, suffix, NPI not in NPPES). Names with
-#: digits, Synthea style, so they can never match a real clinician.
+#: (dev user who is this provider, family, given, prefix, suffix, NPI not in NPPES). Realistic
+#: invented names (D112 as amended: what demos show has realistic invented names); the NPIs are
+#: outside NPPES, so a provider can never be taken for a real clinician's record.
 PROVIDERS = (
-    ("md", "Lindqvist58", "Avery401", "Dr.", "MD", "1999999901"),
-    ("app", "Okonkwo73", "Jordan552", None, "NP", "1999999919"),
+    ("md", "Greene", "Thomas", "Dr.", "MD", "1999999901"),
+    ("app", "Okafor", "Grace", None, "NP", "1999999919"),
     # The demo doctor's (app.db.seed.demo): no dev user, since a practitioner has one user.
-    # Named as the demo.doctor Keycloak account is (#152, D112).
-    ("demo", "Halvorsen64", "Rowan318", "Dr.", "MD", "1999999927"),
+    # Named as the demo.doctor Keycloak account is (#152, D112): Dr. Rachel Bennett, MD.
+    ("demo", "Bennett", "Rachel", "Dr.", "MD", "1999999927"),
 )
 
 #: (code, name, minutes, new patient, telehealth, note template code)
