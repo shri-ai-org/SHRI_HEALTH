@@ -16,6 +16,7 @@
  */
 import type { AiSourceLink } from './aiSourceLink';
 import type { Id } from './id';
+import type { ReferralSpecialty } from './referralSpecialty';
 
 /**
  * A draft the clinician may confirm (D127): an investigation (`order`), a `referral` or a `follow-up` request. Confirming opens the action's own endpoint pre-filled; nothing exists until the clinician sends it, one at a time.
@@ -43,13 +44,10 @@ export interface SuggestedAction {
      * @pattern ^[a-z0-9][a-z0-9-]{1,63}$
      */
   ruleId?: string;
-  /** For `order`: the orderable test to pre-fill. Only tests in the compendium; never invented. */
+  /** For `order`: the test to pre-fill (`testId`, from `GET /lab-compendium`). Only tests in the compendium; never invented. */
   orderableTestId?: Id;
-  /**
-     * For `referral`: the specialty to pre-fill, for example "Ophthalmology".
-     * @maxLength 100
-     */
-  referralSpecialty?: string;
+  /** For `referral`: the specialty to pre-fill, from the referral's fixed list (NUCC code). */
+  referralSpecialty?: ReferralSpecialty;
   /**
      * For `follow-up`: the interval to pre-fill, in weeks from the visit (D98).
      * @minimum 1

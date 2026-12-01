@@ -35317,13 +35317,12 @@ components:
           x-phi: none
         orderableTestId:
           $ref: '#/components/schemas/Id'
-          description: 'For `order`: the orderable test to pre-fill. Only tests in the compendium; never invented.'
+          description: 'For `order`: the test to pre-fill (`testId`, from `GET /lab-compendium`). Only tests in the compendium; never invented.'
           x-phi: internal-id
         referralSpecialty:
-          type: string
-          maxLength: 100
-          description: 'For `referral`: the specialty to pre-fill, for example "Ophthalmology".'
-          x-phi: none
+          $ref: '#/components/schemas/ReferralSpecialty'
+          description: 'For `referral`: the specialty to pre-fill, from the referral''s fixed list (NUCC code).'
+          x-phi: clinical
         followUpWeeks:
           type: integer
           format: int32
