@@ -497,9 +497,9 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `orders:create`, or sends `aiChartAnswerId` without being MD or APP, D127); `break-glass-required` (the patient's chart
-            is restricted and the user holds no break-glass grant and is not on the care team (D37)); `csrf-check-failed`
-            (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `orders:create`, or sends `aiChartAnswerId` without being
+            MD or APP, D127); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass
+            grant and is not on the care team (D37)); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '404':
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such patient, encounter or test in this clinic or the user's facilities).
@@ -1144,9 +1144,9 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `orders:sign-and-send`, or sends `aiChartAnswerId` without being MD or APP, D127); `break-glass-required` (the patient's
-            chart is restricted and the user holds no break-glass grant and is not on the care team (D37)); `csrf-check-failed`
-            (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `orders:sign-and-send`, or sends `aiChartAnswerId` without
+            being MD or APP, D127); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass
+            grant and is not on the care team (D37)); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '404':
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such patient or encounter in this clinic or the user's facilities).
@@ -1801,8 +1801,8 @@ components:
         aiChartAnswerId:
           $ref: ../components/schemas/Id.yaml
           description: 'The Copilot answer whose suggested action this draft confirms (D127), kept on the draft as its provenance.
-            Only MD and APP may send it; anyone else gets `403 permission-denied`. The answer must be the caller''s own and about
-            the same patient, otherwise `422 validation-failed`.'
+            Only MD and APP may send it; anyone else gets `403 permission-denied`. The answer must be the caller''s own and
+            about the same patient, otherwise `422 validation-failed`.'
           x-phi: internal-id
         duplicateOverrideReason:
           type: string
@@ -1995,8 +1995,8 @@ components:
         aiChartAnswerId:
           $ref: ../components/schemas/Id.yaml
           description: 'The Copilot answer whose suggested action this draft confirms (D127), kept on the draft as its provenance.
-            Only MD and APP may send it; anyone else gets `403 permission-denied`. The answer must be the caller''s own and about
-            the same patient, otherwise `422 validation-failed`.'
+            Only MD and APP may send it; anyone else gets `403 permission-denied`. The answer must be the caller''s own and
+            about the same patient, otherwise `422 validation-failed`.'
           x-phi: internal-id
     ReferralStatusUpdate:
       description: Body to move a referral on. `note` is required with `cancelled`.
