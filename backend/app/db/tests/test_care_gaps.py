@@ -35,6 +35,7 @@ ZONE = ZoneInfo("America/New_York")             # the test clinic's (admin.tenan
 NOW = dt.datetime.now(dt.UTC).replace(microsecond=0)
 TODAY = NOW.astimezone(ZONE).date()
 DIABETES = fs.Coded(systems.ICD10CM, "E11.9", "Type 2 diabetes mellitus without complications")
+SELF_REVIEWED = "self-reviewed from public sources on 2026-12-01; not a clinician review"
 DIABETES_RULES = {"diabetes-hba1c", "diabetes-urine-acr", "diabetes-kidney-function",
                   "diabetes-eye-exam", "diabetes-foot-exam", "diabetes-lipids",
                   "diabetes-blood-pressure"}
@@ -152,7 +153,8 @@ async def test_a_diabetic_patients_gaps_from_her_own_records(
     assert (hba1c.status, hba1c.last_done, hba1c.next_due, hba1c.evidence) == (
         "met", _day(a1c_at), _plus_months(_day(a1c_at), 6), (a1c,))
     assert hba1c.population_evidence and hba1c.review_status == "to-be-reviewed-by-a-clinician"
-    assert hba1c.source_text == "American Diabetes Association, Standards of Care in Diabetes"
+    assert hba1c.source_text == ("U.S. Centers for Disease Control and Prevention (CDC); "
+                                 + SELF_REVIEWED)
     lipids = gaps["diabetes-lipids"]
     assert (lipids.status, lipids.last_done) == ("overdue", _day(lipid_at))
     eye = gaps["diabetes-eye-exam"]
@@ -174,8 +176,14 @@ async def test_a_diabetic_patients_gaps_from_her_own_records(
     pressure = gaps["diabetes-blood-pressure"]
     assert (pressure.status, pressure.status_reason) == ("overdue", "no reading in the window")
 
-    # Blood pressure at every finished visit: one visit has one, a later one doesn't.
+    # Blood pressure at every finished visit in the last 6 months: one visit has one, a later
+    # one doesn't. A visit 7 months ago without one is outside the window.
     async with session(database, clinic) as s:
+        old = await STORE.create_encounter(s, fs.EncounterIn(
+            patient_id=patient, facility_id=clinic["facility"], status="in-progress",
+            started_at=NOW - dt.timedelta(days=213)))
+        await STORE.set_encounter_status(s, old.id, "finished",
+                                         at=NOW - dt.timedelta(days=213, minutes=-30))
         visit = await STORE.create_encounter(s, fs.EncounterIn(
             patient_id=patient, facility_id=clinic["facility"], status="in-progress",
             started_at=NOW - dt.timedelta(days=20)))
@@ -247,6 +255,13 @@ async def test_without_diabetes_only_the_preventive_rules_of_her_age(
     older, _ = await _patient(database, clinic, dt.date(1958, 6, 1))        # 68
     assert set(await _gaps(database, clinic, older)) == {
         "influenza-vaccine", "pneumococcal-vaccine", "colorectal-cancer-screening"}
+    # Pneumococcal from 50 (CDC adult schedule notes, 2025): not at 49, yes at 55.
+    under, _ = await _patient(database, clinic, TODAY - dt.timedelta(days=18080))  # 49.5
+    assert set(await _gaps(database, clinic, under)) == {
+        "influenza-vaccine", "colorectal-cancer-screening"}
+    fifty_five, _ = await _patient(database, clinic, TODAY - dt.timedelta(days=20272))  # 55.5
+    assert set(await _gaps(database, clinic, fifty_five)) == {
+        "influenza-vaccine", "pneumococcal-vaccine", "colorectal-cancer-screening"}
 
 
 async def test_another_clinic_sees_nothing(database: Database, clinic: dict[str, Any],
@@ -302,7 +317,23 @@ def test_every_platform_rule_is_to_be_reviewed_and_names_its_source(
         assert (r.tenant_id, r.review_status, r.is_active) == (
             None, "to-be-reviewed-by-a-clinician", True), r.code
         assert r.source_text.strip() and r.source_citation.strip(), r.code
-    assert {r.source_text for r in rows} == {
-        "American Diabetes Association, Standards of Care in Diabetes",
-        "U.S. Preventive Services Task Force",
-        "CDC Advisory Committee on Immunization Practices (ACIP), adult immunization schedule"}
+        # Contract #493: source text at most 200 characters, citation at most 300.
+        assert len(r.source_text) <= 200 and len(r.source_citation) <= 300, r.code
+        assert "Diabetes Association" not in r.source_text + r.source_citation, r.code
+        assert "pending source" not in r.source_citation, r.code
+    sources = {r.code: r.source_text for r in rows}
+    cdc = "U.S. Centers for Disease Control and Prevention (CDC)"
+    niddk = "NIDDK (U.S. National Institutes of Health)"
+    acip = "CDC Advisory Committee on Immunization Practices (ACIP), adult immunization schedule"
+    assert sources == {
+        "diabetes-hba1c": f"{cdc}; {SELF_REVIEWED}",
+        "diabetes-urine-acr": f"{cdc}; {niddk}; {SELF_REVIEWED}",
+        "diabetes-kidney-function":
+            f"{niddk}; U.S. Food and Drug Administration (FDA); {SELF_REVIEWED}",
+        "diabetes-eye-exam": f"{cdc}; {niddk}; {SELF_REVIEWED}",
+        "diabetes-foot-exam": f"{cdc}; {SELF_REVIEWED}",
+        "diabetes-lipids": f"{cdc}; {SELF_REVIEWED}",
+        "diabetes-blood-pressure": f"{cdc}; {SELF_REVIEWED}",
+        "influenza-vaccine": acip,
+        "pneumococcal-vaccine": f"{acip}; {SELF_REVIEWED}",
+        "colorectal-cancer-screening": "U.S. Preventive Services Task Force"}

@@ -9,14 +9,19 @@ open drafts; the chain is re-parented at merge, and nothing approved is renumber
       active Condition, and/or an age range and a sex), what record closes it (measure_kind and
       its codings as `<system URI>|<code>`, plus at most one alternative with its own interval,
       for colonoscopy-or-FIT), interval_months (NULL: once is enough; for vital-each-visit, the
-      window looked back over), a short description, source_text (the public guideline, named
-      in our own words), source_citation (title and year only), review_status and is_active.
+      window looked back over), a short description, source_text (who published the public
+      guideline, in our own words, and how the rule was checked against it), source_citation
+      (each page's title, date and address; never quoted text), review_status and is_active.
       tenant_id NULL is a platform rule: every clinic reads it (tenant_read), shri_app has
       SELECT only, and no role writes one. The ten platform rules (diabetes: HbA1c, urine ACR,
       kidney function, eye exam, foot exam, lipids, blood pressure at each visit; preventive:
       influenza, pneumococcal, colorectal screening) are inserted as the owner with RLS unforced
       for that statement, as 0013 inserted the prescription rules. Every one is
-      `to-be-reviewed-by-a-clinician`: none has been reviewed yet.
+      `to-be-reviewed-by-a-clinician`: none has been reviewed by a clinician yet. The diabetes
+      rules follow CDC's diabetes care schedule, NIDDK's pages and the FDA metformin label
+      (blood pressure looked back over 6 months), and the pneumococcal rule starts at 50 (CDC
+      adult schedule notes, 2025): self-reviewed from public sources on 2026-12-01; not a
+      clinician review. Influenza (ACIP 2025) and colorectal screening (USPSTF 2021) as named.
   admin.care_gaps(p_patient_id uuid, p_as_of date DEFAULT NULL)
       For each active rule whose population includes the patient on as_of (NULL: today in the
       clinic's time zone): rule_code, rule_name, status (met, due, overdue, unknown),

@@ -383,8 +383,36 @@ class CareGapRuleSeed:
     alternative_interval_months: int | None = None
 
 
-_ADA = "American Diabetes Association, Standards of Care in Diabetes"
-_ADA_2025 = "Standards of Care in Diabetes, 2025 (Diabetes Care, vol. 48, suppl. 1), section "
+#: Who published each source (source_text, at most 200 characters, contract #493), and the
+#: pages themselves (source_citation, at most 300): public U.S. government pages, in our own
+#: words, never quoted. The rules that follow them were checked against the pages by our own
+#: team, not by a clinician; each says so.
+_SELF_REVIEWED = "self-reviewed from public sources on 2026-12-01; not a clinician review"
+_CDC = "U.S. Centers for Disease Control and Prevention (CDC)"
+_NIDDK = "NIDDK (U.S. National Institutes of Health)"
+_FDA = "U.S. Food and Drug Administration (FDA)"
+_CDC_SCHEDULE = ("Your diabetes care schedule, CDC, May 2024, "
+                 "https://www.cdc.gov/diabetes/treatment/your-diabetes-care-schedule.html")
+_NIDDK_PREVENTING = ("Preventing diabetes problems, NIDDK, "
+                     "https://www.niddk.nih.gov/health-information/diabetes/overview/"
+                     "preventing-problems")
+_NIDDK_KIDNEY = ("Diabetic kidney disease, NIDDK, "
+                 "https://www.niddk.nih.gov/health-information/diabetes/overview/"
+                 "preventing-problems/diabetic-kidney-disease")
+_FDA_METFORMIN = ("Metformin hydrochloride tablets label, FDA, August 2024, openFDA set id "
+                  "011de1a5-1ac0-4831-9e8d-26ec79ba2205")
+_ACIP_NOTES = ("Recommended Adult Immunization Schedule, United States, 2025, notes "
+               "(pneumococcal), https://www.cdc.gov/vaccines/hcp/imz-schedules/adult-notes.html")
+
+
+def _source(*publishers: str) -> str:
+    return "; ".join((*publishers, _SELF_REVIEWED))
+
+
+def _cite(*pages: str) -> str:
+    return "; ".join(pages)
+
+
 _ACIP = ("CDC Advisory Committee on Immunization Practices (ACIP), adult immunization "
          "schedule")
 _ACIP_2025 = "Recommended Adult Immunization Schedule, United States, 2025"
@@ -394,24 +422,26 @@ _T2D_SNOMED = ("44054006",)        # Type 2 diabetes mellitus
 
 #: The platform's care-gap rules (migration 0034), each `to-be-reviewed-by-a-clinician`. Codes
 #: were checked against NLM's LOINC table, and SNOMED CT and CVX through tx.fhir.org (1 Dec 2026).
+#: The diabetes rules and the pneumococcal age follow the CDC, NIDDK and FDA pages above (read
+#: 1 Dec 2026); influenza and colorectal screening name the ACIP schedule and USPSTF.
 PLATFORM_CARE_GAP_RULES = [
     CareGapRuleSeed(
         "diabetes-hba1c", "HbA1c for type 2 diabetes",
         "A patient with type 2 diabetes has an HbA1c result at least every 6 months.",
         "lab", _tokens(systems.LOINC, "4548-4", "17856-6"), 6,
-        _ADA, _ADA_2025 + "6: Glycemic Goals and Hypoglycemia",
+        _source(_CDC), _cite(_CDC_SCHEDULE),
         icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
     CareGapRuleSeed(
         "diabetes-urine-acr", "Urine albumin-to-creatinine ratio for type 2 diabetes",
         "A patient with type 2 diabetes has a urine albumin-to-creatinine ratio every year.",
         "lab", _tokens(systems.LOINC, "9318-7", "14959-1", "32294-1"), 12,
-        _ADA, _ADA_2025 + "11: Chronic Kidney Disease and Risk Management",
+        _source(_CDC, _NIDDK), _cite(_CDC_SCHEDULE, _NIDDK_KIDNEY),
         icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
     CareGapRuleSeed(
         "diabetes-kidney-function", "Kidney function (eGFR or creatinine) for type 2 diabetes",
         "A patient with type 2 diabetes has an eGFR or a serum creatinine every year.",
         "lab", _tokens(systems.LOINC, "33914-3", "48642-3", "62238-1", "98979-8", "2160-0"), 12,
-        _ADA, _ADA_2025 + "11: Chronic Kidney Disease and Risk Management",
+        _source(_NIDDK, _FDA), _cite(_NIDDK_KIDNEY, _FDA_METFORMIN),
         icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
     CareGapRuleSeed(
         "diabetes-eye-exam", "Eye (retinal) exam for type 2 diabetes",
@@ -419,7 +449,7 @@ PLATFORM_CARE_GAP_RULES = [
         "as a completed eye-exam procedure or a retina finding.",
         "exam", _tokens(systems.SNOMED, "36228007", "274798009", "410451008")
         + _tokens(systems.LOINC, "100223-7", "29105-4", "29106-2", "71490-7", "71491-5"), 12,
-        _ADA, _ADA_2025 + "12: Retinopathy, Neuropathy, and Foot Care",
+        _source(_CDC, _NIDDK), _cite(_CDC_SCHEDULE, _NIDDK_PREVENTING),
         icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
     CareGapRuleSeed(
         "diabetes-foot-exam", "Foot exam for type 2 diabetes",
@@ -427,21 +457,21 @@ PLATFORM_CARE_GAP_RULES = [
         "completed foot-exam or monofilament procedure or a foot finding.",
         "exam", _tokens(systems.SNOMED, "401191002", "134388005")
         + _tokens(systems.LOINC, "11428-0", "11397-7"), 12,
-        _ADA, _ADA_2025 + "12: Retinopathy, Neuropathy, and Foot Care",
+        _source(_CDC), _cite(_CDC_SCHEDULE),
         icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
     CareGapRuleSeed(
         "diabetes-lipids", "Lipid panel for type 2 diabetes",
         "A patient with type 2 diabetes has an LDL cholesterol result (from a lipid panel or "
         "alone) every year.",
         "lab", _tokens(systems.LOINC, "13457-7", "18262-6", "2089-1"), 12,
-        _ADA, _ADA_2025 + "10: Cardiovascular Disease and Risk Management",
+        _source(_CDC), _cite(_CDC_SCHEDULE),
         icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
     CareGapRuleSeed(
         "diabetes-blood-pressure", "Blood pressure at every visit for type 2 diabetes",
         "A patient with type 2 diabetes has a blood pressure taken at every finished visit; "
-        "checked over the last 12 months.",
-        "vital-each-visit", _tokens(systems.LOINC, "85354-9"), 12,
-        _ADA, _ADA_2025 + "10: Cardiovascular Disease and Risk Management",
+        "checked over the last 6 months (visits come every 3 to 6 months).",
+        "vital-each-visit", _tokens(systems.LOINC, "85354-9"), 6,
+        _source(_CDC), _cite(_CDC_SCHEDULE),
         icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
     CareGapRuleSeed(
         "influenza-vaccine", "Influenza vaccine every year",
@@ -452,11 +482,12 @@ PLATFORM_CARE_GAP_RULES = [
                                 "205", "320", "333"), 12,
         _ACIP, _ACIP_2025, min_age_years=18),
     CareGapRuleSeed(
-        "pneumococcal-vaccine", "Pneumococcal vaccine at 65 or older",
-        "An adult aged 65 or older has had a pneumococcal vaccine; any recorded dose counts "
-        "(a simplification of the schedule's dose series).",
+        "pneumococcal-vaccine", "Pneumococcal vaccine at 50 or older",
+        "An adult aged 50 or older has had a pneumococcal vaccine; any recorded dose counts "
+        "(a simplification: one PCV20 or PCV21 dose completes the series, PCV15 needs a later "
+        "PPSV23).",
         "immunization", _tokens(systems.CVX, "33", "109", "133", "152", "215", "216", "327"),
-        None, _ACIP, _ACIP_2025, min_age_years=65),
+        None, _source(_ACIP), _cite(_ACIP_NOTES), min_age_years=50),
     CareGapRuleSeed(
         "colorectal-cancer-screening", "Colorectal cancer screening, ages 45 to 75",
         "An adult aged 45 to 75 is screened for colorectal cancer: a colonoscopy within 10 "
