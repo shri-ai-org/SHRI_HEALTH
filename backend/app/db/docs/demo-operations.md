@@ -75,7 +75,7 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | Robert Miller has 8 HbA1c values | `8` | A seed older than his 2023–2025 story (1 Dec), or `up` only | Reset |
 | Robert Miller has 4 open care gaps as of the demo day | `4` (on 15 Dec 2026, the demo day: eye exam, urine ACR, foot exam, influenza vaccine); `SKIP … n/a: care_gaps not installed (#484)` until #484 is merged | The same | Reset; if it stays, Anand |
 | the history-search patients' lab reports (demo data pack 2) | `46` | A reset before 11 Dec 2026 (the pack's last visit is 10 Dec and is never written ahead of time), or `up` only | Reset on or after 11 Dec |
-| Robert Miller's metformin is a signed order, sent and filled | `1` | A seed older than demo data pack 2, or `up` only | Reset |
+| Robert Miller's metformin is a signed order, sent and filled (only with `cohort.ROBERT_CLINIC_RX` on) | `1` | A seed older than the switch, or `up` only | Reset |
 | demo.doctor's open unsigned notes and results to review | `1 and 1` | A rehearsal signed Sandra Coleman's note or acknowledged her HbA1c, or a reset before 11 Dec | Reset on or after 11 Dec |
 | demo.doctor's visits in the 30 days before and after the demo day | `4 and 4` | A reset before 11 Dec (the last past visits are not written yet) | Reset on or after 11 Dec |
 
@@ -106,7 +106,7 @@ Seven more named, fictional patients of the demo doctor at the main office, for 
 | **Sandra Coleman**, 47 | Prediabetes (R73.03, not under E11); her 10 Dec note **unsigned** and her HbA1c 5.8% **to acknowledge** | Left out of every diabetes search |
 | **Tyler Simmons**, 34 | Type 1 diabetes (E10.65), insulin; HbA1c 9.2% in Aug 2025 | HbA1c over 9 in 2025, but not "type 2 diabetes and HbA1c over 9" |
 
-- **Robert Miller's metformin** is now a prescription written at his 15 Sep 2026 visit (90 days, no refills, the Demo Pharmacy; NewRx accepted, filled 19 Sep), not a reported entry: still one metformin on his list, so the duplicate warning and the alert-scenarios line are unchanged, and a renewal is due on the demo day.
+- **Robert Miller's metformin, behind one switch, `cohort.ROBERT_CLINIC_RX`, off until Vimal says yes** (#85, 7351138129). Off, his medicines are exactly as the history writes them (a reported entry). On, it becomes a prescription written at his 15 Sep 2026 visit (90 days, no refills, the Demo Pharmacy; NewRx accepted, filled 19 Sep), still one metformin on his list, so the duplicate warning and the alert-scenarios line are unchanged, and a renewal is due on the demo day. Flipping it needs a reset.
 - **Bookings:** past visits with demo.doctor on 17 Nov, 24 Nov, 1 Dec and 10 Dec; revisits booked on 22 Dec (Raymond Russell), 29 Dec (Yolanda Ortiz), 6 Jan (Diane Wallace) and 12 Jan (Robert Miller). Nothing on the demo day, so today's visits and Linda Thompson's first place are unchanged.
 - **Results to review:** every seeded report is acknowledged ("reviewed") by demo.doctor one business day after it was issued, except Sandra Coleman's HbA1c.
 

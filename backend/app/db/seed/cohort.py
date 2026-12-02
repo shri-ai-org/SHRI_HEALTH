@@ -27,10 +27,13 @@ only, D127); not a clinician review. Synthetic data only.
 - **Pending for the demo doctor:** the unsigned note and its ``unsigned-note`` work item; Sandra
   Coleman's HbA1c, unacknowledged, with a ``result-review`` work item. Every other seeded report
   is acknowledged ("reviewed") one business day after it was issued.
-- **Robert Miller's metformin** as a prescription written at his 15 Sep 2026 visit: 90 days, no
-  refills, to the Demo Pharmacy, signed, the NewRx accepted and the first fill dispensed on 19
-  Sep, so a renewal is due on the demo day. The history no longer records it as reported
-  (``Medication.prescribed_in_clinic``): one active metformin row, as before.
+- **Robert Miller's metformin**, only with ``ROBERT_CLINIC_RX`` (off until Vimal says yes): a
+  prescription written at his 15 Sep 2026 visit, 90 days, no refills, to the Demo Pharmacy,
+  signed, the NewRx accepted and the first fill dispensed on 19 Sep, so a renewal is due on the
+  demo day. The history then no longer records it as reported
+  (``Medication.prescribed_in_clinic``): one active metformin row, as before. Off, his
+  medicines are exactly as the history writes them. His revisit a month after the demo day is
+  booked either way.
 
 As shri_migrator, in the demo clinic, as the demo doctor, after ``linda``. Fixed IDs (kinds 73 to
 82, and the demo layer's patient and past-visit kinds); a patient whose first past booking
@@ -642,7 +645,13 @@ PATIENTS = tuple(p.person for p in patients())
 #: desk two weeks before the demo day: (days from ANCHOR, reason).
 ROBERT_REVISIT = (28, "Diabetes follow-up")
 ROBERT_BOOKED = -14
-#: Robert Miller's metformin written at his 15 Sep 2026 visit (Vimal's item 3).
+#: Robert Miller's metformin written at his 15 Sep 2026 visit (Vimal's item 3), replacing his
+#: reported list entry: **off until Vimal says yes** (Anand's decision default, #85 7351138129;
+#: the plan, 7313637776). Off, his medicines are exactly #502's (the history records the reported
+#: entry, and no order, NewRx or fill is written); on, the history leaves the entry out and this
+#: module writes the signed 90-day order, its NewRx and its fill, so a renewal is due on the demo
+#: day. Flipping it needs a reset.
+ROBERT_CLINIC_RX = False
 ROBERT = 2
 RX_VISIT = D(2026, 9, 15)
 RX_SIG = "1,000 mg (2 tablets) by mouth twice daily with meals"
@@ -857,8 +866,23 @@ async def _results(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime,
 
 async def _robert(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime,
                   anchor: dt.date) -> int:
+    """Robert Miller's revisit a month after the demo day and, only with ``ROBERT_CLINIC_RX``,
+    his metformin written in the clinic. Skipped when already there."""
+    written = await _robert_prescription(store, db, now) if ROBERT_CLINIC_RX else 0
+    days, reason = ROBERT_REVISIT
+    if await db.get(M["appointment"], sid(FUTURE_APPOINTMENT, ROBERT)) is None and \
+            await _booking(db, sid(PATIENT, ROBERT), FUTURE, ROBERT,
+                           _at(anchor + dt.timedelta(days=days), dt.time(9, 30)), reason,
+                           "booked", min(now, _at(anchor + dt.timedelta(days=ROBERT_BOOKED),
+                                                  dt.time(10, 0)))):
+        written += 1
+    return written
+
+
+async def _robert_prescription(store: fs.SqlFhirStore, db: AsyncSession,
+                               now: dt.datetime) -> int:
     """Robert Miller's metformin, written, signed and sent at his 15 Sep 2026 visit and filled on
-    19 Sep; and his revisit a month after the demo day. Skipped when already there."""
+    19 Sep (``ROBERT_CLINIC_RX``). Skipped when already there."""
     from app.db.seed.linda import _sign_as_imported
 
     patient, written = sid(PATIENT, ROBERT), 0
@@ -890,13 +914,6 @@ async def _robert(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime,
                               direction="inbound", status="received", occurred_at=RX_FILLED,
                               created_by_user_id=DOCTOR_USER, updated_by_user_id=DOCTOR_USER))
         await db.flush()
-        written += 1
-    days, reason = ROBERT_REVISIT
-    if await db.get(M["appointment"], sid(FUTURE_APPOINTMENT, ROBERT)) is None and \
-            await _booking(db, patient, FUTURE, ROBERT,
-                           _at(anchor + dt.timedelta(days=days), dt.time(9, 30)), reason,
-                           "booked", min(now, _at(anchor + dt.timedelta(days=ROBERT_BOOKED),
-                                                  dt.time(10, 0)))):
         written += 1
     return written
 

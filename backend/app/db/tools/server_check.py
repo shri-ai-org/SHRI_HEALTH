@@ -258,16 +258,6 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               "SELECT count(*) FROM clinical.diagnostic_report WHERE id IN ("
               + ", ".join(f"'{sid(cohort.COHORT_REPORT, k)}'" for k, _, _ in cohort.report_ids())
               + ") AND status = 'final'", str(len(cohort.report_ids())), fix=PACK_FIX),
-        # Robert's metformin, written in the clinic on 15 Sep 2026: signed, the NewRx accepted
-        # and the first fill dispensed (no refills, so a renewal is due on the demo day).
-        Check("Robert Miller's metformin is a signed order, sent and filled",
-              "SELECT count(*) FROM clinical.medication_request m WHERE m.subject_patient_id = "
-              f"'{sid(demo.PATIENT, 2)}' AND m.intent = 'order' AND m.status = 'active' "
-              "AND m.medication_codeable_concept_code = '861007' AND m.ext_signed_at IS NOT NULL "
-              "AND EXISTS (SELECT 1 FROM admin.erx_transaction x WHERE x.medication_request_id "
-              "= m.id AND x.message_type = 'NewRx' AND x.status = 'accepted') AND EXISTS ("
-              "SELECT 1 FROM admin.erx_transaction x WHERE x.medication_request_id = m.id AND "
-              "x.message_type = 'RxFill')", "1", fix=RESET),
         # demo.doctor's inbox: Sandra Coleman's unsigned note and her HbA1c to acknowledge
         # (signing or acknowledging in a rehearsal completes them: reset).
         Check("demo.doctor's open unsigned notes and results to review",
@@ -289,7 +279,19 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               f"AND (a.id::text LIKE '{str(sid(demo.PAST_APPOINTMENT, 0))[:9]}%' OR a.id::text "
               f"LIKE '{str(sid(cohort.FUTURE_APPOINTMENT, 0))[:9]}%')"
               ") a WHERE d BETWEEN anchor - 30 AND anchor + 30", "4 and 4", fix=PACK_FIX),
-    ]
+    ] + ([
+        # Robert's metformin, written in the clinic on 15 Sep 2026: signed, the NewRx accepted
+        # and the first fill dispensed (no refills, so a renewal is due on the demo day). Only
+        # with seed/cohort.py's ROBERT_CLINIC_RX (off until Vimal says yes).
+        Check("Robert Miller's metformin is a signed order, sent and filled",
+              "SELECT count(*) FROM clinical.medication_request m WHERE m.subject_patient_id = "
+              f"'{sid(demo.PATIENT, 2)}' AND m.intent = 'order' AND m.status = 'active' "
+              "AND m.medication_codeable_concept_code = '861007' AND m.ext_signed_at IS NOT NULL "
+              "AND EXISTS (SELECT 1 FROM admin.erx_transaction x WHERE x.medication_request_id "
+              "= m.id AND x.message_type = 'NewRx' AND x.status = 'accepted') AND EXISTS ("
+              "SELECT 1 FROM admin.erx_transaction x WHERE x.medication_request_id = m.id AND "
+              "x.message_type = 'RxFill')", "1", fix=RESET),
+    ] if cohort.ROBERT_CLINIC_RX else [])
 
 
 def run(conn: Connection, todo: Sequence[Check]) -> list[tuple[Check, str | None]]:

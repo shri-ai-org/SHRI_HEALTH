@@ -13,9 +13,12 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from app.core.db import TENANT_ID_INFO_KEY
 from app.core.deps import CLINIC_A
+from app.db import fhir_store as fs
 from app.db.seed import cohort, demo, history, results
 from app.db.seed.starter import sid
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
@@ -233,6 +236,21 @@ def test_roberts_prescription_is_due_for_renewal_on_the_demo_day() -> None:
                    for m in h.medications if m is not metformin)
 
 
+@pytest.mark.parametrize("on", [False, True])
+def test_the_switch_decides_whether_the_history_lists_roberts_metformin(
+        on: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``ROBERT_CLINIC_RX`` is off until Vimal says yes (#85 7351138129): off, the history
+    records his metformin as reported, exactly as #502 does; on, it leaves it to the clinic's
+    prescription. No other medication of any history patient depends on it."""
+    assert cohort.ROBERT_CLINIC_RX is False                  # the default in the seed
+    monkeypatch.setattr(cohort, "ROBERT_CLINIC_RX", on)
+    listed = {n: [m.product.code for m in h.medications if m.reported]
+              for n, h in history.HISTORY.items()}
+    assert (METFORMIN in listed[2]) is not on
+    assert listed[2] == [m.product.code for m in history.HISTORY[2].medications
+                         if m.product.code != METFORMIN or not on]
+
+
 # ------------------------------------------------------------------------- on a seeded database
 @pytest.fixture
 def seeded(migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
@@ -372,43 +390,91 @@ def test_the_doctor_has_one_unsigned_note_and_one_result_to_acknowledge(
     assert late == 0
 
 
+def _robert_alerts(c: object, entry: object) -> tuple[int, list[rules.Alert]]:
+    """His amoxicillin allergy, and the duplicate warning a metformin 1,000 mg draft gets against
+    his one metformin entry (the rule the medications service runs; ingredients from RxNorm)."""
+    allergy = c.execute(text(  # type: ignore[attr-defined]
+        "SELECT count(*) FROM clinical.allergy_intolerance WHERE patient_id = :p "
+        "AND code_code = '723' AND clinical_status = 'active'"),
+        {"p": sid(demo.PATIENT, 2)}).scalar_one()
+    drug = rules.Drug("metFORMIN HCl 1000 MG Oral Tablet", frozenset({INGREDIENT[METFORMIN_1000]}))
+    entries = [rules.ListEntry(entry, "active",  # type: ignore[arg-type]
+                               "metFORMIN HCl 500 MG Oral Tablet",
+                               frozenset({INGREDIENT[METFORMIN]}))]
+    return allergy, rules.duplicate_alerts(drug, entries)
+
+
+_METFORMIN_ROWS = """
+SELECT m.id, m.intent, m.status, m.reported_boolean, m.ext_signed_at IS NOT NULL AS signed,
+       m.dispense_request_quantity_value AS quantity,
+       m.dispense_request_number_of_repeats_allowed AS refills,
+       m.dispense_request_performer_pharmacy_id AS pharmacy
+FROM clinical.medication_request m
+WHERE m.subject_patient_id = :p AND m.medication_codeable_concept_code = :code
+  AND m.intent <> 'proposal'
+"""
+
+
 @SKIP_WITHOUT_DATABASE
 @pytest.mark.db
-def test_roberts_metformin_is_one_signed_order_sent_and_filled_and_his_alerts_hold(
+def test_off_roberts_metformin_is_the_historys_reported_entry_and_his_alerts_hold(
         seeded: None, admin_engine: Engine) -> None:
-    """One active metformin row on his list, now the clinic's signed order (the history's
-    reported entry is gone): 360 tablets for 90 days, no refills, to the Demo Pharmacy, the
-    NewRx accepted and the fill received. The amoxicillin allergy stays, and a draft of
-    metformin 1,000 mg still raises the duplicate warning against that order."""
-    robert = sid(demo.PATIENT, 2)
+    """The default (``ROBERT_CLINIC_RX`` off): his medicines are #502's, one reported, active
+    metformin 500 mg entry, no order, NewRx or fill; the amoxicillin allergy stays, and a
+    metformin 1,000 mg draft still gets the duplicate warning against that entry."""
     with admin_engine.connect() as c:
-        rows = c.execute(text(
-            "SELECT m.id, m.intent, m.status, m.ext_signed_at IS NOT NULL, "
-            "m.dispense_request_quantity_value, m.dispense_request_number_of_repeats_allowed, "
-            "m.dispense_request_performer_pharmacy_id, m.encounter_id = e.id "
-            "FROM clinical.medication_request m LEFT JOIN clinical.encounter e "
-            "ON e.appointment_id = :visit WHERE m.subject_patient_id = :p "
-            "AND m.medication_codeable_concept_code = :code AND m.intent <> 'proposal'"),
-            {"p": robert, "code": METFORMIN,
-             "visit": sid(demo.PAST_APPOINTMENT, 28)}).all()
-        messages = c.execute(text(
-            "SELECT message_type, direction, status, occurred_at FROM admin.erx_transaction "
-            "WHERE medication_request_id = :m ORDER BY occurred_at"),
-            {"m": rows[0].id}).all()
-        allergy = c.execute(text(
-            "SELECT count(*) FROM clinical.allergy_intolerance WHERE patient_id = :p "
-            "AND code_code = '723' AND clinical_status = 'active'"), {"p": robert}).scalar_one()
-    [(_, intent, status, signed, quantity, refills, pharmacy, at_the_visit)] = rows
-    assert (intent, status, signed, quantity, refills, pharmacy, at_the_visit) == (
-        "order", "active", True, Decimal(360), 0, demo.PHARMACY_ID, True)
-    assert [(m.message_type, m.direction, m.status) for m in messages] == [
+        rows = c.execute(text(_METFORMIN_ROWS), {"p": sid(demo.PATIENT, 2),
+                                                "code": METFORMIN}).all()
+        fills = c.execute(text("SELECT count(*) FROM admin.erx_transaction WHERE id = :id"),
+                          {"id": sid(cohort.RX_FILL, 1)}).scalar_one()
+        [row] = rows
+        allergy, [alert] = _robert_alerts(c, row.id)
+    assert (row.intent, row.status, row.reported_boolean, row.signed) == (
+        "plan", "active", True, False)
+    assert fills == 0 and allergy == 1 and alert.severity == "warning"
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
+def test_on_roberts_metformin_is_a_signed_order_sent_and_filled(
+        seeded: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With ``ROBERT_CLINIC_RX`` on (once Vimal says yes): the clinic's order at his 15 Sep 2026
+    visit, 360 tablets for 90 days, no refills, to the Demo Pharmacy, the NewRx accepted and the
+    fill received on 19 Sep. Written in a transaction that is rolled back, so the shared test
+    database keeps the default; the history's side is the switch test above."""
+    monkeypatch.setattr(cohort, "ROBERT_CLINIC_RX", True)
+
+    async def go() -> tuple[list[object], list[object], int]:
+        engine = _as_migrator()
+        try:
+            async with AsyncSession(engine) as db:
+                await db.begin()
+                db.info[TENANT_ID_INFO_KEY] = CLINIC_A
+                await db.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
+                await db.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"),
+                                 {"t": str(CLINIC_A)})
+                await history._as_user(db, history.DOCTOR_USER)
+                now = dt.datetime.now(dt.UTC)
+                written = await cohort._robert_prescription(fs.SqlFhirStore(), db, now)
+                rows = (await db.execute(text(_METFORMIN_ROWS + " AND m.intent = 'order'"), {
+                    "p": sid(demo.PATIENT, 2), "code": METFORMIN})).all()
+                messages = (await db.execute(text(
+                    "SELECT x.message_type, x.direction, x.status, x.occurred_at FROM "
+                    "admin.erx_transaction x WHERE x.medication_request_id = :m "
+                    "ORDER BY x.occurred_at"), {"m": rows[0].id})).all() if rows else []
+                await db.rollback()
+                return list(rows), list(messages), written
+        finally:
+            await engine.dispose()
+
+    rows, messages, written = asyncio.run(go())
+    [row] = rows
+    assert written == 2
+    assert (row.status, row.signed, row.quantity, row.refills, row.pharmacy) == (  # type: ignore[attr-defined]
+        "active", True, Decimal(360), 0, demo.PHARMACY_ID)
+    assert [(m.message_type, m.direction, m.status) for m in messages] == [  # type: ignore[attr-defined]
         ("NewRx", "outbound", "accepted"), ("RxFill", "inbound", "received")]
-    assert messages[1].occurred_at == cohort.RX_FILLED and allergy == 1
-    drug = rules.Drug("metFORMIN HCl 1000 MG Oral Tablet", frozenset({"6809"}))
-    entries = [rules.ListEntry(rows[0].id, "active", "metFORMIN HCl 500 MG Oral Tablet",
-                               frozenset({INGREDIENT[METFORMIN]}))]
-    [alert] = rules.duplicate_alerts(drug, entries)
-    assert alert.severity == "warning"
+    assert messages[1].occurred_at == cohort.RX_FILLED  # type: ignore[attr-defined]
 
 
 @SKIP_WITHOUT_DATABASE

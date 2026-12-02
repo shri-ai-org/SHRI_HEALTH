@@ -202,10 +202,17 @@ class Medication:
     why: str
     ended: dt.date | None = None              # stopped at that visit, for stop_reason
     stop_reason: str | None = None
-    #: Written in the clinic as a signed prescription (``cohort.py``: Robert Miller's metformin,
-    #: demo data pack 2), so the history doesn't record it as reported: nothing is on the list
-    #: twice, as for Linda's (``History.prescribed``).
+    #: Written in the clinic as a signed prescription when ``cohort.ROBERT_CLINIC_RX`` is on
+    #: (Robert Miller's metformin, demo data pack 2), so the history then doesn't record it as
+    #: reported: nothing is on the list twice, as for Linda's (``History.prescribed``).
     prescribed_in_clinic: bool = False
+
+    @property
+    def reported(self) -> bool:
+        """Recorded by the history as a reported list entry (not written in the clinic)."""
+        from app.db.seed.cohort import ROBERT_CLINIC_RX  # cohort imports this module
+
+        return not (self.prescribed_in_clinic and ROBERT_CLINIC_RX)
 
     @property
     def status(self) -> str:
@@ -1163,7 +1170,7 @@ async def _patient_history(store: fs.SqlFhirStore, db: AsyncSession, p: DemoPati
             reactions=(fs.ReactionIn(manifestations=(a.manifestation,), severity=a.severity,
                                      description=a.description, onset=_noon(a.onset)),)))
     started_at = {v.day: (e, v.start) for v, e in zip(h.visits, visits, strict=True)}
-    listed = () if h.prescribed else tuple(m for m in h.medications if not m.prescribed_in_clinic)
+    listed = () if h.prescribed else tuple(m for m in h.medications if m.reported)
     for m in listed:                    # at the visit it started at, or the first
         encounter, at = started_at.get(m.started, (first, h.visits[0].start))
         await _record_as_imported(db, fs.MedicationIn(
