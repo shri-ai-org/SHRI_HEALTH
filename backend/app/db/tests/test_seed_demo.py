@@ -563,16 +563,16 @@ def test_the_500_keep_every_field_but_their_names(monkeypatch: pytest.MonkeyPatc
 
 
 def test_the_500s_names_follow_the_rules(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Given names from the SSA list of the patient's sex and birth decade, surnames from the
-    2010 Census list, no two with the same name and birth date, none with the full name of
-    anyone else the seed names (named patients, contacts, providers, staff, dev users: so a
-    named patient added later is covered), no famous or placeholder name, and no team or
-    audience first name as either part."""
+    """Given names from the list of the patient's sex and birth decade, surnames from the
+    drawn list (never a reserved one), no two with the same name and birth date, none with
+    the full name of anyone else the seed names (named patients, contacts, providers, staff,
+    dev users: so a named patient added later is covered), no famous or placeholder name, and
+    no team or audience first name as either part."""
     from app.db.seed import names
 
     monkeypatch.undo()                                  # the full 500, not the fixture's 5
     first = demo.population()
-    surnames = {s for s, _ in names.SURNAMES}
+    surnames = {s for s, _ in names.DRAWN_SURNAMES}
     for p in first:
         assert p.given in names.GIVEN[(p.gender, names.decade(p.birth_date))], p.n
         assert p.family in surnames and p.given.lower() != p.family.lower(), p.n
@@ -584,16 +584,37 @@ def test_the_500s_names_follow_the_rules(monkeypatch: pytest.MonkeyPatch) -> Non
     team = {"vimal", "thulasi", "minalini", "sena", "anand", "rajesh"}
     assert names.TEAM == team
     assert not {part.lower() for p in first for part in (p.given, p.family)} & team
-    # The mix follows the Census weights: many surnames, the commonest from its top ten.
+    # The mix follows the weights: many surnames, the commonest among the ten heaviest.
     counts = collections.Counter(p.family for p in first)
     assert len(counts) >= 150
-    assert counts.most_common(1)[0][0] in {s for s, _ in names.SURNAMES[:10]}
+    assert counts.most_common(1)[0][0] in {s for s, _ in names.DRAWN_SURNAMES[:10]}
+
+
+def test_no_background_patient_has_a_shown_persons_surname(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The 500 never take the surname of anyone the demo shows by name (names.RESERVED_SURNAMES,
+    one documented constant): the demo staff and providers, the 11 shown patients and demo pack
+    2's history-search patients (#517). Every seeded named person's surname is in the list, so
+    a new one can't be forgotten."""
+    from app.db.seed import names
+
+    monkeypatch.undo()                                  # the full 500, not the fixture's 5
+    assert {"Bennett", "Reyes", "Tran", "Mitchell", "Price", "Greene", "Okafor"} | {
+        "Foster", "Ortiz", "Hughes", "Wallace", "Russell", "Coleman", "Simmons"} | {
+        "Miller", "Thompson", "Wilson", "Davis", "Nguyen", "Gonzalez", "Carter", "Brooks",
+        "Ramirez", "Chen", "Johnson"} == names.RESERVED_SURNAMES
+    named = {p.family for p in demo.PATIENTS} | {
+        family for _, family, *_ in starter.PROVIDERS} | {
+        name.split()[-1] for _, _, _, name, _, _ in demo.DEMO_USERS}
+    assert named <= names.RESERVED_SURNAMES
+    assert not {s for s, _ in names.DRAWN_SURNAMES} & names.RESERVED_SURNAMES
+    assert not {p.family for p in demo.population()} & names.RESERVED_SURNAMES
 
 
 def test_every_seeded_given_name_matches_the_patients_sex(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    """A given name on the SSA lists is on the list of the patient's own sex (none is on both),
-    for everyone the seed makes: the named patients and the 500."""
+    """A given name on the given-name lists is on the list of the patient's own sex (none is on
+    both), for everyone the seed makes: the named patients and the 500."""
     from app.db.seed import names
 
     monkeypatch.undo()

@@ -289,8 +289,9 @@ SHOWN_PATIENTS = tuple(p for p in PATIENTS if p.emergency is not None)
 #: The rest of the practice's synthetic patients (Vimal's order, 10 Nov): enough for a realistic
 #: patient search and schedule, with no appointments, so the demo day above is unchanged. They
 #: come from a fixed seed, so every run makes the same people with the same IDs (n 1001 to
-#: 1500). Their names are realistic invented ones (app.db.seed.names: SSA given names by sex and
-#: birth decade, 2010 Census surnames), chosen by n alone, never by the random stream below.
+#: 1500). Their names are realistic invented ones (app.db.seed.names: common given names by sex
+#: and birth decade and common surnames, lists written from memory), chosen by n alone, never by
+#: the random stream below.
 POPULATION_SIZE = 500
 POPULATION_FIRST = 1001
 #: How many stems the old generated names drew from (20 given, 20 family): population() still

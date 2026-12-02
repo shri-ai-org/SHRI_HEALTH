@@ -3,17 +3,20 @@
 Synthetic data only: each name is a common US given name joined to a common US surname by a
 fixed rule, never a real person's record.
 
-Sources, both public domain (works of the U.S. government):
+**The lists were written from memory.** They are plausible, and they are NOT copies of the
+official lists they are modelled on:
 
-- Given names: the Social Security Administration's "Popular Baby Names by decade" lists
-  (https://www.ssa.gov/oact/babynames/decades/), the top 50 or so per sex for each birth decade
-  from the 1940s to the 2010s, so a name fits the patient's sex and age. Each is used with equal
-  weight within its list.
-- Surnames: the 2010 Census surname file ("Frequently Occurring Surnames from the 2010 Census",
-  https://www.census.gov/topics/population/genealogy/data/2010_surnames.html), its 250 most
-  frequent, each weighted by its count of people so the mix follows the US population. The
-  counts below are in thousands and rounded (an approximation of the published counts; only the
-  relative weights matter here).
+- Given names: modelled on the Social Security Administration's "Popular Baby Names by decade"
+  (https://www.ssa.gov/oact/babynames/decades/, public domain): about 50 common names per sex
+  for each birth decade from the 1940s to the 2010s, so a name fits the patient's sex and age.
+  Each is used with equal weight within its list.
+- Surnames: modelled on the 2010 Census surname file ("Frequently Occurring Surnames from the
+  2010 Census", https://www.census.gov/topics/population/genealogy/data/2010_surnames.html,
+  public domain): 250 common US surnames, each with a rough weight (thousands of people), so
+  common names come up more often. The weights are approximate.
+
+The surnames of the people the demo shows (``RESERVED_SURNAMES``) are never drawn, so a
+background patient is never taken for a relative of one.
 
 A patient's name depends only on its number ``n`` (a SHA-256 of ``n``, never Python's
 ``hash()``, which changes per process), its sex and birth decade, and the names taken before it,
@@ -31,7 +34,8 @@ from datetime import date
 
 FEMALE, MALE = "female", "male"
 
-#: (sex, decade of birth) -> given names, from the SSA's top names of that decade.
+#: (sex, decade of birth) -> given names, common in that decade (written from memory, after
+#: the SSA's lists; not a copy of them).
 GIVEN: dict[tuple[str, int], tuple[str, ...]] = {
     (FEMALE, 1940): (
         "Mary", "Linda", "Barbara", "Patricia", "Carol", "Sandra", "Nancy", "Sharon", "Judith",
@@ -150,7 +154,8 @@ GIVEN: dict[tuple[str, int], tuple[str, ...]] = {
 }
 FIRST_DECADE, LAST_DECADE = 1940, 2010
 
-#: The 2010 Census's 250 most frequent surnames: (surname, people in thousands, rounded).
+#: 250 common US surnames with rough weights in thousands of people (written from memory,
+#: after the 2010 Census surname file; not a copy of it).
 SURNAMES: tuple[tuple[str, int], ...] = (
     ("Smith", 2443), ("Johnson", 1933), ("Williams", 1625), ("Brown", 1437), ("Jones", 1425),
     ("Garcia", 1166), ("Miller", 1161), ("Davis", 1116), ("Rodriguez", 1095),
@@ -245,16 +250,32 @@ def _draw(n: int, attempt: int, part: str) -> int:
     return int.from_bytes(digest[:8], "big")
 
 
-_TOTAL = sum(count for _, count in SURNAMES)
-_CUMULATIVE = tuple(itertools.accumulate(count for _, count in SURNAMES))
+#: Surnames never given to a background patient: those of everyone the demo shows by name,
+#: so no background patient looks like their relative or turns up when one is searched by
+#: surname. The demo staff and providers (app.db.seed.demo DEMO_USERS, starter.PROVIDERS), the
+#: 11 shown patients (demo.SHOWN_PATIENTS), and the history-search patients of demo pack 2
+#: (#517). A new named person's surname is added here; a test checks the seeded ones are.
+RESERVED_SURNAMES = frozenset({
+    # demo staff and providers, and the portal patient
+    "Bennett", "Reyes", "Tran", "Mitchell", "Price", "Greene", "Okafor",
+    # demo pack 2's history-search patients (#517)
+    "Foster", "Ortiz", "Hughes", "Wallace", "Russell", "Coleman", "Simmons",
+    # the 11 shown patients
+    "Miller", "Thompson", "Wilson", "Davis", "Nguyen", "Gonzalez", "Carter", "Brooks",
+    "Ramirez", "Chen", "Johnson",
+})
+#: What the background patients' surnames are drawn from: SURNAMES without the reserved ones.
+DRAWN_SURNAMES = tuple((s, c) for s, c in SURNAMES if s not in RESERVED_SURNAMES)
+_TOTAL = sum(count for _, count in DRAWN_SURNAMES)
+_CUMULATIVE = tuple(itertools.accumulate(count for _, count in DRAWN_SURNAMES))
 
 
 def candidate(n: int, sex: str, born: date, attempt: int) -> tuple[str, str]:
     """Patient n's ``attempt``-th (given, family): a given name of its sex and birth decade,
-    a surname weighted by the Census counts."""
+    a surname by its weight, never a reserved one."""
     given = GIVEN[(sex, decade(born))]
     surname = bisect.bisect_right(_CUMULATIVE, _draw(n, attempt, "family") % _TOTAL)
-    return given[_draw(n, attempt, "given") % len(given)], SURNAMES[surname][0]
+    return given[_draw(n, attempt, "given") % len(given)], DRAWN_SURNAMES[surname][0]
 
 
 class Rules:
