@@ -18,7 +18,7 @@ function api(states: object[], signResult: { ok: true; value: unknown } | { ok: 
   return {
     calls,
     a: {
-      read: vi.fn(async () => ({ ok: true as const, value: { etag: `"${i}"`, rx: { ...base, ...states[Math.min(i++, states.length - 1)] } } as SignableDraft })),
+      read: vi.fn(async () => ({ ok: true as const, value: { etag: `"${i}"`, rx: { ...base, ...states[Math.min(i++, states.length - 1)] } } as unknown as SignableDraft })),
       pharmacy: vi.fn(async (_d: SignableDraft, id: string) => (calls.push(`pharmacy:${id}`), ok)),
       check: vi.fn(async () => (calls.push('check'), ok)),
       override: vi.fn(async (id: string, reason: string) => (calls.push(`override:${id}:${reason}`), ok)),
