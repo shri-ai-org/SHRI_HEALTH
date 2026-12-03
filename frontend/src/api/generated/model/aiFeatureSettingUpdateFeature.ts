@@ -27,4 +27,5 @@ export const AiFeatureSettingUpdateFeature = {
   'medication-assistance': 'medication-assistance',
   'order-suggestion': 'order-suggestion',
   'history-search': 'history-search',
+  assistant: 'assistant',
 } as const;

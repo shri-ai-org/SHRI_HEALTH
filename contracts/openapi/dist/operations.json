@@ -340,6 +340,17 @@
    "path": "/api/v1/appointment-types",
    "permission": "practice-setup:create"
   },
+  "createAssistantQuestion": {
+   "audit": {
+    "action": "C",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/assistant-questions",
+   "permission": "chart-questions:create"
+  },
   "createCardSession": {
    "audit": {
     "action": "C",
@@ -650,6 +661,16 @@
    "path": "/api/v1/referrals",
    "permission": "orders:sign-and-send"
   },
+  "createTodoNote": {
+   "audit": {
+    "action": "C",
+    "category": "admin"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/me/todo-notes",
+   "permission": "todo-notes:create"
+  },
   "createTranscription": {
    "audit": {
     "action": "C",
@@ -865,6 +886,17 @@
    "method": "GET",
    "path": "/api/v1/appointment-types/{appointmentTypeId}",
    "permission": "practice-setup:read"
+  },
+  "getAssistantAnswer": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/assistant-answers/{assistantAnswerId}",
+   "permission": "chart-questions:create"
   },
   "getBotChallenge": {
    "audit": {
@@ -2182,6 +2214,16 @@
    "path": "/api/v1/patients/{patientId}/surgical-history",
    "permission": "surgical-history:read"
   },
+  "listTodoNotes": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/me/todo-notes",
+   "permission": "todo-notes:read"
+  },
   "listUsers": {
    "audit": {
     "action": "R",
@@ -3089,6 +3131,16 @@
    "method": "PATCH",
    "path": "/api/v1/patients/{patientId}/related-persons/{relatedPersonId}",
    "permission": "patients:update"
+  },
+  "updateTodoNote": {
+   "audit": {
+    "action": "U",
+    "category": "admin"
+   },
+   "idempotency": null,
+   "method": "PATCH",
+   "path": "/api/v1/me/todo-notes/{todoNoteId}",
+   "permission": "todo-notes:update"
   },
   "withdrawFollowUpRequest": {
    "audit": {

@@ -292,6 +292,10 @@ paths:
     $ref: 'modules/encounters.yaml#/paths/~1notes~1{noteId}~1versions'
   /notes/{noteId}/entered-in-error:
     $ref: 'modules/encounters.yaml#/paths/~1notes~1{noteId}~1entered-in-error'
+  /me/todo-notes:
+    $ref: 'modules/inbox.yaml#/paths/~1me~1todo-notes'
+  /me/todo-notes/{todoNoteId}:
+    $ref: 'modules/inbox.yaml#/paths/~1me~1todo-notes~1{todoNoteId}'
   /me/favorites:
     $ref: 'modules/encounters.yaml#/paths/~1me~1favorites'
   /encounters/{encounterId}/after-visit-summary:
@@ -362,6 +366,10 @@ paths:
     $ref: 'modules/ai.yaml#/paths/~1ai~1chart-summaries'
   /ai/chart-summaries/{chartSummaryId}:
     $ref: 'modules/ai.yaml#/paths/~1ai~1chart-summaries~1{chartSummaryId}'
+  /ai/assistant-questions:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1assistant-questions'
+  /ai/assistant-answers/{assistantAnswerId}:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1assistant-answers~1{assistantAnswerId}'
   /ai/history-search-translations:
     $ref: 'modules/ai.yaml#/paths/~1ai~1history-search-translations'
   /ai/history-search-translations/{translationId}:
