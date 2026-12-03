@@ -10543,11 +10543,11 @@ paths:
     get:
       operationId: listTodoNotes
       summary: List my to-do notes
-      description: The signed-in user's own to-do notes (D128), formerly kept only in the browser, so the assistant's "summarize my day" and "pending for me" can read them. Open notes by default, due first. A user sees only their own notes; no one else can read them. x-owner Anand (storage); contract Vimal.
+      description: The signed-in user's own to-do notes (D128), formerly kept only in the browser, so the assistant's "summarize my day" and "pending for me" can read them. Open notes by default, due first. A user sees only their own notes; no one else can read them. Permissions `todo-notes:read|create|update`, held by the same staff roles as `inbox:*` (core's map and SECURITY_MODEL §4.3, Thulasi). x-owner Anand (storage); contract Vimal.
       tags:
         - inbox
       x-owner: anand
-      x-permission: inbox:read
+      x-permission: todo-notes:read
       x-audit:
         action: R
         category: none
@@ -10600,7 +10600,7 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: 403. `permission-denied` (the role lacks `inbox:read`).
+          description: 403. `permission-denied` (the role lacks `todo-notes:read`).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (a parameter is invalid).
@@ -10617,7 +10617,7 @@ paths:
       tags:
         - inbox
       x-owner: anand
-      x-permission: inbox:read
+      x-permission: todo-notes:create
       x-audit:
         action: C
         category: admin
@@ -10680,7 +10680,7 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: 403. `permission-denied` (the role lacks `inbox:read`); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `todo-notes:create`); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '409':
           $ref: '#/components/responses/Conflict'
           description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
@@ -10708,7 +10708,7 @@ paths:
       tags:
         - inbox
       x-owner: anand
-      x-permission: inbox:read
+      x-permission: todo-notes:update
       x-audit:
         action: U
         category: admin
@@ -10767,7 +10767,7 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: 403. `permission-denied` (the role lacks `inbox:read`); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `todo-notes:update`); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '404':
           $ref: '#/components/responses/NotFound'
           description: 404. `not-found` (no such note of this user).

@@ -109,7 +109,7 @@ export const getListTodoNotesUrl = (params?: ListTodoNotesParams,) => {
 }
 
 /**
- * The signed-in user's own to-do notes (D128), formerly kept only in the browser, so the assistant's "summarize my day" and "pending for me" can read them. Open notes by default, due first. A user sees only their own notes; no one else can read them. x-owner Anand (storage); contract Vimal.
+ * The signed-in user's own to-do notes (D128), formerly kept only in the browser, so the assistant's "summarize my day" and "pending for me" can read them. Open notes by default, due first. A user sees only their own notes; no one else can read them. Permissions `todo-notes:read|create|update`, held by the same staff roles as `inbox:*` (core's map and SECURITY_MODEL §4.3, Thulasi). x-owner Anand (storage); contract Vimal.
  * @summary List my to-do notes
  */
 export const listTodoNotes = async (params?: ListTodoNotesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listTodoNotesResponse> => {

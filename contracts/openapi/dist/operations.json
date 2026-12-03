@@ -659,7 +659,7 @@
    "idempotency": "supported",
    "method": "POST",
    "path": "/api/v1/me/todo-notes",
-   "permission": "inbox:read"
+   "permission": "todo-notes:create"
   },
   "createTranscription": {
    "audit": {
@@ -2157,7 +2157,7 @@
    "idempotency": null,
    "method": "GET",
    "path": "/api/v1/me/todo-notes",
-   "permission": "inbox:read"
+   "permission": "todo-notes:read"
   },
   "listUsers": {
    "audit": {
@@ -3053,7 +3053,7 @@
    "idempotency": null,
    "method": "PATCH",
    "path": "/api/v1/me/todo-notes/{todoNoteId}",
-   "permission": "inbox:read"
+   "permission": "todo-notes:update"
   },
   "withdrawFollowUpRequest": {
    "audit": {
