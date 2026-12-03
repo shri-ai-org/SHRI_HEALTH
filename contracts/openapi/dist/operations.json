@@ -340,6 +340,17 @@
    "path": "/api/v1/appointment-types",
    "permission": "practice-setup:create"
   },
+  "createAssistantQuestion": {
+   "audit": {
+    "action": "C",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/assistant-questions",
+   "permission": "chart-questions:create"
+  },
   "createCardSession": {
    "audit": {
     "action": "C",
@@ -467,6 +478,16 @@
    "method": "POST",
    "path": "/api/v1/fee-schedules",
    "permission": "practice-setup:create"
+  },
+  "createHistorySearchTranslation": {
+   "audit": {
+    "action": "C",
+    "category": "ai"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/history-search-translations",
+   "permission": "patients:history-search"
   },
   "createLabAccount": {
    "audit": {
@@ -639,6 +660,16 @@
    "method": "POST",
    "path": "/api/v1/referrals",
    "permission": "orders:sign-and-send"
+  },
+  "createTodoNote": {
+   "audit": {
+    "action": "C",
+    "category": "admin"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/me/todo-notes",
+   "permission": "todo-notes:create"
   },
   "createTranscription": {
    "audit": {
@@ -856,6 +887,17 @@
    "path": "/api/v1/appointment-types/{appointmentTypeId}",
    "permission": "practice-setup:read"
   },
+  "getAssistantAnswer": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/assistant-answers/{assistantAnswerId}",
+   "permission": "chart-questions:create"
+  },
   "getBotChallenge": {
    "audit": {
     "action": "R",
@@ -983,6 +1025,16 @@
    "method": "GET",
    "path": "/api/v1/fee-schedules/{feeScheduleId}",
    "permission": "practice-setup:read"
+  },
+  "getHistorySearchTranslation": {
+   "audit": {
+    "action": "R",
+    "category": "ai"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/history-search-translations/{translationId}",
+   "permission": "patients:history-search"
   },
   "getInboxItem": {
    "audit": {
@@ -1521,6 +1573,17 @@
    "method": "GET",
    "path": "/api/v1/booking/providers",
    "permission": "scheduling-reference:read"
+  },
+  "listCareGaps": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/care-gaps",
+   "permission": "problems:read"
   },
   "listConsentRequirements": {
    "audit": {
@@ -2151,6 +2214,16 @@
    "path": "/api/v1/patients/{patientId}/surgical-history",
    "permission": "surgical-history:read"
   },
+  "listTodoNotes": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/me/todo-notes",
+   "permission": "todo-notes:read"
+  },
   "listUsers": {
    "audit": {
     "action": "R",
@@ -2654,6 +2727,17 @@
    "path": "/api/v1/patients/search",
    "permission": "patients:search"
   },
+  "searchPatientsByHistory": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/patients/history-search",
+   "permission": "patients:history-search"
+  },
   "setFollowUpRequest": {
    "audit": {
     "action": "U",
@@ -3047,6 +3131,16 @@
    "method": "PATCH",
    "path": "/api/v1/patients/{patientId}/related-persons/{relatedPersonId}",
    "permission": "patients:update"
+  },
+  "updateTodoNote": {
+   "audit": {
+    "action": "U",
+    "category": "admin"
+   },
+   "idempotency": null,
+   "method": "PATCH",
+   "path": "/api/v1/me/todo-notes/{todoNoteId}",
+   "permission": "todo-notes:update"
   },
   "withdrawFollowUpRequest": {
    "audit": {
