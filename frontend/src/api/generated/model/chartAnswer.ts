@@ -16,8 +16,11 @@
  */
 import type { AiGeneratedBy } from './aiGeneratedBy';
 import type { ChartAnswerStatement } from './chartAnswerStatement';
+import type { ChartQuestionIntent } from './chartQuestionIntent';
 import type { ChartQuestionPageType } from './chartQuestionPageType';
 import type { Id } from './id';
+import type { LabTrend } from './labTrend';
+import type { SuggestedAction } from './suggestedAction';
 import type { Timestamp } from './timestamp';
 
 /**
@@ -44,6 +47,15 @@ export interface ChartAnswer {
   statements: ChartAnswerStatement[];
   /** True when the records do not fully answer the question; the screen says "not in the chart". */
   insufficientEvidence: boolean;
+  /** The Copilot question it answers (D127). */
+  intent?: ChartQuestionIntent;
+  /** For `lab-trend`: the series to draw, read from the observations, never produced by the model. */
+  labTrend?: LabTrend;
+  /**
+     * For `investigations` and `follow-up-plan`: drafts the clinician may confirm, one at a time (D127). Nothing is created by the answer itself.
+     * @maxItems 10
+     */
+  suggestedActions?: SuggestedAction[];
   /** Always true: label the answer as AI output. */
   aiGenerated: true;
   /** Model, prompt and pipeline versions. */

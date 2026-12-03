@@ -9,8 +9,8 @@
  * someone changed the visit since it was read: the screen reads it again and says so.
  */
 import { CalendarClock, Undo2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useParams } from 'react-router-dom'
 
 import {
   FollowUpRefusal,
@@ -34,6 +34,12 @@ const STATUS_TEXT: Record<string, string> = {
   booked: 'Booked by the front desk.',
   declined: 'The patient declined to book it.',
   withdrawn: 'Withdrawn.',
+}
+
+/** The weeks a Copilot suggestion passed in the page's state (not its address), when they are a valid interval. */
+function copilotWeeks(state: unknown): number | undefined {
+  const w = (state as { copilotFollowUpWeeks?: unknown } | null)?.copilotFollowUpWeeks
+  return typeof w === 'number' && Number.isInteger(w) && w >= 1 && w <= LIMITS.week ? w : undefined
 }
 
 function emptyForm(): FollowUpForm {
@@ -62,10 +68,16 @@ export function FollowUpPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<FollowUpRefusal | null>(null)
 
+  // The Copilot's suggested follow-up (D127) opens this page pre-filled until the doctor acts; nothing is asked for until they send it.
+  const suggested = useRef(copilotWeeks(useLocation().state))
   const read = useCallback(async () => {
     const fresh = await loadFollowUp(id)
     setState(fresh)
-    setForm(formOf(fresh))
+    const weeks = suggested.current
+    if (weeks !== undefined && fresh.followUp?.status !== 'open') {
+      setForm({ ...emptyForm(), value: weeks, unit: 'week' })
+      setNotice(`Filled in from the assistant’s suggestion: ${weeks} ${weeks === 1 ? 'week' : 'weeks'}. Check it, then ask for the follow-up.`)
+    } else setForm(formOf(fresh))
     return fresh
   }, [id])
 
@@ -80,6 +92,8 @@ export function FollowUpPage() {
   }, [read])
 
   async function act(run: () => Promise<FollowUpState>, done: string) {
+    // Once the doctor sends or withdraws, the suggestion has been used.
+    suggested.current = undefined
     setBusy(true)
     setError(null)
     setNotice(null)

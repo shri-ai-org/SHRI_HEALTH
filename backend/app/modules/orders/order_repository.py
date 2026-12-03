@@ -657,9 +657,10 @@ LEFT JOIN clinical.encounter e ON e.id = sr.encounter_id
 """ + _LATEST_EVENT + """
 LEFT JOIN admin.compendium_test t ON t.id = sr.ext_compendium_test_id
 LEFT JOIN admin.lab_provider lp ON lp.id = t.lab_provider_id
-WHERE sr.id = :id AND sr.intent = 'order'
+WHERE sr.id = :id AND """ + _IS_ORDER + """
 FOR UPDATE OF sr
 """)  # noqa: S608 (joins this module's constant fragments; the values are bound)
+# (a lab or imaging order only: a lab's answer naming a referral is an unknown correlation)
 
 
 async def result_target(db: AsyncSession, order_id: UUID) -> ResultTarget | None:
