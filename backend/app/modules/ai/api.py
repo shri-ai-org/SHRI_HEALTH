@@ -19,7 +19,7 @@ and the note template (practice setup's repository, Anand's).
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import access as core_access
 from app.core import audit as core_audit
 from app.core.deps import CurrentUser, require, tenant_db
+from app.core.errors import Forbidden, NotFound
 from app.core.long_running import accepted
 from app.db.fhir_store import SqlFhirStore
 from app.db.models import systems
@@ -48,6 +49,8 @@ from app.modules.files.crypto import FileCrypto, file_crypto
 from app.modules.files.storage import FileStore, file_store
 from app.modules.history import service as history_service
 from app.modules.history.repository import SqlAllergyRepository, SqlHistoryRepository
+from app.modules.medications import api as medications_api
+from app.modules.medications import refill_service
 from app.modules.medications import service as medications_service
 from app.modules.medications.repository import SqlMedicationRepository
 from app.modules.orders import service as orders_service
@@ -56,6 +59,7 @@ from app.modules.practice_setup.repository import SqlSetupRepository
 from app.modules.scheduling import service as scheduling_service
 from app.modules.scheduling.reference import reference as scheduling_reference
 
+from . import assistant
 from . import chart_answers as answers
 from . import chart_context as chart_lines
 from . import chart_summaries as summaries
@@ -74,6 +78,8 @@ from .schemas import (
     AiSettingsUpdate,
     AiSuggestion,
     AiSuggestionDecision,
+    AssistantAnswer,
+    AssistantQuestionCreate,
     ChartAnswer,
     ChartQuestionCreate,
     ChartSummary,
@@ -403,6 +409,119 @@ def visit_patient(visits: Annotated[summaries.VisitOf, Depends(visit_of)]) -> An
 
 SummaryChartReader = Annotated[summaries.SummaryReader, Depends(summary_reader)]
 ScheduleReader = Annotated[summaries.SummaryReader, Depends(schedule_reader)]
+
+# ---------------------------------------------------------------- the assistant bubble's readers
+#: Statuses the bubble shows (not cancelled, waitlisted or entered in error).
+_SHOWN = ("pending", "booked", "arrived", "checked-in", "fulfilled", "noshow")
+#: How far back the bubble looks for the asker's own unsigned notes.
+_UNSIGNED_DAYS = 14
+#: Pending parts with no backend yet: named in ``unavailable``, never guessed.
+_NOT_BUILT = ("results to acknowledge (not available yet)", "messages (not available yet)",
+              "to-do notes (not available yet)")
+
+
+async def _zones(db: AsyncSession, user: CurrentUser) -> dict[UUID, str]:
+    return {f.id: f.time_zone
+            for f in await scheduling_reference().facilities(db, core_access.facility_scope(user))}
+
+
+def assistant_today() -> assistant.Today:
+    """Now, in the time zone of the asker's facilities (D40); the first by name if they differ."""
+    async def today(db: AsyncSession, user: CurrentUser) -> datetime:
+        zones = await _zones(db, user)
+        zone = sorted(set(zones.values()))[0] if zones else "UTC"
+        return datetime.now(ZoneInfo(zone))
+    return today
+
+
+async def _own_visits(db: AsyncSession, repo: AIRepository, user: CurrentUser, first: date,
+                      last: date) -> tuple[list[Any], str | None]:
+    """The asker's own appointments (the provider their account is linked to), through the
+    scheduling service with their facility scope; or why there are none to read."""
+    if not user.can("appointments:read"):
+        return [], "the schedule (no permission)"
+    provider = await repo.practitioner_of_user(db, user.id)
+    if provider is None:
+        return [], "the schedule (your account isn't linked to a provider)"
+    found, _, _ = await scheduling_service.list_view(
+        db, scheduling_reference(), user, days=(first, last), facility_id=None,
+        provider_id=provider, patient_id=None, statuses=_SHOWN, limit=50, offset=0)
+    return list(found), None
+
+
+def assistant_visits(repo: Annotated[AIRepository, Depends(repository)]) -> assistant.VisitReader:
+    async def read(db: AsyncSession, user: CurrentUser, first: date, last: date
+                   ) -> assistant.Read:
+        found, why = await _own_visits(db, repo, user, first, last)
+        zones = await _zones(db, user) if found else {}
+        visits = tuple(assistant.Visit(
+            appointment_id=a.id, patient_id=a.patient.id, patient_name=a.patient.display_name,
+            start_at=a.start_at,
+            local_time=a.start_at.astimezone(ZoneInfo(zones.get(a.facility_id, "UTC"))
+                                             ).strftime("%a %d %b %H:%M"),
+            type_name=a.appointment_type.name, status=a.visit_status or a.status)
+            for a in found)
+        return assistant.Read(visits=visits, unavailable=(why,) if why else ())
+    return read
+
+
+def assistant_pending(
+    repo: Annotated[AIRepository, Depends(repository)],
+    check: Annotated[rules.ChartCheck, Depends(chart_check)],
+    reads: Annotated[Any, Depends(medications_api.refill_reads)],
+    view: Annotated[Any, Depends(medications_api.chart_view)],
+    names: Annotated[Any, Depends(medications_api.patient_summaries)],
+) -> assistant.PendingReader:
+    """What waits for the asker, each part through its owning module's service with their
+    permissions: their unsigned notes on their own visits of the last two weeks (encounters) and
+    the refill requests at their facilities (medications). The parts with no backend yet are
+    named, not guessed."""
+    async def read(db: AsyncSession, user: CurrentUser, today: date) -> assistant.Read:
+        items: list[assistant.Pending] = []
+        unavailable: list[str] = []
+        if user.can("notes:read"):
+            provider = await repo.practitioner_of_user(db, user.id)
+            visits, _ = await _own_visits(
+                db, repo, user, today - timedelta(days=_UNSIGNED_DAYS), today)
+            for a in visits:
+                if provider is None or a.status not in ("arrived", "checked-in", "fulfilled"):
+                    continue  # no visit was opened for it, so no note to sign
+                encounter_id = (await scheduling_service.one(db, user, a.id))[0].encounter_id
+                if encounter_id is None:
+                    continue
+                try:
+                    _, notes, _ = await notes_service.list_for_encounter(
+                        db, SqlEncounterRepository(), SqlNoteRepository(), check, user,
+                        encounter_id, status="preliminary", limit=10, cursor=None)
+                except (Forbidden, NotFound):
+                    continue  # a chart the asker may not open: never read
+                items.extend(assistant.Pending(
+                    kind="unsigned-note",
+                    text=f"Unsigned note: {n.title} ({a.patient.display_name}, "
+                         f"{a.start_at:%d %b})",
+                    priority="high" if a.start_at.date() < today else "normal",
+                    resource_type="Encounter", resource_id=encounter_id,
+                    due_at=a.start_at, patient_id=a.patient.id)
+                    for n in notes if n.author.id == provider)
+        else:
+            unavailable.append("unsigned notes (no permission)")
+        if user.can("refill-requests:read"):
+            found, _ = await refill_service.list_requests(
+                db, reads, view, names, user, status="requested", limit=50, cursor=None)
+            for r in found.items:
+                if r.restricted or r.patient is None:
+                    continue  # a restricted chart: never shown here (D37)
+                who = " ".join([*r.patient.name.given[:1], r.patient.name.family])
+                items.append(assistant.Pending(
+                    kind="refill-request", text=f"Refill request: {r.display or 'medication'}"
+                    f" ({who})", priority="normal", resource_type="RefillRequest",
+                    resource_id=r.id, due_at=r.requested_at,
+                    patient_id=r.patient_id))
+        else:
+            unavailable.append("refill requests (no permission)")
+        unavailable.extend(_NOT_BUILT)
+        return assistant.Read(pending=tuple(items), unavailable=tuple(unavailable))
+    return read
 VisitPatient = Annotated[Any, Depends(visit_patient)]
 VisitReader = Annotated[summaries.VisitOf, Depends(visit_of)]
 IfMatch = Annotated[str | None, Header(alias="If-Match", max_length=128)]
@@ -530,6 +649,38 @@ async def get_chart_answer(
 ) -> ChartAnswer:
     found = await answers.get(db, repo, check, user, answer_id)
     _audit(request, audit, [found.patient_id])
+    return found
+
+
+@router.post("/ai/assistant-questions", operation_id="createAssistantQuestion", status_code=202,
+             responses={202: {"description": "The operation (core's Operation)."}})
+async def create_assistant_question(
+    user: Annotated[CurrentUser, Depends(require("chart-questions:create"))],
+    body: AssistantQuestionCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
+    check: Check, audit: Audit,
+    visits: Annotated[assistant.VisitReader, Depends(assistant_visits)],
+    pending: Annotated[assistant.PendingReader, Depends(assistant_pending)],
+    today: Annotated[assistant.Today, Depends(assistant_today)],
+) -> JSONResponse:
+    """The assistant bubble (D128). The question is never logged; every patient shown is
+    audited. The `assistant` per-role switch joins core's gate (role_features) with Thulasi's
+    change; until then `chart-questions:create` decides, which the same roles hold."""
+    operation = await assistant.create(
+        db, repo, ai_model, check, visits, pending, today, user, body,
+        lambda ids: _audit(request, audit, [*ids, *([body.patient_id] if body.patient_id
+                                                     else [])]))
+    return accepted(operation)
+
+
+@router.get("/ai/assistant-answers/{assistantAnswerId}", operation_id="getAssistantAnswer",
+            response_model=AssistantAnswer, response_model_exclude_none=True)
+async def get_assistant_answer(
+    user: Annotated[CurrentUser, Depends(require("chart-questions:create"))],
+    answer_id: Annotated[UUID, Path(alias="assistantAnswerId")], request: Request, db: DB,
+    repo: Repo, check: Check, audit: Audit,
+) -> AssistantAnswer:
+    found, shown = await assistant.get(db, repo, check, user, answer_id)
+    _audit(request, audit, shown)
     return found
 
 

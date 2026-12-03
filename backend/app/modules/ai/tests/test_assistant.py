@@ -11,6 +11,7 @@ from app.modules.ai import assistant as a
 
 UTC = dt.UTC
 DAY = dt.date(2026, 12, 15)
+NOW = dt.datetime(2026, 12, 15, 0, 0, tzinfo=UTC)
 ROBERT, LINDA = uuid4(), uuid4()
 VISITS = (
     a.Visit(uuid4(), ROBERT, "Robert Miller", dt.datetime(2026, 12, 15, 17, 40, tzinfo=UTC),
@@ -30,7 +31,7 @@ READ = a.Read(visits=VISITS, pending=PENDING, unavailable=("messages",))
 
 
 def test_summarize_my_day_is_schedule_waiting_and_pending_with_links() -> None:
-    schedule, waiting, pending = a.blocks("summarize-my-day", READ, today=DAY)
+    schedule, waiting, pending = a.blocks("summarize-my-day", READ, now=NOW)
     assert schedule["columns"] == ["Time", "Patient", "Visit", "Status"]
     assert [r["cells"][1] for r in schedule["rows"]] == ["Linda Thompson", "Robert Miller"]
     assert schedule["rows"][0]["link"]["resourceType"] == "Appointment"
@@ -43,14 +44,14 @@ def test_summarize_my_day_is_schedule_waiting_and_pending_with_links() -> None:
 def test_pending_is_high_first_then_due_then_undated() -> None:
     ordered = a.by_priority(PENDING)
     assert [p.kind for p in ordered] == ["unsigned-note", "refill-request", "todo"]
-    [block] = a.blocks("pending-for-me", READ, today=DAY)
+    [block] = a.blocks("pending-for-me", READ, now=NOW)
     assert block["items"][0]["priority"] == "high"
 
 
 def test_consultations_split_past_and_upcoming() -> None:
     past = a.Visit(uuid4(), ROBERT, "Robert Miller", dt.datetime(2026, 9, 15, 16, 30, tzinfo=UTC),
                    "09:30", "Follow-up", "fulfilled")
-    upcoming, before = a.blocks("consultations", a.Read(visits=VISITS + (past,)), today=DAY)
+    upcoming, before = a.blocks("consultations", a.Read(visits=VISITS + (past,)), now=NOW)
     assert upcoming["title"] == "Upcoming consultations" and len(upcoming["rows"]) == 2
     assert before["title"] == "Past consultations" and len(before["rows"]) == 1
 
@@ -73,3 +74,17 @@ def test_classification_stays_within_the_page() -> None:
     assert a.classified({"intent": "lab-trend"}, patient_open=False) == "summarize-my-day"
     assert a.classified({"intent": "summarize-my-day"}, patient_open=True) == "free-text"
     assert a.classified({"intent": "drop-tables"}, patient_open=True) == "free-text"
+
+
+def test_both_prompts_carry_the_shared_data_rule() -> None:
+    from app.modules.ai.prompts import DATA_RULE
+    assert DATA_RULE in a.narrative_messages("summarize-my-day", READ)[0]["content"]
+    assert DATA_RULE in a.classify_messages("x", patient_open=False)[0]["content"]
+
+
+def test_a_patient_no_longer_readable_is_left_out_of_a_stored_block() -> None:
+    block = {"type": "table", "title": "Today's schedule", "columns": ["Time"], "rows": [
+        {"cells": ["09:00"], "_patient": str(ROBERT)},
+        {"cells": ["10:00"], "_patient": str(LINDA)}]}
+    shown = a._public(block, lambda p: p == str(ROBERT))
+    assert shown is not None and shown["rows"] == [{"cells": ["09:00"]}]
