@@ -145,8 +145,10 @@ export default function CopilotPreview() {
   }
 
   return (
-    <div className="min-h-dvh bg-sh-canvas px-[16px] py-[20px] text-sh-text">
-      <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[16px]">
+    <div className="min-h-dvh bg-sh-canvas px-[16px] py-[20px] text-sh-text lg:h-dvh lg:overflow-hidden">
+      {/* Controls on the left, the bubble beside them at desktop; stacked on a phone. The bubble never grows past the window. */}
+      <div className="mx-auto grid w-full max-w-[1100px] gap-[20px] lg:h-full lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="flex min-w-0 flex-col gap-[16px] lg:overflow-y-auto">
         <header>
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-sh-warn-fg">Development preview · synthetic data · not the real API</p>
           <h1 className="text-[22px] font-semibold">Clinical Copilot</h1>
@@ -179,7 +181,8 @@ export default function CopilotPreview() {
           ))}
         </fieldset>
         {/* The bubble's panel at its own width (380px; full width on a phone). */}
-        <section aria-label="Assistant" className="flex h-[640px] w-full max-w-[380px] flex-col overflow-hidden rounded-sh-modal bg-sh-surface shadow-sh-modal">
+        </div>
+        <section aria-label="Assistant" className="flex h-[min(640px,calc(100dvh-40px))] w-full max-w-[380px] justify-self-center flex-col lg:h-full lg:max-h-[720px] lg:self-center overflow-hidden rounded-sh-modal bg-sh-surface shadow-sh-modal">
           <RealAssistantBody
             key={key}
             ask={ask}
