@@ -61,7 +61,7 @@ class Settings(BaseFields, AuthFields, PortalFields, OpenBaoFields, PublicFormFi
             raise ValueError("simulated_partners is never allowed in production")
         if self.simulated_partners and not self.simulated_partner_callback_url:
             raise ValueError("simulated_partners needs SIMULATED_PARTNER_CALLBACK_URL")
-        for name in ("hook_secret_clearinghouse", "hook_secret_erx"):
+        for name in ("hook_secret_clearinghouse", "hook_secret_erx", "hook_secret_lab"):
             secret = getattr(self, name)
             if secret is not None and len(secret.get_secret_value()) < 32:
                 raise ValueError(f"{name.upper()} must be at least 32 characters")

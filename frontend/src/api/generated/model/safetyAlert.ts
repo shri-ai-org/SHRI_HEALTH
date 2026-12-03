@@ -14,6 +14,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft.1
  */
+import type { GuidanceSource } from './guidanceSource';
 import type { Id } from './id';
 import type { SafetyAlertOverride } from './safetyAlertOverride';
 import type { SafetyAlertSeverity } from './safetyAlertSeverity';
@@ -25,7 +26,7 @@ export interface SafetyAlert {
   /** Alert ID. */
   id: Id;
   /**
-     * `allergy` (an active allergy to an ingredient of the drug), `duplicate-medication` (an active medication with the same ingredient), `interaction` (later, Q13).
+     * `allergy` (an active allergy to an ingredient of the drug), `duplicate-medication` (an active medication with the same ingredient), `interaction` (later, Q13), `renal-function` (the drug against the patient's latest eGFR, a fixed rule from its FDA label, D127).
      * @maxLength 32
      */
   kind: string;
@@ -40,6 +41,16 @@ export interface SafetyAlert {
   allergyId?: Id;
   /** The list entry behind a `duplicate-medication` alert. */
   medicationId?: Id;
+  /** The result behind a `renal-function` alert (D127). */
+  observationId?: Id;
+  /**
+     * The fixed rule that raised it, for example `metformin-egfr` (D127).
+     * @maxLength 64
+     * @pattern ^[a-z0-9][a-z0-9-]{1,63}$
+     */
+  ruleId?: string;
+  /** The public-domain source the rule follows (D127). */
+  source?: GuidanceSource;
   /** True when signing needs an override with a reason. */
   overrideRequired: boolean;
   /** Present once overridden. */

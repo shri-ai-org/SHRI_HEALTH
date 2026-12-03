@@ -3,7 +3,7 @@ import { fileURLToPath, URL } from 'node:url'
 
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 import { realApiProxy, realApiSettings, sessionStub } from '../dev/realApi.ts'
 
@@ -66,6 +66,21 @@ function fenceImportedScans(): Plugin {
   }
 }
 
+// SHRI_HEALTH: a speech-service token must never be built into the bundle, where anyone can read
+// it. The app gets a short-lived one from our API when it needs one (D126), so a VITE_ASR_TOKEN
+// in the environment or an .env file stops the dev server and the build here.
+function refuseBundledSpeechToken(): Plugin {
+  return {
+    name: 'shri-refuse-speech-token',
+    config(_, { mode }) {
+      const fromFiles = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_ASR_TOKEN')
+      if (process.env.VITE_ASR_TOKEN !== undefined || fromFiles.VITE_ASR_TOKEN !== undefined) {
+        throw new Error('VITE_ASR_TOKEN is set: a speech-service token must never be built into the app. Remove it; the app gets a short-lived token from the API (D126).')
+      }
+    },
+  }
+}
+
 export default defineConfig(({ command }) => ({
   /**
    * Where the built app is mounted. The dev server and the harness run at `/`;
@@ -75,6 +90,7 @@ export default defineConfig(({ command }) => ({
    */
   base: process.env.PORTAL_BASE ?? '/',
   plugins: [
+    refuseBundledSpeechToken(),
     react(),
     tailwindcss(),
     ...(realApi?.stubSessions ? [sessionStub(realApi)] : []),
