@@ -255,7 +255,8 @@ def test_the_shown_patients_are_vimals_list() -> None:
 #: the sex its first name reads as: the portal patient, the four staff accounts, the providers.
 ACCOUNT_NAMES = {"Hannah Price": "female", "Gloria Reyes": "female", "Kevin Tran": "male",
                  "Rachel Bennett": "female", "Laura Mitchell": "female",
-                 "Thomas Greene": "male", "Grace Okafor": "female"}
+                 "Thomas Greene": "male", "Grace Okafor": "female",
+                 "Olivia Bradley": "female", "Maya Sullivan": "female"}
 
 
 def _named_people() -> dict[str, list[str]]:
@@ -295,6 +296,12 @@ def test_the_accounts_names_match_their_sex_and_no_shown_patients() -> None:
     assert ACCOUNT_NAMES[f"{portal.given} {portal.family}"] == portal.gender == "female"
     shown = set(people["patient"][1:]) | set(people["emergency contact"])
     assert not set(ACCOUNT_NAMES) & shown
+    # Nor a shown patient's or contact's surname, so no account reads as a patient's relative.
+    assert not {n.split()[-1] for n in ACCOUNT_NAMES} & {n.split()[-1] for n in shown}
+    # demo.app is the NP of its own practitioner, never a dev user's (one user per practitioner).
+    app = next(provider for _, u, _, _, _, provider in demo.DEMO_USERS if u == "demo.app")
+    assert app is not None and starter.PROVIDERS[app - 1][0] not in DEV_USERS
+    assert starter.PROVIDERS[app - 1][1:5] == ("Sullivan", "Maya", None, "NP")
     # The demo doctor is one person in the seed: account, practitioner and the history's notes.
     doctor = next(p for p in starter.PROVIDERS if p[0] == "demo")
     assert (doctor[2], doctor[1], doctor[3], doctor[4]) == ("Rachel", "Bennett", "Dr.", "MD")

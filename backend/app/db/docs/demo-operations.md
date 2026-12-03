@@ -102,7 +102,7 @@ Type the words exactly: `metformin 1000` alone lists a combination product first
 
 ## Demo accounts (names only)
 
-- **Staff:** demo.frontdesk, demo.ma, demo.doctor, demo.admin.
+- **Staff:** demo.frontdesk (Gloria Reyes), demo.ma (Kevin Tran), demo.doctor (Dr. Rachel Bennett, MD), demo.admin (Laura Mitchell), demo.rn (Olivia Bradley, RN) and demo.app (Maya Sullivan, NP; her own practitioner, so she can create drafts). Thulasi's realm script carries the same names in the same release.
 - **Patients:** demo.patient (Hannah Price), plus the portal accounts of Linda Thompson, James Wilson and Maria Gonzalez for self-booking.
 
 Passwords and second factors are never written down here; the deploy kit's reset script puts the accounts back.
