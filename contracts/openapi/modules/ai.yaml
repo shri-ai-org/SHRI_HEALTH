@@ -323,9 +323,10 @@ paths:
         `in-progress`, which then moves to `in-progress`. The operation fails with `ai-unavailable` (the model is down, declined,
         or the monthly AI budget is used up) or `ai-output-rejected` (the output failed validation), and can be cancelled
         while it runs. Refused with `409 feature-disabled` while AI or `ambient-documentation` is off for the clinic. With
-        `includeChartHistory` (D127) it also reads the interval history since the previous visit (signed notes, results, medication
-        changes, diagnoses), each through its own module''s service with the caller''s permissions, facility scope and restricted-chart
-        check, never more than the caller may read; it then also needs `chart-summary` on.'
+        `includeChartHistory` (D127, "prepare today''s note") the model also gets the patient''s chart as context for today''s
+        draft, each source read through its own module''s service with the caller''s permissions, facility scope and restricted-chart
+        check, never more than the caller may read; today''s content still comes only from the transcript or dictation, and
+        it then also needs `chart-summary` on.'
       tags:
       - ai
       x-owner: vimal
@@ -2642,10 +2643,11 @@ components:
           x-phi: none
     NoteDraftCreate:
       description: 'Body to draft a note (inventory #110), from a transcription or from dictated text. Send exactly one: `transcriptionId`,
-        or `encounterId` with `dictation`. "Prepare today''s note" (D127) adds `includeChartHistory: true`, and may then send
-        `encounterId` alone: the draft is filled from the interval history (the signed notes, results, medication changes
-        and diagnoses since the patient''s previous visit), each section citing its records, plus the transcript or dictation
-        when one is sent.'
+        or `encounterId` with `dictation`. "Prepare today''s note" (D127, as Vimal defined it on 3 Dec) is a draft of **today''s**
+        consultation: from the transcription or the dictated text of this visit, with `includeChartHistory: true` adding the
+        patient''s chart (recent signed notes, results, medications, diagnoses) as **context only**. Every statement about
+        today comes from today''s transcript or dictation; the chart only informs it, and each section cites what it rests
+        on. The doctor reviews, edits and signs it; AI never signs.'
       type: object
       additionalProperties: false
       required:
@@ -2673,11 +2675,12 @@ components:
         includeChartHistory:
           type: boolean
           default: false
-          description: 'True to fill the draft from the interval history since the previous visit as well (D127); each section
-            it fills cites its records. With `encounterId`, `dictation` becomes optional. Every interval-history source is
-            read within the caller''s own request, through its own module''s service, with the caller''s permissions, facility
-            scope and restricted-chart check (D37); a source the caller may not read is never read, and each read is audited
-            as `ai`. Needs the `chart-summary` switch as well as `ambient-documentation`.'
+          description: 'True to give the model the patient''s chart (recent signed notes, results, medications, diagnoses)
+            as context for today''s draft (D127). Today''s content still comes only from `transcriptionId` or `dictation`,
+            one of which is required as always. Every chart source is read within the caller''s own request, through its own
+            module''s service, with the caller''s permissions, facility scope and restricted-chart check (D37); a source the
+            caller may not read is never read, and each read is audited as `ai`. Needs the `chart-summary` switch as well
+            as `ambient-documentation`.'
           x-phi: none
     ChartSummaryCreate:
       description: 'Body to summarize a chart (inventory #111).'
