@@ -65,9 +65,9 @@ class LocalPinned:
 
 #: LOINC 2.83, released 2026-08-19 (Regenstrief). The MD5 is the file's, as the licence
 #: register records it (DECISIONS, the LOINC 2.83 line). The SHA-256 is to record from the
-#: file Vimal shares: computed from that file once its MD5 matches, and pinned here in a
-#: reviewed PR. Until then the MD5 alone is checked; once recorded, both are. MD5 alone guards
-#: against a wrong or damaged file, not a crafted one, which is why the SHA-256 follows.
+#: file Vimal shares: computed from that file once its MD5 matches, and pinned here in the
+#: loader's PR. **Both must match.** Until the SHA-256 is pinned, nothing loads (fail closed):
+#: an MD5 alone guards against a wrong or damaged file, not a crafted one.
 LOINC = LocalPinned("Loinc_2.83.zip", "2.83", date(2026, 8, 19),
                     md5="057ddf203164705d5a4c3604257060a4",
                     sha256=None)    # to record from the file Vimal shares
@@ -105,14 +105,17 @@ def local_release(pinned: LocalPinned, cache: Path) -> Path:
 
 
 def check_local(target: Path, pinned: LocalPinned) -> Path:
-    """``target`` if it is the pinned release, else ``ChecksumMismatch``."""
+    """``target`` if it is the pinned release (its MD5 and its SHA-256 both match), else
+    ``ChecksumMismatch``. A release whose SHA-256 isn't pinned yet is refused."""
     got = _digest(target, "md5")
     if got != pinned.md5:
         raise ChecksumMismatch(f"{target}: MD5 {got}, pinned {pinned.md5}")
-    if pinned.sha256 is not None:
-        got = _sha256(target)
-        if got != pinned.sha256:
-            raise ChecksumMismatch(f"{target}: SHA-256 {got}, pinned {pinned.sha256}")
+    if pinned.sha256 is None:
+        raise ChecksumMismatch(f"{target}: SHA-256 not pinned yet (record it from the shared "
+                               "file in fetch.py, in a reviewed PR); not loaded")
+    got = _sha256(target)
+    if got != pinned.sha256:
+        raise ChecksumMismatch(f"{target}: SHA-256 {got}, pinned {pinned.sha256}")
     return target
 
 

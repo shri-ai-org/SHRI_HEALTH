@@ -8,8 +8,8 @@ for Shri Health on 1 Dec 2026. Its conditions, as the register records them:
 - no other vocabulary is built from it;
 - the table is loaded like ICD-10-CM and RxNorm and never committed to the repository. The
   release needs a loinc.org sign-in, so it is never downloaded here: it is read from the
-  terminology cache (``fetch.LOINC``), checked against its pinned MD5 (and SHA-256 once that is
-  recorded), and a file that doesn't match is refused.
+  terminology cache (``fetch.LOINC``), checked against its pinned MD5 and SHA-256 (both must
+  match; nothing loads until the SHA-256 is pinned), and a file that doesn't match is refused.
 
 The loader reads the main table, ``LoincTable/Loinc.csv`` in the release zip (comma-separated,
 every field quoted, a header row; a field may hold a line break). One concept per LOINC_NUM;

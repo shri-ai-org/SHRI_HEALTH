@@ -87,10 +87,10 @@ def release_bytes(rows: list[dict[str, str]], columns: tuple[str, ...] = COLUMNS
 
 
 def write_release(path: Path, rows: list[dict[str, str]] = ROWS) -> fetch.LocalPinned:
-    """The zip at ``path`` and a pin with its MD5 (and no SHA-256, as until Vimal's file)."""
+    """The zip at ``path`` and a pin with its MD5 and SHA-256 (both are required)."""
     path.write_bytes(release_bytes(rows))
     md5 = hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
-    return replace(fetch.LOINC, md5=md5, sha256=None)
+    return replace(fetch.LOINC, md5=md5, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
 
 
 # ======================================================================== the table (no DB)
@@ -133,11 +133,12 @@ def test_a_file_that_isnt_the_pinned_release_is_refused(tmp_path: Path) -> None:
     assert fetch.local_release(pin, tmp_path) == tmp_path / "Loinc_2.83.zip"
     with pytest.raises(fetch.ChecksumMismatch, match="MD5"):
         fetch.local_release(replace(pin, md5="0" * 32), tmp_path)
-    # Once the SHA-256 is recorded, both must match.
-    sha = hashlib.sha256((tmp_path / "Loinc_2.83.zip").read_bytes()).hexdigest()
-    assert fetch.local_release(replace(pin, sha256=sha), tmp_path)
+    # Both must match: a right MD5 with a wrong SHA-256 is refused, and so is a release
+    # whose SHA-256 isn't pinned yet (fail closed).
     with pytest.raises(fetch.ChecksumMismatch, match="SHA-256"):
         fetch.local_release(replace(pin, sha256="0" * 64), tmp_path)
+    with pytest.raises(fetch.ChecksumMismatch, match="not pinned"):
+        fetch.local_release(replace(pin, sha256=None), tmp_path)
     with pytest.raises(fetch.NotInCache):
         fetch.local_release(pin, tmp_path / "empty")
 

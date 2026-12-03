@@ -579,9 +579,10 @@ rerun, for a full-size table).
   `$SHRI_TERMINOLOGY_CACHE/Loinc_2.83.zip` (`/terminology/Loinc_2.83.zip` on a deployed host),
   and without it prints "LOINC 2.83 not in the cache: copy Loinc_2.83.zip to … and run again;
   skipped" and still exits 0.
-- **Checked before loading:** its MD5 against the register's (`fetch.LOINC`), and its SHA-256
-  too once one is recorded there, from the file Vimal shares (none yet). A file that doesn't
-  match is never loaded; in `all` it stops the whole run.
+- **Checked before loading:** its MD5 against the register's and its SHA-256 (`fetch.LOINC`);
+  **both must match**. The SHA-256 is recorded from the file Vimal shares, and until it is
+  pinned nothing loads (fail closed). A file that doesn't match is never loaded; in `all` it
+  stops the whole run.
 - **Licence (the LOINC license, DECISIONS' register line):** the root `NOTICE`'s LOINC
   attribution goes wherever LOINC content is shown; LOINC content is stored exactly as released
   (a value too long for its column is an error, never shortened) and never modified; no other
