@@ -15,6 +15,7 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type { Id } from './id';
+import type { PatientSummary } from './patientSummary';
 import type { PreRegistrationDetails } from './preRegistrationDetails';
 import type { PreRegistrationEntrySource } from './preRegistrationEntrySource';
 import type { PreRegistrationIdentityCheck } from './preRegistrationIdentityCheck';
@@ -30,8 +31,12 @@ export interface PreRegistration {
   id: Id;
   /** Where it is. */
   status: PreRegistrationStatus;
-  /** What was submitted. */
-  details: PreRegistrationDetails;
+  /** What was submitted. Left out when `restricted` is true and the user may not open the chart (no break-glass grant, not on the care team; D37, SECURITY_MODEL §5.2); `patient` is given instead. */
+  details?: PreRegistrationDetails;
+  /** Whether the chart the request was accepted into is restricted (D37). Always false for a pending or rejected request. */
+  restricted: boolean;
+  /** The chart's summary fields only (SECURITY_MODEL §5.2), in place of `details`, when the chart is restricted and the user may not open it. */
+  patient?: PatientSummary;
   /** Always patient-reported (FR-PAT-02): the details are as the person typed them. Accepting records that the person's identity was checked against ID (`identityCheck`); each field is corrected on the chart as the front desk verifies it. */
   entrySource: PreRegistrationEntrySource;
   /** When it arrived. */

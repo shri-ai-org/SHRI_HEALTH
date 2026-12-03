@@ -92,6 +92,7 @@ infra/deploy/deploy.sh host-nginx /etc/shri/deploy.env   # writes SHRI_STATE_DIR
 
 ```bash
 sudo install -D -m 644 /etc/shri/shri-state/host-nginx/upstream.crt /etc/nginx/shri/shri-deploy-upstream.crt
+sudo install -m 644 /etc/shri/shri-state/host-nginx/log-format.conf /etc/nginx/conf.d/shri-log-format.conf
 sudo certbot certonly --webroot -w /var/www/html -d dep.shri-ai.org   # or --nginx; the certificate
 sudo install -m 644 /etc/shri/shri-state/host-nginx/dep.shri-ai.org.conf /etc/nginx/sites-available/dep.shri-ai.org
 sudo ln -s /etc/nginx/sites-available/dep.shri-ai.org /etc/nginx/sites-enabled/
@@ -100,10 +101,13 @@ sudo nginx -t && sudo systemctl reload nginx
 
 If certbot needs the port-80 block first, install the site file, reload, run certbot, then reload again. **Nothing else on the server changes:** the other sites' files aren't touched.
 
+**The host's access log for our paths** goes to `/var/log/nginx/shri-deploy.access.log` (the project's name), with the path only and never a query string, as our own edge logs: sign-in codes, download tokens (D105) and Keycloak's one-time links stay out of it. `log-format.conf` defines that format once at http level (`conf.d`), because the path mode's file sits inside the host's own server block, where a format can't be defined. Install it before the site file, or `nginx -t` fails with an unknown log format. On a host set up before this, run `host-nginx` again and repeat the install lines.
+
 **A path (`shri-ai.org/dep`):**
 
 ```bash
 sudo install -D -m 644 /etc/shri/shri-state/host-nginx/upstream.crt /etc/nginx/shri/shri-deploy-upstream.crt
+sudo install -m 644 /etc/shri/shri-state/host-nginx/log-format.conf /etc/nginx/conf.d/shri-log-format.conf
 sudo install -D -m 644 /etc/shri/shri-state/host-nginx/shri-ai.org-dep.locations.conf /etc/nginx/shri/shri-ai.org-dep.locations.conf
 sudo nano /etc/nginx/sites-available/shri-ai.org
 #   inside the server block with "listen 443 ssl" (never the port 80 one), add:
@@ -213,6 +217,26 @@ The partner worker sends the API's email (portal invitations, later others) thro
 - **Its one way out** is the egress proxy, which allows only `api.anthropic.com` and `api.brevo.com`, by name, never decrypted (`egress/nginx.conf`).
 - **Never logged:** the key, the addresses, the subjects and the text. The worker logs only the message ID, where it went (`brevo` or `mailpit`) and a short error code.
 - **Before real patients:** a provider that signs a BAA (Q15) replaces Brevo, as configuration only. Brevo's free plan signs none.
+
+## The scheduled purges (hourly, as shri_maintenance)
+
+Expired sessions, idempotency records, live-event rows and finished operations (0005), and uploads that never became clean (0014; expired My records exports once 0032 lands) are removed by an hourly one-shot job, `deploy.sh maintain`. It runs `python -m app.modules.files.purge`, then `python -m app.core.maintenance`, in one container from the API's image, as `shri_maintenance`. That role may only run the purge functions and sees no table (D23). Its login comes from the settings file and travels in the environment, never on a command line. The job logs only table names, counts and file IDs.
+
+Install the timer once, as the user that runs `deploy.sh` (no sudo):
+
+```bash
+infra/deploy/deploy.sh maintenance-timer /etc/shri/deploy.env   # writes SHRI_STATE_DIR/systemd/
+mkdir -p ~/.config/systemd/user
+cp /etc/shri/shri-state/systemd/shri-deploy-maintenance.* ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now shri-deploy-maintenance.timer
+loginctl enable-linger "$USER"   # so the timer runs while nobody is signed in
+```
+
+Run it by hand with `deploy.sh maintain /etc/shri/deploy.env`; see when it last ran with `systemctl --user list-timers`.
+
+## The upload scanner
+
+`deploy.sh check` (and so every `up`) asks clamd, from the API's container and on the API's own `CLAMD_ADDRESS`, for `PING` and `VERSION`. It fails unless clamd answers `PONG` and names a signature database. Without a scanner no upload can become clean. clamd loads its signatures for a minute or two after a start, so the check waits up to 3 minutes.
 
 ## Mailpit (demo hosts only)
 
