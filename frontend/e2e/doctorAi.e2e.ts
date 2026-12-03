@@ -243,13 +243,14 @@ test('when the AI refuses or fails, the assistant stays open and says so on the 
   await page.goto(`${DOCTORS_URL}/patient/${patientId}/record`)
   await page.getByRole('button', { name: 'Assistant' }).click()
   await page.getByRole('button', { name: 'What medications is this patient on?' }).click()
-  await expect(page.getByRole('alert').filter({ hasText: 'AI is unavailable right now.' })).toBeVisible()
+  // A switch the clinic turned off is said as such (#491: 409 feature-disabled), not as an outage.
+  await expect(page.getByRole('alert').filter({ hasText: 'The practice has turned off the AI feature this question needs.' })).toBeVisible()
   // The drawer and the bubble stay; the next question can be asked.
   await expect(page.getByLabel('Ask the assistant')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Assistant', exact: true }).first()).toBeVisible()
   await page.getByLabel('Ask the assistant').fill('Has the patient had surgery?')
   await page.getByRole('button', { name: 'Ask' }).click()
-  await expect(page.getByRole('alert').filter({ hasText: 'AI is unavailable right now.' })).toHaveCount(2)
+  await expect(page.getByRole('alert').filter({ hasText: 'The practice has turned off the AI feature this question needs.' })).toHaveCount(2)
   // When the AI is back, the same drawer answers.
   refuse = false
   await page.getByLabel('Ask the assistant').fill('Any allergies?')

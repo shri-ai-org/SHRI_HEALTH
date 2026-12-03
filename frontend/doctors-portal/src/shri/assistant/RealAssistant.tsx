@@ -7,17 +7,26 @@
  * off, unavailable or over budget the assistant stays open and says "AI is unavailable right now"
  * on that question; nothing else on the screen changes. A render failure inside the assistant is
  * caught here and said the same way, so the drawer never closes or takes the page down.
+ *
+ * The Clinical Copilot, patient mode (D127, D128; #491): the starters carry their intent, an answer
+ * may carry a lab trend and suggested drafts (CopilotAnswer), and each refusal is said for what it
+ * is: a role whose AI is switched off loses the AI part, a restricted chart says "Restricted chart",
+ * a clinic switch that is off is named, and an answer that takes too long says so.
  */
 
-import { ArrowUp, CircleHelp, CornerDownRight, RotateCcw, Sparkles } from 'lucide-react'
+import { ArrowUp, CornerDownRight, Lock, RotateCcw } from 'lucide-react'
 import { Component, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
-import type { ChartAnswer, ChartQuestionPageType } from '../../../../src/api/generated/model'
-import { askChart, suggestedQuestions } from '../../../shri-health/aiChart'
-import { aiSourceLabel, routeForAiSource } from '../../../shri-health/aiSources'
+import type { ChartQuestionIntent, ChartQuestionPageType } from '../../../../src/api/generated/model'
+import { routeForAiSource } from '../../../shri-health/aiSources'
+import { askCopilot, copilotSuggestions, type CopilotOutcome, type Suggestion } from '../../../shri-health/copilot'
 import { maybeEncounter } from '../../../shri-health/encounter'
-import { Icon, PillTag, RoundButton } from '../ui/primitives'
+import { signedInUser } from '../../../shri-health/opd'
+import { Icon, RoundButton } from '../ui/primitives'
+import { VoiceField } from '../ui/VoiceField'
+
+import { CopilotAnswer } from './CopilotAnswer'
 
 export interface ChartContext {
   patientId?: string
@@ -39,9 +48,43 @@ export function useChartContext(): ChartContext {
 interface Turn {
   id: number
   patientId: string
+  encounterId?: string
   q: string
-  answer?: ChartAnswer
-  error?: string
+  intent?: ChartQuestionIntent
+  outcome?: CopilotOutcome
+}
+
+/** What the clinic's AI switches are called on the admin screen. */
+const SWITCH_NAME: Record<string, string> = {
+  'chart-summary': 'Chart summary',
+  'medication-assistance': 'Medication assistance',
+  'order-suggestion': 'Order suggestions',
+  'ambient-documentation': 'Ambient documentation',
+}
+
+/** Each refusal in plain words, said on the question it answers. */
+export function refusalText(o: Exclude<CopilotOutcome, { kind: 'ok' }>): string {
+  switch (o.kind) {
+    case 'switched-off':
+      return 'The assistant isn’t turned on for your role.'
+    case 'restricted':
+      return 'Restricted chart. Open it through break-glass on the record to ask about it.'
+    case 'not-found':
+      return 'This patient or visit couldn’t be found. Reload the page.'
+    case 'feature-disabled':
+      return o.feature && SWITCH_NAME[o.feature]
+        ? `The practice has turned off “${SWITCH_NAME[o.feature]}”, so this question can’t be answered.`
+        : 'The practice has turned off the AI feature this question needs.'
+    case 'invalid':
+      return 'That question couldn’t be sent. Try rewording it.'
+    case 'rate-limited':
+      return 'Too many questions just now. Wait a minute, then try again.'
+    case 'timeout':
+      return 'The answer is taking too long. Try again in a moment.'
+    case 'unavailable':
+    case 'error':
+      return AI_UNAVAILABLE
+  }
 }
 
 /** Said on a question the AI couldn't answer, whatever the reason (off, down, over budget, offline). */
@@ -74,7 +117,7 @@ class AssistantBoundary extends Component<{ children: ReactNode }, { failed: boo
 }
 
 /** The conversation, the starters and the composer; the drawer and the page frame it. */
-export function RealAssistantBody(props: { onSourceOpened?: () => void }) {
+export function RealAssistantBody(props: ConversationProps) {
   return (
     <AssistantBoundary>
       <Conversation {...props} />
@@ -82,24 +125,37 @@ export function RealAssistantBody(props: { onSourceOpened?: () => void }) {
   )
 }
 
-function Conversation({ onSourceOpened }: { onSourceOpened?: () => void }) {
+interface ConversationProps {
+  onSourceOpened?: () => void
+  /** The data layer; tests pass their own. */
+  ask?: typeof askCopilot
+  suggest?: typeof copilotSuggestions
+}
+
+function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copilotSuggestions }: ConversationProps) {
   const ctx = useChartContext()
   const navigate = useNavigate()
   const [turns, setTurns] = useState<Turn[]>([])
-  const [starters, setStarters] = useState<string[]>([])
+  const [starters, setStarters] = useState<Suggestion[]>([])
   const [text, setText] = useState('')
   const latest = useRef<HTMLLIElement>(null)
+  const answerRef = useRef<HTMLDivElement>(null)
+  const [focusTurn, setFocusTurn] = useState<number | null>(null)
+  /** MD and APP may create drafts (D127); the server's `canCreateDraft` must agree too. */
+  const prescriber = signedInUser()?.roles.some((r) => r === 'MD' || r === 'APP') ?? false
+  /** A role whose AI is switched off (403 permission-denied) loses the AI part for this session. */
+  const switchedOff = turns.some((t) => t.outcome?.kind === 'switched-off')
 
   useEffect(() => {
     let live = true
-    suggestedQuestions(ctx.pageType)
+    suggest(ctx.pageType)
       .then((qs) => live && setStarters(qs.slice(0, 4)))
       // Without suggestions the composer still works; a refusal shows on the question asked.
       .catch(() => live && setStarters([]))
     return () => {
       live = false
     }
-  }, [ctx.pageType])
+  }, [ctx.pageType, suggest])
 
   // The conversation belongs to one patient: opening another chart starts a new one.
   useEffect(() => {
@@ -110,19 +166,25 @@ function Conversation({ onSourceOpened }: { onSourceOpened?: () => void }) {
     if (turns.length > 0) latest.current?.scrollIntoView({ block: 'start' })
   }, [turns.length])
 
-  function ask(q: string) {
+  // Focus moves to an answer (or its refusal) when it arrives; the log announces it too.
+  useEffect(() => {
+    if (focusTurn !== null) answerRef.current?.focus({ preventScroll: false })
+  }, [focusTurn])
+
+  function ask(q: string, intent?: ChartQuestionIntent) {
     const question = q.trim()
     if (question.length < 3 || !ctx.patientId) return
     const id = Date.now()
     const patientId = ctx.patientId
-    setTurns((t) => [...t, { id, patientId, q: question }])
+    const encounterId = ctx.encounterId
+    setTurns((t) => [...t, { id, patientId, encounterId, q: question, intent }])
     setText('')
-    askChart(question, ctx.pageType, patientId, ctx.encounterId)
+    void askApi({ question, intent, pageType: ctx.pageType, patientId, encounterId }).then((outcome) => {
       // An answer is kept only on its own turn, and only when it is about that turn's patient.
-      .then((answer) => setTurns((t) => t.map((x) => (x.id === id && answer.patientId === x.patientId ? { ...x, answer } : x))))
-      // Any refusal or failure (AI off, model down, budget used up, network) is said on this turn;
-      // the drawer stays open and the next question can be asked.
-      .catch(() => setTurns((t) => t.map((x) => (x.id === id ? { ...x, error: AI_UNAVAILABLE } : x))))
+      if (outcome.kind === 'ok' && outcome.answer.patientId !== patientId) return
+      setTurns((t) => t.map((x) => (x.id === id ? { ...x, outcome } : x)))
+      setFocusTurn(id)
+    })
   }
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -136,6 +198,13 @@ function Conversation({ onSourceOpened }: { onSourceOpened?: () => void }) {
   if (!ctx.patientId) {
     return <p className="px-[18px] py-[12px] text-[14px] text-sh-text-2">Open a patient&rsquo;s record or visit to ask about their chart.</p>
   }
+  if (switchedOff) {
+    return (
+      <p role="status" className="px-[18px] py-[12px] text-[14px] text-sh-text-2">
+        {refusalText({ kind: 'switched-off' })} Ask your administrator if you need it.
+      </p>
+    )
+  }
 
   return (
     <>
@@ -147,75 +216,62 @@ function Conversation({ onSourceOpened }: { onSourceOpened?: () => void }) {
             </h3>
             {starters.map((s) => (
               <button
-                key={s}
+                key={s.question}
                 type="button"
-                onClick={() => ask(s)}
+                onClick={() => ask(s.question, s.intent)}
                 className="flex min-h-[44px] items-center gap-[10px] rounded-[16px] bg-sh-inner px-[14px] py-[10px] text-left text-[14px]/[1.4] text-sh-text transition-colors duration-150 hover:bg-sh-hover-strong"
               >
                 <Icon icon={CornerDownRight} size={14} className="text-sh-muted" />
-                <span className="min-w-0 flex-1">{s}</span>
+                <span className="min-w-0 flex-1">{s.question}</span>
               </button>
             ))}
           </section>
         )}
-        <ol role="log" aria-live="polite" aria-label="Conversation" className="flex flex-col gap-[12px]">
+        {/* The log is a wrapper, so the list keeps its list semantics (axe: a list item must sit in a list). */}
+        <div role="log" aria-live="polite" aria-label="Conversation">
+        <ol aria-label="Questions and answers" className="flex flex-col gap-[12px]">
           {turns.filter((t) => t.patientId === ctx.patientId).map((t, i, shown) => (
             <li key={t.id} ref={i === shown.length - 1 ? latest : undefined} className="flex scroll-mt-[8px] flex-col gap-[8px]">
               <div className="ml-auto max-w-[88%] rounded-[18px] rounded-br-[6px] bg-sh-primary px-[14px] py-[9px] text-[14px]/[1.4] text-sh-on-primary">{t.q}</div>
-              {!t.answer && !t.error && (
+              {!t.outcome && (
                 <p role="status" className="text-[13px] text-sh-text-3">
                   Looking in the chart…
                 </p>
               )}
-              {t.error && (
-                <p role="alert" className="text-[13px] text-sh-warn-fg">
-                  {t.error}
-                </p>
-              )}
-              {t.answer && (
-                <div className="flex flex-col gap-[8px] rounded-[18px] rounded-bl-[6px] bg-sh-inner px-[14px] py-[10px]">
-                  <PillTag tone="neu" size="xs" icon={Sparkles} className="self-start font-medium">
-                    AI-generated · {t.answer.generatedBy.modelName}
-                  </PillTag>
-                  {t.answer.statements.length === 0 ? (
-                    <p className="flex items-start gap-[8px] text-[14px] text-sh-text">
-                      <Icon icon={CircleHelp} size={14} className="mt-[3px] shrink-0 text-sh-muted" />
-                      Not in the chart.
-                    </p>
-                  ) : (
-                    <ul className="flex flex-col gap-[8px]">
-                      {t.answer.statements.map((st) => (
-                        <li key={st.sequence} className="flex flex-col gap-[4px]">
-                          <p className="text-[14px]/[1.4] text-sh-text">{st.text}</p>
-                          <span className="flex flex-wrap gap-x-[10px] gap-y-[2px]">
-                            {st.sources.map((src, j) => (
-                              <button
-                                key={`${src.resourceId}-${j}`}
-                                type="button"
-                                onClick={() => open(t.answer!.patientId, src)}
-                                className="text-[12px] font-medium text-sh-ai underline-offset-2 hover:underline"
-                                aria-label={`Source: ${aiSourceLabel(src)}`}
-                              >
-                                {aiSourceLabel(src)}
-                              </button>
-                            ))}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {/* A partial answer: what the chart says, and that it doesn't say it all. */}
-                  {t.answer.insufficientEvidence && t.answer.statements.length > 0 && (
-                    <p className="flex items-start gap-[8px] text-[13px] text-sh-text-2">
-                      <Icon icon={CircleHelp} size={13} className="mt-[2px] shrink-0 text-sh-muted" />
-                      The chart doesn&rsquo;t fully answer this.
-                    </p>
+              {t.outcome && t.outcome.kind !== 'ok' && (
+                <div ref={t.id === focusTurn ? answerRef : undefined} tabIndex={-1} className="flex flex-col items-start gap-[6px] outline-none">
+                  <p role="alert" className={t.outcome.kind === 'restricted' ? 'flex items-center gap-[6px] text-[13px] font-medium text-sh-text' : 'text-[13px] text-sh-warn-fg'}>
+                    {t.outcome.kind === 'restricted' && <Icon icon={Lock} size={13} />}
+                    {refusalText(t.outcome)}
+                  </p>
+                  {(t.outcome.kind === 'timeout' || t.outcome.kind === 'rate-limited' || t.outcome.kind === 'unavailable' || t.outcome.kind === 'error') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTurns((all) => all.filter((x) => x.id !== t.id))
+                        ask(t.q, t.intent)
+                      }}
+                      className="inline-flex min-h-[36px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
+                    >
+                      <Icon icon={RotateCcw} size={13} />
+                      Try again
+                    </button>
                   )}
                 </div>
+              )}
+              {t.outcome?.kind === 'ok' && (
+                <CopilotAnswer
+                  answer={t.outcome.answer}
+                  prescriber={prescriber}
+                  encounterId={t.encounterId}
+                  onOpen={(src) => open(t.patientId, src)}
+                  focusRef={t.id === focusTurn ? answerRef : undefined}
+                />
               )}
             </li>
           ))}
         </ol>
+        </div>
         {turns.length > 0 && (
           <button
             type="button"
@@ -227,17 +283,30 @@ function Conversation({ onSourceOpened }: { onSourceOpened?: () => void }) {
           </button>
         )}
       </div>
-      <form onSubmit={submit} className="px-[14px] pb-[14px] pt-[6px]">
-        <div className="flex h-[46px] items-center gap-[6px] rounded-full bg-sh-inner pl-[16px] pr-[5px]">
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={turns.length > 0 ? 'Ask a follow-up…' : 'Ask about this chart…'}
-            aria-label="Ask the assistant"
-            className="h-full min-w-0 flex-1 bg-transparent text-[14px] text-sh-text outline-none placeholder:text-sh-muted"
-          />
-          <RoundButton icon={ArrowUp} label="Ask" variant="primary" size={36} iconSize={16} strokeWidth={2.2} type="submit" disabled={text.trim().length < 3} />
-        </div>
+      {/* The question box is the shared VoiceField (its mic shows with the clinic's AI on); Enter asks, Shift+Enter is a new line. */}
+      <form
+        onSubmit={submit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (e.target as HTMLElement).tagName === 'TEXTAREA') {
+            e.preventDefault()
+            ask(text)
+          }
+        }}
+        className="flex items-end gap-[6px] px-[14px] pb-[14px] pt-[6px]"
+      >
+        <VoiceField
+          id="assistant-question"
+          label="Ask the assistant"
+          rows={2}
+          tidy={false}
+          value={text}
+          onChange={(v) => setText(v)}
+          placeholder={turns.length > 0 ? 'Ask a follow-up…' : 'Ask about this chart…'}
+          typedPlaceholder={turns.length > 0 ? 'Ask a follow-up…' : 'Ask about this chart…'}
+          className="min-w-0 flex-1"
+          boxClassName="min-h-[64px] resize-none"
+        />
+        <RoundButton icon={ArrowUp} label="Ask" variant="primary" size={44} iconSize={16} strokeWidth={2.2} type="submit" disabled={text.trim().length < 3} className="mb-[2px] shrink-0" />
       </form>
     </>
   )
