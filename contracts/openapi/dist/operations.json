@@ -1700,6 +1700,17 @@
    "path": "/api/v1/locations",
    "permission": "practice-setup:read"
   },
+  "listMedicationAlerts": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/medication-alerts",
+   "permission": "medications:read"
+  },
   "listMedications": {
    "audit": {
     "action": "R",
