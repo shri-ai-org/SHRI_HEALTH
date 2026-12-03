@@ -245,6 +245,31 @@ frozen) and `note_entered_in_error`. A section's text is stored escaped in one X
 `fhir_store.section_text()` reads it back. Signatures carry the SHA-256 of the signed content
 (`_digest`: canonical JSON) in the attester and the Provenance signature.
 
+**The read helpers for the clinician AI, `app.db.timeline`** (read-only; for Vimal's AI
+services and later screens). Each takes the request's session and the signed-in `CurrentUser`,
+opens the chart through core's `ensure_chart_access` first (404 unknown or another clinic's
+patient; 403 `break-glass-required` for a restricted chart without a grant or care-team
+membership, audited by core), and writes nothing: the calling operation's x-audit records the
+chart read. Every item carries `kind`, `resource_type`, `resource_id` and `date` (and
+`end_date` where it has one), so each AI statement can cite the record it rests on.
+- `patient_timeline(db, patient_id, *, user, since=None, until=None) -> Timeline`: the
+  patient's visits (`encounter`), problems, medications, allergies, lab results (`result`),
+  vitals (`vital`) and immunizations, oldest first, as frozen dataclasses (`Visit`, `Problem`,
+  `Medication`, `Allergy`, `LabResult`, `Vital`, `Immunization`). A kind the user lacks the read
+  permission for (`timeline.KINDS`) is left out and named in `left_out`. The window keeps what
+  began before `until` and had not ended before `since`; a problem, allergy or medication with
+  no end date counts as ongoing. A medication's end is the first version with its final status
+  (stopped, completed, cancelled) in its history, None when it was recorded so.
+- `lab_series(db, patient_id, loinc_code, *, user, since=None) -> LabSeries`: one analyte over
+  time, oldest first: value, unit, reference range, flag, date, Observation and report IDs.
+  `LOINC_ALIASES` lets one code find the others of the same analyte and unit (HbA1c: 4548-4,
+  17856-6, 4549-2). `Forbidden` without `results:read`.
+- **Never returned:** entered-in-error records; drafts (an unsigned prescription, a refill
+  request); results not `final`, `amended`, `corrected` or `appended` (the portal's set,
+  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't; anything labelled `PSY`,
+  and the results of a `PSY` report. Visits and vitals only at the user's facilities.
+- A merged chart reads as one (`chart_patient_ids()`, `Timeline.chart_patient_ids`).
+
 ## Conventions for the repositories (Vimal's review of #45)
 
 How some contract shapes are stored. The property-to-column pairs a generator cannot infer are

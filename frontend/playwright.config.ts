@@ -15,6 +15,10 @@ export const portalPort = 5193
 export const frontOfficeAdminPort = 5195
 /** The front office as the development medical assistant (ma), for rooming (e2e/roomingCoded.e2e.ts). */
 export const frontOfficeMaPort = 5196
+/** The doctors' portal as the development physician with the D126 mics on (e2e/doctorDictation.e2e.ts). */
+export const doctorsDictationPort = 5197
+/** The doctors' portal with the development-only Copilot preview (e2e/doctorCopilotPreview.e2e.ts). */
+export const doctorsCopilotPreviewPort = 5198
 const portalPatient = process.env.SHRI_E2E_PORTAL_PATIENT
 
 export default defineConfig({
@@ -49,15 +53,36 @@ export default defineConfig({
       env: { SHRI_API: 'real', SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443', SHRI_DEV_USER: 'md',
              VITE_FEATURE_AI_NOTE_DRAFT: 'on', VITE_FEATURE_AI_ASSISTANT: 'on',
              VITE_FEATURE_AI_CHART_SUMMARY: 'on',
-             VITE_FEATURE_AI_MORNING_BRIEF: 'on', VITE_FEATURE_AI_DIFFERENTIAL: 'on' },
+             VITE_FEATURE_AI_MORNING_BRIEF: 'on', VITE_FEATURE_AI_DIFFERENTIAL: 'on',
+             // Refill requests (e2e/doctorRefills.e2e.ts).
+             VITE_FEATURE_REFILL_REQUESTS: 'on' },
+    },
+    {
+      // The doctors' portal again, with the D126 mics on (VITE_FEATURE_DICTATION_FIELDS); the
+      // server above keeps the flag off, as a build does by default (e2e/doctorDictation.e2e.ts).
+      command: `npm run dev -w doctors-portal -- --port ${doctorsDictationPort} --strictPort`,
+      url: `http://localhost:${doctorsDictationPort}`,
+      reuseExistingServer: !process.env.CI,
+      env: { SHRI_API: 'real', SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443', SHRI_DEV_USER: 'md',
+             VITE_FEATURE_DICTATION_FIELDS: 'on' },
+    },
+    {
+      // The doctors' portal with the Copilot preview: the dev server's session stub signs in the development
+      // physician, and the preview's answers are synthetic (it calls no API).
+      command: `npm run dev -w doctors-portal -- --port ${doctorsCopilotPreviewPort} --strictPort`,
+      url: `http://localhost:${doctorsCopilotPreviewPort}`,
+      reuseExistingServer: !process.env.CI,
+      env: { SHRI_API: 'real', SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443', SHRI_DEV_USER: 'md', VITE_COPILOT_PREVIEW: 'on' },
     },
     {
       // The front office as the development front desk (fd), for the desk's screens
-      // (e2e/desk*.e2e.ts reach it at http://localhost:5192).
+      // (e2e/desk*.e2e.ts reach it at http://localhost:5192), with the public "Forgot password?"
+      // pages on (e2e/frontOfficePasswordHelp.e2e.ts).
       command: `npm run dev -w front-office -- --port ${frontOfficePort} --strictPort`,
       url: `http://localhost:${frontOfficePort}`,
       reuseExistingServer: !process.env.CI,
-      env: { SHRI_API: 'real', SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443', SHRI_DEV_USER: 'fd' },
+      env: { SHRI_API: 'real', SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443', SHRI_DEV_USER: 'fd',
+             VITE_FEATURE_PASSWORD_HELP: 'on' },
     },
     {
       // The front office as the development medical assistant (ma), for rooming (e2e/roomingCoded.e2e.ts).
@@ -87,6 +112,10 @@ export default defineConfig({
               SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443',
               SHRI_DEV_USER: 'fd',
               SHRI_DEV_PATIENT: portalPatient,
+              // The public "Forgot password?" pages (e2e/portalPasswordHelp.e2e.ts).
+              VITE_FEATURE_PASSWORD_HELP: 'on',
+              // "Request refill" on the Prescriptions page (e2e/portalRequestRefill.e2e.ts).
+              VITE_FEATURE_REFILL_REQUESTS: 'on',
               ...(process.env.SHRI_E2E_PORTAL_CLINIC ? { SHRI_DEV_PATIENT_CLINIC: process.env.SHRI_E2E_PORTAL_CLINIC } : {}),
             },
           },

@@ -25,7 +25,8 @@ def _settings(**overrides: object) -> Settings:
     values: dict[str, object] = {
         "environment": "test", "auth_mode": "dev_header",
         "hook_secret_clearinghouse": SecretStr(secrets.token_hex(32)),
-        "hook_secret_erx": SecretStr(secrets.token_hex(32))}
+        "hook_secret_erx": SecretStr(secrets.token_hex(32)),
+        "hook_secret_lab": SecretStr(secrets.token_hex(32))}
     values.update(overrides)
     return Settings(**values)  # type: ignore[arg-type]
 
@@ -93,10 +94,21 @@ def test_one_good_signature_among_several_is_enough() -> None:
     assert verify(settings, "clearinghouse", Headers(headers), BODY).clinic_id == CLINIC
 
 
-def test_an_unconfigured_partner_is_503() -> None:
-    settings = _settings(hook_secret_erx=None)
+@pytest.mark.parametrize("partner", ["erx", "lab"])
+def test_an_unconfigured_partner_is_503(partner: str) -> None:
+    settings = _settings(**{f"hook_secret_{partner}": None})
     with pytest.raises(ServiceUnavailable):
-        verify(settings, "erx", Headers({}), BODY)
+        verify(settings, partner, Headers({}), BODY)
+
+
+def test_the_lab_has_its_own_secret() -> None:
+    settings = _settings()
+    body = b'{"messageType":"LabResult"}'
+    headers = sign(settings, "lab", "SIM-LAB-0001", CLINIC, body)
+    assert verify(settings, "lab", Headers(headers), body).partner == "lab"
+    with pytest.raises(Unauthorized):  # signed with another partner's secret
+        verify(settings, "lab", Headers(sign(settings, "erx", "SIM-LAB-0001", CLINIC, body)),
+               body)
 
 
 def test_settings_refuse_simulated_partners_in_production_and_short_secrets() -> None:
@@ -107,9 +119,11 @@ def test_settings_refuse_simulated_partners_in_production_and_short_secrets() ->
         Settings(environment="test", simulated_partners=True)
     with pytest.raises(ValueError, match="at least 32"):
         Settings(environment="test", hook_secret_erx=SecretStr("short"))
+    with pytest.raises(ValueError, match="HOOK_SECRET_LAB must be at least 32"):
+        Settings(environment="test", hook_secret_lab=SecretStr("x" * 31))
 
 
-@pytest.mark.parametrize("path", ["/hooks/clearinghouse", "/hooks/erx"])
+@pytest.mark.parametrize("path", ["/hooks/clearinghouse", "/hooks/erx", "/hooks/lab"])
 def test_the_routes_refuse_unsigned_and_unconfigured_calls(path: str) -> None:
     unconfigured = TestClient(_app(database_url="postgresql+asyncpg://u:p@db.invalid/x"),
                               raise_server_exceptions=False)
@@ -117,7 +131,8 @@ def test_the_routes_refuse_unsigned_and_unconfigured_calls(path: str) -> None:
     settings = _settings()
     configured = TestClient(_app(database_url="postgresql+asyncpg://u:p@db.invalid/x",
                                      hook_secret_clearinghouse=settings.hook_secret_clearinghouse,
-                                     hook_secret_erx=settings.hook_secret_erx),
+                                     hook_secret_erx=settings.hook_secret_erx,
+                                     hook_secret_lab=settings.hook_secret_lab),
                             raise_server_exceptions=False)
     refused = configured.post(path, content=BODY, headers={"webhook-id": "x"})
     assert refused.status_code == 401

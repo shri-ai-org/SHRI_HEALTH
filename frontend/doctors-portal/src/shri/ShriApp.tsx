@@ -13,7 +13,7 @@
  */
 
 import { MotionConfig } from 'framer-motion'
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import { ROUTED_SCREENS, isBare, screen, type ScreenSpec } from '@/atlas/registry'
@@ -37,6 +37,10 @@ import { WORK_IN_PROGRESS_ROUTES } from './logic/workInProgress'
 import { forceState, useForcedState } from './state/ai'
 import { useShri } from './state/store'
 import { ErrorFrame } from './ui/states'
+import { refillRequestsOn } from '../../shri-health/refills'
+
+/** Development only: the Copilot preview (dev/CopilotPreview.tsx), with VITE_COPILOT_PREVIEW=on; a production build drops it. */
+const CopilotPreview = import.meta.env.DEV && import.meta.env.VITE_COPILOT_PREVIEW === 'on' ? lazy(() => import('./dev/CopilotPreview')) : null
 
 /** Screens whose old address now makes one hop to a new one. */
 const MOVED = new Set(['S-06-01', 'S-06-11'])
@@ -57,7 +61,9 @@ function routedWithApi(id: string): boolean {
   if (WITH_SERVICE.has(id)) return true
   return !NO_SERVICE.has(id) && !NO_SERVICE_PREFIXES.some((p) => id.startsWith(p))
 }
-const ROUTED = REAL_API ? ROUTED_SCREENS.filter((s) => routedWithApi(s.id)) : ROUTED_SCREENS
+/** Refill requests (S-06-21): only with the API and VITE_FEATURE_REFILL_REQUESTS=on; never sample data. */
+const FLAGGED_OFF = new Set(REAL_API && refillRequestsOn() ? [] : ['S-06-21'])
+const ROUTED = (REAL_API ? ROUTED_SCREENS.filter((s) => routedWithApi(s.id)) : ROUTED_SCREENS).filter((s) => !FLAGGED_OFF.has(s.id))
 /** The command wall draws no shell (`isBare`). Sign-in is bare too, and the one public route. */
 const BARE = ROUTED.filter((s) => isBare(s) && s.permission !== 'public')
 const SHELLED = ROUTED.filter((s) => !isBare(s) && !MOVED.has(s.id))
@@ -153,6 +159,7 @@ export default function ShriApp() {
               <Route path="/patient/:id/record" element={<Moved />} />
               {/* The patient portal's stand-in, for demonstrations: outside the doctor's shell. */}
               {REAL_API ? null : <Route path="/demo/patient" element={<PatientDemoPage />} />}
+              {CopilotPreview ? <Route path="/dev/copilot-preview" element={<Suspense fallback={null}><CopilotPreview /></Suspense>} /> : null}
               <Route element={<AppShell />}>
                 <Route index element={<Home />} />
                 <Route path="/patient/:id" element={<Screen spec={RECORD} element={<RecordPage />} />} />

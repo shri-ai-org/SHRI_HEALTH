@@ -34,6 +34,7 @@ import { Why } from '../ui/Disclosure'
 import { IcdPicker } from '../ui/IcdPicker'
 import { Card, Chip, CountBubble, Pill, PillTag } from '../ui/primitives'
 import { TextInput } from '../ui/forms'
+import { VoiceField } from '../ui/VoiceField'
 
 import { NoSuchEncounter } from './ConsultationPage'
 
@@ -255,14 +256,24 @@ function Problems({ encounterId }: { encounterId: string }) {
                       <label htmlFor={`dx-remove-${pr.id}`} className="mb-[6px] block text-[13px] font-medium text-sh-text-2">
                         Why remove {pr.label}? <span className="text-sh-crit-fg">*</span>
                       </label>
-                      <TextInput
+                      {/* D126: the mic shows only with VITE_FEATURE_DICTATION_FIELDS=on; without it the box is as it was. */}
+                      <VoiceField
                         id={`dx-remove-${pr.id}`}
+                        label="Reason for removing"
+                        mic="flag"
                         value={removing.reason}
-                        maxLength={500}
-                        autoFocus
-                        placeholder="Coded in error, say"
-                        aria-invalid={removing.tried && removing.reason.trim().length < 3}
-                        onChange={(e) => setRemoving({ ...removing, reason: e.target.value })}
+                        onChange={(reason) => setRemoving({ ...removing, reason })}
+                        box={
+                          <TextInput
+                            id={`dx-remove-${pr.id}`}
+                            value={removing.reason}
+                            maxLength={500}
+                            autoFocus
+                            placeholder="Coded in error, say"
+                            aria-invalid={removing.tried && removing.reason.trim().length < 3}
+                            onChange={(e) => setRemoving({ ...removing, reason: e.target.value })}
+                          />
+                        }
                       />
                       {removing.tried && removing.reason.trim().length < 3 && <span className="mt-[4px] block text-[12px] text-sh-crit-fg">Say why, in a few words</span>}
                     </span>
