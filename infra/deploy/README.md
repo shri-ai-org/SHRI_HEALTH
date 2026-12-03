@@ -218,6 +218,26 @@ The partner worker sends the API's email (portal invitations, later others) thro
 - **Never logged:** the key, the addresses, the subjects and the text. The worker logs only the message ID, where it went (`brevo` or `mailpit`) and a short error code.
 - **Before real patients:** a provider that signs a BAA (Q15) replaces Brevo, as configuration only. Brevo's free plan signs none.
 
+## The scheduled purges (hourly, as shri_maintenance)
+
+Expired sessions, idempotency records, live-event rows and finished operations (0005), and uploads that never became clean (0014; expired My records exports once 0032 lands) are removed by an hourly one-shot job, `deploy.sh maintain`. It runs `python -m app.modules.files.purge`, then `python -m app.core.maintenance`, in one container from the API's image, as `shri_maintenance`. That role may only run the purge functions and sees no table (D23). Its login comes from the settings file and travels in the environment, never on a command line. The job logs only table names, counts and file IDs.
+
+Install the timer once, as the user that runs `deploy.sh` (no sudo):
+
+```bash
+infra/deploy/deploy.sh maintenance-timer /etc/shri/deploy.env   # writes SHRI_STATE_DIR/systemd/
+mkdir -p ~/.config/systemd/user
+cp /etc/shri/shri-state/systemd/shri-deploy-maintenance.* ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now shri-deploy-maintenance.timer
+loginctl enable-linger "$USER"   # so the timer runs while nobody is signed in
+```
+
+Run it by hand with `deploy.sh maintain /etc/shri/deploy.env`; see when it last ran with `systemctl --user list-timers`.
+
+## The upload scanner
+
+`deploy.sh check` (and so every `up`) asks clamd, from the API's container and on the API's own `CLAMD_ADDRESS`, for `PING` and `VERSION`. It fails unless clamd answers `PONG` and names a signature database. Without a scanner no upload can become clean. clamd loads its signatures for a minute or two after a start, so the check waits up to 3 minutes.
+
 ## Mailpit (demo hosts only)
 
 On a demo host, the mail Keycloak sends (password reset, for the screens' password help) must be seen by the presenter but must never reach a real mailbox. Mailpit (`axllent/mailpit`, MIT, pinned by digest in `.github/licences/allowed.json`) catches it and shows it in a web UI. **Production never runs it.**
