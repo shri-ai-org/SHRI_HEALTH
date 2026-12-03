@@ -160,10 +160,10 @@ enable() {  # realm user-id...: a skipped user may have been disabled in the con
     done
 }
 
-import shri-staff "$(user "$FD_ID" demo.frontdesk demo.frontdesk@example.com Marlo512 Ferreira77),\
-$(user "$MA_ID" demo.ma demo.ma@example.com Tobias289 Lindqvist45),\
-$(user "$MD_ID" demo.doctor demo.doctor@example.com Rowan318 Halvorsen64),\
-$(user "$ADM_ID" demo.admin demo.admin@example.com Sasha627 Brennan52)"
+import shri-staff "$(user "$FD_ID" demo.frontdesk demo.frontdesk@example.com Gloria Reyes),\
+$(user "$MA_ID" demo.ma demo.ma@example.com Kevin Tran),\
+$(user "$MD_ID" demo.doctor demo.doctor@example.com Rachel Bennett),\
+$(user "$ADM_ID" demo.admin demo.admin@example.com Laura Mitchell)"
 enable shri-staff "$FD_ID" "$MA_ID" "$MD_ID" "$ADM_ID"
 code_step shri-staff "shri browser forms"
 if [ "${DEMO_SKIP_AUTH_CODE:-}" = 1 ]; then login_events shri-staff; fi
@@ -171,7 +171,7 @@ echo "shri-staff: demo.frontdesk ($FD_ID), demo.ma ($MA_ID), demo.doctor ($MD_ID
 
 if $CURL -o /dev/null -K "$auth" "$KC_URL/admin/realms/shri-patients" 2>/dev/null; then
     # The patient signs in with the email as username (the realm's rule).
-    import shri-patients "$(user "$PATIENT_ID" demo.patient@example.com demo.patient@example.com Kaia401 Lindgren118),\
+    import shri-patients "$(user "$PATIENT_ID" demo.patient@example.com demo.patient@example.com Hannah Price),\
 $(user "$LINDA_ID" linda.thompson@example.com linda.thompson@example.com Linda Thompson),\
 $(user "$JAMES_ID" james.wilson@example.com james.wilson@example.com James Wilson),\
 $(user "$MARIA_ID" maria.gonzalez@example.com maria.gonzalez@example.com Maria Gonzalez)"
