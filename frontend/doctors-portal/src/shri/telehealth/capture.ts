@@ -31,7 +31,9 @@ import { speechLoop, type SpeechLoop } from './speechLoop'
 import { useTele, type ChannelState } from './teleStore'
 import type { Speaker, TeleSegment } from './teleTypes'
 
-const ASR_TOKEN: string | undefined = import.meta.env.VITE_ASR_TOKEN || undefined
+// TODO(D126): when the speech service needs a credential, get a short-lived token from our
+// API at the moment of use (the pluggable engine); never from the build (vite.config.ts
+// refuses VITE_ASR_TOKEN).
 /** The service ends a session at 15 minutes; this hands over a little before. */
 const ROLL_AFTER_MS = 14 * 60 * 1000
 /** Audio held while a socket reopens: 30 s of 250 ms frames. */
@@ -113,8 +115,7 @@ class StreamChannel {
     const base = asrUrl()
     if (!base) return this.onUnreachable()
     channelState(this.speaker, 'connecting')
-    const url = ASR_TOKEN ? `${base}${base.includes('?') ? '&' : '?'}token=${encodeURIComponent(ASR_TOKEN)}` : base
-    const ws = new WebSocket(url)
+    const ws = new WebSocket(base)
     ws.binaryType = 'arraybuffer'
     this.ws = ws
     this.opened = false

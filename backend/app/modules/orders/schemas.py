@@ -1,13 +1,15 @@
-"""Pydantic shapes for the orders module's reads (contracts/openapi/modules/orders.yaml)."""
+"""Pydantic shapes for the orders module (contracts/openapi/modules/orders.yaml): the doctor's
+reads of results and reports, the compendium, and orders. Request bodies the contract closes
+(`additionalProperties: false`) forbid unknown fields."""
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
-from ..encounters.schemas import CodeableConcept, Out, Quantity
+from ..encounters.schemas import ClinicianRef, Closed, CodeableConcept, Out, Quantity
 
 ReportStatus = Literal["final", "amended", "corrected", "appended"]
 ObservationStatus = Literal["final", "amended", "corrected"]
@@ -75,3 +77,69 @@ class ImagingReport(Out):
 class ImagingReportList(Out):
     items: list[ImagingReport]
     next_cursor: str | None = None
+
+
+# ------------------------------------------------------------------------ orders (#132-139)
+OrderCategory = Literal["laboratory", "imaging"]
+OrderPriority = Literal["routine", "urgent", "asap", "stat"]
+OrderStatus = Literal["draft", "active", "completed", "revoked", "entered-in-error"]
+OrderTrackingStatus = Literal["draft", "ordered", "sent", "received", "resulted", "cancelled",
+                              "error"]
+Reason = Annotated[str, StringConstraints(min_length=3, max_length=500)]
+
+
+class OrderableTest(Out):
+    id: UUID
+    code: CodeableConcept
+    name: str = Field(max_length=200)
+    category: OrderCategory
+    provider_name: str = Field(max_length=200)
+    specimen_type: str | None = Field(default=None, max_length=100)
+    requires_fasting: bool
+
+
+class OrderableTestList(Out):
+    items: Annotated[list[OrderableTest], Field(max_length=100)]
+    next_cursor: str | None = None
+
+
+class Order(Out):
+    id: UUID
+    patient_id: UUID
+    encounter_id: UUID
+    category: OrderCategory
+    code: CodeableConcept
+    display: str = Field(max_length=200)
+    priority: OrderPriority
+    status: OrderStatus
+    tracking_status: OrderTrackingStatus
+    ordered_at: datetime | None = None
+    ordered_by: ClinicianRef | None = None
+    performer_name: str | None = Field(default=None, max_length=200)
+    reason: str | None = Field(default=None, max_length=500)
+    result_id: UUID | None = None
+    tracking_updated_at: datetime | None = None
+    cancel_reason: str | None = Field(default=None, max_length=500)
+
+
+class OrderList(Out):
+    items: Annotated[list[Order], Field(max_length=100)]
+    next_cursor: str | None = None
+
+
+class OrderCreate(Closed):
+    patient_id: UUID
+    encounter_id: UUID
+    test_id: UUID
+    priority: OrderPriority
+    reason: Reason | None = None
+    note_to_performer: Annotated[str, StringConstraints(max_length=500)] | None = None
+    duplicate_override_reason: Reason | None = None
+
+
+class OrderCancel(Closed):
+    reason: Reason
+
+
+class OrderEnteredInError(Closed):
+    reason: Annotated[str, StringConstraints(min_length=1, max_length=500)]

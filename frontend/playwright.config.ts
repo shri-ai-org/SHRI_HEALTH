@@ -49,7 +49,9 @@ export default defineConfig({
       env: { SHRI_API: 'real', SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443', SHRI_DEV_USER: 'md',
              VITE_FEATURE_AI_NOTE_DRAFT: 'on', VITE_FEATURE_AI_ASSISTANT: 'on',
              VITE_FEATURE_AI_CHART_SUMMARY: 'on',
-             VITE_FEATURE_AI_MORNING_BRIEF: 'on', VITE_FEATURE_AI_DIFFERENTIAL: 'on' },
+             VITE_FEATURE_AI_MORNING_BRIEF: 'on', VITE_FEATURE_AI_DIFFERENTIAL: 'on',
+             // Refill requests (e2e/doctorRefills.e2e.ts).
+             VITE_FEATURE_REFILL_REQUESTS: 'on' },
     },
     {
       // The front office as the development front desk (fd), for the desk's screens
@@ -93,6 +95,8 @@ export default defineConfig({
               SHRI_DEV_PATIENT: portalPatient,
               // The public "Forgot password?" pages (e2e/portalPasswordHelp.e2e.ts).
               VITE_FEATURE_PASSWORD_HELP: 'on',
+              // "Request refill" on the Prescriptions page (e2e/portalRequestRefill.e2e.ts).
+              VITE_FEATURE_REFILL_REQUESTS: 'on',
               ...(process.env.SHRI_E2E_PORTAL_CLINIC ? { SHRI_DEV_PATIENT_CLINIC: process.env.SHRI_E2E_PORTAL_CLINIC } : {}),
             },
           },
