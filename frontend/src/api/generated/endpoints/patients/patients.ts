@@ -3086,7 +3086,7 @@ export const getListPreRegistrationsUrl = (params?: ListPreRegistrationsParams,)
 }
 
 /**
- * The front desk's queue of pre-registrations (D96), oldest first; pending by default. The queue is the clinic's: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`.
+ * The front desk's queue of pre-registrations (D96), oldest first; pending by default. The queue is the clinic's: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`. For an accepted request whose chart is restricted, a user who may not open that chart (no break-glass grant, not on the care team; D37) gets the chart's summary fields only (`patient`, SECURITY_MODEL §5.2), with `restricted: true` and no `details`; no break-glass is asked for. Each read is audited naming the patients of the accepted requests returned.
  * @summary List pre-registrations
  */
 export const listPreRegistrations = async (params?: ListPreRegistrationsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listPreRegistrationsResponse> => {
@@ -3154,7 +3154,7 @@ export const getGetPreRegistrationUrl = (preRegistrationId: Id,) => {
 }
 
 /**
- * One pre-registration (D96). The queue is the clinic's: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`.
+ * One pre-registration (D96). The queue is the clinic's: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`. For an accepted request whose chart is restricted, a user who may not open that chart (no break-glass grant, not on the care team; D37) gets the chart's summary fields only (`patient`, SECURITY_MODEL §5.2), with `restricted: true` and no `details`; no break-glass is asked for. Each read is audited naming the patients of the accepted requests returned.
  * @summary Get a pre-registration
  */
 export const getPreRegistration = async (preRegistrationId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getPreRegistrationResponse> => {
