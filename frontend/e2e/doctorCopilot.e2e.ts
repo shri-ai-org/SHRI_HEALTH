@@ -99,7 +99,7 @@ test('MOCKED AI: a starter sends its intent, the answer cites its records and dr
 
 test('MOCKED AI: a restricted chart says "Restricted chart"; a clinic switch that is off is named', async ({ page, request }) => {
   const { encounterId } = await checkedInVisit(request)
-  let refusal = { status: 403, body: { type: 'about:blank', title: 'Forbidden', status: 403, code: 'break-glass-required' } }
+  let refusal: { status: number; body: Record<string, unknown> } = { status: 403, body: { type: 'about:blank', title: 'Forbidden', status: 403, code: 'break-glass-required' } }
   await copilot(page, () => refusal)
   await page.goto(`${DOCTORS_URL}/encounter/${encounterId}`)
   await page.getByRole('button', { name: 'Assistant' }).click()
