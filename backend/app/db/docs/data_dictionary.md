@@ -441,7 +441,7 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 
 | Column | Type | Null | FHIR | References | Contract name |
 |---|---|---|---|---|---|
-| `code` | varchar(80) | no |  |  | — |
+| `code` | varchar(64) | no |  |  | — |
 | `name` | varchar(200) | no |  |  | — |
 | `description` | varchar(500) | no |  |  | — |
 | `population_icd10cm_prefixes` | array | no |  |  | — |
@@ -455,7 +455,7 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `alternative_measure_kind` | varchar(30) | yes |  |  | — |
 | `alternative_measure_codes` | array | no |  |  | — |
 | `alternative_interval_months` | smallint | yes |  |  | — |
-| `source_text` | varchar(300) | no |  |  | — |
+| `source_text` | varchar(200) | no |  |  | — |
 | `source_citation` | varchar(300) | no |  |  | — |
 | `review_status` | varchar(40) | no |  |  | — |
 | `is_active` | boolean | no |  |  | — |
@@ -464,7 +464,7 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `created_at` | datetime | no |  |  | — |
 | `updated_at` | datetime | no |  |  | — |
 
-Checks: `ck_care_gap_rule_age_range`, `ck_care_gap_rule_alternative`, `ck_care_gap_rule_intervals_positive`, `ck_care_gap_rule_measure_codes`, `ck_care_gap_rule_measure_kind_codes`, `ck_care_gap_rule_population`, `ck_care_gap_rule_population_sex_codes`, `ck_care_gap_rule_review_status_codes`, `ck_care_gap_rule_source`, `ck_care_gap_rule_visit_window`
+Checks: `ck_care_gap_rule_age_range`, `ck_care_gap_rule_alternative`, `ck_care_gap_rule_code_format`, `ck_care_gap_rule_intervals_positive`, `ck_care_gap_rule_measure_codes`, `ck_care_gap_rule_measure_kind_codes`, `ck_care_gap_rule_population`, `ck_care_gap_rule_population_sex_codes`, `ck_care_gap_rule_review_status_codes`, `ck_care_gap_rule_source`, `ck_care_gap_rule_visit_window`
 
 Unique: `uq_care_gap_rule_code`
 

@@ -22,12 +22,17 @@ open drafts; the chain is re-parented at merge, and nothing approved is renumber
       (blood pressure looked back over 6 months), and the pneumococcal rule starts at 50 (CDC
       adult schedule notes, 2025): self-reviewed from public sources on 2026-12-01; not a
       clinician review. Influenza (ACIP 2025) and colorectal screening (USPSTF 2021) as named.
+      Contract #493: code matches ruleId (^[a-z0-9][a-z0-9-]{1,63}$, VARCHAR(64) and a CHECK),
+      source_text is at most 200 characters and source_citation at most 300.
   admin.care_gaps(p_patient_id uuid, p_as_of date DEFAULT NULL)
       For each active rule whose population includes the patient on as_of (NULL: today in the
       clinic's time zone): rule_code, rule_name, status (met, due, overdue, unknown),
-      status_reason, last_done, next_due, evidence (the IDs of the records behind last_done),
-      population_evidence (the Conditions that put the patient in scope), source_text,
-      source_citation and review_status. The rules of met, due, overdue and unknown are in
+      status_reason (never NULL, met included), last_done, next_due, evidence (the IDs of the
+      records behind last_done, the latest first) and evidence_types (their FHIR resource
+      types, same order: Observation, Procedure or Immunization), population_evidence (the
+      Conditions that put the patient in scope) and population_evidence_types (Condition each),
+      source_text, source_citation and review_status: contract #493's CareGap, whose
+      CareGapRecordRef is each (type, ID) pair. The rules of met, due, overdue and unknown are in
       sql_0034/03_care_gaps.sql. STABLE SECURITY INVOKER: it runs as the caller, so the
       caller's row security applies (another clinic's patient gives no rows) and break-glass
       for a restricted chart stays the API's check (D37), as for any chart read. search_path

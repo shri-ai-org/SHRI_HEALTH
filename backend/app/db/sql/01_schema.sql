@@ -259,7 +259,7 @@ CREATE TABLE admin.cds_rule (
 CREATE INDEX ix_cds_rule_tenant_id ON admin.cds_rule (tenant_id);
 
 CREATE TABLE admin.care_gap_rule (
-	code VARCHAR(80) NOT NULL, 
+	code VARCHAR(64) NOT NULL, 
 	name VARCHAR(200) NOT NULL, 
 	description VARCHAR(500) NOT NULL, 
 	population_icd10cm_prefixes VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
@@ -273,7 +273,7 @@ CREATE TABLE admin.care_gap_rule (
 	alternative_measure_kind VARCHAR(30), 
 	alternative_measure_codes VARCHAR(120)[] DEFAULT '{}' NOT NULL, 
 	alternative_interval_months SMALLINT, 
-	source_text VARCHAR(300) NOT NULL, 
+	source_text VARCHAR(200) NOT NULL, 
 	source_citation VARCHAR(300) NOT NULL, 
 	review_status VARCHAR(40) DEFAULT 'to-be-reviewed-by-a-clinician' NOT NULL, 
 	is_active BOOLEAN DEFAULT true NOT NULL, 
@@ -293,6 +293,7 @@ CREATE TABLE admin.care_gap_rule (
 	CONSTRAINT ck_care_gap_rule_population_sex_codes CHECK (population_sex IN ('female', 'male')), 
 	CONSTRAINT ck_care_gap_rule_review_status_codes CHECK (review_status IN ('to-be-reviewed-by-a-clinician', 'reviewed-by-a-clinician')), 
 	CONSTRAINT ck_care_gap_rule_source CHECK (source_text ~ '[^[:space:]]' AND source_citation ~ '[^[:space:]]'), 
+	CONSTRAINT ck_care_gap_rule_code_format CHECK (code ~ '^[a-z0-9][a-z0-9-]{1,63}$'), 
 	CONSTRAINT fk_care_gap_rule_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
 );
 

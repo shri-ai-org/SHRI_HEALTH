@@ -31,9 +31,18 @@
 -- vital-each-visit (blood pressure): over the interval_months before as_of, met when a final
 -- reading with one of the codes was taken and every finished visit in that time has one at that
 -- visit; otherwise overdue. next_due is NULL: the next visit.
+--
+-- status_reason is never NULL: every status says why, met included (contract #493 requires it).
+--
+-- Typed evidence (contract #493, CareGapRecordRef): evidence holds the IDs of the records behind
+-- last_done (for blood pressure, every reading in the window), the latest first, and
+-- evidence_types their FHIR resource types in the same order (Observation, Procedure or
+-- Immunization); population_evidence holds the Conditions that put the patient in scope and
+-- population_evidence_types says Condition for each. An age-only rule has none.
 CREATE FUNCTION admin.care_gaps(p_patient_id uuid, p_as_of date DEFAULT NULL)
 RETURNS TABLE (rule_code text, rule_name text, status text, status_reason text,
-               last_done date, next_due date, evidence uuid[], population_evidence uuid[],
+               last_done date, next_due date, evidence uuid[], evidence_types text[],
+               population_evidence uuid[], population_evidence_types text[],
                source_text text, source_citation text, review_status text)
 LANGUAGE sql STABLE SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp AS $$
@@ -50,7 +59,7 @@ scope AS (
   SELECT r.id, r.code, r.name, r.measure_kind, r.measure_codes, r.interval_months,
          r.alternative_measure_kind, r.alternative_measure_codes, r.alternative_interval_months,
          r.source_text, r.source_citation, r.review_status, pt.id AS patient_id, pt.as_of,
-         pt.zone, pt.birth_date, c.ids AS condition_ids,
+         pt.zone, pt.birth_date, c.ids AS condition_ids, c.types AS condition_types,
          (CASE WHEN pg_catalog.cardinality(r.population_icd10cm_prefixes)
                     + pg_catalog.cardinality(r.population_snomed_codes) = 0 THEN true
                ELSE c.ids IS NOT NULL END
@@ -68,7 +77,8 @@ scope AS (
       SELECT pg_catalog.date_part('year', pg_catalog.age(pt.as_of, pt.birth_date))::integer
              AS years) a
     CROSS JOIN LATERAL (
-      SELECT pg_catalog.array_agg(x.id ORDER BY x.id) AS ids
+      SELECT pg_catalog.array_agg(x.id ORDER BY x.id) AS ids,
+             pg_catalog.array_agg('Condition'::text ORDER BY x.id) AS types
         FROM clinical.condition x
        WHERE x.subject_patient_id = pt.id
          AND x.clinical_status IN ('active', 'recurrence', 'relapse')
@@ -100,12 +110,13 @@ measures AS (
 -- The patient's records that satisfy a measure, with the day each counts for (NULL: no
 -- readable date), on or before as_of.
 hits AS (
-  SELECT ms.rule_id, ms.n, h.id, h.done_on
+  SELECT ms.rule_id, ms.n, h.id, h.rtype, h.done_on
     FROM measures ms
     JOIN scope s ON s.id = ms.rule_id
     CROSS JOIN LATERAL (
-      SELECT o.id, (coalesce(o.effective_date_time, o.effective_period_start, o.effective_instant)
-                    AT TIME ZONE s.zone)::date AS done_on
+      SELECT o.id, 'Observation'::text AS rtype,
+             (coalesce(o.effective_date_time, o.effective_period_start, o.effective_instant)
+              AT TIME ZONE s.zone)::date AS done_on
         FROM clinical.observation o
        WHERE ms.kind IN ('lab', 'exam') AND o.subject_patient_id = s.patient_id
          AND o.status IN ('final', 'amended', 'corrected', 'appended')
@@ -125,8 +136,8 @@ hits AS (
                           WHERE rr.observation_id = o.id
                             AND d.status IN ('entered-in-error', 'cancelled'))
       UNION ALL
-      SELECT p.id, (coalesce(p.performed_date_time, p.performed_period_start)
-                    AT TIME ZONE s.zone)::date
+      SELECT p.id, 'Procedure'::text,
+             (coalesce(p.performed_date_time, p.performed_period_start) AT TIME ZONE s.zone)::date
         FROM clinical.procedure p
        WHERE ms.kind IN ('exam', 'procedure') AND p.subject_patient_id = s.patient_id
          AND p.status = 'completed'
@@ -135,7 +146,7 @@ hits AS (
                           WHERE k.procedure_id = p.id
                             AND (k.system || '|' || k.code) = ANY (ms.codes)))
       UNION ALL
-      SELECT i.id, (i.occurrence_date_time AT TIME ZONE s.zone)::date
+      SELECT i.id, 'Immunization'::text, (i.occurrence_date_time AT TIME ZONE s.zone)::date
         FROM clinical.immunization i
        WHERE ms.kind = 'immunization' AND i.patient_id = s.patient_id
          AND i.status = 'completed'
@@ -144,10 +155,11 @@ hits AS (
    WHERE h.done_on IS NULL OR h.done_on <= s.as_of
 ),
 graded AS (
-  SELECT ms.rule_id, ms.n, l.last_done, e.ids, d.next_due, g.status,
+  SELECT ms.rule_id, ms.n, l.last_done, e.ids, e.types, d.next_due, g.status,
          CASE g.status WHEN 'met' THEN 0 WHEN 'due' THEN 1 WHEN 'unknown' THEN 2 ELSE 3 END
            AS rank,
          CASE WHEN g.status = 'met' AND ms.months IS NULL THEN 'done once; no repeat is needed'
+              WHEN g.status = 'met' THEN 'done within the interval'
               WHEN g.status = 'due' THEN 'due within 30 days'
               WHEN g.status = 'unknown' THEN 'a matching record has no readable date'
               WHEN g.status = 'overdue' AND l.last_done IS NULL THEN 'no matching record'
@@ -159,7 +171,8 @@ graded AS (
              coalesce(pg_catalog.bool_or(h.done_on IS NULL), false) AS undated
         FROM hits h WHERE h.rule_id = ms.rule_id AND h.n = ms.n) l
     CROSS JOIN LATERAL (
-      SELECT pg_catalog.array_agg(h.id ORDER BY h.id) AS ids
+      SELECT pg_catalog.array_agg(h.id ORDER BY h.id, h.rtype) AS ids,
+             pg_catalog.array_agg(h.rtype ORDER BY h.id, h.rtype) AS types
         FROM hits h WHERE h.rule_id = ms.rule_id AND h.n = ms.n
          AND h.done_on = l.last_done) e
     CROSS JOIN LATERAL (
@@ -193,7 +206,7 @@ readings AS (
                         AND (k.system || '|' || k.code) = ANY (s.measure_codes)))
 ),
 visit_graded AS (
-  SELECT s.id AS rule_id, b.last_done, b.ids, v.missing,
+  SELECT s.id AS rule_id, b.last_done, b.ids, b.types, v.missing,
          CASE WHEN b.last_done IS NOT NULL AND v.missing = 0 THEN 'met' ELSE 'overdue' END
            AS status
     FROM scope s
@@ -201,7 +214,8 @@ visit_graded AS (
       SELECT (s.as_of - pg_catalog.make_interval(months => s.interval_months))::date AS since) w
     CROSS JOIN LATERAL (
       SELECT pg_catalog.max(x.done_on) AS last_done,
-             pg_catalog.array_agg(x.id ORDER BY x.id) AS ids
+             pg_catalog.array_agg(x.id ORDER BY x.done_on DESC, x.id) AS ids,
+             pg_catalog.array_agg('Observation'::text ORDER BY x.done_on DESC, x.id) AS types
         FROM readings x
        WHERE x.rule_id = s.id AND x.done_on > w.since AND x.done_on <= s.as_of) b
     CROSS JOIN LATERAL (
@@ -215,7 +229,8 @@ visit_graded AS (
    WHERE s.in_scope AND s.measure_kind = 'vital-each-visit'
 ),
 results AS (
-  (SELECT DISTINCT ON (g.rule_id) g.rule_id, g.status, g.reason, g.last_done, g.next_due, g.ids
+  (SELECT DISTINCT ON (g.rule_id) g.rule_id, g.status, g.reason, g.last_done, g.next_due, g.ids,
+          g.types
      FROM graded g
     ORDER BY g.rule_id, g.rank, (g.status = 'met' AND g.next_due IS NULL) DESC,
              g.next_due DESC NULLS LAST, g.last_done DESC NULLS LAST, g.n)
@@ -223,19 +238,20 @@ results AS (
   SELECT v.rule_id, v.status,
          CASE WHEN v.last_done IS NULL THEN 'no reading in the window'
               WHEN v.missing > 0 THEN v.missing::text || ' finished visit(s) without a reading'
-         END,
-         v.last_done, NULL::date, v.ids
+              ELSE 'a reading at every finished visit in the window' END,
+         v.last_done, NULL::date, v.ids, v.types
     FROM visit_graded v
   UNION ALL
   SELECT s.id, 'unknown',
          CASE WHEN s.birth_date IS NULL THEN 'the chart has no date of birth'
               ELSE 'the chart''s gender is neither female nor male' END,
-         NULL::date, NULL::date, NULL::uuid[]
+         NULL::date, NULL::date, NULL::uuid[], NULL::text[]
     FROM scope s
    WHERE s.in_scope IS NULL
 )
 SELECT s.code::text, s.name::text, r.status, r.reason, r.last_done, r.next_due,
-       coalesce(r.ids, '{}'::uuid[]), coalesce(s.condition_ids, '{}'::uuid[]),
+       coalesce(r.ids, '{}'::uuid[]), coalesce(r.types, '{}'::text[]),
+       coalesce(s.condition_ids, '{}'::uuid[]), coalesce(s.condition_types, '{}'::text[]),
        s.source_text::text, s.source_citation::text, s.review_status::text
   FROM scope s
   JOIN results r ON r.rule_id = s.id

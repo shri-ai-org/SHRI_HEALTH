@@ -356,6 +356,9 @@ CARE_GAP_REVIEW_STATUSES = ("to-be-reviewed-by-a-clinician", "reviewed-by-a-clin
 #: A measure's codings are ``<system URI>|<code>`` tokens, matched against the record's code and
 #: its extra codings.
 CARE_GAP_CODE_TOKENS = r"^[^|\s]+\|[^|\s]+( [^|\s]+\|[^|\s]+)*$"
+#: A rule's code is contract #493's ``ruleId``: lower-case letters, digits and hyphens, at most
+#: 64 characters.
+CARE_GAP_RULE_CODE = r"^[a-z0-9][a-z0-9-]{1,63}$"
 
 
 def _tokens(system: str, *codes: str) -> tuple[str, ...]:
@@ -417,6 +420,9 @@ _ACIP = ("CDC Advisory Committee on Immunization Practices (ACIP), adult immuniz
          "schedule")
 _ACIP_2025 = "Recommended Adult Immunization Schedule, United States, 2025"
 _USPSTF = "U.S. Preventive Services Task Force"
+_USPSTF_COLORECTAL = ("Colorectal Cancer: Screening, Final Recommendation Statement, USPSTF, "
+                      "May 2021, https://www.uspreventiveservicestaskforce.org/uspstf/"
+                      "recommendation/colorectal-cancer-screening")
 _T2D_ICD10CM = ("E11",)            # type 2 diabetes mellitus, every E11 code
 _T2D_SNOMED = ("44054006",)        # Type 2 diabetes mellitus
 
@@ -493,7 +499,7 @@ PLATFORM_CARE_GAP_RULES = [
         "An adult aged 45 to 75 is screened for colorectal cancer: a colonoscopy within 10 "
         "years, or a stool immunochemical test (FIT) within 1 year.",
         "procedure", _tokens(systems.SNOMED, "73761001"), 120,
-        _USPSTF, "Colorectal Cancer: Screening, Final Recommendation Statement, 2021",
+        _USPSTF, _cite(_USPSTF_COLORECTAL),
         min_age_years=45, max_age_years=75, alternative_measure_kind="lab",
         alternative_measure_codes=_tokens(systems.LOINC, "29771-3", "57905-2", "56490-6"),
         alternative_interval_months=12),
@@ -536,9 +542,11 @@ class CareGapRule(Base, UUIDPKMixin, OptionalTenantMixin, TimestampMixin):
                         name="review_status_codes"),
         CheckConstraint("source_text ~ '[^[:space:]]' AND source_citation ~ '[^[:space:]]'",
                         name="source"),
+        CheckConstraint(f"code ~ '{CARE_GAP_RULE_CODE}'", name="code_format"),
     )
 
-    code: Mapped[str] = mapped_column(String(80), nullable=False)
+    #: Contract #493's ``ruleId`` (CARE_GAP_RULE_CODE).
+    code: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(String(500), nullable=False)
     #: ICD-10-CM code prefixes (``E11`` covers ``E11.9``) or SNOMED CT codes of an active
@@ -559,7 +567,8 @@ class CareGapRule(Base, UUIDPKMixin, OptionalTenantMixin, TimestampMixin):
     alternative_measure_codes: Mapped[list[str]] = mapped_column(
         ARRAY(String(120)), nullable=False, default=list, server_default=text("'{}'"))
     alternative_interval_months: Mapped[int | None] = mapped_column(SmallInteger)
-    source_text: Mapped[str] = mapped_column(String(300), nullable=False)
+    #: Contract #493's ``GuidanceSource``: text at most 200 characters, citation at most 300.
+    source_text: Mapped[str] = mapped_column(String(200), nullable=False)
     source_citation: Mapped[str] = mapped_column(String(300), nullable=False)
     review_status: Mapped[str] = mapped_column(
         String(40), nullable=False, default=CARE_GAP_REVIEW_STATUSES[0],

@@ -4,7 +4,8 @@ A patient with type 2 diabetes gets the diabetes rules and the preventive rules 
 met, due, overdue or unknown from her own records (labs filed through record_order and
 record_report, vitals through record_vitals); a patient without diabetes gets only the
 preventive rules of her age. Entered-in-error and preliminary results never count, and another
-clinic sees nothing. Synthetic data only.
+clinic sees nothing. Every result has a reason and typed records (contract #493), and a rule code
+outside the contract's pattern is refused. Synthetic data only.
 """
 from __future__ import annotations
 
@@ -16,11 +17,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import DataError, IntegrityError, ProgrammingError
 
 from app.core.db import Database
 from app.db import fhir_store as fs
-from app.db.care_gaps import CareGap, care_gaps
+from app.db.care_gaps import CareGap, RecordRef, care_gaps
 from app.db.models import MAPPERS, systems
 from app.db.models.admin.practice import PLATFORM_CARE_GAP_RULES
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE, make_tenant
@@ -51,6 +52,10 @@ LDL = _loinc("18262-6", "Cholesterol in LDL [Mass/volume] in Serum or Plasma by 
 ACR = _loinc("9318-7", "Albumin/Creatinine [Mass Ratio] in Urine")
 FIT = _loinc("29771-3", "Hemoglobin [Presence] in Stool from gastrointestinal lower by "
                         "Immunoassay")
+
+
+def _obs(*ids: uuid.UUID) -> tuple[RecordRef, ...]:
+    return tuple(RecordRef("Observation", i) for i in ids)
 
 
 def _day(ts: dt.datetime) -> dt.date:
@@ -151,8 +156,10 @@ async def test_a_diabetic_patients_gaps_from_her_own_records(
                                           "colorectal-cancer-screening"}
     hba1c = gaps["diabetes-hba1c"]
     assert (hba1c.status, hba1c.last_done, hba1c.next_due, hba1c.evidence) == (
-        "met", _day(a1c_at), _plus_months(_day(a1c_at), 6), (a1c,))
+        "met", _day(a1c_at), _plus_months(_day(a1c_at), 6), _obs(a1c))
+    assert hba1c.status_reason == "done within the interval"         # met has a reason too
     assert hba1c.population_evidence and hba1c.review_status == "to-be-reviewed-by-a-clinician"
+    assert {r.resource_type for r in hba1c.population_evidence} == {"Condition"}
     assert hba1c.source_text == ("U.S. Centers for Disease Control and Prevention (CDC); "
                                  + SELF_REVIEWED)
     lipids = gaps["diabetes-lipids"]
@@ -162,19 +169,20 @@ async def test_a_diabetic_patients_gaps_from_her_own_records(
         "overdue", None, None, (), "no matching record")
     urine = gaps["diabetes-urine-acr"]
     assert (urine.status, urine.last_done, urine.next_due, urine.evidence) == (
-        "due", _day(acr_at), _plus_months(_day(acr_at), 12), (acr,))
+        "due", _day(acr_at), _plus_months(_day(acr_at), 12), _obs(acr))
     assert gaps["diabetes-kidney-function"].status == "overdue"          # never done
     assert (gaps["diabetes-foot-exam"].status, gaps["diabetes-foot-exam"].evidence) == (
-        "met", (foot.id,))
+        "met", (RecordRef("Procedure", foot.id),))
     assert (gaps["influenza-vaccine"].status, gaps["influenza-vaccine"].evidence) == (
-        "overdue", (flu.id,))
+        "overdue", (RecordRef("Immunization", flu.id),))
     assert (gaps["pneumococcal-vaccine"].status, gaps["pneumococcal-vaccine"].status_reason) == (
         "unknown", "a matching record has no readable date")
     screening = gaps["colorectal-cancer-screening"]                      # FIT, not colonoscopy
     assert (screening.status, screening.evidence, screening.next_due) == (
-        "met", (fit,), _plus_months(_day(fit_at), 12))
+        "met", _obs(fit), _plus_months(_day(fit_at), 12))
     pressure = gaps["diabetes-blood-pressure"]
     assert (pressure.status, pressure.status_reason) == ("overdue", "no reading in the window")
+    assert all(g.status_reason for g in gaps.values())                  # never NULL or empty
 
     # Blood pressure at every finished visit in the last 6 months: one visit has one, a later
     # one doesn't. A visit 7 months ago without one is outside the window.
@@ -194,7 +202,10 @@ async def test_a_diabetic_patients_gaps_from_her_own_records(
         await STORE.set_encounter_status(s, visit.id, "finished",
                                          at=NOW - dt.timedelta(days=20, minutes=-30))
         await s.commit()
-    assert (await _gaps(database, clinic, patient))["diabetes-blood-pressure"].status == "met"
+    pressure = (await _gaps(database, clinic, patient))["diabetes-blood-pressure"]
+    assert (pressure.status, pressure.status_reason) == (
+        "met", "a reading at every finished visit in the window")
+    assert [r.resource_type for r in pressure.evidence] == ["Observation"]
     async with session(database, clinic) as s:
         second = await STORE.create_encounter(s, fs.EncounterIn(
             patient_id=patient, facility_id=clinic["facility"], status="in-progress",
@@ -237,8 +248,8 @@ async def test_entered_in_error_and_preliminary_results_never_count(
         s.add(pending)
         await s.commit()
     hba1c = (await _gaps(database, clinic, patient))["diabetes-hba1c"]
-    assert (hba1c.status, hba1c.last_done, hba1c.evidence) == ("overdue", _day(kept_at), (kept,))
-    assert wrong not in hba1c.evidence and pending.id not in hba1c.evidence
+    assert (hba1c.status, hba1c.last_done, hba1c.evidence) == (
+        "overdue", _day(kept_at), _obs(kept))
 
 
 async def test_without_diabetes_only_the_preventive_rules_of_her_age(
@@ -273,6 +284,111 @@ async def test_another_clinic_sees_nothing(database: Database, clinic: dict[str,
         assert await care_gaps(s, patient, TODAY) == []
     async with session(database, clinic) as s:                 # a patient that doesn't exist
         assert await care_gaps(s, uuid.uuid4(), TODAY) == []
+
+
+async def test_typed_evidence_for_each_measure_kind(
+        database: Database, clinic: dict[str, Any]) -> None:
+    """Contract #493's CareGapRecordRef: each record comes back with its FHIR resource type, and
+    every status, met included, with a reason."""
+    patient, enc = await _patient(database, clinic, dt.date(1960, 2, 10), diabetic=True)
+    colonoscopy_at = NOW - dt.timedelta(days=730)              # procedure, 10-year interval
+    eye_at = NOW - dt.timedelta(days=60)                       # exam, recorded as a finding
+    async with session(database, clinic) as s:
+        colonoscopy = M["procedure"](status="completed", code_system=systems.SNOMED,
+                                     code_code="73761001", code_display="Colonoscopy",
+                                     subject_patient_id=patient, encounter_id=enc,
+                                     performed_date_time=colonoscopy_at)
+        eye = M["observation"](status="final", code_system=systems.LOINC, code_code="71490-7",
+                               code_display="Diabetic retinopathy finding",
+                               subject_patient_id=patient, encounter_id=enc,
+                               effective_date_time=eye_at, value_string="no retinopathy")
+        pneumo = M["immunization"](status="completed", vaccine_code_system=systems.CVX,
+                                   vaccine_code_code="215", patient_id=patient,
+                                   occurrence_date_time=NOW - dt.timedelta(days=300))
+        s.add_all([colonoscopy, eye, pneumo])
+        visit = await STORE.create_encounter(s, fs.EncounterIn(
+            patient_id=patient, facility_id=clinic["facility"], status="in-progress",
+            started_at=NOW - dt.timedelta(days=15)))
+        await STORE.record_vitals(s, patient, visit.id, (fs.VitalIn(
+            "blood-pressure", systolic=fs.Measured(Decimal(124), "mm[Hg]"),
+            diastolic=fs.Measured(Decimal(80), "mm[Hg]")),),
+            effective_at=NOW - dt.timedelta(days=15))
+        await STORE.set_encounter_status(s, visit.id, "finished",
+                                         at=NOW - dt.timedelta(days=15, minutes=-30))
+        condition: uuid.UUID = (await s.execute(text(
+            "SELECT id FROM clinical.condition WHERE subject_patient_id = :p"),
+            {"p": patient})).scalar_one()
+        await s.commit()
+
+    gaps = await _gaps(database, clinic, patient)
+    screening = gaps["colorectal-cancer-screening"]                   # procedure
+    assert (screening.status, screening.status_reason, screening.evidence) == (
+        "met", "done within the interval", (RecordRef("Procedure", colonoscopy.id),))
+    assert screening.population_evidence == ()                        # an age-only rule
+    eye_exam = gaps["diabetes-eye-exam"]                              # exam, as an Observation
+    assert (eye_exam.status, eye_exam.status_reason, eye_exam.evidence) == (
+        "met", "done within the interval", _obs(eye.id))
+    assert eye_exam.population_evidence == (RecordRef("Condition", condition),)
+    pneumococcal = gaps["pneumococcal-vaccine"]                       # immunization, once
+    assert (pneumococcal.status, pneumococcal.status_reason, pneumococcal.evidence) == (
+        "met", "done once; no repeat is needed", (RecordRef("Immunization", pneumo.id),))
+    pressure = gaps["diabetes-blood-pressure"]                        # vital-each-visit
+    assert pressure.status == "met" and len(pressure.evidence) == 1
+    assert pressure.evidence[0].resource_type == "Observation"
+    hba1c = gaps["diabetes-hba1c"]                                    # lab, never done
+    assert (hba1c.status, hba1c.status_reason, hba1c.evidence) == (
+        "overdue", "no matching record", ())
+    for gap in gaps.values():
+        assert gap.status_reason, gap.rule_code
+        assert {r.resource_type for r in gap.evidence} <= {
+            "Observation", "Procedure", "Immunization"}, gap.rule_code
+        assert {r.resource_type for r in gap.population_evidence} <= {"Condition"}, gap.rule_code
+
+
+async def test_a_chart_without_a_date_of_birth_is_unknown_with_a_reason(
+        database: Database, clinic: dict[str, Any]) -> None:
+    patient = await _create(database, clinic, birth_date=None)   # an imported chart, say
+    async with session(database, clinic) as s:
+        await STORE.create_problem(s, fs.ProblemIn(patient_id=patient.id, code=DIABETES))
+        await s.commit()
+    gaps = await _gaps(database, clinic, patient.id)
+    assert gaps["influenza-vaccine"].status == "unknown"
+    assert gaps["influenza-vaccine"].status_reason == "the chart has no date of birth"
+    assert gaps["influenza-vaccine"].evidence == ()
+    assert all(g.status_reason for g in gaps.values())
+
+
+_INSERT_RULE = text(
+    "INSERT INTO admin.care_gap_rule (id, code, name, description, population_min_age_years, "
+    "measure_kind, measure_codes, interval_months, source_text, source_citation) VALUES "
+    "(gen_random_uuid(), :code, 'Synthetic rule', 'A synthetic rule for a test.', 18, 'lab', "
+    "ARRAY['http://loinc.org|4548-4'], 12, :text, :citation)")
+
+
+@pytest.mark.parametrize("code", ["Diabetes-hba1c", "-diabetes", "d", "diabetes_hba1c",
+                                  "diabetes hba1c", "a" * 65])
+def test_a_rule_code_outside_the_contracts_pattern_is_refused(
+        admin_engine: Engine, code: str) -> None:
+    """Contract #493's ruleId: ^[a-z0-9][a-z0-9-]{1,63}$, at most 64 characters. Inserted as the
+    database owner (no application role may write a rule at all)."""
+    with admin_engine.connect() as c, pytest.raises((IntegrityError, DataError)) as refused:
+        c.execute(_INSERT_RULE, {"code": code, "text": "Synthetic source",
+                                 "citation": "Synthetic citation"})
+    assert ("ck_care_gap_rule_code_format" in str(refused.value)
+            or "value too long" in str(refused.value))
+
+
+def test_source_lengths_and_a_good_code_fit_the_contract(admin_engine: Engine) -> None:
+    with admin_engine.connect() as c:
+        c.execute(_INSERT_RULE, {"code": "a" * 64, "text": "s" * 200, "citation": "c" * 300})
+        c.execute(_INSERT_RULE, {"code": "0-synthetic", "text": "Synthetic source",
+                                 "citation": "Synthetic citation"})
+        c.rollback()
+        for too_long in ({"text": "s" * 201, "citation": "c"},
+                         {"text": "s", "citation": "c" * 301}):
+            with pytest.raises(DataError, match="value too long"):
+                c.execute(_INSERT_RULE, {"code": "synthetic-rule", **too_long})
+            c.rollback()
 
 
 def test_the_function_runs_as_its_caller_with_a_pinned_path(admin_engine: Engine) -> None:
