@@ -7,6 +7,7 @@ import { ApiError, newIdempotencyKey } from '../../../src/api/client'
 import { approvePasswordResetRequest, declinePasswordResetRequest, listPasswordResetRequests } from '../../../src/api/generated/endpoints/platform/platform'
 import type { PasswordResetDeclineReason, PasswordResetRequest, PasswordResetRequestList } from '../../../src/api/generated/model'
 
+import { getClinicTimeZone } from '../../src/domain/time'
 import { passwordHelpOn } from '../passwordHelp'
 
 /** One pending request, as the approval screen shows it. The server masks the mobile number. */
@@ -92,6 +93,15 @@ export function decisionProblem(outcome: Exclude<DecisionOutcome, { kind: 'done'
     case 'error':
       return { text: "Couldn't save the decision. Check your connection, then try again.", reload: false }
   }
+}
+
+/** The clinic's zone when the API has given it; otherwise America/Los_Angeles, never the computer's zone. */
+export const FALLBACK_TIME_ZONE = 'America/Los_Angeles'
+
+/** A request's time in US words and 12-hour time ("Dec 3, 2026, 10:17 AM"), in the clinic's zone. */
+export function requestTime(at: string | undefined | null): string {
+  if (!at) return '—'
+  return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', hour12: true, timeZone: getClinicTimeZone() ?? FALLBACK_TIME_ZONE }).format(new Date(at))
 }
 
 /** Why a request is declined: the contract's fixed codes, in words. */

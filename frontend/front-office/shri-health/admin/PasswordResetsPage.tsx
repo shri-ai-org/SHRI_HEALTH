@@ -15,8 +15,7 @@ import { Modal } from '../../src/components/ui/Modal'
 import { ResponsiveTable, type Column } from '../../src/components/ui/ResponsiveTable'
 import { SelectField } from '../../src/pages/register/fields'
 import type { PasswordResetDeclineReason } from '../../../src/api/generated/model'
-import { when } from './format'
-import { APPROVE_PERMISSION, connected, DECLINE_REASONS, decisionProblem, devPreviewOn, type DecisionOutcome, type ListOutcome, type PasswordResetHandlers, type ResetRequestRow } from './passwordResets'
+import { APPROVE_PERMISSION, connected, DECLINE_REASONS, decisionProblem, devPreviewOn, requestTime, type DecisionOutcome, type ListOutcome, type PasswordResetHandlers, type ResetRequestRow } from './passwordResets'
 import { useAdminAccess } from './access'
 import { previewResetHandlers } from './passwordResetsPreview'
 
@@ -52,8 +51,8 @@ function columns(onAsk: PasswordResetsViewProps['onAsk'], mayDecide: boolean): C
     { key: 'name', header: 'Name', mobile: 'title', cell: (r) => <span className="font-medium text-ink">{r.displayName}</span> },
     { key: 'realm', header: 'Signs in to', mobile: 'subtitle', cell: (r) => <Badge tone={r.realm === 'staff' ? 'info' : 'teal'}>{r.realm === 'staff' ? 'Staff' : 'Patient portal'}</Badge> },
     { key: 'asked', header: 'Asked with', cell: (r) => `${ASKED[r.askedWith.kind]}: ${r.askedWith.display}` },
-    { key: 'requested', header: 'Requested', cell: (r) => <span className="tabular-nums">{when(r.requestedAt)}</span> },
-    { key: 'expires', header: 'Expires', cell: (r) => <span className="tabular-nums">{when(r.expiresAt)}</span> },
+    { key: 'requested', header: 'Requested', cell: (r) => <span className="tabular-nums">{requestTime(r.requestedAt)}</span> },
+    { key: 'expires', header: 'Expires', cell: (r) => <span className="tabular-nums">{requestTime(r.expiresAt)}</span> },
     {
       key: 'actions',
       header: <span className="sr-only">Actions</span>,

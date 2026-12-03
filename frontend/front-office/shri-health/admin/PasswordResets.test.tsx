@@ -6,7 +6,7 @@ import { axeViolations } from '../../../src/test/axe'
 import { setClinicTimeZone } from '../../src/domain/time'
 import { sectionsFor } from './access'
 import { PasswordResetsPanel } from './PasswordResetsPage'
-import { connected, showPasswordResets, type DecisionOutcome, type ListOutcome, type PasswordResetHandlers, type ResetRequestRow } from './passwordResets'
+import { connected, requestTime, showPasswordResets, type DecisionOutcome, type ListOutcome, type PasswordResetHandlers, type ResetRequestRow } from './passwordResets'
 
 const gen = vi.hoisted(() => ({ list: vi.fn(), approve: vi.fn(), decline: vi.fn() }))
 vi.mock('../../../src/api/generated/endpoints/platform/platform', async (actual) => ({
@@ -252,5 +252,17 @@ describe('the real calls (#459)', () => {
     expect(await connected.approve(STAFF)).toEqual({ kind: 'conflict' })
     gen.list.mockRejectedValueOnce(problem(403, 'permission-denied'))
     expect(await connected.list()).toEqual({ kind: 'forbidden' })
+  })
+})
+
+describe('times with no clinic zone from the API', () => {
+  afterEach(() => setClinicTimeZone(null))
+  it('fall back to America/Los_Angeles in 12-hour US format, never the computer’s zone', async () => {
+    setClinicTimeZone(null)
+    expect(requestTime('2026-11-19T23:10:00Z')).toBe('Nov 19, 2026, 3:10 PM')
+    expect(requestTime('2026-07-04T19:05:00Z')).toBe('Jul 4, 2026, 12:05 PM')
+    const { h } = handlers({ kind: 'ok', items: [STAFF] })
+    await open(h)
+    expect(within(screen.getByRole('table')).getByText('Nov 19, 2026, 3:10 PM')).toBeTruthy()
   })
 })
