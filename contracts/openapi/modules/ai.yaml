@@ -905,6 +905,180 @@ paths:
         '500':
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /ai/history-search-translations:
+    post:
+      operationId: createHistorySearchTranslation
+      summary: Translate typed text into a history-search filter
+      description: 'Patient search by history (D125): the AI turns what the clinician typed (for example "diabetics with an
+        HbA1c over 9 last year") into a structured filter. **The AI only translates and never sees a patient record**: the
+        model gets the typed text only and returns terms with their kind (condition, medication, lab with a comparison and
+        a window, visit reason); the server maps each term to codes through our own code tables (ICD-10-CM, RxNorm, LOINC),
+        never to a code the model invents. A term with no code is returned in `unmapped` for the clinician to fix. Returns
+        `202` and an operation of kind `ai.history-search-translation`; its result is the translation (`GET /ai/history-search-translations/{translationId}`).
+        The screen shows the filter as editable chips; nothing is searched until the clinician runs `searchPatientsByHistory`.
+        The typed text is never logged or stored. Governed by the `history-search` switch: a role switched off gets `403 permission-denied`
+        (#500), and the clinic''s switch off is `409 feature-disabled`. The operation fails with `ai-unavailable` or `ai-output-rejected`.'
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: patients:history-search
+      x-audit:
+        action: C
+        category: ai
+      x-idempotency: supported
+      x-async: true
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistorySearchTranslationCreate'
+            examples:
+              hba1c:
+                summary: What was typed
+                value:
+                  text: diabetics with an HbA1c over 9 last year
+      responses:
+        '202':
+          description: 202. Accepted; runs in the background. Poll `Location` after `Retry-After` seconds, or wait for `operation.completed`
+            on the event stream (API_STANDARDS §13).
+          headers:
+            Location:
+              $ref: ../components/headers/Location.yaml
+            Retry-After:
+              $ref: ../components/headers/RetryAfter.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/Operation.yaml
+              examples:
+                queued:
+                  summary: Translation queued
+                  value:
+                    id: 5e6f7a8b-9c0d-4e1f-8a2b-4c5d6e7f8a9c
+                    kind: ai.history-search-translation
+                    status: queued
+                    createdAt: '2026-12-01T15:12:00Z'
+                    updatedAt: '2026-12-01T15:12:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `patients:history-search`, or `history-search` is switched
+            off for it); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `feature-disabled`
+            (AI or `history-search` is off for the clinic; the problem carries `feature`).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field is invalid); `idempotency-key-reused` (the Idempotency-Key was
+            used with a different body).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /ai/history-search-translations/{translationId}:
+    parameters:
+    - name: translationId
+      in: path
+      required: true
+      description: Translation ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: getHistorySearchTranslation
+      summary: Get a history-search translation
+      description: 'The result of `POST /ai/history-search-translations` (D125): the filter, with every code from our code
+        tables, and the terms that could not be mapped. Labelled as AI output. Readable by its requester only; anyone else
+        gets `404`. The typed text is not kept.'
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: patients:history-search
+      x-audit:
+        action: R
+        category: ai
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: The translation.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistorySearchTranslation'
+              examples:
+                hba1c:
+                  summary: Two chips, nothing unmapped
+                  value:
+                    id: 6f7a8b9c-0d1e-4f2a-9b3c-5d6e7f8a9b0d
+                    filter:
+                      conditions:
+                      - code: E11
+                        display: Type 2 diabetes mellitus
+                        includeDescendants: true
+                      labs:
+                      - code: 4548-4
+                        display: Hemoglobin A1c
+                        comparator: gt
+                        value: '9'
+                        unit: '%'
+                        from: '2025-01-01'
+                        to: '2025-12-31'
+                    unmapped: []
+                    aiGenerated: true
+                    generatedBy:
+                      modelName: claude-sonnet-5-5
+                      pipelineVersion: '1'
+                    createdAt: '2026-12-01T15:12:03Z'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `patients:history-search`).
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such translation, or it is not the caller's).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
   /ai/chart-questions:
     post:
       operationId: createChartQuestion
@@ -2190,8 +2364,9 @@ components:
     AiFeature:
       description: 'An AI feature with its own switch (FRS §3.4): `ambient-documentation` (AI-01: audio, transcript, note
         draft), `chart-summary` (AI-02 and the Copilot), `medication-assistance` (the Copilot''s medication explanations,
-        D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). An extensible enum (API_STANDARDS
-        §6.5): the P1 batches add their features (D68), so screens show an unknown value as it is.'
+        D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). `history-search` (patient
+        search by history, D125: the translation and the search). An extensible enum (API_STANDARDS §6.5): the P1 batches
+        add their features (D68), so screens show an unknown value as it is.'
       type: string
       maxLength: 64
       x-extensible-enum:
@@ -2199,6 +2374,7 @@ components:
       - chart-summary
       - medication-assistance
       - order-suggestion
+      - history-search
     AiConfidence:
       description: 'The qualitative confidence band every AI output carries (FRS §3.4; D70): `high`, `medium` or `low`. Never
         a number.'
@@ -2847,6 +3023,17 @@ components:
           $ref: ../components/schemas/Timestamp.yaml
           description: Last change. Absent if never set.
           x-phi: none
+        roles:
+          type: array
+          maxItems: 12
+          uniqueItems: true
+          items:
+            type: string
+            pattern: ^[A-Z]{2,4}$
+            maxLength: 4
+          description: The roles the feature is on for (D125), for example MD, APP, RN and MA. Absent for a feature that is
+            not set per role.
+          x-phi: none
     AiSettings:
       description: 'The clinic''s AI switches (inventory #114): the clinic-wide kill switch and one switch per feature (FRS
         §3.4). Settings, not patient data.'
@@ -2881,6 +3068,7 @@ components:
           - chart-summary
           - medication-assistance
           - order-suggestion
+          - history-search
           description: The feature.
           x-phi: none
         enabled:
@@ -2892,6 +3080,17 @@ components:
           minLength: 1
           maxLength: 500
           description: Why it is turned off. Required when `enabled` is false; not allowed otherwise.
+          x-phi: none
+        roles:
+          type: array
+          maxItems: 12
+          uniqueItems: true
+          items:
+            type: string
+            pattern: ^[A-Z]{2,4}$
+            maxLength: 4
+          description: The roles to turn the feature on for (D125). Only for `history-search` today; when absent the current
+            roles are kept. A role left out is off for it; the server enforces it on every request.
           x-phi: none
     AiSettingsUpdate:
       description: 'Body to change the AI settings (inventory #115). Features left out keep their setting.'
@@ -2910,6 +3109,80 @@ components:
           items:
             $ref: '#/components/schemas/AiFeatureSettingUpdate'
           description: The features to set, each at most once.
+          x-phi: none
+    HistorySearchTranslationCreate:
+      description: What the clinician typed in the search bar (D125).
+      type: object
+      additionalProperties: false
+      required:
+      - text
+      properties:
+        text:
+          type: string
+          minLength: 3
+          maxLength: 300
+          description: The typed text. Used for this translation only; never logged or stored.
+          x-phi: clinical
+    HistorySearchUnmapped:
+      description: A term the model found that our code tables could not map.
+      type: object
+      required:
+      - term
+      - kind
+      properties:
+        term:
+          type: string
+          maxLength: 200
+          description: The term, in the model's words.
+          x-phi: clinical
+        kind:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+          - condition
+          - medication
+          - lab
+          - other
+          description: What it seemed to be.
+          x-phi: none
+    HistorySearchTranslation:
+      description: An AI translation of typed text into a history-search filter (D125). Readable by its requester only.
+      type: object
+      required:
+      - id
+      - filter
+      - unmapped
+      - aiGenerated
+      - generatedBy
+      - createdAt
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Translation ID.
+          x-phi: internal-id
+        filter:
+          $ref: ./patients.yaml#/components/schemas/HistorySearchFilter
+          description: The filter, every code from our code tables.
+          x-phi: clinical
+        unmapped:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchUnmapped'
+          description: Terms that could not be mapped; empty when everything was.
+          x-phi: clinical
+        aiGenerated:
+          type: boolean
+          const: true
+          description: 'Always true: label it as AI output.'
+          x-phi: none
+        generatedBy:
+          $ref: '#/components/schemas/AiGeneratedBy'
+          description: Model, prompt and pipeline versions.
+          x-phi: none
+        createdAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was made.
           x-phi: none
     ChartQuestionPageType:
       description: The page the AI bubble is on; it picks the suggested questions and frames the answer.

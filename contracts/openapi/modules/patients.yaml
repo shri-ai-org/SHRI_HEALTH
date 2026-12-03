@@ -107,6 +107,115 @@ paths:
         '500':
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /patients/history-search:
+    post:
+      operationId: searchPatientsByHistory
+      summary: Search patients by their history
+      description: 'Patient search by history (D125): the structured filter the clinician confirmed as chips (diagnoses as
+        ICD-10-CM codes with their hierarchy, medications as RxNorm ingredients, lab results as LOINC codes with a comparison
+        and a date window, visit reasons as words), run in the database with parameters only. Every condition must match (and).
+        Every code must exist in our code tables (`GET /codes`), otherwise `422`. Only patients of the clinic at the user''s
+        own facilities; **restricted charts are left out of the results and of the count**. At most 50 per page, with `count`;
+        no export and no list of every patient (D65). Governed by the `history-search` AI switch for the clinic and the user''s
+        role (MD, APP, RN and MA by default): a role switched off gets `403 permission-denied`, as a missing permission (core''s
+        gate, #500); AI or `history-search` off for the clinic is `409 feature-disabled`, and limited to 30 searches an hour
+        per user. Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician
+        typed never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations`
+        or from the chips the clinician edited. x-owner Vimal; the database search is Anand''s.'
+      tags:
+      - patients
+      x-owner: vimal
+      x-permission: patients:history-search
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistorySearchRequest'
+            examples:
+              hba1c:
+                summary: Diabetics with an HbA1c over 9 last year
+                value:
+                  filter:
+                    conditions:
+                    - code: E11
+                      display: Type 2 diabetes mellitus
+                      includeDescendants: true
+                    labs:
+                    - code: 4548-4
+                      display: Hemoglobin A1c
+                      comparator: gt
+                      value: '9'
+                      unit: '%'
+                      from: '2025-01-01'
+                      to: '2025-12-31'
+                  limit: 50
+      responses:
+        '200':
+          description: One page of matching patients, with the count.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistorySearchResult'
+              examples:
+                one:
+                  summary: One match
+                  value:
+                    count: 1
+                    items:
+                    - id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      name:
+                        given:
+                        - Ramona980
+                        family: Kuhlman72
+                      birthDate: '1958-07-02'
+                      gender: male
+                      mrn: TEST-000123
+                      phoneLast4: '0123'
+                      restricted: false
+                      active: true
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON); `invalid-cursor` (the cursor is expired
+            or tampered with).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `patients:history-search`, or `history-search` is switched
+            off for it); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `feature-disabled` (AI or `history-search` is off for the clinic; the problem carries `feature`).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field is invalid); `business-rule-violation` (an empty filter, or
+            a code that is not in our code tables).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (more than 30 history searches in the last hour, or too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
   /patients:
     post:
       operationId: registerPatient
@@ -4138,6 +4247,208 @@ components:
             $ref: '#/components/schemas/PatientSummary'
           description: The items on this page.
           x-phi: identifier
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    HistorySearchCondition:
+      description: A diagnosis or problem, by ICD-10-CM code (D125). It matches the patient's **active problem-list entries**
+        and the **diagnoses of finished visits**; entered-in-error records never count.
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          pattern: ^[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$
+          maxLength: 8
+          description: The ICD-10-CM code, from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name, for the chip.
+          x-phi: none
+        includeDescendants:
+          type: boolean
+          default: true
+          description: True to match every code under it (E11 matches E11.9).
+          x-phi: none
+    HistorySearchMedication:
+      description: A medication, by RxNorm ingredient (D125); any product with that ingredient matches.
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          pattern: ^[0-9]{1,10}$
+          maxLength: 10
+          description: The RxNorm ingredient (RXCUI), from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name, for the chip.
+          x-phi: none
+        activeOnly:
+          type: boolean
+          default: false
+          description: True for active medications only.
+          x-phi: none
+    HistorySearchLab:
+      description: 'A lab result, by LOINC code (D125), optionally with a comparison and a date window. A comparison needs
+        all three of `comparator`, `value` and `unit` (a lab value always carries its unit); results in another unit don''t
+        match. Final, amended or corrected results only; entered-in-error results never count.'
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          pattern: ^[0-9]{1,7}-[0-9]$
+          maxLength: 10
+          description: The LOINC code, from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name, for the chip.
+          x-phi: none
+        comparator:
+          type: string
+          enum:
+          - gt
+          - ge
+          - lt
+          - le
+          - eq
+          description: How the value compares. With `value`.
+          x-phi: none
+        value:
+          type: string
+          pattern: ^-?[0-9]{1,9}(\.[0-9]{1,6})?$
+          maxLength: 17
+          description: The value to compare with, as an exact decimal string. With `comparator`.
+          x-phi: clinical
+        unit:
+          type: string
+          maxLength: 32
+          description: The UCUM unit of `value`; results in another unit don't match.
+          x-phi: none
+        from:
+          $ref: ../components/schemas/Date.yaml
+          description: Results on or after this date.
+          x-phi: none
+        to:
+          $ref: ../components/schemas/Date.yaml
+          description: Results on or before this date.
+          x-phi: none
+        latestOnly:
+          type: boolean
+          default: false
+          description: True to compare only each patient's **latest result within the window** (`from`..`to`); otherwise any
+            result in it.
+          x-phi: none
+      dependentRequired:
+        value:
+        - comparator
+        - unit
+        comparator:
+        - value
+        - unit
+    HistorySearchFilter:
+      description: 'The structured filter (D125): every listed condition must match. At least one item in all. The screen
+        shows each item as an editable chip.'
+      type: object
+      additionalProperties: false
+      properties:
+        conditions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchCondition'
+          description: Diagnoses and problems.
+          x-phi: none
+        medications:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchMedication'
+          description: Medications.
+          x-phi: none
+        labs:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchLab'
+          description: Lab results.
+          x-phi: clinical
+        visitReasons:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            minLength: 2
+            maxLength: 100
+          description: Words that must appear in a visit's reason, as literal text (no wildcards), for visits in `visitReasonsFrom`..`visitReasonsTo`
+            when given.
+          x-phi: clinical
+        visitReasonsFrom:
+          $ref: ../components/schemas/Date.yaml
+          description: Visits on or after this date, for `visitReasons` (facility time zone, D40).
+          x-phi: none
+        visitReasonsTo:
+          $ref: ../components/schemas/Date.yaml
+          description: Visits on or before this date, for `visitReasons`.
+          x-phi: none
+    HistorySearchRequest:
+      description: A history search (D125).
+      type: object
+      additionalProperties: false
+      required:
+      - filter
+      properties:
+        filter:
+          $ref: '#/components/schemas/HistorySearchFilter'
+          description: The filter.
+          x-phi: clinical
+        limit:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 50
+          default: 50
+          description: Page size.
+          x-phi: none
+        cursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: The `nextCursor` of the previous page.
+          x-phi: none
+    HistorySearchResult:
+      description: One page of a history search, with the count of every match (restricted charts left out of both).
+      type: object
+      required:
+      - items
+      - count
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/PatientSummary'
+          description: The matching patients on this page, by family name then given name.
+          x-phi: identifier
+        count:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 1000000
+          description: How many patients match in all.
+          x-phi: none
         nextCursor:
           $ref: ../components/schemas/Cursor.yaml
           description: Cursor for the next page. Absent on the last page.

@@ -37,6 +37,8 @@ import type {
   DuplicateCandidateList,
   EnteredInErrorRequest,
   ForbiddenResponse,
+  HistorySearchRequest,
+  HistorySearchResult,
   Id,
   InternalErrorResponse,
   ListConsentsParams,
@@ -175,6 +177,93 @@ return apiFetch<searchPatientsResponse>(getSearchPatientsUrl(),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(patientSearchRequest)
+  }
+);}
+
+
+export type searchPatientsByHistoryResponse200 = {
+  data: HistorySearchResult
+  status: 200
+}
+
+export type searchPatientsByHistoryResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type searchPatientsByHistoryResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type searchPatientsByHistoryResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type searchPatientsByHistoryResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type searchPatientsByHistoryResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type searchPatientsByHistoryResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type searchPatientsByHistoryResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type searchPatientsByHistoryResponseSuccess = (searchPatientsByHistoryResponse200) & {
+  headers: Headers;
+};
+export type searchPatientsByHistoryResponseError = (searchPatientsByHistoryResponse400 | searchPatientsByHistoryResponse401 | searchPatientsByHistoryResponse403 | searchPatientsByHistoryResponse409 | searchPatientsByHistoryResponse422 | searchPatientsByHistoryResponse429 | searchPatientsByHistoryResponse500) & {
+  headers: Headers;
+};
+
+export type searchPatientsByHistoryResponse = (searchPatientsByHistoryResponseSuccess | searchPatientsByHistoryResponseError)
+
+export const getSearchPatientsByHistoryUrl = () => {
+
+
+
+
+  return `/patients/history-search`
+}
+
+/**
+ * Patient search by history (D125): the structured filter the clinician confirmed as chips (diagnoses as ICD-10-CM codes with their hierarchy, medications as RxNorm ingredients, lab results as LOINC codes with a comparison and a date window, visit reasons as words), run in the database with parameters only. Every condition must match (and). Every code must exist in our code tables (`GET /codes`), otherwise `422`. Only patients of the clinic at the user's own facilities; **restricted charts are left out of the results and of the count**. At most 50 per page, with `count`; no export and no list of every patient (D65). Governed by the `history-search` AI switch for the clinic and the user's role (MD, APP, RN and MA by default): a role switched off gets `403 permission-denied`, as a missing permission (core's gate, #500); AI or `history-search` off for the clinic is `409 feature-disabled`, and limited to 30 searches an hour per user. Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician typed never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations` or from the chips the clinician edited. x-owner Vimal; the database search is Anand's.
+ * @summary Search patients by their history
+ */
+export const searchPatientsByHistory = async (historySearchRequest: HistorySearchRequest, options?: Parameters<typeof apiFetch>[1]): Promise<searchPatientsByHistoryResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<searchPatientsByHistoryResponse>(getSearchPatientsByHistoryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(historySearchRequest)
   }
 );}
 

@@ -468,6 +468,16 @@
    "path": "/api/v1/fee-schedules",
    "permission": "practice-setup:create"
   },
+  "createHistorySearchTranslation": {
+   "audit": {
+    "action": "C",
+    "category": "ai"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/history-search-translations",
+   "permission": "patients:history-search"
+  },
   "createLabAccount": {
    "audit": {
     "action": "C",
@@ -983,6 +993,16 @@
    "method": "GET",
    "path": "/api/v1/fee-schedules/{feeScheduleId}",
    "permission": "practice-setup:read"
+  },
+  "getHistorySearchTranslation": {
+   "audit": {
+    "action": "R",
+    "category": "ai"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/history-search-translations/{translationId}",
+   "permission": "patients:history-search"
   },
   "getInboxItem": {
    "audit": {
@@ -2664,6 +2684,17 @@
    "method": "POST",
    "path": "/api/v1/patients/search",
    "permission": "patients:search"
+  },
+  "searchPatientsByHistory": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/patients/history-search",
+   "permission": "patients:history-search"
   },
   "setFollowUpRequest": {
    "audit": {

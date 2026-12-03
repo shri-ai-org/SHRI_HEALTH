@@ -152,6 +152,8 @@ paths:
     $ref: 'modules/files.yaml#/paths/~1files~1{fileId}~1content'
   /patients/search:
     $ref: 'modules/patients.yaml#/paths/~1patients~1search'
+  /patients/history-search:
+    $ref: 'modules/patients.yaml#/paths/~1patients~1history-search'
   /patients:
     $ref: 'modules/patients.yaml#/paths/~1patients'
   /patients/{patientId}:
@@ -360,6 +362,10 @@ paths:
     $ref: 'modules/ai.yaml#/paths/~1ai~1chart-summaries'
   /ai/chart-summaries/{chartSummaryId}:
     $ref: 'modules/ai.yaml#/paths/~1ai~1chart-summaries~1{chartSummaryId}'
+  /ai/history-search-translations:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1history-search-translations'
+  /ai/history-search-translations/{translationId}:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1history-search-translations~1{translationId}'
   /ai/chart-questions:
     $ref: 'modules/ai.yaml#/paths/~1ai~1chart-questions'
   /ai/chart-answers/{chartAnswerId}:
