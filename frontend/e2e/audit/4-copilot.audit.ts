@@ -94,7 +94,7 @@ test('C4. Investigations to consider: his four care gaps, cited, drafts only for
   cited(answer)
 })
 
-test('C5. Prepare today\'s note: a draft from his interval history, every section cited', async ({ page }) => {
+test('C5. Prepare today\'s note: drafted from today\'s dictation with his chart as context, every section cited', async ({ page }) => {
   test.skip(true, WAITING.note)
   await as(page, 'doctor', '/')
 })
