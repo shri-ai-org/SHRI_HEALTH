@@ -1,0 +1,196 @@
+// SHRI_HEALTH data layer: a visit's lab orders (#486's API; Thulasi's backend, Minalini's screens).
+// Orders belong to a visit: createOrder requires `encounterId`, so the screens stay under
+// /encounter/:id/orders. Generated client only; no sample data.
+//   loadVisitOrders  ⇐ getEncounter(encounterId) for the patient, then listOrders(patientId, encounterId)
+//   readOrder        ⇐ getOrder(orderId): the order and its ETag, the If-Match of the next change
+import { ApiError, etagOf } from '../../src/api/client'
+import { getEncounter } from '../../src/api/generated/endpoints/encounters/encounters'
+import { getOrder, listOrders } from '../../src/api/generated/endpoints/orders/orders'
+import type { Order, OrderList } from '../../src/api/generated/model'
+import { hasPermission } from './opd'
+
+/** The screens are off unless the build sets VITE_FEATURE_LAB_ORDERS=on. */
+export function labOrdersOn(env: Record<string, unknown> = import.meta.env): boolean {
+  return env.VITE_FEATURE_LAB_ORDERS === 'on'
+}
+
+/** What the signed-in role may do; actions it can't use are hidden. MD and APP: all; RN: draft; MA: read. */
+export interface OrderRights {
+  draft: boolean
+  sign: boolean
+  cancel: boolean
+}
+export function orderRights(may: (permission: string) => boolean = hasPermission): OrderRights {
+  return { draft: may('orders:create'), sign: may('orders:sign-and-send'), cancel: may('orders:cancel') }
+}
+
+/** Why a call didn't go through, one case per answer the contract defines. */
+export type OrderProblem =
+  | { kind: 'restricted' } // 403 break-glass-required
+  | { kind: 'forbidden' } // 403 permission-denied, csrf-check-failed
+  | { kind: 'not-found' } // 404
+  | { kind: 'duplicate' } // 409 duplicate-order
+  | { kind: 'merged' } // 409 patient-merged
+  | { kind: 'not-a-draft'; currentState?: string } // 409 invalid-state-transition
+  | { kind: 'in-progress' } // 409 idempotency-request-in-progress
+  | { kind: 'stale' } // 412 precondition-failed, 428 precondition-required
+  | { kind: 'visit-closed' } // 422 business-rule-violation
+  | { kind: 'invalid' } // 400, 422 validation-failed, idempotency-key-reused
+  | { kind: 'session-expired' } // 401
+  | { kind: 'rate-limited' } // 429
+  | { kind: 'offline' }
+  | { kind: 'error' }
+
+export function orderProblem(err: unknown): OrderProblem {
+  if (!(err instanceof ApiError)) return { kind: 'error' }
+  if (err.networkError) return { kind: 'offline' }
+  switch (err.status) {
+    case 401:
+      return { kind: 'session-expired' }
+    case 403:
+      return err.code === 'break-glass-required' ? { kind: 'restricted' } : { kind: 'forbidden' }
+    case 404:
+      return { kind: 'not-found' }
+    case 409: {
+      if (err.code === 'duplicate-order') return { kind: 'duplicate' }
+      if (err.code === 'patient-merged') return { kind: 'merged' }
+      if (err.code === 'idempotency-request-in-progress') return { kind: 'in-progress' }
+      const state = (err.problem as { currentState?: unknown }).currentState
+      return typeof state === 'string' ? { kind: 'not-a-draft', currentState: state } : { kind: 'not-a-draft' }
+    }
+    case 412:
+    case 428:
+      return { kind: 'stale' }
+    case 400:
+      return { kind: 'invalid' }
+    case 422:
+      return err.code === 'business-rule-violation' ? { kind: 'visit-closed' } : { kind: 'invalid' }
+    case 429:
+      return { kind: 'rate-limited' }
+    default:
+      return { kind: 'error' }
+  }
+}
+
+/** The words the screens show for each problem. */
+export function problemText(p: OrderProblem): string {
+  switch (p.kind) {
+    case 'restricted':
+      return "Restricted chart: open the patient's chart with break-glass access to see its orders."
+    case 'forbidden':
+      return "Your role can't do this."
+    case 'not-found':
+      return 'This visit or order was not found.'
+    case 'duplicate':
+      return 'The same test was ordered for this patient in the last 7 days.'
+    case 'merged':
+      return "This patient's record was merged into another one. Open the patient again from the search."
+    case 'not-a-draft':
+      return 'This order has already changed status, so this action no longer applies. The list was read again.'
+    case 'in-progress':
+      return 'The same request is still being processed. Wait a moment and try again.'
+    case 'stale':
+      return 'Someone changed this order since you opened it. Reload it to see the current version, then try again.'
+    case 'visit-closed':
+      return 'This visit is closed, so orders can no longer be added to it.'
+    case 'invalid':
+      return 'Some details are missing or not valid. Check them and try again.'
+    case 'session-expired':
+      return 'Your session ended. Sign in again to continue.'
+    case 'rate-limited':
+      return 'Too many requests. Wait a minute and try again.'
+    case 'offline':
+      return "Couldn't reach the server. Check your connection and try again."
+    case 'error':
+      return "Something went wrong and orders couldn't be loaded. Try again."
+  }
+}
+
+/** One order as the screens show it. */
+export interface OrderView {
+  id: string
+  display: string
+  category: Order['category']
+  priority: Order['priority']
+  status: Order['status']
+  tracking: Order['trackingStatus']
+  orderedAt?: string
+  orderedBy?: string
+  performerName?: string
+  reason?: string
+  cancelReason?: string
+  resultId?: string
+}
+
+export function toView(o: Order): OrderView {
+  return {
+    id: o.id,
+    display: o.display,
+    category: o.category,
+    priority: o.priority,
+    status: o.status,
+    tracking: o.trackingStatus,
+    ...(o.orderedAt ? { orderedAt: o.orderedAt } : {}),
+    ...(o.orderedBy ? { orderedBy: o.orderedBy.displayName } : {}),
+    ...(o.performerName ? { performerName: o.performerName } : {}),
+    ...(o.reason ? { reason: o.reason } : {}),
+    ...(o.cancelReason ? { cancelReason: o.cancelReason } : {}),
+    ...(o.resultId ? { resultId: o.resultId } : {}),
+  }
+}
+
+/** The status chip's words for each tracking status. */
+export const TRACKING_LABELS: Record<Order['trackingStatus'], string> = {
+  draft: 'Draft, not signed',
+  ordered: 'Signed',
+  sent: 'Sent to the lab',
+  received: 'Received by the lab',
+  resulted: 'Resulted',
+  cancelled: 'Cancelled',
+  error: 'Not delivered to the lab',
+}
+
+/** Words for the priority; routine needs no chip. */
+export const PRIORITY_LABELS: Record<Order['priority'], string> = {
+  routine: 'Routine',
+  urgent: 'Urgent',
+  asap: 'ASAP',
+  stat: 'STAT',
+}
+
+export type VisitOrders = { kind: 'ok'; patientId: string; orders: OrderView[] } | ({ kind: 'problem' } & { problem: OrderProblem })
+
+/** The visit's orders, drafts included, newest first (the server's order). Reads every page. */
+export async function loadVisitOrders(encounterId: string): Promise<VisitOrders> {
+  try {
+    const enc = await getEncounter(encounterId)
+    if (enc.status !== 200) throw new Error('The visit could not be read')
+    const patientId = enc.data.patientId
+    const orders: OrderView[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < 20; page++) {
+      const res = await listOrders({ patientId, encounterId, limit: 100, ...(cursor ? { cursor } : {}) })
+      const list = res.data as OrderList
+      orders.push(...list.items.map(toView))
+      if (!list.nextCursor) break
+      cursor = list.nextCursor
+    }
+    return { kind: 'ok', patientId, orders }
+  } catch (err) {
+    return { kind: 'problem', problem: orderProblem(err) }
+  }
+}
+
+export type OrderRead = { kind: 'ok'; order: OrderView; etag: string } | { kind: 'problem'; problem: OrderProblem }
+
+/** One order and its version; the next change sends exactly this version as If-Match. */
+export async function readOrder(orderId: string): Promise<OrderRead> {
+  try {
+    const res = await getOrder(orderId)
+    const etag = etagOf(res)
+    if (!etag) return { kind: 'problem', problem: { kind: 'error' } }
+    return { kind: 'ok', order: toView(res.data as Order), etag }
+  } catch (err) {
+    return { kind: 'problem', problem: orderProblem(err) }
+  }
+}
