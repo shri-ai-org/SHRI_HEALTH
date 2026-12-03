@@ -28,7 +28,7 @@ function LinkOrText({ link, children, onOpen }: { link?: AnswerLink; children: R
   const to = link ? routeForAnswerLink(link) : null
   if (!to) return <span className="min-w-0 flex-1">{children}</span>
   return (
-    <button type="button" onClick={() => onOpen(to)} className="inline-flex min-h-[32px] min-w-0 flex-1 items-center gap-[4px] text-left text-sh-text underline-offset-2 hover:underline">
+    <button type="button" onClick={() => onOpen(to)} className="inline-flex min-h-[44px] min-w-0 flex-1 items-center gap-[4px] text-left text-sh-text underline-offset-2 hover:underline">
       <span className="min-w-0 flex-1">{children}</span>
       <Icon icon={ChevronRight} size={13} className="shrink-0 text-sh-muted" />
     </button>

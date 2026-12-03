@@ -27,7 +27,7 @@ export function Sources({ sources, onOpen }: { sources: AiSourceLink[]; onOpen: 
           key={`${src.resourceId}-${j}`}
           type="button"
           onClick={() => onOpen(src)}
-          className="inline-flex min-h-[24px] items-center text-[12px] font-medium text-sh-ai underline-offset-2 hover:underline"
+          className="inline-flex min-h-[44px] items-center text-[12px] font-medium text-sh-ai underline-offset-2 hover:underline"
           aria-label={`Source: ${aiSourceLabel(src)}`}
         >
           {aiSourceLabel(src)}
@@ -49,7 +49,7 @@ export function Action({ a, view, encounterId, onOpen }: { a: SuggestedAction; v
       {view === 'confirm' && encounterId ? (
         <Pill
           variant="accent"
-          size="md"
+          size="xl"
           icon={CalendarClock}
           className="self-start"
           // The follow-up page opens pre-filled; the request is made only when the doctor sends it there.

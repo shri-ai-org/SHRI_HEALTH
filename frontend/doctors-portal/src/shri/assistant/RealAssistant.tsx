@@ -109,7 +109,7 @@ class AssistantBoundary extends Component<{ children: ReactNode }, { failed: boo
         <button
           type="button"
           onClick={() => this.setState({ failed: false })}
-          className="inline-flex min-h-[36px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
+          className="inline-flex min-h-[44px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
         >
           <Icon icon={RotateCcw} size={13} />
           Try again
@@ -271,7 +271,7 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
                         setTurns((all) => all.filter((x) => x.id !== t.id))
                         ask(t.q, t.intent)
                       }}
-                      className="inline-flex min-h-[36px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
+                      className="inline-flex min-h-[44px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
                     >
                       <Icon icon={RotateCcw} size={13} />
                       Try again
@@ -299,7 +299,7 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
           <button
             type="button"
             onClick={() => setTurns([])}
-            className="mt-[12px] inline-flex min-h-[36px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
+            className="mt-[12px] inline-flex min-h-[44px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
           >
             <Icon icon={RotateCcw} size={13} />
             New question
