@@ -122,6 +122,7 @@ def test_columns_are_found_by_name_and_a_byte_order_mark_is_ignored() -> None:
      "appears twice"),
     ('"LOINC_NUM","LONG_COMMON_NAME","STATUS"\n"99994-1","' + "x" * 501 + '","ACTIVE"\n',
      "never shortened"),
+    ('"LOINC_NUM","LONG_COMMON_NAME","STATUS"\n"99994-1","x","RETIRED"\n', "unknown status"),
 ])
 def test_a_table_in_another_shape_is_an_error_not_skipped(table: str, error: str) -> None:
     with pytest.raises(ValueError, match=error):
@@ -143,10 +144,11 @@ def test_a_file_that_isnt_the_pinned_release_is_refused(tmp_path: Path) -> None:
         fetch.local_release(pin, tmp_path / "empty")
 
 
-def test_the_pin_is_the_registered_md5_and_the_sha256_waits_for_the_file() -> None:
+def test_the_pin_is_the_registered_md5_and_the_shared_files_sha256() -> None:
     assert fetch.LOINC.file_name == "Loinc_2.83.zip" and fetch.LOINC.version == "2.83"
     assert fetch.LOINC.md5 == "057ddf203164705d5a4c3604257060a4"     # DECISIONS' register line
-    assert fetch.LOINC.sha256 is None
+    assert fetch.LOINC.sha256 == (                                   # pending Vimal's confirmation
+        "077a0718e87d8309ffe3a673f75b836a8e783dc36a646413ef97c71c12eab27e")
 
 
 def test_the_command_refuses_a_wrong_file_before_touching_the_database(

@@ -13,9 +13,15 @@ for Shri Health on 1 Dec 2026. Its conditions, as the register records them:
 
 The loader reads the main table, ``LoincTable/Loinc.csv`` in the release zip (comma-separated,
 every field quoted, a header row; a field may hold a line break). One concept per LOINC_NUM;
-the display is LONG_COMMON_NAME. A DEPRECATED code is stored inactive, never deleted (results
-keep their codes); ACTIVE, TRIAL and DISCOURAGED codes are active, and the status is kept as a
-property. Properties, one row each, when the release gives a value:
+the display is LONG_COMMON_NAME. Only that member is read: the zip's other files (about 90,
+including a same-named copy under AccessoryFiles/) are never opened, and nothing is extracted.
+What each STATUS does (rows in 2.83's 112,405):
+  ACTIVE       (99,737)  stored active
+  TRIAL        ( 5,436)  stored active
+  DISCOURAGED  ( 2,224)  stored active
+  DEPRECATED   ( 5,008)  stored inactive, never deleted (results keep their codes)
+  anything else          the whole release is refused (a new status is a reviewed change)
+The status is also kept as a property. Properties, one row each, when the release gives a value:
   component           COMPONENT            ("Hemoglobin A1c/Hemoglobin.total")
   property            PROPERTY             ("MFr")
   time_aspect         TIME_ASPCT           ("Pt")
@@ -65,6 +71,7 @@ PROPERTIES = (("component", "COMPONENT"), ("property", "PROPERTY"),
 #: The name shown, first one the row has: LONG_COMMON_NAME always, in a released table.
 DISPLAY_COLUMNS = ("LONG_COMMON_NAME", "DISPLAYNAME", "SHORTNAME", "COMPONENT")
 REQUIRED = ("LOINC_NUM", "STATUS", "LONG_COMMON_NAME")
+ACTIVE_STATUSES = frozenset({"ACTIVE", "TRIAL", "DISCOURAGED"})
 INACTIVE_STATUSES = frozenset({"DEPRECATED"})
 _CODE = re.compile(r"^\d{1,8}-\d$")
 #: admin.concept.code, admin.concept.display, admin.concept_property.value.
@@ -128,6 +135,8 @@ def read_table(lines: Iterable[str]) -> Iterator[Code]:
         status = get(row, "STATUS").upper()
         if not display or not status:
             raise ValueError(f"{TABLE} row {number}: {code} has no name or no status")
+        if status not in ACTIVE_STATUSES | INACTIVE_STATUSES:
+            raise ValueError(f"{TABLE} row {number}: {code} has an unknown status {status!r}")
         props = tuple((name, value) for name, column in PROPERTIES
                       if (value := get(row, column)))
         for value in (display, *(v for _, v in props)):

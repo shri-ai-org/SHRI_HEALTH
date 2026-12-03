@@ -64,13 +64,14 @@ class LocalPinned:
 
 
 #: LOINC 2.83, released 2026-08-19 (Regenstrief). The MD5 is the file's, as the licence
-#: register records it (DECISIONS, the LOINC 2.83 line). The SHA-256 is to record from the
-#: file Vimal shares: computed from that file once its MD5 matches, and pinned here in the
-#: loader's PR. **Both must match.** Until the SHA-256 is pinned, nothing loads (fail closed):
-#: an MD5 alone guards against a wrong or damaged file, not a crafted one.
+#: register records it (DECISIONS, the LOINC 2.83 line). The SHA-256 was computed from the
+#: shared file once its MD5 matched (3 Dec 2026); it is **pending Vimal's confirmation** and
+#: goes into the register line with it. **Both must match.** A pin without a SHA-256 loads
+#: nothing (fail closed): an MD5 alone guards against a wrong or damaged file, not a crafted one.
 LOINC = LocalPinned("Loinc_2.83.zip", "2.83", date(2026, 8, 19),
                     md5="057ddf203164705d5a4c3604257060a4",
-                    sha256=None)    # to record from the file Vimal shares
+                    # pending Vimal's confirmation (#85)
+                    sha256="077a0718e87d8309ffe3a673f75b836a8e783dc36a646413ef97c71c12eab27e")
 
 
 class NotInCache(Exception):
