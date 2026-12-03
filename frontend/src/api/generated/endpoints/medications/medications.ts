@@ -29,6 +29,7 @@ import type {
   Medication,
   MedicationCreate,
   MedicationList,
+  MedicationRuleAlertList,
   NotFoundResponse,
   PharmacyList,
   PreconditionFailedResponse,
@@ -302,6 +303,69 @@ return apiFetch<recordMedicationResponse>(getRecordMedicationUrl(patientId),
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(medicationCreate)
+  }
+);}
+
+
+export type listMedicationAlertsResponse200 = {
+  data: MedicationRuleAlertList
+  status: 200
+}
+
+export type listMedicationAlertsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listMedicationAlertsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listMedicationAlertsResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listMedicationAlertsResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listMedicationAlertsResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listMedicationAlertsResponseSuccess = (listMedicationAlertsResponse200) & {
+  headers: Headers;
+};
+export type listMedicationAlertsResponseError = (listMedicationAlertsResponse401 | listMedicationAlertsResponse403 | listMedicationAlertsResponse404 | listMedicationAlertsResponse429 | listMedicationAlertsResponse500) & {
+  headers: Headers;
+};
+
+export type listMedicationAlertsResponse = (listMedicationAlertsResponseSuccess | listMedicationAlertsResponseError)
+
+export const getListMedicationAlertsUrl = (patientId: Id,) => {
+
+
+
+
+  return `/patients/${patientId}/medication-alerts`
+}
+
+/**
+ * Medication intelligence (D127): the fixed medication rules run on the patient's active medication list against their latest results, for example metformin against eGFR (below 45 `review`, below 30 `stop`, per the FDA label) and an ACE inhibitor or ARB with a falling eGFR or a high potassium. **Fixed rules in code, each with its tests; never AI** (D99): the Copilot only explains their results (`createChartQuestion` with `medication-concerns`), and never adds, ranks or suppresses one. Each alert names its rule, the medication, the result behind it and its public-domain source. Computed on every read; nothing is stored. Thresholds are confirmed by the clinical advisors (Q38). Read-only: a prescription's own safety check still runs at signing (`POST /prescriptions/{prescriptionId}/safety-check`). **Each rule reads its results through their own module's service with the caller's permissions** (`results:read`), facility scope and restricted-chart check; a rule whose inputs the caller may not read is not run, and the list says `partial: true`. An alert never reveals a result the caller could not open directly.
+ * @summary Run the medication rules on a patient's current medications
+ */
+export const listMedicationAlerts = async (patientId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<listMedicationAlertsResponse> => {
+
+  return apiFetch<listMedicationAlertsResponse>(getListMedicationAlertsUrl(patientId),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 
