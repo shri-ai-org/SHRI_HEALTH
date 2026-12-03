@@ -64,3 +64,9 @@ def test_a_comparison_needs_a_decimal_and_bad_dates_are_left_out() -> None:
 def test_a_reply_outside_the_schema_is_rejected() -> None:
     assert ht.terms("not json") is None
     assert ht.terms([1, 2]) is None
+
+
+def test_the_prompt_carries_the_shared_data_rule() -> None:
+    from app.modules.ai.prompts import DATA_RULE
+    system, _ = ht.render("diabetics", dt.date(2026, 12, 1))
+    assert DATA_RULE in system["content"]

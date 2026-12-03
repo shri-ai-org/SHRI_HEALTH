@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .output import DROP, prune
+from .prompts import system_message
 
 PROMPT_CODE = "history-search-translation"
 MAX_OUTPUT_TOKENS = 1024
@@ -93,7 +94,7 @@ class Mapped:
 
 def render(text: str, today: dt.date) -> list[dict[str, str]]:
     """System, then the typed text alone, with today's date for relative dates."""
-    return [{"role": "system", "content": TRANSLATE_V1},
+    return [system_message(TRANSLATE_V1),
             {"role": "user", "content": f"Today: {today.isoformat()}.\nSearch: {text}"}]
 
 
