@@ -132,6 +132,7 @@ TAGS: dict[str, str] = {
     "schedule_availability_rule": P0,
     "schedule_exception": P0,
     "smart_phrase": P0,
+    "todo_note": P0,
     "user_alert_suppression": P0,
     "user_favorite": P0,
     "visit_flow_event": P0,

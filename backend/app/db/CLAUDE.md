@@ -270,6 +270,22 @@ chart read. Every item carries `kind`, `resource_type`, `resource_id` and `date`
   and the results of a `PSY` report. Visits and vitals only at the user's facilities.
 - A merged chart reads as one (`chart_patient_ids()`, `Timeline.chart_patient_ids`).
 
+**The to-do notes, `app.db.todo_notes`** (D128; #508's `listTodoNotes`, `createTodoNote`,
+`updateTodoNote`; migration 0037), on the same rules (the request's session, never commits):
+- `list_todo_notes(db, done=False, limit=50, offset=0)` returns a `TodoNotePage` (`items`,
+  `next_offset`, None on the last page): open notes by due date (none last), then oldest first;
+  done ones most recently ticked off first; `done=None` both, open first. Limit 1 to 100.
+- `create_todo_note(db, text, due_date=None)`: `TooManyOpenNotes` (an `InvalidInput`, the
+  contract's `422 business-rule-violation`) past 200 open notes.
+- `update_todo_note(db, note_id, TodoNoteChanges(...), if_version=)`: merge-patch fields
+  (`UNSET` leaves one alone, `due_date=None` clears it); `StaleVersion` (412),
+  `ResourceNotFound` (404, also for another user's note). Ticking off sets `done_at`, reopening
+  clears it; a change that changes nothing keeps the version.
+- The owner is always `app.current_user_id`, never an argument; a session without a user sees
+  no notes and adds none. The text is stored trimmed, 1 to 500 characters (`InvalidInput` at
+  `field="text"`), and never appears in a log, an exception or a `repr`. `version` is the
+  integer the database bumps; the API sends it as `W/"n"`.
+
 ## Conventions for the repositories (Vimal's review of #45)
 
 How some contract shapes are stored. The property-to-column pairs a generator cannot infer are
@@ -490,6 +506,13 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
 - **Change requests (D91):** `admin.portal_change_request`. The patient inserts it pending; the
   front desk sets `status`, `decided_at`, `decided_by_user_id` and `decision_note`. What was
   asked never changes, and a decided request is final.
+- **To-do notes (D128, migration 0037):** `admin.todo_note`, one user's own notes. Besides the
+  clinic policy, a RESTRICTIVE policy `owner_only` for shri_app (`gen_db_rules.OWNER_ONLY`)
+  shows and lets it write only rows whose `user_id` is `app.current_user_id`: no other user,
+  ADM included, reads or changes one, and a system session sees none. shri_app may select,
+  insert and update, never delete; no other role has any privilege. `done_at` is set exactly
+  while `done` (`ck_todo_note_done_has_time`); the owner and `created_at` never change; `version`
+  is the ETag, bumped by the database (A41). The contract's `dueDate` is `due_date`.
 - **Online booking (A50 (3)):** `admin.online_booking_setting`, one per practice, `version` the
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.
   `admin.online_bookable_type` holds the visit types bookable at each facility; delete a row to

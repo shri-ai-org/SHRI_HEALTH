@@ -748,6 +748,28 @@ CREATE TABLE admin.user_alert_suppression (
 
 CREATE INDEX ix_user_alert_suppression_tenant_id ON admin.user_alert_suppression (tenant_id);
 
+CREATE TABLE admin.todo_note (
+	user_id UUID NOT NULL, 
+	text VARCHAR(500) NOT NULL, 
+	due_date DATE, 
+	done BOOLEAN DEFAULT false NOT NULL, 
+	done_at TIMESTAMP WITH TIME ZONE, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	version INTEGER DEFAULT 1 NOT NULL, 
+	CONSTRAINT pk_todo_note PRIMARY KEY (id), 
+	CONSTRAINT ck_todo_note_text_given CHECK (length(trim(text)) >= 1), 
+	CONSTRAINT ck_todo_note_done_has_time CHECK (done = (done_at IS NOT NULL)), 
+	CONSTRAINT fk_todo_note_user_id_app_user FOREIGN KEY(user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_todo_note_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_todo_note_tenant_id ON admin.todo_note (tenant_id);
+
+CREATE INDEX ix_todo_note_user_id_done_due_date ON admin.todo_note (user_id, done, due_date);
+
 CREATE TABLE admin.practice_payer (
 	payer_id UUID NOT NULL, 
 	is_active BOOLEAN DEFAULT true NOT NULL, 

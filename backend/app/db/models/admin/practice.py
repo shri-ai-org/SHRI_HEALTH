@@ -669,3 +669,30 @@ class WorkItemEvent(Base, AdminMixin):
     comment: Mapped[str | None] = mapped_column(Text)
     occurred_at: Mapped[datetime] = mapped_column(nullable=False)
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("admin.app_user.id"))
+
+
+#: ``text`` is a column name in TodoNote, so its class body can't call sqlalchemy's text().
+_FALSE = text("false")
+
+
+class TodoNote(Base, UUIDPKMixin, TenantMixin, TimestampMixin, VersionedMixin):
+    """A signed-in user's own to-do note (D128; #508's listTodoNotes, createTodoNote,
+    updateTodoNote; migration 0037). Free text that may hold clinical words: only its owner
+    reads or writes it, through the RESTRICTIVE policy ``owner_only`` for shri_app
+    (``gen_db_rules.OWNER_ONLY``), so no other user, ADM included, sees it. Never logged.
+    Nothing is deleted (no DELETE privilege): a done note leaves the open list. ``done_at`` is
+    when it was ticked off, set exactly while ``done``; ``version`` is the ETag for ``If-Match``,
+    bumped by the database on every update (A41). The owner never changes."""
+    __tablename__ = "todo_note"
+    __table_args__ = (
+        CheckConstraint("length(trim(text)) >= 1", name="text_given"),
+        CheckConstraint("done = (done_at IS NOT NULL)", name="done_has_time"),
+        Index("ix_todo_note_user_id_done_due_date", "user_id", "done", "due_date"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.app_user.id"), nullable=False)
+    text: Mapped[str] = mapped_column(String(500), nullable=False)
+    due_date: Mapped[date | None]
+    done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
+                                       server_default=_FALSE)
+    done_at: Mapped[datetime | None]
