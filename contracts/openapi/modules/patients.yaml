@@ -4206,7 +4206,8 @@ components:
           description: Cursor for the next page. Absent on the last page.
           x-phi: none
     HistorySearchCondition:
-      description: A diagnosis or problem, by ICD-10-CM code (D125).
+      description: A diagnosis or problem, by ICD-10-CM code (D125). It matches the patient's **active problem-list entries**
+        and the **diagnoses of finished visits**; entered-in-error records never count.
       type: object
       additionalProperties: false
       required:
@@ -4252,8 +4253,9 @@ components:
           description: True for active medications only.
           x-phi: none
     HistorySearchLab:
-      description: 'A lab result, by LOINC code (D125), optionally with a comparison and a date window. Final, amended or
-        corrected results only; entered-in-error results never count.'
+      description: 'A lab result, by LOINC code (D125), optionally with a comparison and a date window. A comparison needs
+        all three of `comparator`, `value` and `unit` (a lab value always carries its unit); results in another unit don''t
+        match. Final, amended or corrected results only; entered-in-error results never count.'
       type: object
       additionalProperties: false
       required:
@@ -4302,8 +4304,16 @@ components:
         latestOnly:
           type: boolean
           default: false
-          description: True to compare only each patient's latest result in the window; otherwise any result in it.
+          description: True to compare only each patient's **latest result within the window** (`from`..`to`); otherwise any
+            result in it.
           x-phi: none
+      dependentRequired:
+        value:
+        - comparator
+        - unit
+        comparator:
+        - value
+        - unit
     HistorySearchFilter:
       description: 'The structured filter (D125): every listed condition must match. At least one item in all. The screen
         shows each item as an editable chip.'
@@ -4338,8 +4348,17 @@ components:
             type: string
             minLength: 2
             maxLength: 100
-          description: Words that must appear in a visit's reason, as literal text (no wildcards).
+          description: Words that must appear in a visit's reason, as literal text (no wildcards), for visits in `visitReasonsFrom`..`visitReasonsTo`
+            when given.
           x-phi: clinical
+        visitReasonsFrom:
+          $ref: ../components/schemas/Date.yaml
+          description: Visits on or after this date, for `visitReasons` (facility time zone, D40).
+          x-phi: none
+        visitReasonsTo:
+          $ref: ../components/schemas/Date.yaml
+          description: Visits on or before this date, for `visitReasons`.
+          x-phi: none
     HistorySearchRequest:
       description: A history search (D125).
       type: object

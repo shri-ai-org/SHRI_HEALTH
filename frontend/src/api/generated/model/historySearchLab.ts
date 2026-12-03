@@ -18,7 +18,7 @@ import type { Date } from './date';
 import type { HistorySearchLabComparator } from './historySearchLabComparator';
 
 /**
- * A lab result, by LOINC code (D125), optionally with a comparison and a date window. Final, amended or corrected results only; entered-in-error results never count.
+ * A lab result, by LOINC code (D125), optionally with a comparison and a date window. A comparison needs all three of `comparator`, `value` and `unit` (a lab value always carries its unit); results in another unit don't match. Final, amended or corrected results only; entered-in-error results never count.
  */
 export interface HistorySearchLab {
   /**
@@ -49,6 +49,6 @@ export interface HistorySearchLab {
   from?: Date;
   /** Results on or before this date. */
   to?: Date;
-  /** True to compare only each patient's latest result in the window; otherwise any result in it. */
+  /** True to compare only each patient's **latest result within the window** (`from`..`to`); otherwise any result in it. */
   latestOnly?: boolean;
 }

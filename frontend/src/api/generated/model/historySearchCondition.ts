@@ -16,7 +16,7 @@
  */
 
 /**
- * A diagnosis or problem, by ICD-10-CM code (D125).
+ * A diagnosis or problem, by ICD-10-CM code (D125). It matches the patient's **active problem-list entries** and the **diagnoses of finished visits**; entered-in-error records never count.
  */
 export interface HistorySearchCondition {
   /**

@@ -14,6 +14,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft.1
  */
+import type { Date } from './date';
 import type { HistorySearchCondition } from './historySearchCondition';
 import type { HistorySearchLab } from './historySearchLab';
 import type { HistorySearchMedication } from './historySearchMedication';
@@ -38,10 +39,14 @@ export interface HistorySearchFilter {
      */
   labs?: HistorySearchLab[];
   /**
-     * Words that must appear in a visit's reason, as literal text (no wildcards).
+     * Words that must appear in a visit's reason, as literal text (no wildcards), for visits in `visitReasonsFrom`..`visitReasonsTo` when given.
      * @maxItems 5
      * @items.minLength 2
      * @items.maxLength 100
      */
   visitReasons?: string[];
+  /** Visits on or after this date, for `visitReasons` (facility time zone, D40). */
+  visitReasonsFrom?: Date;
+  /** Visits on or before this date, for `visitReasons`. */
+  visitReasonsTo?: Date;
 }
