@@ -106,7 +106,7 @@ test('MOCKED AI: a restricted chart says "Restricted chart"; a clinic switch tha
   await page.getByRole('button', { name: 'How is the HbA1c trending?' }).click()
   await expect(page.getByRole('alert').filter({ hasText: 'Restricted chart.' })).toBeVisible()
   refusal = { status: 409, body: { type: 'about:blank', title: 'Conflict', status: 409, code: 'feature-disabled', feature: 'order-suggestion' } }
-  await page.getByLabel('Ask the assistant').fill('What follow-up is due?')
+  await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('What follow-up is due?')
   await page.getByRole('button', { name: 'Ask' }).click()
   await expect(page.getByRole('alert').filter({ hasText: 'The practice has turned off “Order suggestions”' })).toBeVisible()
 })

@@ -130,10 +130,14 @@ interface ConversationProps {
   /** The data layer; tests pass their own. */
   ask?: typeof askCopilot
   suggest?: typeof copilotSuggestions
+  /** The development preview names its own patient, visit and role instead of the address and sign-in. */
+  context?: ChartContext
+  prescriber?: boolean
 }
 
-function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copilotSuggestions }: ConversationProps) {
-  const ctx = useChartContext()
+function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copilotSuggestions, context, prescriber: asPrescriber }: ConversationProps) {
+  const fromAddress = useChartContext()
+  const ctx = context ?? fromAddress
   const navigate = useNavigate()
   const [turns, setTurns] = useState<Turn[]>([])
   const [starters, setStarters] = useState<Suggestion[]>([])
@@ -142,7 +146,7 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
   const answerRef = useRef<HTMLDivElement>(null)
   const [focusTurn, setFocusTurn] = useState<number | null>(null)
   /** MD and APP may create drafts (D127); the server's `canCreateDraft` must agree too. */
-  const prescriber = signedInUser()?.roles.some((r) => r === 'MD' || r === 'APP') ?? false
+  const prescriber = asPrescriber ?? signedInUser()?.roles.some((r) => r === 'MD' || r === 'APP') ?? false
   /** A role whose AI is switched off (403 permission-denied) loses the AI part for this session. */
   const switchedOff = turns.some((t) => t.outcome?.kind === 'switched-off')
 
