@@ -369,6 +369,152 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
           description: 500. `internal-error` (unexpected error).
+  /auth/password-help:
+    post:
+      operationId: requestPasswordHelp
+      summary: Ask for help with a forgotten password (staff)
+      description: '**Demo servers only (D123).** The staff "Forgot password?" form, reached from the link on Keycloak''s sign-in page. The user gives a username or email (`login`, an identifier only); an ADM approves or declines the request in the front office (`approvePasswordResetRequest`), and on approval Keycloak sends its own reset email (`execute-actions-email`, UPDATE_PASSWORD, short lifespan; Mailpit on demo servers). Our API never sees a password or a reset link (D3). **Same answer for any valid input:** `200` with a one-time `statusToken`, whether or not the account exists or already has an open request, so the form can''t be used to probe accounts; a request for no account reads `waiting` until it expires. One open request per account. The token is returned once, kept by the page (the URL fragment or memory, never a query string), and read back only in a POST body (`getPasswordHelpStatus`); only its hash is stored, and it expires with the request after 24 hours. Public: no session yet, so the `Origin` header must be the app''s host instead of a CSRF token; rate-limited per IP and per login, the limiter keeping only a keyed hash of the login, never the login itself (as D96 does for the email). `404` unless the server runs with `SHRI_DEMO=true` and password help switched on (never in production). Audited as `security`, actor `anonymous`; the login is never logged.'
+      tags:
+        - platform
+      x-owner: thulasi
+      x-permission: public
+      x-audit:
+        action: C
+        category: security
+        actor: anonymous
+      x-idempotency: required
+      x-storage: admin
+      x-release: P1
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordHelpRequest'
+            examples:
+              byUsername:
+                summary: By username
+                value:
+                  login: demo.ma
+      responses:
+        '200':
+          description: 200. Received. The same answer for any valid input; the token is shown only here.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordHelpReceipt'
+              examples:
+                received:
+                  summary: Received
+                  value:
+                    statusToken: ph-example-token-01
+                    expiresAt: '2035-11-21T09:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (the Idempotency-Key header is required).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `csrf-check-failed` (the `Origin` header is missing or is not the app's host).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (password help is off on this server).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (the body doesn't match the schema); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests from this address or for this login).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /auth/password-help/status:
+    post:
+      operationId: getPasswordHelpStatus
+      summary: Read a password-help request's status (staff)
+      description: |-
+        **Demo servers only (D123).** The status page of `requestPasswordHelp`: informational only, with no password action,
+          so it can't become a takeover link. The token goes in the body, never in a URL (D13). `waiting` (not decided yet,
+          also for a request that matched no account), `approved` ("check your email for a link to set a new password"), `declined`,
+          `expired` (24 hours passed, or the link's own lifespan), and `unavailable` for a token that is unknown or malformed;
+          the answer never says whether an account exists. Public, `Origin`-checked and rate-limited per IP, like the request.
+          Not audited (it reads no account data).
+      tags:
+        - platform
+      x-owner: thulasi
+      x-permission: public
+      x-audit:
+        action: R
+        category: none
+        actor: anonymous
+      x-storage: admin
+      x-release: P1
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordHelpStatusQuery'
+            examples:
+              read:
+                summary: Read the status
+                value:
+                  statusToken: ph-example-token-01
+      responses:
+        '200':
+          description: 200. The request's status.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordHelpStatus'
+              examples:
+                waiting:
+                  summary: Waiting for the administrator
+                  value:
+                    status: waiting
+                    expiresAt: '2035-11-21T09:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `csrf-check-failed` (the `Origin` header is missing or is not the app's host).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (password help is off on this server).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (the body doesn't match the schema).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests from this address).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
   /me:
     get:
       operationId: getMe
@@ -1199,6 +1345,239 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (a body field or a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /password-reset-requests:
+    get:
+      operationId: listPasswordResetRequests
+      summary: List password-help requests
+      description: |-
+        **Demo servers only (D123).** The password-help requests of staff and patients for the administrator's approval screen in the front office admin area: pending
+          first, then newest. Each names the account and how it was asked for, masked: a mobile number shows only its last
+          4 digits, never the whole number. The request's IP shows only its prefix (/24 for IPv4, /48 for IPv6). A request
+          that matched no account is never listed. ADM only. Audited as `security`.
+      tags:
+        - platform
+      x-owner: thulasi
+      x-permission: password-resets:read
+      x-audit:
+        action: R
+        category: security
+      x-storage: admin
+      x-release: P1
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Only requests in this status. All statuses when absent.
+          schema:
+            $ref: '#/components/schemas/PasswordResetRequestStatus'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 200. One page of requests, pending first, then newest.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordResetRequestList'
+              examples:
+                pending:
+                  summary: One pending request
+                  value:
+                    items:
+                      - id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        realm: patient
+                        accountDisplayName: Kaia401 Lindgren118
+                        requestedWith:
+                          kind: mobile
+                          display: •••• 0142
+                        requestedAt: '2035-11-20T09:30:00Z'
+                        expiresAt: '2035-11-21T09:30:00Z'
+                        requestIpPrefix: 203.0.113.0/24
+                        status: pending
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `invalid-cursor` (the cursor is expired or tampered with).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `password-resets:read`).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (password help is off on this server).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /password-reset-requests/{resetRequestId}/approve:
+    parameters:
+      - name: resetRequestId
+        in: path
+        required: true
+        description: The password-help request's ID (named so no credential-like word is in the URL).
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      operationId: approvePasswordResetRequest
+      summary: Approve a password-help request
+      description: |-
+        **Demo servers only (D123).** Approves a pending request: core asks Keycloak to send its own reset email to the account's
+          email (`execute-actions-email`, UPDATE_PASSWORD, short lifespan; Mailpit on demo servers), and the requester's status
+          page reads `approved`. The API never sees the password or the link (D3). Only a `pending` request can be approved;
+          anything else is `409` with its `currentState`. ADM only. Audited as `security`.
+      tags:
+        - platform
+      x-owner: thulasi
+      x-permission: password-resets:approve
+      x-audit:
+        action: U
+        category: security
+      x-idempotency: required
+      x-storage: admin
+      x-release: P1
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: 200. Approved; Keycloak's reset email is on its way.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordResetRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `idempotency-key-missing` (the Idempotency-Key header is required).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `password-resets:approve`); `csrf-check-failed`.
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such request in this clinic, or password help is off on this server).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `invalid-state-transition` (the request isn't pending; `currentState` says what it is); `idempotency-request-in-progress`.
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `idempotency-key-reused` (the Idempotency-Key was used with a different request).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+          description: 503. `service-unavailable` (Keycloak didn't accept the reset email; the request stays pending).
+  /password-reset-requests/{resetRequestId}/decline:
+    parameters:
+      - name: resetRequestId
+        in: path
+        required: true
+        description: The password-help request's ID (named so no credential-like word is in the URL).
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      operationId: declinePasswordResetRequest
+      summary: Decline a password-help request
+      description: '**Demo servers only (D123).** Declines a pending request with a reason from a fixed list; nothing is sent, and the requester''s status page reads `declined` (never the reason). Only a `pending` request can be declined; anything else is `409` with its `currentState`. ADM only. Audited as `security`.'
+      tags:
+        - platform
+      x-owner: thulasi
+      x-permission: password-resets:approve
+      x-audit:
+        action: U
+        category: security
+      x-idempotency: required
+      x-storage: admin
+      x-release: P1
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetDecline'
+            examples:
+              notConfirmed:
+                summary: Identity not confirmed
+                value:
+                  reasonCode: identity-not-confirmed
+      responses:
+        '200':
+          description: 200. Declined.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordResetRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing`.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `password-resets:approve`); `csrf-check-failed`.
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such request in this clinic, or password help is off on this server).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `invalid-state-transition` (the request isn't pending; `currentState` says what it is); `idempotency-request-in-progress`.
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (`reasonCode` is missing or not on the list); `idempotency-key-reused`.
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -4101,7 +4480,7 @@ paths:
     post:
       operationId: createPortalInvitation
       summary: Issue a portal invitation
-      description: 'Issues a single-use invitation code after the front desk has checked the patient''s photo ID in person (ADR-0013 §3, D85). One active invitation per patient: issuing a new one revokes the old one. The code is in the response only. Refused while the patient already has an account (one account per chart in P1). Batch B8a (D89).'
+      description: 'Invites the patient to the portal by email (D124, amending D85 and ADR-0013 §3), after the front desk has checked the patient''s photo ID in person. The invitation goes to the email address on the chart, never to one typed here; a chart with no email is refused (`422`, `errors` names `/email`) until the front desk adds one. The email carries only the clinic''s name and a single-use link valid for 7 days (D81: no clinical information); the link''s token is stored only as a hash and is never shown, logged or returned. It is queued through the outbox in the same transaction (partner `notification`, D25) and sent by the email sender: Brevo for the team''s own addresses, Mailpit for everyone else on demo and development servers. One active invitation per patient: inviting again replaces the open one. Refused while the patient already has a portal account (one account per chart). The invitation only ever creates the portal account for this chart, never a new chart. Batch B8a (D89).'
       x-owner: vimal
       x-permission: portal-invitations:create
       x-audit:
@@ -4136,7 +4515,7 @@ paths:
                   idChecked: true
       responses:
         '201':
-          description: Created. The invitation with its code, shown once.
+          description: Created. The invitation, sent; never its link or token.
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -4158,9 +4537,9 @@ paths:
                   summary: Issued
                   value:
                     id: e6f7a8b9-c0d1-4e2f-8a3b-4c5d6e7f8a9b
-                    code: K7Q2-9MZD-4TXH
-                    issuedAt: '2026-11-03T14:30:00Z'
-                    expiresAt: '2035-01-01T14:30:00Z'
+                    sentTo: k•••@example.com
+                    issuedAt: '2035-01-01T14:30:00Z'
+                    expiresAt: '2035-01-08T14:30:00Z'
         '400':
           $ref: '#/components/responses/BadRequest'
           description: 400. `malformed-request` (the body is not parseable JSON).
@@ -4178,7 +4557,7 @@ paths:
           description: 409. `patient-merged` (the patient was merged into another record); `invalid-state-transition` (the patient already has a portal account; the problem carries `currentState`).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-          description: 422. `validation-failed` (a body field or a parameter is invalid).
+          description: 422. `validation-failed` (a body field or a parameter is invalid); `business-rule-violation` (`errors` names `/email` `required`, because the chart has no email address to send the invitation to).
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -4187,7 +4566,7 @@ paths:
           description: 500. `internal-error` (unexpected error).
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-          description: '503. `service-unavailable` (portal invitations are not set up on this server: the invitation secret is not configured).'
+          description: '503. `service-unavailable` (portal invitations are not set up on this server: the invitation secret or the email sender is not configured).'
       tags:
         - patients
   /patients/{patientId}/portal-invitations/{invitationId}/revoke:
@@ -4207,7 +4586,7 @@ paths:
     post:
       operationId: revokePortalInvitation
       summary: Revoke a portal invitation
-      description: Revokes an unused invitation, for example when the printout was lost. Repeating it changes nothing. Batch B8a (D89).
+      description: Revokes an unused invitation, for example when it went to an old email address; its link stops working at once. Repeating it changes nothing. Batch B8a (D89).
       x-owner: vimal
       x-permission: portal-invitations:revoke
       x-audit:
@@ -5053,7 +5432,7 @@ paths:
     get:
       operationId: listPreRegistrations
       summary: List pre-registrations
-      description: 'The front desk''s queue of pre-registrations (D96), oldest first; pending by default. The queue is the clinic''s: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`.'
+      description: 'The front desk''s queue of pre-registrations (D96), oldest first; pending by default. The queue is the clinic''s: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`. For an accepted request whose chart is restricted, a user who may not open that chart (no break-glass grant, not on the care team; D37) gets the chart''s summary fields only (`patient`, SECURITY_MODEL §5.2), with `restricted: true` and no `details`; no break-glass is asked for. Each read is audited naming the patients of the accepted requests returned.'
       tags:
         - patients
       x-owner: vimal
@@ -5061,6 +5440,7 @@ paths:
       x-audit:
         action: R
         category: phi-read
+        patient: result
       x-storage: admin
       x-release: P1
       security:
@@ -5127,6 +5507,7 @@ paths:
                             groupNumber: TEST-GRP-7
                           reasonForVisit: New patient, annual checkup.
                         entrySource: patient-reported
+                        restricted: false
                         submittedAt: '2026-11-18T09:12:00Z'
                         deleteAfter: '2026-12-18T09:12:00Z'
         '400':
@@ -5158,7 +5539,7 @@ paths:
     get:
       operationId: getPreRegistration
       summary: Get a pre-registration
-      description: 'One pre-registration (D96). The queue is the clinic''s: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`.'
+      description: 'One pre-registration (D96). The queue is the clinic''s: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`. For an accepted request whose chart is restricted, a user who may not open that chart (no break-glass grant, not on the care team; D37) gets the chart''s summary fields only (`patient`, SECURITY_MODEL §5.2), with `restricted: true` and no `details`; no break-glass is asked for. Each read is audited naming the patients of the accepted requests returned.'
       tags:
         - patients
       x-owner: vimal
@@ -5166,6 +5547,7 @@ paths:
       x-audit:
         action: R
         category: phi-read
+        patient: result
       x-storage: admin
       x-release: P1
       security:
@@ -5217,8 +5599,36 @@ paths:
                         groupNumber: TEST-GRP-7
                       reasonForVisit: New patient, annual checkup.
                     entrySource: patient-reported
+                    restricted: false
                     submittedAt: '2026-11-18T09:12:00Z'
                     deleteAfter: '2026-12-18T09:12:00Z'
+                acceptedRestricted:
+                  summary: Accepted, restricted chart, read by a user who may not open it
+                  value:
+                    id: a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d
+                    status: accepted
+                    entrySource: patient-reported
+                    restricted: true
+                    patient:
+                      id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      name:
+                        given:
+                          - Kaia401
+                        family: Lindgren118
+                      birthDate: '1990-03-14'
+                      gender: female
+                      mrn: TEST-000042
+                      phoneLast4: '0142'
+                      restricted: true
+                      active: true
+                    submittedAt: '2026-11-18T09:12:00Z'
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    decidedAt: '2026-11-20T14:02:00Z'
+                    decidedBy: d0000000-0000-4000-8000-000000000001
+                    identityCheck:
+                      idDocumentType: drivers-license
+                      verifiedBy: d0000000-0000-4000-8000-000000000001
+                      verifiedAt: '2026-11-20T14:02:00Z'
         '401':
           $ref: '#/components/responses/Unauthorized'
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
@@ -5332,6 +5742,7 @@ paths:
                         groupNumber: TEST-GRP-7
                       reasonForVisit: New patient, annual checkup.
                     entrySource: patient-reported
+                    restricted: false
                     submittedAt: '2026-11-18T09:12:00Z'
                     patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
                     decidedAt: '2026-11-20T14:02:00Z'
@@ -5451,6 +5862,7 @@ paths:
                         groupNumber: TEST-GRP-7
                       reasonForVisit: New patient, annual checkup.
                     entrySource: patient-reported
+                    restricted: false
                     submittedAt: '2026-11-18T09:12:00Z'
                     deleteAfter: '2026-12-18T10:00:00Z'
                     decidedAt: '2026-11-18T10:00:00Z'
@@ -11550,6 +11962,85 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (a body field or a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /patients/{patientId}/care-gaps:
+    parameters:
+      - name: patientId
+        in: path
+        required: true
+        description: Patient ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      operationId: listCareGaps
+      summary: Run the care-gap rules on a patient's chart
+      description: 'Care gaps (D127): the fixed care-gap rules (`admin.care_gaps()`, #484) run on the chart: for diabetes, HbA1c every 6 months; urine albumin-creatinine ratio, kidney function, eye exam, foot exam and lipids every 12 months; blood pressure at every visit; preventive, the influenza vaccine yearly (CDC/ACIP), the pneumococcal vaccine from 65 and colorectal screening from 45 to 75 (USPSTF). **Fixed rules in code, each with its tests; never AI** (D99): the Copilot only explains their results (`createChartQuestion` with `care-gaps`) and never adds, ranks or suppresses one. Each rule that applies is returned with its status, why it applies, when it was last and is next due, the records behind it, its public-domain source and its review status; the ADA Standards of Care are not used. Computed on every read; nothing is stored. Entered-in-error records never count. Intervals are confirmed by the clinical advisors (Q38). **Each rule reads its inputs through their own module''s service with the caller''s permissions, facility scope and restricted-chart check** (for example results need `results:read`, procedures and immunizations their own read permissions); a rule whose inputs the caller may not read is not run, is left out, and the list says `partial: true`. A gap never reveals a record the caller could not open directly.'
+      tags:
+        - history
+      x-owner: anand
+      x-permission: problems:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: patientId
+      x-storage: clinical
+      x-release: P0
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The rule results.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CareGapList'
+              examples:
+                eyeExam:
+                  summary: An overdue diabetic eye exam
+                  value:
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    evaluatedAt: '2026-12-01T16:00:00Z'
+                    partial: false
+                    gaps:
+                      - ruleId: diabetes-eye-exam
+                        title: Diabetic eye exam
+                        status: overdue
+                        statusReason: Last diabetic eye exam more than 12 months ago.
+                        lastDoneDate: '2024-08-20'
+                        nextDueDate: '2025-08-20'
+                        evidence:
+                          - resourceType: Procedure
+                            resourceId: 9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a
+                        populationEvidence:
+                          - resourceType: Condition
+                            resourceId: 0e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b
+                        source:
+                          text: NIH (NIDDK)
+                          citation: Diabetic eye disease, NIDDK
+                        reviewStatus: to-be-reviewed-by-a-clinician
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `problems:read`); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such patient in this clinic or the user's facilities).
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -24165,8 +24656,8 @@ paths:
   /portal/enrollments:
     post:
       operationId: enrollInPortal
-      summary: Enroll with an invitation code
-      description: 'Redeems a front-desk invitation code (ADR-0013 §3, D85): with the matching date of birth it creates the patient realm account for the email given, links it to the chart once, and the realm sends its "set up your account" email (password and second factor are set in the realm, never here, D3). The chart''s existing contacts are told an account was set up, without naming the clinic. Every failure gives the same answer, so codes, accounts and charts cannot be probed; rate-limited per address and per invitation, and an invitation is revoked after 5 failed tries. Public: there is no session yet, so there is no CSRF token either; instead the `Origin` header must be the portal host (ADR-0013 §5), which stops another site from posting the form. Implemented in core (ADR-0013 Consequences).'
+      summary: Enroll from an email invitation
+      description: 'Redeems an emailed invitation (D124, amending D85 and ADR-0013 §3). The patient opens the link (`/portal/invite#t=…`); the page keeps the token from the URL fragment, never a query string (D13), and sends it back only in this body, with the patient''s date of birth. With a matching date of birth core creates the patient realm account, with the chart''s email (the one the invitation went to) as its username, links it to the chart once, and answers with Keycloak''s own one-time set-password link for that account: the browser goes straight to Keycloak''s page and the patient sets the password and second factor there, never here (D3); no second email. The link is single use and valid for 7 days; 5 wrong dates of birth lock it. Every failure gives the same answer, so links, accounts and charts cannot be probed; rate-limited per address and per invitation. Public: there is no session yet, so there is no CSRF token either; instead the `Origin` header must be the portal host (ADR-0013 §5), which stops another site from posting the form. Implemented in core (ADR-0013 Consequences).'
       tags:
         - portal
       x-owner: thulasi
@@ -24191,12 +24682,11 @@ paths:
               enroll:
                 summary: Enroll
                 value:
-                  invitationCode: K7Q2-9MZD-4TXH
+                  invitationToken: inv-example-token-0001
                   birthDate: '1984-07-19'
-                  email: maria.ortiz@example.com
       responses:
-        '204':
-          description: '204. Enrolled: the realm sends its set-up email. Nothing else is returned.'
+        '200':
+          description: '200. Enrolled: go to Keycloak''s set-password page.'
           headers:
             X-Request-ID:
               $ref: '#/components/headers/XRequestId'
@@ -24206,6 +24696,16 @@ paths:
               $ref: '#/components/headers/RateLimit'
             RateLimit-Policy:
               $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentResult'
+              examples:
+                setPassword:
+                  summary: Set the password next
+                  value:
+                    next: set-password
+                    redirectUrl: https://dep.example.invalid/kc/realms/shri-patients/login-actions/action-token?key=example
         '400':
           $ref: '#/components/responses/BadRequest'
           description: 400. `malformed-request` (the body is not parseable JSON).
@@ -24217,7 +24717,7 @@ paths:
           description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-          description: '422. `validation-failed` (a field is missing or malformed); `business-rule-violation` (`errors` names `/invitationCode` `not-allowed-value` for every reason the code can''t be used: unknown, expired, used, revoked, its chart merged into another or no longer active, or the date of birth doesn''t match); `idempotency-key-reused` (the Idempotency-Key was used with a different body).'
+          description: '422. `validation-failed` (a field is missing or malformed); `business-rule-violation` (`errors` names `/invitationToken` `not-allowed-value` for every reason the link can''t be used: unknown, expired, used, revoked, locked, its chart merged into another or no longer active, or the date of birth doesn''t match); `idempotency-key-reused` (the Idempotency-Key was used with a different body).'
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -24227,6 +24727,152 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
           description: 503. `service-unavailable` (the patient realm is unavailable).
+  /portal/password-help:
+    post:
+      operationId: requestPortalPasswordHelp
+      summary: Ask for help with a forgotten password (patients)
+      description: '**Demo servers only (D123).** The patient portal''s "Forgot password?" form, for patient accounts with a password (Linda and the other seeded portal patients). The patient gives a username or the mobile number on the chart (`login`, an identifier only; the administrator sees the number masked); an ADM approves or declines the request in the front office (`approvePasswordResetRequest`), and on approval Keycloak sends its own reset email (`execute-actions-email`, UPDATE_PASSWORD, short lifespan; Mailpit on demo servers). Our API never sees a password or a reset link (D3). **Same answer for any valid input:** `200` with a one-time `statusToken`, whether or not the account exists or already has an open request, so the form can''t be used to probe accounts; a request for no account reads `waiting` until it expires, and so does a mobile number that matches more than one portal account (family members can share one): it matches none, so core never picks an account. One open request per account. The token is returned once, kept by the page (the URL fragment or memory, never a query string), and read back only in a POST body (`getPasswordHelpStatus`); only its hash is stored, and it expires with the request after 24 hours. Public: no session yet, so the `Origin` header must be the app''s host instead of a CSRF token; rate-limited per IP and per login, the limiter keeping only a keyed hash of the login, never the login itself (as D96 does for the email). `404` unless the server runs with `SHRI_DEMO=true` and password help switched on (never in production). Audited as `security`, actor `anonymous`; the login is never logged.'
+      tags:
+        - portal
+      x-owner: thulasi
+      x-permission: public
+      x-audit:
+        action: C
+        category: security
+        actor: anonymous
+      x-idempotency: required
+      x-storage: admin
+      x-release: P1
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortalPasswordHelpRequest'
+            examples:
+              byUsername:
+                summary: By username
+                value:
+                  login: kaia.lindgren@example.com
+      responses:
+        '200':
+          description: 200. Received. The same answer for any valid input; the token is shown only here.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordHelpReceipt'
+              examples:
+                received:
+                  summary: Received
+                  value:
+                    statusToken: ph-example-token-01
+                    expiresAt: '2035-11-21T09:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (the Idempotency-Key header is required).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `csrf-check-failed` (the `Origin` header is missing or is not the app's host).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (password help is off on this server).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (the body doesn't match the schema); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests from this address or for this login).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /portal/password-help/status:
+    post:
+      operationId: getPortalPasswordHelpStatus
+      summary: Read a password-help request's status (patients)
+      description: |-
+        **Demo servers only (D123).** The status page of `requestPortalPasswordHelp`: informational only, with no password
+          action, so it can't become a takeover link. The token goes in the body, never in a URL (D13). `waiting` (not decided
+          yet, also for a request that matched no account), `approved` ("check your email for a link to set a new password"),
+          `declined`, `expired` (24 hours passed, or the link's own lifespan), and `unavailable` for a token that is unknown
+          or malformed; the answer never says whether an account exists. Public, `Origin`-checked and rate-limited per IP,
+          like the request. Not audited (it reads no account data).
+      tags:
+        - portal
+      x-owner: thulasi
+      x-permission: public
+      x-audit:
+        action: R
+        category: none
+        actor: anonymous
+      x-storage: admin
+      x-release: P1
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordHelpStatusQuery'
+            examples:
+              read:
+                summary: Read the status
+                value:
+                  statusToken: ph-example-token-01
+      responses:
+        '200':
+          description: 200. The request's status.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordHelpStatus'
+              examples:
+                waiting:
+                  summary: Waiting for the administrator
+                  value:
+                    status: waiting
+                    expiresAt: '2035-11-21T09:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `csrf-check-failed` (the `Origin` header is missing or is not the app's host).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (password help is off on this server).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (the body doesn't match the schema).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests from this address).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
   /portal/auth/demo-sign-in:
     post:
       operationId: signInToPortalForDemo
@@ -27698,6 +28344,70 @@ components:
           $ref: '#/components/schemas/BuildInfo'
           description: The API build serving this session (Q31). Shown to signed-in users only, for support and bug reports; never returned by /health or any public operation.
           x-phi: none
+    PasswordHelpRequest:
+      description: Body of the staff "Forgot password?" form (D123).
+      type: object
+      additionalProperties: false
+      required:
+        - login
+      properties:
+        login:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: The staff user's username or email, as an identifier only. Never logged.
+          x-phi: none
+    PasswordHelpReceipt:
+      description: The answer to a password-help request, the same for any valid input (D123).
+      type: object
+      required:
+        - statusToken
+        - expiresAt
+      properties:
+        statusToken:
+          type: string
+          minLength: 16
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Opaque, random and single-purpose; shown only in this answer, read back only in a POST body, and only its hash is stored. It opens the status page and nothing else.
+          x-phi: none
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the request, and its token, expire (24 hours).
+          x-phi: none
+    PasswordHelpStatusQuery:
+      description: Body to read a password-help request's status (D123).
+      type: object
+      additionalProperties: false
+      required:
+        - statusToken
+      properties:
+        statusToken:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The token from the request's answer.
+          x-phi: none
+    PasswordHelpStatus:
+      description: 'A password-help request as its requester sees it: `waiting`, `approved` (check your email for a link to set a new password), `declined`, `expired`, or `unavailable` for an unknown token.'
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - waiting
+            - approved
+            - declined
+            - expired
+            - unavailable
+          description: The request's state, as the requester sees it.
+          x-phi: none
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When a waiting request expires. Absent once decided, or for an unknown token.
+          x-phi: none
     MePracticeSettings:
       description: Practice settings every signed-in user may read (D39).
       type: object
@@ -28043,6 +28753,147 @@ components:
         nextCursor:
           $ref: '#/components/schemas/Cursor'
           description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    PasswordResetRequestStatus:
+      description: '`pending` (waiting for an ADM), `approved` (Keycloak sent its reset email), `declined`, `expired` (24 hours passed without a decision).'
+      type: string
+      enum:
+        - pending
+        - approved
+        - declined
+        - expired
+    PasswordHelpLogin:
+      description: How a password-help request named the account, masked for the administrator's screen.
+      type: object
+      required:
+        - kind
+        - display
+      properties:
+        kind:
+          type: string
+          enum:
+            - username
+            - email
+            - mobile
+          description: '`username`, `email`, or `mobile` (patients only).'
+          x-phi: none
+        display:
+          type: string
+          maxLength: 254
+          description: The username or email as given; a mobile number shows only its last 4 digits (`•••• 0142`).
+          x-phi: identifier
+    StaffRef:
+      description: A staff member, for display.
+      type: object
+      required:
+        - id
+        - displayName
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: User ID.
+          x-phi: internal-id
+        displayName:
+          type: string
+          maxLength: 200
+          description: Name as shown on screens (staff, not patient data).
+          x-phi: none
+    PasswordResetDeclineReason:
+      description: '`identity-not-confirmed` (the administrator couldn''t confirm who asked), `not-requested-by-user` (the account''s owner says they didn''t ask), `duplicate` (another request covers it), `other`.'
+      type: string
+      enum:
+        - identity-not-confirmed
+        - not-requested-by-user
+        - duplicate
+        - other
+    PasswordResetRequest:
+      description: A password-help request as the administrator sees it (D123). Never a password, a link or a token.
+      type: object
+      required:
+        - id
+        - realm
+        - accountDisplayName
+        - requestedWith
+        - requestedAt
+        - expiresAt
+        - status
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: The request's ID.
+          x-phi: internal-id
+        realm:
+          type: string
+          enum:
+            - staff
+            - patient
+          description: '`staff` (a staff account) or `patient` (a patient portal account).'
+          x-phi: none
+        accountDisplayName:
+          type: string
+          maxLength: 200
+          description: The account's display name in Keycloak.
+          x-phi: identifier
+        requestedWith:
+          $ref: '#/components/schemas/PasswordHelpLogin'
+          description: How the requester named the account, masked.
+          x-phi: identifier
+        requestedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it was asked for.
+          x-phi: none
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it expires if nobody decides (24 hours).
+          x-phi: none
+        requestIpPrefix:
+          type: string
+          maxLength: 64
+          description: The requester's IP address prefix only (/24 for IPv4, /48 for IPv6), never the whole address.
+          x-phi: none
+        status:
+          $ref: '#/components/schemas/PasswordResetRequestStatus'
+          description: The request's state.
+          x-phi: none
+        decidedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it was approved or declined.
+          x-phi: none
+        decidedBy:
+          $ref: '#/components/schemas/StaffRef'
+          description: The administrator who approved or declined it.
+          x-phi: none
+        declineReasonCode:
+          $ref: '#/components/schemas/PasswordResetDeclineReason'
+          description: Why it was declined. Never shown to the requester.
+          x-phi: none
+    PasswordResetRequestList:
+      description: One page of password-help requests, pending first, then newest.
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PasswordResetRequest'
+          description: The items on this page.
+          x-phi: identifier
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    PasswordResetDecline:
+      description: Body to decline a password-help request.
+      type: object
+      additionalProperties: false
+      required:
+        - reasonCode
+      properties:
+        reasonCode:
+          $ref: '#/components/schemas/PasswordResetDeclineReason'
+          description: Why it's declined, from the fixed list.
           x-phi: none
     AuditCategory:
       description: An audit event's category, as stored.
@@ -29281,22 +30132,6 @@ components:
           $ref: '#/components/schemas/PharmacyAddress'
           description: Address.
           x-phi: clinical
-    StaffRef:
-      description: A staff member, for display.
-      type: object
-      required:
-        - id
-        - displayName
-      properties:
-        id:
-          $ref: '#/components/schemas/Id'
-          description: User ID.
-          x-phi: internal-id
-        displayName:
-          type: string
-          maxLength: 200
-          description: Name as shown on screens (staff, not patient data).
-          x-phi: none
     PatientConsent:
       description: 'The current consent of one kind: the latest `active` consent of that kind (`GET /patients/{patientId}/consents` has the full history).'
       type: object
@@ -30418,7 +31253,7 @@ components:
           description: Reason, recorded in the audit trail only.
           x-phi: identifier
     PortalInvitationSummary:
-      description: An invitation, without its code (the code is shown once, when issued).
+      description: An invitation as the front desk sees it, never its link or token.
       type: object
       required:
         - id
@@ -30445,7 +31280,7 @@ components:
           x-phi: none
         expiresAt:
           $ref: '#/components/schemas/Timestamp'
-          description: When it stops working (72 hours after issue).
+          description: When its link stops working (7 days after it was sent).
           x-phi: none
     PortalAccountStatus:
       description: 'The patient''s portal account as the front desk sees it: never a password, factor or code. `none`: no account and no active invitation; `invited`: an invitation is active; `pending-setup`: enrolled, but the patient hasn''t finished the realm''s set-up (verify email, password, second factor); `active`; `disabled`: ADM disabled it (D92), and `enable` reopens it; `suspended`: the chart was merged into another (ADR-0013) while the account was `active` or `pending-setup`; its sessions ended and nobody can sign in. Undoing the merge restores exactly the earlier state, unless ADM disabled the account meanwhile (then it stays `disabled`). `enable` and `reset-factors` refuse it.'
@@ -30490,11 +31325,11 @@ components:
           description: When the account was disabled; present only while `disabled`.
           x-phi: none
     PortalInvitation:
-      description: 'A new invitation with its code. The code is in this response only: it is stored as an HMAC, never logged, and can''t be read again. Print it or read it out at the desk; never email or text it (ADR-0013 §3).'
+      description: A new invitation, sent by email to the chart's address (D124). Its link and token are never returned, logged or shown; only the hash of the token is stored.
       type: object
       required:
         - id
-        - code
+        - sentTo
         - issuedAt
         - expiresAt
       properties:
@@ -30502,11 +31337,10 @@ components:
           $ref: '#/components/schemas/Id'
           description: Invitation ID.
           x-phi: internal-id
-        code:
+        sentTo:
           type: string
-          maxLength: 14
-          pattern: ^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$
-          description: 'The invitation code: 12 Crockford base32 characters in three groups.'
+          maxLength: 254
+          description: The address it was sent to, masked (`k•••@example.com`), so the desk can confirm it with the patient.
           x-phi: identifier
         issuedAt:
           $ref: '#/components/schemas/Timestamp'
@@ -30514,7 +31348,7 @@ components:
           x-phi: none
         expiresAt:
           $ref: '#/components/schemas/Timestamp'
-          description: When it stops working (72 hours, single use).
+          description: When its link stops working (7 days, single use).
           x-phi: none
     PortalFactorResetRequest:
       description: Body to reset a patient's sign-in factors after an ID check at the desk (ADR-0013 §2).
@@ -30911,8 +31745,8 @@ components:
       required:
         - id
         - status
-        - details
         - entrySource
+        - restricted
         - submittedAt
       properties:
         id:
@@ -30929,7 +31763,15 @@ components:
           x-phi: none
         details:
           $ref: '#/components/schemas/PreRegistrationDetails'
-          description: What was submitted.
+          description: What was submitted. Left out when `restricted` is true and the user may not open the chart (no break-glass grant, not on the care team; D37, SECURITY_MODEL §5.2); `patient` is given instead.
+          x-phi: identifier
+        restricted:
+          type: boolean
+          description: Whether the chart the request was accepted into is restricted (D37). Always false for a pending or rejected request.
+          x-phi: none
+        patient:
+          $ref: '#/components/schemas/PatientSummary'
+          description: The chart's summary fields only (SECURITY_MODEL §5.2), in place of `details`, when the chart is restricted and the user may not open it.
           x-phi: identifier
         entrySource:
           type: string
@@ -34236,6 +35078,139 @@ components:
         nextCursor:
           $ref: '#/components/schemas/Cursor'
           description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    CareGapRecordRef:
+      description: A chart record a care-gap result rests on (FHIR resource type and our ID).
+      type: object
+      required:
+        - resourceType
+        - resourceId
+      properties:
+        resourceType:
+          type: string
+          pattern: ^[A-Z][A-Za-z]{2,63}$
+          maxLength: 64
+          description: '`Condition`, `Observation`, `Procedure`, `Immunization`, `Encounter` or `Patient`.'
+          x-phi: none
+        resourceId:
+          $ref: '#/components/schemas/Id'
+          description: The record's ID.
+          x-phi: internal-id
+    GuidanceSource:
+      description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care. Matches the rules'' stored `source_text` and `source_citation`.'
+      type: object
+      required:
+        - text
+        - citation
+      properties:
+        text:
+          type: string
+          maxLength: 200
+          description: The source, for example "USPSTF 2021", "CDC/ACIP 2025", "NIH (NIDDK)" or "FDA label".
+          x-phi: none
+        citation:
+          type: string
+          maxLength: 300
+          description: The recommendation, schedule or label section and its date.
+          x-phi: none
+    CareGap:
+      description: One care-gap rule that applies to the patient, with its status (D99, D127), computed on read from `admin.care_gaps()` (#484).
+      type: object
+      required:
+        - ruleId
+        - title
+        - status
+        - statusReason
+        - evidence
+        - populationEvidence
+        - source
+        - reviewStatus
+      properties:
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: The rule's code, for example `diabetes-hba1c`, `diabetes-urine-acr`, `diabetes-eye-exam`, `diabetes-foot-exam`, `influenza-vaccine`.
+          x-phi: none
+        title:
+          type: string
+          maxLength: 200
+          description: The rule's name, for example "Diabetic foot exam".
+          x-phi: none
+        status:
+          type: string
+          enum:
+            - met
+            - due
+            - overdue
+            - unknown
+          description: '`met`, `due` (within 30 days of `nextDueDate`), `overdue` (after it, or never done) or `unknown` (a matching record without a readable date, or a chart without the age or sex the rule needs).'
+          x-phi: clinical
+        statusReason:
+          type: string
+          maxLength: 500
+          description: Why, in words.
+          x-phi: clinical
+        lastDoneDate:
+          $ref: '#/components/schemas/Date'
+          description: When it was last done; absent when never.
+          x-phi: clinical
+        nextDueDate:
+          $ref: '#/components/schemas/Date'
+          description: When it is next due; absent when it was never done.
+          x-phi: clinical
+        evidence:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/CareGapRecordRef'
+          description: The records that show it done (the latest first). Empty when never done.
+          x-phi: internal-id
+        populationEvidence:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/CareGapRecordRef'
+          description: The records that make the rule apply, for example the diabetes Condition. Empty for an age-only rule.
+          x-phi: internal-id
+        source:
+          $ref: '#/components/schemas/GuidanceSource'
+          description: The public-domain source the rule follows.
+          x-phi: none
+        reviewStatus:
+          type: string
+          enum:
+            - to-be-reviewed-by-a-clinician
+            - reviewed-by-a-clinician
+          description: Whether the clinical advisors have reviewed the rule (Q38). Screens label an unreviewed rule as such.
+          x-phi: none
+    CareGapList:
+      description: 'The care-gap rules that apply to one patient, with their status (D127): `met` rules included, so the screen can show what is up to date.'
+      type: object
+      required:
+        - patientId
+        - evaluatedAt
+        - gaps
+        - partial
+      properties:
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient.
+          x-phi: internal-id
+        evaluatedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the rules ran.
+          x-phi: none
+        gaps:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CareGap'
+          description: The rules that apply, overdue first, then due, unknown and met. Empty when none applies.
+          x-phi: clinical
+        partial:
+          type: boolean
+          description: True when some rules were not run because the caller may not read their inputs.
           x-phi: none
     Problem-2:
       description: 'A problem-list entry: a Condition with category `problem-list-item`, separate from encounter diagnoses (FRS FR-PAT-03; US Core Condition Problems and Health Concerns).'
@@ -39921,23 +40896,6 @@ components:
           maxLength: 1000
           description: A note.
           x-phi: clinical
-    GuidanceSource:
-      description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care. Matches the rules'' stored `source_text` and `source_citation`.'
-      type: object
-      required:
-        - text
-        - citation
-      properties:
-        text:
-          type: string
-          maxLength: 200
-          description: The source, for example "USPSTF 2021", "CDC/ACIP 2025", "NIH (NIDDK)" or "FDA label".
-          x-phi: none
-        citation:
-          type: string
-          maxLength: 300
-          description: The recommendation, schedule or label section and its date.
-          x-phi: none
     MedicationRuleAlert:
       description: One result of a fixed medication rule (D99, D127), computed on read.
       type: object
@@ -41281,28 +42239,55 @@ components:
           description: When the session ends regardless (4 hours; ADR-0013 §5, Q20).
           x-phi: none
     EnrollmentRequest:
-      description: Body to enroll with a front-desk invitation code (ADR-0013 §3, D85). The code was given in person after an ID check; the date of birth is checked with it, never used on its own; the email becomes the sign-in name.
+      description: Body to enroll from an emailed invitation (D124). The token came from the link; the date of birth is checked with it, never used on its own; the account's username is the chart's email, not typed here.
       type: object
       additionalProperties: false
       required:
-        - invitationCode
+        - invitationToken
         - birthDate
-        - email
       properties:
-        invitationCode:
+        invitationToken:
           type: string
-          maxLength: 14
-          description: 'The invitation code as printed (`K7Q2-9MZD-4TXH`), in any case and with or without the dashes. The server normalizes it before checking: upper case, dashes removed, and Crockford''s look-alikes read as digits (`I` and `L` as `1`, `O` as `0`). A code that is still not valid gets the same answer as any other failure.'
-          x-phi: identifier
-          minLength: 12
-          pattern: ^[0-9A-Za-z]{4}-?[0-9A-Za-z]{4}-?[0-9A-Za-z]{4}$
+          minLength: 16
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          description: The token from the invitation link's fragment (`#t=…`). Only its hash is stored; never logged.
+          x-phi: none
         birthDate:
           $ref: '#/components/schemas/Date'
-          description: The patient's date of birth, checked with the code.
+          description: The patient's date of birth, checked with the token.
           x-phi: identifier
-        email:
-          $ref: '#/components/schemas/EmailAddress'
-          description: The email to sign in with; verified by the patient realm before the first sign-in.
+    EnrollmentResult:
+      description: Where the browser goes after enrolling (D124).
+      type: object
+      required:
+        - next
+        - redirectUrl
+      properties:
+        next:
+          type: string
+          enum:
+            - set-password
+          description: '`set-password`: open `redirectUrl`, Keycloak''s page to set the password and second factor.'
+          x-phi: none
+        redirectUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Keycloak's one-time set-password link for the new account, short-lived. Open it at once; never store or log it.
+          x-phi: none
+    PortalPasswordHelpRequest:
+      description: Body of the patient portal's "Forgot password?" form (D123).
+      type: object
+      additionalProperties: false
+      required:
+        - login
+      properties:
+        login:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: The patient's username, or the mobile number on the chart, as an identifier only. Never logged.
           x-phi: identifier
     DemoSignInRequest:
       description: 'Body for the demo sign-in (D121, demo servers only): the mobile number on the patient''s chart and her date of birth, checked together; neither is used on its own.'

@@ -1,0 +1,146 @@
+/**
+ * SHRI_HEALTH: one Copilot answer in the assistant bubble, patient mode (D127, D128; #491). Only
+ * cited statements are shown, each with links to its records; with none, "Not in the chart". A
+ * lab trend is drawn from the observations the answer carries (never from the model), with the
+ * Test results tab's own trend panel. Suggested drafts are suggestions: Confirm appears only for
+ * MD and APP when the server allows the draft, and only where its own screen exists (a follow-up
+ * opens the visit's follow-up page pre-filled; nothing is created until the doctor sends it there).
+ * Orders and referrals have no screen yet, so they are text only.
+ */
+
+import { CalendarClock, CircleHelp, Sparkles } from 'lucide-react'
+import type { Ref } from 'react'
+import { useNavigate } from 'react-router-dom'
+
+import type { AiSourceLink, ChartAnswer, SuggestedAction } from '../../../../src/api/generated/model'
+import { actionView, citedStatements, seriesFromLabTrend } from '../../../shri-health/copilot'
+import { aiSourceLabel } from '../../../shri-health/aiSources'
+import { TrendPanel } from '../record/LabTrendCard'
+import { formatValue } from '../logic/labTrends'
+import { Icon, Pill, PillTag } from '../ui/primitives'
+
+function Sources({ sources, onOpen }: { sources: AiSourceLink[]; onOpen: (src: AiSourceLink) => void }) {
+  return (
+    <span className="flex flex-wrap gap-x-[10px] gap-y-[2px]">
+      {sources.map((src, j) => (
+        <button
+          key={`${src.resourceId}-${j}`}
+          type="button"
+          onClick={() => onOpen(src)}
+          className="inline-flex min-h-[24px] items-center text-[12px] font-medium text-sh-ai underline-offset-2 hover:underline"
+          aria-label={`Source: ${aiSourceLabel(src)}`}
+        >
+          {aiSourceLabel(src)}
+        </button>
+      ))}
+    </span>
+  )
+}
+
+const KIND: Record<string, string> = { order: 'Suggested test', referral: 'Suggested referral', 'follow-up': 'Suggested follow-up' }
+
+function Action({ a, view, encounterId, onOpen }: { a: SuggestedAction; view: 'confirm' | 'read-only'; encounterId?: string; onOpen: (src: AiSourceLink) => void }) {
+  const navigate = useNavigate()
+  return (
+    <li className="flex flex-col gap-[6px] rounded-[14px] bg-sh-surface px-[12px] py-[10px]">
+      <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-sh-text-3">{KIND[a.kind] ?? 'Suggestion'}</span>
+      <p className="text-[14px]/[1.4] text-sh-text">{a.text}</p>
+      <Sources sources={a.sources} onOpen={onOpen} />
+      {view === 'confirm' && encounterId ? (
+        <Pill
+          variant="accent"
+          size="md"
+          icon={CalendarClock}
+          className="self-start"
+          // The follow-up page opens pre-filled; the request is made only when the doctor sends it there.
+          onClick={() => navigate(`/encounter/${encodeURIComponent(encounterId)}/follow-up`, { state: { copilotFollowUpWeeks: a.followUpWeeks } })}
+        >
+          Review follow-up in {a.followUpWeeks} {a.followUpWeeks === 1 ? 'week' : 'weeks'}
+        </Pill>
+      ) : a.kind === 'order' || a.kind === 'referral' ? (
+        <p className="text-[12px] text-sh-text-3">{a.kind === 'order' ? 'Ordering from here isn’t available yet.' : 'Referring from here isn’t available yet.'}</p>
+      ) : null}
+    </li>
+  )
+}
+
+export function CopilotAnswer({
+  answer,
+  prescriber,
+  encounterId,
+  onOpen,
+  focusRef,
+}: {
+  answer: ChartAnswer
+  /** MD or APP: the roles that may create drafts (D127). */
+  prescriber: boolean
+  /** The visit the question was asked from, if any. */
+  encounterId?: string
+  onOpen: (src: AiSourceLink) => void
+  focusRef?: Ref<HTMLDivElement>
+}) {
+  const statements = citedStatements(answer)
+  const visit = answer.encounterId ?? encounterId
+  const trend = answer.labTrend ? seriesFromLabTrend(answer.labTrend) : null
+  const actions = (answer.suggestedActions ?? [])
+    .map((a) => ({ a, view: actionView(a, { prescriber, encounterId: visit }) }))
+    .filter((x): x is { a: SuggestedAction; view: 'confirm' | 'read-only' } => x.view !== 'hidden')
+  const nothing = statements.length === 0 && !trend && actions.length === 0
+
+  return (
+    <div ref={focusRef} tabIndex={-1} className="flex flex-col gap-[8px] rounded-[18px] rounded-bl-[6px] bg-sh-inner px-[14px] py-[10px] outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-sh-accent">
+      <PillTag tone="neu" size="xs" icon={Sparkles} className="self-start font-medium">
+        AI-generated · {answer.generatedBy.modelName}
+      </PillTag>
+      {nothing ? (
+        <p className="flex items-start gap-[8px] text-[14px] text-sh-text">
+          <Icon icon={CircleHelp} size={14} className="mt-[3px] shrink-0 text-sh-muted" />
+          Not in the chart.
+        </p>
+      ) : (
+        statements.length > 0 && (
+          <ul className="flex flex-col gap-[8px]">
+            {statements.map((st) => (
+              <li key={st.sequence} className="flex flex-col gap-[4px]">
+                <p className="text-[14px]/[1.4] text-sh-text">{st.text}</p>
+                <Sources sources={st.sources} onOpen={onOpen} />
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+
+      {/* The series as stored: two or more values draw the chart; one is a value; none says so. */}
+      {trend &&
+        (trend.readings.length > 1 ? (
+          <TrendPanel s={trend} />
+        ) : trend.readings.length === 1 ? (
+          <p className="text-[13px] text-sh-text-2">
+            <span className="font-medium text-sh-text">{trend.name}</span> {formatValue(trend.readings[0].value)}
+            {trend.unit ? ` ${trend.unit}` : ''}: one result so far.
+          </p>
+        ) : (
+          <p className="text-[13px] text-sh-text-2">No {trend.name} results in the chart.</p>
+        ))}
+
+      {actions.length > 0 && (
+        <section aria-label="Suggested drafts" className="flex flex-col gap-[6px]">
+          <p className="text-[12px] text-sh-text-3">Suggestions only: nothing is created until you confirm it.</p>
+          <ul className="flex flex-col gap-[6px]">
+            {actions.map(({ a, view }) => (
+              <Action key={a.sequence} a={a} view={view} encounterId={visit} onOpen={onOpen} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* A partial answer: what the chart says, and that it doesn't say it all. */}
+      {answer.insufficientEvidence && !nothing && (
+        <p className="flex items-start gap-[8px] text-[13px] text-sh-text-2">
+          <Icon icon={CircleHelp} size={13} className="mt-[2px] shrink-0 text-sh-muted" />
+          The chart doesn&rsquo;t fully answer this.
+        </p>
+      )}
+    </div>
+  )
+}

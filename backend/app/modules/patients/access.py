@@ -2,7 +2,8 @@
 with ``app.dependency_overrides``:
 
 - the restricted-chart check, core's ``ensure_chart_access(db, user, patient_id)`` (Thulasi, #83;
-  D37, SECURITY_MODEL §5.2), which raises ``break-glass-required``;
+  D37, SECURITY_MODEL §5.2), which raises ``break-glass-required``, and ``chart_access``, which
+  only says how the user may open the chart;
 - the FHIR write helpers, ``app.db.fhir_store.SqlFhirStore`` (Anand, #88), which implement
   ``store.FhirStore``;
 - the audit hooks, core's ``audit_patients`` and ``audit_detail`` (Thulasi, #79), which name the
@@ -36,11 +37,19 @@ from . import store
 from .store import FhirStore
 
 ChartCheck = Callable[[AsyncSession, CurrentUser, UUID], Awaitable[object]]
+ChartView = Callable[[AsyncSession, CurrentUser, UUID], Awaitable[core_access.ChartAccess]]
 
 
 def chart_check() -> ChartCheck:
     """FastAPI dependency: the restricted-chart check to run before any chart is read or written."""
     return core_access.ensure_chart_access
+
+
+def chart_view() -> ChartView:
+    """FastAPI dependency: how the user may open a chart, refusing nothing (core's
+    ``chart_access``). For reads that show the summary fields of a restricted chart instead of
+    refusing (SECURITY_MODEL §5.2 rule 2)."""
+    return core_access.chart_access
 
 
 class _Helpers:
