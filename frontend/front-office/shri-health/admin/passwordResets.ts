@@ -1,27 +1,35 @@
 // SHRI_HEALTH: the administrator's password-reset approvals (#85, Vimal's settled design of 18 Nov):
 // pending "Forgot password?" requests from staff and patients, each approved (the sign-in service
-// then emails its own reset link) or declined with an optional note. Permission
-// password-resets:approve (ADM only). These screens never see a password or a reset link (D3).
-//
-// The contract isn't on main yet (Thulasi's core, Vimal's contract), so nothing here calls the API:
-// the page takes these view models and handlers, and is wired once the generated client has the
-// operations.
+// then emails its own reset link) or declined with a reason code. The list needs
+// password-resets:read, a decision password-resets:approve (#459). These screens never see a password
+// or a reset link (D3). `connected` is the generated client; the page takes the handlers.
+import { ApiError, newIdempotencyKey } from '../../../src/api/client'
+import { approvePasswordResetRequest, declinePasswordResetRequest, listPasswordResetRequests } from '../../../src/api/generated/endpoints/platform/platform'
+import type { PasswordResetDeclineReason, PasswordResetRequest, PasswordResetRequestList } from '../../../src/api/generated/model'
+
 import { passwordHelpOn } from '../passwordHelp'
 
 /** One pending request, as the approval screen shows it. The server masks the mobile number. */
 export interface ResetRequestRow {
   id: string
-  /** The opaque version for If-Match (412 when it changed). */
-  version: string
   displayName: string
-  /** Staff: the role, e.g. "Physician (MD)"; patients: "Patient". */
-  role: string
-  realm: 'staff' | 'patients'
-  username?: string
-  /** The last four digits only (patients who asked by mobile number). */
-  mobileLast4?: string
+  realm: 'staff' | 'patient'
+  /** How the requester named the account, as the server shows it (a mobile number is masked there). */
+  askedWith: { kind: 'username' | 'email' | 'mobile'; display: string }
   requestedAt: string
   expiresAt: string
+}
+
+/** The contract's request as a row. */
+export function toRow(r: PasswordResetRequest): ResetRequestRow {
+  return {
+    id: r.id,
+    displayName: r.accountDisplayName,
+    realm: r.realm === 'staff' ? 'staff' : 'patient',
+    askedWith: { kind: r.requestedWith.kind as ResetRequestRow['askedWith']['kind'], display: r.requestedWith.display },
+    requestedAt: r.requestedAt,
+    expiresAt: r.expiresAt,
+  }
 }
 
 export type ListOutcome = { kind: 'ok'; items: ResetRequestRow[] } | { kind: 'forbidden' } | { kind: 'rate-limited' } | { kind: 'error' }
@@ -32,18 +40,20 @@ export type DecisionOutcome =
   | { kind: 'forbidden' } // 403
   | { kind: 'not-found' } // 404
   | { kind: 'conflict' } // 409: already decided, or expired
-  | { kind: 'stale' } // 412: changed since the list was read
-  | { kind: 'invalid'; message?: string } // 422: the note can't be used
+  | { kind: 'stale' } // 412: not defined for these calls today; handled in case it is
+  | { kind: 'invalid' } // 422: the reason isn't on the list
+  | { kind: 'unavailable' } // 503: the reset email couldn't be sent; the request stays pending
   | { kind: 'rate-limited' } // 429
   | { kind: 'error' }
 
 export interface PasswordResetHandlers {
   list(): Promise<ListOutcome>
   approve(row: ResetRequestRow): Promise<DecisionOutcome>
-  decline(row: ResetRequestRow, note: string | undefined): Promise<DecisionOutcome>
+  decline(row: ResetRequestRow, reasonCode: PasswordResetDeclineReason): Promise<DecisionOutcome>
 }
 
-/** The section's permission (the contract's x-permission once it exists). */
+/** Reading the list (the tab) and deciding (Approve and Decline) are separate permissions (#459; Vimal on #85). */
+export const READ_PERMISSION = 'password-resets:read'
 export const APPROVE_PERMISSION = 'password-resets:approve'
 
 /**
@@ -55,15 +65,12 @@ export function devPreviewOn(env: Record<string, unknown> = import.meta.env): bo
   return env.DEV === true && env.VITE_PASSWORD_HELP_PREVIEW === 'on'
 }
 
-/** Whether the administrator sees the section: the switch is on, and they hold the permission (or the dev preview is on). */
+/** Whether the section shows: the switch is on, and they may read the list (or the dev preview is on). */
 export function showPasswordResets(permissions: ReadonlySet<string>, env: Record<string, unknown> = import.meta.env): boolean {
-  return passwordHelpOn(env) && (permissions.has(APPROVE_PERMISSION) || devPreviewOn(env))
+  return passwordHelpOn(env) && (permissions.has(READ_PERMISSION) || devPreviewOn(env))
 }
 
 /** "•••-•••-0142" (screen readers get "ending in 0142" from the page), or a dash when there is none. */
-export function maskedMobile(last4: string | undefined): string {
-  return last4 && /^\d{4}$/.test(last4) ? `•••-•••-${last4}` : '—'
-}
 
 /** What the screen says after a decision that didn't go through, and whether the list is read again. */
 export function decisionProblem(outcome: Exclude<DecisionOutcome, { kind: 'done' }>): { text: string; reload: boolean } {
@@ -77,7 +84,9 @@ export function decisionProblem(outcome: Exclude<DecisionOutcome, { kind: 'done'
     case 'stale':
       return { text: 'That request changed after the list was read. The list has been updated; check it and try again.', reload: true }
     case 'invalid':
-      return { text: outcome.message ?? "That note can't be used. Shorten it and try again.", reload: false }
+      return { text: 'Choose a reason from the list, then try again.', reload: false }
+    case 'unavailable':
+      return { text: "The reset email couldn't be sent. The request is still pending; try again in a few minutes.", reload: false }
     case 'rate-limited':
       return { text: 'Too many actions. Wait a few minutes, then try again.', reload: false }
     case 'error':
@@ -85,9 +94,63 @@ export function decisionProblem(outcome: Exclude<DecisionOutcome, { kind: 'done'
   }
 }
 
-/** Until the contract is on main: the list can't be read, and no decision is made up. */
-export const notYetConnected: PasswordResetHandlers = {
-  list: () => Promise.resolve({ kind: 'error' }),
-  approve: () => Promise.resolve({ kind: 'error' }),
-  decline: () => Promise.resolve({ kind: 'error' }),
+/** Why a request is declined: the contract's fixed codes, in words. */
+export const DECLINE_REASONS: { value: PasswordResetDeclineReason; label: string }[] = [
+  { value: 'identity-not-confirmed', label: 'Couldn’t confirm who asked' },
+  { value: 'not-requested-by-user', label: 'The account holder didn’t ask for it' },
+  { value: 'duplicate', label: 'A duplicate of another request' },
+  { value: 'other', label: 'Another reason' },
+]
+
+function decisionOutcome(err: unknown): Exclude<DecisionOutcome, { kind: 'done' }> {
+  if (!(err instanceof ApiError)) return { kind: 'error' }
+  switch (err.status) {
+    case 403:
+      return { kind: 'forbidden' }
+    case 404:
+      return { kind: 'not-found' }
+    case 409:
+      return { kind: 'conflict' }
+    case 412:
+      return { kind: 'stale' }
+    case 400:
+    case 422:
+      return { kind: 'invalid' }
+    case 429:
+      return { kind: 'rate-limited' }
+    case 503:
+      return { kind: 'unavailable' }
+    default:
+      return { kind: 'error' }
+  }
+}
+
+/** The real calls (#459): the pending list (up to 100), and each decision with its own Idempotency-Key. */
+export const connected: PasswordResetHandlers = {
+  async list() {
+    try {
+      const res = await listPasswordResetRequests({ status: 'pending', limit: 100 })
+      return { kind: 'ok', items: (res.data as PasswordResetRequestList).items.map(toRow) }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) return { kind: 'forbidden' }
+      if (err instanceof ApiError && err.status === 429) return { kind: 'rate-limited' }
+      return { kind: 'error' }
+    }
+  },
+  async approve(row) {
+    try {
+      await approvePasswordResetRequest(row.id, { 'Idempotency-Key': newIdempotencyKey() })
+      return { kind: 'done' }
+    } catch (err) {
+      return decisionOutcome(err)
+    }
+  },
+  async decline(row, reasonCode) {
+    try {
+      await declinePasswordResetRequest(row.id, { reasonCode }, { 'Idempotency-Key': newIdempotencyKey() })
+      return { kind: 'done' }
+    } catch (err) {
+      return decisionOutcome(err)
+    }
+  },
 }

@@ -4,7 +4,7 @@ import type { PortalSession } from '../../api/generated/model'
 import { IdleTimeoutWarning, Spinner } from '../../design-system'
 import { PortalApiContext, type PortalApi } from './api/portalApi'
 import { demoSignInOn, pathEnabled, REAL_API } from './features'
-import { notYetConnected, PASSWORD_HELP_PATHS, PASSWORD_HELP_STATUS_PATH, passwordHelpOn } from './passwordHelp'
+import { connected, PASSWORD_HELP_PATHS, PASSWORD_HELP_STATUS_PATH, passwordHelpOn } from './passwordHelp'
 import { PasswordHelpRequestPage, PasswordHelpStatusPage } from './pages/auth/PasswordHelpPages'
 import { PasswordHelpPreviewBar, previewHandlers } from './pages/auth/PasswordHelpPreview'
 import './portal.css'
@@ -161,11 +161,10 @@ function AutoSignIn({ api }: { api: PortalApi }) {
   )
 }
 
-/** The two password-help pages. With the real API, the handlers that aren't connected yet (no
- *  contract on main), so they show "unavailable" rather than anything made up; development mock
- *  builds get a preview strip to show every state. */
+/** The two password-help pages. With the real API they call it (requestPortalPasswordHelp,
+ *  getPortalPasswordHelpStatus; #459); development mock builds get a preview strip to show every state. */
 function PasswordHelpRoute({ path }: { path: string }) {
-  const [handlers] = useState(() => (REAL_API ? notYetConnected : previewHandlers()))
+  const [handlers] = useState(() => (REAL_API ? connected : previewHandlers()))
   return (
     <>
       {path === PASSWORD_HELP_STATUS_PATH ? <PasswordHelpStatusPage handlers={handlers} /> : <PasswordHelpRequestPage handlers={handlers} />}

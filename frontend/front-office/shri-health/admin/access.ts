@@ -14,7 +14,7 @@ export const ADMIN_SECTIONS = [
   { path: 'fhir', label: 'FHIR R4 view', permission: 'patients:read' },
   { path: 'integrations', label: 'Partner messages', permission: 'integration-messages:read' },
   // "Forgot password?" approvals (#85): only with VITE_FEATURE_PASSWORD_HELP=on (sectionsFor).
-  { path: 'password-resets', label: 'Password resets', permission: 'password-resets:approve' },
+  { path: 'password-resets', label: 'Password resets', permission: 'password-resets:read' },
 ] as const
 
 export type AdminSection = (typeof ADMIN_SECTIONS)[number]

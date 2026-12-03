@@ -1,8 +1,9 @@
 // SHRI_HEALTH: Administration > Password resets (#85): the administrator approves or declines the
 // pending "Forgot password?" requests from staff and patients. Approve asks for confirmation first;
-// decline takes an optional note the requester sees. Front office styling only. The view draws from
-// its props and never calls the API; the page wires it to handlers (not connected until the
-// contract is on main; synthetic requests on the development preview only).
+// decline takes a reason from the contract's fixed list. The tab needs password-resets:read; Approve
+// and Decline need password-resets:approve. Front office styling only. The view draws from its props
+// and never calls the API; the page wires it to the generated client (#459), or to synthetic
+// requests on the development preview only.
 import { KeyRound } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -12,9 +13,11 @@ import { Button } from '../../src/components/ui/Button'
 import { Card, CardBody, CardHeader } from '../../src/components/ui/Card'
 import { Modal } from '../../src/components/ui/Modal'
 import { ResponsiveTable, type Column } from '../../src/components/ui/ResponsiveTable'
-import { TextAreaField } from '../../src/pages/register/fields'
+import { SelectField } from '../../src/pages/register/fields'
+import type { PasswordResetDeclineReason } from '../../../src/api/generated/model'
 import { when } from './format'
-import { decisionProblem, devPreviewOn, maskedMobile, notYetConnected, type DecisionOutcome, type ListOutcome, type PasswordResetHandlers, type ResetRequestRow } from './passwordResets'
+import { APPROVE_PERMISSION, connected, DECLINE_REASONS, decisionProblem, devPreviewOn, type DecisionOutcome, type ListOutcome, type PasswordResetHandlers, type ResetRequestRow } from './passwordResets'
+import { useAdminAccess } from './access'
 import { previewResetHandlers } from './passwordResetsPreview'
 
 export type ListState = { kind: 'loading' } | ListOutcome
@@ -25,36 +28,30 @@ export interface Notice {
   text: string
 }
 
-/** The open dialog: confirming an approval, or declining with a note. */
+/** The open dialog: confirming an approval, or declining with a reason. */
 export type Dialog = { kind: 'approve'; row: ResetRequestRow } | { kind: 'decline'; row: ResetRequestRow } | null
-
-const NOTE_MAX = 300
 
 export interface PasswordResetsViewProps {
   list: ListState
   notice: Notice | null
   dialog: Dialog
   busy: boolean
-  /** A 422 on the decline note, shown on the field. */
-  noteError: string | null
+  /** A 422 on the decline reason, shown on the field. */
+  reasonError: string | null
+  /** password-resets:approve: without it the list is read-only (no Approve or Decline). */
+  mayDecide: boolean
   onRetry: () => void
   onAsk: (dialog: Exclude<Dialog, null>) => void
   onCancel: () => void
   onApprove: (row: ResetRequestRow) => void
-  onDecline: (row: ResetRequestRow, note: string | undefined) => void
+  onDecline: (row: ResetRequestRow, reasonCode: PasswordResetDeclineReason) => void
 }
 
-function columns(onAsk: PasswordResetsViewProps['onAsk']): Column<ResetRequestRow>[] {
-  return [
+function columns(onAsk: PasswordResetsViewProps['onAsk'], mayDecide: boolean): Column<ResetRequestRow>[] {
+  const all: Column<ResetRequestRow>[] = [
     { key: 'name', header: 'Name', mobile: 'title', cell: (r) => <span className="font-medium text-ink">{r.displayName}</span> },
-    { key: 'role', header: 'Role', mobile: 'subtitle', cell: (r) => r.role },
-    { key: 'realm', header: 'Signs in to', cell: (r) => <Badge tone={r.realm === 'staff' ? 'info' : 'teal'}>{r.realm === 'staff' ? 'Staff' : 'Patient portal'}</Badge> },
-    { key: 'username', header: 'Username', cell: (r) => r.username ?? '—' },
-    {
-      key: 'mobile',
-      header: 'Mobile',
-      cell: (r) => (r.mobileLast4 ? <span aria-label={`ending in ${r.mobileLast4}`} className="whitespace-nowrap tabular-nums">{maskedMobile(r.mobileLast4)}</span> : '—'),
-    },
+    { key: 'realm', header: 'Signs in to', mobile: 'subtitle', cell: (r) => <Badge tone={r.realm === 'staff' ? 'info' : 'teal'}>{r.realm === 'staff' ? 'Staff' : 'Patient portal'}</Badge> },
+    { key: 'asked', header: 'Asked with', cell: (r) => `${ASKED[r.askedWith.kind]}: ${r.askedWith.display}` },
     { key: 'requested', header: 'Requested', cell: (r) => <span className="tabular-nums">{when(r.requestedAt)}</span> },
     { key: 'expires', header: 'Expires', cell: (r) => <span className="tabular-nums">{when(r.expiresAt)}</span> },
     {
@@ -73,11 +70,14 @@ function columns(onAsk: PasswordResetsViewProps['onAsk']): Column<ResetRequestRo
       ),
     },
   ]
+  return mayDecide ? all : all.filter((c) => c.key !== 'actions')
 }
 
+const ASKED: Record<ResetRequestRow['askedWith']['kind'], string> = { username: 'Username', email: 'Email', mobile: 'Mobile' }
+
 export function PasswordResetsView(props: PasswordResetsViewProps) {
-  const { list, notice, dialog, busy, noteError, onRetry, onAsk, onCancel, onApprove, onDecline } = props
-  const [note, setNote] = useState('')
+  const { list, notice, dialog, busy, reasonError, mayDecide, onRetry, onAsk, onCancel, onApprove, onDecline } = props
+  const [reason, setReason] = useState('')
   const noticeRef = useRef<HTMLDivElement>(null)
   // After a decision the notice takes focus, so keyboard and screen-reader users land on the result.
   // The dialog keeps the page inert until its closing animation ends (and the button that opened it
@@ -96,9 +96,9 @@ export function PasswordResetsView(props: PasswordResetsViewProps) {
     focusWhenClosed()
     return () => cancelAnimationFrame(frame)
   }, [notice, dialog])
-  // A new decline starts with an empty note.
+  // A new decline starts with no reason chosen.
   useEffect(() => {
-    if (dialog?.kind === 'decline') setNote('')
+    if (dialog?.kind === 'decline') setReason('')
   }, [dialog])
 
   let body
@@ -122,7 +122,7 @@ export function PasswordResetsView(props: PasswordResetsViewProps) {
   } else if (list.items.length === 0) {
     body = <p className="text-sm text-ink-muted">No requests are waiting.</p>
   } else {
-    body = <ResponsiveTable rows={list.items} columns={columns(onAsk)} rowKey={(r) => r.id} caption="Password reset requests waiting for a decision" />
+    body = <ResponsiveTable rows={list.items} columns={columns(onAsk, mayDecide)} rowKey={(r) => r.id} caption="Password reset requests waiting for a decision" />
   }
 
   return (
@@ -156,31 +156,31 @@ export function PasswordResetsView(props: PasswordResetsViewProps) {
         open={dialog?.kind === 'decline'}
         onClose={busy ? undefined : onCancel}
         title="Decline this password reset?"
-        description={dialog?.kind === 'decline' ? `${dialog.row.displayName} will see that the request was declined, with your note if you add one.` : undefined}
+        description={dialog?.kind === 'decline' ? `${dialog.row.displayName} will see that the request was declined. Choose why; the reason is recorded with the decision.` : undefined}
         footer={
           <>
             <Button variant="outline" onClick={onCancel} disabled={busy}>
               Cancel
             </Button>
-            <Button variant="danger" loading={busy} onClick={() => dialog?.kind === 'decline' && onDecline(dialog.row, note.trim() || undefined)}>
+            <Button variant="danger" loading={busy} disabled={!reason} onClick={() => dialog?.kind === 'decline' && reason && onDecline(dialog.row, reason as PasswordResetDeclineReason)}>
               Decline
             </Button>
           </>
         }
       >
-        <TextAreaField id="password-reset-note" name="note" label="Note for the requester (optional)" value={note} onChange={setNote} maxLength={NOTE_MAX} error={noteError ?? undefined} />
+        <SelectField id="password-reset-reason" name="reason" label="Reason" required value={reason} onChange={setReason} placeholder="Choose a reason" options={DECLINE_REASONS} error={reasonError ?? undefined} />
       </Modal>
     </Card>
   )
 }
 
 /** The page: reads the list and makes decisions through `handlers`. */
-export function PasswordResetsPanel({ handlers }: { handlers: PasswordResetHandlers }) {
+export function PasswordResetsPanel({ handlers, mayDecide }: { handlers: PasswordResetHandlers; mayDecide: boolean }) {
   const [list, setList] = useState<ListState>({ kind: 'loading' })
   const [notice, setNotice] = useState<Notice | null>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [busy, setBusy] = useState(false)
-  const [noteError, setNoteError] = useState<string | null>(null)
+  const [reasonError, setReasonError] = useState<string | null>(null)
 
   const load = useCallback(() => handlers.list().then(setList, () => setList({ kind: 'error' })), [handlers])
   useEffect(() => {
@@ -195,7 +195,7 @@ export function PasswordResetsPanel({ handlers }: { handlers: PasswordResetHandl
   function settle(row: ResetRequestRow, outcome: DecisionOutcome, done: string) {
     setBusy(false)
     if (outcome.kind === 'invalid') {
-      setNoteError(decisionProblem(outcome).text)
+      setReasonError(decisionProblem(outcome).text)
       return
     }
     setDialog(null)
@@ -211,7 +211,7 @@ export function PasswordResetsPanel({ handlers }: { handlers: PasswordResetHandl
 
   function decide(row: ResetRequestRow, run: () => Promise<DecisionOutcome>, done: string) {
     setBusy(true)
-    setNoteError(null)
+    setReasonError(null)
     run().then(
       (outcome) => settle(row, outcome, done),
       () => settle(row, { kind: 'error' }, done),
@@ -224,23 +224,27 @@ export function PasswordResetsPanel({ handlers }: { handlers: PasswordResetHandl
       notice={notice}
       dialog={dialog}
       busy={busy}
-      noteError={noteError}
+      reasonError={reasonError}
+      mayDecide={mayDecide}
       onRetry={retry}
       onAsk={(d) => {
-        setNoteError(null)
+        setReasonError(null)
         setDialog(d)
       }}
       onCancel={() => setDialog(null)}
       onApprove={(row) => decide(row, () => handlers.approve(row), `Approved. ${row.displayName} will get an email with a link to set a new password.`)}
-      onDecline={(row, note) => decide(row, () => handlers.decline(row, note), `Declined. ${row.displayName} will see that the request was declined.`)}
+      onDecline={(row, reasonCode) => decide(row, () => handlers.decline(row, reasonCode), `Declined. ${row.displayName} will see that the request was declined.`)}
     />
   )
 }
 
-/** The admin area's section: the handlers aren't connected until the contract is on main; the development preview uses synthetic requests. */
+/** The admin area's section on the API (#459); the development preview uses synthetic requests. */
 export function PasswordResetsPage() {
+  const { permissions } = useAdminAccess()
+  // Approve and Decline need password-resets:approve; the list alone needs password-resets:read (the tab's gate).
+  const mayDecide = (permissions?.has(APPROVE_PERMISSION) ?? false) || (import.meta.env.DEV && devPreviewOn())
   // `import.meta.env.DEV` is false in every production build, so the preview and its synthetic
   // requests are left out of the bundle.
-  const [handlers] = useState<PasswordResetHandlers>(() => (import.meta.env.DEV && devPreviewOn() ? previewResetHandlers() : notYetConnected))
-  return <PasswordResetsPanel handlers={handlers} />
+  const [handlers] = useState<PasswordResetHandlers>(() => (import.meta.env.DEV && devPreviewOn() ? previewResetHandlers() : connected))
+  return <PasswordResetsPanel handlers={handlers} mayDecide={mayDecide} />
 }
