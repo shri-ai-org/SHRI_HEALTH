@@ -71,6 +71,7 @@ describe('SignDraft', () => {
     await act(async () => {
       render(<SignDraft prescriptionId="rx1" onSigned={() => undefined} api={stale.a} prescriber />)
     })
+    expect(screen.getByText('No safety alerts on this version of the draft.')).toBeTruthy()
     await click('Sign and send')
     expect(screen.getByText('Run the safety check again: the draft changed since it was last checked.')).toBeTruthy()
     cleanup()

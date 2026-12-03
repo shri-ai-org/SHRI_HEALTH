@@ -182,6 +182,9 @@ export function SignDraft({ prescriptionId, onSigned, api = REAL, prescriber = m
         </ul>
       )}
 
+      {/* A check that found nothing says so, so the doctor knows it ran. */}
+      {draft?.rx.safetyCheckedAt && draft.rx.alerts.length === 0 && <p className="text-[13px] text-sh-text-2">No safety alerts on this version of the draft.</p>}
+
       {draft && left.length > 0 && (
         <ul aria-label="Before signing" className="list-disc pl-[18px] text-[12px] text-sh-text-2">
           {left.map((b) => (
