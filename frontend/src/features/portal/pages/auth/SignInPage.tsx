@@ -5,6 +5,7 @@ import { Alert, Button } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import { demoSignInOn } from '../../features'
 import { PASSWORD_HELP_PATH, passwordHelpOn } from '../../passwordHelp'
+import { Link } from '../../router'
 import { AuthLayout } from './AuthLayout'
 import { DemoSignInForm } from './DemoSignInForm'
 
