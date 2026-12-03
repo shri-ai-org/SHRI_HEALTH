@@ -20,6 +20,11 @@ export function labOrdersOn(env: Record<string, unknown> = import.meta.env): boo
   return env.VITE_FEATURE_LAB_ORDERS === 'on'
 }
 
+/** The visit screen's "Orders" link: only with the flag on and a role that may read orders. */
+export function showOrdersLink(on: boolean = labOrdersOn(), may: (permission: string) => boolean = hasPermission): boolean {
+  return on && may('orders:read')
+}
+
 /** What the signed-in role may do; actions it can't use are hidden. MD and APP: all; RN: draft; MA: read. */
 export interface OrderRights {
   draft: boolean

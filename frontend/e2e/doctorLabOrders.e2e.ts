@@ -219,6 +219,33 @@ test.describe('lab orders on a visit (mocked)', () => {
     await expect(page.getByRole('button', { name: /Sign and send|Cancel / })).toHaveCount(0)
   })
 
+  test("the visit screen's Orders link: shown with orders:read, hidden without", async ({ page }) => {
+    const visit = async (permissions: string[]) => {
+      await stubVisit(page, permissions, () => ({ status: 200, body: { items: [] } }))
+      await page.route(`**/api/v1/encounters/${ENCOUNTER}`, (r) => json(r, 200, {
+        id: ENCOUNTER, patientId: PATIENT, status: 'in-progress', class: 'AMB', createdAt: '2026-12-03T17:00:00Z', startedAt: '2026-12-03T17:00:00Z',
+        participants: [{ role: 'rendering', practitionerId: '00000000-0000-4000-8000-0000000000d1' }], diagnoses: [],
+      }, { ETag: '"1"' }))
+      // The chart's lists the visit screen reads (allergies, coverages…): empty.
+      await page.route(`**/api/v1/encounters/${ENCOUNTER}/notes*`, (r) => json(r, 200, { items: [] }))
+      for (const list of ['allergies', 'coverages', 'problems']) await page.route(`**/api/v1/patients/${PATIENT}/${list}*`, (r) => json(r, 200, { items: [] }))
+      await page.route(`**/api/v1/patients/${PATIENT}`, (r) => json(r, 200, {
+        id: PATIENT, mrn: 'E2E-000001', name: { given: ['Example'], family: 'Patient' }, birthDate: '1970-01-01', gender: 'female',
+      }, { ETag: '"1"' }))
+      await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/note`)
+    }
+    await visit(MA)
+    const link = page.getByRole('button', { name: 'Orders', exact: true })
+    await expect(link).toBeVisible()
+    expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
+    await link.click()
+    await expect(page).toHaveURL(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await visit(['lab-compendium:read'])
+    await expect(page.getByRole('button', { name: 'Prescribe' }).or(page.getByRole('button', { name: 'Follow-up' })).or(page.getByText('Example Patient')).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Orders', exact: true })).toHaveCount(0)
+  })
+
   test('a rate limit says so in plain words, with a retry', async ({ page }) => {
     await stubVisit(page, MD, () => ({ status: 429, body: problem(429, 'rate-limited') }))
     await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)

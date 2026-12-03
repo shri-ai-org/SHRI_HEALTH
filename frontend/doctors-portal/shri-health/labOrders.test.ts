@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../src/api/client'
-import { cancelReasonText, cancelSignedOrder, cancellable, draftBody, draftOrder, signOrder, labOrdersOn, loadVisitOrders, orderProblem, orderRights, problemText, readOrder, readVisit, searchLabTests, toView } from './labOrders'
+import { showOrdersLink, cancelReasonText, cancelSignedOrder, cancellable, draftBody, draftOrder, signOrder, labOrdersOn, loadVisitOrders, orderProblem, orderRights, problemText, readOrder, readVisit, searchLabTests, toView } from './labOrders'
 
 // A visit's lab orders (#486's API): the flag, the rights, the list, one order with its version,
 // and how each answer reads. Plain stand-ins for the generated client. Synthetic only.
@@ -67,6 +67,11 @@ describe('flag and rights', () => {
     expect(labOrdersOn({})).toBe(false)
     expect(labOrdersOn({ VITE_FEATURE_LAB_ORDERS: 'true' })).toBe(false)
     expect(labOrdersOn({ VITE_FEATURE_LAB_ORDERS: 'on' })).toBe(true)
+  })
+  it("shows the visit's Orders link only with the flag on and orders:read", () => {
+    expect(showOrdersLink(false, () => true)).toBe(false)
+    expect(showOrdersLink(true, (p) => p === 'orders:read')).toBe(true)
+    expect(showOrdersLink(true, () => false)).toBe(false)
   })
   it('follows the role: MD all, RN draft only, MA read only', () => {
     const md = new Set(['orders:create', 'orders:sign-and-send', 'orders:cancel'])
