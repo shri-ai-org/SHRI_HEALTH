@@ -34,6 +34,7 @@ import {
 import { useAiActive } from '../state/ai'
 import { RejectDialog } from '../ui/ai'
 import { TextArea } from '../ui/forms'
+import { VoiceField } from '../ui/VoiceField'
 import { Card, Pill, PillTag } from '../ui/primitives'
 
 type Phase = { kind: 'idle' } | { kind: 'preparing' } | AiRead<VisitSummary>
@@ -185,7 +186,16 @@ export function AiVisitSummary({ encounterId, patientId, locked }: { encounterId
               <label htmlFor={`${encounterId}-summary-edit`} className="text-[13px] font-medium text-sh-text-2">
                 Your version of the summary
               </label>
-              <TextArea id={`${encounterId}-summary-edit`} rows={5} maxLength={SUMMARY_TEXT_MAX} value={editing} onChange={(e) => setEditing(e.target.value)} disabled={busy} />
+              {/* D126: the mic shows only with VITE_FEATURE_DICTATION_FIELDS=on; without it the box is as it was. */}
+              <VoiceField
+                id={`${encounterId}-summary-edit`}
+                label="Your version of the summary"
+                mic="flag"
+                value={editing}
+                onChange={setEditing}
+                disabled={busy}
+                box={<TextArea id={`${encounterId}-summary-edit`} rows={5} maxLength={SUMMARY_TEXT_MAX} value={editing} onChange={(e) => setEditing(e.target.value)} disabled={busy} />}
+              />
               <span className="text-[12px] tabular-nums text-sh-text-3">
                 {editing.length.toLocaleString('en-US')} of {SUMMARY_TEXT_MAX.toLocaleString('en-US')} characters
               </span>
