@@ -1,4 +1,4 @@
-"""Patient search by history (D125, contract #504's ``searchPatientsByHistory``): the database
+"""Patient search by history (D125, contract #525's ``searchPatientsByHistory``): the database
 side. The API layer turns ``HistorySearchRequest`` into a ``HistoryFilter`` and calls
 ``search_by_history``; nothing here knows about AI, the typed text or HTTP.
 
@@ -6,8 +6,10 @@ The filter (every item must match, AND):
 - ``conditions``: an ICD-10-CM code; with ``include_descendants`` every code under it as well
   (E11 matches E11.9 and E11.65; E11.6 matches E11.65, not E11.9). ICD-10-CM's hierarchy is
   its code prefix (``admin.concept`` has no parent links), and codes are stored with their dot,
-  as FHIR writes them. Problems and visit diagnoses alike, any clinical status. Never a
-  ``refuted`` or ``entered-in-error`` one. SNOMED CT-coded problems don't match (no map yet).
+  as FHIR writes them. Only **active problem-list entries** (clinical status ``active``, or its
+  kinds ``recurrence`` and ``relapse``) and **diagnoses of finished visits** (category
+  ``encounter-diagnosis``, the visit ``finished``). Never a ``refuted`` or ``entered-in-error``
+  one. SNOMED CT-coded problems don't match (no map yet).
 - ``medications``: an RxNorm ingredient (IN). A record matches when it is coded with that
   ingredient, or with a product or precise ingredient whose RxNorm ``ingredient`` (or
   ``precise_ingredient``, for a PIN criterion) property is it (``admin.concept_property``, the
@@ -17,15 +19,19 @@ The filter (every item must match, AND):
   ``active_only``: status ``active``.
 - ``labs``: a LOINC code, a laboratory result, ``final``, ``amended`` or ``corrected`` only (the
   observation statuses the schema has; ``appended`` is a report status and is accepted on the
-  report), and never one in a report that isn't final. ``date_from``/``date_to`` are the
-  clinic's local dates (``admin.tenant.timezone``), both inclusive. ``comparator`` and ``value``
-  compare the result's quantity; a result given as a bound (``>60``) matches only when the bound
-  guarantees the comparison. ``unit`` (UCUM) keeps results in that unit (the quantity's code or
-  unit); without it, every unit compares. ``latest_only``: each patient's latest result in the
-  window decides (a latest result in another unit doesn't match, even if an older one would).
+  report), and never one in a report that isn't final. ``date_from``/``date_to`` (the
+  contract's ``from``/``to``) are the clinic's local dates (``admin.tenant.timezone``), both
+  inclusive. A comparison needs ``comparator``, ``value`` and ``unit`` together; it compares
+  the result's quantity, and a result given as a bound (``>60``) matches only when the bound
+  guarantees the comparison. ``unit`` (UCUM, alone or with a comparison) keeps results in that
+  unit (the quantity's code or unit): a result in another unit never matches.
+  ``latest_only``: each patient's latest result within the window decides (a latest result in
+  another unit doesn't match, even if an older one would).
 - ``visit_reasons``: literal text (no wildcards: ``%``, ``_`` and ``\\`` are escaped) found,
   ignoring case, in a reason of one visit at the user's facilities that isn't cancelled or
-  entered-in-error. Each word may match a different visit.
+  entered-in-error. Each word may match a different visit. ``visit_reasons_from`` and
+  ``visit_reasons_to`` (inclusive) bound the visits by their start's date in the visit
+  facility's time zone (D40).
 
 Scope, always:
 - the caller's clinic, through row security on the caller's session (``tenant_db``, as
@@ -121,6 +127,8 @@ class HistoryFilter:
     medications: tuple[MedicationCriterion, ...] = ()
     labs: tuple[LabCriterion, ...] = ()
     visit_reasons: tuple[str, ...] = ()
+    visit_reasons_from: date | None = None    # the visit facility's local dates (D40)
+    visit_reasons_to: date | None = None
 
     def criteria(self) -> list[tuple[str, Any]]:
         """Each item with its key, ``conditions[0]`` and so on, in the filter's order."""
@@ -192,13 +200,17 @@ def validate(f: HistoryFilter) -> None:
     for word in f.visit_reasons:
         if not isinstance(word, str) or not 2 <= len(word) <= 100 or not word.strip():
             raise InvalidHistoryFilter("a visit reason must have 2 to 100 characters")
+    if (f.visit_reasons_from and f.visit_reasons_to
+            and f.visit_reasons_from > f.visit_reasons_to):
+        raise InvalidHistoryFilter("the visit window ends before it starts")
 
 
 def _validate_lab(lab: LabCriterion) -> None:
     if not isinstance(lab.code, str) or not _LOINC.fullmatch(lab.code):
         raise InvalidHistoryFilter("a lab is not a LOINC code")
-    if (lab.comparator is None) != (lab.value is None):
-        raise InvalidHistoryFilter("a lab's comparator and value come together")
+    if (lab.comparator is None) != (lab.value is None) or (
+            lab.value is not None and lab.unit is None):
+        raise InvalidHistoryFilter("a lab's comparator, value and unit come together")
     if lab.comparator is not None and lab.comparator not in COMPARATORS:
         raise InvalidHistoryFilter("unknown comparator")
     if lab.value is not None and not (isinstance(lab.value, Decimal) and lab.value.is_finite()
@@ -223,6 +235,8 @@ def audit_criteria(f: HistoryFilter) -> dict[str, Any]:
                   "to": x.date_to and x.date_to.isoformat(), "latestOnly": x.latest_only}
                  for x in f.labs],
         "visitReasons": list(f.visit_reasons),
+        "visitReasonsFrom": f.visit_reasons_from and f.visit_reasons_from.isoformat(),
+        "visitReasonsTo": f.visit_reasons_to and f.visit_reasons_to.isoformat(),
     }
 
 
@@ -257,7 +271,14 @@ WHERE c.code_system = :icd10cm
   AND (c.code_code = :{p}_code OR (:{p}_desc AND starts_with(c.code_code, :{p}_code)))
   AND c.verification_status IS DISTINCT FROM 'entered-in-error'
   AND c.verification_status IS DISTINCT FROM 'refuted'
-  AND NOT (c.meta_security && CAST(:hidden AS varchar[])) {only}"""
+  AND NOT (c.meta_security && CAST(:hidden AS varchar[]))
+  AND ((c.clinical_status IN ('active', 'recurrence', 'relapse')
+        AND EXISTS (SELECT 1 FROM clinical.condition_category k WHERE k.condition_id = c.id
+                      AND k.category_code = 'problem-list-item'))
+       OR (EXISTS (SELECT 1 FROM clinical.condition_category k WHERE k.condition_id = c.id
+                     AND k.category_code = 'encounter-diagnosis')
+           AND EXISTS (SELECT 1 FROM clinical.encounter v WHERE v.id = c.encounter_id
+                         AND v.status = 'finished'))) {only}"""
 
 _MEDICATION = """
 SELECT {chart} AS chart_id, r.id AS record_id
@@ -313,9 +334,15 @@ _COMPARE = {
 
 _VISIT = """
 SELECT {chart} AS chart_id, e.id AS record_id
-FROM clinical.encounter e
+FROM clinical.encounter e JOIN admin.facility vf ON vf.id = e.ext_facility_id
 WHERE e.status NOT IN ('entered-in-error', 'cancelled')
   AND e.ext_facility_id = ANY(CAST(:facilities AS uuid[]))
+  AND (CAST(:visit_from AS date) IS NULL
+       OR (coalesce(e.period_start, e.created_at) AT TIME ZONE vf.timezone)::date
+          >= CAST(:visit_from AS date))
+  AND (CAST(:visit_to AS date) IS NULL
+       OR (coalesce(e.period_start, e.created_at) AT TIME ZONE vf.timezone)::date
+          <= CAST(:visit_to AS date))
   AND NOT (e.meta_security && CAST(:hidden AS varchar[]))
   AND EXISTS (SELECT 1 FROM clinical.encounter_reason r WHERE r.encounter_id = e.id
                 AND (r.reason_code_text ILIKE :{p}_word ESCAPE '\\'
@@ -405,8 +432,9 @@ def _fragment(kind: str, p: str, item: Any, params: dict[str, Any], *, page: boo
             f"WHERE {' AND '.join(keep)}")
 
 
-def _base_params(user: CurrentUser) -> dict[str, Any]:
+def _base_params(user: CurrentUser, f: HistoryFilter) -> dict[str, Any]:
     return {"icd10cm": systems.ICD10CM, "rxnorm": systems.RXNORM, "loinc": systems.LOINC,
+            "visit_from": f.visit_reasons_from, "visit_to": f.visit_reasons_to,
             "hidden": list(HIDDEN_LABELS), "restricted": list(RESTRICTED_LABELS),
             "results": list(RESULT_STATUSES), "reports": list(REPORT_STATUSES),
             "facilities": sorted(user.facility_ids)}
@@ -438,7 +466,7 @@ async def search_by_history(db: AsyncSession, f: HistoryFilter, *, user: Current
     criteria = audit_criteria(f)
     if not user.facility_ids:
         return HistoryPage(0, (), offset, limit, criteria)
-    params = _base_params(user)
+    params = _base_params(user, f)
     parts = _fragments(f, params)
     hits = "\nINTERSECT\n".join(f"SELECT DISTINCT chart_id FROM ({sql}) q{n}"
                                 for n, (_, _, sql) in enumerate(parts))
@@ -457,7 +485,7 @@ async def _matches(db: AsyncSession, f: HistoryFilter, user: CurrentUser,
     """The records behind each criterion, for the page's patients only (at most 50, and the
     patients merged into them), read through the patient indexes."""
     subjects = list((await db.execute(text(_SUBJECTS), {"page": page})).scalars())
-    params = _base_params(user)
+    params = _base_params(user, f)
     parts = _fragments(f, params, page=True)
     union = "\nUNION ALL\n".join(
         f"SELECT {n} AS criterion, z.chart_id, z.record_id FROM ({sql}) z"
