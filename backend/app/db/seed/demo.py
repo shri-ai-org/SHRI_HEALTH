@@ -289,14 +289,10 @@ SHOWN_PATIENTS = tuple(p for p in PATIENTS if p.emergency is not None)
 #: The rest of the practice's synthetic patients (Vimal's order, 10 Nov): enough for a realistic
 #: patient search and schedule, with no appointments, so the demo day above is unchanged. They
 #: come from a fixed seed, so every run makes the same people with the same IDs (n 1001 to
-#: 1500). Their names are realistic invented ones (app.db.seed.names: common given names by sex
-#: and birth decade and common surnames, lists written from memory), chosen by n alone, never by
-#: the random stream below.
+#: 1500). Their names are the generated ones with the digits stripped, unique in the clinic
+#: (D112 as amended; app.db.seed.names).
 POPULATION_SIZE = 500
 POPULATION_FIRST = 1001
-#: How many stems the old generated names drew from (20 given, 20 family): population() still
-#: makes those draws and discards them, so every other field keeps the values it always had.
-_RETIRED_NAME_STEMS = 20
 
 
 #: Home towns in Santa Clara County, California (real city names and ZIP codes; the streets are
@@ -314,9 +310,9 @@ def home_place(n: int) -> tuple[str, str]:
 
 def population() -> tuple[DemoPatient, ...]:
     """The 500 patients, the same on every run: a fixed seed, never the clock or chance. The
-    random stream is drawn exactly as when the names were generated with digits (the name draws
-    are made and discarded), so birth dates, sex, phones, streets and payers are unchanged; the
-    names come from ``names.Rules``, which keeps them clear of everyone else the seed names."""
+    random stream is drawn exactly as when the names carried digits, so birth dates, sex,
+    phones, streets and payers are unchanged; a name is its stems without the digits, or the
+    next name ``names.Rules`` allows when that one repeats or would confuse a demo screen."""
     from app.db.seed import names
 
     rng = random.Random(20261120)  # noqa: S311 (the same people every run, not a secret)
@@ -329,10 +325,11 @@ def population() -> tuple[DemoPatient, ...]:
     for n in range(POPULATION_FIRST, POPULATION_FIRST + POPULATION_SIZE):
         gender = rng.choice(("female", "male"))
         born = dt.date(1940, 1, 1) + dt.timedelta(days=rng.randrange(80 * 365))
-        for low in (100, 10):           # the retired given and family draws: stem, then digits
-            rng.randrange(_RETIRED_NAME_STEMS)
-            rng.randrange(low, 1000)
-        given, family = rules.take(n, gender, born)
+        given_stem = rng.randrange(len(names.STEM_GIVEN))
+        rng.randrange(100, 1000)                 # the given name's digits, now dropped
+        family_stem = rng.randrange(len(names.STEM_FAMILY))
+        rng.randrange(10, 1000)                  # the family name's digits, now dropped
+        given, family = rules.take(n, given_stem, family_stem)
         out.append(DemoPatient(
             n, given, family, born, gender,
             f"+1408555{rng.randrange(100, 200):04d}",     # the fictional 555-01xx range
