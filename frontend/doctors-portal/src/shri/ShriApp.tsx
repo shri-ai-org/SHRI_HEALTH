@@ -13,7 +13,7 @@
  */
 
 import { MotionConfig } from 'framer-motion'
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import { ROUTED_SCREENS, isBare, screen, type ScreenSpec } from '@/atlas/registry'
@@ -38,6 +38,9 @@ import { forceState, useForcedState } from './state/ai'
 import { useShri } from './state/store'
 import { ErrorFrame } from './ui/states'
 import { refillRequestsOn } from '../../shri-health/refills'
+
+/** Development only: the Copilot preview (dev/CopilotPreview.tsx), with VITE_COPILOT_PREVIEW=on; a production build drops it. */
+const CopilotPreview = import.meta.env.DEV && import.meta.env.VITE_COPILOT_PREVIEW === 'on' ? lazy(() => import('./dev/CopilotPreview')) : null
 
 /** Screens whose old address now makes one hop to a new one. */
 const MOVED = new Set(['S-06-01', 'S-06-11'])
@@ -156,6 +159,7 @@ export default function ShriApp() {
               <Route path="/patient/:id/record" element={<Moved />} />
               {/* The patient portal's stand-in, for demonstrations: outside the doctor's shell. */}
               {REAL_API ? null : <Route path="/demo/patient" element={<PatientDemoPage />} />}
+              {CopilotPreview ? <Route path="/dev/copilot-preview" element={<Suspense fallback={null}><CopilotPreview /></Suspense>} /> : null}
               <Route element={<AppShell />}>
                 <Route index element={<Home />} />
                 <Route path="/patient/:id" element={<Screen spec={RECORD} element={<RecordPage />} />} />

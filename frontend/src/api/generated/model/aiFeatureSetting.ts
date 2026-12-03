@@ -32,4 +32,11 @@ export interface AiFeatureSetting {
   reason?: string;
   /** Last change. Absent if never set. */
   updatedAt?: Timestamp;
+  /**
+     * The roles the feature is on for (D125), for example MD, APP, RN and MA. Absent for a feature that is not set per role.
+     * @maxItems 12
+     * @items.maxLength 4
+     * @items.pattern ^[A-Z]{2,4}$
+     */
+  roles?: string[];
 }
