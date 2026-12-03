@@ -33,6 +33,7 @@ CATALOGUE: frozenset[str] = _expand(
     # Platform (Thulasi)
     "users:read|create|update", "roles:read", "user-roles:update", "audit-events:read",
     "chart-access-reports:read", "patients:break-glass", "integration-messages:read|replay",
+    "password-resets:read|approve",  # demo-only password help (D123): ADM
     # Patients (Vimal)
     "patients:search|read|create|update|restrict",
     "coverages:read|create|update|entered-in-error",  # entered-in-error: D45 (T40)
@@ -228,6 +229,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
                 "onboarding:import",
                 "message-templates:read|create|update", "users:read|create|update",
                 "roles:read", "user-roles:update", "superbills:read", "claims:read",
+                "password-resets:read|approve",  # demo-only password help (D123)
                 "remittances:read", "billing-reports:read", "exports:read|create",
                 "integration-messages:read|replay", "operations-dashboard:read",
                 # gap: upload the onboarding import file and download exports; the file
