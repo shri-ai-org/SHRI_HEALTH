@@ -21,9 +21,10 @@ interface Calls {
   loads: number
   reads: string[]
   signs: Array<[string, string, string]>
+  cancels: Array<[string, string, string, string]>
 }
-function data(answer: VisitOrders | (() => VisitOrders), o: { reads?: OrderRead[]; signs?: ChangeOutcome[] } = {}) {
-  const calls: Calls = { loads: 0, reads: [], signs: [] }
+function data(answer: VisitOrders | (() => VisitOrders), o: { reads?: OrderRead[]; signs?: ChangeOutcome[]; cancels?: ChangeOutcome[] } = {}) {
+  const calls: Calls = { loads: 0, reads: [], signs: [], cancels: [] }
   const d: OrdersData = {
     loadOrders: () => {
       calls.loads++
@@ -36,6 +37,10 @@ function data(answer: VisitOrders | (() => VisitOrders), o: { reads?: OrderRead[
     sign: (orderId, etag, key) => {
       calls.signs.push([orderId, etag, key])
       return Promise.resolve(o.signs?.shift() ?? { kind: 'done', order: { ...DRAFT, status: 'active', tracking: 'ordered' } })
+    },
+    cancel: (orderId, etag, reason, key) => {
+      calls.cancels.push([orderId, etag, reason, key])
+      return Promise.resolve(o.cancels?.shift() ?? { kind: 'done', order: { ...SENT, status: 'revoked', tracking: 'cancelled' } })
     },
   }
   return { d, calls }
@@ -182,5 +187,62 @@ describe('sign and send', () => {
     await open({ kind: 'ok', patientId: 'p1', orders: [DRAFT] }, { draft: true, sign: false, cancel: false })
     expect(screen.queryByRole('button', { name: /Sign and send/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'New order' })).toBeTruthy()
+  })
+})
+
+describe('cancel', () => {
+  const sentRead: OrderRead = { kind: 'ok', order: SENT, etag: '"4"' }
+  const confirm = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Void this order' }))
+    })
+  }
+
+  it('cancels a signed order with the chosen reason and the words added', async () => {
+    const { d, calls } = data({ kind: 'ok', patientId: 'p1', orders: [DRAFT, SENT] }, { reads: [sentRead] })
+    await open(d)
+    expect(screen.queryByRole('button', { name: 'Cancel Lipid panel' })).toBeNull()
+    await press('Cancel Hemoglobin A1c')
+    fireEvent.change(screen.getByLabelText('Cancellation reason'), { target: { value: 'Ordered in error' } })
+    fireEvent.change(screen.getByLabelText(/Anything to add/), { target: { value: 'Wrong visit' } })
+    expect(await axeViolations()).toEqual([])
+    await confirm()
+    expect(calls.cancels[0]?.slice(0, 3)).toEqual(['o2', '"4"', 'Ordered in error. Wrong visit'])
+    expect(calls.cancels[0]?.[3]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(screen.getByRole('status').textContent).toBe('Cancelled: Hemoglobin A1c. The lab is told.')
+    expect(calls.loads).toBe(2)
+  })
+
+  it('reuses the key on a retry and makes a new one when the reason changes', async () => {
+    const { d, calls } = data({ kind: 'ok', patientId: 'p1', orders: [SENT] }, {
+      reads: [sentRead],
+      cancels: [{ kind: 'problem', problem: { kind: 'rate-limited' } }, { kind: 'problem', problem: { kind: 'rate-limited' } }],
+    })
+    await open(d)
+    await press('Cancel Hemoglobin A1c')
+    await confirm()
+    expect(screen.getByRole('alert').textContent).toMatch(/Too many requests/)
+    await confirm()
+    fireEvent.change(screen.getByLabelText('Cancellation reason'), { target: { value: 'Patient declined' } })
+    await confirm()
+    expect(calls.cancels[1]?.[3]).toBe(calls.cancels[0]?.[3])
+    expect(calls.cancels[2]?.[3]).not.toBe(calls.cancels[0]?.[3])
+  })
+
+  it('closes when the lab already resulted the order', async () => {
+    const { d } = data({ kind: 'ok', patientId: 'p1', orders: [SENT] }, {
+      reads: [sentRead],
+      cancels: [{ kind: 'problem', problem: { kind: 'not-a-draft', currentState: 'completed' } }],
+    })
+    await open(d)
+    await press('Cancel Hemoglobin A1c')
+    await confirm()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(screen.getByRole('status').textContent).toMatch(/already changed status/)
+  })
+
+  it('shows no Cancel order to roles without orders:cancel', async () => {
+    await open({ kind: 'ok', patientId: 'p1', orders: [SENT] }, { draft: true, sign: false, cancel: false })
+    expect(screen.queryByRole('button', { name: /Cancel Hemoglobin/ })).toBeNull()
   })
 })

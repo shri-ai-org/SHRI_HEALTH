@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../src/api/client'
-import { draftBody, draftOrder, signOrder, labOrdersOn, loadVisitOrders, orderProblem, orderRights, problemText, readOrder, readVisit, searchLabTests, toView } from './labOrders'
+import { cancelReasonText, cancelSignedOrder, cancellable, draftBody, draftOrder, signOrder, labOrdersOn, loadVisitOrders, orderProblem, orderRights, problemText, readOrder, readVisit, searchLabTests, toView } from './labOrders'
 
 // A visit's lab orders (#486's API): the flag, the rights, the list, one order with its version,
 // and how each answer reads. Plain stand-ins for the generated client. Synthetic only.
@@ -20,6 +20,10 @@ vi.mock('../../src/api/generated/endpoints/orders/orders', () => ({
     searchCalls.push(params)
     return searchAnswer()
   },
+  cancelOrder: (id: unknown, body: unknown, headers: unknown) => {
+    cancelCalls.push([id, body, headers])
+    return Promise.resolve({ status: 200, data: order({ status: 'revoked', trackingStatus: 'cancelled', cancelReason: (body as { reason: string }).reason }) })
+  },
   signAndSendOrder: (id: unknown, headers: unknown) => {
     signCalls.push([id, headers])
     return signAnswer()
@@ -33,6 +37,7 @@ const searchCalls: unknown[] = []
 let searchAnswer: () => Promise<unknown> = () => Promise.resolve({ status: 200, data: { items: [] } })
 const createCalls: unknown[] = []
 const signCalls: unknown[] = []
+const cancelCalls: unknown[] = []
 let signAnswer: () => Promise<unknown> = () => Promise.reject(new Error('unset'))
 let createAnswer: () => Promise<unknown> = () => Promise.reject(new Error('unset'))
 
@@ -180,5 +185,24 @@ describe('signOrder', () => {
   it('reads a changed version as stale', async () => {
     signAnswer = () => Promise.reject(problem(412, 'precondition-failed'))
     expect(await signOrder('o1', 'W/"3"', 'k')).toEqual({ kind: 'problem', problem: { kind: 'stale' } })
+  })
+})
+
+describe('cancel', () => {
+  it('only offers signed orders the lab has not resulted', () => {
+    const v = (status: string, trackingStatus: string) => toView(order({ status, trackingStatus }) as never)
+    expect(cancellable(v('active', 'sent'))).toBe(true)
+    expect(cancellable(v('active', 'error'))).toBe(true)
+    expect(cancellable(v('draft', 'draft'))).toBe(false)
+    expect(cancellable(v('completed', 'resulted'))).toBe(false)
+    expect(cancellable(v('revoked', 'cancelled'))).toBe(false)
+  })
+  it('joins the chosen reason and the words added', () => {
+    expect(cancelReasonText('Ordered in error', '  ')).toBe('Ordered in error')
+    expect(cancelReasonText('Ordered in error', ' Wrong visit ')).toBe('Ordered in error. Wrong visit')
+  })
+  it('sends the reason with If-Match and the key', async () => {
+    expect(await cancelSignedOrder('o1', '"5"', 'Patient declined', 'k-2')).toMatchObject({ kind: 'done', order: { tracking: 'cancelled', cancelReason: 'Patient declined' } })
+    expect(cancelCalls.at(-1)).toEqual(['o1', { reason: 'Patient declined' }, { 'If-Match': '"5"', 'Idempotency-Key': 'k-2' }])
   })
 })

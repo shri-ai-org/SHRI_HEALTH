@@ -7,9 +7,11 @@
 //   draftOrder       ⇒ createOrder(body, Idempotency-Key): a draft on the visit; 409 duplicate-order
 //                      is sent again with `duplicateOverrideReason` when the clinician gives one
 //   signOrder        ⇒ signAndSendOrder(orderId, If-Match = the version read, Idempotency-Key)
+//   cancelSignedOrder ⇒ cancelOrder(orderId, { reason }, If-Match, Idempotency-Key): signed orders
+//                      only; a draft is marked entered-in-error instead (not on these screens)
 import { ApiError, etagOf } from '../../src/api/client'
 import { getEncounter } from '../../src/api/generated/endpoints/encounters/encounters'
-import { createOrder, getOrder, listOrderableTests, listOrders, signAndSendOrder } from '../../src/api/generated/endpoints/orders/orders'
+import { cancelOrder, createOrder, getOrder, listOrderableTests, listOrders, signAndSendOrder } from '../../src/api/generated/endpoints/orders/orders'
 import type { Order, OrderCreate, OrderList, OrderableTest, OrderableTestList } from '../../src/api/generated/model'
 import { hasPermission } from './opd'
 
@@ -295,6 +297,27 @@ export type ChangeOutcome = { kind: 'done'; order: OrderView } | { kind: 'proble
 export async function signOrder(orderId: string, etag: string, idempotencyKey: string): Promise<ChangeOutcome> {
   try {
     const res = await signAndSendOrder(orderId, { 'If-Match': etag, 'Idempotency-Key': idempotencyKey })
+    return { kind: 'done', order: toView(res.data as Order) }
+  } catch (err) {
+    return { kind: 'problem', problem: orderProblem(err) }
+  }
+}
+
+/** Signed orders the lab hasn't resulted can be cancelled; drafts, results and cancelled ones can't. */
+export function cancellable(o: OrderView): boolean {
+  return o.status === 'active' && o.tracking !== 'resulted' && o.tracking !== 'cancelled'
+}
+
+/** The reason sent: the chosen reason, then the clinician's words if any; at most 500 characters. */
+export function cancelReasonText(choice: string, note: string): string {
+  const words = note.trim()
+  return words ? `${choice}. ${words}` : choice
+}
+
+/** Cancels exactly the version read, with the reason; the same key on a retry of the same version and reason. */
+export async function cancelSignedOrder(orderId: string, etag: string, reason: string, idempotencyKey: string): Promise<ChangeOutcome> {
+  try {
+    const res = await cancelOrder(orderId, { reason }, { 'If-Match': etag, 'Idempotency-Key': idempotencyKey })
     return { kind: 'done', order: toView(res.data as Order) }
   } catch (err) {
     return { kind: 'problem', problem: orderProblem(err) }

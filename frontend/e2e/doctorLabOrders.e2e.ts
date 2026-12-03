@@ -181,6 +181,44 @@ test.describe('lab orders on a visit (mocked)', () => {
     await expect(page.getByRole('button', { name: 'New order' })).toBeVisible()
   })
 
+  test('cancels a signed order with a reason; the order stays visible, folded, with it', async ({ page }) => {
+    let tracking = 'sent'
+    let cancelReason: string | undefined
+    const cancels: Array<{ body: unknown; ifMatch: string | undefined; key: string | undefined }> = []
+    const current = () => order({ id: 'o2', display: 'Hemoglobin A1c', status: tracking === 'cancelled' ? 'revoked' : 'active', trackingStatus: tracking, ...(cancelReason ? { cancelReason } : {}) })
+    const urls = await stubVisit(page, MD, () => ({ status: 200, body: { items: [current()] } }))
+    await page.route('**/api/v1/orders/o2', (r) => json(r, 200, current(), { ETag: '"7"' }))
+    await page.route('**/api/v1/orders/o2/cancel', (r) => {
+      const body = r.request().postDataJSON() as { reason: string }
+      cancels.push({ body, ifMatch: r.request().headers()['if-match'], key: r.request().headers()['idempotency-key'] })
+      tracking = 'cancelled'
+      cancelReason = body.reason
+      return json(r, 200, current())
+    })
+    await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)
+    await page.getByRole('button', { name: 'Cancel Hemoglobin A1c' }).click()
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByLabel('Cancellation reason').selectOption('Ordered in error')
+    await dialog.getByLabel(/Anything to add/).fill('Wrong visit')
+    await dialog.getByRole('button', { name: 'Void this order' }).click()
+    await expect(page.getByText('Cancelled: Hemoglobin A1c. The lab is told.')).toBeVisible()
+    expect(cancels).toHaveLength(1)
+    expect(cancels[0]).toMatchObject({ body: { reason: 'Ordered in error. Wrong visit' }, ifMatch: '"7"' })
+    expect(cancels[0]?.key).toBeTruthy()
+    await expect(page.getByText('No orders on this visit yet.')).toBeVisible()
+    await page.getByRole('button', { name: /cancelled/i }).click()
+    await expect(page.getByRole('list', { name: 'Cancelled orders on this visit' }).getByText('Cancelled: Ordered in error. Wrong visit')).toBeVisible()
+    // D13: the reason travels only in the body.
+    expect(urls.filter((u) => decodeURIComponent(u).includes('Wrong visit'))).toEqual([])
+  })
+
+  test('MA sees no Sign and send or Cancel order', async ({ page }) => {
+    await stubVisit(page, MA, () => ({ status: 200, body: { items: [order({ id: 'o1', display: 'Lipid panel' }), order({ id: 'o2', display: 'Hemoglobin A1c', status: 'active', trackingStatus: 'sent' })] } }))
+    await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)
+    await expect(page.getByText('Hemoglobin A1c')).toBeVisible()
+    await expect(page.getByRole('button', { name: /Sign and send|Cancel / })).toHaveCount(0)
+  })
+
   test('a rate limit says so in plain words, with a retry', async ({ page }) => {
     await stubVisit(page, MD, () => ({ status: 429, body: problem(429, 'rate-limited') }))
     await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)

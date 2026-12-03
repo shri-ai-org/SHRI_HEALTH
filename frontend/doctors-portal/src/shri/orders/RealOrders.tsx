@@ -5,14 +5,17 @@
  * chart says "Restricted chart"; a role without `orders:read` sees no orders at all. Never sample
  * data, and nothing is shown from a failed call.
  */
-import { ClipboardList, Lock, Plus, RotateCw, Send } from 'lucide-react'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { ClipboardList, Info, Lock, Plus, RotateCw, Send, XCircle } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { formatClinicDateTime } from '../../../shri-health/format'
 import {
   PRIORITY_LABELS,
   TRACKING_LABELS,
+  cancelReasonText,
+  cancelSignedOrder,
+  cancellable,
   loadVisitOrders,
   readOrder,
   signOrder,
@@ -27,11 +30,14 @@ import {
 } from '../../../shri-health/labOrders'
 import { ScreenFrame } from '../app/ScreenFrame'
 import { cn } from '../lib/cn'
+import { CANCEL_REASONS } from '../logic/orders'
 import type { Tone } from '../mocks/types'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Disclosure } from '../ui/Disclosure'
 import { EmptyState } from '../ui/EmptyState'
-import { Card, Pill, PillTag } from '../ui/primitives'
+import { Select } from '../ui/forms'
+import { Card, Icon, Pill, PillTag } from '../ui/primitives'
+import { VoiceField } from '../ui/VoiceField'
 
 const TRACKING_TONES: Record<OrderView['tracking'], Tone> = {
   draft: 'pend',
@@ -48,8 +54,10 @@ export interface OrdersData {
   loadOrders: (encounterId: string) => Promise<VisitOrders>
   read: (orderId: string) => Promise<OrderRead>
   sign: (orderId: string, etag: string, idempotencyKey: string) => Promise<ChangeOutcome>
+  cancel: (orderId: string, etag: string, reason: string, idempotencyKey: string) => Promise<ChangeOutcome>
 }
-const REAL: OrdersData = { loadOrders: loadVisitOrders, read: readOrder, sign: signOrder }
+const REAL: OrdersData = { loadOrders: loadVisitOrders, read: readOrder, sign: signOrder, cancel: cancelSignedOrder }
+const MAX_REASON = 500
 
 /** A change the clinician is confirming: the order as read, its version and the request's key. */
 interface Pending {
@@ -67,6 +75,11 @@ export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?:
   const [dialogText, setDialogText] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [cancelling, setCancelling] = useState<Pending | null>(null)
+  const [choice, setChoice] = useState<string>(CANCEL_REASONS[0] ?? '')
+  const [note, setNote] = useState('')
+  // The key of the cancel request last sent, with the body it was sent for; a retry of the same body reuses it.
+  const cancelSent = useRef<{ body: string; key: string } | null>(null)
 
   const load = useCallback(async () => {
     setState(null)
@@ -172,6 +185,62 @@ export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?:
     await afterRefusal(out.problem, signing)
   }
 
+  const startCancel = async (o: OrderView) => {
+    setNotice(null)
+    const r = await data.read(o.id)
+    if (r.kind === 'problem') {
+      setNotice(problemText(r.problem))
+      return
+    }
+    setDialogText(null)
+    setChoice(CANCEL_REASONS[0] ?? '')
+    setNote('')
+    cancelSent.current = null
+    setCancelling({ order: r.order, etag: r.etag, key: '' })
+  }
+
+  const reason = cancelReasonText(choice, note)
+  const reasonTooLong = reason.length > MAX_REASON
+
+  const confirmCancel = async () => {
+    if (!cancelling || busy || reasonTooLong) return
+    const body = `${cancelling.etag}\n${reason}`
+    if (cancelSent.current?.body !== body) cancelSent.current = { body, key: crypto.randomUUID() }
+    setBusy(true)
+    const out = await data.cancel(cancelling.order.id, cancelling.etag, reason, cancelSent.current.key)
+    setBusy(false)
+    if (out.kind === 'done') {
+      setCancelling(null)
+      setNotice(`Cancelled: ${out.order.display}. The lab is told.`)
+      void load()
+      return
+    }
+    const p = out.problem
+    if (p.kind === 'stale') {
+      const again = await data.read(cancelling.order.id)
+      if (again.kind === 'ok' && !cancellable(again.order)) {
+        setCancelling(null)
+        setNotice(problemText({ kind: 'not-a-draft' }))
+        void load()
+        return
+      }
+      if (again.kind === 'ok') {
+        setCancelling({ order: again.order, etag: again.etag, key: '' })
+        setDialogText('This order changed since you opened it. Check it again below, then cancel.')
+        return
+      }
+      setDialogText(problemText(again.problem))
+      return
+    }
+    if (p.kind === 'not-a-draft' || p.kind === 'not-found') {
+      setCancelling(null)
+      setNotice(problemText(p))
+      void load()
+      return
+    }
+    setDialogText(problemText(p))
+  }
+
   const row = (o: OrderView, i: number) => (
     <li key={o.id} className={cn('flex flex-wrap items-center gap-x-[12px] gap-y-[6px] px-[10px] py-[10px]', i > 0 && 'border-t border-sh-line')}>
       <span className="min-w-0 flex-1 basis-[240px]">
@@ -194,6 +263,11 @@ export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?:
         {o.reason && <span className="block text-[12px] text-sh-text-2">Reason: {o.reason}</span>}
         {o.cancelReason && <span className="block text-[12px] text-sh-text-2">Cancelled: {o.cancelReason}</span>}
       </span>
+      {rights.cancel && cancellable(o) && (
+        <Pill variant="control" size="xl" icon={XCircle} aria-label={`Cancel ${o.display}`} onClick={() => void startCancel(o)}>
+          Cancel order
+        </Pill>
+      )}
       {o.tracking === 'draft' && rights.sign && (
         <Pill variant="primary" size="xl" icon={Send} aria-label={`Sign and send ${o.display}`} onClick={() => void startSign(o)}>
           Sign and send
@@ -261,6 +335,39 @@ export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?:
             )}
           </div>
         )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={cancelling !== null}
+        title={`Cancel ${cancelling?.order.display ?? ''}?`}
+        consequence="The order is cancelled, not deleted. It stays visible with your reason recorded against it, and the lab is told."
+        confirmLabel={busy ? 'Cancelling…' : 'Void this order'}
+        confirmDisabled={busy || reasonTooLong}
+        tone="destructive"
+        onConfirm={() => void confirmCancel()}
+        onCancel={() => {
+          setCancelling(null)
+          setDialogText(null)
+        }}
+      >
+        <div className="flex flex-col gap-[12px]">
+          <Select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Cancellation reason">
+            {CANCEL_REASONS.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </Select>
+          <VoiceField id="cancel-lab-order-note" label="Anything to add" mic="flag" rows={2} value={note} onChange={setNote} maxLength={MAX_REASON - choice.length - 2} placeholder="Anything to add…" />
+          {reasonTooLong && <p className="text-[12px] text-sh-crit-fg">The reason is too long: at most {MAX_REASON} characters.</p>}
+          {dialogText && (
+            <p role="alert" className="text-[13px] text-sh-text">
+              {dialogText}
+            </p>
+          )}
+          <p className="flex items-start gap-[8px] text-[12px] text-sh-text-3">
+            <Icon icon={Info} size={13} className="mt-[2px] shrink-0" />A reason is required, and the record keeps both the order and the cancellation.
+          </p>
+        </div>
       </ConfirmDialog>
     </>,
     true,
