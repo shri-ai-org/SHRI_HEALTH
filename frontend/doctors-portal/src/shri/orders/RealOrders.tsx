@@ -89,7 +89,7 @@ export function RealOrdersPage({ loadOrders = loadVisitOrders, rights = orderRig
       <Card>
         <div role="alert" className="flex flex-wrap items-center gap-[12px] text-[13px] text-sh-text">
           <span className="flex-1">{problemText(p)}</span>
-          <Pill variant="control" size="md" icon={RotateCw} onClick={() => void load()}>
+          <Pill variant="control" size="xl" icon={RotateCw} onClick={() => void load()}>
             Try again
           </Pill>
         </div>

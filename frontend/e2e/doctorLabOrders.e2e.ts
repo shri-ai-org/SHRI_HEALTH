@@ -17,6 +17,7 @@ const problem = (status: number, code: string, extra: object = {}) => ({ type: '
 
 const MD = ['orders:read', 'orders:create', 'orders:sign-and-send', 'orders:cancel', 'lab-compendium:read']
 const MA = ['orders:read', 'lab-compendium:read']
+const RN = ['orders:read', 'orders:create', 'lab-compendium:read']
 
 interface StubOrder {
   id: string
@@ -104,6 +105,44 @@ test.describe('lab orders on a visit (mocked)', () => {
     await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)
     await expect(page.getByText('Restricted chart')).toBeVisible()
     await expect(page.getByRole('list', { name: 'Orders on this visit' })).toHaveCount(0)
+  })
+
+  test('drafts a lab test from the compendium and lists it as Draft, not signed', async ({ page }) => {
+    const items: unknown[] = [order({ id: 'o2', display: 'Hemoglobin A1c', status: 'active', trackingStatus: 'sent' })]
+    const posts: Array<{ body: Record<string, unknown>; key: string | undefined }> = []
+    const urls = await stubVisit(page, RN, () => ({ status: 200, body: { items } }))
+    await page.route('**/api/v1/lab-compendium?*', (r) => json(r, 200, { items: [
+      { id: 't1', name: 'Lipid panel', providerName: 'Example Lab', specimenType: 'Serum', requiresFasting: true, category: 'laboratory', code: { text: 'Lipid panel' } },
+    ] }))
+    await page.route('**/api/v1/orders', (r) => {
+      const body = r.request().postDataJSON() as Record<string, unknown>
+      posts.push({ body, key: r.request().headers()['idempotency-key'] })
+      if (posts.length === 1) return json(r, 409, problem(409, 'duplicate-order', { errors: [{ pointer: '/testId', code: 'duplicate-order' }] }))
+      items.unshift(order({ id: 'o9', display: 'Lipid panel', priority: body.priority as string }))
+      return json(r, 201, items[0])
+    })
+    await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)
+    await page.getByRole('button', { name: 'New order' }).click()
+    await expect(page).toHaveURL(`${DOCTORS}/encounter/${ENCOUNTER}/orders/new`)
+    await page.getByLabel('Search lab tests').fill('lipid')
+    await page.getByRole('button', { name: /Lipid panel/ }).click()
+    await page.getByRole('combobox').selectOption('urgent')
+    await page.getByRole('button', { name: 'Save as draft' }).click()
+    await expect(page.getByRole('alert')).toContainText('last 7 days')
+    await page.getByLabel(/Why order it again/).fill('Repeat after the new dose')
+    await page.getByRole('button', { name: 'Order again anyway' }).click()
+    await expect(page).toHaveURL(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)
+    const list = page.getByRole('list', { name: 'Orders on this visit' })
+    await expect(list.getByText('Lipid panel')).toBeVisible()
+    await expect(list.getByText('Draft, not signed')).toBeVisible()
+    expect(posts.map((p) => p.body)).toEqual([
+      { patientId: PATIENT, encounterId: ENCOUNTER, testId: 't1', priority: 'urgent' },
+      { patientId: PATIENT, encounterId: ENCOUNTER, testId: 't1', priority: 'urgent', duplicateOverrideReason: 'Repeat after the new dose' },
+    ])
+    expect(posts.every((p) => Boolean(p.key))).toBe(true)
+    expect(posts[0]?.key).not.toBe(posts[1]?.key)
+    // D13: opaque IDs only in the addresses; the reason never travels in a URL.
+    expect(urls.filter((u) => decodeURIComponent(u).includes('Repeat after'))).toEqual([])
   })
 
   test('a rate limit says so in plain words, with a retry', async ({ page }) => {

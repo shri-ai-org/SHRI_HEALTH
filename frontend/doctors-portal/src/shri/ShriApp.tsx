@@ -53,8 +53,8 @@ const MOVED = new Set(['S-06-01', 'S-06-11'])
  * cohorts, session templates, blocks and referrals. The rail already leaves them out (NavRail).
  */
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
-/** A visit's lab orders (S-09-03), with VITE_FEATURE_LAB_ORDERS=on; their addresses leave the work-in-progress list. */
-const LAB_ORDER_SCREENS = REAL_API && labOrdersOn() ? ['S-09-03'] : []
+/** A visit's lab orders (S-09-03) and a new lab order (S-09-01), with VITE_FEATURE_LAB_ORDERS=on; their addresses leave the work-in-progress list. */
+const LAB_ORDER_SCREENS = REAL_API && labOrdersOn() ? ['S-09-01', 'S-09-03'] : []
 const NO_SERVICE_PREFIXES = ['S-08-', 'S-09-', 'S-13-', 'S-15-', 'S-16-', 'S-18-', 'S-27-']
 const NO_SERVICE = new Set(['S-28-09', 'S-06-09', 'S-05-04', 'S-05-05', 'S-05-06', 'S-05-10'])
 /** Screens under a hidden prefix that the API serves: the study viewer, for a report's illustrative images (#386). */

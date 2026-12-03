@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../src/api/client'
-import { labOrdersOn, loadVisitOrders, orderProblem, orderRights, problemText, readOrder, toView } from './labOrders'
+import { draftBody, draftOrder, labOrdersOn, loadVisitOrders, orderProblem, orderRights, problemText, readOrder, readVisit, searchLabTests, toView } from './labOrders'
 
 // A visit's lab orders (#486's API): the flag, the rights, the list, one order with its version,
 // and how each answer reads. Plain stand-ins for the generated client. Synthetic only.
@@ -16,7 +16,19 @@ vi.mock('../../src/api/generated/endpoints/orders/orders', () => ({
     return (listAnswers.shift() ?? (() => Promise.resolve({ status: 200, data: { items: [] } })))()
   },
   getOrder: () => orderAnswer(),
+  listOrderableTests: (params: unknown) => {
+    searchCalls.push(params)
+    return searchAnswer()
+  },
+  createOrder: (body: unknown, headers: unknown) => {
+    createCalls.push([body, headers])
+    return createAnswer()
+  },
 }))
+const searchCalls: unknown[] = []
+let searchAnswer: () => Promise<unknown> = () => Promise.resolve({ status: 200, data: { items: [] } })
+const createCalls: unknown[] = []
+let createAnswer: () => Promise<unknown> = () => Promise.reject(new Error('unset'))
 
 const problem = (status: number, code: string, extra: Record<string, unknown> = {}) =>
   new ApiError({ type: 'about:blank', title: code, status, code, ...extra } as never, new Headers())
@@ -122,5 +134,33 @@ describe('toView', () => {
       orderedBy: 'Dr. Example',
       reason: 'Annual check',
     })
+  })
+})
+
+describe('drafting', () => {
+  const input = { patientId: 'p1', encounterId: 'enc1', testId: 't1', priority: 'urgent' as const }
+  it('searches the lab compendium only', async () => {
+    searchAnswer = () => Promise.resolve({ status: 200, data: { items: [{ id: 't1', name: 'Lipid panel', providerName: 'Example Lab', requiresFasting: true, category: 'laboratory', code: {} }] } })
+    expect(await searchLabTests('lipid')).toEqual({ kind: 'ok', tests: [{ id: 't1', name: 'Lipid panel', providerName: 'Example Lab', requiresFasting: true }] })
+    expect(searchCalls.at(-1)).toEqual({ q: 'lipid', category: 'laboratory', limit: 25 })
+  })
+  it('leaves empty free text out of the body and trims the rest', () => {
+    expect(draftBody({ ...input, reason: '  ', noteToPerformer: ' fasting since 8 ' })).toEqual({ ...input, noteToPerformer: 'fasting since 8' })
+    expect(draftBody({ ...input, duplicateOverrideReason: 'Repeat after the new dose' })).toEqual({ ...input, duplicateOverrideReason: 'Repeat after the new dose' })
+  })
+  it('sends the Idempotency-Key it is given and returns the draft', async () => {
+    createAnswer = () => Promise.resolve({ status: 201, data: order({ id: 'o9' }) })
+    const out = await draftOrder(input, 'key-1')
+    expect(out).toMatchObject({ kind: 'done', order: { id: 'o9', tracking: 'draft' } })
+    expect(createCalls.at(-1)).toEqual([input, { 'Idempotency-Key': 'key-1' }])
+  })
+  it('reads a duplicate as such, and a closed visit as such', async () => {
+    createAnswer = () => Promise.reject(problem(409, 'duplicate-order'))
+    expect(await draftOrder(input, 'k')).toEqual({ kind: 'problem', problem: { kind: 'duplicate' } })
+    createAnswer = () => Promise.reject(problem(422, 'business-rule-violation'))
+    expect(await draftOrder(input, 'k')).toEqual({ kind: 'problem', problem: { kind: 'visit-closed' } })
+  })
+  it("reads the visit's patient", async () => {
+    expect(await readVisit('enc1')).toEqual({ kind: 'ok', patientId: 'p1' })
   })
 })

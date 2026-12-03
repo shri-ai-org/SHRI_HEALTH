@@ -3,10 +3,13 @@
 // /encounter/:id/orders. Generated client only; no sample data.
 //   loadVisitOrders  ⇐ getEncounter(encounterId) for the patient, then listOrders(patientId, encounterId)
 //   readOrder        ⇐ getOrder(orderId): the order and its ETag, the If-Match of the next change
+//   searchLabTests   ⇐ listOrderableTests({ q, category: laboratory }): the lab compendium
+//   draftOrder       ⇒ createOrder(body, Idempotency-Key): a draft on the visit; 409 duplicate-order
+//                      is sent again with `duplicateOverrideReason` when the clinician gives one
 import { ApiError, etagOf } from '../../src/api/client'
 import { getEncounter } from '../../src/api/generated/endpoints/encounters/encounters'
-import { getOrder, listOrders } from '../../src/api/generated/endpoints/orders/orders'
-import type { Order, OrderList } from '../../src/api/generated/model'
+import { createOrder, getOrder, listOrderableTests, listOrders } from '../../src/api/generated/endpoints/orders/orders'
+import type { Order, OrderCreate, OrderList, OrderableTest, OrderableTestList } from '../../src/api/generated/model'
 import { hasPermission } from './opd'
 
 /** The screens are off unless the build sets VITE_FEATURE_LAB_ORDERS=on. */
@@ -190,6 +193,93 @@ export async function readOrder(orderId: string): Promise<OrderRead> {
     const etag = etagOf(res)
     if (!etag) return { kind: 'problem', problem: { kind: 'error' } }
     return { kind: 'ok', order: toView(res.data as Order), etag }
+  } catch (err) {
+    return { kind: 'problem', problem: orderProblem(err) }
+  }
+}
+
+/** One test from the lab compendium. */
+export interface LabTest {
+  id: string
+  name: string
+  providerName: string
+  specimenType?: string
+  requiresFasting: boolean
+}
+
+export type TestSearch = { kind: 'ok'; tests: LabTest[] } | { kind: 'problem'; problem: OrderProblem }
+
+/** Lab tests whose name matches `q` (the server's search), first page only. */
+export async function searchLabTests(q: string): Promise<TestSearch> {
+  try {
+    const res = await listOrderableTests({ q, category: 'laboratory', limit: 25 })
+    const items = (res.data as OrderableTestList).items
+    return {
+      kind: 'ok',
+      tests: items.map((t: OrderableTest) => ({
+        id: t.id,
+        name: t.name,
+        providerName: t.providerName,
+        ...(t.specimenType ? { specimenType: t.specimenType } : {}),
+        requiresFasting: t.requiresFasting,
+      })),
+    }
+  } catch (err) {
+    return { kind: 'problem', problem: orderProblem(err) }
+  }
+}
+
+/** What the clinician fills in for a draft. */
+export interface DraftInput {
+  patientId: string
+  encounterId: string
+  testId: string
+  priority: Order['priority']
+  reason?: string
+  noteToPerformer?: string
+  duplicateOverrideReason?: string
+}
+
+export type DraftOutcome = { kind: 'done'; order: OrderView } | { kind: 'problem'; problem: OrderProblem }
+
+/** The request body: empty free text is left out, never sent as "". */
+export function draftBody(d: DraftInput): OrderCreate {
+  const text = (v?: string) => (v && v.trim() ? v.trim() : undefined)
+  const reason = text(d.reason)
+  const note = text(d.noteToPerformer)
+  const override = text(d.duplicateOverrideReason)
+  return {
+    patientId: d.patientId,
+    encounterId: d.encounterId,
+    testId: d.testId,
+    priority: d.priority,
+    ...(reason ? { reason } : {}),
+    ...(note ? { noteToPerformer: note } : {}),
+    ...(override ? { duplicateOverrideReason: override } : {}),
+  }
+}
+
+/**
+ * Starts a draft. `idempotencyKey` is one per body the clinician sends, and the same one on a retry
+ * of that body (API_STANDARDS §10); a changed body (an override reason added) needs a new key.
+ */
+export async function draftOrder(d: DraftInput, idempotencyKey: string): Promise<DraftOutcome> {
+  try {
+    const res = await createOrder(draftBody(d), { 'Idempotency-Key': idempotencyKey })
+    return { kind: 'done', order: toView(res.data as Order) }
+  } catch (err) {
+    return { kind: 'problem', problem: orderProblem(err) }
+  }
+}
+
+export type VisitRead = { kind: 'ok'; patientId: string } | { kind: 'problem'; problem: OrderProblem }
+
+/** The visit's patient, for a new draft on it. */
+export async function readVisit(encounterId: string): Promise<VisitRead> {
+  try {
+    const enc = await getEncounter(encounterId)
+    if (enc.status !== 200) throw new Error('The visit could not be read')
+    return { kind: 'ok', patientId: enc.data.patientId }
   } catch (err) {
     return { kind: 'problem', problem: orderProblem(err) }
   }
