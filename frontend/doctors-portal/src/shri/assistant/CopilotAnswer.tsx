@@ -19,7 +19,7 @@ import { TrendPanel } from '../record/LabTrendCard'
 import { formatValue } from '../logic/labTrends'
 import { Icon, Pill, PillTag } from '../ui/primitives'
 
-function Sources({ sources, onOpen }: { sources: AiSourceLink[]; onOpen: (src: AiSourceLink) => void }) {
+export function Sources({ sources, onOpen }: { sources: AiSourceLink[]; onOpen: (src: AiSourceLink) => void }) {
   return (
     <span className="flex flex-wrap gap-x-[10px] gap-y-[2px]">
       {sources.map((src, j) => (
@@ -39,7 +39,7 @@ function Sources({ sources, onOpen }: { sources: AiSourceLink[]; onOpen: (src: A
 
 const KIND: Record<string, string> = { order: 'Suggested test', referral: 'Suggested referral', 'follow-up': 'Suggested follow-up' }
 
-function Action({ a, view, encounterId, onOpen }: { a: SuggestedAction; view: 'confirm' | 'read-only'; encounterId?: string; onOpen: (src: AiSourceLink) => void }) {
+export function Action({ a, view, encounterId, onOpen }: { a: SuggestedAction; view: 'confirm' | 'read-only'; encounterId?: string; onOpen: (src: AiSourceLink) => void }) {
   const navigate = useNavigate()
   return (
     <li className="flex flex-col gap-[6px] rounded-[14px] bg-sh-surface px-[12px] py-[10px]">

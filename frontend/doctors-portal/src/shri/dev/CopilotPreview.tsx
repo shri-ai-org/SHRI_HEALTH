@@ -8,8 +8,8 @@
 
 import { useState } from 'react'
 
-import type { ChartAnswer } from '../../../../src/api/generated/model'
-import type { CopilotOutcome, Suggestion } from '../../../shri-health/copilot'
+import type { AssistantAnswer, ChartAnswer } from '../../../../src/api/generated/model'
+import type { AssistantOutcome, CopilotOutcome, Suggestion } from '../../../shri-health/copilot'
 import { RealAssistantBody } from '../assistant/RealAssistant'
 
 type State = 'answers' | 'loading' | 'switched-off' | 'restricted' | 'feature-disabled' | 'rate-limited' | 'timeout'
@@ -30,6 +30,8 @@ const SUGGESTIONS: Suggestion[] = [
   { question: 'What follow-up should be planned?', intent: 'follow-up-plan' },
   { question: 'Has this patient had surgery?', intent: 'free-text' },
 ]
+/** Stable, so the conversation reads the starters once. */
+const suggestPreview = async () => SUGGESTIONS
 const src = (label: string) => ({ resourceType: 'Observation', resourceId: crypto.randomUUID(), label })
 const HBA1C = [
   ['2023-11-14', '6.8'], ['2024-03-12', '7.2'], ['2024-07-16', '7.5'], ['2024-11-19', '7.9'],
@@ -69,11 +71,69 @@ function answer(intent: string): ChartAnswer {
   } as unknown as ChartAnswer
 }
 
+/** Dashboard mode's synthetic answer: cited text, today's table, a prioritized list and patient cards (#508). */
+function dashboardAnswer(intent: string): AssistantAnswer {
+  const enc = (n: number) => ({ resourceType: 'Encounter', resourceId: `00000000-0000-4000-8000-0000000d0e0${n}`, label: 'Visit' })
+  const pt = (n: number) => `00000000-0000-4000-8000-0000000d0a0${n}`
+  return {
+    id: crypto.randomUUID(),
+    mode: 'dashboard',
+    intent,
+    question: 'q',
+    unavailable: ['messages'],
+    insufficientEvidence: false,
+    aiGenerated: true,
+    generatedBy: { modelName: 'Preview (synthetic)', pipelineVersion: 'preview' },
+    createdAt: new Date().toISOString(),
+    blocks: [
+      { type: 'text', text: 'You have 6 visits today; 2 patients are waiting and 3 items need your signature.', sources: [enc(1), enc(2)] },
+      {
+        type: 'table',
+        title: 'Today’s visits',
+        columns: ['Time', 'Patient', 'Visit', 'Status'],
+        rows: [
+          { cells: ['9:00 AM', 'Rowan Testpatient', 'Follow-up', 'Finished'], link: { resourceType: 'Patient', resourceId: pt(1) } },
+          { cells: ['9:40 AM', 'Avery Sample', 'Diabetes check', 'Waiting'], link: { resourceType: 'Patient', resourceId: pt(2) } },
+          { cells: ['10:20 AM', 'Jordan Example', 'New patient', 'Booked'], link: { resourceType: 'Patient', resourceId: pt(3) } },
+        ],
+      },
+      {
+        type: 'list',
+        title: 'Pending for you',
+        items: [
+          { text: 'Sign the note for Rowan Testpatient’s 9:00 AM visit', priority: 'high', link: enc(1) },
+          { text: 'Acknowledge a high potassium result', priority: 'high', link: { resourceType: 'Patient', resourceId: pt(2) } },
+          { text: 'Review 2 refill requests', priority: 'normal' },
+          { text: 'Read the lab’s updated reference ranges', priority: 'low' },
+        ],
+      },
+      {
+        type: 'patients',
+        title: 'Waiting now',
+        patients: [
+          { patientId: pt(2), displayName: 'Avery Sample', mrn: 'SYN-000102', detail: 'Diabetes check at 9:40 AM, waiting since 9:31 AM' },
+          { patientId: pt(3), displayName: 'Jordan Example', mrn: 'SYN-000103', detail: 'New patient at 10:20 AM, checked in early' },
+        ],
+      },
+    ],
+  } as unknown as AssistantAnswer
+}
+
 export default function CopilotPreview() {
   const [state, setState] = useState<State>('answers')
   const [prescriber, setPrescriber] = useState(true)
-  // Each change of state or role starts a fresh conversation.
-  const key = `${state}-${prescriber}`
+  const [dashboard, setDashboard] = useState(false)
+  // Each change of state, role or mode starts a fresh conversation.
+  const key = `${state}-${prescriber}-${dashboard}`
+
+  const askDashboard = (q: { question: string; intent?: string }): Promise<AssistantOutcome> => {
+    if (state === 'loading') return new Promise(() => undefined)
+    if (state === 'answers') return Promise.resolve(/pending|summar|day|consult/i.test(`${q.intent ?? ''} ${q.question}`)
+      ? { kind: 'ok', answer: dashboardAnswer(q.intent ?? 'free-text') }
+      : { kind: 'ok', answer: { ...dashboardAnswer('free-text'), blocks: [], unavailable: [] } })
+    if (state === 'feature-disabled') return Promise.resolve({ kind: 'feature-disabled', feature: 'chart-summary' })
+    return Promise.resolve({ kind: state } as AssistantOutcome)
+  }
 
   const ask = (q: { question: string; intent?: string }): Promise<CopilotOutcome> => {
     if (state === 'loading') return new Promise(() => undefined)
@@ -89,7 +149,7 @@ export default function CopilotPreview() {
       <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[16px]">
         <header>
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-sh-warn-fg">Development preview · synthetic data · not the real API</p>
-          <h1 className="text-[22px] font-semibold">Clinical Copilot, patient mode</h1>
+          <h1 className="text-[22px] font-semibold">Clinical Copilot</h1>
         </header>
         <fieldset className="flex flex-wrap gap-[8px]">
           <legend className="mb-[6px] text-[13px] font-medium text-sh-text-2">What the preview answers</legend>
@@ -97,6 +157,15 @@ export default function CopilotPreview() {
             <label key={s} className="inline-flex min-h-[36px] cursor-pointer items-center gap-[6px] rounded-full bg-sh-inner px-[12px] text-[13px] has-checked:bg-sh-primary has-checked:text-sh-on-primary">
               <input type="radio" name="copilot-state" value={s} checked={state === s} onChange={() => setState(s)} className="size-[14px]" />
               {label}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="flex flex-wrap gap-[8px]">
+          <legend className="mb-[6px] text-[13px] font-medium text-sh-text-2">Where the bubble is</legend>
+          {([false, true] as const).map((d) => (
+            <label key={String(d)} className="inline-flex min-h-[36px] cursor-pointer items-center gap-[6px] rounded-full bg-sh-inner px-[12px] text-[13px] has-checked:bg-sh-primary has-checked:text-sh-on-primary">
+              <input type="radio" name="copilot-mode" checked={dashboard === d} onChange={() => setDashboard(d)} className="size-[14px]" />
+              {d ? 'Dashboard mode (no chart open)' : 'Patient mode (a visit open)'}
             </label>
           ))}
         </fieldset>
@@ -114,8 +183,9 @@ export default function CopilotPreview() {
           <RealAssistantBody
             key={key}
             ask={ask}
-            suggest={async () => SUGGESTIONS}
-            context={{ patientId: PATIENT, encounterId: VISIT, pageType: 'consultation' }}
+            askDashboard={askDashboard}
+            suggest={suggestPreview}
+            context={dashboard ? { pageType: 'chart' } : { patientId: PATIENT, encounterId: VISIT, pageType: 'consultation' }}
             prescriber={prescriber}
           />
         </section>
