@@ -5336,7 +5336,7 @@ paths:
     get:
       operationId: listPreRegistrations
       summary: List pre-registrations
-      description: 'The front desk''s queue of pre-registrations (D96), oldest first; pending by default. The queue is the clinic''s: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`.'
+      description: 'The front desk''s queue of pre-registrations (D96), oldest first; pending by default. The queue is the clinic''s: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`. For an accepted request whose chart is restricted, a user who may not open that chart (no break-glass grant, not on the care team; D37) gets the chart''s summary fields only (`patient`, SECURITY_MODEL §5.2), with `restricted: true` and no `details`; no break-glass is asked for. Each read is audited naming the patients of the accepted requests returned.'
       tags:
         - patients
       x-owner: vimal
@@ -5344,6 +5344,7 @@ paths:
       x-audit:
         action: R
         category: phi-read
+        patient: result
       x-storage: admin
       x-release: P1
       security:
@@ -5410,6 +5411,7 @@ paths:
                             groupNumber: TEST-GRP-7
                           reasonForVisit: New patient, annual checkup.
                         entrySource: patient-reported
+                        restricted: false
                         submittedAt: '2026-11-18T09:12:00Z'
                         deleteAfter: '2026-12-18T09:12:00Z'
         '400':
@@ -5441,7 +5443,7 @@ paths:
     get:
       operationId: getPreRegistration
       summary: Get a pre-registration
-      description: 'One pre-registration (D96). The queue is the clinic''s: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`.'
+      description: 'One pre-registration (D96). The queue is the clinic''s: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a request of another clinic is `404`. For an accepted request whose chart is restricted, a user who may not open that chart (no break-glass grant, not on the care team; D37) gets the chart''s summary fields only (`patient`, SECURITY_MODEL §5.2), with `restricted: true` and no `details`; no break-glass is asked for. Each read is audited naming the patients of the accepted requests returned.'
       tags:
         - patients
       x-owner: vimal
@@ -5449,6 +5451,7 @@ paths:
       x-audit:
         action: R
         category: phi-read
+        patient: result
       x-storage: admin
       x-release: P1
       security:
@@ -5500,8 +5503,36 @@ paths:
                         groupNumber: TEST-GRP-7
                       reasonForVisit: New patient, annual checkup.
                     entrySource: patient-reported
+                    restricted: false
                     submittedAt: '2026-11-18T09:12:00Z'
                     deleteAfter: '2026-12-18T09:12:00Z'
+                acceptedRestricted:
+                  summary: Accepted, restricted chart, read by a user who may not open it
+                  value:
+                    id: a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d
+                    status: accepted
+                    entrySource: patient-reported
+                    restricted: true
+                    patient:
+                      id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      name:
+                        given:
+                          - Kaia401
+                        family: Lindgren118
+                      birthDate: '1990-03-14'
+                      gender: female
+                      mrn: TEST-000042
+                      phoneLast4: '0142'
+                      restricted: true
+                      active: true
+                    submittedAt: '2026-11-18T09:12:00Z'
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    decidedAt: '2026-11-20T14:02:00Z'
+                    decidedBy: d0000000-0000-4000-8000-000000000001
+                    identityCheck:
+                      idDocumentType: drivers-license
+                      verifiedBy: d0000000-0000-4000-8000-000000000001
+                      verifiedAt: '2026-11-20T14:02:00Z'
         '401':
           $ref: '#/components/responses/Unauthorized'
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
@@ -5615,6 +5646,7 @@ paths:
                         groupNumber: TEST-GRP-7
                       reasonForVisit: New patient, annual checkup.
                     entrySource: patient-reported
+                    restricted: false
                     submittedAt: '2026-11-18T09:12:00Z'
                     patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
                     decidedAt: '2026-11-20T14:02:00Z'
@@ -5734,6 +5766,7 @@ paths:
                         groupNumber: TEST-GRP-7
                       reasonForVisit: New patient, annual checkup.
                     entrySource: patient-reported
+                    restricted: false
                     submittedAt: '2026-11-18T09:12:00Z'
                     deleteAfter: '2026-12-18T10:00:00Z'
                     decidedAt: '2026-11-18T10:00:00Z'
@@ -30752,8 +30785,8 @@ components:
       required:
         - id
         - status
-        - details
         - entrySource
+        - restricted
         - submittedAt
       properties:
         id:
@@ -30770,7 +30803,15 @@ components:
           x-phi: none
         details:
           $ref: '#/components/schemas/PreRegistrationDetails'
-          description: What was submitted.
+          description: What was submitted. Left out when `restricted` is true and the user may not open the chart (no break-glass grant, not on the care team; D37, SECURITY_MODEL §5.2); `patient` is given instead.
+          x-phi: identifier
+        restricted:
+          type: boolean
+          description: Whether the chart the request was accepted into is restricted (D37). Always false for a pending or rejected request.
+          x-phi: none
+        patient:
+          $ref: '#/components/schemas/PatientSummary'
+          description: The chart's summary fields only (SECURITY_MODEL §5.2), in place of `details`, when the chart is restricted and the user may not open it.
           x-phi: identifier
         entrySource:
           type: string
