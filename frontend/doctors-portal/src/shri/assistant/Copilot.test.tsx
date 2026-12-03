@@ -250,3 +250,16 @@ describe('Copilot dashboard mode (#508)', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Restricted chart.')
   })
 })
+
+describe('the question box mic (D126)', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  it('is hidden with the dictation flag off, and shown with it on', async () => {
+    renderAt('/patient/p1/record', { kind: 'ok', answer: answer() })
+    await screen.findByRole('button', { name: 'How is the HbA1c trending?' })
+    expect(screen.queryByRole('button', { name: /Dictate into ask the assistant/ })).toBeNull()
+    cleanup()
+    vi.stubEnv('VITE_FEATURE_DICTATION_FIELDS', 'on')
+    renderAt('/patient/p1/record', { kind: 'ok', answer: answer() })
+    expect(await screen.findByRole('button', { name: 'Dictate into ask the assistant' })).toBeTruthy()
+  })
+})

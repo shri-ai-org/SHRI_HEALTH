@@ -306,7 +306,7 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
           </button>
         )}
       </div>
-      {/* The question box is the shared VoiceField (its mic shows with the clinic's AI on); Enter asks, Shift+Enter is a new line. */}
+      {/* The question box is the shared VoiceField (its mic follows the D126 dictation flag); Enter asks, Shift+Enter is a new line. */}
       <form
         onSubmit={submit}
         onKeyDown={(e) => {
@@ -322,6 +322,8 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
           label="Ask the assistant"
           rows={2}
           tidy={false}
+          // D126: the mic follows the dictation flag (demo and development only, until Q37), stops when focus leaves, and types at the cursor.
+          mic="flag"
           value={text}
           onChange={(v) => setText(v)}
           placeholder={turns.length > 0 ? 'Ask a follow-up…' : 'Ask about this chart…'}

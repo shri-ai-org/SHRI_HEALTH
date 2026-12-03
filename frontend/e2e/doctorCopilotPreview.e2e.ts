@@ -83,3 +83,24 @@ test('MOCKED: dashboard mode says "Not in the chart" and each refusal, as patien
   await page.getByRole('button', { name: 'Summarize my day' }).click()
   await expect(page.getByRole('alert')).toHaveText('Restricted chart. Open it through break-glass on the record to ask about it.')
 })
+
+test('MOCKED: with the dictation flag on, the question box has the mic, and leaving the box stops it', async ({ page }) => {
+  await page.addInitScript(() => {
+    class StandIn {
+      lang = 'en-US'; continuous = true; interimResults = true; maxAlternatives = 1
+      onresult: ((e: unknown) => void) | null = null; onerror: ((e: unknown) => void) | null = null; onend: (() => void) | null = null
+      start() {}
+      stop() { setTimeout(() => this.onend?.(), 10) }
+      abort() {}
+    }
+    const g = globalThis as unknown as { navigator: { mediaDevices: { getUserMedia: () => Promise<unknown> } }; AudioContext: new () => { createMediaStreamDestination: () => { stream: unknown } } }
+    Object.assign(globalThis, { SpeechRecognition: StandIn, webkitSpeechRecognition: StandIn })
+    g.navigator.mediaDevices.getUserMedia = async () => new g.AudioContext().createMediaStreamDestination().stream
+  })
+  await page.goto(PREVIEW)
+  const panel = page.getByRole('region', { name: 'Assistant' })
+  await panel.getByRole('button', { name: 'Dictate into ask the assistant' }).click()
+  await expect(panel.getByRole('button', { name: 'Stop dictating into ask the assistant' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Loading' }).focus()
+  await expect(panel.getByRole('button', { name: 'Dictate into ask the assistant' })).toBeVisible()
+})

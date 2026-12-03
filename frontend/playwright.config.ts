@@ -72,7 +72,8 @@ export default defineConfig({
       command: `npm run dev -w doctors-portal -- --port ${doctorsCopilotPreviewPort} --strictPort`,
       url: `http://localhost:${doctorsCopilotPreviewPort}`,
       reuseExistingServer: !process.env.CI,
-      env: { SHRI_API: 'real', SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443', SHRI_DEV_USER: 'md', VITE_COPILOT_PREVIEW: 'on' },
+      env: { SHRI_API: 'real', SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443', SHRI_DEV_USER: 'md', VITE_COPILOT_PREVIEW: 'on',
+             VITE_FEATURE_DICTATION_FIELDS: 'on' },
     },
     {
       // The front office as the development front desk (fd), for the desk's screens
