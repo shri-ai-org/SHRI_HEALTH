@@ -1,11 +1,13 @@
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { axeViolations } from '../../../../src/test/axe'
 import { setFacilityTimeZone } from '../../../shri-health/format'
-import type { OrderRights, OrderView, VisitOrders } from '../../../shri-health/labOrders'
-import { RealOrdersPage } from './RealOrders'
+import type { ChangeOutcome, OrderRead, OrderRights, OrderView, VisitOrders } from '../../../shri-health/labOrders'
+import { RealOrdersPage, type OrdersData } from './RealOrders'
+
+vi.mock('@/store/session', async (actual) => ({ ...(await actual<object>()), useCurrentStaff: () => ({ id: 'u1', name: 'Test Clinician' }) }))
 
 // S-09-03 with the API: a visit's lab orders, each answer, and the role's actions. The data
 // layer is passed in; synthetic orders only.
@@ -15,20 +17,63 @@ const DRAFT: OrderView = { id: 'o1', display: 'Lipid panel', category: 'laborato
 const SENT: OrderView = { id: 'o2', display: 'Hemoglobin A1c', category: 'laboratory', priority: 'routine', status: 'active', tracking: 'sent', orderedBy: 'Dr. Example' }
 const CANCELLED: OrderView = { id: 'o3', display: 'TSH', category: 'laboratory', priority: 'routine', status: 'revoked', tracking: 'cancelled', cancelReason: 'Ordered on the wrong visit' }
 
-async function open(answer: VisitOrders, rights = ALL) {
+interface Calls {
+  loads: number
+  reads: string[]
+  signs: Array<[string, string, string]>
+}
+function data(answer: VisitOrders | (() => VisitOrders), o: { reads?: OrderRead[]; signs?: ChangeOutcome[] } = {}) {
+  const calls: Calls = { loads: 0, reads: [], signs: [] }
+  const d: OrdersData = {
+    loadOrders: () => {
+      calls.loads++
+      return Promise.resolve(typeof answer === 'function' ? answer() : answer)
+    },
+    read: (orderId) => {
+      calls.reads.push(orderId)
+      return Promise.resolve(o.reads?.shift() ?? { kind: 'ok', order: DRAFT, etag: '"1"' })
+    },
+    sign: (orderId, etag, key) => {
+      calls.signs.push([orderId, etag, key])
+      return Promise.resolve(o.signs?.shift() ?? { kind: 'done', order: { ...DRAFT, status: 'active', tracking: 'ordered' } })
+    },
+  }
+  return { d, calls }
+}
+
+async function open(answer: VisitOrders | OrdersData, rights = ALL) {
+  const d = 'kind' in answer ? data(answer).d : answer
   await act(async () => {
     render(
       <MemoryRouter initialEntries={['/encounter/enc1/orders']}>
         <Routes>
-          <Route path="/encounter/:id/orders" element={<RealOrdersPage loadOrders={() => Promise.resolve(answer)} rights={rights} />} />
+          <Route path="/encounter/:id/orders" element={<RealOrdersPage data={d} rights={rights} />} />
         </Routes>
       </MemoryRouter>,
     )
   })
 }
 
-beforeEach(() => setFacilityTimeZone('America/Los_Angeles'))
-afterEach(cleanup)
+beforeEach(() => {
+  setFacilityTimeZone('America/Los_Angeles')
+  // jsdom has no ResizeObserver or matchMedia, which the dialog reads.
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false }))
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+async function press(name: string | RegExp) {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name }))
+  })
+}
 
 describe('RealOrdersPage', () => {
   it("lists the visit's orders with their status, priority and Pacific time", async () => {
@@ -67,5 +112,75 @@ describe('RealOrdersPage', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/merged into another one/)
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
     expect(screen.queryByRole('list')).toBeNull()
+  })
+})
+
+describe('sign and send', () => {
+  it('signs exactly the version read, with a key, and reads the list again', async () => {
+    const { d, calls } = data({ kind: 'ok', patientId: 'p1', orders: [DRAFT, SENT] })
+    await open(d)
+    expect(screen.queryByRole('button', { name: 'Sign and send Hemoglobin A1c' })).toBeNull()
+    await press('Sign and send Lipid panel')
+    expect(calls.reads).toEqual(['o1'])
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.textContent).toContain('Priority: STAT')
+    expect(await axeViolations()).toEqual([])
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Sign and send' }).at(-1) as HTMLElement)
+    })
+    expect(calls.signs).toHaveLength(1)
+    expect(calls.signs[0]?.slice(0, 2)).toEqual(['o1', '"1"'])
+    expect(calls.signs[0]?.[2]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(screen.getByRole('status').textContent).toBe('Signed and sent: Lipid panel.')
+    expect(calls.loads).toBe(2)
+  })
+
+  it('reads a changed draft again and asks to check it before signing', async () => {
+    const { d, calls } = data({ kind: 'ok', patientId: 'p1', orders: [DRAFT] }, {
+      reads: [{ kind: 'ok', order: DRAFT, etag: '"1"' }, { kind: 'ok', order: { ...DRAFT, priority: 'urgent' }, etag: '"2"' }],
+      signs: [{ kind: 'problem', problem: { kind: 'stale' } }],
+    })
+    await open(d)
+    await press('Sign and send Lipid panel')
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Sign and send' }).at(-1) as HTMLElement)
+    })
+    expect(screen.getByRole('alertdialog').textContent).toContain('Priority: Urgent')
+    expect(screen.getByRole('alert').textContent).toMatch(/changed since you opened it/)
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Sign and send' }).at(-1) as HTMLElement)
+    })
+    expect(calls.signs[1]?.[1]).toBe('"2"')
+    expect(calls.signs[1]?.[2]).not.toBe(calls.signs[0]?.[2])
+  })
+
+  it('keeps the same key when the same version is retried after a rate limit', async () => {
+    const { d, calls } = data({ kind: 'ok', patientId: 'p1', orders: [DRAFT] }, { signs: [{ kind: 'problem', problem: { kind: 'rate-limited' } }] })
+    await open(d)
+    await press('Sign and send Lipid panel')
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        fireEvent.click(screen.getAllByRole('button', { name: 'Sign and send' }).at(-1) as HTMLElement)
+      })
+    }
+    expect(calls.signs[1]?.[2]).toBe(calls.signs[0]?.[2])
+  })
+
+  it('closes the dialog when the order is no longer a draft', async () => {
+    const { d, calls } = data({ kind: 'ok', patientId: 'p1', orders: [DRAFT] }, { signs: [{ kind: 'problem', problem: { kind: 'not-a-draft', currentState: 'active' } }] })
+    await open(d)
+    await press('Sign and send Lipid panel')
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Sign and send' }).at(-1) as HTMLElement)
+    })
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(screen.getByRole('status').textContent).toMatch(/already changed status/)
+    expect(calls.loads).toBe(2)
+  })
+
+  it('shows no Sign and send to a role that only drafts', async () => {
+    await open({ kind: 'ok', patientId: 'p1', orders: [DRAFT] }, { draft: true, sign: false, cancel: false })
+    expect(screen.queryByRole('button', { name: /Sign and send/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'New order' })).toBeTruthy()
   })
 })

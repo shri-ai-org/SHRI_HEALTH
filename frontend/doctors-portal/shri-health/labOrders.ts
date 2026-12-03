@@ -6,9 +6,10 @@
 //   searchLabTests   ⇐ listOrderableTests({ q, category: laboratory }): the lab compendium
 //   draftOrder       ⇒ createOrder(body, Idempotency-Key): a draft on the visit; 409 duplicate-order
 //                      is sent again with `duplicateOverrideReason` when the clinician gives one
+//   signOrder        ⇒ signAndSendOrder(orderId, If-Match = the version read, Idempotency-Key)
 import { ApiError, etagOf } from '../../src/api/client'
 import { getEncounter } from '../../src/api/generated/endpoints/encounters/encounters'
-import { createOrder, getOrder, listOrderableTests, listOrders } from '../../src/api/generated/endpoints/orders/orders'
+import { createOrder, getOrder, listOrderableTests, listOrders, signAndSendOrder } from '../../src/api/generated/endpoints/orders/orders'
 import type { Order, OrderCreate, OrderList, OrderableTest, OrderableTestList } from '../../src/api/generated/model'
 import { hasPermission } from './opd'
 
@@ -280,6 +281,21 @@ export async function readVisit(encounterId: string): Promise<VisitRead> {
     const enc = await getEncounter(encounterId)
     if (enc.status !== 200) throw new Error('The visit could not be read')
     return { kind: 'ok', patientId: enc.data.patientId }
+  } catch (err) {
+    return { kind: 'problem', problem: orderProblem(err) }
+  }
+}
+
+export type ChangeOutcome = { kind: 'done'; order: OrderView } | { kind: 'problem'; problem: OrderProblem }
+
+/**
+ * Signs and sends exactly the version read (`etag`, If-Match). A 412 means the draft changed
+ * since: the screen reads it again. `idempotencyKey` is the same on a retry of the same version.
+ */
+export async function signOrder(orderId: string, etag: string, idempotencyKey: string): Promise<ChangeOutcome> {
+  try {
+    const res = await signAndSendOrder(orderId, { 'If-Match': etag, 'Idempotency-Key': idempotencyKey })
+    return { kind: 'done', order: toView(res.data as Order) }
   } catch (err) {
     return { kind: 'problem', problem: orderProblem(err) }
   }

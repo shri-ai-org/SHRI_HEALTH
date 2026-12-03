@@ -145,6 +145,42 @@ test.describe('lab orders on a visit (mocked)', () => {
     expect(urls.filter((u) => decodeURIComponent(u).includes('Repeat after'))).toEqual([])
   })
 
+  test('signs and sends a draft: the version read, then the server says the draft changed', async ({ page }) => {
+    let version = 1
+    let tracking = 'draft'
+    const signs: Array<{ ifMatch: string | undefined; key: string | undefined }> = []
+    const current = () => order({ id: 'o1', display: 'Lipid panel', status: tracking === 'draft' ? 'draft' : 'active', trackingStatus: tracking })
+    await stubVisit(page, MD, () => ({ status: 200, body: { items: [current()] } }))
+    await page.route('**/api/v1/orders/o1', (r) => json(r, 200, current(), { ETag: `"${version}"` }))
+    await page.route('**/api/v1/orders/o1/sign-and-send', (r) => {
+      signs.push({ ifMatch: r.request().headers()['if-match'], key: r.request().headers()['idempotency-key'] })
+      if (signs.length === 1) {
+        version = 2 // someone changed the draft after it was read
+        return json(r, 412, problem(412, 'precondition-failed'), { ETag: '"2"' })
+      }
+      tracking = 'sent'
+      return json(r, 200, current())
+    })
+    await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)
+    await page.getByRole('button', { name: 'Sign and send Lipid panel' }).click()
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByRole('button', { name: 'Sign and send' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('changed since you opened it')
+    await dialog.getByRole('button', { name: 'Sign and send' }).click()
+    await expect(page.getByText('Signed and sent: Lipid panel.')).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Orders on this visit' }).getByText('Sent to the lab')).toBeVisible()
+    expect(signs.map((s) => s.ifMatch)).toEqual(['"1"', '"2"'])
+    expect(signs.every((s) => Boolean(s.key))).toBe(true)
+  })
+
+  test('RN sees no Sign and send', async ({ page }) => {
+    await stubVisit(page, RN, () => ({ status: 200, body: { items: [order({ id: 'o1', display: 'Lipid panel' })] } }))
+    await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)
+    await expect(page.getByText('Draft, not signed')).toBeVisible()
+    await expect(page.getByRole('button', { name: /Sign and send/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'New order' })).toBeVisible()
+  })
+
   test('a rate limit says so in plain words, with a retry', async ({ page }) => {
     await stubVisit(page, MD, () => ({ status: 429, body: problem(429, 'rate-limited') }))
     await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)

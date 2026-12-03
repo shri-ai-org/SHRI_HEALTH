@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../src/api/client'
-import { draftBody, draftOrder, labOrdersOn, loadVisitOrders, orderProblem, orderRights, problemText, readOrder, readVisit, searchLabTests, toView } from './labOrders'
+import { draftBody, draftOrder, signOrder, labOrdersOn, loadVisitOrders, orderProblem, orderRights, problemText, readOrder, readVisit, searchLabTests, toView } from './labOrders'
 
 // A visit's lab orders (#486's API): the flag, the rights, the list, one order with its version,
 // and how each answer reads. Plain stand-ins for the generated client. Synthetic only.
@@ -20,6 +20,10 @@ vi.mock('../../src/api/generated/endpoints/orders/orders', () => ({
     searchCalls.push(params)
     return searchAnswer()
   },
+  signAndSendOrder: (id: unknown, headers: unknown) => {
+    signCalls.push([id, headers])
+    return signAnswer()
+  },
   createOrder: (body: unknown, headers: unknown) => {
     createCalls.push([body, headers])
     return createAnswer()
@@ -28,6 +32,8 @@ vi.mock('../../src/api/generated/endpoints/orders/orders', () => ({
 const searchCalls: unknown[] = []
 let searchAnswer: () => Promise<unknown> = () => Promise.resolve({ status: 200, data: { items: [] } })
 const createCalls: unknown[] = []
+const signCalls: unknown[] = []
+let signAnswer: () => Promise<unknown> = () => Promise.reject(new Error('unset'))
 let createAnswer: () => Promise<unknown> = () => Promise.reject(new Error('unset'))
 
 const problem = (status: number, code: string, extra: Record<string, unknown> = {}) =>
@@ -162,5 +168,17 @@ describe('drafting', () => {
   })
   it("reads the visit's patient", async () => {
     expect(await readVisit('enc1')).toEqual({ kind: 'ok', patientId: 'p1' })
+  })
+})
+
+describe('signOrder', () => {
+  it('sends the version read as If-Match, with the key', async () => {
+    signAnswer = () => Promise.resolve({ status: 200, data: order({ status: 'active', trackingStatus: 'ordered' }) })
+    expect(await signOrder('o1', 'W/"3"', 'key-9')).toMatchObject({ kind: 'done', order: { tracking: 'ordered' } })
+    expect(signCalls.at(-1)).toEqual(['o1', { 'If-Match': 'W/"3"', 'Idempotency-Key': 'key-9' }])
+  })
+  it('reads a changed version as stale', async () => {
+    signAnswer = () => Promise.reject(problem(412, 'precondition-failed'))
+    expect(await signOrder('o1', 'W/"3"', 'k')).toEqual({ kind: 'problem', problem: { kind: 'stale' } })
   })
 })

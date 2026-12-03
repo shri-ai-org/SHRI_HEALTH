@@ -5,7 +5,7 @@
  * chart says "Restricted chart"; a role without `orders:read` sees no orders at all. Never sample
  * data, and nothing is shown from a failed call.
  */
-import { ClipboardList, Lock, Plus, RotateCw } from 'lucide-react'
+import { ClipboardList, Lock, Plus, RotateCw, Send } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
@@ -14,8 +14,13 @@ import {
   PRIORITY_LABELS,
   TRACKING_LABELS,
   loadVisitOrders,
+  readOrder,
+  signOrder,
   orderRights,
   problemText,
+  type ChangeOutcome,
+  type OrderProblem,
+  type OrderRead,
   type OrderRights,
   type OrderView,
   type VisitOrders,
@@ -23,6 +28,7 @@ import {
 import { ScreenFrame } from '../app/ScreenFrame'
 import { cn } from '../lib/cn'
 import type { Tone } from '../mocks/types'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Disclosure } from '../ui/Disclosure'
 import { EmptyState } from '../ui/EmptyState'
 import { Card, Pill, PillTag } from '../ui/primitives'
@@ -38,10 +44,29 @@ const TRACKING_TONES: Record<OrderView['tracking'], Tone> = {
 }
 
 /** The data layer and the role's rights are passed in by tests; the app uses the real ones. */
-export function RealOrdersPage({ loadOrders = loadVisitOrders, rights = orderRights() }: { loadOrders?: (encounterId: string) => Promise<VisitOrders>; rights?: OrderRights }) {
+export interface OrdersData {
+  loadOrders: (encounterId: string) => Promise<VisitOrders>
+  read: (orderId: string) => Promise<OrderRead>
+  sign: (orderId: string, etag: string, idempotencyKey: string) => Promise<ChangeOutcome>
+}
+const REAL: OrdersData = { loadOrders: loadVisitOrders, read: readOrder, sign: signOrder }
+
+/** A change the clinician is confirming: the order as read, its version and the request's key. */
+interface Pending {
+  order: OrderView
+  etag: string
+  key: string
+}
+
+export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?: OrdersData; rights?: OrderRights }) {
+  const { loadOrders } = data
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const [state, setState] = useState<VisitOrders | null>(null)
+  const [signing, setSigning] = useState<Pending | null>(null)
+  const [dialogText, setDialogText] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setState(null)
@@ -102,6 +127,51 @@ export function RealOrdersPage({ loadOrders = loadVisitOrders, rights = orderRig
   const drafts = open.filter((o) => o.tracking === 'draft').length
   const sub = `${open.length} open${drafts > 0 ? ` · ${drafts} not signed` : ''}${cancelled.length > 0 ? ` · ${cancelled.length} cancelled` : ''}`
 
+  /** Reads the order first: the dialog signs exactly that version. */
+  const startSign = async (o: OrderView) => {
+    setNotice(null)
+    const r = await data.read(o.id)
+    if (r.kind === 'problem') {
+      setNotice(problemText(r.problem))
+      return
+    }
+    setDialogText(null)
+    setSigning({ order: r.order, etag: r.etag, key: crypto.randomUUID() })
+  }
+
+  const afterRefusal = async (p: OrderProblem, pending: Pending) => {
+    if (p.kind === 'stale') {
+      const again = await data.read(pending.order.id)
+      if (again.kind === 'ok') {
+        setSigning({ order: again.order, etag: again.etag, key: crypto.randomUUID() })
+        setDialogText('This draft changed since you opened it. Check it again below, then sign.')
+        return
+      }
+      p = again.problem
+    }
+    if (p.kind === 'not-a-draft' || p.kind === 'not-found') {
+      setSigning(null)
+      setNotice(problemText(p))
+      void load()
+      return
+    }
+    setDialogText(problemText(p))
+  }
+
+  const confirmSign = async () => {
+    if (!signing || busy) return
+    setBusy(true)
+    const out = await data.sign(signing.order.id, signing.etag, signing.key)
+    setBusy(false)
+    if (out.kind === 'done') {
+      setSigning(null)
+      setNotice(`Signed and sent: ${out.order.display}.`)
+      void load()
+      return
+    }
+    await afterRefusal(out.problem, signing)
+  }
+
   const row = (o: OrderView, i: number) => (
     <li key={o.id} className={cn('flex flex-wrap items-center gap-x-[12px] gap-y-[6px] px-[10px] py-[10px]', i > 0 && 'border-t border-sh-line')}>
       <span className="min-w-0 flex-1 basis-[240px]">
@@ -124,12 +194,22 @@ export function RealOrdersPage({ loadOrders = loadVisitOrders, rights = orderRig
         {o.reason && <span className="block text-[12px] text-sh-text-2">Reason: {o.reason}</span>}
         {o.cancelReason && <span className="block text-[12px] text-sh-text-2">Cancelled: {o.cancelReason}</span>}
       </span>
+      {o.tracking === 'draft' && rights.sign && (
+        <Pill variant="primary" size="xl" icon={Send} aria-label={`Sign and send ${o.display}`} onClick={() => void startSign(o)}>
+          Sign and send
+        </Pill>
+      )}
     </li>
   )
 
   return frame(
     sub,
     <>
+      {notice && (
+        <p role="status" className="text-[13px] text-sh-text">
+          {notice}
+        </p>
+      )}
       <Card className="p-[8px]">
         {open.length === 0 ? (
           <EmptyState
@@ -158,6 +238,30 @@ export function RealOrdersPage({ loadOrders = loadVisitOrders, rights = orderRig
           </Card>
         </Disclosure>
       )}
+      <ConfirmDialog
+        open={signing !== null}
+        title={`Sign and send ${signing?.order.display ?? ''}?`}
+        consequence={`The order is signed as shown here and sent to ${signing?.order.performerName ?? 'the lab'}. A signed order can be cancelled, not edited.`}
+        confirmLabel={busy ? 'Signing…' : 'Sign and send'}
+        confirmDisabled={busy}
+        onConfirm={() => void confirmSign()}
+        onCancel={() => {
+          setSigning(null)
+          setDialogText(null)
+        }}
+      >
+        {signing && (
+          <div className="flex flex-col gap-[6px] text-[13px] text-sh-text-2">
+            <span>Priority: {PRIORITY_LABELS[signing.order.priority]}</span>
+            {signing.order.reason && <span>Reason: {signing.order.reason}</span>}
+            {dialogText && (
+              <p role="alert" className="text-sh-text">
+                {dialogText}
+              </p>
+            )}
+          </div>
+        )}
+      </ConfirmDialog>
     </>,
     true,
   )
