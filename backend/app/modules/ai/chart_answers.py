@@ -52,6 +52,7 @@ from . import budget
 from .claude_client import CACHE_KEY
 from .model_client import ModelClient, ModelError, ModelReply
 from .output import DROP, prune
+from .prompts import system_message
 from .repository import AIRepository, RequestRecord, SuggestionRecord
 from .schemas import (
     PIPELINE_VERSION,
@@ -241,7 +242,7 @@ def render(request: QuestionRequest) -> list[dict[str, str]]:
     ask = f"Page: {request.page_type}.\nQuestion: {request.question}"
     if task is not None:
         ask += f"\nTask (from the application): {task.task}"
-    return [{"role": "system", "content": PROMPT.template},
+    return [system_message(PROMPT.template),
             {"role": "user", "content": chart, CACHE: "ephemeral"},
             {"role": "user", "content": ask}]
 

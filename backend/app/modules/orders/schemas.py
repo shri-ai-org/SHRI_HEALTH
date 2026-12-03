@@ -143,3 +143,46 @@ class OrderCancel(Closed):
 
 class OrderEnteredInError(Closed):
     reason: Annotated[str, StringConstraints(min_length=1, max_length=500)]
+
+
+# ------------------------------------------------------------------------------- referrals
+ReferralSpecialty = Literal["207RC0000X", "207N00000X", "207RE0101X", "207RG0100X",
+                            "2084N0400X", "207X00000X", "225100000X", "207RP1001X",
+                            "207RR0500X", "208800000X"]
+ReferralUrgency = Literal["routine", "urgent", "asap"]
+ReferralStatus = Literal["sent", "scheduled", "completed", "cancelled"]
+Note = Annotated[str, StringConstraints(max_length=500)]
+
+
+class Referral(Out):
+    id: UUID
+    patient_id: UUID
+    encounter_id: UUID | None = None
+    specialty: CodeableConcept
+    reason: str = Field(max_length=500)
+    urgency: ReferralUrgency
+    status: ReferralStatus
+    referred_at: datetime
+    referred_by: ClinicianRef
+    status_updated_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=500)
+    version: str = Field(max_length=128, pattern=r'^"[^"]{1,126}"$')
+
+
+class ReferralList(Out):
+    items: Annotated[list[Referral], Field(max_length=100)]
+    next_cursor: str | None = None
+
+
+class ReferralCreate(Closed):
+    patient_id: UUID
+    encounter_id: UUID | None = None
+    specialty: ReferralSpecialty
+    reason: Annotated[str, StringConstraints(min_length=3, max_length=500)]
+    urgency: ReferralUrgency
+    note: Note | None = None
+
+
+class ReferralStatusUpdate(Closed):
+    status: Literal["scheduled", "completed", "cancelled"]
+    note: Note | None = None

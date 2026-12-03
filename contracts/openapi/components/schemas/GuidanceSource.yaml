@@ -1,0 +1,18 @@
+description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label,
+  each recorded in the license exceptions register. Never the ADA Standards of Care. Matches the rules'' stored `source_text`
+  and `source_citation`.'
+type: object
+required:
+- text
+- citation
+properties:
+  text:
+    type: string
+    maxLength: 200
+    description: The source, for example "USPSTF 2021", "CDC/ACIP 2025", "NIH (NIDDK)" or "FDA label".
+    x-phi: none
+  citation:
+    type: string
+    maxLength: 300
+    description: The recommendation, schedule or label section and its date.
+    x-phi: none

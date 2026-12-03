@@ -10,6 +10,7 @@ from uuid import uuid4
 from app.core.deps import DEV_USERS
 from app.db.models.enums import AIFeature
 from app.modules.ai import chart_answers as qa
+from app.modules.ai.prompts import system_message
 from app.modules.ai.schemas import SourceRef
 from app.modules.ai.summary import ChartLine, SummaryChart
 
@@ -81,7 +82,7 @@ RULE_CHART = SummaryChart(lines=CHART.lines + (
 
 def test_the_copilot_task_line_follows_the_question_and_the_rules_stay() -> None:
     system, _, ask = qa.render(_request(intent="care-gaps", question="Which care is due?"))
-    assert system["content"] == qa.PROMPT.template
+    assert system == system_message(qa.PROMPT.template)
     assert ask["content"].startswith("Page: consultation.\nQuestion: Which care is due?")
     assert ask["content"].endswith(qa.INTENTS["care-gaps"].task)
     _, _, plain = qa.render(_request())
