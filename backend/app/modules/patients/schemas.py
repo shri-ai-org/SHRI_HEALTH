@@ -525,7 +525,10 @@ class PreRegistrationIdentityCheck(Out):
 class PreRegistration(Out):
     id: UUID
     status: PreRegistrationStatus
-    details: PreRegistrationDetails
+    #: Left out for a restricted chart the user may not open; ``patient`` instead (§5.2).
+    details: PreRegistrationDetails | None = None
+    restricted: bool = False
+    patient: PatientSummary | None = None
     entry_source: Literal["patient-reported"] = "patient-reported"
     submitted_at: datetime
     decided_at: datetime | None = None

@@ -5,6 +5,7 @@ of the number or the date of birth in the logs). The flow against PostgreSQL is 
 test_portal_demo_sign_in_postgres.py. Synthetic values only; secrets made at run time."""
 
 import logging
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -126,8 +127,12 @@ def test_a_refused_attempt_spends_nothing_and_the_number_is_kept_only_as_a_keyed
     # The IP refused it before the number counted: that number still has its whole budget.
     other_ip = demo.DemoSignInGuard(100, 1, Clock())
     other_ip.attempt("203.0.113.9", "(408) 555-0199")
-    keys = " ".join(guard._attempts)
-    assert "4085550142" not in keys and "555" not in keys.replace("ip:", "")
+    # The number is kept only as its keyed hash: never its digits. (Not "555" anywhere: a hex hash
+    # contains it by chance about once in 70 runs.)
+    number_keys = [key for key in guard._attempts if not key.startswith("ip:")]
+    assert number_keys
+    assert all(re.fullmatch(r"number:[0-9a-f]{64}", key) for key in number_keys), number_keys
+    assert not any("4085550142" in key or "555-0" in key for key in guard._attempts)
 
 
 # -------------------------------------------------------------------------- the route
