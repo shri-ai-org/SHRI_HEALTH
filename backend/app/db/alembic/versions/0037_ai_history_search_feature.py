@@ -1,14 +1,16 @@
-"""The AI feature ``history-search`` and per-role AI switches (D125; Vimal's ask on #85, 1 Dec
-2026; the contract's AiFeature and AiFeatureSetting.roles, #504).
+"""The AI features ``history-search`` and ``assistant``, and per-role AI switches (D125, D128;
+Vimal's asks on #85, 1 Dec 2026, and on this PR, 4 Dec; the contract's AiFeature,
+AiFeatureSettingUpdate.feature and AiFeatureSetting.roles, #504 and #508).
 
-  ck_*_feature_codes     adds 'history-search' to every CHECK generated from AIFeature:
+  ck_*_feature_codes     adds 'history-search' and 'assistant' to every CHECK generated from
+                         AIFeature:
                          admin.ai_feature_setting, admin.ai_request, admin.prompt_template and
                          admin.ai_suggestion (the fourth is built from the same enum, so the
                          migrated database stays equal to the generated sql/01_schema.sql)
   ai_feature_setting.roles
                          VARCHAR(10)[] NOT NULL DEFAULT '{}': the staff roles the feature is on
                          for. Empty means "not set per role": the API then applies the
-                         feature's default (D125: MD, APP, RN and MA for history-search); the
+                         feature's default (D125, D128: MD, APP, RN and MA for both); the
                          column default is not that default.
   ck_ai_feature_setting_roles_codes
                          every element is one of core's role codes (ROLE_PERMISSIONS: ADM, APP,
@@ -16,7 +18,7 @@
 
 No policy, function or grant changes: shri_app already reads and writes ai_feature_setting
 (select, insert, update) and writes ai_request. Thulasi's per-role switch (#500) reads and writes
-``roles``. The downgrade refuses while any row uses history-search or holds roles, then restores
+``roles``. The downgrade refuses while any row uses either feature or holds roles, then restores
 the eight features and drops the column.
 
 Revision ID: 0037
@@ -35,7 +37,7 @@ depends_on = None
 BEFORE = ("'ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', "
           "'order-suggestion', 'medication-assistance', 'document-extraction', "
           "'insurance-card-ocr'")
-AFTER = BEFORE + ", 'history-search'"
+AFTER = BEFORE + ", 'history-search', 'assistant'"
 ROLES = "'ADM', 'APP', 'BIL', 'CO', 'DSP', 'FD', 'MA', 'MD', 'RN', 'SUP'"
 TABLES = ("ai_feature_setting", "ai_request", "prompt_template", "ai_suggestion")
 
@@ -66,12 +68,15 @@ ALTER TABLE admin.prompt_template NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE admin.ai_suggestion NO FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM admin.ai_feature_setting
-              WHERE feature = 'history-search' OR cardinality(roles) > 0)
-     OR EXISTS (SELECT 1 FROM admin.ai_request WHERE feature = 'history-search')
-     OR EXISTS (SELECT 1 FROM admin.prompt_template WHERE feature = 'history-search')
-     OR EXISTS (SELECT 1 FROM admin.ai_suggestion WHERE feature = 'history-search') THEN
-    RAISE EXCEPTION 'history-search rows or per-role AI switches exist: remove them before '
-      'downgrading 0037' USING ERRCODE = 'P0001';
+              WHERE feature IN ('history-search', 'assistant') OR cardinality(roles) > 0)
+     OR EXISTS (SELECT 1 FROM admin.ai_request
+                 WHERE feature IN ('history-search', 'assistant'))
+     OR EXISTS (SELECT 1 FROM admin.prompt_template
+                 WHERE feature IN ('history-search', 'assistant'))
+     OR EXISTS (SELECT 1 FROM admin.ai_suggestion
+                 WHERE feature IN ('history-search', 'assistant')) THEN
+    RAISE EXCEPTION 'history-search or assistant rows, or per-role AI switches, exist: remove '
+      'them before downgrading 0037' USING ERRCODE = 'P0001';
   END IF;
 END $$;
 ALTER TABLE admin.ai_feature_setting FORCE ROW LEVEL SECURITY;

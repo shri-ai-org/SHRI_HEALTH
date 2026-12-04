@@ -41,8 +41,9 @@ def _check(admin_engine: Engine, name: str) -> str:
     return definition
 
 
-def test_every_feature_check_takes_history_search(admin_engine: Engine) -> None:
+def test_every_feature_check_takes_history_search_and_assistant(admin_engine: Engine) -> None:
     assert AIFeature("history-search") is AIFeature.HISTORY_SEARCH
+    assert AIFeature("assistant") is AIFeature.ASSISTANT              # D128, #508
     for name in FEATURE_CHECKS:
         definition = _check(admin_engine, name)
         for feature in AIFeature:
@@ -69,6 +70,11 @@ def test_the_api_role_sets_and_reads_a_features_roles(db: Session) -> None:
                {"r": ["MD", "APP"], "i": setting})
     assert db.execute(text("SELECT roles FROM admin.ai_feature_setting WHERE id = :i"),
                       {"i": setting}).scalar() == ["MD", "APP"]
+    # The assistant's role switch (D128): the admin may turn it on for FD as well.
+    bubble = db.execute(text(INSERT_SETTING),
+                        {"t": t, "f": "assistant", "r": ["MD", "APP", "RN", "MA", "FD"]}).scalar()
+    assert db.execute(text("SELECT roles FROM admin.ai_feature_setting WHERE id = :i"),
+                      {"i": bubble}).scalar() == ["MD", "APP", "RN", "MA", "FD"]
     # A feature not set per role stores an empty list by default.
     db.execute(text("INSERT INTO admin.ai_feature_setting (id, tenant_id, feature, is_enabled) "
                     "VALUES (gen_random_uuid(), :t, 'chart-summary', true)"),
@@ -92,6 +98,7 @@ def test_a_history_search_ai_request_is_accepted(db: Session) -> None:
               "VALUES (gen_random_uuid(), :t, :f, 'completed', 'test-1') RETURNING feature")
     t = db.info["tenant_id"]
     assert db.execute(text(insert), {"t": t, "f": "history-search"}).scalar() == "history-search"
+    assert db.execute(text(insert), {"t": t, "f": "assistant"}).scalar() == "assistant"
     _refused(db, insert, {"t": t, "f": "cohort-search"}, "ck_ai_request_feature_codes")
     _refused(db, INSERT_SETTING, {"t": t, "f": "cohort-search", "r": []},
              "ck_ai_feature_setting_feature_codes")

@@ -948,6 +948,7 @@ class AIFeature(StrEnum):
     DOCUMENT_EXTRACTION = "document-extraction"
     INSURANCE_CARD_OCR = "insurance-card-ocr"
     HISTORY_SEARCH = "history-search"                 # D125 (the translation and the search)
+    ASSISTANT = "assistant"                           # D128 (the assistant bubble, the Copilot)
 
 
 class AIRequestStatus(StrEnum):
