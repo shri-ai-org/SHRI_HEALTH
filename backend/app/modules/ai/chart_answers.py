@@ -35,7 +35,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -153,6 +153,8 @@ INTENT_FEATURES: dict[str, AIFeature] = {
     "investigations": AIFeature.ORDER_SUGGESTION,
     "follow-up-plan": AIFeature.ORDER_SUGGESTION,
 }
+#: Reads one analyte's series for the trend: (db, user, patient, LOINC code) -> LabTrend or None.
+LabSeriesReader = Callable[[AsyncSession, CurrentUser, UUID, str], Awaitable[LabTrend | None]]
 #: Intents that read the fixed rules' results (care gaps, medication rules).
 RULE_INTENTS = ("medication-concerns", "care-gaps", "investigations", "follow-up-plan")
 #: The pages where the Copilot's questions are offered to clinical roles.

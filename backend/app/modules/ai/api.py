@@ -32,6 +32,7 @@ from app.core import access as core_access
 from app.core import audit as core_audit
 from app.core.deps import CurrentUser, require, tenant_db
 from app.core.long_running import accepted
+from app.db import timeline as db_timeline
 from app.db.fhir_store import SqlFhirStore
 from app.db.models import systems
 from app.modules.encounters import diagnoses_service as encounter_diagnoses
@@ -82,6 +83,8 @@ from .schemas import (
     CodingSuggestionCreate,
     Differential,
     DifferentialCreate,
+    LabTrend,
+    LabTrendPoint,
     MorningBrief,
     MorningBriefCreate,
     NoteDraftCreate,
@@ -403,6 +406,48 @@ def visit_patient(visits: Annotated[summaries.VisitOf, Depends(visit_of)]) -> An
 
 SummaryChartReader = Annotated[summaries.SummaryReader, Depends(summary_reader)]
 ScheduleReader = Annotated[summaries.SummaryReader, Depends(schedule_reader)]
+
+#: The most points the Copilot's trend carries (ai.yaml LabTrend.points, maxItems 40): the newest.
+_TREND_POINTS = 40
+
+
+def _trend_value(p: db_timeline.LabPoint) -> str | None:
+    if p.value is not None:
+        return f"{p.value.normalize():f}"[:17]
+    return p.value_text[:17] if p.value_text else None
+
+
+def _trend_range(p: db_timeline.LabPoint) -> str | None:
+    if p.range_text:
+        return p.range_text[:64]
+    if p.low is not None and p.high is not None:
+        return f"{p.low.normalize():f}–{p.high.normalize():f}"[:64]
+    return None
+
+
+def lab_series_reader() -> answers.LabSeriesReader:
+    """One analyte over time for the Copilot's trend (D127), through Anand's read-only helper
+    (db/timeline.lab_series, #485): the chart check first (D37), final results only, no
+    entered-in-error or PSY data. None when the user may not read results or there is no value,
+    so the answer names it as unavailable instead of drawing an empty chart."""
+    async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID, code: str
+                   ) -> LabTrend | None:
+        if not user.can("results:read"):
+            return None
+        series = await db_timeline.lab_series(db, patient_id, code, user=user)
+        points = [LabTrendPoint(
+            observation_id=p.observation_id, effective_at=p.date, value=value,
+            unit=(p.unit or "")[:32], interpretation=(p.flag or None) and p.flag[:8],
+            reference_range=_trend_range(p), report_id=p.report_id)
+            for p in series.points if (value := _trend_value(p)) is not None]
+        if not points:
+            return None
+        return LabTrend(lab_code=code, display=(series.display or code)[:200],
+                        points=points[-_TREND_POINTS:])
+    return read
+
+
+LabSeries = Annotated[answers.LabSeriesReader, Depends(lab_series_reader)]
 VisitPatient = Annotated[Any, Depends(visit_patient)]
 VisitReader = Annotated[summaries.VisitOf, Depends(visit_of)]
 IfMatch = Annotated[str | None, Header(alias="If-Match", max_length=128)]
@@ -512,12 +557,12 @@ async def create_chart_question(
     user: Annotated[CurrentUser, Depends(require("chart-questions:create"))],
     body: ChartQuestionCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
     check: Check, audit: Audit, visit: VisitPatient, chart: SummaryChartReader,
-    schedule: ScheduleReader,
+    schedule: ScheduleReader, lab: LabSeries,
 ) -> JSONResponse:
     """The question is never logged (chart_answers.py)."""
     _audit(request, audit, [body.patient_id])
     operation = await answers.create(db, repo, ai_model, check, visit, chart, schedule, user,
-                                     body)
+                                     body, read_lab_series=lab)
     return accepted(operation)
 
 
