@@ -26,8 +26,7 @@ import {
   type TestSearch,
   type VisitRead,
 } from '../../../shri-health/labOrders'
-import { patientByAnyId } from '@/data/kit'
-
+import { patientByAnyId } from '../../../shri-health/kit'
 import { ScreenFrame } from '../app/ScreenFrame'
 import { Select, TextInput } from '../ui/forms'
 import { Card, Icon, Pill } from '../ui/primitives'

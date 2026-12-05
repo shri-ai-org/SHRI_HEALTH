@@ -62,6 +62,11 @@ async function stubVisit(page: Page, permissions: string[], orders: () => { stat
   }))
   await page.route('**/api/v1/booking/facilities?*', (r) => json(r, 200, { items: [{ id: FACILITY, name: 'Synthetic Clinic Main', timeZone: 'America/Los_Angeles' }] }))
   await page.route(`**/api/v1/encounters/${ENCOUNTER}`, (r) => json(r, 200, { id: ENCOUNTER, patientId: PATIENT, status: 'in-progress' }, { ETag: '"1"' }))
+  // The patient's banner: the patient and the lists the banner reads (allergies, coverages), empty.
+  await page.route(`**/api/v1/patients/${PATIENT}/*`, (r) => json(r, 200, { items: [] }))
+  await page.route(`**/api/v1/patients/${PATIENT}`, (r) => json(r, 200, {
+    id: PATIENT, mrn: 'E2E-000001', name: { given: ['Example'], family: 'Patient' }, birthDate: '1970-01-01', gender: 'female',
+  }, { ETag: '"1"' }))
   await page.route('**/api/v1/orders?*', (r) => {
     const a = orders()
     return json(r, a.status, a.body)

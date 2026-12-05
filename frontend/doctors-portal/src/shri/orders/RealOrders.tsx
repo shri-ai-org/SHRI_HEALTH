@@ -29,8 +29,7 @@ import {
   type OrderView,
   type VisitOrders,
 } from '../../../shri-health/labOrders'
-import { patientByAnyId } from '@/data/kit'
-
+import { patientByAnyId } from '../../../shri-health/kit'
 import { ScreenFrame } from '../app/ScreenFrame'
 import { cn } from '../lib/cn'
 import { CANCEL_REASONS } from '../logic/orders'
