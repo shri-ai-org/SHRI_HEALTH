@@ -39,7 +39,7 @@ from . import calls
 from .output import DROP, prune
 from .prompts import system_message
 from .repository import AIRepository, SuggestionRecord
-from .schemas import AssistantAnswer, AssistantQuestionCreate
+from .schemas import AssistantAnswer, AssistantQuestionCreate, ChartQuestionCreate
 from .service import ensure_enabled
 
 DASHBOARD_INTENTS = ("summarize-my-day", "pending-for-me", "consultations", "history-search")
@@ -219,7 +219,7 @@ CLASSIFY_CODE = "assistant-classify"
 DEFAULT_DAYS = 7
 MAX_DAYS = 31
 #: What the bubble can't read yet, by intent: named in ``unavailable``, never guessed.
-NOT_BUILT_PATIENT = "answers about this chart in the assistant (the patient-mode readers come next)"
+NOT_BUILT_PATIENT = "answers about this chart in the assistant (not available here)"
 NOT_BUILT_SEARCH = "history search from the assistant (use the search bar)"
 
 
@@ -239,6 +239,11 @@ VisitReader = Callable[[AsyncSession, CurrentUser, dt.date, dt.date], Awaitable[
 PendingReader = Callable[[AsyncSession, CurrentUser, dt.date], Awaitable[Read]]
 #: "Today" in the asker's facility time zone (D40).
 Today = Callable[[AsyncSession, CurrentUser], Awaitable[dt.datetime]]
+#: Patient mode: the chart question's own preparation (chart_answers.prepare: switches, chart
+#: check, chart, rule and trend lines), then its answer (chart_answers.answer: the model call and
+#: the stored, cited answer, whose ID it returns).
+ChartPrepare = Callable[[AsyncSession, CurrentUser, ChartQuestionCreate], Awaitable[Any]]
+ChartAnswerer = Callable[[AsyncSession, Any], Awaitable[UUID]]
 
 
 def _rule(pointer: str) -> ValidationFailed:
@@ -329,7 +334,9 @@ async def _narrative(db: AsyncSession, repo: AIRepository, model: Any, intent: s
 async def create(db: AsyncSession, repo: AIRepository, model: Any, check: Any,
                  visits: VisitReader, pending: PendingReader, today: Today,
                  user: CurrentUser, body: AssistantQuestionCreate,
-                 name_patients: Callable[[list[UUID]], None]) -> Operation:
+                 name_patients: Callable[[list[UUID]], None],
+                 prepare_chart: ChartPrepare | None = None,
+                 answer_chart: ChartAnswerer | None = None) -> Operation:
     """createAssistantQuestion (D128): the switch (409), the mode and intent (422), the chart
     check in patient mode (403/404), the readers, then the stored answer as a finished
     operation. Every patient the answer shows is named for the audit."""
@@ -346,7 +353,11 @@ async def create(db: AsyncSession, repo: AIRepository, model: Any, check: Any,
         intent = await _intent(db, repo, model, body)
         read, unavailable = Read(), list[str]()
         if intent in PATIENT_INTENTS:
-            unavailable.append(NOT_BUILT_PATIENT)
+            if prepare_chart is None or answer_chart is None or body.patient_id is None:
+                unavailable.append(NOT_BUILT_PATIENT)
+            else:
+                return await _patient_answer(db, repo, model, prepare_chart, answer_chart,
+                                             user, body, intent, name_patients)
         elif intent == "history-search":
             unavailable.append(NOT_BUILT_SEARCH)
         else:
@@ -383,6 +394,49 @@ async def create(db: AsyncSession, repo: AIRepository, model: Any, check: Any,
             unknowns=()))
 
     return await calls.as_operation(db, KIND, "assistant-answer", work)
+
+
+async def _patient_answer(db: AsyncSession, repo: AIRepository, model: Any,
+                          prepare_chart: ChartPrepare, answer_chart: ChartAnswerer,
+                          user: CurrentUser, body: AssistantQuestionCreate, intent: str,
+                          name_patients: Callable[[list[UUID]], None]) -> UUID:
+    """Patient mode (D127's six questions, or free text): the chart question's own pipeline
+    answers (cited statements, the fixed rules' lines, the trend from the observations), and its
+    stored answer becomes the bubble's blocks: the statements as a list, each with its sources,
+    and the trend as a ``trend`` block. Nothing the model writes is shown but cited text."""
+    patient_id = body.patient_id
+    if patient_id is None:  # pragma: no cover - the caller sends patient mode only with one
+        raise _rule("/patientId")
+    request = await prepare_chart(db, user, ChartQuestionCreate(
+        question=body.question, page_type="chart", patient_id=patient_id,
+        encounter_id=body.encounter_id, intent=intent, lab_code=body.lab_code))
+    chart_answer_id = await answer_chart(db, request)
+    found = await repo.suggestion(db, chart_answer_id)
+    content = found.content if found is not None else {}
+    out: list[dict[str, Any]] = []
+    statements = content.get("statements", [])
+    if statements:
+        out.append({"type": "list", "title": body.question[:200], "items": [
+            {"text": st["text"], "sources": st["sources"][:20]} for st in statements][:50]})
+    if content.get("labTrend"):
+        trend = content["labTrend"]
+        out.append({"type": "trend", "title": str(trend.get("display", ""))[:200],
+                    "labTrend": trend})
+    name_patients([patient_id])
+    request_id = await calls.Recorder(db, repo, model, calls.Call(
+        feature=AIFeature.CHART_SUMMARY, name="assistant-chart", messages=[], schema={},
+        max_tokens=0, sources=(), patient_id=patient_id,
+        encounter_id=request.encounter_id))(
+        AIRequestStatus.COMPLETED, None, f"no-call: answered as chart answer {chart_answer_id}")
+    return await repo.record_suggestion(db, SuggestionRecord(
+        request_id=request_id, feature=AIFeature.CHART_SUMMARY, patient_id=patient_id,
+        encounter_id=request.encounter_id, target_resource_type=ANSWER,
+        content={"mode": "patient", "intent": intent, "question": body.question,
+                 "blocks": out, "unavailable": list(request.chart.unavailable)[:10],
+                 "chartAnswerId": str(chart_answer_id)},
+        confidence=AIConfidence.MEDIUM.value,
+        rationale="Answered by AI from the chart records cited; check them before acting.",
+        unknowns=()))
 
 
 def _block_patients(block: dict[str, Any]) -> list[str]:

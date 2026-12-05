@@ -170,14 +170,29 @@ def test_without_an_intent_the_model_classifies_within_the_page(
     assert isinstance(blocks, list) and blocks[0]["title"] == "Today's schedule"
 
 
-def test_patient_mode_and_history_search_are_named_not_guessed(
+def test_patient_mode_answers_with_cited_statements_from_the_chart(
+        client: Client, on_the_day: dt.datetime, claude_server: StubClaudeServer) -> None:
+    """A chart open: the chart question's own pipeline answers (D127), and its cited statements
+    become a list block, each item with its sources. A statement citing nothing is dropped."""
+    _summary_on(client)
+    claude_server.reply = json.dumps({"statements": [
+        {"text": "Type 2 diabetes is on the problem list.", "sources": ["S1"]},
+        {"text": "Recently hospitalized.", "sources": []}], "insufficientEvidence": False})
+    chart = _ask(client, "doctor", {"question": "Summarize this patient's history.",
+                                    "intent": "history-summary", "patientId": str(ROBERT)})
+    assert chart["mode"] == "patient" and chart["patientId"] == str(ROBERT)
+    [answer] = chart["blocks"]
+    assert answer["type"] == "list"
+    assert [i["text"] for i in answer["items"]] == ["Type 2 diabetes is on the problem list."]
+    assert answer["items"][0]["sources"][0]["resourceId"]
+    assert chart["insufficientEvidence"] is False
+    sent = claude_server.requests[-1]["messages"][0]["content"][0]["text"]
+    assert "S1:" in sent                       # the chart's numbered lines were sent
+
+
+def test_history_search_is_named_not_guessed(
         client: Client, on_the_day: dt.datetime, claude_server: StubClaudeServer) -> None:
     _summary_on(client)
-    chart = _ask(client, "doctor", {"question": "Show the HbA1c trend.", "intent": "lab-trend",
-                                    "patientId": str(ROBERT)})
-    assert chart["mode"] == "patient" and chart["patientId"] == str(ROBERT)
-    assert chart["blocks"] == [] and chart["insufficientEvidence"] is True
-    assert chart["unavailable"]
     search = _ask(client, "doctor", {"question": "diabetics with an HbA1c over 9",
                                      "intent": "history-search"})
     assert search["blocks"] == [] and search["unavailable"]

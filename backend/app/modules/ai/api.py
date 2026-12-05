@@ -661,14 +661,23 @@ async def create_assistant_question(
     visits: Annotated[assistant.VisitReader, Depends(assistant_visits)],
     pending: Annotated[assistant.PendingReader, Depends(assistant_pending)],
     today: Annotated[assistant.Today, Depends(assistant_today)],
+    visit: VisitPatient, chart: SummaryChartReader, schedule: ScheduleReader,
 ) -> JSONResponse:
     """The assistant bubble (D128). The question is never logged; every patient shown is
     audited. The `assistant` per-role switch joins core's gate (role_features) with Thulasi's
     change; until then `chart-questions:create` decides, which the same roles hold."""
+    async def prepare_chart(db: AsyncSession, user: CurrentUser,
+                            asked: ChartQuestionCreate) -> Any:
+        return await answers.prepare(db, repo, check, visit, chart, schedule, user, asked)
+
+    async def answer_chart(db: AsyncSession, prepared: Any) -> UUID:
+        return await answers.answer(db, repo, ai_model, prepared)
+
     operation = await assistant.create(
         db, repo, ai_model, check, visits, pending, today, user, body,
         lambda ids: _audit(request, audit, [*ids, *([body.patient_id] if body.patient_id
-                                                     else [])]))
+                                                     else [])]),
+        prepare_chart=prepare_chart, answer_chart=answer_chart)
     return accepted(operation)
 
 
