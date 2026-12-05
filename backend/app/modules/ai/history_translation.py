@@ -64,6 +64,10 @@ RATIONALE = ("Translated by AI from the typed text; every code is from our code 
 MAX_OUTPUT_TOKENS = 1024
 _DECIMAL = re.compile(r"^-?[0-9]{1,9}(\.[0-9]{1,6})?$")
 _COMPARATORS = ("gt", "ge", "lt", "le", "eq")
+_SYMBOLS = {"gt": ">", "ge": ">=", "lt": "<", "le": "<=", "eq": "="}
+#: The database search compares a lab's value only in one unit (#549: comparator, value and unit
+#: together), so a comparison without a unit is never sent in the filter.
+NEEDS_UNIT = "a lab value needs its unit"
 
 TERMS_SCHEMA: dict[str, Any] = {
     "type": "object", "additionalProperties": False,
@@ -113,9 +117,11 @@ TRANSLATE_V1 = "\n".join((
 
 @dataclass(frozen=True)
 class CodeHit:
-    """The best match in a code table: its code and name (a medication's ingredient)."""
+    """The best match in a code table: its code and name (a medication's ingredient), and for a
+    lab the units our table gives for it (none until the LOINC table carries them)."""
     code: str
     display: str
+    units: tuple[str, ...] = ()
 
 
 #: (system, term) -> the best match, or None. The API passes the codes module's search.
@@ -140,7 +146,9 @@ def _named(term: str, name: str) -> bool:
 def code_tables(db: AsyncSession) -> CodeLookup:
     """A term's best match in our code tables (app.db.terminology.search, with the codes
     module's synonyms, as ``GET /codes``). A medication is the ingredient of a single-ingredient
-    prescribable product, preferring one whose ingredient the term names. Never a model code."""
+    prescribable product, preferring one whose ingredient the term names. Never a model code.
+    A lab's ``units`` stay empty until the LOINC table on main carries units (none is loaded
+    yet), so a comparison without a typed unit goes back to the clinician (``NEEDS_UNIT``)."""
     async def lookup(system: str, term: str) -> CodeHit | None:
         if system == "rxnorm-ingredient":
             found, _ = await code_search.search(db, "rxnorm", term, limit=_PRODUCTS)
@@ -201,9 +209,14 @@ async def map_terms(found: dict[str, Any], lookup: CodeLookup) -> Mapped:
         lab: dict[str, Any] = {"code": hit.code, "display": hit.display}
         value, comparator = item.get("value"), item.get("comparator")
         if comparator in _COMPARATORS and isinstance(value, str) and _DECIMAL.match(value):
-            lab.update(comparator=comparator, value=value)
-            if item.get("unit"):
-                lab["unit"] = item["unit"]
+            # The unit as typed, else our table's unit when it gives exactly one; otherwise the
+            # term goes back to the clinician instead of a filter the search would refuse.
+            unit = item.get("unit") or (hit.units[0] if len(hit.units) == 1 else None)
+            if not unit:
+                said = f"{item['term']} {_SYMBOLS[comparator]} {value} ({NEEDS_UNIT})"
+                out.unmapped.append({"term": said[:200], "kind": "lab"})
+                continue
+            lab.update(comparator=comparator, value=value, unit=unit)
         for key in ("from", "to"):
             if (day := _date(item.get(key))) is not None:
                 lab[key] = day
