@@ -621,10 +621,18 @@ check() {
             DEMO_EVENTS_CHECK_ONLY=1 sh "$REPO/infra/keycloak/reset-demo-users.sh" \
             || die "the authenticator code is skipped, but sign-in events aren't stored in both realms"
     fi
-    # The screens' build stamp names this release, never "commit unknown".
+    # The release, as signed-in users see it (Q31: GET /auth/session's build, never before sign-in):
+    # the API's own stamp, read inside its container, names this release.
+    local stamp
+    stamp="$($DC exec -T api python -c 'from app.core.config import get_settings; print(get_settings().build_commit_short or "")' 2>/dev/null | tr -d '\r')"
+    case "$SHRI_RELEASE" in "$stamp"*) [ -n "$stamp" ] ;; *) false ;; esac \
+        || die "the API's build stamp (GET /auth/session) is '${stamp:-none}', not release $SHRI_RELEASE"
+    # Q31: the commit is shown to signed-in users only. The screens' bundles load before sign-in, so
+    # they shouldn't carry it; warn (not fail) until they read it from /auth/session (Minalini).
     for app in front-office clinician; do
-        $DC exec -T nginx sh -c "grep -q 'commit $SHRI_RELEASE' /srv/shri-web/$app/assets/*.js" \
-            || die "the $app screens don't show this release in their build stamp"
+        if $DC exec -T nginx sh -c "grep -q 'commit $SHRI_RELEASE' /srv/shri-web/$app/assets/*.js"; then
+            say "Q31: the $app screens carry the release commit before sign-in; they should read it from GET /auth/session"
+        fi
     done
     # Nothing of ours listens beyond 127.0.0.1, except our edge on a host of our own.
     local mapping

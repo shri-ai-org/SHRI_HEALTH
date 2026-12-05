@@ -348,12 +348,13 @@ async def answer(db: AsyncSession, repo: AIRepository, model: ModelClient,
 
 
 # ------------------------------------------------------------------------------- the rules
-async def create(db: AsyncSession, repo: AIRepository, model: ModelClient, check: Any,
-                 visit_patient: Any, read_clinical: Any, read_schedule: Any,
-                 user: CurrentUser, body: ChartQuestionCreate, read_rules: Any = None,
-                 read_lab_series: Any = None) -> Operation:
-    """createChartQuestion: the switches (409), the chart check (404, 403 D37), the visit's
-    patient (404, 422), then the answer as a finished operation."""
+async def prepare(db: AsyncSession, repo: AIRepository, check: Any, visit_patient: Any,
+                  read_clinical: Any, read_schedule: Any, user: CurrentUser,
+                  body: ChartQuestionCreate, read_rules: Any = None,
+                  read_lab_series: Any = None) -> QuestionRequest:
+    """Everything before the model call: the switches (409), the chart check (404, 403 D37),
+    the visit's patient (404, 422), the chart lines, the rule lines and the trend. Shared by
+    createChartQuestion and the assistant bubble's patient mode (assistant.py)."""
     await ensure_enabled(db, repo, AIFeature.CHART_SUMMARY)
     if body.intent in INTENT_FEATURES:
         await ensure_enabled(db, repo, INTENT_FEATURES[body.intent])
@@ -387,12 +388,21 @@ async def create(db: AsyncSession, repo: AIRepository, model: ModelClient, check
             chart = SummaryChart(lines=chart.lines, unavailable=chart.unavailable
                                  + (f"the lab series for {code}",),
                                  reason_for_visit=chart.reason_for_visit)
-    request = QuestionRequest(
+    return QuestionRequest(
         patient_id=body.patient_id, encounter_id=encounter_id, page_type=body.page_type,
         question=body.question.strip(), chart=chart, scheduling_only=scheduling_only,
         patient_context=None if scheduling_only
         else await repo.patient_context(db, body.patient_id),
         intent=intent, rule_ids=rule_ids, lab_trend=lab_trend)
+
+
+async def create(db: AsyncSession, repo: AIRepository, model: ModelClient, check: Any,
+                 visit_patient: Any, read_clinical: Any, read_schedule: Any,
+                 user: CurrentUser, body: ChartQuestionCreate, read_rules: Any = None,
+                 read_lab_series: Any = None) -> Operation:
+    """createChartQuestion: ``prepare``, then the answer as a finished operation."""
+    request = await prepare(db, repo, check, visit_patient, read_clinical, read_schedule, user,
+                            body, read_rules, read_lab_series)
     operation = await create_operation(db, ANSWER_KIND)
     try:
         answer_id = await answer(db, repo, model, request)
