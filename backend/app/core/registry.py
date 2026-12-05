@@ -34,6 +34,7 @@ from app.core import (
     health,
     idempotency,
     long_running,
+    machine_tokens,
     me_api,
     portal_auth_api,
     portal_sign_in,
@@ -54,6 +55,7 @@ FEATURES: tuple[tuple[str, Register], ...] = (
     # App state
     ("database", db.register),
     ("field encryption", crypto.register),
+    ("machine tokens", machine_tokens.register),
     ("public forms", public_form.register),
     ("staff sessions", session.register),
     ("download tokens", download_tokens.register),

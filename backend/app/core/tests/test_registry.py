@@ -22,6 +22,7 @@ from app.core import (
     events,
     health,
     long_running,
+    machine_tokens,
     me_api,
     portal_auth_api,
     portal_sign_in,
@@ -62,6 +63,7 @@ def _legacy_app(settings: Settings) -> FastAPI:
     application.state.settings = settings
     application.state.db = Database(settings) if settings.database_url else None
     application.state.crypto = FieldCrypto(settings) if settings.openbao_transit_addr else None
+    machine_tokens.register(application, settings)  # added after the registry
     application.state.public_db = (Database(settings, settings.public_database_url)
                                    if settings.public_database_url else None)
     setattr(application.state, PUBLIC_FORM_GUARDS,
