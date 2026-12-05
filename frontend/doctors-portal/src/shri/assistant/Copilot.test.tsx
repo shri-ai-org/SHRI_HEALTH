@@ -202,6 +202,15 @@ describe('Copilot dashboard mode (#508)', () => {
     return { asked }
   }
 
+  it('says "Looking it up…" while it waits, since no chart is open', async () => {
+    renderDashboard(new Promise(() => undefined))
+    const starter = await screen.findByRole('button', { name: 'What’s pending for me?' })
+    await act(async () => {
+      fireEvent.click(starter)
+    })
+    expect(screen.getByRole('status').textContent).toBe('Looking it up…')
+  })
+
   it('offers the dashboard’s questions and draws a table, a prioritized list and patient cards, passing axe', async () => {
     const { asked } = renderDashboard({
       kind: 'ok',
@@ -261,5 +270,14 @@ describe('the question box mic (D126)', () => {
     vi.stubEnv('VITE_FEATURE_DICTATION_FIELDS', 'on')
     renderAt('/patient/p1/record', { kind: 'ok', answer: answer() })
     expect(await screen.findByRole('button', { name: 'Dictate into ask the assistant' })).toBeTruthy()
+  })
+})
+
+describe('source labels', () => {
+  it('numbers labels that repeat, so no two source links read the same', async () => {
+    const { sourceLabels } = await import('./CopilotAnswer')
+    const enc = (id: string) => ({ resourceType: 'Encounter', resourceId: id })
+    expect(sourceLabels([enc('a'), enc('b'), { resourceType: 'Observation', resourceId: 'c', label: 'Potassium' }])).toEqual(['Visit 1', 'Visit 2', 'Potassium'])
+    expect(sourceLabels([enc('a')])).toEqual(['Visit'])
   })
 })

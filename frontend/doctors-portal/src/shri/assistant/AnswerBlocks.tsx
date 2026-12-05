@@ -24,11 +24,12 @@ const PRIORITY: Record<string, { word: string; tone: string }> = {
   low: { word: 'Low', tone: 'bg-sh-neu-bg text-sh-text-3' },
 }
 
-function LinkOrText({ link, children, onOpen }: { link?: AnswerLink; children: ReactNode; onOpen: (to: string) => void }) {
+/** `label` names the link for screen readers when its visible text alone (a time, say) doesn't say what it opens. */
+function LinkOrText({ link, label, children, onOpen }: { link?: AnswerLink; label?: string; children: ReactNode; onOpen: (to: string) => void }) {
   const to = link ? routeForAnswerLink(link) : null
   if (!to) return <span className="min-w-0 flex-1">{children}</span>
   return (
-    <button type="button" onClick={() => onOpen(to)} className="inline-flex min-h-[44px] min-w-0 flex-1 items-center gap-[4px] text-left text-sh-text underline-offset-2 hover:underline">
+    <button type="button" onClick={() => onOpen(to)} aria-label={label} className="inline-flex min-h-[44px] min-w-0 flex-1 items-center gap-[4px] text-left text-sh-text underline-offset-2 hover:underline">
       <span className="min-w-0 flex-1">{children}</span>
       <Icon icon={ChevronRight} size={13} className="shrink-0 text-sh-muted" />
     </button>
@@ -68,7 +69,7 @@ function Block({ b, prescriber, encounterId, onOpen, onSource }: { b: AnswerBloc
                     {r.cells.map((cell, j) => (
                       <td key={j} className="border-b border-sh-line px-[6px] py-[4px] align-top text-sh-text">
                         {j === 0 && r.link ? (
-                          <LinkOrText link={r.link} onOpen={onOpen}>
+                          <LinkOrText link={r.link} label={`Open ${r.cells.filter(Boolean).join(', ')}`} onOpen={onOpen}>
                             {cell}
                           </LinkOrText>
                         ) : (

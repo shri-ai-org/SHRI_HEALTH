@@ -19,7 +19,23 @@ import { TrendPanel } from '../record/LabTrendCard'
 import { formatValue } from '../logic/labTrends'
 import { Icon, Pill, PillTag } from '../ui/primitives'
 
+/**
+ * Each source's label; labels that repeat are numbered ("Visit 1", "Visit 2"), so two links never
+ * read the same (a source the server sends without a label falls back to its record type).
+ */
+export function sourceLabels(sources: AiSourceLink[]): string[] {
+  const labels = sources.map(aiSourceLabel)
+  const seen = new Map<string, number>()
+  return labels.map((l) => {
+    if (labels.filter((x) => x === l).length < 2) return l
+    const n = (seen.get(l) ?? 0) + 1
+    seen.set(l, n)
+    return `${l} ${n}`
+  })
+}
+
 export function Sources({ sources, onOpen }: { sources: AiSourceLink[]; onOpen: (src: AiSourceLink) => void }) {
+  const labels = sourceLabels(sources)
   return (
     <span className="flex flex-wrap gap-x-[10px] gap-y-[2px]">
       {sources.map((src, j) => (
@@ -28,9 +44,9 @@ export function Sources({ sources, onOpen }: { sources: AiSourceLink[]; onOpen: 
           type="button"
           onClick={() => onOpen(src)}
           className="inline-flex min-h-[44px] items-center text-[12px] font-medium text-sh-ai underline-offset-2 hover:underline"
-          aria-label={`Source: ${aiSourceLabel(src)}`}
+          aria-label={`Source: ${labels[j]}`}
         >
-          {aiSourceLabel(src)}
+          {labels[j]}
         </button>
       ))}
     </span>

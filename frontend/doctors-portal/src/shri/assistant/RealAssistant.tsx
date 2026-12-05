@@ -255,7 +255,7 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
               <div className="ml-auto max-w-[88%] rounded-[18px] rounded-br-[6px] bg-sh-primary px-[14px] py-[9px] text-[14px]/[1.4] text-sh-on-primary">{t.q}</div>
               {!t.outcome && (
                 <p role="status" className="text-[13px] text-sh-text-3">
-                  Looking in the chart…
+                  {dashboard ? 'Looking it up…' : 'Looking in the chart…'}
                 </p>
               )}
               {t.outcome && t.outcome.kind !== 'ok' && (
