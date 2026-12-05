@@ -190,6 +190,29 @@ def test_patient_mode_answers_with_cited_statements_from_the_chart(
     assert "S1:" in sent                       # the chart's numbered lines were sent
 
 
+def test_patient_mode_draws_robert_millers_hba1c_trend(
+        client: Client, on_the_day: dt.datetime, claude_server: StubClaudeServer) -> None:
+    """A chart open, intent lab-trend: the bubble's answer carries the trend block, drawn from
+    Robert Miller's own HbA1c observations (db/timeline.lab_series, #485), oldest first."""
+    _summary_on(client)
+    claude_server.reply = json.dumps({"statements": [], "insufficientEvidence": True})
+    chart = _ask(client, "doctor", {"question": "Show the HbA1c trend.",
+                                    "intent": "lab-trend", "patientId": str(ROBERT)})
+    assert chart["mode"] == "patient" and chart["intent"] == "lab-trend"
+    blocks = chart["blocks"]
+    assert isinstance(blocks, list)
+    [block] = [b for b in blocks if b["type"] == "trend"]
+    trend = block["labTrend"]
+    assert trend["labCode"] == "4548-4" and trend["display"]
+    points = trend["points"]
+    assert isinstance(points, list) and points, "Robert Miller's seed has HbA1c results"
+    times = [p["effectiveAt"] for p in points]
+    assert times == sorted(times)                     # oldest first
+    for p in points:
+        assert p["value"] and p["unit"] == "%"
+        assert uuid.UUID(p["observationId"])
+
+
 def test_history_search_is_named_not_guessed(
         client: Client, on_the_day: dt.datetime, claude_server: StubClaudeServer) -> None:
     _summary_on(client)
