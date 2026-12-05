@@ -435,6 +435,7 @@ class OrderFulfillmentStatus(StrEnum):  # FR-ORD-01 lab workflow (extension on S
     NOT_SENT = "not-sent"
     TRANSMITTED = "transmitted"
     ACKNOWLEDGED = "acknowledged"
+    SCHEDULED = "scheduled"  # a referral the receiving service has booked (#501, 0036)
     SPECIMEN_COLLECTED = "specimen-collected"
     IN_PROCESS = "in-process"
     PARTIAL_RESULT = "partial-result"
