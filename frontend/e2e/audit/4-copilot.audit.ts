@@ -11,7 +11,6 @@ test.describe.configure({ mode: 'default' })
 
 const WAITING = {
   rules: 'The care-gap rules wait on PR 484 (Anand) and the medication-rule readers on their backend (Thulasi; contract PR 492 is on main)',
-  labs: 'The Copilot\'s lab-trend reader waits on PR 538 (the lab series helper, PR 485, is on main)',
   note: '"Prepare today\'s note" is in the contract (PR 519, on main) but not built yet',
 }
 
@@ -66,7 +65,6 @@ test('C1. Summarize Robert Miller\'s history, every statement cited', async ({ p
 })
 
 test('C2. The HbA1c trend: the series from his results, and a cited narrative', async ({ page }) => {
-  test.skip(true, WAITING.labs)
   await as(page, 'doctor', '/')
   const answer = await ask(page, 'lab-trend', 'Show the HbA1c trend.')
   expect(answer.labTrend?.labCode).toBe('4548-4')
