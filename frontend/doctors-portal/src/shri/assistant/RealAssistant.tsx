@@ -228,11 +228,11 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
 
   return (
     <>
-      <div className="sh-scrollbar min-h-0 flex-1 overflow-y-auto px-[18px] pb-[12px]">
+      <div className="sh-scrollbar min-h-0 flex-1 overflow-y-auto px-[18px] pt-[18px] pb-[12px]">
         {turns.length === 0 && starters.length > 0 && (
           <section aria-labelledby="assistant-suggested" className="flex flex-col gap-[8px]">
-            <h3 id="assistant-suggested" className="mb-[2px] text-[12px] text-sh-text-3">
-              {dashboard ? 'Suggested · answers link to your records' : 'Suggested · answers link to the chart'}
+            <h3 id="assistant-suggested" className="text-[12px] text-sh-text-3">
+              Suggested questions
             </h3>
             {starters.map((s) => (
               <button
