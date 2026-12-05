@@ -216,17 +216,62 @@ def test_the_owning_modules_response_model_is_read_by_its_json_names() -> None:
 # ---------------------------------------------------------------------- medication rules
 def test_ran_and_nothing_fired_for_robert_is_one_checked_line_never_silence() -> None:
     """metformin-egfr doesn't fire (eGFR 78-86): one "Checked:" line, citing the patient, since
-    the contract names neither the rules run nor the records read when no alert fires."""
+    the response (before #550) names neither the rules run nor the records read."""
     rules = rule_lines.medication_alert_lines(robert_medication_alerts(), PATIENT)
     assert rules.rule_ids == (None,)
     assert rules.unavailable == ()
     (line,) = rules.lines
     assert line.text == (
         "Checked: no concerns found by the medication rules, as of 2026-12-05 (when they ran). "
-        "The result does not name the rules run or the records they read.")
+        "The result does not name the records they read.")
     assert line.source == SourceRef("Patient", PATIENT)
     assert line.label == "Medication rules checked"
     assert not line.text.startswith("Rule ")
+
+
+def test_the_wirings_rule_list_names_the_rules_while_the_response_does_not() -> None:
+    rules = rule_lines.medication_alert_lines(robert_medication_alerts(), PATIENT,
+                                              ("metformin-egfr", "acei-arb-potassium"))
+    assert rules.lines[0].text.startswith(
+        "Checked: no concerns found by the medication rules (metformin-egfr, "
+        "acei-arb-potassium), as of 2026-12-05 (when they ran).")
+
+
+def test_a_partial_list_that_cannot_show_a_rule_ran_gets_no_checked_line() -> None:
+    body = robert_medication_alerts() | {"partial": True}
+    assert rule_lines.medication_alert_lines(body, PATIENT, ("metformin-egfr",)) == RuleLines(
+        unavailable=("some medication rules (their results are not readable by this user)",))
+    body["evaluated"] = []
+    assert rule_lines.medication_alert_lines(body, PATIENT).lines == ()
+
+
+def test_with_550s_evaluated_the_checked_line_names_rules_and_records_and_cites_the_newest(
+        ) -> None:
+    """#550's noneFired example, shape for shape."""
+    fda = {"text": "FDA label", "citation": "Metformin hydrochloride label"}
+    body = robert_medication_alerts() | {"evaluated": [
+        {"ruleId": "metformin-egfr", "fired": False, "source": fda, "inputs": [
+            {"resourceType": "MedicationRequest", "resourceId": str(METFORMIN),
+             "effectiveDate": "2026-09-15"},
+            {"resourceType": "Observation", "resourceId": str(EGFR),
+             "effectiveDate": "2026-11-24"}]},
+        {"ruleId": "acei-arb-potassium", "fired": False, "inputs": []}]}
+    rules = rule_lines.medication_alert_lines(body, PATIENT, ("ignored-once-named",))
+    assert rules.rule_ids == (None,)
+    (line,) = rules.lines
+    assert line.text == (
+        "Checked: no concerns found by metformin-egfr, acei-arb-potassium, using their records "
+        "(metformin-egfr: MedicationRequest 2026-09-15, Observation 2026-11-24; "
+        "acei-arb-potassium: nothing it applies to), as of 2026-11-24.")
+    assert line.source == SourceRef("Observation", EGFR)
+
+
+def test_with_550s_evaluated_empty_no_rule_applies() -> None:
+    body = robert_medication_alerts() | {"evaluated": []}
+    (line,) = rule_lines.medication_alert_lines(body, PATIENT).lines
+    assert line.text == ("Checked: no medication rule applies to this patient's active "
+                         "medications, as of 2026-12-05 (when the rules ran).")
+    assert line.source == SourceRef("Patient", PATIENT)
 
 
 def test_each_medication_alert_is_one_line_citing_its_result_or_its_medication() -> None:

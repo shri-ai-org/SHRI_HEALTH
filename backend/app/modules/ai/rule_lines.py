@@ -17,9 +17,13 @@ line for that kind that starts with "Checked:", so "ran, found nothing" is never
   them (else the evaluation date), citing the newest record that shows one done; no rule
   applying (an empty list): "no care-gap rule applies", as of the evaluation date, citing the
   patient (the contract doesn't name the rules that didn't apply);
-- medication rules, no alert: "no concerns found by the medication rules", as of the evaluation
-  date, citing the patient. ``MedicationRuleAlertList`` names neither the rules it ran nor the
-  records they read when nothing fires, so the line says that rather than guess.
+- medication rules, no alert: with ``evaluated`` (#550), the rules that ran and the records each
+  read with their dates, "as of" the newest record (else the evaluation date), citing it; no
+  rule ran and the list isn't partial: "no medication rule applies". Without ``evaluated``
+  (before #550): "no concerns found by the medication rules" (named from the medications
+  module's own rule list, #545, when the wiring passes it), as of the evaluation date, citing
+  the patient, saying the result doesn't name the records read. A ``partial`` list that can't
+  show any rule ran gets no "Checked:" line: only ``unavailable`` speaks for it.
 
 **Which record a line cites.** A care gap: the latest record that shows it done, else the record
 that makes the rule apply (for example the diabetes Condition), else the patient (an age-only
@@ -39,7 +43,7 @@ asker may not read never fails the whole answer.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -121,12 +125,29 @@ class MedicationRuleAlert(_Shape):
     source: GuidanceSource
 
 
+class MedicationRuleInput(_Shape):
+    """medications.yaml MedicationRuleInput (#550)."""
+    resource_type: str
+    resource_id: UUID
+    effective_date: date | None = None
+
+
+class MedicationRuleEvaluation(_Shape):
+    """medications.yaml MedicationRuleEvaluation (#550): one rule as it ran."""
+    rule_id: str
+    fired: bool
+    inputs: tuple[MedicationRuleInput, ...]
+    source: GuidanceSource | None = None
+
+
 class MedicationRuleAlertList(_Shape):
-    """medications.yaml MedicationRuleAlertList (listMedicationAlerts' 200)."""
+    """medications.yaml MedicationRuleAlertList (listMedicationAlerts' 200). ``evaluated`` is
+    #550's; None until the medications service returns it."""
     patient_id: UUID
     evaluated_at: datetime
     alerts: tuple[MedicationRuleAlert, ...]
     partial: bool
+    evaluated: tuple[MedicationRuleEvaluation, ...] | None = None
 
 
 def _shape[T: _Shape](model: type[T], result: Any) -> T:
@@ -187,7 +208,8 @@ def care_gap_lines(result: Any, patient_id: UUID) -> RuleLines:
     return RuleLines(lines=tuple(lines), rule_ids=tuple(rule_ids), unavailable=unavailable)
 
 
-def medication_alert_lines(result: Any, patient_id: UUID) -> RuleLines:
+def medication_alert_lines(result: Any, patient_id: UUID,
+                           known_rules: Sequence[str] = ()) -> RuleLines:
     """One line per medication rule alert, in the order given (most serious first); the list
     holds only the rules that fired. ``partial`` names the rules left out."""
     found = _shape(MedicationRuleAlertList, result)
@@ -204,16 +226,53 @@ def medication_alert_lines(result: Any, patient_id: UUID) -> RuleLines:
         lines.append(ChartLine(text, source, f"Medication rule: {alert.rule_id}"[:_LABEL_MAX]))
         rule_ids.append(alert.rule_id)
     if not lines:
-        # The contract names neither the rules run nor the records read when none fires.
-        lines.append(ChartLine(
-            "Checked: no concerns found by the medication rules, as of "
-            f"{found.evaluated_at.date().isoformat()} (when they ran). The result does not "
-            "name the rules run or the records they read.",
-            SourceRef("Patient", patient_id), "Medication rules checked"))
-        rule_ids.append(None)
+        checked = _medications_checked(found, patient_id, known_rules)
+        if checked is not None:
+            lines.append(checked[0])
+            rule_ids.append(checked[1])
     unavailable = (("some medication rules (their results are not readable by this user)",)
                    if found.partial else ())
     return RuleLines(lines=tuple(lines), rule_ids=tuple(rule_ids), unavailable=unavailable)
+
+
+def _medications_checked(found: MedicationRuleAlertList, patient_id: UUID,
+                         known_rules: Sequence[str]) -> tuple[ChartLine, str | None] | None:
+    """The one "Checked:" line when no medication rule fired, or None when the list can't show
+    that any rule ran (partial, and nothing says which ran)."""
+    evaluated = found.evaluated_at.date().isoformat()
+    label = "Medication rules checked"
+    patient = SourceRef("Patient", patient_id)
+    if found.evaluated is None:                 # before #550: the rules aren't named
+        if found.partial:
+            return None
+        names = ("the medication rules (" + ", ".join(known_rules) + ")" if known_rules
+                 else "the medication rules")
+        return ChartLine(f"Checked: no concerns found by {names}, as of {evaluated} (when they "
+                         "ran). The result does not name the records they read.", patient,
+                         label), None
+    ran = found.evaluated
+    if not ran:
+        if found.partial:
+            return None
+        return ChartLine("Checked: no medication rule applies to this patient's active "
+                         f"medications, as of {evaluated} (when the rules ran).", patient,
+                         label), None
+    inputs = [i for e in ran for i in e.inputs]
+    dated = [i for i in inputs if i.effective_date is not None]
+    newest = max(dated, key=lambda i: i.effective_date or date.min) if dated else None
+    as_of = (newest.effective_date.isoformat() if newest and newest.effective_date
+             else f"{evaluated} (when the rules ran)")
+    used = "; ".join(
+        f"{e.rule_id}: " + (", ".join(
+            f"{i.resource_type} {i.effective_date.isoformat()}" if i.effective_date
+            else i.resource_type for i in e.inputs) or "nothing it applies to")
+        for e in ran)
+    record = newest or (inputs[0] if inputs else None)
+    source = (SourceRef(record.resource_type, record.resource_id) if record is not None
+              else patient)
+    ids = ", ".join(e.rule_id for e in ran)
+    return ChartLine(f"Checked: no concerns found by {ids}, using their records ({used}), as of "
+                     f"{as_of}.", source, label), (ran[0].rule_id if len(ran) == 1 else None)
 
 
 def _care_gaps_checked(found: CareGapList, patient_id: UUID) -> tuple[ChartLine, str | None]:
@@ -255,23 +314,29 @@ RuleSource = Callable[[AsyncSession, CurrentUser, UUID], Awaitable[Any]]
 #: chart_answers.create's ``read_rules``: (db, user, patient, intent) -> RuleLines.
 RulesReader = Callable[[AsyncSession, CurrentUser, UUID, str], Awaitable[RuleLines]]
 
-_KIND = {CARE_GAPS: (CARE_GAPS_PERMISSION, care_gap_lines),
-         MEDICATION_RULES: (MEDICATION_RULES_PERMISSION, medication_alert_lines)}
+_PERMISSION = {CARE_GAPS: CARE_GAPS_PERMISSION, MEDICATION_RULES: MEDICATION_RULES_PERMISSION}
 
 
 def reader(care_gaps: RuleSource | None = None,
-           medication_alerts: RuleSource | None = None) -> RulesReader:
+           medication_alerts: RuleSource | None = None,
+           medication_rules: Sequence[str] = ()) -> RulesReader:
     """The ``read_rules`` hook. A kind whose source is None (its backend isn't built yet) is
     "not available yet"; one the asker's role may not read, or whose source refuses
-    (403, 404), is "not available"."""
+    (403, 404), is "not available". ``medication_rules`` names the medications module's rules
+    for a "Checked:" line while its response doesn't (before #550)."""
     sources: dict[str, RuleSource | None] = {CARE_GAPS: care_gaps,
                                              MEDICATION_RULES: medication_alerts}
+    known = tuple(medication_rules)
+
+    def lines_of(kind: str, result: Any, patient_id: UUID) -> RuleLines:
+        return (care_gap_lines(result, patient_id) if kind == CARE_GAPS
+                else medication_alert_lines(result, patient_id, known))
 
     async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID,
                    intent: str) -> RuleLines:
         parts: list[RuleLines] = []
         for kind in KINDS.get(intent, ()):
-            permission, lines_of = _KIND[kind]
+            permission = _PERMISSION[kind]
             source = sources[kind]
             if source is None:
                 parts.append(RuleLines(unavailable=(f"{kind} (not available yet)",)))
@@ -283,7 +348,7 @@ def reader(care_gaps: RuleSource | None = None,
                 except (Forbidden, NotFound):
                     parts.append(RuleLines(unavailable=(f"{kind} (not available)",)))
                 else:
-                    parts.append(lines_of(result, patient_id))
+                    parts.append(lines_of(kind, result, patient_id))
         return merge(*parts)
 
     return read

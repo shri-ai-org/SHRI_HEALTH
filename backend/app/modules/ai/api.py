@@ -51,7 +51,8 @@ from app.modules.files.storage import FileStore, file_store
 from app.modules.history import service as history_service
 from app.modules.history.repository import SqlAllergyRepository, SqlHistoryRepository
 from app.modules.medications import api as medications_api
-from app.modules.medications import refill_service
+from app.modules.medications import medication_alerts as medication_alerts_service
+from app.modules.medications import medication_rules, refill_service
 from app.modules.medications import service as medications_service
 from app.modules.medications.repository import SqlMedicationRepository
 from app.modules.orders import service as orders_service
@@ -60,7 +61,7 @@ from app.modules.practice_setup.repository import SqlSetupRepository
 from app.modules.scheduling import service as scheduling_service
 from app.modules.scheduling.reference import reference as scheduling_reference
 
-from . import assistant
+from . import assistant, rule_lines
 from . import chart_answers as answers
 from . import chart_context as chart_lines
 from . import chart_summaries as summaries
@@ -456,6 +457,23 @@ def lab_series_reader() -> answers.LabSeriesReader:
 LabSeries = Annotated[answers.LabSeriesReader, Depends(lab_series_reader)]
 
 
+def rules_reader() -> rule_lines.RulesReader:
+    """The fixed rules' results for the Copilot (D99, D127), read as the asker through their
+    owning service: the medication rules through listMedicationAlerts' function (#545), with
+    its chart check (D37), its `results:read` reads and `partial`; `medications:read` is
+    checked by the reader, as the route's `require` does. Care gaps stay "not available yet"
+    until #484 and its service land."""
+    async def medication_alerts(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> Any:
+        return await medication_alerts_service.list_medication_alerts(
+            db, SqlMedicationRepository(), core_access.ensure_chart_access,
+            medication_alerts_service.read_labs, user, patient_id)
+    return rule_lines.reader(medication_alerts=medication_alerts,
+                             medication_rules=tuple(medication_rules.RULE_INPUTS))
+
+
+RulesRead = Annotated[rule_lines.RulesReader, Depends(rules_reader)]
+
+
 # ---------------------------------------------------------------- the assistant bubble's readers
 #: Statuses the bubble shows (not cancelled, waitlisted or entered in error).
 _SHOWN = ("pending", "booked", "arrived", "checked-in", "fulfilled", "noshow")
@@ -679,12 +697,12 @@ async def create_chart_question(
     user: Annotated[CurrentUser, Depends(require("chart-questions:create"))],
     body: ChartQuestionCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
     check: Check, audit: Audit, visit: VisitPatient, chart: SummaryChartReader,
-    schedule: ScheduleReader, lab: LabSeries,
+    schedule: ScheduleReader, lab: LabSeries, read_rules: RulesRead,
 ) -> JSONResponse:
     """The question is never logged (chart_answers.py)."""
     _audit(request, audit, [body.patient_id])
     operation = await answers.create(db, repo, ai_model, check, visit, chart, schedule, user,
-                                     body, read_lab_series=lab)
+                                     body, read_rules=read_rules, read_lab_series=lab)
     return accepted(operation)
 
 
@@ -710,6 +728,7 @@ async def create_assistant_question(
     pending: Annotated[assistant.PendingReader, Depends(assistant_pending)],
     today: Annotated[assistant.Today, Depends(assistant_today)],
     visit: VisitPatient, chart: SummaryChartReader, schedule: ScheduleReader, lab: LabSeries,
+    read_rules: RulesRead,
 ) -> JSONResponse:
     """The assistant bubble (D128). The question is never logged; every patient shown is
     audited. The `assistant` per-role switch joins core's gate (role_features) with Thulasi's
@@ -717,7 +736,7 @@ async def create_assistant_question(
     async def prepare_chart(db: AsyncSession, user: CurrentUser,
                             asked: ChartQuestionCreate) -> Any:
         return await answers.prepare(db, repo, check, visit, chart, schedule, user, asked,
-                                     read_lab_series=lab)
+                                     read_rules=read_rules, read_lab_series=lab)
 
     async def answer_chart(db: AsyncSession, prepared: Any) -> UUID:
         return await answers.answer(db, repo, ai_model, prepared)
