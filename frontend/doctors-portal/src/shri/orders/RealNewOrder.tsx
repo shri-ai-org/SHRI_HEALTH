@@ -26,6 +26,8 @@ import {
   type TestSearch,
   type VisitRead,
 } from '../../../shri-health/labOrders'
+import { patientByAnyId } from '@/data/kit'
+
 import { ScreenFrame } from '../app/ScreenFrame'
 import { Select, TextInput } from '../ui/forms'
 import { Card, Icon, Pill } from '../ui/primitives'
@@ -92,7 +94,7 @@ export function RealNewOrderPage({ data = REAL, rights = orderRights() }: { data
   }, [data, q])
 
   const frame = (body: ReactNode, actionBar?: ReactNode) => (
-    <ScreenFrame screenId="S-09-01" heading="New order" sub="One lab test, saved as a draft on this visit" actionBar={actionBar}>
+    <ScreenFrame screenId="S-09-01" patient={visit?.kind === 'ok' ? patientByAnyId(visit.patientId) : undefined} heading="New order" sub="One lab test, saved as a draft on this visit" actionBar={actionBar}>
       <div className="flex max-w-[720px] flex-col gap-[16px]">{body}</div>
     </ScreenFrame>
   )

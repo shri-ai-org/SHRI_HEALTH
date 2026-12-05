@@ -28,6 +28,8 @@ import {
   type OrderView,
   type VisitOrders,
 } from '../../../shri-health/labOrders'
+import { patientByAnyId } from '@/data/kit'
+
 import { ScreenFrame } from '../app/ScreenFrame'
 import { cn } from '../lib/cn'
 import { CANCEL_REASONS } from '../logic/orders'
@@ -93,6 +95,7 @@ export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?:
   const frame = (sub: string, body: ReactNode, withNew = false) => (
     <ScreenFrame
       screenId="S-09-03"
+      patient={state?.kind === 'ok' ? patientByAnyId(state.patientId) : undefined}
       heading="Orders"
       sub={sub}
       actions={

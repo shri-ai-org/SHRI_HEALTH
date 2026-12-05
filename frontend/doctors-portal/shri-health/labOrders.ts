@@ -49,6 +49,7 @@ export type OrderProblem =
   | { kind: 'invalid' } // 400, 422 validation-failed, idempotency-key-reused
   | { kind: 'session-expired' } // 401
   | { kind: 'rate-limited' } // 429
+  | { kind: 'unavailable' } // 503: no lab connection, or a service down
   | { kind: 'offline' }
   | { kind: 'error' }
 
@@ -78,6 +79,8 @@ export function orderProblem(err: unknown): OrderProblem {
       return err.code === 'business-rule-violation' ? { kind: 'visit-closed' } : { kind: 'invalid' }
     case 429:
       return { kind: 'rate-limited' }
+    case 503:
+      return { kind: 'unavailable' }
     default:
       return { kind: 'error' }
   }
@@ -110,10 +113,12 @@ export function problemText(p: OrderProblem): string {
       return 'Your session ended. Sign in again to continue.'
     case 'rate-limited':
       return 'Too many requests. Wait a minute and try again.'
+    case 'unavailable':
+      return "The lab connection isn't available right now, so nothing was sent. Nothing changed; try again later."
     case 'offline':
       return "Couldn't reach the server. Check your connection and try again."
     case 'error':
-      return "Something went wrong and orders couldn't be loaded. Try again."
+      return 'Something went wrong. Try again.'
   }
 }
 
