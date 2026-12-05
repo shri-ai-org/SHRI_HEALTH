@@ -125,6 +125,16 @@ describe('the answer’s parts', () => {
     expect(actionView({ ...fu, kind: 'order' }, { prescriber: true, encounterId: 'e1' })).toBe('read-only')
     expect(actionView({ ...fu, kind: 'referral' }, { prescriber: true, encounterId: 'e1' })).toBe('read-only')
   })
+
+  it('with VITE_FEATURE_LAB_ORDERS an order is a draft for MD and APP on a visit, and says so without one', () => {
+    const order = { sequence: 2, kind: 'order', text: 'Urine albumin-creatinine ratio', canCreateDraft: true, orderableTestId: 't1', sources: [] } as unknown as SuggestedAction
+    expect(actionView(order, { prescriber: true, encounterId: 'e1', labOrders: true })).toBe('confirm')
+    expect(actionView(order, { prescriber: true, labOrders: true })).toBe('needs-visit')
+    expect(actionView(order, { prescriber: false, encounterId: 'e1', labOrders: true })).toBe('read-only')
+    expect(actionView({ ...order, canCreateDraft: false }, { prescriber: true, encounterId: 'e1', labOrders: true })).toBe('read-only')
+    expect(actionView({ ...order, orderableTestId: undefined } as SuggestedAction, { prescriber: true, encounterId: 'e1', labOrders: true })).toBe('read-only')
+    expect(actionView(order, { prescriber: true, encounterId: 'e1' })).toBe('read-only')
+  })
 })
 
 describe('dashboard mode', () => {

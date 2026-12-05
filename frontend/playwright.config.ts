@@ -55,7 +55,9 @@ export default defineConfig({
              VITE_FEATURE_AI_CHART_SUMMARY: 'on',
              VITE_FEATURE_AI_MORNING_BRIEF: 'on', VITE_FEATURE_AI_DIFFERENTIAL: 'on',
              // Refill requests (e2e/doctorRefills.e2e.ts).
-             VITE_FEATURE_REFILL_REQUESTS: 'on' },
+             VITE_FEATURE_REFILL_REQUESTS: 'on',
+             // A visit's lab orders (e2e/doctorLabOrders.e2e.ts, mocked).
+             VITE_FEATURE_LAB_ORDERS: 'on' },
     },
     {
       // The doctors' portal again, with the D126 mics on (VITE_FEATURE_DICTATION_FIELDS); the
@@ -72,7 +74,7 @@ export default defineConfig({
       command: `npm run dev -w doctors-portal -- --port ${doctorsCopilotPreviewPort} --strictPort`,
       url: `http://localhost:${doctorsCopilotPreviewPort}`,
       reuseExistingServer: !process.env.CI,
-      env: { SHRI_API: 'real', SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443', SHRI_DEV_USER: 'md', VITE_COPILOT_PREVIEW: 'on',
+      env: { SHRI_API: 'real', SHRI_API_URL: process.env.SHRI_API_URL ?? 'https://localhost:8443', SHRI_DEV_USER: 'md', VITE_COPILOT_PREVIEW: 'on', VITE_FEATURE_LAB_ORDERS: 'on',
              VITE_FEATURE_DICTATION_FIELDS: 'on' },
     },
     {
