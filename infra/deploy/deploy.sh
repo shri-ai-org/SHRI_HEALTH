@@ -237,6 +237,13 @@ load_env() {
         unset COMPOSE_PROFILES
         export SHRI_WEB_PASSWORD_HELP=off
     fi
+    # The demo's screen flags (lab orders, the portal's refill requests): built "on" only with
+    # SHRI_DEMO=true, "off" everywhere else. Set here, never in the settings file.
+    if [ "${SHRI_DEMO:-false}" = true ]; then
+        export SHRI_WEB_LAB_ORDERS=on SHRI_WEB_REFILL_REQUESTS=on
+    else
+        export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off
+    fi
     SHRI_MAILPIT_UI_PORT="${SHRI_MAILPIT_UI_PORT:-8025}"
     [[ "$SHRI_MAILPIT_UI_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || die "SHRI_MAILPIT_UI_PORT is a port number"
     SHRI_DEMO_DAY="${SHRI_DEMO_DAY:-}"
@@ -414,7 +421,9 @@ demo_reset() {
 load_codes() {
     # Diagnosis and drug search need the code releases: Anand's loader fetches the pinned
     # ICD-10-CM and RxNorm releases (SHA-256-checked, public with no licence, D75) and loads them
-    # as shri_migrator. The downloads are kept in a volume, so a host fetches each release once;
+    # as shri_migrator. The downloads are kept in a volume, so a host fetches each release once.
+    # LOINC (licensed, never downloaded) loads too when its zip has been copied into the volume
+    # once (Loinc_2.83.zip, checked by MD5 and SHA-256);
     # the API image runs as uid 10001, so the volume is handed to it first (the only root step).
     # It runs as the code-loader service: the API has no internet (egress/nginx.conf).
     say "Diagnosis and drug codes (python -m app.db.terminology all, as shri_migrator)"
