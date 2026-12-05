@@ -482,9 +482,9 @@ def test_no_two_seed_kinds_share_a_number() -> None:
     import ast
 
     used: dict[int, list[str]] = {}
-    from app.db.seed import results
+    from app.db.seed import cohort, results
 
-    for module in (starter, demo, results):
+    for module in (starter, demo, results, cohort):
         source = Path(module.__file__ or "").read_text()
         for node in ast.parse(source).body:
             if (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Tuple)
