@@ -160,7 +160,7 @@ CREATE TABLE admin.prompt_template (
 	CONSTRAINT uq_prompt_template_tenant_id_code_version UNIQUE NULLS NOT DISTINCT (tenant_id, code, version), 
 	CONSTRAINT ck_prompt_template_version CHECK (version >= 1), 
 	CONSTRAINT fk_prompt_template_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_prompt_template_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr'))
+	CONSTRAINT ck_prompt_template_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search'))
 );
 
 CREATE INDEX ix_prompt_template_tenant_id ON admin.prompt_template (tenant_id);
@@ -294,6 +294,7 @@ CREATE TABLE admin.ai_feature_setting (
 	feature VARCHAR(40) NOT NULL, 
 	is_enabled BOOLEAN NOT NULL, 
 	reason VARCHAR(500), 
+	roles VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
 	id UUID NOT NULL, 
 	tenant_id UUID NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
@@ -303,10 +304,11 @@ CREATE TABLE admin.ai_feature_setting (
 	CONSTRAINT pk_ai_feature_setting PRIMARY KEY (id), 
 	CONSTRAINT uq_ai_feature_setting_tenant_id_feature UNIQUE (tenant_id, feature), 
 	CONSTRAINT ck_ai_feature_setting_disabled_has_reason CHECK (is_enabled OR reason IS NOT NULL), 
+	CONSTRAINT ck_ai_feature_setting_roles_codes CHECK (roles <@ ARRAY['ADM', 'APP', 'BIL', 'CO', 'DSP', 'FD', 'MA', 'MD', 'RN', 'SUP']::varchar[]), 
 	CONSTRAINT fk_ai_feature_setting_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_ai_feature_setting_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_ai_feature_setting_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_ai_feature_setting_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr'))
+	CONSTRAINT ck_ai_feature_setting_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search'))
 );
 
 CREATE INDEX ix_ai_feature_setting_tenant_id ON admin.ai_feature_setting (tenant_id);
@@ -3678,7 +3680,7 @@ CREATE TABLE admin.ai_request (
 	CONSTRAINT fk_ai_request_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_ai_request_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_ai_request_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_ai_request_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr')), 
+	CONSTRAINT ck_ai_request_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search')), 
 	CONSTRAINT ck_ai_request_status_codes CHECK (status IN ('completed', 'failed', 'blocked', 'disabled', 'timeout')), 
 	CONSTRAINT uq_ai_request_tenant_id_id UNIQUE (tenant_id, id), 
 	CONSTRAINT uq_ai_request_patient_id_id UNIQUE (patient_id, id)
@@ -4649,7 +4651,7 @@ CREATE TABLE admin.ai_suggestion (
 	CONSTRAINT fk_ai_suggestion_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_ai_suggestion_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_ai_suggestion_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_ai_suggestion_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr')), 
+	CONSTRAINT ck_ai_suggestion_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search')), 
 	CONSTRAINT ck_ai_suggestion_confidence_codes CHECK (confidence IN ('high', 'medium', 'low')), 
 	CONSTRAINT ck_ai_suggestion_decision_codes CHECK (decision IN ('pending', 'accepted', 'edited', 'rejected', 'expired')), 
 	CONSTRAINT uq_ai_suggestion_tenant_id_id UNIQUE (tenant_id, id), 
