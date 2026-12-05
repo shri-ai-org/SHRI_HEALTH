@@ -144,9 +144,9 @@ DIGITS = "no seeded patient or practitioner name contains a digit"
 
 def test_a_digit_in_a_seeded_name_fails_its_line(
         admin_engine: Engine, migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
-    """D112 as amended: the demo shows realistic invented names. The line passes on today's
-    seed, the 500's generated names don't count, and a digit in a named patient's, a provider's
-    or a staff account's name (as a server seeded before the rename has them) fails it."""
+    """Realistic invented names: the line passes on today's seed, and a digit in a named
+    patient's, one of the 500's, a provider's or a staff account's name (as a server seeded
+    before the rename has them) fails it."""
     from sqlalchemy.orm import Session
 
     from app.db.seed import demo
@@ -161,6 +161,8 @@ def test_a_digit_in_a_seeded_name_fails_its_line(
         assert got == "0" and line.passes(got)
         for sql, row in (
                 ("UPDATE clinical.human_name SET family = 'Lindgren118'", sid(demo.P_NAME, 1)),
+                ("UPDATE clinical.human_name SET given = ARRAY['Avery123']",
+                 sid(demo.P_NAME, demo.POPULATION_FIRST)),
                 ("UPDATE clinical.human_name SET given = ARRAY['Rowan318']", sid(NAME, 3)),
                 ("UPDATE admin.app_user SET display_name = 'Tobias289 Lindqvist45'",
                  sid(demo.DEMO_USER, 2))):
