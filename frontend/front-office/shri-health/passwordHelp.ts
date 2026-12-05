@@ -8,11 +8,13 @@
 // is kept in this tab's sessionStorage (so a reload still works) and sent back only in a request
 // body, never in a query string, a log or the browser history.
 //
-// The contract isn't on main yet (Thulasi, due Mon 23 Nov), so nothing here calls the API: the
-// screens take these view models and handlers, and they are wired once the generated client has
-// the operations.
+// The screens take these view models and handlers; `connected` wires them to the generated client (#459).
 
 /** On demo servers only (SHRI_DEMO): the build sets VITE_FEATURE_PASSWORD_HELP=on (#85, point 3). */
+import { ApiError, newIdempotencyKey } from '../../src/api/client'
+import { requestPasswordHelp, getPasswordHelpStatus } from '../../src/api/generated/endpoints/platform/platform'
+import type { PasswordHelpReceipt, PasswordHelpStatus } from '../../src/api/generated/model'
+
 export function passwordHelpOn(env: Record<string, unknown> = import.meta.env): boolean {
   return env.VITE_FEATURE_PASSWORD_HELP === 'on'
 }
@@ -134,11 +136,34 @@ export function forgetStatusToken(place: Pick<TokenPlace, 'storage'> = browser()
   }
 }
 
-/**
- * The handlers until the contract is on main: every call answers "unavailable", so a real build
- * never shows made-up results. (The pages are off in real builds unless the flag is on.)
- */
-export const notYetConnected: PasswordHelpHandlers = {
-  requestReset: () => Promise.resolve({ kind: 'unavailable' }),
-  readStatus: () => Promise.resolve({ kind: 'ready', status: 'unavailable' }),
+
+/** A refused request, said the same way whatever the account: only the rate limit and "switched off" get their own words. */
+function requestRefusal(err: unknown): RequestOutcome {
+  if (!(err instanceof ApiError)) return { kind: 'error' }
+  if (err.status === 429) return { kind: 'rate-limited' }
+  // 404: password help is off on this server.
+  if (err.status === 404 || err.status === 503) return { kind: 'unavailable' }
+  return { kind: 'error' }
+}
+
+/** The real calls (requestPasswordHelp, getPasswordHelpStatus; #459): the username and the status token go only in the request body. */
+export const connected: PasswordHelpHandlers = {
+  async requestReset(username) {
+    try {
+      const res = await requestPasswordHelp({ login: username }, { 'Idempotency-Key': newIdempotencyKey() })
+      return { kind: 'accepted', statusToken: (res.data as PasswordHelpReceipt).statusToken }
+    } catch (err) {
+      return requestRefusal(err)
+    }
+  },
+  async readStatus(statusToken) {
+    try {
+      const s = (await getPasswordHelpStatus({ statusToken })).data as PasswordHelpStatus
+      return { kind: 'ready', status: s.status, ...(s.expiresAt ? { expiresAt: new Date(s.expiresAt) } : {}) }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 429) return { kind: 'rate-limited' }
+      if (err instanceof ApiError && err.status === 404) return { kind: 'ready', status: 'unavailable' }
+      return { kind: 'error' }
+    }
+  },
 }

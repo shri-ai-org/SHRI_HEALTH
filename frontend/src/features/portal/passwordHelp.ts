@@ -10,13 +10,17 @@
  * kept only in this tab's sessionStorage (so a reload works) until the request is over, and sent back
  * only in a request body: never in a query string, a log or the browser history.
  *
- * The contract isn't on main yet, so nothing here calls the API: the pages take these view models
- * and handlers, and are wired once the generated client has the operations. The front office has
+ * The pages take these view models and handlers; `connected` wires them to the generated client
+ * (#459). The front office has
  * the staff pages with the same rules (front-office/shri-health/passwordHelp.ts); each app keeps its
  * own copy, as each keeps its own components.
  */
 
 /** Demo servers only (SHRI_DEMO): the build sets VITE_FEATURE_PASSWORD_HELP=on. Read when called, so a test can switch it. */
+import { ApiError, newIdempotencyKey } from '../../api/client'
+import { requestPortalPasswordHelp, getPortalPasswordHelpStatus } from '../../api/generated/endpoints/portal/portal'
+import type { PasswordHelpReceipt, PasswordHelpStatus } from '../../api/generated/model'
+
 export const passwordHelpOn = (): boolean => import.meta.env.VITE_FEATURE_PASSWORD_HELP === 'on'
 
 /** The pages, inside the portal (`/portal/password-help`, `/portal/password-help/status`). */
@@ -120,8 +124,34 @@ export function forgetStatusToken(place: Pick<TokenPlace, 'storage'> = browser()
   }
 }
 
-/** Until the contract is on main: every call answers "unavailable", so a real build never shows made-up results. */
-export const notYetConnected: PasswordHelpHandlers = {
-  requestReset: () => Promise.resolve({ kind: 'unavailable' }),
-  readStatus: () => Promise.resolve({ kind: 'ready', status: 'unavailable' }),
+
+/** A refused request, said the same way whatever the account: only the rate limit and "switched off" get their own words. */
+function requestRefusal(err: unknown): RequestOutcome {
+  if (!(err instanceof ApiError)) return { kind: 'error' }
+  if (err.status === 429) return { kind: 'rate-limited' }
+  // 404: password help is off on this server.
+  if (err.status === 404 || err.status === 503) return { kind: 'unavailable' }
+  return { kind: 'error' }
+}
+
+/** The real calls (requestPortalPasswordHelp, getPortalPasswordHelpStatus; #459): the username and the status token go only in the request body. */
+export const connected: PasswordHelpHandlers = {
+  async requestReset(username) {
+    try {
+      const res = await requestPortalPasswordHelp({ login: username }, { 'Idempotency-Key': newIdempotencyKey() })
+      return { kind: 'accepted', statusToken: (res.data as PasswordHelpReceipt).statusToken }
+    } catch (err) {
+      return requestRefusal(err)
+    }
+  },
+  async readStatus(statusToken) {
+    try {
+      const s = (await getPortalPasswordHelpStatus({ statusToken })).data as PasswordHelpStatus
+      return { kind: 'ready', status: s.status, ...(s.expiresAt ? { expiresAt: new Date(s.expiresAt) } : {}) }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 429) return { kind: 'rate-limited' }
+      if (err instanceof ApiError && err.status === 404) return { kind: 'ready', status: 'unavailable' }
+      return { kind: 'error' }
+    }
+  },
 }
