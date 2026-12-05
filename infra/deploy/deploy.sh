@@ -297,6 +297,14 @@ load_env() {
     export SHRI_MAILPIT_UI_PORT SHRI_MAILPIT_WEBROOT SHRI_MAILPIT_AUTH_FILE
     # The partner worker's OpenBao token (read secret/shri-health/api only, for BREVO_API_KEY):
     # made once in the state dir (mode 600), never in the settings file or on a command line.
+    # The lab callback's signing secret (/hooks/lab; the simulated lab signs with it too): made once
+    # in the state dir (mode 600), like the worker's token, so a host set up before it needs nothing.
+    if [ ! -s "$SHRI_STATE_DIR/hook-secret-lab" ]; then
+        (umask 077; secret >"$SHRI_STATE_DIR/hook-secret-lab")
+    fi
+    chmod 600 "$SHRI_STATE_DIR/hook-secret-lab"
+    SHRI_HOOK_SECRET_LAB="$(cat "$SHRI_STATE_DIR/hook-secret-lab")"
+    export SHRI_HOOK_SECRET_LAB
     if [ ! -s "$SHRI_STATE_DIR/openbao-worker-token" ]; then
         (umask 077; secret >"$SHRI_STATE_DIR/openbao-worker-token")
     fi
@@ -340,6 +348,45 @@ unseal() {
         say "OpenBao initialised; its unseal key and root token are in $state (mode 600)"
         unseal  # now unseal with them and set up Transit
     fi
+}
+
+# The scheduled purges, as shri_maintenance (it may only EXECUTE the purge functions; D23): the files
+# purge (unusable uploads, and expired My records exports once 0032 lands), then core's runtime
+# purge (0005). One one-shot container from the API's image; the role's login travels in the
+# environment, never on a command line. An hourly host timer runs it (deploy.sh maintenance-timer).
+maintain() {
+    MAINTENANCE_DATABASE_URL="postgresql+asyncpg://shri_maintenance:${SHRI_MAINTENANCE_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
+        $DC run --rm --no-deps -T -e MAINTENANCE_DATABASE_URL --entrypoint sh api \
+        -c 'python -m app.modules.files.purge && python -m app.core.maintenance'
+}
+
+# Writes the hourly timer for `maintain` as systemd user units in SHRI_STATE_DIR/systemd/, with this
+# host's paths. Installing them needs no sudo (README: the scheduled purges).
+maintenance_timer() {
+    local dir="$SHRI_STATE_DIR/systemd" unit="$PROJECT-maintenance"
+    mkdir -p "$dir"
+    cat >"$dir/$unit.service" <<EOF
+[Unit]
+Description=Shri Health scheduled purges ($PROJECT, as shri_maintenance)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $DEPLOY/deploy.sh maintain $ENV_FILE
+EOF
+    cat >"$dir/$unit.timer" <<EOF
+[Unit]
+Description=Shri Health scheduled purges, hourly ($PROJECT)
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+    say "Wrote $dir/$unit.service and $unit.timer (README: the scheduled purges)"
 }
 
 migrate() {
@@ -574,10 +621,18 @@ check() {
             DEMO_EVENTS_CHECK_ONLY=1 sh "$REPO/infra/keycloak/reset-demo-users.sh" \
             || die "the authenticator code is skipped, but sign-in events aren't stored in both realms"
     fi
-    # The screens' build stamp names this release, never "commit unknown".
+    # The release, as signed-in users see it (Q31: GET /auth/session's build, never before sign-in):
+    # the API's own stamp, read inside its container, names this release.
+    local stamp
+    stamp="$($DC exec -T api python -c 'from app.core.config import get_settings; print(get_settings().build_commit_short or "")' 2>/dev/null | tr -d '\r')"
+    case "$SHRI_RELEASE" in "$stamp"*) [ -n "$stamp" ] ;; *) false ;; esac \
+        || die "the API's build stamp (GET /auth/session) is '${stamp:-none}', not release $SHRI_RELEASE"
+    # Q31: the commit is shown to signed-in users only. The screens' bundles load before sign-in, so
+    # they shouldn't carry it; warn (not fail) until they read it from /auth/session (Minalini).
     for app in front-office clinician; do
-        $DC exec -T nginx sh -c "grep -q 'commit $SHRI_RELEASE' /srv/shri-web/$app/assets/*.js" \
-            || die "the $app screens don't show this release in their build stamp"
+        if $DC exec -T nginx sh -c "grep -q 'commit $SHRI_RELEASE' /srv/shri-web/$app/assets/*.js"; then
+            say "Q31: the $app screens carry the release commit before sign-in; they should read it from GET /auth/session"
+        fi
     done
     # Nothing of ours listens beyond 127.0.0.1, except our edge on a host of our own.
     local mapping
@@ -653,7 +708,40 @@ check() {
             say "Public address $P not reachable yet: the host's Nginx site isn't in place (deploy.sh host-nginx, README)"
         fi
     fi
+    clamd_check
     say "All checks passed: $P (release $SHRI_RELEASE, ${SHRI_ENVIRONMENT:-staging}, demo ${SHRI_DEMO:-false})"
+}
+
+# The upload scanner: clamd answers PING, and VERSION names a signature database (ClamAV x.y/N/date),
+# asked from the API's container on the address it scans with (CLAMD_ADDRESS). clamd loads its
+# signatures for a minute or two after a start, so this waits up to 3 minutes.
+clamd_check() {
+    local probe='import os, socket, sys
+host, _, port = os.environ.get("CLAMD_ADDRESS", "").rpartition(":")
+def ask(cmd):
+    with socket.create_connection((host, int(port)), timeout=10) as s:
+        s.sendall(b"z" + cmd + b"\0")
+        out = b""
+        while not out.endswith(b"\0"):
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            out += chunk
+        return out.rstrip(b"\0").decode()
+if ask(b"PING") != "PONG":
+    sys.exit("no PONG")
+version = ask(b"VERSION")
+parts = version.split("/")
+if len(parts) < 3 or not parts[1].isdigit():
+    sys.exit("no signature database")
+print(version)'
+    local out=""
+    for _ in $(seq 1 36); do
+        out="$($DC exec -T api python -c "$probe" 2>/dev/null)" && break
+        out=""; sleep 5
+    done
+    [ -n "$out" ] || die "the upload scanner (clamd at CLAMD_ADDRESS) did not answer PING with a signature database: no upload can become clean"
+    say "Upload scanner: $out"
 }
 
 # Behind a shared host's Nginx: writes the site file for it into SHRI_STATE_DIR/host-nginx/, with
@@ -865,7 +953,7 @@ up() {
     check
 }
 
-[ $# -eq 2 ] || die "usage: deploy.sh {init-env|up|check|reset|down|host-nginx} SETTINGS_FILE"
+[ $# -eq 2 ] || die "usage: deploy.sh {init-env|up|check|reset|down|host-nginx|maintain|maintenance-timer} SETTINGS_FILE"
 case "$1" in
     init-env) init_env "$2" ;;
     up) load_env "$2"; up ;;
@@ -873,5 +961,7 @@ case "$1" in
     reset) load_env "$2"; reset ;;
     down) load_env "$2"; $DC down ;;
     host-nginx) load_env "$2"; host_nginx ;;
-    *) die "usage: deploy.sh {init-env|up|check|reset|down|host-nginx} SETTINGS_FILE" ;;
+    maintain) load_env "$2"; maintain ;;
+    maintenance-timer) load_env "$2"; maintenance_timer ;;
+    *) die "usage: deploy.sh {init-env|up|check|reset|down|host-nginx|maintain|maintenance-timer} SETTINGS_FILE" ;;
 esac

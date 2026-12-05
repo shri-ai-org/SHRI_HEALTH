@@ -107,6 +107,115 @@ paths:
         '500':
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /patients/history-search:
+    post:
+      operationId: searchPatientsByHistory
+      summary: Search patients by their history
+      description: 'Patient search by history (D125): the structured filter the clinician confirmed as chips (diagnoses as
+        ICD-10-CM codes with their hierarchy, medications as RxNorm ingredients, lab results as LOINC codes with a comparison
+        and a date window, visit reasons as words), run in the database with parameters only. Every condition must match (and).
+        Every code must exist in our code tables (`GET /codes`), otherwise `422`. Only patients of the clinic at the user''s
+        own facilities; **restricted charts are left out of the results and of the count**. At most 50 per page, with `count`;
+        no export and no list of every patient (D65). Governed by the `history-search` AI switch for the clinic and the user''s
+        role (MD, APP, RN and MA by default): a role switched off gets `403 permission-denied`, as a missing permission (core''s
+        gate, #500); AI or `history-search` off for the clinic is `409 feature-disabled`, and limited to 30 searches an hour
+        per user. Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician
+        typed never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations`
+        or from the chips the clinician edited. x-owner Vimal; the database search is Anand''s.'
+      tags:
+      - patients
+      x-owner: vimal
+      x-permission: patients:history-search
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistorySearchRequest'
+            examples:
+              hba1c:
+                summary: Diabetics with an HbA1c over 9 last year
+                value:
+                  filter:
+                    conditions:
+                    - code: E11
+                      display: Type 2 diabetes mellitus
+                      includeDescendants: true
+                    labs:
+                    - code: 4548-4
+                      display: Hemoglobin A1c
+                      comparator: gt
+                      value: '9'
+                      unit: '%'
+                      from: '2025-01-01'
+                      to: '2025-12-31'
+                  limit: 50
+      responses:
+        '200':
+          description: One page of matching patients, with the count.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistorySearchResult'
+              examples:
+                one:
+                  summary: One match
+                  value:
+                    count: 1
+                    items:
+                    - id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      name:
+                        given:
+                        - Ramona980
+                        family: Kuhlman72
+                      birthDate: '1958-07-02'
+                      gender: male
+                      mrn: TEST-000123
+                      phoneLast4: '0123'
+                      restricted: false
+                      active: true
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON); `invalid-cursor` (the cursor is expired
+            or tampered with).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `patients:history-search`, or `history-search` is switched
+            off for it); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `feature-disabled` (AI or `history-search` is off for the clinic; the problem carries `feature`).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field is invalid); `business-rule-violation` (an empty filter, or
+            a code that is not in our code tables).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (more than 30 history searches in the last hour, or too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
   /patients:
     post:
       operationId: registerPatient
@@ -1957,9 +2066,15 @@ paths:
     post:
       operationId: createPortalInvitation
       summary: Issue a portal invitation
-      description: 'Issues a single-use invitation code after the front desk has checked the patient''s photo ID in person
-        (ADR-0013 §3, D85). One active invitation per patient: issuing a new one revokes the old one. The code is in the response
-        only. Refused while the patient already has an account (one account per chart in P1). Batch B8a (D89).'
+      description: 'Invites the patient to the portal by email (D124, amending D85 and ADR-0013 §3), after the front desk
+        has checked the patient''s photo ID in person. The invitation goes to the email address on the chart, never to one
+        typed here; a chart with no email is refused (`422`, `errors` names `/email`) until the front desk adds one. The email
+        carries only the clinic''s name and a single-use link valid for 7 days (D81: no clinical information); the link''s
+        token is stored only as a hash and is never shown, logged or returned. It is queued through the outbox in the same
+        transaction (partner `notification`, D25) and sent by the email sender: Brevo for the team''s own addresses, Mailpit
+        for everyone else on demo and development servers. One active invitation per patient: inviting again replaces the
+        open one. Refused while the patient already has a portal account (one account per chart). The invitation only ever
+        creates the portal account for this chart, never a new chart. Batch B8a (D89).'
       x-owner: vimal
       x-permission: portal-invitations:create
       x-audit:
@@ -1994,7 +2109,7 @@ paths:
                   idChecked: true
       responses:
         '201':
-          description: Created. The invitation with its code, shown once.
+          description: Created. The invitation, sent; never its link or token.
           headers:
             Location:
               $ref: ../components/headers/Location.yaml
@@ -2017,9 +2132,9 @@ paths:
                   summary: Issued
                   value:
                     id: e6f7a8b9-c0d1-4e2f-8a3b-4c5d6e7f8a9b
-                    code: K7Q2-9MZD-4TXH
-                    issuedAt: '2026-11-03T14:30:00Z'
-                    expiresAt: '2035-01-01T14:30:00Z'
+                    sentTo: k•••@example.com
+                    issuedAt: '2035-01-01T14:30:00Z'
+                    expiresAt: '2035-01-08T14:30:00Z'
         '400':
           $ref: ../components/responses/BadRequest.yaml
           description: 400. `malformed-request` (the body is not parseable JSON).
@@ -2040,7 +2155,8 @@ paths:
             patient already has a portal account; the problem carries `currentState`).
         '422':
           $ref: ../components/responses/UnprocessableContent.yaml
-          description: 422. `validation-failed` (a body field or a parameter is invalid).
+          description: '422. `validation-failed` (a body field or a parameter is invalid); `business-rule-violation` (`errors`
+            names `/email` `required`, because the chart has no email address to send the invitation to).'
         '429':
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).
@@ -2050,7 +2166,7 @@ paths:
         '503':
           $ref: ../components/responses/ServiceUnavailable.yaml
           description: '503. `service-unavailable` (portal invitations are not set up on this server: the invitation secret
-            is not configured).'
+            or the email sender is not configured).'
       tags:
       - patients
   /patients/{patientId}/portal-invitations/{invitationId}/revoke:
@@ -2065,8 +2181,8 @@ paths:
     post:
       operationId: revokePortalInvitation
       summary: Revoke a portal invitation
-      description: Revokes an unused invitation, for example when the printout was lost. Repeating it changes nothing. Batch
-        B8a (D89).
+      description: Revokes an unused invitation, for example when it went to an old email address; its link stops working
+        at once. Repeating it changes nothing. Batch B8a (D89).
       x-owner: vimal
       x-permission: portal-invitations:revoke
       x-audit:
@@ -2932,7 +3048,10 @@ paths:
       summary: List pre-registrations
       description: 'The front desk''s queue of pre-registrations (D96), oldest first; pending by default. The queue is the
         clinic''s: every FD and ADM user of the clinic the request was submitted to (through its practice code) sees it; a
-        request of another clinic is `404`.'
+        request of another clinic is `404`. For an accepted request whose chart is restricted, a user who may not open that
+        chart (no break-glass grant, not on the care team; D37) gets the chart''s summary fields only (`patient`, SECURITY_MODEL
+        §5.2), with `restricted: true` and no `details`; no break-glass is asked for. Each read is audited naming the patients
+        of the accepted requests returned.'
       tags:
       - patients
       x-owner: vimal
@@ -2940,6 +3059,7 @@ paths:
       x-audit:
         action: R
         category: phi-read
+        patient: result
       x-storage: admin
       x-release: P1
       security:
@@ -3006,6 +3126,7 @@ paths:
                           groupNumber: TEST-GRP-7
                         reasonForVisit: New patient, annual checkup.
                       entrySource: patient-reported
+                      restricted: false
                       submittedAt: '2026-11-18T09:12:00Z'
                       deleteAfter: '2026-12-18T09:12:00Z'
         '400':
@@ -3038,7 +3159,10 @@ paths:
       operationId: getPreRegistration
       summary: Get a pre-registration
       description: 'One pre-registration (D96). The queue is the clinic''s: every FD and ADM user of the clinic the request
-        was submitted to (through its practice code) sees it; a request of another clinic is `404`.'
+        was submitted to (through its practice code) sees it; a request of another clinic is `404`. For an accepted request
+        whose chart is restricted, a user who may not open that chart (no break-glass grant, not on the care team; D37) gets
+        the chart''s summary fields only (`patient`, SECURITY_MODEL §5.2), with `restricted: true` and no `details`; no break-glass
+        is asked for. Each read is audited naming the patients of the accepted requests returned.'
       tags:
       - patients
       x-owner: vimal
@@ -3046,6 +3170,7 @@ paths:
       x-audit:
         action: R
         category: phi-read
+        patient: result
       x-storage: admin
       x-release: P1
       security:
@@ -3097,8 +3222,36 @@ paths:
                         groupNumber: TEST-GRP-7
                       reasonForVisit: New patient, annual checkup.
                     entrySource: patient-reported
+                    restricted: false
                     submittedAt: '2026-11-18T09:12:00Z'
                     deleteAfter: '2026-12-18T09:12:00Z'
+                acceptedRestricted:
+                  summary: Accepted, restricted chart, read by a user who may not open it
+                  value:
+                    id: a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d
+                    status: accepted
+                    entrySource: patient-reported
+                    restricted: true
+                    patient:
+                      id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      name:
+                        given:
+                        - Kaia401
+                        family: Lindgren118
+                      birthDate: '1990-03-14'
+                      gender: female
+                      mrn: TEST-000042
+                      phoneLast4: '0142'
+                      restricted: true
+                      active: true
+                    submittedAt: '2026-11-18T09:12:00Z'
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    decidedAt: '2026-11-20T14:02:00Z'
+                    decidedBy: d0000000-0000-4000-8000-000000000001
+                    identityCheck:
+                      idDocumentType: drivers-license
+                      verifiedBy: d0000000-0000-4000-8000-000000000001
+                      verifiedAt: '2026-11-20T14:02:00Z'
         '401':
           $ref: ../components/responses/Unauthorized.yaml
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
@@ -3217,6 +3370,7 @@ paths:
                         groupNumber: TEST-GRP-7
                       reasonForVisit: New patient, annual checkup.
                     entrySource: patient-reported
+                    restricted: false
                     submittedAt: '2026-11-18T09:12:00Z'
                     patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
                     decidedAt: '2026-11-20T14:02:00Z'
@@ -3344,6 +3498,7 @@ paths:
                         groupNumber: TEST-GRP-7
                       reasonForVisit: New patient, annual checkup.
                     entrySource: patient-reported
+                    restricted: false
                     submittedAt: '2026-11-18T09:12:00Z'
                     deleteAfter: '2026-12-18T10:00:00Z'
                     decidedAt: '2026-11-18T10:00:00Z'
@@ -4092,6 +4247,208 @@ components:
             $ref: '#/components/schemas/PatientSummary'
           description: The items on this page.
           x-phi: identifier
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    HistorySearchCondition:
+      description: A diagnosis or problem, by ICD-10-CM code (D125). It matches the patient's **active problem-list entries**
+        and the **diagnoses of finished visits**; entered-in-error records never count.
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          pattern: ^[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$
+          maxLength: 8
+          description: The ICD-10-CM code, from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name, for the chip.
+          x-phi: none
+        includeDescendants:
+          type: boolean
+          default: true
+          description: True to match every code under it (E11 matches E11.9).
+          x-phi: none
+    HistorySearchMedication:
+      description: A medication, by RxNorm ingredient (D125); any product with that ingredient matches.
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          pattern: ^[0-9]{1,10}$
+          maxLength: 10
+          description: The RxNorm ingredient (RXCUI), from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name, for the chip.
+          x-phi: none
+        activeOnly:
+          type: boolean
+          default: false
+          description: True for active medications only.
+          x-phi: none
+    HistorySearchLab:
+      description: 'A lab result, by LOINC code (D125), optionally with a comparison and a date window. A comparison needs
+        all three of `comparator`, `value` and `unit` (a lab value always carries its unit); results in another unit don''t
+        match. Final, amended or corrected results only; entered-in-error results never count.'
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          pattern: ^[0-9]{1,7}-[0-9]$
+          maxLength: 10
+          description: The LOINC code, from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name, for the chip.
+          x-phi: none
+        comparator:
+          type: string
+          enum:
+          - gt
+          - ge
+          - lt
+          - le
+          - eq
+          description: How the value compares. With `value`.
+          x-phi: none
+        value:
+          type: string
+          pattern: ^-?[0-9]{1,9}(\.[0-9]{1,6})?$
+          maxLength: 17
+          description: The value to compare with, as an exact decimal string. With `comparator`.
+          x-phi: clinical
+        unit:
+          type: string
+          maxLength: 32
+          description: The UCUM unit of `value`; results in another unit don't match.
+          x-phi: none
+        from:
+          $ref: ../components/schemas/Date.yaml
+          description: Results on or after this date.
+          x-phi: none
+        to:
+          $ref: ../components/schemas/Date.yaml
+          description: Results on or before this date.
+          x-phi: none
+        latestOnly:
+          type: boolean
+          default: false
+          description: True to compare only each patient's **latest result within the window** (`from`..`to`); otherwise any
+            result in it.
+          x-phi: none
+      dependentRequired:
+        value:
+        - comparator
+        - unit
+        comparator:
+        - value
+        - unit
+    HistorySearchFilter:
+      description: 'The structured filter (D125): every listed condition must match. At least one item in all. The screen
+        shows each item as an editable chip.'
+      type: object
+      additionalProperties: false
+      properties:
+        conditions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchCondition'
+          description: Diagnoses and problems.
+          x-phi: none
+        medications:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchMedication'
+          description: Medications.
+          x-phi: none
+        labs:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchLab'
+          description: Lab results.
+          x-phi: clinical
+        visitReasons:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            minLength: 2
+            maxLength: 100
+          description: Words that must appear in a visit's reason, as literal text (no wildcards), for visits in `visitReasonsFrom`..`visitReasonsTo`
+            when given.
+          x-phi: clinical
+        visitReasonsFrom:
+          $ref: ../components/schemas/Date.yaml
+          description: Visits on or after this date, for `visitReasons` (facility time zone, D40).
+          x-phi: none
+        visitReasonsTo:
+          $ref: ../components/schemas/Date.yaml
+          description: Visits on or before this date, for `visitReasons`.
+          x-phi: none
+    HistorySearchRequest:
+      description: A history search (D125).
+      type: object
+      additionalProperties: false
+      required:
+      - filter
+      properties:
+        filter:
+          $ref: '#/components/schemas/HistorySearchFilter'
+          description: The filter.
+          x-phi: clinical
+        limit:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 50
+          default: 50
+          description: Page size.
+          x-phi: none
+        cursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: The `nextCursor` of the previous page.
+          x-phi: none
+    HistorySearchResult:
+      description: One page of a history search, with the count of every match (restricted charts left out of both).
+      type: object
+      required:
+      - items
+      - count
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/PatientSummary'
+          description: The matching patients on this page, by family name then given name.
+          x-phi: identifier
+        count:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 1000000
+          description: How many patients match in all.
+          x-phi: none
         nextCursor:
           $ref: ../components/schemas/Cursor.yaml
           description: Cursor for the next page. Absent on the last page.
@@ -5186,7 +5543,7 @@ components:
           description: One summary per found ID, in request order.
           x-phi: identifier
     PortalInvitationSummary:
-      description: An invitation, without its code (the code is shown once, when issued).
+      description: An invitation as the front desk sees it, never its link or token.
       type: object
       required:
       - id
@@ -5213,15 +5570,15 @@ components:
           x-phi: none
         expiresAt:
           $ref: ../components/schemas/Timestamp.yaml
-          description: When it stops working (72 hours after issue).
+          description: When its link stops working (7 days after it was sent).
           x-phi: none
     PortalInvitation:
-      description: 'A new invitation with its code. The code is in this response only: it is stored as an HMAC, never logged,
-        and can''t be read again. Print it or read it out at the desk; never email or text it (ADR-0013 §3).'
+      description: 'A new invitation, sent by email to the chart''s address (D124). Its link and token are never returned,
+        logged or shown; only the hash of the token is stored.'
       type: object
       required:
       - id
-      - code
+      - sentTo
       - issuedAt
       - expiresAt
       properties:
@@ -5229,11 +5586,10 @@ components:
           $ref: ../components/schemas/Id.yaml
           description: Invitation ID.
           x-phi: internal-id
-        code:
+        sentTo:
           type: string
-          maxLength: 14
-          pattern: ^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$
-          description: 'The invitation code: 12 Crockford base32 characters in three groups.'
+          maxLength: 254
+          description: The address it was sent to, masked (`k•••@example.com`), so the desk can confirm it with the patient.
           x-phi: identifier
         issuedAt:
           $ref: ../components/schemas/Timestamp.yaml
@@ -5241,7 +5597,7 @@ components:
           x-phi: none
         expiresAt:
           $ref: ../components/schemas/Timestamp.yaml
-          description: When it stops working (72 hours, single use).
+          description: When its link stops working (7 days, single use).
           x-phi: none
     PortalAccountStatus:
       description: 'The patient''s portal account as the front desk sees it: never a password, factor or code. `none`: no
@@ -5404,8 +5760,8 @@ components:
       required:
       - id
       - status
-      - details
       - entrySource
+      - restricted
       - submittedAt
       properties:
         id:
@@ -5422,7 +5778,18 @@ components:
           x-phi: none
         details:
           $ref: '#/components/schemas/PreRegistrationDetails'
-          description: What was submitted.
+          description: What was submitted. Left out when `restricted` is true and the user may not open the chart (no break-glass
+            grant, not on the care team; D37, SECURITY_MODEL §5.2); `patient` is given instead.
+          x-phi: identifier
+        restricted:
+          type: boolean
+          description: Whether the chart the request was accepted into is restricted (D37). Always false for a pending or
+            rejected request.
+          x-phi: none
+        patient:
+          $ref: '#/components/schemas/PatientSummary'
+          description: The chart's summary fields only (SECURITY_MODEL §5.2), in place of `details`, when the chart is restricted
+            and the user may not open it.
           x-phi: identifier
         entrySource:
           type: string

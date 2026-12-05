@@ -14,6 +14,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft.1
  */
+import type { ChartQuestionIntent } from './chartQuestionIntent';
 import type { ChartQuestionPageType } from './chartQuestionPageType';
 import type { Id } from './id';
 
@@ -33,4 +34,12 @@ export interface ChartQuestionCreate {
   patientId: Id;
   /** The visit, when the page is about one. */
   encounterId?: Id;
+  /** The Copilot question (D127); `free-text` when absent. */
+  intent?: ChartQuestionIntent;
+  /**
+     * For `lab-trend`: the LOINC code of the result to trend, for example `4548-4` (hemoglobin A1c). Without it the trend is for HbA1c.
+     * @maxLength 10
+     * @pattern ^[0-9]{1,7}-[0-9]$
+     */
+  labCode?: string;
 }

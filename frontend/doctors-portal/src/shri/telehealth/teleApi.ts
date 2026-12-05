@@ -11,7 +11,9 @@ import { asrUrl } from '../logic/asrStream'
 
 import type { OfficialRecord, TeleSegment, TeleSessionMeta } from './teleTypes'
 
-const TOKEN: string | undefined = import.meta.env.VITE_ASR_TOKEN || undefined
+// TODO(D126): when the speech service needs a credential, get a short-lived token from our
+// API at the moment of use (the pluggable engine); never from the build (vite.config.ts
+// refuses VITE_ASR_TOKEN).
 
 export function teleApiBase(): string | undefined {
   try {
@@ -35,7 +37,7 @@ async function call<T>(method: 'GET' | 'PUT' | 'POST', path: string, body?: unkn
   try {
     const res = await fetch(`${base}${path}`, {
       method,
-      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(TOKEN ? { 'X-Shri-Token': TOKEN } : {}) },
+      headers: body ? { 'Content-Type': 'application/json' } : {},
       body: body ? JSON.stringify(body) : undefined,
       signal: ctl.signal,
     })

@@ -25,6 +25,7 @@ for that owner instead of editing it.
 - Errors: raise the classes in backend/app/core/errors.py; never return ad-hoc error dicts.
 - Tests: pytest in the module's tests/ folder; every endpoint gets at least one success and one permission-denied test.
 - Never put patient data in logs, test fixtures or prompts. Synthetic data only.
+- Every free-text input has the shared dictation (mic) field of its app (D126); never on number fields, prescription fields, passwords, one-time codes, date pickers or fixed choice lists.
 - Never edit frontend/src/api/generated/ by hand.
 - Never run npx, npm install, pip install, uv pip install or uvx for a package that is not already in a project lockfile. New dependencies are added only through a pull request that changes the lockfile, follows the 7-day rule, and is reviewed by that folder's owner; Python dependencies go through pyproject.toml plus regenerated hashed locks (backend/README.md).
 - Only add dependencies and tools under an allowed licence (DECISIONS.md D75); anything else needs a recorded exception first.

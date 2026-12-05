@@ -3,7 +3,10 @@ import { API_BASE, onUnauthenticated, setCsrfSessionPath, setCsrfToken } from '.
 import type { PortalSession } from '../../api/generated/model'
 import { IdleTimeoutWarning, Spinner } from '../../design-system'
 import { PortalApiContext, type PortalApi } from './api/portalApi'
-import { demoSignInOn, pathEnabled } from './features'
+import { demoSignInOn, pathEnabled, REAL_API } from './features'
+import { connected, PASSWORD_HELP_PATHS, PASSWORD_HELP_STATUS_PATH, passwordHelpOn } from './passwordHelp'
+import { PasswordHelpRequestPage, PasswordHelpStatusPage } from './pages/auth/PasswordHelpPages'
+import { PasswordHelpPreviewBar, previewHandlers } from './pages/auth/PasswordHelpPreview'
 import './portal.css'
 import { PortalShell } from './PortalShell'
 import { matchPath, PortalRouter, useRouter } from './router'
@@ -69,7 +72,7 @@ const ROUTES: Route[] = [
   { pattern: '/e-signature', render: () => <ESignaturePage /> },
 ]
 
-const SIGNED_OUT_PATHS = ['/sign-in', '/set-up-account']
+const SIGNED_OUT_PATHS = ['/sign-in', '/set-up-account', '/invite']
 
 // Nobody signed in: the portal goes straight to the patient realm's sign-in form, as the staff
 // apps do (#304, same rule). A guard against a redirect loop: the tab counts its trips to the form
@@ -155,6 +158,18 @@ function AutoSignIn({ api }: { api: PortalApi }) {
     <div className="flex min-h-dvh items-center justify-center">
       <Spinner label="Taking you to sign in" />
     </div>
+  )
+}
+
+/** The two password-help pages. With the real API they call it (requestPortalPasswordHelp,
+ *  getPortalPasswordHelpStatus; #459); development mock builds get a preview strip to show every state. */
+function PasswordHelpRoute({ path }: { path: string }) {
+  const [handlers] = useState(() => (REAL_API ? connected : previewHandlers()))
+  return (
+    <>
+      {path === PASSWORD_HELP_STATUS_PATH ? <PasswordHelpStatusPage handlers={handlers} /> : <PasswordHelpRequestPage handlers={handlers} />}
+      {REAL_API ? null : <PasswordHelpPreviewBar />}
+    </>
   )
 }
 
@@ -263,6 +278,10 @@ function Gate({ api }: { api: PortalApi }) {
   const session = state.kind === 'signed-in' ? state.session : null
   const sessionApi = useMemo<SessionApi | null>(() => (session ? { session, signOut, refresh } : null), [session, signOut, refresh])
 
+  // "Forgot password?" (#85; demo servers only, VITE_FEATURE_PASSWORD_HELP): public pages that need
+  // no session, so they show whether or not someone is signed in.
+  if (passwordHelpOn() && PASSWORD_HELP_PATHS.includes(path)) return <PasswordHelpRoute path={path} />
+
   if (state.kind === 'checking') {
     return (
       <div className="flex min-h-dvh items-center justify-center">
@@ -280,8 +299,9 @@ function Gate({ api }: { api: PortalApi }) {
   }
 
   if (state.kind === 'signed-out') {
-    // Enrolment comes before any sign-in: the realm account doesn't exist until the code is used.
-    if (path === '/set-up-account') return <SetUpAccountPage />
+    // Enrolment comes before any sign-in: the realm account doesn't exist until the invitation is
+    // used. The emailed link opens `/invite#t=…` (D124); `/set-up-account` is kept for older links.
+    if (path === '/invite' || path === '/set-up-account') return <SetUpAccountPage />
     // Sign-in leaves for the realm and comes back through `/portal/auth/callback`, which sets the
     // cookie and returns to the portal. Nobody signed in: straight there (AutoSignIn). Signed out,
     // timed out or ended: the page says why and waits for the patient's click.

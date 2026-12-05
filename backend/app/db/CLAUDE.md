@@ -245,6 +245,31 @@ frozen) and `note_entered_in_error`. A section's text is stored escaped in one X
 `fhir_store.section_text()` reads it back. Signatures carry the SHA-256 of the signed content
 (`_digest`: canonical JSON) in the attester and the Provenance signature.
 
+**The read helpers for the clinician AI, `app.db.timeline`** (read-only; for Vimal's AI
+services and later screens). Each takes the request's session and the signed-in `CurrentUser`,
+opens the chart through core's `ensure_chart_access` first (404 unknown or another clinic's
+patient; 403 `break-glass-required` for a restricted chart without a grant or care-team
+membership, audited by core), and writes nothing: the calling operation's x-audit records the
+chart read. Every item carries `kind`, `resource_type`, `resource_id` and `date` (and
+`end_date` where it has one), so each AI statement can cite the record it rests on.
+- `patient_timeline(db, patient_id, *, user, since=None, until=None) -> Timeline`: the
+  patient's visits (`encounter`), problems, medications, allergies, lab results (`result`),
+  vitals (`vital`) and immunizations, oldest first, as frozen dataclasses (`Visit`, `Problem`,
+  `Medication`, `Allergy`, `LabResult`, `Vital`, `Immunization`). A kind the user lacks the read
+  permission for (`timeline.KINDS`) is left out and named in `left_out`. The window keeps what
+  began before `until` and had not ended before `since`; a problem, allergy or medication with
+  no end date counts as ongoing. A medication's end is the first version with its final status
+  (stopped, completed, cancelled) in its history, None when it was recorded so.
+- `lab_series(db, patient_id, loinc_code, *, user, since=None) -> LabSeries`: one analyte over
+  time, oldest first: value, unit, reference range, flag, date, Observation and report IDs.
+  `LOINC_ALIASES` lets one code find the others of the same analyte and unit (HbA1c: 4548-4,
+  17856-6, 4549-2). `Forbidden` without `results:read`.
+- **Never returned:** entered-in-error records; drafts (an unsigned prescription, a refill
+  request); results not `final`, `amended`, `corrected` or `appended` (the portal's set,
+  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't; anything labelled `PSY`,
+  and the results of a `PSY` report. Visits and vitals only at the user's facilities.
+- A merged chart reads as one (`chart_patient_ids()`, `Timeline.chart_patient_ids`).
+
 ## Conventions for the repositories (Vimal's review of #45)
 
 How some contract shapes are stored. The property-to-column pairs a generator cannot infer are
@@ -565,6 +590,29 @@ SHA-256, into a cache folder (`SHRI_TERMINOLOGY_CACHE`, or `~/.cache/shri-termin
 download is made once and a file that doesn't match is refused, never cached or loaded), then
 loads both as `shri_migrator`. About 35 s, and a rerun changes nothing. A new release is a new
 pin in `terminology/fetch.py`, in a reviewed PR.
+
+**LOINC 2.83** (lab codes; D125, D127): `python -m app.db.terminology loinc <Loinc_2.83.zip>`
+loads LOINC's main table (`LoincTable/Loinc.csv` in the release zip) into `admin.concept` under
+the LOINC code system, as `shri_migrator`. The display is `LONG_COMMON_NAME`. Its properties,
+when the release gives them: `component`, `property`, `time_aspect`, `system`, `scale`,
+`method`, `class`, `status`, `short_name`, `order_obs`, `example_ucum_units`, and
+`external_copyright` (the code carries third-party content under its own copyright). A
+`DEPRECATED` code, or one a later release drops, is inactive, never deleted; `TRIAL` and
+`DISCOURAGED` codes stay active. A rerun writes nothing (about 30 s the first time, 10 s a
+rerun, for a full-size table).
+- **Never downloaded** (it needs a loinc.org sign-in): `all` reads it from the cache folder,
+  `$SHRI_TERMINOLOGY_CACHE/Loinc_2.83.zip` (`/terminology/Loinc_2.83.zip` on a deployed host),
+  and without it prints "LOINC 2.83 not in the cache: copy Loinc_2.83.zip to … and run again;
+  skipped" and still exits 0.
+- **Checked before loading:** its MD5 against the register's and its SHA-256 (`fetch.LOINC`);
+  **both must match**. The SHA-256 is recorded from the file Vimal shares, and until it is
+  pinned nothing loads (fail closed). A file that doesn't match is never loaded; in `all` it
+  stops the whole run.
+- **Licence (the LOINC license, DECISIONS' register line):** the root `NOTICE`'s LOINC
+  attribution goes wherever LOINC content is shown; LOINC content is stored exactly as released
+  (a value too long for its column is an error, never shortened) and never modified; no other
+  vocabulary is built from it; the table and the zip are never committed (tests use a synthetic
+  release built in the test).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
