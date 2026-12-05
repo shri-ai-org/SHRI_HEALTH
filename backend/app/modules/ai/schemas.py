@@ -189,7 +189,8 @@ class Out(BaseModel):
 Decision = Literal["pending", "accepted", "edited", "rejected"]
 Confidence = Literal["low", "medium", "high"]
 SourceStatus = Literal["sourced", "no-source", "conflicting"]
-FeatureName = Literal["ambient-documentation", "chart-summary"]
+FeatureName = Literal["ambient-documentation", "chart-summary", "medication-assistance",
+                      "order-suggestion"]
 
 
 class NoteDraftCreate(Closed):
@@ -332,17 +333,43 @@ class ChartSummary(Out):
 PageType = Literal["consultation", "prescribing", "check-out", "chart", "front-desk"]
 
 
+#: The Clinical Copilot's questions (D127; contract ChartQuestionIntent).
+ChartQuestionIntent = Literal["free-text", "history-summary", "lab-trend", "medication-concerns",
+                              "care-gaps", "investigations", "follow-up-plan"]
+LabCode = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,7}-[0-9]$", max_length=10)]
+
+
 class ChartQuestionCreate(Closed):
     question: Annotated[str, StringConstraints(min_length=1, max_length=1000)]
     page_type: PageType
     patient_id: UUID
     encounter_id: UUID | None = None
+    intent: ChartQuestionIntent = "free-text"
+    lab_code: LabCode | None = None
 
 
 class ChartAnswerStatement(Out):
     sequence: int
     text: str
     sources: list[AiSourceLink]
+    rule_id: str | None = None
+
+
+class LabTrendPoint(Out):
+    observation_id: UUID
+    effective_at: datetime
+    value: str
+    unit: str
+    interpretation: str | None = None
+    reference_range: str | None = None
+    report_id: UUID | None = None
+
+
+class LabTrend(Out):
+    """The series the Copilot's chart draws: read from the observations, never from the model."""
+    lab_code: str
+    display: str
+    points: list[LabTrendPoint]
 
 
 class ChartAnswer(Out):
@@ -353,14 +380,50 @@ class ChartAnswer(Out):
     question: str
     statements: list[ChartAnswerStatement]
     insufficient_evidence: bool
+    intent: str | None = None
+    lab_trend: LabTrend | None = None
     ai_generated: Literal[True] = True
     generated_by: AiGeneratedBy
     created_at: datetime
 
 
+class AssistantQuestionCreate(Closed):
+    """ai.yaml AssistantQuestionCreate (D128). The question is never logged."""
+    question: Annotated[str, StringConstraints(min_length=1, max_length=1000)]
+    intent: Annotated[str, StringConstraints(max_length=32)] | None = None
+    patient_id: UUID | None = None
+    encounter_id: UUID | None = None
+    lab_code: Annotated[str, StringConstraints(max_length=10,
+                                               pattern=r"^[0-9]{1,7}-[0-9]$")] | None = None
+    date_from: Date | None = None
+    date_to: Date | None = None
+
+
+class AssistantAnswer(Out):
+    """ai.yaml AssistantAnswer: typed blocks, already in the contract's field names."""
+    id: UUID
+    mode: Literal["dashboard", "patient"]
+    intent: str
+    patient_id: UUID | None = None
+    encounter_id: UUID | None = None
+    question: str
+    blocks: list[dict[str, Any]]
+    unavailable: list[str]
+    insufficient_evidence: bool
+    ai_generated: Literal[True] = True
+    generated_by: AiGeneratedBy
+    created_at: datetime
+
+
+class SuggestedQuestion(Out):
+    question: str
+    intent: str
+
+
 class SuggestedQuestionList(Out):
     page_type: PageType
     questions: list[str]
+    suggestions: list[SuggestedQuestion] = []
 
 
 # ----------------------------------------------------------- morning brief, differential (D116)

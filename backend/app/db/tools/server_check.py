@@ -32,6 +32,11 @@ PGVECTOR = "0.8.2"   # RDS's version (D31); the server image pins it
 RESET = "reset needed: deploy.sh reset, after 13:30 IST (up only adds missing rows; Anand's seed)"
 AI_FIX = "switch it on in the AI settings as demo.admin, or reset (D118)"
 CODES = "load the codes: deploy.sh reset loads them (python -m app.db.terminology all)"
+#: The demo day Robert Miller's story is checked on: Tue 15 Dec 2026 (Vimal on #85, 7312034878).
+CARE_GAPS_ON = dt.date(2026, 12, 15)
+#: admin.care_gaps() comes with migration 0034 (#484); before it, its line is not applicable.
+CARE_GAPS = ("SELECT to_regprocedure('admin.care_gaps(uuid,date)') IS NOT NULL",
+             "n/a: care_gaps not installed (#484)")
 
 
 @dataclass(frozen=True)
@@ -41,10 +46,18 @@ class Check:
     expected: str
     at_least: bool = False   # a count that may be higher (live work adds to it)
     fix: str = ""            # what to do when it fails, printed with the FAIL line
+    #: (SQL that is true when the check can run, what the line says when it can't): a check of
+    #: something a later migration adds, reported as not applicable (SKIP) until it lands.
+    requires: tuple[str, str] | None = None
+
+    def skipped(self, got: str | None) -> bool:
+        return self.requires is not None and got == self.requires[1]
 
     def passes(self, got: str | None) -> bool:
         if got is None:
             return False
+        if self.skipped(got):
+            return True
         if self.at_least:
             return got.isdigit() and int(got) >= int(self.expected)
         return got == self.expected
@@ -220,6 +233,20 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               "SELECT count(*) FROM clinical.medication_request WHERE subject_patient_id = "
               f"'{sid(demo.PATIENT, 3)}' AND intent = 'order' AND ext_signed_at IS NOT NULL "
               "AND status NOT IN ('draft', 'entered-in-error')", "4", at_least=True, fix=RESET),
+        # Robert Miller, the clinician AI workspace's patient (1 Dec): six lab HbA1c results
+        # and two point-of-care ones, all final laboratory results (seed/results.py).
+        Check("Robert Miller has 8 HbA1c values",
+              "SELECT count(*) FROM clinical.observation o WHERE o.subject_patient_id = "
+              f"'{sid(demo.PATIENT, 2)}' AND o.code_system = 'http://loinc.org' "
+              "AND o.code_code = '4548-4' AND o.status = 'final' AND EXISTS (SELECT 1 FROM "
+              "clinical.observation_category k WHERE k.observation_id = o.id "
+              "AND k.category_code = 'laboratory')", "8", fix=RESET),
+        # His story leaves the eye exam, urine ACR, foot exam and influenza vaccine open on the
+        # demo day; every other rule is met. Not applicable until #484 adds the function.
+        Check("Robert Miller has 4 open care gaps as of the demo day",
+              "SELECT count(*) FROM admin.care_gaps("
+              f"'{sid(demo.PATIENT, 2)}'::uuid, DATE '{CARE_GAPS_ON.isoformat()}') "
+              "WHERE status IN ('due', 'overdue')", "4", fix=RESET, requires=CARE_GAPS),
     ]
 
 
@@ -229,6 +256,9 @@ def run(conn: Connection, todo: Sequence[Check]) -> list[tuple[Check, str | None
     for check in todo:
         try:
             with conn.begin_nested():
+                if check.requires and not conn.execute(text(check.requires[0])).scalar():
+                    results.append((check, check.requires[1]))
+                    continue
                 got = conn.execute(text(check.sql)).scalar()
             results.append((check, None if got is None else str(got)))
         except Exception:   # noqa: BLE001 - a missing table or extension is a failed check
@@ -237,7 +267,10 @@ def run(conn: Connection, todo: Sequence[Check]) -> list[tuple[Check, str | None
 
 
 def line(check: Check, got: str | None) -> str:
-    """The check's output line: PASS, or FAIL with what was expected and what to do."""
+    """The check's output line: PASS, SKIP (not applicable yet), or FAIL with what was expected
+    and what to do."""
+    if check.skipped(got):
+        return f"SKIP  {check.name}: {got}"
     if check.passes(got):
         return f"PASS  {check.name}: {got}"
     want = f"at least {check.expected}" if check.at_least else check.expected
@@ -272,7 +305,9 @@ def main(argv: list[str] | None = None) -> int:
     failed = sum(not check.passes(got) for check, got in results)
     for check, got in results:
         print(line(check, got))
-    print(f"{len(results) - failed} of {len(results)} passed")
+    skipped = sum(check.skipped(got) for check, got in results)
+    print(f"{len(results) - failed} of {len(results)} passed"
+          + (f" ({skipped} not applicable yet)" if skipped else ""))
     return 1 if failed else 0
 
 

@@ -38,11 +38,16 @@ test('Test results graphs the HbA1c over time, high in words, with the tables be
   const a1c = trends.getByRole('region', { name: 'Hemoglobin A1c' })
   await expect(a1c).toBeVisible()
   await expect(a1c).toContainText('High (above 5.6)')
-  await expect(a1c.getByRole('group', { name: /Hemoglobin A1c: Latest 7\.1 %, high; 3 results since/ })).toBeVisible()
+  // Robert Miller has 3 HbA1c values before Anand's #502 and 8 after it (6 lab, 2 point-of-care,
+  // Nov 2023 to Sep 2026); the test reads the count from the summary and holds for either seed.
+  const summary = a1c.getByRole('group', { name: /Hemoglobin A1c: Latest 7\.1 %, high; (3|8) results since/ })
+  await expect(summary).toBeVisible()
+  const results = Number(/; (\d+) results since/.exec((await summary.getAttribute('aria-label')) ?? '')?.[1])
+  expect([3, 8]).toContain(results)
 
   // Each value takes keyboard focus and says its date, value and flag.
   const points = a1c.getByRole('img', { name: /%/ })
-  await expect(points).toHaveCount(3)
+  await expect(points).toHaveCount(results)
   await points.last().focus()
   await expect(points.last()).toBeFocused()
   await expect(points.last()).toHaveAccessibleName(/^[A-Z][a-z]{2} \d{1,2}, \d{4}: 7\.1 %, high$/)
