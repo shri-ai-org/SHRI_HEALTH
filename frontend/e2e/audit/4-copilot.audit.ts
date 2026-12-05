@@ -3,17 +3,16 @@ import { expect, test, type Page } from '@playwright/test'
 import { API, as, unsafe } from './audit'
 
 // Sena's six Clinical Copilot questions (D127) on the demo patient Robert Miller (Anand's seed),
-// asked as the doctor through the API the Copilot sidebar uses (PR 491, PR 497). Each check is skipped
-// with its reason until what it needs is on main; remove its `test.skip` when that lands. Every
+// asked as the doctor through the API the Copilot sidebar uses (PR 491, PR 497, both on main). Each
+// check still waiting is skipped with its reason; remove its `test.skip` when that lands. Every
 // statement must cite a record of Robert's chart. Synthetic data only.
 
 test.describe.configure({ mode: 'default' })
 
 const WAITING = {
-  intents: 'The Copilot intents (PR 497 on PR 491) are not on main yet',
-  rules: 'The care-gap and medication-rule readers wait on PR 484 (Anand) and the medication rules behind PR 492 (Thulasi)',
-  labs: 'The lab-trend reader waits on PR 485 (Anand)',
-  note: '"Prepare today\'s note" (includeChartHistory, PR 491) is not built yet',
+  rules: 'The care-gap rules wait on PR 484 (Anand) and the medication-rule readers on their backend (Thulasi; contract PR 492 is on main)',
+  labs: 'The Copilot\'s lab-trend reader waits on PR 538 (the lab series helper, PR 485, is on main)',
+  note: '"Prepare today\'s note" (includeChartHistory) waits on contract PR 519 and its build',
 }
 
 type Statement = { text: string; sources: { resourceType: string; resourceId: string }[]; ruleId?: string }
@@ -61,14 +60,13 @@ function cited(answer: Answer): void {
 }
 
 test('C1. Summarize Robert Miller\'s history, every statement cited', async ({ page }) => {
-  test.skip(true, WAITING.intents)
   await as(page, 'doctor', '/')
   const answer = await ask(page, 'history-summary', "Summarize this patient's history.")
   cited(answer)
 })
 
 test('C2. The HbA1c trend: the series from his results, and a cited narrative', async ({ page }) => {
-  test.skip(true, `${WAITING.intents}; ${WAITING.labs}`)
+  test.skip(true, WAITING.labs)
   await as(page, 'doctor', '/')
   const answer = await ask(page, 'lab-trend', 'Show the HbA1c trend.')
   expect(answer.labTrend?.labCode).toBe('4548-4')
@@ -77,14 +75,14 @@ test('C2. The HbA1c trend: the series from his results, and a cited narrative', 
 })
 
 test('C3. Medication concerns come from the fixed rules, each explained with its rule', async ({ page }) => {
-  test.skip(true, `${WAITING.intents}; ${WAITING.rules}`)
+  test.skip(true, WAITING.rules)
   await as(page, 'doctor', '/')
   const answer = await ask(page, 'medication-concerns', 'Are there any medication concerns?')
   for (const s of answer.statements) expect(s.sources.length).toBeGreaterThan(0)
 })
 
 test('C4. Investigations to consider: his four care gaps, cited, drafts only for the doctor', async ({ page }) => {
-  test.skip(true, `${WAITING.intents}; ${WAITING.rules}`)
+  test.skip(true, WAITING.rules)
   await as(page, 'doctor', '/')
   const answer = await ask(page, 'care-gaps', 'Which care is due or overdue?')
   const rules = new Set(answer.statements.map((s) => s.ruleId).filter(Boolean))
@@ -100,7 +98,7 @@ test('C5. Prepare today\'s note: drafted from today\'s dictation with his chart 
 })
 
 test('C6. The follow-up plan: a cited draft, nothing created until the doctor confirms', async ({ page }) => {
-  test.skip(true, `${WAITING.intents}; ${WAITING.rules}`)
+  test.skip(true, WAITING.rules)
   await as(page, 'doctor', '/')
   const answer = await ask(page, 'follow-up-plan', 'What should the follow-up plan be?')
   cited(answer)
