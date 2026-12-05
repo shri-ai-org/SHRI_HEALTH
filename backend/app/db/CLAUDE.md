@@ -527,6 +527,31 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
 - **Platform rules (migration 0013):** `admin.cds_rule` rows with `tenant_id` NULL, read by
   every clinic and written by no role; a migration inserts them as the owner with RLS unforced
   for that statement (`sql_0013/04_platform_rules.sql`).
+- **Care gaps (migration 0034, for the clinician AI):** `admin.care_gap_rule` holds platform
+  rules (`tenant_id` NULL; `shri_app` SELECT only, no role writes one), generated from
+  `PLATFORM_CARE_GAP_RULES` (`models/admin/practice.py`) and inserted as 0013 did. Each rule is
+  in our own words, never quoted text, and names its public guideline: `source_text` (at most
+  200 characters) the publishers, plus "self-reviewed from public sources on <date>; not a
+  clinician review" where our team checked the rule against them; `source_citation` (at most
+  300) each page's title, publisher, date and URL, or the FDA label's openFDA set id (the
+  influenza rule still names only the ACIP schedule's title and year). `code` is
+  contract #493's `ruleId` (`^[a-z0-9][a-z0-9-]{1,63}$`, a CHECK). Every rule is
+  `to-be-reviewed-by-a-clinician` until a reviewed migration says otherwise.
+  `app.db.care_gaps.care_gaps(db, patient_id, as_of)` (dataclasses) calls
+  `admin.care_gaps(:patient, :as_of)`, SECURITY INVOKER, `EXECUTE` for
+  `shri_app` only: the caller's row security applies (another clinic's patient: no rows), and
+  break-glass for a restricted chart stays the caller's check (D37). One row per active rule
+  whose population includes the patient on `as_of` (NULL: today in the clinic's time zone):
+  `met`; `due` from 30 days before `next_due` (last done plus the interval) through `next_due`;
+  `overdue` after it or never done; `unknown` when a matching record has no readable date, or
+  the rule needs an age or sex the chart doesn't have; every status, `met` included, has a
+  `status_reason`. Only final, amended or corrected results with a value count (never
+  preliminary, entered-in-error, or a result of a withdrawn report), completed procedures and
+  immunizations; blood pressure is met when every finished visit in the rule's window (6
+  months) has a reading. Records come back typed for contract #493's `CareGapRecordRef`:
+  `evidence`/`evidence_types` and `population_evidence`/`population_evidence_types` are
+  parallel arrays (IDs and FHIR resource types, same order), which the wrapper turns into
+  `RecordRef(resource_type, resource_id)`. The full rules are in `sql_0034/03_care_gaps.sql`.
 - **Merge by link (D103, migration 0012):** a merge records `admin.patient_merge` and both
   patients' `patient_link` rows (the merged one `replaced-by` the surviving one, which
   `replaces` it) and makes the merged patient inactive, in one transaction. No record moves.

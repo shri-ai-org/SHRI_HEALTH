@@ -154,6 +154,12 @@ ALTER TABLE audit.break_glass_access ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit.break_glass_access FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON audit.break_glass_access USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT ON admin.care_gap_rule TO shri_app;
+ALTER TABLE admin.care_gap_rule ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.care_gap_rule FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_read ON admin.care_gap_rule FOR SELECT USING (tenant_id IS NULL OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+CREATE POLICY tenant_write ON admin.care_gap_rule USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
 GRANT SELECT, INSERT, UPDATE, DELETE ON admin.care_team_member TO shri_app;
 ALTER TABLE admin.care_team_member ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.care_team_member FORCE ROW LEVEL SECURITY;
