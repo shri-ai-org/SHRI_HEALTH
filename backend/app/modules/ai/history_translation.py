@@ -42,7 +42,7 @@ from . import budget
 from .model_client import ModelClient, ModelError, ModelReply
 from .output import DROP, prune
 from .prompts import system_message
-from .repository import AIRepository, RequestRecord, SuggestionRecord
+from .repository import AIRepository, RequestRecord, SuggestionRecord, loinc_units
 from .schemas import (
     PIPELINE_VERSION,
     HistorySearchTranslation,
@@ -147,8 +147,8 @@ def code_tables(db: AsyncSession) -> CodeLookup:
     """A term's best match in our code tables (app.db.terminology.search, with the codes
     module's synonyms, as ``GET /codes``). A medication is the ingredient of a single-ingredient
     prescribable product, preferring one whose ingredient the term names. Never a model code.
-    A lab's ``units`` stay empty until the LOINC table on main carries units (none is loaded
-    yet), so a comparison without a typed unit goes back to the clinician (``NEEDS_UNIT``)."""
+    A lab carries its example UCUM units from the LOINC table (#546); map_terms uses one only
+    when there is exactly one, else the term goes back to the clinician (``NEEDS_UNIT``)."""
     async def lookup(system: str, term: str) -> CodeHit | None:
         if system == "rxnorm-ingredient":
             found, _ = await code_search.search(db, "rxnorm", term, limit=_PRODUCTS)
@@ -159,7 +159,10 @@ def code_tables(db: AsyncSession) -> CodeLookup:
             return CodeHit(best.rxcui, best.name) if best else None
         found, _ = await code_search.search(db, system, term,
                                             also=synonyms.expand(system, term), limit=1)
-        return CodeHit(found[0].code, found[0].display) if found else None
+        if not found:
+            return None
+        units = await loinc_units(db, found[0].code) if system == "loinc" else ()
+        return CodeHit(found[0].code, found[0].display, units)
 
     return lookup
 
