@@ -2292,6 +2292,102 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
           description: 500. `internal-error` (unexpected error).
+  /patients/history-search:
+    post:
+      operationId: searchPatientsByHistory
+      summary: Search patients by their history
+      description: 'Patient search by history (D125): the structured filter the clinician confirmed as chips (diagnoses as ICD-10-CM codes with their hierarchy, medications as RxNorm ingredients, lab results as LOINC codes with a comparison and a date window, visit reasons as words), run in the database with parameters only. Every condition must match (and). Every code must exist in our code tables (`GET /codes`), otherwise `422`. Only patients of the clinic at the user''s own facilities; **restricted charts are left out of the results and of the count**. At most 50 per page, with `count`; no export and no list of every patient (D65). Governed by the `history-search` AI switch for the clinic and the user''s role (MD, APP, RN and MA by default): a role switched off gets `403 permission-denied`, as a missing permission (core''s gate, #500); AI or `history-search` off for the clinic is `409 feature-disabled`, and limited to 30 searches an hour per user. Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician typed never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations` or from the chips the clinician edited. x-owner Vimal; the database search is Anand''s.'
+      tags:
+        - patients
+      x-owner: vimal
+      x-permission: patients:history-search
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: clinical
+      x-release: P0
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistorySearchRequest'
+            examples:
+              hba1c:
+                summary: Diabetics with an HbA1c over 9 last year
+                value:
+                  filter:
+                    conditions:
+                      - code: E11
+                        display: Type 2 diabetes mellitus
+                        includeDescendants: true
+                    labs:
+                      - code: 4548-4
+                        display: Hemoglobin A1c
+                        comparator: gt
+                        value: '9'
+                        unit: '%'
+                        from: '2025-01-01'
+                        to: '2025-12-31'
+                  limit: 50
+      responses:
+        '200':
+          description: One page of matching patients, with the count.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistorySearchResult'
+              examples:
+                one:
+                  summary: One match
+                  value:
+                    count: 1
+                    items:
+                      - id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        name:
+                          given:
+                            - Ramona980
+                          family: Kuhlman72
+                        birthDate: '1958-07-02'
+                        gender: male
+                        mrn: TEST-000123
+                        phoneLast4: '0123'
+                        restricted: false
+                        active: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON); `invalid-cursor` (the cursor is expired or tampered with).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `patients:history-search`, or `history-search` is switched off for it); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `feature-disabled` (AI or `history-search` is off for the clinic; the problem carries `feature`).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (an empty filter, or a code that is not in our code tables).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (more than 30 history searches in the last hour, or too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
   /patients:
     post:
       operationId: registerPatient
@@ -4384,7 +4480,7 @@ paths:
     post:
       operationId: createPortalInvitation
       summary: Issue a portal invitation
-      description: 'Issues a single-use invitation code after the front desk has checked the patient''s photo ID in person (ADR-0013 §3, D85). One active invitation per patient: issuing a new one revokes the old one. The code is in the response only. Refused while the patient already has an account (one account per chart in P1). Batch B8a (D89).'
+      description: 'Invites the patient to the portal by email (D124, amending D85 and ADR-0013 §3), after the front desk has checked the patient''s photo ID in person. The invitation goes to the email address on the chart, never to one typed here; a chart with no email is refused (`422`, `errors` names `/email`) until the front desk adds one. The email carries only the clinic''s name and a single-use link valid for 7 days (D81: no clinical information); the link''s token is stored only as a hash and is never shown, logged or returned. It is queued through the outbox in the same transaction (partner `notification`, D25) and sent by the email sender: Brevo for the team''s own addresses, Mailpit for everyone else on demo and development servers. One active invitation per patient: inviting again replaces the open one. Refused while the patient already has a portal account (one account per chart). The invitation only ever creates the portal account for this chart, never a new chart. Batch B8a (D89).'
       x-owner: vimal
       x-permission: portal-invitations:create
       x-audit:
@@ -4419,7 +4515,7 @@ paths:
                   idChecked: true
       responses:
         '201':
-          description: Created. The invitation with its code, shown once.
+          description: Created. The invitation, sent; never its link or token.
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -4441,9 +4537,9 @@ paths:
                   summary: Issued
                   value:
                     id: e6f7a8b9-c0d1-4e2f-8a3b-4c5d6e7f8a9b
-                    code: K7Q2-9MZD-4TXH
-                    issuedAt: '2026-11-03T14:30:00Z'
-                    expiresAt: '2035-01-01T14:30:00Z'
+                    sentTo: k•••@example.com
+                    issuedAt: '2035-01-01T14:30:00Z'
+                    expiresAt: '2035-01-08T14:30:00Z'
         '400':
           $ref: '#/components/responses/BadRequest'
           description: 400. `malformed-request` (the body is not parseable JSON).
@@ -4461,7 +4557,7 @@ paths:
           description: 409. `patient-merged` (the patient was merged into another record); `invalid-state-transition` (the patient already has a portal account; the problem carries `currentState`).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-          description: 422. `validation-failed` (a body field or a parameter is invalid).
+          description: 422. `validation-failed` (a body field or a parameter is invalid); `business-rule-violation` (`errors` names `/email` `required`, because the chart has no email address to send the invitation to).
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -4470,7 +4566,7 @@ paths:
           description: 500. `internal-error` (unexpected error).
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-          description: '503. `service-unavailable` (portal invitations are not set up on this server: the invitation secret is not configured).'
+          description: '503. `service-unavailable` (portal invitations are not set up on this server: the invitation secret or the email sender is not configured).'
       tags:
         - patients
   /patients/{patientId}/portal-invitations/{invitationId}/revoke:
@@ -4490,7 +4586,7 @@ paths:
     post:
       operationId: revokePortalInvitation
       summary: Revoke a portal invitation
-      description: Revokes an unused invitation, for example when the printout was lost. Repeating it changes nothing. Batch B8a (D89).
+      description: Revokes an unused invitation, for example when it went to an old email address; its link stops working at once. Repeating it changes nothing. Batch B8a (D89).
       x-owner: vimal
       x-permission: portal-invitations:revoke
       x-audit:
@@ -10855,6 +10951,253 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
           description: 500. `internal-error` (unexpected error).
+  /me/todo-notes:
+    get:
+      operationId: listTodoNotes
+      summary: List my to-do notes
+      description: The signed-in user's own to-do notes (D128), formerly kept only in the browser, so the assistant's "summarize my day" and "pending for me" can read them. Open notes by default, due first. A user sees only their own notes; no one else can read them. Permissions `todo-notes:read|create|update`, held by the same staff roles as `inbox:*` (core's map and SECURITY_MODEL §4.3, Thulasi). x-owner Anand (storage); contract Vimal.
+      tags:
+        - inbox
+      x-owner: anand
+      x-permission: todo-notes:read
+      x-audit:
+        action: R
+        category: none
+      x-storage: admin
+      x-release: P0
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: done
+          in: query
+          required: false
+          description: True for done notes, false (the default) for open ones.
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: One page of notes.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoNoteList'
+              examples:
+                open:
+                  summary: One open note
+                  value:
+                    items:
+                      - id: 1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e
+                        text: Call the lab about the repeat potassium
+                        dueDate: '2026-12-02'
+                        done: false
+                        createdAt: '2026-12-01T09:00:00Z'
+                        updatedAt: '2026-12-01T09:00:00Z'
+                        version: W/"1"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `invalid-cursor` (the cursor is expired or tampered with).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `todo-notes:read`).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+    post:
+      operationId: createTodoNote
+      summary: Add a to-do note
+      description: A to-do note for the signed-in user (D128). Free text, for the user only; it may hold clinical words, so it is never logged.
+      tags:
+        - inbox
+      x-owner: anand
+      x-permission: todo-notes:create
+      x-audit:
+        action: C
+        category: admin
+      x-idempotency: supported
+      x-storage: admin
+      x-release: P0
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TodoNoteCreate'
+            examples:
+              note:
+                summary: A note with a due date
+                value:
+                  text: Call the lab about the repeat potassium
+                  dueDate: '2026-12-02'
+      responses:
+        '201':
+          description: The note.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoNote'
+              examples:
+                note:
+                  summary: Created
+                  value:
+                    id: 1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e
+                    text: Call the lab about the repeat potassium
+                    dueDate: '2026-12-02'
+                    done: false
+                    createdAt: '2026-12-01T09:00:00Z'
+                    updatedAt: '2026-12-01T09:00:00Z'
+                    version: W/"1"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `todo-notes:create`); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (more than 200 open notes); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /me/todo-notes/{todoNoteId}:
+    parameters:
+      - name: todoNoteId
+        in: path
+        required: true
+        description: To-do note ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    patch:
+      operationId: updateTodoNote
+      summary: Change or tick off a to-do note
+      description: 'Changes the text or due date, or marks it done or open again (D128). The user''s own notes only; anyone else''s is `404`. Nothing is deleted: a done note leaves the open list.'
+      tags:
+        - inbox
+      x-owner: anand
+      x-permission: todo-notes:update
+      x-audit:
+        action: U
+        category: admin
+      x-storage: admin
+      x-release: P0
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/TodoNoteUpdate'
+            examples:
+              done:
+                summary: Tick it off
+                value:
+                  done: true
+      responses:
+        '200':
+          description: The note.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoNote'
+              examples:
+                done:
+                  summary: Done
+                  value:
+                    id: 1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e
+                    text: Call the lab about the repeat potassium
+                    dueDate: '2026-12-02'
+                    done: true
+                    createdAt: '2026-12-01T09:00:00Z'
+                    updatedAt: '2026-12-02T10:00:00Z'
+                    version: W/"2"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `todo-notes:update`); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such note of this user).
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+          description: 412. `precondition-failed` (`If-Match` is not the note's current version).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a body field is invalid).
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+          description: 428. `precondition-required` (`If-Match` is missing).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
   /me/favorites:
     get:
       operationId: getMyFavorites
@@ -15427,6 +15770,340 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (a body field or a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /ai/assistant-questions:
+    post:
+      operationId: createAssistantQuestion
+      summary: Ask the assistant bubble (the Clinical Copilot)
+      description: 'The Clinical Copilot is the assistant bubble (D128), on every page. **Dashboard mode** (no `patientId`): `summarize-my-day` (today''s schedule, waiting patients, pending items: unsigned notes, results to acknowledge, refill requests, messages, the to-do notes; plus the morning brief), `pending-for-me` (the same items by priority), `consultations` (past and upcoming, in `dateFrom`..`dateTo`) and `history-search` (the typed text becomes editable criteria, D125; the screen then runs `searchPatientsByHistory`). **Patient mode** (`patientId`): the six questions of D127 (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`, `follow-up-plan`) or `free-text`. **The AI only classifies the question (when `intent` is absent) and writes the short narrative; every item comes from deterministic readers** (scheduling, encounters, the inbox''s work items, refill requests, results, history search, to-do notes), each read within the caller''s own request with their permissions, facility scope and restricted-chart check (D37); a part the caller may not read is never read, and the answer names it in `unavailable`. Returns `202` and an operation of kind `ai.assistant-answer`; its result is the answer (`GET /ai/assistant-answers/{assistantAnswerId}`), made of typed `blocks` the screens render as given. **No HTML or Markdown from the model reaches the screen:** every text is plain. Action blocks hold drafts only, created one at a time through their own endpoints, by MD and APP only. Governed by the `assistant` switch for the user''s role (MD, APP, RN and MA by default; FD, ADM and billing only when the admin turns it on): a role switched off gets `403 permission-denied` (D125), and `409 feature-disabled` when AI or the feature an intent needs (`chart-summary`; `medication-assistance`; `order-suggestion`; `history-search`) is off for the clinic. The question is never logged. Fails with `ai-unavailable` or `ai-output-rejected`.'
+      tags:
+        - ai
+      x-owner: vimal
+      x-permission: chart-questions:create
+      x-audit:
+        action: C
+        category: ai
+        patient: result
+      x-idempotency: supported
+      x-async: true
+      x-storage: admin
+      x-release: P0
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantQuestionCreate'
+            examples:
+              myDay:
+                summary: Summarize my day, from the dashboard
+                value:
+                  question: Summarize my day
+                  intent: summarize-my-day
+              chart:
+                summary: Sena's HbA1c question, with a chart open
+                value:
+                  question: Show the HbA1c trend.
+                  intent: lab-trend
+                  patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+      responses:
+        '202':
+          description: 202. Accepted; runs in the background. Poll `Location` after `Retry-After` seconds, or wait for `operation.completed` on the event stream (API_STANDARDS §13).
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              examples:
+                queued:
+                  summary: Answer queued
+                  value:
+                    id: 5e6f7a8b-9c0d-4e1f-8a2b-4c5d6e7f8a9d
+                    kind: ai.assistant-answer
+                    status: queued
+                    createdAt: '2026-12-02T15:12:00Z'
+                    updatedAt: '2026-12-02T15:12:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `chart-questions:create`, or the `assistant` switch is off for it); `csrf-check-failed` (missing or wrong CSRF header or Origin); `break-glass-required` (patient mode on a restricted chart the user may not open (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such patient or visit in this clinic or the user's facilities).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `feature-disabled` (AI, or the feature the intent needs, is off for the clinic; the problem carries `feature`).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (a patient-mode intent without `patientId`, or a dashboard intent with one); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /ai/assistant-answers/{assistantAnswerId}:
+    parameters:
+      - name: assistantAnswerId
+        in: path
+        required: true
+        description: Assistant answer ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      operationId: getAssistantAnswer
+      summary: Get an assistant answer
+      description: 'The result of `POST /ai/assistant-questions` (D128): typed blocks the screens render as given, each item linking to its record. Labelled as AI output; only the narrative is the model''s, every item is from the readers. Readable by its requester only, who must still be able to read what it shows (D37); anyone else gets `404`.'
+      tags:
+        - ai
+      x-owner: vimal
+      x-permission: chart-questions:create
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: admin
+      x-release: P0
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The answer.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantAnswer'
+              examples:
+                myDay:
+                  summary: Summarize my day
+                  value:
+                    id: 6f7a8b9c-0d1e-4f2a-9b3c-5d6e7f8a9b0e
+                    mode: dashboard
+                    intent: summarize-my-day
+                    question: Summarize my day
+                    blocks:
+                      - type: text
+                        text: Eight visits today; two patients are waiting and three notes are unsigned.
+                      - type: list
+                        title: Pending for you
+                        items:
+                          - text: Unsigned note, Robert Miller's visit today
+                            priority: high
+                            link:
+                              resourceType: Composition
+                              resourceId: 9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2b
+                    unavailable: []
+                    insufficientEvidence: false
+                    aiGenerated: true
+                    generatedBy:
+                      modelName: claude-sonnet-5-5
+                      pipelineVersion: '1'
+                    createdAt: '2026-12-02T15:12:03Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `chart-questions:create`); `break-glass-required` (a restricted chart the user may no longer open (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such answer, or it is not the caller's).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /ai/history-search-translations:
+    post:
+      operationId: createHistorySearchTranslation
+      summary: Translate typed text into a history-search filter
+      description: 'Patient search by history (D125): the AI turns what the clinician typed (for example "diabetics with an HbA1c over 9 last year") into a structured filter. **The AI only translates and never sees a patient record**: the model gets the typed text only and returns terms with their kind (condition, medication, lab with a comparison and a window, visit reason); the server maps each term to codes through our own code tables (ICD-10-CM, RxNorm, LOINC), never to a code the model invents. A term with no code is returned in `unmapped` for the clinician to fix. Returns `202` and an operation of kind `ai.history-search-translation`; its result is the translation (`GET /ai/history-search-translations/{translationId}`). The screen shows the filter as editable chips; nothing is searched until the clinician runs `searchPatientsByHistory`. The typed text is never logged or stored. Governed by the `history-search` switch: a role switched off gets `403 permission-denied` (#500), and the clinic''s switch off is `409 feature-disabled`. The operation fails with `ai-unavailable` or `ai-output-rejected`.'
+      tags:
+        - ai
+      x-owner: vimal
+      x-permission: patients:history-search
+      x-audit:
+        action: C
+        category: ai
+      x-idempotency: supported
+      x-async: true
+      x-storage: admin
+      x-release: P0
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistorySearchTranslationCreate'
+            examples:
+              hba1c:
+                summary: What was typed
+                value:
+                  text: diabetics with an HbA1c over 9 last year
+      responses:
+        '202':
+          description: 202. Accepted; runs in the background. Poll `Location` after `Retry-After` seconds, or wait for `operation.completed` on the event stream (API_STANDARDS §13).
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              examples:
+                queued:
+                  summary: Translation queued
+                  value:
+                    id: 5e6f7a8b-9c0d-4e1f-8a2b-4c5d6e7f8a9c
+                    kind: ai.history-search-translation
+                    status: queued
+                    createdAt: '2026-12-01T15:12:00Z'
+                    updatedAt: '2026-12-01T15:12:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `patients:history-search`, or `history-search` is switched off for it); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `feature-disabled` (AI or `history-search` is off for the clinic; the problem carries `feature`).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a body field is invalid); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /ai/history-search-translations/{translationId}:
+    parameters:
+      - name: translationId
+        in: path
+        required: true
+        description: Translation ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      operationId: getHistorySearchTranslation
+      summary: Get a history-search translation
+      description: 'The result of `POST /ai/history-search-translations` (D125): the filter, with every code from our code tables, and the terms that could not be mapped. Labelled as AI output. Readable by its requester only; anyone else gets `404`. The typed text is not kept.'
+      tags:
+        - ai
+      x-owner: vimal
+      x-permission: patients:history-search
+      x-audit:
+        action: R
+        category: ai
+      x-storage: admin
+      x-release: P0
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The translation.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistorySearchTranslation'
+              examples:
+                hba1c:
+                  summary: Two chips, nothing unmapped
+                  value:
+                    id: 6f7a8b9c-0d1e-4f2a-9b3c-5d6e7f8a9b0d
+                    filter:
+                      conditions:
+                        - code: E11
+                          display: Type 2 diabetes mellitus
+                          includeDescendants: true
+                      labs:
+                        - code: 4548-4
+                          display: Hemoglobin A1c
+                          comparator: gt
+                          value: '9'
+                          unit: '%'
+                          from: '2025-01-01'
+                          to: '2025-12-31'
+                    unmapped: []
+                    aiGenerated: true
+                    generatedBy:
+                      modelName: claude-sonnet-5-5
+                      pipelineVersion: '1'
+                    createdAt: '2026-12-01T15:12:03Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `patients:history-search`).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such translation, or it is not the caller's).
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -23979,8 +24656,8 @@ paths:
   /portal/enrollments:
     post:
       operationId: enrollInPortal
-      summary: Enroll with an invitation code
-      description: 'Redeems a front-desk invitation code (ADR-0013 §3, D85): with the matching date of birth it creates the patient realm account for the email given, links it to the chart once, and the realm sends its "set up your account" email (password and second factor are set in the realm, never here, D3). The chart''s existing contacts are told an account was set up, without naming the clinic. Every failure gives the same answer, so codes, accounts and charts cannot be probed; rate-limited per address and per invitation, and an invitation is revoked after 5 failed tries. Public: there is no session yet, so there is no CSRF token either; instead the `Origin` header must be the portal host (ADR-0013 §5), which stops another site from posting the form. Implemented in core (ADR-0013 Consequences).'
+      summary: Enroll from an email invitation
+      description: 'Redeems an emailed invitation (D124, amending D85 and ADR-0013 §3). The patient opens the link (`/portal/invite#t=…`); the page keeps the token from the URL fragment, never a query string (D13), and sends it back only in this body, with the patient''s date of birth. With a matching date of birth core creates the patient realm account, with the chart''s email (the one the invitation went to) as its username, links it to the chart once, and answers with Keycloak''s own one-time set-password link for that account: the browser goes straight to Keycloak''s page and the patient sets the password and second factor there, never here (D3); no second email. The link is single use and valid for 7 days; 5 wrong dates of birth lock it. Every failure gives the same answer, so links, accounts and charts cannot be probed; rate-limited per address and per invitation. Public: there is no session yet, so there is no CSRF token either; instead the `Origin` header must be the portal host (ADR-0013 §5), which stops another site from posting the form. Implemented in core (ADR-0013 Consequences).'
       tags:
         - portal
       x-owner: thulasi
@@ -24005,12 +24682,11 @@ paths:
               enroll:
                 summary: Enroll
                 value:
-                  invitationCode: K7Q2-9MZD-4TXH
+                  invitationToken: inv-example-token-0001
                   birthDate: '1984-07-19'
-                  email: maria.ortiz@example.com
       responses:
-        '204':
-          description: '204. Enrolled: the realm sends its set-up email. Nothing else is returned.'
+        '200':
+          description: '200. Enrolled: go to Keycloak''s set-password page.'
           headers:
             X-Request-ID:
               $ref: '#/components/headers/XRequestId'
@@ -24020,6 +24696,16 @@ paths:
               $ref: '#/components/headers/RateLimit'
             RateLimit-Policy:
               $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentResult'
+              examples:
+                setPassword:
+                  summary: Set the password next
+                  value:
+                    next: set-password
+                    redirectUrl: https://dep.example.invalid/kc/realms/shri-patients/login-actions/action-token?key=example
         '400':
           $ref: '#/components/responses/BadRequest'
           description: 400. `malformed-request` (the body is not parseable JSON).
@@ -24031,7 +24717,7 @@ paths:
           description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-          description: '422. `validation-failed` (a field is missing or malformed); `business-rule-violation` (`errors` names `/invitationCode` `not-allowed-value` for every reason the code can''t be used: unknown, expired, used, revoked, its chart merged into another or no longer active, or the date of birth doesn''t match); `idempotency-key-reused` (the Idempotency-Key was used with a different body).'
+          description: '422. `validation-failed` (a field is missing or malformed); `business-rule-violation` (`errors` names `/invitationToken` `not-allowed-value` for every reason the link can''t be used: unknown, expired, used, revoked, locked, its chart merged into another or no longer active, or the date of birth doesn''t match); `idempotency-key-reused` (the Idempotency-Key was used with a different body).'
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -28792,6 +29478,202 @@ components:
           $ref: '#/components/schemas/Cursor'
           description: Cursor for the next page. Absent on the last page.
           x-phi: none
+    HistorySearchCondition:
+      description: A diagnosis or problem, by ICD-10-CM code (D125). It matches the patient's **active problem-list entries** and the **diagnoses of finished visits**; entered-in-error records never count.
+      type: object
+      additionalProperties: false
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: ^[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$
+          maxLength: 8
+          description: The ICD-10-CM code, from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name, for the chip.
+          x-phi: none
+        includeDescendants:
+          type: boolean
+          default: true
+          description: True to match every code under it (E11 matches E11.9).
+          x-phi: none
+    HistorySearchMedication:
+      description: A medication, by RxNorm ingredient (D125); any product with that ingredient matches.
+      type: object
+      additionalProperties: false
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: ^[0-9]{1,10}$
+          maxLength: 10
+          description: The RxNorm ingredient (RXCUI), from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name, for the chip.
+          x-phi: none
+        activeOnly:
+          type: boolean
+          default: false
+          description: True for active medications only.
+          x-phi: none
+    HistorySearchLab:
+      description: A lab result, by LOINC code (D125), optionally with a comparison and a date window. A comparison needs all three of `comparator`, `value` and `unit` (a lab value always carries its unit); results in another unit don't match. Final, amended or corrected results only; entered-in-error results never count.
+      type: object
+      additionalProperties: false
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: ^[0-9]{1,7}-[0-9]$
+          maxLength: 10
+          description: The LOINC code, from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name, for the chip.
+          x-phi: none
+        comparator:
+          type: string
+          enum:
+            - gt
+            - ge
+            - lt
+            - le
+            - eq
+          description: How the value compares. With `value`.
+          x-phi: none
+        value:
+          type: string
+          pattern: ^-?[0-9]{1,9}(\.[0-9]{1,6})?$
+          maxLength: 17
+          description: The value to compare with, as an exact decimal string. With `comparator`.
+          x-phi: clinical
+        unit:
+          type: string
+          maxLength: 32
+          description: The UCUM unit of `value`; results in another unit don't match.
+          x-phi: none
+        from:
+          $ref: '#/components/schemas/Date'
+          description: Results on or after this date.
+          x-phi: none
+        to:
+          $ref: '#/components/schemas/Date'
+          description: Results on or before this date.
+          x-phi: none
+        latestOnly:
+          type: boolean
+          default: false
+          description: True to compare only each patient's **latest result within the window** (`from`..`to`); otherwise any result in it.
+          x-phi: none
+      dependentRequired:
+        value:
+          - comparator
+          - unit
+        comparator:
+          - value
+          - unit
+    HistorySearchFilter:
+      description: 'The structured filter (D125): every listed condition must match. At least one item in all. The screen shows each item as an editable chip.'
+      type: object
+      additionalProperties: false
+      properties:
+        conditions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchCondition'
+          description: Diagnoses and problems.
+          x-phi: none
+        medications:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchMedication'
+          description: Medications.
+          x-phi: none
+        labs:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchLab'
+          description: Lab results.
+          x-phi: clinical
+        visitReasons:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            minLength: 2
+            maxLength: 100
+          description: Words that must appear in a visit's reason, as literal text (no wildcards), for visits in `visitReasonsFrom`..`visitReasonsTo` when given.
+          x-phi: clinical
+        visitReasonsFrom:
+          $ref: '#/components/schemas/Date'
+          description: Visits on or after this date, for `visitReasons` (facility time zone, D40).
+          x-phi: none
+        visitReasonsTo:
+          $ref: '#/components/schemas/Date'
+          description: Visits on or before this date, for `visitReasons`.
+          x-phi: none
+    HistorySearchRequest:
+      description: A history search (D125).
+      type: object
+      additionalProperties: false
+      required:
+        - filter
+      properties:
+        filter:
+          $ref: '#/components/schemas/HistorySearchFilter'
+          description: The filter.
+          x-phi: clinical
+        limit:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 50
+          default: 50
+          description: Page size.
+          x-phi: none
+        cursor:
+          $ref: '#/components/schemas/Cursor'
+          description: The `nextCursor` of the previous page.
+          x-phi: none
+    HistorySearchResult:
+      description: One page of a history search, with the count of every match (restricted charts left out of both).
+      type: object
+      required:
+        - items
+        - count
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/PatientSummary'
+          description: The matching patients on this page, by family name then given name.
+          x-phi: identifier
+        count:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 1000000
+          description: How many patients match in all.
+          x-phi: none
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
     BirthSex:
       description: 'Sex assigned at birth (D39), US Core 9.0.0 Birth Sex extension, value set Birth Sex (VSAC 2.16.840.1.113762.1.4.1021.24, version 2024-03-30, required binding): codes `F`, `M` and `UNK` (`http://terminology.hl7.org/CodeSystem/v3-AdministrativeGender` for `F` and `M`, `http://terminology.hl7.org/CodeSystem/v3-NullFlavor` for `UNK`). The value set also has `asked-declined`, `ASKU` and `OTH`; adding them here is an additive change if a practice needs "declined" told apart from "unknown". USCDI no longer requires birth sex (Q6, D82).'
       type: string
@@ -30371,7 +31253,7 @@ components:
           description: Reason, recorded in the audit trail only.
           x-phi: identifier
     PortalInvitationSummary:
-      description: An invitation, without its code (the code is shown once, when issued).
+      description: An invitation as the front desk sees it, never its link or token.
       type: object
       required:
         - id
@@ -30398,7 +31280,7 @@ components:
           x-phi: none
         expiresAt:
           $ref: '#/components/schemas/Timestamp'
-          description: When it stops working (72 hours after issue).
+          description: When its link stops working (7 days after it was sent).
           x-phi: none
     PortalAccountStatus:
       description: 'The patient''s portal account as the front desk sees it: never a password, factor or code. `none`: no account and no active invitation; `invited`: an invitation is active; `pending-setup`: enrolled, but the patient hasn''t finished the realm''s set-up (verify email, password, second factor); `active`; `disabled`: ADM disabled it (D92), and `enable` reopens it; `suspended`: the chart was merged into another (ADR-0013) while the account was `active` or `pending-setup`; its sessions ended and nobody can sign in. Undoing the merge restores exactly the earlier state, unless ADM disabled the account meanwhile (then it stays `disabled`). `enable` and `reset-factors` refuse it.'
@@ -30443,11 +31325,11 @@ components:
           description: When the account was disabled; present only while `disabled`.
           x-phi: none
     PortalInvitation:
-      description: 'A new invitation with its code. The code is in this response only: it is stored as an HMAC, never logged, and can''t be read again. Print it or read it out at the desk; never email or text it (ADR-0013 §3).'
+      description: A new invitation, sent by email to the chart's address (D124). Its link and token are never returned, logged or shown; only the hash of the token is stored.
       type: object
       required:
         - id
-        - code
+        - sentTo
         - issuedAt
         - expiresAt
       properties:
@@ -30455,11 +31337,10 @@ components:
           $ref: '#/components/schemas/Id'
           description: Invitation ID.
           x-phi: internal-id
-        code:
+        sentTo:
           type: string
-          maxLength: 14
-          pattern: ^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$
-          description: 'The invitation code: 12 Crockford base32 characters in three groups.'
+          maxLength: 254
+          description: The address it was sent to, masked (`k•••@example.com`), so the desk can confirm it with the patient.
           x-phi: identifier
         issuedAt:
           $ref: '#/components/schemas/Timestamp'
@@ -30467,7 +31348,7 @@ components:
           x-phi: none
         expiresAt:
           $ref: '#/components/schemas/Timestamp'
-          description: When it stops working (72 hours, single use).
+          description: When its link stops working (7 days, single use).
           x-phi: none
     PortalFactorResetRequest:
       description: Body to reset a patient's sign-in factors after an ID check at the desk (ADR-0013 §2).
@@ -33155,7 +34036,7 @@ components:
           description: Title. Defaults to the template's or the note type's name.
           x-phi: clinical
     AiFeature:
-      description: 'An AI feature with its own switch (FRS §3.4): `ambient-documentation` (AI-01: audio, transcript, note draft), `chart-summary` (AI-02 and the Copilot), `medication-assistance` (the Copilot''s medication explanations, D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68), so screens show an unknown value as it is.'
+      description: 'An AI feature with its own switch (FRS §3.4): `ambient-documentation` (AI-01: audio, transcript, note draft), `chart-summary` (AI-02 and the Copilot), `medication-assistance` (the Copilot''s medication explanations, D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). `history-search` (patient search by history, D125: the translation and the search). `assistant` (the assistant bubble, D128; set per role). An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68), so screens show an unknown value as it is.'
       type: string
       maxLength: 64
       x-extensible-enum:
@@ -33163,6 +34044,8 @@ components:
         - chart-summary
         - medication-assistance
         - order-suggestion
+        - history-search
+        - assistant
     AiConfidence:
       description: 'The qualitative confidence band every AI output carries (FRS §3.4; D70): `high`, `medium` or `low`. Never a number.'
       type: string
@@ -33742,6 +34625,101 @@ components:
           minLength: 1
           description: Why the record is wrong, e.g. "Recorded on the wrong patient." Required; shown in the audit trail.
           x-phi: clinical
+    TodoNote:
+      description: A to-do note of the signed-in user (D128).
+      type: object
+      required:
+        - id
+        - text
+        - done
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: To-do note ID.
+          x-phi: internal-id
+        text:
+          type: string
+          maxLength: 500
+          description: The note.
+          x-phi: clinical
+        dueDate:
+          $ref: '#/components/schemas/Date'
+          description: When it is due.
+          x-phi: none
+        done:
+          type: boolean
+          description: Ticked off.
+          x-phi: none
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it was added.
+          x-phi: none
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: Last change.
+          x-phi: none
+        version:
+          type: string
+          maxLength: 64
+          description: The version for `If-Match`.
+          x-phi: none
+    TodoNoteList:
+      description: One page of to-do notes.
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/TodoNote'
+          description: The notes on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    TodoNoteCreate:
+      description: A new to-do note (D128).
+      type: object
+      additionalProperties: false
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The note. Never logged.
+          x-phi: clinical
+        dueDate:
+          $ref: '#/components/schemas/Date'
+          description: When it is due, in the user's facility time zone.
+          x-phi: none
+    TodoNoteUpdate:
+      description: The fields to change (JSON Merge Patch); at least one.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The new text.
+          x-phi: clinical
+        dueDate:
+          $ref: '#/components/schemas/Date'
+          description: The new due date; null clears it.
+          x-phi: none
+        done:
+          type: boolean
+          description: True to tick it off, false to reopen it.
+          x-phi: none
     Favorite:
       description: 'One favorite (FRS FR-ENC-04): a note template, a diagnosis code, an order (a lab compendium test), an order set, a prescription favorite or a text phrase. Give `targetId` for every kind except `diagnosis`, which gives `diagnosis`.'
       type: object
@@ -36177,98 +37155,152 @@ components:
           $ref: '#/components/schemas/Timestamp'
           description: When it was made.
           x-phi: none
-    ChartQuestionPageType:
-      description: The page the AI bubble is on; it picks the suggested questions and frames the answer.
-      type: string
-      enum:
-        - consultation
-        - prescribing
-        - check-out
-        - chart
-        - front-desk
-    ChartQuestionIntent:
-      description: 'Which Clinical Copilot question this is (D127): `free-text` (the default), `history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations` or `follow-up-plan`. An extensible enum (API_STANDARDS §6.5): screens show an unknown value as free text.'
+    AssistantIntent:
+      description: 'What the bubble is asked (D128). Dashboard mode: `summarize-my-day`, `pending-for-me`, `consultations`, `history-search`. Patient mode: the D127 intents (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`, `follow-up-plan`) and `free-text`. An extensible enum: screens show an unknown value as free text.'
       type: string
       maxLength: 32
       x-extensible-enum:
-        - free-text
+        - summarize-my-day
+        - pending-for-me
+        - consultations
+        - history-search
         - history-summary
         - lab-trend
         - medication-concerns
         - care-gaps
         - investigations
         - follow-up-plan
-    ChartQuestionCreate:
-      description: A question about one patient's chart, from a page.
+        - free-text
+    AssistantQuestionCreate:
+      description: A question to the assistant bubble, from any page (D128).
       type: object
       additionalProperties: false
       required:
         - question
-        - pageType
-        - patientId
       properties:
         question:
           type: string
           minLength: 1
           maxLength: 1000
-          description: The question, in plain words. Never logged.
+          description: The question, typed or dictated (D126). Never logged.
           x-phi: clinical
-        pageType:
-          $ref: '#/components/schemas/ChartQuestionPageType'
-          description: The page it is asked from.
+        intent:
+          $ref: '#/components/schemas/AssistantIntent'
+          description: The intent, when the screen knows it (a suggested question); otherwise the AI classifies the question.
           x-phi: none
         patientId:
           $ref: '#/components/schemas/Id'
-          description: The patient.
+          description: Patient mode, the chart open on the page. Absent on a dashboard.
           x-phi: internal-id
         encounterId:
           $ref: '#/components/schemas/Id'
           description: The visit, when the page is about one.
           x-phi: internal-id
-        intent:
-          $ref: '#/components/schemas/ChartQuestionIntent'
-          description: The Copilot question (D127); `free-text` when absent.
-          x-phi: none
         labCode:
           type: string
           pattern: ^[0-9]{1,7}-[0-9]$
           maxLength: 10
-          description: 'For `lab-trend`: the LOINC code of the result to trend, for example `4548-4` (hemoglobin A1c). Without it the trend is for HbA1c.'
+          description: 'For `lab-trend`: the LOINC code to trend; HbA1c when absent.'
           x-phi: none
-    ChartAnswerStatement:
-      description: One statement of an answer, with the records it rests on (at least one).
+        dateFrom:
+          $ref: '#/components/schemas/Date'
+          description: 'For `consultations`: the first day, in the facility''s time zone (D40); 30 days ago when absent.'
+          x-phi: none
+        dateTo:
+          $ref: '#/components/schemas/Date'
+          description: 'For `consultations`: the last day; 30 days ahead when absent. At most 92 days after `dateFrom`.'
+          x-phi: none
+    AnswerLink:
+      description: The record an item opens; the screen opens it through the record's own endpoint and rules (D37).
       type: object
       required:
-        - sequence
-        - text
-        - sources
+        - resourceType
+        - resourceId
       properties:
-        sequence:
-          type: integer
-          format: int32
-          minimum: 1
-          maximum: 100
-          description: Order in the answer, from 1.
+        resourceType:
+          type: string
+          pattern: ^[A-Z][A-Za-z]{2,63}$
+          maxLength: 64
+          description: A FHIR resource type (`Patient`, `Encounter`, `Appointment`, `Composition`, `Observation`, `DiagnosticReport`, `MedicationRequest`, `Task`) or `RefillRequest`, `InboxItem`, `TodoNote`.
           x-phi: none
+        resourceId:
+          $ref: '#/components/schemas/Id'
+          description: Its ID.
+          x-phi: internal-id
+    AnswerRow:
+      description: One table row; its cells are plain text.
+      type: object
+      required:
+        - cells
+      properties:
+        cells:
+          type: array
+          maxItems: 8
+          items:
+            type: string
+            maxLength: 200
+          description: The cells, in the table's column order.
+          x-phi: clinical
+        link:
+          $ref: '#/components/schemas/AnswerLink'
+          description: The record the row opens.
+          x-phi: internal-id
+    AnswerListItem:
+      description: One list item; plain text.
+      type: object
+      required:
+        - text
+      properties:
         text:
           type: string
-          maxLength: 2000
-          description: The statement.
+          maxLength: 500
+          description: The item.
           x-phi: clinical
+        priority:
+          type: string
+          enum:
+            - high
+            - normal
+            - low
+          description: 'For `pending-for-me`: how soon, from the item''s own priority and due time.'
+          x-phi: none
+        link:
+          $ref: '#/components/schemas/AnswerLink'
+          description: The record the item opens.
+          x-phi: internal-id
         sources:
           type: array
-          minItems: 1
           maxItems: 20
           items:
             $ref: '#/components/schemas/AiSourceLink'
-          description: The records behind it.
+          description: The records behind a narrative item.
           x-phi: clinical
-        ruleId:
+    AnswerPatientCard:
+      description: A patient the answer names, linking to the chart. Summary fields only.
+      type: object
+      required:
+        - patientId
+        - displayName
+      properties:
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient; the card opens the chart.
+          x-phi: internal-id
+        displayName:
           type: string
-          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
-          maxLength: 64
-          description: 'For `medication-concerns` and `care-gaps`: the fixed rule whose result this statement explains (D99, D127), as in the rule''s own response.'
-          x-phi: none
+          maxLength: 200
+          description: The patient's name as the screens show it.
+          x-phi: identifier
+        mrn:
+          type: string
+          maxLength: 40
+          description: The medical record number.
+          x-phi: identifier
+        detail:
+          type: string
+          maxLength: 200
+          description: One line of context, for example "Follow-up at 09:40, waiting".
+          x-phi: clinical
     LabTrendPoint:
       description: One result in a lab trend, from its observation.
       type: object
@@ -36400,6 +37432,334 @@ components:
             $ref: '#/components/schemas/AiSourceLink'
           description: The records behind it.
           x-phi: clinical
+    HistorySearchUnmapped:
+      description: A term the model found that our code tables could not map.
+      type: object
+      required:
+        - term
+        - kind
+      properties:
+        term:
+          type: string
+          maxLength: 200
+          description: The term, in the model's words.
+          x-phi: clinical
+        kind:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+            - condition
+            - medication
+            - lab
+            - other
+          description: What it seemed to be.
+          x-phi: none
+    AnswerBlock:
+      description: 'One block of an answer (D128). The screens render each `type` with their own components; every text is plain (no HTML, no Markdown). `text`: a short narrative with its `sources`. `table`: `columns` and `rows`. `list`: `items`. `patients`: `patients` as cards. `trend`: `labTrend`. `actions`: `actions`, drafts only (D127). `criteria`: a history-search `filter` as editable chips, with `unmapped` terms (D125).'
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+            - text
+            - table
+            - list
+            - patients
+            - trend
+            - actions
+            - criteria
+          description: The block's kind. Screens skip a kind they don't know.
+          x-phi: none
+        title:
+          type: string
+          maxLength: 200
+          description: A heading for the block.
+          x-phi: none
+        text:
+          type: string
+          maxLength: 2000
+          description: 'For `text`: the narrative, plain text.'
+          x-phi: clinical
+        sources:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/AiSourceLink'
+          description: 'For `text`: the records the narrative rests on.'
+          x-phi: clinical
+        columns:
+          type: array
+          maxItems: 8
+          items:
+            type: string
+            maxLength: 60
+          description: 'For `table`: the column headings.'
+          x-phi: none
+        rows:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/AnswerRow'
+          description: 'For `table`: the rows.'
+          x-phi: clinical
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/AnswerListItem'
+          description: 'For `list`: the items.'
+          x-phi: clinical
+        patients:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/AnswerPatientCard'
+          description: 'For `patients`: the cards.'
+          x-phi: identifier
+        labTrend:
+          $ref: '#/components/schemas/LabTrend'
+          description: 'For `trend`: the series, read from the observations, never from the model.'
+          x-phi: clinical
+        actions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/SuggestedAction'
+          description: 'For `actions`: drafts the clinician may confirm, one at a time.'
+          x-phi: clinical
+        filter:
+          $ref: '#/components/schemas/HistorySearchFilter'
+          description: 'For `criteria`: the filter, every code from our code tables.'
+          x-phi: clinical
+        unmapped:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchUnmapped'
+          description: 'For `criteria`: terms that could not be mapped.'
+          x-phi: clinical
+    AssistantAnswer:
+      description: An assistant answer (D128). Read-only, never part of the chart; readable by its requester only.
+      type: object
+      required:
+        - id
+        - mode
+        - intent
+        - question
+        - blocks
+        - unavailable
+        - insufficientEvidence
+        - aiGenerated
+        - generatedBy
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Assistant answer ID.
+          x-phi: internal-id
+        mode:
+          type: string
+          enum:
+            - dashboard
+            - patient
+          description: '`dashboard` (no chart open) or `patient`.'
+          x-phi: none
+        intent:
+          $ref: '#/components/schemas/AssistantIntent'
+          description: The intent answered (given, or classified by the AI).
+          x-phi: none
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: Patient mode, the patient.
+          x-phi: internal-id
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: The visit, when there was one.
+          x-phi: internal-id
+        question:
+          type: string
+          maxLength: 1000
+          description: The question as asked.
+          x-phi: clinical
+        blocks:
+          type: array
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/AnswerBlock'
+          description: The answer, in order.
+          x-phi: clinical
+        unavailable:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            maxLength: 120
+          description: Parts the caller may not read or that have no source yet, for example "refill requests".
+          x-phi: none
+        insufficientEvidence:
+          type: boolean
+          description: True when the records do not fully answer the question.
+          x-phi: none
+        aiGenerated:
+          type: boolean
+          const: true
+          description: 'Always true: label the answer as AI output.'
+          x-phi: none
+        generatedBy:
+          $ref: '#/components/schemas/AiGeneratedBy'
+          description: Model, prompt and pipeline versions.
+          x-phi: none
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it was made.
+          x-phi: none
+    HistorySearchTranslationCreate:
+      description: What the clinician typed in the search bar (D125).
+      type: object
+      additionalProperties: false
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 3
+          maxLength: 300
+          description: The typed text. Used for this translation only; never logged or stored.
+          x-phi: clinical
+    HistorySearchTranslation:
+      description: An AI translation of typed text into a history-search filter (D125). Readable by its requester only.
+      type: object
+      required:
+        - id
+        - filter
+        - unmapped
+        - aiGenerated
+        - generatedBy
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Translation ID.
+          x-phi: internal-id
+        filter:
+          $ref: '#/components/schemas/HistorySearchFilter'
+          description: The filter, every code from our code tables.
+          x-phi: clinical
+        unmapped:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchUnmapped'
+          description: Terms that could not be mapped; empty when everything was.
+          x-phi: clinical
+        aiGenerated:
+          type: boolean
+          const: true
+          description: 'Always true: label it as AI output.'
+          x-phi: none
+        generatedBy:
+          $ref: '#/components/schemas/AiGeneratedBy'
+          description: Model, prompt and pipeline versions.
+          x-phi: none
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it was made.
+          x-phi: none
+    ChartQuestionPageType:
+      description: The page the AI bubble is on; it picks the suggested questions and frames the answer.
+      type: string
+      enum:
+        - consultation
+        - prescribing
+        - check-out
+        - chart
+        - front-desk
+    ChartQuestionIntent:
+      description: 'Which Clinical Copilot question this is (D127): `free-text` (the default), `history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations` or `follow-up-plan`. An extensible enum (API_STANDARDS §6.5): screens show an unknown value as free text.'
+      type: string
+      maxLength: 32
+      x-extensible-enum:
+        - free-text
+        - history-summary
+        - lab-trend
+        - medication-concerns
+        - care-gaps
+        - investigations
+        - follow-up-plan
+    ChartQuestionCreate:
+      description: A question about one patient's chart, from a page.
+      type: object
+      additionalProperties: false
+      required:
+        - question
+        - pageType
+        - patientId
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: The question, in plain words. Never logged.
+          x-phi: clinical
+        pageType:
+          $ref: '#/components/schemas/ChartQuestionPageType'
+          description: The page it is asked from.
+          x-phi: none
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient.
+          x-phi: internal-id
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: The visit, when the page is about one.
+          x-phi: internal-id
+        intent:
+          $ref: '#/components/schemas/ChartQuestionIntent'
+          description: The Copilot question (D127); `free-text` when absent.
+          x-phi: none
+        labCode:
+          type: string
+          pattern: ^[0-9]{1,7}-[0-9]$
+          maxLength: 10
+          description: 'For `lab-trend`: the LOINC code of the result to trend, for example `4548-4` (hemoglobin A1c). Without it the trend is for HbA1c.'
+          x-phi: none
+    ChartAnswerStatement:
+      description: One statement of an answer, with the records it rests on (at least one).
+      type: object
+      required:
+        - sequence
+        - text
+        - sources
+      properties:
+        sequence:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+          description: Order in the answer, from 1.
+          x-phi: none
+        text:
+          type: string
+          maxLength: 2000
+          description: The statement.
+          x-phi: clinical
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/AiSourceLink'
+          description: The records behind it.
+          x-phi: clinical
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: 'For `medication-concerns` and `care-gaps`: the fixed rule whose result this statement explains (D99, D127), as in the rule''s own response.'
+          x-phi: none
     ChartAnswer:
       description: An AI answer to a chart question. Read-only, never part of the chart; readable by its requester only.
       type: object
@@ -37039,6 +38399,16 @@ components:
           $ref: '#/components/schemas/Timestamp'
           description: Last change. Absent if never set.
           x-phi: none
+        roles:
+          type: array
+          maxItems: 12
+          uniqueItems: true
+          items:
+            type: string
+            pattern: ^[A-Z]{2,4}$
+            maxLength: 4
+          description: The roles the feature is on for (D125), for example MD, APP, RN and MA. Absent for a feature that is not set per role.
+          x-phi: none
     AiSettings:
       description: 'The clinic''s AI switches (inventory #114): the clinic-wide kill switch and one switch per feature (FRS §3.4). Settings, not patient data.'
       type: object
@@ -37072,6 +38442,8 @@ components:
             - chart-summary
             - medication-assistance
             - order-suggestion
+            - history-search
+            - assistant
           description: The feature.
           x-phi: none
         enabled:
@@ -37083,6 +38455,16 @@ components:
           minLength: 1
           maxLength: 500
           description: Why it is turned off. Required when `enabled` is false; not allowed otherwise.
+          x-phi: none
+        roles:
+          type: array
+          maxItems: 12
+          uniqueItems: true
+          items:
+            type: string
+            pattern: ^[A-Z]{2,4}$
+            maxLength: 4
+          description: The roles to turn the feature on for (D125, D128). For `history-search` and `assistant`; when absent the current roles are kept. A role left out is off for it; the server enforces it on every request.
           x-phi: none
     AiSettingsUpdate:
       description: 'Body to change the AI settings (inventory #115). Features left out keep their setting.'
@@ -39514,23 +40896,6 @@ components:
           maxLength: 1000
           description: A note.
           x-phi: clinical
-    GuidanceSource:
-      description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care. Matches the rules'' stored `source_text` and `source_citation`.'
-      type: object
-      required:
-        - text
-        - citation
-      properties:
-        text:
-          type: string
-          maxLength: 200
-          description: The source, for example "USPSTF 2021", "CDC/ACIP 2025", "NIH (NIDDK)" or "FDA label".
-          x-phi: none
-        citation:
-          type: string
-          maxLength: 300
-          description: The recommendation, schedule or label section and its date.
-          x-phi: none
     MedicationRuleAlert:
       description: One result of a fixed medication rule (D99, D127), computed on read.
       type: object
@@ -40874,29 +42239,43 @@ components:
           description: When the session ends regardless (4 hours; ADR-0013 §5, Q20).
           x-phi: none
     EnrollmentRequest:
-      description: Body to enroll with a front-desk invitation code (ADR-0013 §3, D85). The code was given in person after an ID check; the date of birth is checked with it, never used on its own; the email becomes the sign-in name.
+      description: Body to enroll from an emailed invitation (D124). The token came from the link; the date of birth is checked with it, never used on its own; the account's username is the chart's email, not typed here.
       type: object
       additionalProperties: false
       required:
-        - invitationCode
+        - invitationToken
         - birthDate
-        - email
       properties:
-        invitationCode:
+        invitationToken:
           type: string
-          maxLength: 14
-          description: 'The invitation code as printed (`K7Q2-9MZD-4TXH`), in any case and with or without the dashes. The server normalizes it before checking: upper case, dashes removed, and Crockford''s look-alikes read as digits (`I` and `L` as `1`, `O` as `0`). A code that is still not valid gets the same answer as any other failure.'
-          x-phi: identifier
-          minLength: 12
-          pattern: ^[0-9A-Za-z]{4}-?[0-9A-Za-z]{4}-?[0-9A-Za-z]{4}$
+          minLength: 16
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          description: The token from the invitation link's fragment (`#t=…`). Only its hash is stored; never logged.
+          x-phi: none
         birthDate:
           $ref: '#/components/schemas/Date'
-          description: The patient's date of birth, checked with the code.
+          description: The patient's date of birth, checked with the token.
           x-phi: identifier
-        email:
-          $ref: '#/components/schemas/EmailAddress'
-          description: The email to sign in with; verified by the patient realm before the first sign-in.
-          x-phi: identifier
+    EnrollmentResult:
+      description: Where the browser goes after enrolling (D124).
+      type: object
+      required:
+        - next
+        - redirectUrl
+      properties:
+        next:
+          type: string
+          enum:
+            - set-password
+          description: '`set-password`: open `redirectUrl`, Keycloak''s page to set the password and second factor.'
+          x-phi: none
+        redirectUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Keycloak's one-time set-password link for the new account, short-lived. Open it at once; never store or log it.
+          x-phi: none
     PortalPasswordHelpRequest:
       description: Body of the patient portal's "Forgot password?" form (D123).
       type: object
