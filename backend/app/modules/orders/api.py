@@ -38,6 +38,7 @@ from app.core import audit as core_audit
 from app.core.deps import CurrentUser, require, tenant_db
 
 from . import (
+    ai_answer,
     order_service,
     partner_bridge,  # noqa: F401  (registers the lab builder and send hooks with core)
     referral_service,
@@ -156,8 +157,12 @@ async def create_order(
     user: Annotated[CurrentUser, Depends(require("orders:create"))], body: schemas.OrderCreate,
     request: Request, response: Response, db: DB, orders: Orders, check: Check, audit: Audit,
 ) -> schemas.Order:
+    if body.ai_chart_answer_id is not None:  # D127: before anything is written
+        await ai_answer.confirm(db, user, body.ai_chart_answer_id, body.patient_id)
     row = await order_service.create_order(db, orders, check, user, body)
     audit(request, [body.patient_id])  # x-audit patient "body:/patientId"
+    if body.ai_chart_answer_id is not None:
+        core_audit.audit_detail(request, action="create", reason=ai_answer.AUDIT_REASON)
     if body.duplicate_override_reason is not None:  # the override is audited (#400)
         core_audit.audit_detail(request, action="create", reason="duplicate-order-override")
     await db.commit()
@@ -256,8 +261,12 @@ async def create_referral(
     body: schemas.ReferralCreate, request: Request, response: Response, db: DB,
     referrals: Referrals, orders: Orders, check: Check, audit: Audit,
 ) -> schemas.Referral:
+    if body.ai_chart_answer_id is not None:  # D127: before anything is written
+        await ai_answer.confirm(db, user, body.ai_chart_answer_id, body.patient_id)
     row = await referral_service.create_referral(db, referrals, orders, check, user, body)
     audit(request, [body.patient_id])  # x-audit patient "body:/patientId"
+    if body.ai_chart_answer_id is not None:
+        core_audit.audit_detail(request, action="create", reason=ai_answer.AUDIT_REASON)
     await db.commit()  # signed with its Provenance: together or not at all
     response.headers["Location"] = f"{API}/referrals/{row.id}"
     return _referral(response, row)

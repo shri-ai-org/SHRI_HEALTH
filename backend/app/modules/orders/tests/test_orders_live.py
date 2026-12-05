@@ -573,3 +573,42 @@ def test_drafts_are_cancelled_by_entered_in_error(client: Any, practice: Practic
     rows = _sql(practice, "SELECT count(*) FROM clinical.service_request WHERE tenant_id = :t",
                 t=practice.clinic)
     assert rows[0][0] == 2  # nothing deleted (D14)
+
+
+# ------------------------------------------------------------- aiChartAnswerId (D127, #492)
+def _answer(practice: Practice, user: CurrentUser, patient: UUID) -> str:
+    """A synthetic Copilot answer by `user` about `patient`."""
+    request, suggestion = uuid.uuid4(), uuid.uuid4()
+    _sql(practice, "INSERT INTO admin.ai_request (id, tenant_id, feature, status, user_id, "
+         "patient_id, pipeline_version) VALUES (:r, :t, 'chart-summary', 'completed', :u, :p, "
+         "'gateway/2')", r=request, t=practice.clinic, u=user.id, p=patient)
+    _sql(practice, "INSERT INTO admin.ai_suggestion (id, tenant_id, ai_request_id, feature, "
+         "patient_id, target_resource_type, content, confidence, rationale) VALUES (:s, :t, :r, "
+         "'chart-summary', :p, 'ChartAnswer', '{}'::jsonb, 'medium', 'Synthetic answer.')",
+         s=suggestion, t=practice.clinic, r=request, p=patient)
+    return str(suggestion)
+
+
+def test_a_suggested_order_is_a_draft_only_md_or_app_confirms(
+        client: Any, practice: Practice, lab: Lab, users: dict[str, CurrentUser]) -> None:
+    kaia = practice.patients["kaia"]
+    answer = _answer(practice, users["md"], kaia)
+    created = _create(client, practice, lab, aiChartAnswerId=answer)
+    assert created.status_code == 201, created.text
+    assert created.json()["status"] == "draft"  # never signed or sent on its own
+    reasons = [r.reason for r in _audited(practice, "phi-write")]
+    assert "confirms-ai-suggestion" in reasons
+    refused = _create(client, practice, lab, user="rn", aiChartAnswerId=answer)
+    assert refused.status_code == 403 and refused.json()["code"] == "permission-denied"
+
+
+def test_a_suggested_order_needs_the_callers_own_answer_about_the_patient(
+        client: Any, practice: Practice, lab: Lab, users: dict[str, CurrentUser]) -> None:
+    kaia = practice.patients["kaia"]
+    others = [_answer(practice, users["app"], kaia), str(uuid.uuid4()),
+              _answer(practice, users["md"], next(p for n, p in practice.patients.items()
+                                                  if n != "kaia"))]
+    for answer in others:  # another clinician's, an unknown one, another patient's
+        refused = _create(client, practice, lab, aiChartAnswerId=answer)
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["errors"][0]["pointer"] == "/aiChartAnswerId"
