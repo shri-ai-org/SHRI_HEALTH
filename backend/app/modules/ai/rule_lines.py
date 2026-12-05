@@ -10,6 +10,17 @@ severity, reason or message, dates and public-domain source), tied to its rule (
 to a record it rests on. Nothing is added, ranked or left out here, except a care gap that is
 ``met`` (the rule didn't fire).
 
+**Ran, nothing fired (Vimal, 5 Dec).** When a kind's rules ran and none fired, the model gets one
+line for that kind that starts with "Checked:", so "ran, found nothing" is never confused with
+"didn't run" (which stays in ``unavailable``). It says only what the contract states:
+- care gaps, every rule ``met``: the rule IDs, each rule's last-done date, "as of" the newest of
+  them (else the evaluation date), citing the newest record that shows one done; no rule
+  applying (an empty list): "no care-gap rule applies", as of the evaluation date, citing the
+  patient (the contract doesn't name the rules that didn't apply);
+- medication rules, no alert: "no concerns found by the medication rules", as of the evaluation
+  date, citing the patient. ``MedicationRuleAlertList`` names neither the rules it ran nor the
+  records they read when nothing fires, so the line says that rather than guess.
+
 **Which record a line cites.** A care gap: the latest record that shows it done, else the record
 that makes the rule apply (for example the diabetes Condition), else the patient (an age-only
 rule never done). A medication alert: the result behind it (Observation) when there is one, else
@@ -29,7 +40,7 @@ asker may not read never fails the whole answer.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -94,6 +105,7 @@ class CareGap(_Shape):
 class CareGapList(_Shape):
     """history.yaml CareGapList (listCareGaps' 200)."""
     patient_id: UUID
+    evaluated_at: datetime
     gaps: tuple[CareGap, ...]
     partial: bool
 
@@ -112,6 +124,7 @@ class MedicationRuleAlert(_Shape):
 class MedicationRuleAlertList(_Shape):
     """medications.yaml MedicationRuleAlertList (listMedicationAlerts' 200)."""
     patient_id: UUID
+    evaluated_at: datetime
     alerts: tuple[MedicationRuleAlert, ...]
     partial: bool
 
@@ -148,7 +161,7 @@ def care_gap_lines(result: Any, patient_id: UUID) -> RuleLines:
     found = _shape(CareGapList, result)
     _same_patient(found.patient_id, patient_id)
     lines: list[ChartLine] = []
-    rule_ids: list[str] = []
+    rule_ids: list[str | None] = []
     for gap in found.gaps:
         if gap.status == "met":
             continue
@@ -165,6 +178,10 @@ def care_gap_lines(result: Any, patient_id: UUID) -> RuleLines:
                   else SourceRef("Patient", patient_id))
         lines.append(ChartLine(text, source, f"Care-gap rule: {gap.title}"[:_LABEL_MAX]))
         rule_ids.append(gap.rule_id)
+    if not lines:
+        line, rule = _care_gaps_checked(found, patient_id)
+        lines.append(line)
+        rule_ids.append(rule)
     unavailable = (("some care-gap rules (their records are not readable by this user)",)
                    if found.partial else ())
     return RuleLines(lines=tuple(lines), rule_ids=tuple(rule_ids), unavailable=unavailable)
@@ -176,7 +193,7 @@ def medication_alert_lines(result: Any, patient_id: UUID) -> RuleLines:
     found = _shape(MedicationRuleAlertList, result)
     _same_patient(found.patient_id, patient_id)
     lines: list[ChartLine] = []
-    rule_ids: list[str] = []
+    rule_ids: list[str | None] = []
     for alert in found.alerts:
         text = (f"Rule {alert.rule_id} ({alert.kind}, severity {alert.severity}): "
                 f"{_sentence(alert.message)} Source: {alert.source.text}, "
@@ -186,9 +203,43 @@ def medication_alert_lines(result: Any, patient_id: UUID) -> RuleLines:
                   else SourceRef("MedicationRequest", alert.medication_id))
         lines.append(ChartLine(text, source, f"Medication rule: {alert.rule_id}"[:_LABEL_MAX]))
         rule_ids.append(alert.rule_id)
+    if not lines:
+        # The contract names neither the rules run nor the records read when none fires.
+        lines.append(ChartLine(
+            "Checked: no concerns found by the medication rules, as of "
+            f"{found.evaluated_at.date().isoformat()} (when they ran). The result does not "
+            "name the rules run or the records they read.",
+            SourceRef("Patient", patient_id), "Medication rules checked"))
+        rule_ids.append(None)
     unavailable = (("some medication rules (their results are not readable by this user)",)
                    if found.partial else ())
     return RuleLines(lines=tuple(lines), rule_ids=tuple(rule_ids), unavailable=unavailable)
+
+
+def _care_gaps_checked(found: CareGapList, patient_id: UUID) -> tuple[ChartLine, str | None]:
+    """The one "Checked:" line when no care-gap rule fires: every rule that applies is met, or
+    none applies. The rule ID goes with it only when it covers one rule."""
+    evaluated = found.evaluated_at.date().isoformat()
+    if not found.gaps:
+        return ChartLine(f"Checked: no care-gap rule applies to this patient, as of {evaluated} "
+                         "(when the rules ran).", SourceRef("Patient", patient_id),
+                         "Care-gap rules checked"), None
+    done = [g for g in found.gaps if g.last_done_date is not None]
+    newest = max(done, key=lambda g: g.last_done_date or date.min) if done else None
+    as_of = (newest.last_done_date.isoformat() if newest and newest.last_done_date
+             else f"{evaluated} (when the rules ran)")
+    used = "; ".join(
+        f"{g.rule_id} last done {g.last_done_date.isoformat()}" if g.last_done_date
+        else f"{g.rule_id} with no date given" for g in found.gaps)
+    ids = ", ".join(g.rule_id for g in found.gaps)
+    record = next((r for g in ([newest] if newest else []) + list(found.gaps)
+                   for r in g.evidence + g.population_evidence), None)
+    source = (SourceRef(record.resource_type, record.resource_id) if record is not None
+              else SourceRef("Patient", patient_id))
+    text = (f"Checked: no care gaps found by {ids}, using each rule's records ({used}), "
+            f"as of {as_of}.")
+    rule = found.gaps[0].rule_id if len(found.gaps) == 1 else None
+    return ChartLine(text, source, "Care-gap rules checked"), rule
 
 
 def merge(*parts: RuleLines) -> RuleLines:

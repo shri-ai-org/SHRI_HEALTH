@@ -17,7 +17,7 @@ from app.core.errors import Forbidden
 from app.modules.ai import chart_answers, rule_lines
 from app.modules.ai.chart_answers import RuleLines
 from app.modules.ai.schemas import SourceRef
-from app.modules.ai.summary import SummaryChart
+from app.modules.ai.summary import ChartLine, SummaryChart
 
 PATIENT = uuid.uuid4()
 DIABETES = uuid.uuid4()
@@ -142,6 +142,50 @@ def test_a_gap_never_done_cites_the_record_that_makes_the_rule_apply() -> None:
     assert [line.source for line in rules.lines] == [SourceRef("Condition", DIABETES)]
 
 
+def test_care_gaps_all_met_is_one_checked_line_citing_the_newest_record() -> None:
+    body = robert_care_gaps()
+    dm = [_ref("Condition", DIABETES)]
+    body["gaps"] = [
+        _gap("diabetes-hba1c", "HbA1c for type 2 diabetes", "met",
+             "HbA1c within the last 6 months.", last="2026-10-02", due="2027-04-02",
+             evidence=[_ref("Observation", HBA1C)], population=dm),
+        _gap("diabetes-eye-exam", "Eye (retinal) exam for type 2 diabetes", "met",
+             "Diabetic eye exam within the last 12 months.", last="2026-03-11",
+             due="2027-03-11", evidence=[_ref("Observation", EYE)], population=dm)]
+    rules = rule_lines.care_gap_lines(body, PATIENT)
+    assert rules.rule_ids == (None,)
+    assert rules.unavailable == ()
+    (line,) = rules.lines
+    assert line.text == (
+        "Checked: no care gaps found by diabetes-hba1c, diabetes-eye-exam, using each rule's "
+        "records (diabetes-hba1c last done 2026-10-02; diabetes-eye-exam last done "
+        "2026-03-11), as of 2026-10-02.")
+    assert line.source == SourceRef("Observation", HBA1C)
+    assert line.label == "Care-gap rules checked"
+
+
+def test_one_met_rule_carries_its_rule_id_and_no_dates_falls_back_to_the_run() -> None:
+    body = robert_care_gaps()
+    body["gaps"] = [_gap("colorectal-cancer-screening", "Colorectal cancer screening",
+                         "met", "Screening on record.")]
+    rules = rule_lines.care_gap_lines(body, PATIENT)
+    assert rules.rule_ids == ("colorectal-cancer-screening",)
+    assert rules.lines[0].text == (
+        "Checked: no care gaps found by colorectal-cancer-screening, using each rule's records "
+        "(colorectal-cancer-screening with no date given), as of 2026-12-05 (when the rules "
+        "ran).")
+    assert rules.lines[0].source == SourceRef("Patient", PATIENT)
+
+
+def test_no_care_gap_rule_applying_is_one_checked_line_citing_the_patient() -> None:
+    body = robert_care_gaps()
+    body["gaps"] = []
+    rules = rule_lines.care_gap_lines(body, PATIENT)
+    assert rules == RuleLines(lines=(ChartLine(
+        "Checked: no care-gap rule applies to this patient, as of 2026-12-05 (when the rules "
+        "ran).", SourceRef("Patient", PATIENT), "Care-gap rules checked"),), rule_ids=(None,))
+
+
 def test_partial_care_gaps_name_the_rules_left_out() -> None:
     rules = rule_lines.care_gap_lines(robert_care_gaps(partial=True), PATIENT)
     assert len(rules.lines) == 4
@@ -170,8 +214,19 @@ def test_the_owning_modules_response_model_is_read_by_its_json_names() -> None:
 
 
 # ---------------------------------------------------------------------- medication rules
-def test_metformin_egfr_does_not_fire_for_robert_so_no_line() -> None:
-    assert rule_lines.medication_alert_lines(robert_medication_alerts(), PATIENT) == RuleLines()
+def test_ran_and_nothing_fired_for_robert_is_one_checked_line_never_silence() -> None:
+    """metformin-egfr doesn't fire (eGFR 78-86): one "Checked:" line, citing the patient, since
+    the contract names neither the rules run nor the records read when no alert fires."""
+    rules = rule_lines.medication_alert_lines(robert_medication_alerts(), PATIENT)
+    assert rules.rule_ids == (None,)
+    assert rules.unavailable == ()
+    (line,) = rules.lines
+    assert line.text == (
+        "Checked: no concerns found by the medication rules, as of 2026-12-05 (when they ran). "
+        "The result does not name the rules run or the records they read.")
+    assert line.source == SourceRef("Patient", PATIENT)
+    assert line.label == "Medication rules checked"
+    assert not line.text.startswith("Rule ")
 
 
 def test_each_medication_alert_is_one_line_citing_its_result_or_its_medication() -> None:
@@ -242,6 +297,21 @@ async def test_a_source_that_refuses_is_not_available_and_the_other_kind_still_a
     rules = await read(None, _user("MD"), PATIENT, "follow-up-plan")  # type: ignore[arg-type]
     assert rules.unavailable == ("care-gap results (not available)",)
     assert rules.rule_ids == ("metformin-egfr", "acei-arb-potassium")
+
+
+async def test_a_refused_medication_source_is_named_and_adds_no_line() -> None:
+    gaps = _Source(robert_care_gaps())
+    meds = _Source(error=Forbidden())
+    read = rule_lines.reader(care_gaps=gaps, medication_alerts=meds)
+    rules = await read(None, _user("MD"), PATIENT, "medication-concerns")  # type: ignore[arg-type]
+    assert rules == RuleLines(unavailable=("medication rule results (not available)",))
+
+
+async def test_robert_medication_concerns_read_as_checked_not_unavailable() -> None:
+    read = rule_lines.reader(medication_alerts=_Source(robert_medication_alerts()))
+    rules = await read(None, _user("MD"), PATIENT, "medication-concerns")  # type: ignore[arg-type]
+    assert rules.unavailable == ()
+    assert [line.text.split(":")[0] for line in rules.lines] == ["Checked"]
 
 
 async def test_an_intent_without_rules_reads_nothing() -> None:
