@@ -43,6 +43,7 @@ from app.core import (
     routing,
     safe_logging,
     session,
+    shared_limits,
 )
 from app.core.config import Settings
 from app.integration import admin_api as integration_admin_api
@@ -54,6 +55,7 @@ FEATURES: tuple[tuple[str, Register], ...] = (
     # App state
     ("database", db.register),
     ("field encryption", crypto.register),
+    ("shared limits", shared_limits.register),
     ("public forms", public_form.register),
     ("staff sessions", session.register),
     ("download tokens", download_tokens.register),
