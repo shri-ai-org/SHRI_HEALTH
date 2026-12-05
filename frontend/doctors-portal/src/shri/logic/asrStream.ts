@@ -10,8 +10,8 @@
 // lost. A service that cannot be reached is reported once through `onUnreachable`,
 // and the owner falls back to the browser's recogniser.
 //
-// Configured by VITE_ASR_URL (e.g. ws://localhost:8765/ws/transcribe) and, where
-// the service wants one, VITE_ASR_TOKEN. A `shri.asrUrl` entry in this device's
+// Configured by VITE_ASR_URL (e.g. ws://localhost:8765/ws/transcribe); a token never
+// comes from the build (see the TODO below). A `shri.asrUrl` entry in this device's
 // localStorage points a build at a service without rebuilding (the flows use it for
 // their mock), and `off` keeps it on the browser's recogniser.
 // With neither, every build — dev included — uses the browser's recogniser. No
@@ -26,7 +26,9 @@ import type { DictationOptions, DictationState, HeardSegment } from './dictation
 import { useVoiceArbiter } from './dictation'
 import { NOTICE, mediaErrorNotice } from './speech'
 
-const ASR_TOKEN: string | undefined = import.meta.env.VITE_ASR_TOKEN || undefined
+// TODO(D126): when the speech service needs a credential, get a short-lived token from our
+// API at the moment of use (the pluggable engine); never from the build (vite.config.ts
+// refuses VITE_ASR_TOKEN).
 
 /** The speech service's socket, if this build or this device names one. */
 export function asrUrl(): string | undefined {
@@ -177,8 +179,7 @@ export function useStreamingDictation(opts?: DictationOptions & { onUnreachable?
         }
         live.current.stream = stream
 
-        const url = ASR_TOKEN ? `${ASR_URL}${ASR_URL.includes('?') ? '&' : '?'}token=${encodeURIComponent(ASR_TOKEN)}` : ASR_URL
-        const ws = new WebSocket(url)
+        const ws = new WebSocket(ASR_URL)
         ws.binaryType = 'arraybuffer'
         live.current.ws = ws
 

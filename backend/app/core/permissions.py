@@ -33,6 +33,7 @@ CATALOGUE: frozenset[str] = _expand(
     # Platform (Thulasi)
     "users:read|create|update", "roles:read", "user-roles:update", "audit-events:read",
     "chart-access-reports:read", "patients:break-glass", "integration-messages:read|replay",
+    "password-resets:read|approve",  # demo-only password help (D123): ADM
     # Patients (Vimal)
     "patients:search|read|create|update|restrict",
     "coverages:read|create|update|entered-in-error",  # entered-in-error: D45 (T40)
@@ -84,6 +85,8 @@ CATALOGUE: frozenset[str] = _expand(
     "payments:create|card-session", "remittances:read|post", "billing-reports:read",
     "documents:read|create|update", "faxes:create", "fax-inbox:read|file", "ccda:import|export",
     "inbox:read|update|complete", "messages:create", "exports:read|create",
+    # The assistant bubble's to-do notes on the server (D128, #508): the same roles as inbox:*.
+    "todo-notes:read|create|update",
     # Communications and dashboard (Minalini)
     "message-templates:read|create|update", "communication-preferences:read|update",
     "communications:read", "operations-dashboard:read",
@@ -131,7 +134,7 @@ _ORDER_DRAFT = _ORDER_READ | _expand(
 _ORDER_SIGN = _expand("orders:sign-and-send|cancel", "results:acknowledge")
 _UNMATCHED = _expand("unmatched-results:read|match|reject")
 _DOCUMENTS = _expand("documents:read|create|update", "fax-inbox:read|file", "faxes:create")
-_INBOX = _expand("inbox:read|update|complete", "messages:create")
+_INBOX = _expand("inbox:read|update|complete", "messages:create", "todo-notes:read|create|update")
 _COMMS = _expand("communication-preferences:read|update", "communications:read")
 _FILES = _expand("files:create|read")  # gap: not in the draft matrix
 _CLINICIAN_WRITE = _expand(
@@ -228,6 +231,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
                 "onboarding:import",
                 "message-templates:read|create|update", "users:read|create|update",
                 "roles:read", "user-roles:update", "superbills:read", "claims:read",
+                "password-resets:read|approve",  # demo-only password help (D123)
                 "remittances:read", "billing-reports:read", "exports:read|create",
                 "integration-messages:read|replay", "operations-dashboard:read",
                 # gap: upload the onboarding import file and download exports; the file
