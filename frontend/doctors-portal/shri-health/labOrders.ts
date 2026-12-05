@@ -13,6 +13,7 @@ import { ApiError, etagOf } from '../../src/api/client'
 import { getEncounter } from '../../src/api/generated/endpoints/encounters/encounters'
 import { cancelOrder, createOrder, getOrder, listOrderableTests, listOrders, signAndSendOrder } from '../../src/api/generated/endpoints/orders/orders'
 import type { Order, OrderCreate, OrderList, OrderableTest, OrderableTestList } from '../../src/api/generated/model'
+import { patientByAnyId } from './kit'
 import { hasPermission } from './opd'
 
 /** The screens are off unless the build sets VITE_FEATURE_LAB_ORDERS=on. */
@@ -374,5 +375,17 @@ export function rememberSuggestedDraft(orderId: string): void {
     sessionStorage.setItem(SUGGESTED_KEY, JSON.stringify(next))
   } catch {
     // Without storage the pill is not shown; the draft itself is on the server.
+  }
+}
+
+/**
+ * Loads the banner's patient before the page shows it. Reading it during render would suspend the
+ * page and remount it, which reads the visit and its orders again; a failed read is left to the banner.
+ */
+export async function warmPatient(patientId: string): Promise<void> {
+  try {
+    patientByAnyId(patientId)
+  } catch (pending) {
+    if (pending instanceof Promise) await pending
   }
 }

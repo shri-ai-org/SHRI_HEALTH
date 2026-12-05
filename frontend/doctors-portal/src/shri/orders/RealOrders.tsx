@@ -20,6 +20,7 @@ import {
   readOrder,
   signOrder,
   suggestedDraftIds,
+  warmPatient,
   orderRights,
   problemText,
   type ChangeOutcome,
@@ -85,7 +86,9 @@ export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?:
 
   const load = useCallback(async () => {
     setState(null)
-    setState(await loadOrders(id))
+    const next = await loadOrders(id)
+    if (next.kind === 'ok') await warmPatient(next.patientId)
+    setState(next)
   }, [id, loadOrders])
   useEffect(() => {
     void load()

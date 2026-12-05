@@ -25,6 +25,7 @@ import {
   type OrderView,
   type TestSearch,
   type VisitRead,
+  warmPatient,
 } from '../../../shri-health/labOrders'
 import { patientByAnyId } from '../../../shri-health/kit'
 import { ScreenFrame } from '../app/ScreenFrame'
@@ -72,7 +73,10 @@ export function RealNewOrderPage({ data = REAL, rights = orderRights() }: { data
 
   useEffect(() => {
     let live = true
-    void data.readVisit(id).then((v) => live && setVisit(v))
+    void data.readVisit(id).then(async (v) => {
+      if (v.kind === 'ok') await warmPatient(v.patientId)
+      if (live) setVisit(v)
+    })
     return () => {
       live = false
     }
