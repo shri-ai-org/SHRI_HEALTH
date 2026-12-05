@@ -6,10 +6,11 @@
  * the strip switches what that layer answers. Synthetic data only: no patient, no API call.
  */
 
-import { useState } from 'react'
+import { useState, type ContextType } from 'react'
 
 import type { AssistantAnswer, ChartAnswer } from '../../../../src/api/generated/model'
 import type { AssistantOutcome, CopilotOutcome, Suggestion } from '../../../shri-health/copilot'
+import { DraftOrderContext } from '../assistant/CopilotAnswer'
 import { RealAssistantBody } from '../assistant/RealAssistant'
 
 type State = 'answers' | 'loading' | 'switched-off' | 'restricted' | 'feature-disabled' | 'rate-limited' | 'timeout'
@@ -127,6 +128,15 @@ export default function CopilotPreview() {
   const [state, setState] = useState<State>('answers')
   const [prescriber, setPrescriber] = useState(true)
   const [dashboard, setDashboard] = useState(false)
+  // "Create draft order" here never calls the API: a stand-in draft, then a line instead of the Orders page.
+  const [drafted, setDrafted] = useState(false)
+  const previewDraft: ContextType<typeof DraftOrderContext> = {
+    draft: async () => {
+      await new Promise((r) => setTimeout(r, 400))
+      return { kind: 'done', order: { id: crypto.randomUUID(), display: 'Urine albumin-creatinine ratio', category: 'laboratory', priority: 'routine', status: 'draft', tracking: 'draft' } }
+    },
+    opened: () => setDrafted(true),
+  }
   // Each change of state, role or mode starts a fresh conversation.
   const key = `${state}-${prescriber}-${dashboard}`
 
@@ -189,9 +199,15 @@ export default function CopilotPreview() {
                 </fieldset>
               ))}
             </div>
+            {drafted && (
+              <p role="status" className="mt-[16px] text-[13px] text-sh-text">
+                Draft created (preview only). In the app, the visit’s Orders page opens now, with the draft marked “Suggested by the assistant”.
+              </p>
+            )}
             <p className="mt-auto border-t border-sh-line pt-[16px] text-[12px] text-sh-text-3">Switch the options to see each state; nothing here calls the real API.</p>
           </section>
         <section aria-label="Assistant" className="flex h-[min(640px,calc(100dvh-40px))] w-full max-w-[380px] justify-self-center flex-col lg:h-full overflow-hidden rounded-sh-modal bg-sh-surface shadow-sh-modal">
+          <DraftOrderContext.Provider value={previewDraft}>
           <RealAssistantBody
             key={key}
             ask={ask}
@@ -200,6 +216,7 @@ export default function CopilotPreview() {
             context={dashboard ? { pageType: 'chart' } : { patientId: PATIENT, encounterId: VISIT, pageType: 'consultation' }}
             prescriber={prescriber}
           />
+          </DraftOrderContext.Provider>
         </section>
         </div>
       </div>

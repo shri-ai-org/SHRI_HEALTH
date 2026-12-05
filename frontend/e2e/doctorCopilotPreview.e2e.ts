@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test'
 // bubble's own conversation: starters, cited answers, the trend chart, drafts and each refusal.
 // doctorCopilot.e2e.ts runs the same screen against the real API with only the AI stubbed.
 
-const PREVIEW = 'http://localhost:5198/dev/copilot-preview'
+const PREVIEW = process.env.PREVIEW_URL ?? 'http://localhost:5198/dev/copilot-preview'
 
 test('MOCKED: a starter gets a cited answer, the trend chart and drafts; Confirm only on the follow-up for MD', async ({ page }) => {
   await page.goto(PREVIEW)
@@ -15,7 +15,7 @@ test('MOCKED: a starter gets a cited answer, the trend chart and drafts; Confirm
   await expect(panel.getByRole('button', { name: 'Source: HbA1c, Nov 14, 2023' })).toBeVisible()
   await expect(panel.getByRole('region', { name: 'Hemoglobin A1c' })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Review follow-up in 12 weeks' })).toBeVisible()
-  await expect(panel.getByText('Ordering from here isn’t available yet.')).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Create draft order' })).toBeVisible()
   await expect(panel.getByText('Referring from here isn’t available yet.')).toBeVisible()
   // As an RN, the same suggestions come without the button.
   await page.getByRole('radio', { name: 'RN (sees suggestions only)' }).check()
@@ -103,4 +103,18 @@ test('MOCKED: with the dictation flag on, the question box has the mic, and leav
   await expect(panel.getByRole('button', { name: 'Stop dictating into ask the assistant' })).toBeVisible()
   await page.getByRole('radio', { name: 'Loading' }).focus()
   await expect(panel.getByRole('button', { name: 'Dictate into ask the assistant' })).toBeVisible()
+})
+
+test('MOCKED: a suggested test becomes a draft for MD on a visit; RN gets no button', async ({ page }) => {
+  await page.goto(PREVIEW)
+  const panel = page.getByRole('region', { name: 'Assistant' })
+  await panel.getByRole('button', { name: 'How is the HbA1c trending?' }).click()
+  const create = panel.getByRole('button', { name: 'Create draft order' })
+  expect((await create.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await create.click()
+  await expect(page.getByText('Draft created (preview only).', { exact: false })).toBeVisible()
+  await page.getByRole('radio', { name: 'RN (sees suggestions only)' }).check()
+  await panel.getByRole('button', { name: 'How is the HbA1c trending?' }).click()
+  await expect(panel.getByText('Urine albumin-creatinine ratio: none in the last 12 months.')).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Create draft order' })).toHaveCount(0)
 })
