@@ -127,6 +127,9 @@ def test_robert_millers_medication_concerns_get_the_checked_line_and_can_cite_it
 def test_without_results_read_the_rules_are_not_run_and_nothing_is_claimed(
         client: Client, seeded: None, claude_server: StubClaudeServer) -> None:
     _switches_on(client)
+    alerts = client("no-results").get(f"{API}/patients/{ROBERT}/medication-alerts")
+    assert alerts.status_code == 200, alerts.text
+    assert alerts.json()["partial"] is True, "the seed's Robert Miller takes metformin"
     claude_server.reply = NOTHING_SAID
     answer = _chart_question(client, "no-results")
     chart = _sent(claude_server)
