@@ -179,3 +179,105 @@ describe('Copilot refusals', () => {
     expect(screen.queryByLabelText('Ask the assistant')).toBeNull()
   })
 })
+
+describe('Copilot dashboard mode (#508)', () => {
+  const dash = (extra: object = {}) => ({
+    id: 'd1', mode: 'dashboard', intent: 'pending-for-me', question: 'q', unavailable: [], insufficientEvidence: false, aiGenerated: true,
+    generatedBy: { modelName: 'Claude (stub)', pipelineVersion: 'test' }, createdAt: '2026-12-03T17:00:00Z', blocks: [], ...extra,
+  })
+  function renderDashboard(outcome: unknown) {
+    const asked: unknown[] = []
+    const askDashboard = vi.fn(async (q: unknown) => {
+      asked.push(q)
+      return outcome as never
+    })
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<RealAssistantBody askDashboard={askDashboard} suggest={suggest} />} />
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    return { asked }
+  }
+
+  it('says "Looking it up…" while it waits, since no chart is open', async () => {
+    renderDashboard(new Promise(() => undefined))
+    const starter = await screen.findByRole('button', { name: 'What’s pending for me?' })
+    await act(async () => {
+      fireEvent.click(starter)
+    })
+    expect(screen.getByRole('status').textContent).toBe('Looking it up…')
+  })
+
+  it('offers the dashboard’s questions and draws a table, a prioritized list and patient cards, passing axe', async () => {
+    const { asked } = renderDashboard({
+      kind: 'ok',
+      answer: dash({
+        unavailable: ['messages'],
+        blocks: [
+          { type: 'text', text: 'Three items need you today.', sources: [{ resourceType: 'Encounter', resourceId: 'e9', label: 'Visit' }] },
+          { type: 'text', text: 'Uncited summary.' },
+          { type: 'table', title: 'Today', columns: ['Time', 'Patient'], rows: [{ cells: ['9:40 AM', 'Example Patient'], link: { resourceType: 'Patient', resourceId: 'p7' } }] },
+          { type: 'list', title: 'Pending', items: [{ text: 'Sign the note for the 9:40 AM visit', priority: 'high', link: { resourceType: 'Encounter', resourceId: 'e9' } }] },
+          { type: 'patients', patients: [{ patientId: 'p7', displayName: 'Example Patient', mrn: 'EX-000007', detail: 'Waiting since 9:30 AM' }] },
+          { type: 'criteria', filter: {} },
+        ],
+      }),
+    })
+    const starter = await screen.findByRole('button', { name: 'What’s pending for me?' })
+    await act(async () => {
+      fireEvent.click(starter)
+    })
+    expect(asked[0]).toEqual({ question: 'What’s pending for me?', intent: 'pending-for-me' })
+    expect(await screen.findByText('Three items need you today.')).toBeTruthy()
+    expect(screen.queryByText('Uncited summary.')).toBeNull()
+    expect(screen.getByRole('columnheader', { name: 'Time' })).toBeTruthy()
+    expect(screen.getByText('High priority')).toBeTruthy()
+    expect(screen.getByText('Not included: messages.')).toBeTruthy()
+    expect(await axeViolations()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Open Example Patient’s chart' }))
+    expect(screen.getByTestId('where').textContent).toBe('/patient/p7 null')
+  })
+
+  it('says "Not in the chart" when no block can be shown', async () => {
+    renderDashboard({ kind: 'ok', answer: dash({ blocks: [{ type: 'text', text: 'Uncited.' }] }) })
+    const starter = await screen.findByRole('button', { name: 'Summarize my day' })
+    await act(async () => {
+      fireEvent.click(starter)
+    })
+    expect(await screen.findByText('Not in the chart.')).toBeTruthy()
+  })
+
+  it('a restricted chart and a switched-off role are told apart here too', async () => {
+    renderDashboard({ kind: 'restricted' })
+    const starter = await screen.findByRole('button', { name: 'Summarize my day' })
+    await act(async () => {
+      fireEvent.click(starter)
+    })
+    expect((await screen.findByRole('alert')).textContent).toContain('Restricted chart.')
+  })
+})
+
+describe('the question box mic (D126)', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  it('is hidden with the dictation flag off, and shown with it on', async () => {
+    renderAt('/patient/p1/record', { kind: 'ok', answer: answer() })
+    await screen.findByRole('button', { name: 'How is the HbA1c trending?' })
+    expect(screen.queryByRole('button', { name: /Dictate into ask the assistant/ })).toBeNull()
+    cleanup()
+    vi.stubEnv('VITE_FEATURE_DICTATION_FIELDS', 'on')
+    renderAt('/patient/p1/record', { kind: 'ok', answer: answer() })
+    expect(await screen.findByRole('button', { name: 'Dictate into ask the assistant' })).toBeTruthy()
+  })
+})
+
+describe('source labels', () => {
+  it('numbers labels that repeat, so no two source links read the same', async () => {
+    const { sourceLabels } = await import('./CopilotAnswer')
+    const enc = (id: string) => ({ resourceType: 'Encounter', resourceId: id })
+    expect(sourceLabels([enc('a'), enc('b'), { resourceType: 'Observation', resourceId: 'c', label: 'Potassium' }])).toEqual(['Visit 1', 'Visit 2', 'Potassium'])
+    expect(sourceLabels([enc('a')])).toEqual(['Visit'])
+  })
+})

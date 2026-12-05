@@ -8,8 +8,8 @@
 
 import { useState } from 'react'
 
-import type { ChartAnswer } from '../../../../src/api/generated/model'
-import type { CopilotOutcome, Suggestion } from '../../../shri-health/copilot'
+import type { AssistantAnswer, ChartAnswer } from '../../../../src/api/generated/model'
+import type { AssistantOutcome, CopilotOutcome, Suggestion } from '../../../shri-health/copilot'
 import { RealAssistantBody } from '../assistant/RealAssistant'
 
 type State = 'answers' | 'loading' | 'switched-off' | 'restricted' | 'feature-disabled' | 'rate-limited' | 'timeout'
@@ -30,6 +30,8 @@ const SUGGESTIONS: Suggestion[] = [
   { question: 'What follow-up should be planned?', intent: 'follow-up-plan' },
   { question: 'Has this patient had surgery?', intent: 'free-text' },
 ]
+/** Stable, so the conversation reads the starters once. */
+const suggestPreview = async () => SUGGESTIONS
 const src = (label: string) => ({ resourceType: 'Observation', resourceId: crypto.randomUUID(), label })
 const HBA1C = [
   ['2023-11-14', '6.8'], ['2024-03-12', '7.2'], ['2024-07-16', '7.5'], ['2024-11-19', '7.9'],
@@ -69,11 +71,73 @@ function answer(intent: string): ChartAnswer {
   } as unknown as ChartAnswer
 }
 
+/** Dashboard mode's synthetic answer: cited text, today's table, a prioritized list and patient cards (#508). */
+function dashboardAnswer(intent: string): AssistantAnswer {
+  const enc = (n: number) => ({ resourceType: 'Encounter', resourceId: `00000000-0000-4000-8000-0000000d0e0${n}`, label: 'Visit' })
+  const pt = (n: number) => `00000000-0000-4000-8000-0000000d0a0${n}`
+  return {
+    id: crypto.randomUUID(),
+    mode: 'dashboard',
+    intent,
+    question: 'q',
+    unavailable: ['messages'],
+    insufficientEvidence: false,
+    aiGenerated: true,
+    generatedBy: { modelName: 'Preview (synthetic)', pipelineVersion: 'preview' },
+    createdAt: new Date().toISOString(),
+    blocks: [
+      { type: 'text', text: 'You have 6 visits today; 2 patients are waiting and 3 items need your signature.', sources: [enc(1), enc(2)] },
+      {
+        type: 'table',
+        title: 'Today’s visits',
+        columns: ['Time', 'Patient', 'Visit', 'Status'],
+        rows: [
+          { cells: ['9:00 AM', 'Rowan Testpatient', 'Follow-up', 'Finished'], link: { resourceType: 'Patient', resourceId: pt(1) } },
+          { cells: ['9:40 AM', 'Avery Sample', 'Diabetes check', 'Waiting'], link: { resourceType: 'Patient', resourceId: pt(2) } },
+          { cells: ['10:20 AM', 'Jordan Example', 'New patient', 'Booked'], link: { resourceType: 'Patient', resourceId: pt(3) } },
+        ],
+      },
+      {
+        type: 'list',
+        title: 'Pending for you',
+        items: [
+          { text: 'Sign the note for Rowan Testpatient’s 9:00 AM visit', priority: 'high', link: enc(1) },
+          { text: 'Acknowledge a high potassium result', priority: 'high', link: { resourceType: 'Patient', resourceId: pt(2) } },
+          { text: 'Review 2 refill requests', priority: 'normal' },
+          { text: 'Read the lab’s updated reference ranges', priority: 'low' },
+        ],
+      },
+      {
+        type: 'patients',
+        title: 'Waiting now',
+        patients: [
+          { patientId: pt(2), displayName: 'Avery Sample', mrn: 'SYN-000102', detail: 'Diabetes check at 9:40 AM, waiting since 9:31 AM' },
+          { patientId: pt(3), displayName: 'Jordan Example', mrn: 'SYN-000103', detail: 'New patient at 10:20 AM, checked in early' },
+        ],
+      },
+    ],
+  } as unknown as AssistantAnswer
+}
+
+/** One option pill: the same height and padding everywhere; the chosen one filled. */
+const PILL =
+  'inline-flex min-h-[44px] cursor-pointer items-center gap-[8px] rounded-full border border-sh-line bg-sh-card px-[16px] text-[13px] text-sh-text-2 transition-colors hover:bg-sh-hover has-checked:border-sh-primary has-checked:bg-sh-primary has-checked:text-sh-on-primary has-checked:hover:bg-sh-primary has-focus-visible:ring-2 has-focus-visible:ring-sh-accent'
+
 export default function CopilotPreview() {
   const [state, setState] = useState<State>('answers')
   const [prescriber, setPrescriber] = useState(true)
-  // Each change of state or role starts a fresh conversation.
-  const key = `${state}-${prescriber}`
+  const [dashboard, setDashboard] = useState(false)
+  // Each change of state, role or mode starts a fresh conversation.
+  const key = `${state}-${prescriber}-${dashboard}`
+
+  const askDashboard = (q: { question: string; intent?: string }): Promise<AssistantOutcome> => {
+    if (state === 'loading') return new Promise(() => undefined)
+    if (state === 'answers') return Promise.resolve(/pending|summar|day|consult/i.test(`${q.intent ?? ''} ${q.question}`)
+      ? { kind: 'ok', answer: dashboardAnswer(q.intent ?? 'free-text') }
+      : { kind: 'ok', answer: { ...dashboardAnswer('free-text'), blocks: [], unavailable: [] } })
+    if (state === 'feature-disabled') return Promise.resolve({ kind: 'feature-disabled', feature: 'chart-summary' })
+    return Promise.resolve({ kind: state } as AssistantOutcome)
+  }
 
   const ask = (q: { question: string; intent?: string }): Promise<CopilotOutcome> => {
     if (state === 'loading') return new Promise(() => undefined)
@@ -84,41 +148,60 @@ export default function CopilotPreview() {
     return Promise.resolve({ kind: state } as CopilotOutcome)
   }
 
+  // The three option groups, drawn alike: a small label and a wrapping set of same-size pills.
+  const SECTIONS: { legend: string; name: string; options: { label: string; checked: boolean; choose: () => void }[] }[] = [
+    { legend: 'What the preview answers', name: 'copilot-state', options: STATES.map(([s, label]) => ({ label, checked: state === s, choose: () => setState(s) })) },
+    {
+      legend: 'Where the bubble is',
+      name: 'copilot-mode',
+      options: ([false, true] as const).map((d) => ({ label: d ? 'Dashboard mode (no chart open)' : 'Patient mode (a visit open)', checked: dashboard === d, choose: () => setDashboard(d) })),
+    },
+    {
+      legend: 'Signed in as',
+      name: 'copilot-role',
+      options: ([true, false] as const).map((md) => ({ label: md ? 'MD (may confirm drafts)' : 'RN (sees suggestions only)', checked: prescriber === md, choose: () => setPrescriber(md) })),
+    },
+  ]
+
   return (
-    <div className="min-h-dvh bg-sh-canvas px-[16px] py-[20px] text-sh-text">
-      <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[16px]">
-        <header>
-          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-sh-warn-fg">Development preview · synthetic data · not the real API</p>
-          <h1 className="text-[22px] font-semibold">Clinical Copilot, patient mode</h1>
+    <div className="min-h-dvh bg-sh-canvas px-[16px] py-[24px] text-sh-text lg:h-dvh lg:overflow-hidden">
+      {/* One centered column: a slim banner and the title, then the controls panel and the bubble side by side at
+          desktop (same top, same height) and stacked on a phone. The bubble never grows past the window. */}
+      <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-[16px] lg:h-full lg:w-fit">
+        <header className="flex flex-col gap-[8px]">
+          <p className="w-fit rounded-full bg-sh-inner px-[12px] py-[4px] text-[12px] text-sh-text-3">Development preview · synthetic data · not the real API</p>
+          <h1 className="text-[22px]/[1.2] font-semibold">Clinical Copilot</h1>
         </header>
-        <fieldset className="flex flex-wrap gap-[8px]">
-          <legend className="mb-[6px] text-[13px] font-medium text-sh-text-2">What the preview answers</legend>
-          {STATES.map(([s, label]) => (
-            <label key={s} className="inline-flex min-h-[36px] cursor-pointer items-center gap-[6px] rounded-full bg-sh-inner px-[12px] text-[13px] has-checked:bg-sh-primary has-checked:text-sh-on-primary">
-              <input type="radio" name="copilot-state" value={s} checked={state === s} onChange={() => setState(s)} className="size-[14px]" />
-              {label}
-            </label>
-          ))}
-        </fieldset>
-        <fieldset className="flex flex-wrap gap-[8px]">
-          <legend className="mb-[6px] text-[13px] font-medium text-sh-text-2">Signed in as</legend>
-          {([true, false] as const).map((md) => (
-            <label key={String(md)} className="inline-flex min-h-[36px] cursor-pointer items-center gap-[6px] rounded-full bg-sh-inner px-[12px] text-[13px] has-checked:bg-sh-primary has-checked:text-sh-on-primary">
-              <input type="radio" name="copilot-role" checked={prescriber === md} onChange={() => setPrescriber(md)} className="size-[14px]" />
-              {md ? 'MD (may confirm drafts)' : 'RN (sees suggestions only)'}
-            </label>
-          ))}
-        </fieldset>
-        {/* The bubble's panel at its own width (380px; full width on a phone). */}
-        <section aria-label="Assistant" className="flex h-[640px] w-full max-w-[380px] flex-col overflow-hidden rounded-sh-modal bg-sh-surface shadow-sh-modal">
+        <div className="grid gap-[32px] lg:min-h-0 lg:max-h-[720px] lg:flex-1 lg:grid-cols-[480px_380px]">
+          <section aria-label="Preview controls" className="flex min-w-0 flex-col rounded-sh-card border border-sh-line bg-sh-card p-[24px] lg:overflow-y-auto">
+            <div className="flex flex-col divide-y divide-sh-line">
+              {SECTIONS.map(({ legend, name, options }) => (
+                <fieldset key={name} className="py-[16px] first:pt-0">
+                  <legend className="float-left mb-[12px] w-full text-[12px] font-semibold uppercase tracking-[0.06em] text-sh-text-3">{legend}</legend>
+                  <div className="clear-left flex flex-wrap gap-[8px]">
+                    {options.map((o) => (
+                      <label key={o.label} className={PILL}>
+                        <input type="radio" name={name} checked={o.checked} onChange={o.choose} className="size-[14px] accent-current" />
+                        {o.label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              ))}
+            </div>
+            <p className="mt-auto border-t border-sh-line pt-[16px] text-[12px] text-sh-text-3">Switch the options to see each state; nothing here calls the real API.</p>
+          </section>
+        <section aria-label="Assistant" className="flex h-[min(640px,calc(100dvh-40px))] w-full max-w-[380px] justify-self-center flex-col lg:h-full overflow-hidden rounded-sh-modal bg-sh-surface shadow-sh-modal">
           <RealAssistantBody
             key={key}
             ask={ask}
-            suggest={async () => SUGGESTIONS}
-            context={{ patientId: PATIENT, encounterId: VISIT, pageType: 'consultation' }}
+            askDashboard={askDashboard}
+            suggest={suggestPreview}
+            context={dashboard ? { pageType: 'chart' } : { patientId: PATIENT, encounterId: VISIT, pageType: 'consultation' }}
             prescriber={prescriber}
           />
         </section>
+        </div>
       </div>
     </div>
   )
