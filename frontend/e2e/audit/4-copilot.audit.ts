@@ -12,7 +12,7 @@ test.describe.configure({ mode: 'default' })
 const WAITING = {
   rules: 'The care-gap rules wait on PR 484 (Anand) and the medication-rule readers on their backend (Thulasi; contract PR 492 is on main)',
   labs: 'The Copilot\'s lab-trend reader waits on PR 538 (the lab series helper, PR 485, is on main)',
-  note: '"Prepare today\'s note" (includeChartHistory) waits on contract PR 519 and its build',
+  note: '"Prepare today\'s note" is in the contract (PR 519, on main) but not built yet',
 }
 
 type Statement = { text: string; sources: { resourceType: string; resourceId: string }[]; ruleId?: string }
