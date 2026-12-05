@@ -92,7 +92,8 @@ class FakeAIRepository:
         return Switches(clinic=self.clinic_on, feature=feature in self.features_on)
 
     async def set_feature(self, db: AsyncSession, feature: AIFeature, enabled: bool,
-                          reason: str | None = None) -> None:
+                          reason: str | None = None,
+                          roles: tuple[str, ...] | None = None) -> None:
         (self.features_on.add if enabled else self.features_on.discard)(feature)
 
     async def active_prompt(self, db: AsyncSession, code: str) -> PromptRef | None:

@@ -44,6 +44,10 @@ from .schemas import (
     SourceRef,
 )
 
+#: Whether admin.ai_feature_setting has its per-role ``roles`` column (Anand's migration 0037,
+#: #514). Until then roles are neither stored nor read; replaceAiSettings refuses them.
+PER_ROLE_STORAGE = "roles" in AIFeatureSetting.__table__.columns
+
 
 @dataclass(frozen=True)
 class Switches:
@@ -59,6 +63,9 @@ class FeatureState:
     enabled: bool
     reason: str | None = None
     updated_at: datetime | None = None   # None: never set (config.features_on_by_default)
+    #: admin.ai_feature_setting.roles (migration 0037, #514): the roles the feature is on for;
+    #: empty: not set per role (the feature's default applies).
+    roles: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -127,7 +134,8 @@ class AIRepository(Protocol):
     async def switches(self, db: AsyncSession, feature: AIFeature) -> Switches: ...
 
     async def set_feature(self, db: AsyncSession, feature: AIFeature, enabled: bool,
-                          reason: str | None = None) -> None: ...
+                          reason: str | None = None,
+                          roles: tuple[str, ...] | None = None) -> None: ...
 
     async def active_prompt(self, db: AsyncSession, code: str) -> PromptRef | None: ...
 
@@ -188,17 +196,24 @@ class SqlAIRepository:
         return Switches(clinic=bool(clinic), feature=None if enabled is None else bool(enabled))
 
     async def set_feature(self, db: AsyncSession, feature: AIFeature, enabled: bool,
-                          reason: str | None = None) -> None:
+                          reason: str | None = None,
+                          roles: tuple[str, ...] | None = None) -> None:
         """One clinic's switch for one feature. Turning it off needs a reason (the table's
-        ``disabled_has_reason``); replaceAiSettings (#115) calls this."""
+        ``disabled_has_reason``); replaceAiSettings (#115) calls this. ``roles`` (None: keep
+        them) needs the column (``PER_ROLE_STORAGE``, migration 0037)."""
+        if roles is not None and not PER_ROLE_STORAGE:
+            raise RuntimeError("admin.ai_feature_setting has no roles column yet (0037, #514)")
         row = (await db.execute(select(AIFeatureSetting).where(
             AIFeatureSetting.feature == feature).with_for_update())).scalar_one_or_none()
         user = session_user_id(db)
         if row is None:
-            db.add(AIFeatureSetting(feature=feature, is_enabled=enabled, reason=reason,
-                                    created_by_user_id=user, updated_by_user_id=user))
+            row = AIFeatureSetting(feature=feature, is_enabled=enabled, reason=reason,
+                                   created_by_user_id=user, updated_by_user_id=user)
+            db.add(row)
         else:
             row.is_enabled, row.reason, row.updated_by_user_id = enabled, reason, user
+        if roles is not None:
+            setattr(row, "roles", list(roles))  # noqa: B010  (the column arrives with 0037)
         await db.flush()
 
     async def active_prompt(self, db: AsyncSession, code: str) -> PromptRef | None:
@@ -319,9 +334,10 @@ class SqlAIRepository:
         return SettingsState(
             clinic_enabled=bool(clinic and clinic["ai_enabled"]),
             clinic_updated_at=clinic["updated_at"] if clinic else None,
-            features={AIFeature(r.feature): FeatureState(AIFeature(r.feature), r.is_enabled,
-                                                         r.reason, r.updated_at)
-                      for r in rows})
+            features={AIFeature(r.feature): FeatureState(
+                AIFeature(r.feature), r.is_enabled, r.reason, r.updated_at,
+                tuple(getattr(r, "roles", None) or ()))
+                for r in rows})
 
     async def set_clinic(self, db: AsyncSession, enabled: bool) -> None:
         """The clinic-wide switch (``admin.tenant.ai_enabled``)."""
