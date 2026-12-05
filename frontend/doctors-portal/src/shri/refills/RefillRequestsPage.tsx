@@ -30,6 +30,7 @@ import {
 } from '../../../shri-health/refills'
 import type { Tone } from '../mocks/types'
 import { ScreenFrame } from '../app/ScreenFrame'
+import { SignDraft } from './SignDraft'
 import { Alert } from '../ui/Alert'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { EmptyState } from '../ui/EmptyState'
@@ -186,6 +187,8 @@ function DraftItem({ approved, focus, read }: { approved: ApprovedDraft; focus: 
         {chartLink(approved.patientName ? `${approved.patientName}’s chart` : 'Open the patient’s chart')}
         {approvedLine}
         {d.status !== 'draft' && d.signedAt && <span className="text-[12px] tabular-nums text-sh-text-3">Signed {formatClinicDateTime(d.signedAt)}</span>}
+        {/* MD and APP sign the draft here (no visit needed; Thulasi on #85, 3 Dec). */}
+        {d.status === 'draft' && <SignDraft prescriptionId={d.id} onSigned={() => setAttempt((n) => n + 1)} />}
       </>
     )
   } else {
