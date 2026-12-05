@@ -181,6 +181,10 @@ class FakeRepository:
         rows.sort(key=lambda r: r.status != "active")
         return rows[offset:offset + limit]
 
+    async def drug_ingredients(self, db: Any, codes: Iterable[str]
+                               ) -> dict[str, frozenset[str]]:
+        return {code: self.world.ingredients.get(code, frozenset({code})) for code in codes}
+
     async def medication(self, db: Any, medication_id: UUID) -> MedicationRow | None:
         found = self._mine(db, self.world.entries.get(medication_id))
         return found or next((r for r in self._signed(db) if r.id == medication_id), None)

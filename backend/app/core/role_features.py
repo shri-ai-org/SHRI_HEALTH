@@ -41,6 +41,10 @@ HOUR = 3600
 #: and billing are off"). A feature must be listed here to be gated.
 FEATURE_DEFAULTS: dict[str, frozenset[str]] = {
     "history-search": frozenset({"MD", "APP", "RN", "MA"}),
+    # The assistant (the AI bubble, D128): on by default for the clinical roles; FD, ADM and
+    # billing only when the clinic's admin switches it on for them. (FD keeps
+    # chart-questions:create for createChartQuestion's scheduling answers.)
+    "assistant": frozenset({"MD", "APP", "RN", "MA"}),
 }
 
 #: Uses per user per hour, for the features that have a limit (D125: 30 history searches).

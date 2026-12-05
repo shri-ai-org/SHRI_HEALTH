@@ -27,6 +27,9 @@ ARG VITE_FEATURE_DEMO_SIGN_IN=off
 # The screens' password help (reset by email): "on" only with SHRI_DEMO=true, where Keycloak's
 # mail goes to Mailpit (deploy.sh); "off" everywhere else.
 ARG VITE_FEATURE_PASSWORD_HELP=off
+# The doctors' portal's D126 dictation fields (browser speech recognition, until Q37): "on" only
+# with SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_DICTATION_FIELDS=off
 WORKDIR /web
 COPY package.json package-lock.json .npmrc tsconfig.json tsconfig.app.json tsconfig.node.json ./
 # The apps import the shared session code (src/api) and the dev proxy's types (dev/).
