@@ -251,6 +251,8 @@ export interface DraftInput {
   reason?: string
   noteToPerformer?: string
   duplicateOverrideReason?: string
+  /** The Copilot answer whose suggested order this draft confirms (D127); MD and APP only. */
+  aiChartAnswerId?: string
 }
 
 export type DraftOutcome = { kind: 'done'; order: OrderView } | { kind: 'problem'; problem: OrderProblem }
@@ -269,6 +271,7 @@ export function draftBody(d: DraftInput): OrderCreate {
     ...(reason ? { reason } : {}),
     ...(note ? { noteToPerformer: note } : {}),
     ...(override ? { duplicateOverrideReason: override } : {}),
+    ...(d.aiChartAnswerId ? { aiChartAnswerId: d.aiChartAnswerId } : {}),
   }
 }
 
@@ -331,5 +334,45 @@ export async function cancelSignedOrder(orderId: string, etag: string, reason: s
     return { kind: 'done', order: toView(res.data as Order) }
   } catch (err) {
     return { kind: 'problem', problem: orderProblem(err) }
+  }
+}
+
+/* ------------------------------------------------ an order the assistant suggested (D127) */
+
+/** The draft a confirmed suggestion makes: routine, the suggestion's words as the reason (3 to 500 characters, else none). */
+export function suggestedDraft(s: { patientId: string; encounterId: string; testId: string; text: string; aiChartAnswerId: string }): DraftInput {
+  const words = s.text.trim().slice(0, 500)
+  return {
+    patientId: s.patientId,
+    encounterId: s.encounterId,
+    testId: s.testId,
+    priority: 'routine',
+    ...(words.length >= 3 ? { reason: words } : {}),
+    aiChartAnswerId: s.aiChartAnswerId,
+  }
+}
+
+const SUGGESTED_KEY = 'shri.orders.suggested-drafts'
+const MAX_SUGGESTED = 100
+
+/**
+ * Drafts this tab made from the assistant's suggestions, by order ID only. `Order` doesn't return
+ * `aiChartAnswerId`, so the Orders page can mark only these until the contract adds it.
+ */
+export function suggestedDraftIds(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(sessionStorage.getItem(SUGGESTED_KEY) ?? '[]')
+    return new Set(Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+export function rememberSuggestedDraft(orderId: string): void {
+  try {
+    const next = [orderId, ...[...suggestedDraftIds()].filter((id) => id !== orderId)].slice(0, MAX_SUGGESTED)
+    sessionStorage.setItem(SUGGESTED_KEY, JSON.stringify(next))
+  } catch {
+    // Without storage the pill is not shown; the draft itself is on the server.
   }
 }

@@ -135,17 +135,21 @@ export function seriesFromLabTrend(t: LabTrend): LabSeries {
 }
 
 /** How a suggested draft is shown: with Confirm, as text only, or not at all. */
-export type ActionView = 'confirm' | 'read-only' | 'hidden'
+export type ActionView = 'confirm' | 'read-only' | 'needs-visit' | 'hidden'
 
 /**
  * Confirm only for MD and APP and only when the server says `canCreateDraft`, and only where the
  * draft's own screen exists: a follow-up opens the visit's follow-up page pre-filled (it needs the
- * visit, D98; without one it isn't shown). Orders and referrals have no screen yet, so they are text.
+ * visit, D98; without one it isn't shown). With VITE_FEATURE_LAB_ORDERS an order becomes a draft on
+ * the open visit; with no visit open it says so. Referrals have no screen yet, so they are text.
  */
-export function actionView(a: SuggestedAction, opts: { prescriber: boolean; encounterId?: string }): ActionView {
+export function actionView(a: SuggestedAction, opts: { prescriber: boolean; encounterId?: string; labOrders?: boolean }): ActionView {
   if (a.kind === 'follow-up') {
     if (!opts.encounterId) return 'hidden'
     return a.canCreateDraft && opts.prescriber && a.followUpWeeks !== undefined ? 'confirm' : 'read-only'
+  }
+  if (a.kind === 'order' && opts.labOrders && a.canCreateDraft && opts.prescriber && a.orderableTestId) {
+    return opts.encounterId ? 'confirm' : 'needs-visit'
   }
   return 'read-only'
 }

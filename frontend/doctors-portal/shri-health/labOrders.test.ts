@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../src/api/client'
-import { showOrdersLink, cancelReasonText, cancelSignedOrder, cancellable, draftBody, draftOrder, signOrder, labOrdersOn, loadVisitOrders, orderProblem, orderRights, problemText, readOrder, readVisit, searchLabTests, toView } from './labOrders'
+import { rememberSuggestedDraft, suggestedDraft, suggestedDraftIds, showOrdersLink, cancelReasonText, cancelSignedOrder, cancellable, draftBody, draftOrder, signOrder, labOrdersOn, loadVisitOrders, orderProblem, orderRights, problemText, readOrder, readVisit, searchLabTests, toView } from './labOrders'
 
 // A visit's lab orders (#486's API): the flag, the rights, the list, one order with its version,
 // and how each answer reads. Plain stand-ins for the generated client. Synthetic only.
@@ -209,5 +209,25 @@ describe('cancel', () => {
   it('sends the reason with If-Match and the key', async () => {
     expect(await cancelSignedOrder('o1', '"5"', 'Patient declined', 'k-2')).toMatchObject({ kind: 'done', order: { tracking: 'cancelled', cancelReason: 'Patient declined' } })
     expect(cancelCalls.at(-1)).toEqual(['o1', { reason: 'Patient declined' }, { 'If-Match': '"5"', 'Idempotency-Key': 'k-2' }])
+  })
+})
+
+describe('a suggested draft', () => {
+  const base = { patientId: 'p1', encounterId: 'enc1', testId: 't1', aiChartAnswerId: 'a1' }
+  it('is routine, with the suggestion as the reason and the answer as provenance', () => {
+    const d = suggestedDraft({ ...base, text: '  Urine albumin-creatinine ratio.  ' })
+    expect(d).toEqual({ ...base, priority: 'routine', reason: 'Urine albumin-creatinine ratio.' })
+    expect(draftBody(d)).toEqual({ ...base, priority: 'routine', reason: 'Urine albumin-creatinine ratio.' })
+  })
+  it('cuts the reason to 500 characters and leaves out a too-short one', () => {
+    expect(suggestedDraft({ ...base, text: 'x'.repeat(600) }).reason).toHaveLength(500)
+    expect(suggestedDraft({ ...base, text: 'ok' })).not.toHaveProperty('reason')
+  })
+  it('remembers drafts made from suggestions by ID only, newest first', () => {
+    sessionStorage.clear()
+    rememberSuggestedDraft('o1')
+    rememberSuggestedDraft('o2')
+    rememberSuggestedDraft('o1')
+    expect([...suggestedDraftIds()]).toEqual(['o1', 'o2'])
   })
 })
