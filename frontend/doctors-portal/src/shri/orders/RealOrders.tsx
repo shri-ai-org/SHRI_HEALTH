@@ -5,7 +5,7 @@
  * chart says "Restricted chart"; a role without `orders:read` sees no orders at all. Never sample
  * data, and nothing is shown from a failed call.
  */
-import { ClipboardList, Info, Lock, Plus, RotateCw, Send, XCircle } from 'lucide-react'
+import { ClipboardList, Info, Lock, Plus, RotateCw, Send, Sparkles, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
@@ -19,6 +19,7 @@ import {
   loadVisitOrders,
   readOrder,
   signOrder,
+  suggestedDraftIds,
   orderRights,
   problemText,
   type ChangeOutcome,
@@ -244,6 +245,9 @@ export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?:
     setDialogText(problemText(p))
   }
 
+  // Drafts this tab made from the assistant's suggestions: the doctor reviews them before signing.
+  const suggested = suggestedDraftIds()
+
   const row = (o: OrderView, i: number) => (
     <li key={o.id} className={cn('flex flex-wrap items-center gap-x-[12px] gap-y-[6px] px-[10px] py-[10px]', i > 0 && 'border-t border-sh-line')}>
       <span className="min-w-0 flex-1 basis-[240px]">
@@ -257,6 +261,11 @@ export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?:
           <PillTag tone={TRACKING_TONES[o.tracking]} size="xs">
             {TRACKING_LABELS[o.tracking]}
           </PillTag>
+          {o.tracking === 'draft' && suggested.has(o.id) && (
+            <PillTag tone="pend" size="xs" icon={Sparkles}>
+              Suggested by the assistant
+            </PillTag>
+          )}
         </span>
         <span className="flex flex-wrap gap-x-[8px] text-[12px] text-sh-text-3">
           {o.orderedAt && <span>{formatClinicDateTime(o.orderedAt)}</span>}

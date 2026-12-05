@@ -246,3 +246,14 @@ describe('cancel', () => {
     expect(screen.queryByRole('button', { name: /Cancel Hemoglobin/ })).toBeNull()
   })
 })
+
+describe('drafts from the assistant', () => {
+  it('marks a draft this tab made from a suggestion, and only that one', async () => {
+    sessionStorage.setItem('shri.orders.suggested-drafts', JSON.stringify(['o1']))
+    await open({ kind: 'ok', patientId: 'p1', orders: [DRAFT, { ...DRAFT, id: 'o4', display: 'TSH' }] })
+    const rows = screen.getAllByRole('listitem')
+    expect(rows[0]?.textContent).toContain('Suggested by the assistant')
+    expect(rows[1]?.textContent).not.toContain('Suggested by the assistant')
+    sessionStorage.clear()
+  })
+})

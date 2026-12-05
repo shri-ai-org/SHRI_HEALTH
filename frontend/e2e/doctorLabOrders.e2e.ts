@@ -93,6 +93,16 @@ test.describe('lab orders on a visit (mocked)', () => {
     expect(urls.filter((u) => /Lipid|A1c|TSH/.test(decodeURIComponent(u)))).toEqual([])
   })
 
+  test('a draft made from the assistant in this tab is marked "Suggested by the assistant"', async ({ page }) => {
+    await page.addInitScript(() => sessionStorage.setItem('shri.orders.suggested-drafts', JSON.stringify(['o1'])))
+    await stubVisit(page, MD, () => ({ status: 200, body: { items: [order({ id: 'o1', display: 'Urine albumin-creatinine ratio' }), order({ id: 'o2', display: 'Lipid panel' })] } }))
+    await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)
+    const list = page.getByRole('list', { name: 'Orders on this visit' })
+    await expect(list.getByRole('listitem').filter({ hasText: 'Urine albumin' }).getByText('Suggested by the assistant')).toBeVisible()
+    await expect(list.getByRole('listitem').filter({ hasText: 'Lipid panel' }).getByText('Suggested by the assistant')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Sign and send Urine albumin-creatinine ratio' })).toBeVisible()
+  })
+
   test('MA reads the list without the New order action', async ({ page }) => {
     await stubVisit(page, MA, () => ({ status: 200, body: { items: [order({ id: 'o2', display: 'Hemoglobin A1c', status: 'active', trackingStatus: 'sent' })] } }))
     await page.goto(`${DOCTORS}/encounter/${ENCOUNTER}/orders`)
