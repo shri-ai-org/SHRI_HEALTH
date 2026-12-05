@@ -41,10 +41,10 @@ HOUR = 3600
 #: and billing are off"). A feature must be listed here to be gated.
 FEATURE_DEFAULTS: dict[str, frozenset[str]] = {
     "history-search": frozenset({"MD", "APP", "RN", "MA"}),
-    # The assistant (the AI bubble): on by default for exactly the roles that hold
-    # chart-questions:create (core/permissions.py), the front desk included for its scheduling
-    # answers; a test keeps the two in step.
-    "assistant": frozenset({"MD", "APP", "RN", "MA", "FD"}),
+    # The assistant (the AI bubble, D128): on by default for the clinical roles; FD, ADM and
+    # billing only when the clinic's admin switches it on for them. (FD keeps
+    # chart-questions:create for createChartQuestion's scheduling answers.)
+    "assistant": frozenset({"MD", "APP", "RN", "MA"}),
 }
 
 #: Uses per user per hour, for the features that have a limit (D125: 30 history searches).

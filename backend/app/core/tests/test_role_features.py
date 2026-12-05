@@ -101,18 +101,21 @@ def test_an_unknown_feature_fails_at_import_time() -> None:
         require_feature("no-such-feature")
 
 
-def test_the_assistant_is_on_by_default_for_exactly_the_roles_that_ask_chart_questions() -> None:
+def test_the_assistant_defaults_are_d128s_clinical_roles() -> None:
+    assert role_features.FEATURE_DEFAULTS["assistant"] == {"MD", "APP", "RN", "MA"}
+    # Every default role can ask at all (chart-questions:create); FD can too, for scheduling
+    # answers, but the assistant stays off for it until the admin switches it on.
     asking = {role for role, granted in ROLE_PERMISSIONS.items()
               if "chart-questions:create" in granted}
-    assert role_features.FEATURE_DEFAULTS["assistant"] == asking
+    assert role_features.FEATURE_DEFAULTS["assistant"] < asking and "FD" in asking
 
 
-@pytest.mark.parametrize("role", ["MD", "APP", "RN", "MA", "FD"])
+@pytest.mark.parametrize("role", ["MD", "APP", "RN", "MA"])
 def test_the_assistant_is_on_for_its_default_roles(role: str) -> None:
     assert _app({role}, feature="assistant").get("/search").status_code == 200
 
 
-@pytest.mark.parametrize("role", ["ADM", "BIL", "CO", "DSP"])
+@pytest.mark.parametrize("role", ["FD", "ADM", "BIL", "CO", "DSP"])
 def test_the_assistant_is_off_for_every_other_role(role: str) -> None:
     answer = _app({role}, feature="assistant").get("/search")
     assert answer.status_code == 403
@@ -125,11 +128,11 @@ def test_the_assistant_has_no_hourly_limit() -> None:
         assert client.get("/search").status_code == 200
 
 
-def test_a_clinic_can_switch_the_assistant_off_for_a_role() -> None:
-    class NoFrontDesk:
+def test_a_clinic_can_switch_the_assistant_on_or_off_for_a_role() -> None:
+    class FrontDeskOnNurseOff:
         async def enabled_roles(self, tenant_id: UUID, feature: str) -> frozenset[str] | None:
-            return frozenset({"MD"}) if feature == "assistant" else None
+            return frozenset({"MD", "FD"}) if feature == "assistant" else None
 
-    set_switches(NoFrontDesk())
-    assert _app({"FD"}, feature="assistant").get("/search").status_code == 403
-    assert _app({"MD"}, feature="assistant").get("/search").status_code == 200
+    set_switches(FrontDeskOnNurseOff())
+    assert _app({"FD"}, feature="assistant").get("/search").status_code == 200
+    assert _app({"RN"}, feature="assistant").get("/search").status_code == 403
