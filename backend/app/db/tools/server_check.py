@@ -99,7 +99,7 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
     the clinic's own day, in its zone; a test passes the seed's own `day` (demo.DEMO_DAY), so a
     session that runs past midnight in San Jose still counts the day the seed booked."""
     from app.core.deps import CLINIC_A, FACILITY_A
-    from app.db.seed import demo, history, results
+    from app.db.seed import demo, history, results, starter
     from app.db.seed.starter import PRACTITIONER, sid
 
     clinic = f"'{CLINIC_A}'::uuid"
@@ -109,6 +109,11 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
     accounts = [(demo.DEMO_PATIENT_SUBJECT, demo.DEMO_PORTAL_PATIENT),
                 *((subject, n) for _, n, _, subject in demo.PORTAL_USERS)]
     pairs = ", ".join(f"('{s}', '{sid(demo.PATIENT, n)}')" for s, n in accounts)
+    # Whom the demo shows by name: the named patients (not the 500), the providers, the staff.
+    named = ", ".join(f"'{sid(demo.PATIENT, p.n)}'" for p in demo.PATIENTS)
+    providers = ", ".join(f"'{sid(PRACTITIONER, i)}'"
+                          for i in range(1, len(starter.PROVIDERS) + 1))
+    staff = ", ".join(f"'{sid(demo.DEMO_USER, n)}'" for n, *_ in demo.DEMO_USERS)
 
     def short_of(expected: dict[int, int], category_table: str, category: str,
                  extra: str = "") -> str:
@@ -163,6 +168,14 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
         Check("the 11 shown patients",
               f"SELECT count(*) FROM clinical.patient WHERE id IN ({shown})",
               str(len(demo.SHOWN_PATIENTS)), fix=RESET),
+        # Realistic invented names (D112 as amended): a server seeded before the rename keeps
+        # the old names with digits, since the additive seed never changes a row it finds.
+        Check("no seeded patient or practitioner name contains a digit",
+              "SELECT (SELECT count(*) FROM clinical.human_name WHERE (patient_id IN "
+              f"({named}) OR practitioner_id IN ({providers})) AND (family ~ '[0-9]' "
+              "OR array_to_string(given, ' ') ~ '[0-9]')) + (SELECT count(*) FROM "
+              f"admin.app_user WHERE id IN ({staff}) AND display_name ~ '[0-9]')", "0",
+              fix=RESET),
         Check("portal accounts active on their charts",
               "SELECT count(*) FROM admin.portal_account WHERE status = 'active' AND "
               f"(keycloak_user_id::text, patient_id::text) IN ({pairs})", str(len(accounts)),
