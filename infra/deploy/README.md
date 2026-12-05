@@ -259,6 +259,15 @@ On a demo host, the mail Keycloak sends (password reset, for the screens' passwo
   Then open `https://dep.shri-ai.org/mail/`. It is the host's Nginx rather than our edge because only the host's Nginx can reach Mailpit's port on `127.0.0.1`, and our edge serves every demo and non-demo host alike.
 - **A host of our own** (the laptop): no public path. Open `http://127.0.0.1:8025/mail/` on the laptop, or over an SSH tunnel (`ssh -L 8025:127.0.0.1:8025 …`), as for Keycloak's admin console.
 
+## Restore drill
+
+```bash
+infra/deploy/restore.sh --check /etc/shri/deploy.env            # the newest backup
+infra/deploy/restore.sh --check /etc/shri/deploy.env FILE.dump  # or this one
+```
+
+Restores a backup of the application database into a throwaway database (`shri_restore_check_<time>`), runs `server_check` against it (the Alembic head, pgvector, forced row security on every clinic table, C.UTF-8, no role bypassing row security, the patient count: set `SERVER_CHECK_PATIENTS` to the count the backup should hold), then drops it, whatever happened. **The live database is never touched.** It uses Anand's `restore_db.sh` and `server_check` (`backend/app/db/tools`). Backups are `backup_db.sh` dumps in `SHRI_BACKUP_DIR` (default `SHRI_STATE_DIR/backups`); with none, it says so and stops. A backup from an older release fails on the Alembic head, by design: restore drills check what this release would run on.
+
 ## Admin access
 
 - **SSH:** only from `admin_cidr` (OpenTofu, below), with the administrator's key.
