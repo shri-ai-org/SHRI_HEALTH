@@ -16,8 +16,9 @@ HTML or Markdown on screen (the screen renders blocks with its own components).
 
 The readers themselves are wired in api.py (``assistant_readers``); this module holds the rules:
 which intents a page may ask, the blocks, the counts-only narrative, and the stored answer, which
-its requester reads back with every patient on it checked again (D37). Patient mode is answered
-with ``unavailable`` until its readers land (care gaps, medication rules, lab trend).
+its requester reads back with every patient on it checked again (D37). Patient mode names in
+``unavailable`` what its readers can't give yet (care gaps, medication rules); the lab trend is
+read from the observations (db/timeline.lab_series, #485).
 """
 
 from __future__ import annotations

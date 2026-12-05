@@ -11,7 +11,8 @@ import type { ReactNode, Ref } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import type { AiSourceLink, AnswerBlock, AnswerLink, AssistantAnswer, SuggestedAction } from '../../../../src/api/generated/model'
-import { actionView, routeForAnswerLink, seriesFromLabTrend, shownBlocks } from '../../../shri-health/copilot'
+import { actionView, routeForAnswerLink, seriesFromLabTrend, shownBlocks, type ActionView } from '../../../shri-health/copilot'
+import { labOrdersOn } from '../../../shri-health/labOrders'
 import { cn } from '../lib/cn'
 import { TrendPanel } from '../record/LabTrendCard'
 import { Icon, PillTag } from '../ui/primitives'
@@ -132,7 +133,7 @@ function Block({ b, prescriber, encounterId, onOpen, onSource }: { b: AnswerBloc
       return s.readings.length > 1 ? <TrendPanel s={s} /> : <p className="text-[13px] text-sh-text-2">{s.readings.length === 1 ? `${s.name}: one result so far.` : `No ${s.name} results in the chart.`}</p>
     }
     case 'actions': {
-      const shown = b.actions!.map((a) => ({ a, view: actionView(a, { prescriber, encounterId }) })).filter((x): x is { a: SuggestedAction; view: 'confirm' | 'read-only' } => x.view !== 'hidden')
+      const shown = b.actions!.map((a) => ({ a, view: actionView(a, { prescriber, encounterId, labOrders: labOrdersOn() }) })).filter((x): x is { a: SuggestedAction; view: Exclude<ActionView, 'hidden'> } => x.view !== 'hidden')
       if (shown.length === 0) return null
       return (
         <section aria-label="Suggested drafts" className="flex flex-col gap-[6px]">
