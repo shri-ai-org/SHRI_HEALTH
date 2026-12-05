@@ -59,3 +59,48 @@ test('MOCKED: a role whose AI is switched off loses the AI part; loading says so
   await expect(page.getByText('The assistant isn’t turned on for your role.', { exact: false })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Ask the assistant' })).toHaveCount(0)
 })
+
+test('MOCKED: dashboard mode draws a table, a prioritized list and patient cards that open the chart', async ({ page }) => {
+  await page.goto(PREVIEW)
+  await page.getByRole('radio', { name: 'Dashboard mode (no chart open)' }).check()
+  const panel = page.getByRole('region', { name: 'Assistant' })
+  await panel.getByRole('button', { name: 'What’s pending for me?' }).click()
+  await expect(panel.getByText(/You have 6 visits today/)).toBeVisible()
+  await expect(panel.getByRole('columnheader', { name: 'Status' })).toBeVisible()
+  await expect(panel.getByText('High priority')).toHaveCount(2)
+  await expect(panel.getByText('Not included: messages.')).toBeVisible()
+  await panel.getByRole('button', { name: 'Open Avery Sample’s chart' }).click()
+  await expect(page).toHaveURL(/\/patient\/00000000-0000-4000-8000-0000000d0a02$/)
+})
+
+test('MOCKED: dashboard mode says "Not in the chart" and each refusal, as patient mode does', async ({ page }) => {
+  await page.goto(PREVIEW)
+  await page.getByRole('radio', { name: 'Dashboard mode (no chart open)' }).check()
+  await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('Anything about the weather?')
+  await page.getByRole('textbox', { name: 'Ask the assistant' }).press('Enter')
+  await expect(page.getByText('Not in the chart.')).toBeVisible()
+  await page.getByRole('radio', { name: '403 Restricted chart' }).check()
+  await page.getByRole('button', { name: 'Summarize my day' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Restricted chart. Open it through break-glass on the record to ask about it.')
+})
+
+test('MOCKED: with the dictation flag on, the question box has the mic, and leaving the box stops it', async ({ page }) => {
+  await page.addInitScript(() => {
+    class StandIn {
+      lang = 'en-US'; continuous = true; interimResults = true; maxAlternatives = 1
+      onresult: ((e: unknown) => void) | null = null; onerror: ((e: unknown) => void) | null = null; onend: (() => void) | null = null
+      start() {}
+      stop() { setTimeout(() => this.onend?.(), 10) }
+      abort() {}
+    }
+    const g = globalThis as unknown as { navigator: { mediaDevices: { getUserMedia: () => Promise<unknown> } }; AudioContext: new () => { createMediaStreamDestination: () => { stream: unknown } } }
+    Object.assign(globalThis, { SpeechRecognition: StandIn, webkitSpeechRecognition: StandIn })
+    g.navigator.mediaDevices.getUserMedia = async () => new g.AudioContext().createMediaStreamDestination().stream
+  })
+  await page.goto(PREVIEW)
+  const panel = page.getByRole('region', { name: 'Assistant' })
+  await panel.getByRole('button', { name: 'Dictate into ask the assistant' }).click()
+  await expect(panel.getByRole('button', { name: 'Stop dictating into ask the assistant' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Loading' }).focus()
+  await expect(panel.getByRole('button', { name: 'Dictate into ask the assistant' })).toBeVisible()
+})

@@ -387,6 +387,34 @@ class ChartAnswer(Out):
     created_at: datetime
 
 
+class AssistantQuestionCreate(Closed):
+    """ai.yaml AssistantQuestionCreate (D128). The question is never logged."""
+    question: Annotated[str, StringConstraints(min_length=1, max_length=1000)]
+    intent: Annotated[str, StringConstraints(max_length=32)] | None = None
+    patient_id: UUID | None = None
+    encounter_id: UUID | None = None
+    lab_code: Annotated[str, StringConstraints(max_length=10,
+                                               pattern=r"^[0-9]{1,7}-[0-9]$")] | None = None
+    date_from: Date | None = None
+    date_to: Date | None = None
+
+
+class AssistantAnswer(Out):
+    """ai.yaml AssistantAnswer: typed blocks, already in the contract's field names."""
+    id: UUID
+    mode: Literal["dashboard", "patient"]
+    intent: str
+    patient_id: UUID | None = None
+    encounter_id: UUID | None = None
+    question: str
+    blocks: list[dict[str, Any]]
+    unavailable: list[str]
+    insufficient_evidence: bool
+    ai_generated: Literal[True] = True
+    generated_by: AiGeneratedBy
+    created_at: datetime
+
+
 class SuggestedQuestion(Out):
     question: str
     intent: str

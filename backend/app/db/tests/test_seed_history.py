@@ -40,7 +40,9 @@ SELECT (SELECT count(*) FROM clinical.condition WHERE subject_patient_id = :p),
        (SELECT count(*) FROM clinical.family_member_history WHERE patient_id = :p),
        (SELECT count(*) FROM clinical.procedure WHERE subject_patient_id = :p),
        (SELECT count(*) FROM clinical.composition WHERE subject_patient_id = :p
-          AND status = 'final')
+          AND status = 'final'),
+       (SELECT count(*) FROM clinical.immunization WHERE patient_id = :p
+          AND status = 'completed')
 """
 
 
@@ -96,16 +98,18 @@ def _observations(n: int, h: history.History) -> int:
 
 def _expected(n: int, h: history.History) -> tuple[int, ...]:
     """problems and visit diagnoses, allergies, meds, finished visits (the doctor's, and a
-    nurse visit for every other reading), observations, family, surgery, signed notes."""
+    nurse visit for every other reading), observations, family, surgery and coded exams,
+    signed notes, immunizations."""
     return (len(h.problems) + sum(len(v.diagnoses) for v in h.visits), len(h.allergies),
             0 if h.prescribed else len(h.medications), len(history.VITALS[n]),
             _observations(n, h), len(h.family),
-            len(h.surgeries), len(h.visits))
+            len(h.surgeries) + len(h.exams), len(h.visits), len(h.vaccines))
 
 
 def test_each_history_patient_has_a_vitals_series() -> None:
     """Six to eight readings in the year before the demo (20 Nov), oldest first, one on each
-    visit's day (with its temperature) and none in the future; SpO2 only for asthma and COPD."""
+    visit's day (with its temperature) and none in the future; SpO2 only for asthma and COPD.
+    Robert Miller's also go back to his first visit, in November 2023."""
     asthma_or_copd = {n for n, h in history.HISTORY.items()
                       if any((c.code.code or "")[:3] in ("J44", "J45") for c in h.problems)}
     assert set(history.VITALS) == set(history.HISTORY) and asthma_or_copd == {4, 7}
@@ -113,7 +117,8 @@ def test_each_history_patient_has_a_vitals_series() -> None:
         days = [r.day for r in readings]
         in_the_year = [d for d in days if d >= dt.date(2025, 11, 20)]
         assert 6 <= len(in_the_year) <= 8 and days == sorted(set(days)), n
-        assert all(dt.date(2025, 11, 1) <= d < dt.date(2026, 11, 11) for d in days), n
+        first = dt.date(2023, 11, 14) if n == 2 else dt.date(2025, 11, 1)
+        assert all(first <= d < dt.date(2026, 11, 11) for d in days), n
         visits = {v.day for v in history.HISTORY[n].visits}
         assert visits <= set(days), n
         assert all((r.temperature_f is not None) == (r.day in visits) for r in readings), n
@@ -122,12 +127,17 @@ def test_each_history_patient_has_a_vitals_series() -> None:
 
 
 def test_the_trends_fit_the_conditions() -> None:
-    def first_last(n: int, value: Any) -> tuple[Any, Any]:
-        return value(history.VITALS[n][0]), value(history.VITALS[n][-1])
+    def first_last(n: int, value: Any, since: dt.date = dt.date(2025, 11, 1)) -> tuple[Any, Any]:
+        readings = [r for r in history.VITALS[n] if r.day >= since]
+        return value(readings[0]), value(readings[-1])
 
-    systolic = first_last(2, lambda r: r.bp[0])
+    systolic = first_last(2, lambda r: r.bp[0])        # from December 2025, on treatment
     assert systolic[0] >= 140 > 130 >= systolic[1]                   # to goal on treatment
     assert first_last(2, lambda r: r.weight_lb)[1] < first_last(2, lambda r: r.weight_lb)[0]
+    # Before it, from November 2023: blood pressure and weight drift up after he retires.
+    before = [r for r in history.VITALS[2] if r.day <= dt.date(2025, 12, 9)]
+    assert [r.bp[0] for r in before] == sorted(r.bp[0] for r in before)
+    assert before[0].bp == (132, 82) and before[-1].bp == (148, 90)
     assert first_last(4, lambda r: r.spo2) == (95, 98)                 # the controller
     rates = first_last(6, lambda r: r.heart_rate)
     assert rates[1] <= rates[0] - 10                                   # propranolol
@@ -137,7 +147,7 @@ def test_the_trends_fit_the_conditions() -> None:
 
 def test_each_demo_patient_gets_their_history_once(seeded: None,
                                                    admin_engine: Engine) -> None:
-    nothing = (0,) * 8
+    nothing = (0,) * 9
     expected = {p.n: _expected(p.n, history.HISTORY[p.n]) if p.history else nothing
                 for p in demo.PATIENTS}           # 1, the demo visit's patient, and 8 to 12
     assert {n: _counts(admin_engine, n) for n in expected} == expected
@@ -279,3 +289,105 @@ def test_each_medication_is_recorded_at_its_visits_start_as_a_synthetic_import(
     assert len(rows) == sum(len(h.medications) for h in history.HISTORY.values()
                             if not h.prescribed)
     assert {tuple(r) for r in rows} == {(True, True, True, history.IMPORT_REASON)}
+
+
+def test_roberts_notes_tell_his_story_and_document_no_missing_exam_or_vaccine() -> None:
+    """The story's note changes (~/shri-notes/robert-miller-story.md, 1 Dec): no note says an
+    exam or a vaccine was done that the coded records don't have, and each lab or
+    point-of-care HbA1c is called what it is."""
+    h = history.HISTORY[2]
+    notes = {v.day: " ".join((v.subjective, v.objective, v.assessment, v.plan, v.instructions))
+             for v in h.visits}
+    assert sorted(notes) == [dt.date(2023, 11, 14), dt.date(2024, 5, 21), dt.date(2024, 11, 19),
+                             dt.date(2025, 6, 10), dt.date(2025, 12, 9), dt.date(2026, 3, 10),
+                             dt.date(2026, 6, 16), dt.date(2026, 9, 15)]
+    every = " ".join([*notes.values(), *(p.note for p in h.problems)]).lower()
+    for gone in ("feet intact", "eye exam done", "influenza vaccine given", "(august 2026)",
+                 "ldl 66", "goal under 70", "point-of-care a1c 7.9", "point-of-care a1c 7.2",
+                 "home blood pressure 140s"):
+        assert gone not in every, gone
+    for day, said in ((dt.date(2025, 12, 9), "HbA1c 7.9% (lab)"),
+                      (dt.date(2025, 12, 9), "Missed the September recheck. Misses atorvastatin "
+                                             "some evenings."),
+                      (dt.date(2025, 12, 9), "GLP-1 RA or SGLT2 inhibitor discussed; he prefers "
+                                             "to titrate metformin first."),
+                      (dt.date(2026, 3, 10), "Now taking atorvastatin every day."),
+                      (dt.date(2026, 3, 10), "Point-of-care A1c 7.4%"),
+                      (dt.date(2026, 6, 16), "HbA1c 7.2% (lab)"),
+                      (dt.date(2026, 6, 16), "LDL 92 on 20 mg."),
+                      (dt.date(2026, 9, 15), "Eye exam not booked yet; last one September 2024."),
+                      (dt.date(2026, 9, 15), "LDL 81 mg/dL"),
+                      (dt.date(2026, 9, 15), "Not yet vaccinated this season."),
+                      (dt.date(2026, 9, 15), "Next visit in about three months."),
+                      (dt.date(2024, 11, 19), "Dilated eye exam 24 Sep 2024: no retinopathy."),
+                      (dt.date(2025, 6, 10), "HbA1c 7.6%, slightly above goal: diet, recheck in "
+                                             "3 months.")):
+        assert said in notes[day], (day, said)
+    # Only the 2023 visit examined his feet, and only the 2024 one gave a vaccine.
+    assert [d for d, t in notes.items() if "monofilament" in t] == [dt.date(2023, 11, 14)]
+    assert [d for d, t in notes.items() if "vaccine (PCV20) given" in t] == [
+        dt.date(2024, 11, 19)]
+    assert {(e.code.code, e.day) for e in h.exams} == {
+        ("401191002", dt.date(2023, 11, 14)), ("36228007", dt.date(2024, 9, 24)),
+        ("73761001", dt.date(2019, 4, 16))}
+    assert {(v.code.code, v.day) for v in h.vaccines} == {
+        ("135", dt.date(2025, 10, 7)), ("216", dt.date(2024, 11, 19))}
+    assert all(not hh.exams and not hh.vaccines for n, hh in history.HISTORY.items() if n != 2)
+
+
+def test_roberts_exams_and_vaccines_are_written_as_the_care_gap_rules_read_them(
+        seeded: None, admin_engine: Engine) -> None:
+    """Completed, coded, dated in the clinic's zone, each with its note and a "synthetic demo
+    import" Provenance; at the visit of its day (the foot exam, PCV20) or at none (outside)."""
+    with admin_engine.connect() as c:
+        rows = c.execute(text(
+            "SELECT 'Procedure' AS kind, p.code_system AS sys, p.code_code AS code, "
+            "(p.performed_date_time AT TIME ZONE 'America/Los_Angeles')::date AS day, "
+            "p.encounter_id IS NOT NULL AS at_visit, p.status, "
+            "(SELECT count(*) FROM clinical.annotation a WHERE a.procedure_id = p.id) AS notes, "
+            "(SELECT pv.reason_text FROM clinical.provenance pv WHERE pv.target_id = p.id) AS why "
+            "FROM clinical.procedure p WHERE p.subject_patient_id = :p "
+            "AND p.category_code IS NULL "
+            "UNION ALL SELECT 'Immunization', i.vaccine_code_system, i.vaccine_code_code, "
+            "(i.occurrence_date_time AT TIME ZONE 'America/Los_Angeles')::date, "
+            "i.encounter_id IS NOT NULL, i.status, "
+            "(SELECT count(*) FROM clinical.annotation a WHERE a.immunization_id = i.id), "
+            "(SELECT pv.reason_text FROM clinical.provenance pv WHERE pv.target_id = i.id) "
+            "FROM clinical.immunization i WHERE i.patient_id = :p"),
+            {"p": sid(demo.PATIENT, 2)}).all()
+    sct, cvx = "http://snomed.info/sct", "http://hl7.org/fhir/sid/cvx"
+    assert {tuple(r) for r in rows} == {
+        ("Procedure", sct, "401191002", dt.date(2023, 11, 14), True, "completed", 1,
+         history.IMPORT_REASON),
+        ("Procedure", sct, "36228007", dt.date(2024, 9, 24), False, "completed", 1,
+         history.IMPORT_REASON),
+        ("Procedure", sct, "73761001", dt.date(2019, 4, 16), False, "completed", 1,
+         history.IMPORT_REASON),
+        ("Immunization", cvx, "135", dt.date(2025, 10, 7), False, "completed", 1,
+         history.IMPORT_REASON),
+        ("Immunization", cvx, "216", dt.date(2024, 11, 19), True, "completed", 1,
+         history.IMPORT_REASON)}
+
+
+def test_roberts_june_2025_recheck_is_3_months_and_september_has_no_visit(
+        seeded: None, admin_engine: Engine) -> None:
+    """The June 2025 note asks for a recheck in 3 months; he missed it, so there is no visit or
+    booking in September 2025 and the request is booked as the December visit."""
+    with admin_engine.connect() as c:
+        rows = c.execute(text(
+            "SELECT (e.period_start AT TIME ZONE 'America/Los_Angeles')::date AS day, "
+            "f.interval_value, f.interval_unit, f.status, "
+            "(b.start AT TIME ZONE 'America/Los_Angeles')::date AS booked "
+            "FROM clinical.encounter_follow_up f JOIN clinical.encounter e "
+            "ON e.id = f.encounter_id LEFT JOIN clinical.appointment b "
+            "ON b.id = f.booked_appointment_id WHERE f.patient_id = :p ORDER BY 1"),
+            {"p": sid(demo.PATIENT, 2)}).all()
+        september = c.execute(text(
+            "SELECT count(*) FROM clinical.appointment WHERE subject_patient_id = :p "
+            "AND start >= '2025-09-01' AND start < '2025-10-01'"),
+            {"p": sid(demo.PATIENT, 2)}).scalar_one()
+    june = next(r for r in rows if r.day == dt.date(2025, 6, 10))
+    assert (june.interval_value, june.interval_unit, june.status, june.booked) == (
+        3, "month", "booked", dt.date(2025, 12, 9))
+    assert september == 0
+    assert [r.interval_value for r in rows] == [6, 6, 6, 3, 3, 3, 3, 3]

@@ -240,11 +240,14 @@ def test_each_history_patients_conditions() -> None:
     assert problems == {2: {"I10", "E11.9", "E78.5", "Z87.891"}, 3: {"M54.50", "G89.29"},
                         4: {"J45.40", "J30.2"}, 5: {"C50.912", "Z92.3", "Z79.811"},
                         6: {"G43.009"}, 7: {"J44.9", "M17.0", "Z87.891"}}
-    for h in history.HISTORY.values():
-        assert 3 <= len(h.visits) <= 4 and h.allergies and h.medications
+    for n, h in history.HISTORY.items():     # Robert Miller: three years, from November 2023
+        first, visits = ((dt.date(2023, 11, 14), (8, 8)) if n == 2
+                         else (dt.date(2025, 11, 11), (3, 4)))
+        assert visits[0] <= len(h.visits) <= visits[1] and h.allergies and h.medications
         assert h.family and h.surgeries
         assert len({v.day for v in h.visits}) == len(h.visits)
-        assert all(dt.date(2025, 11, 11) <= v.day < demo.DEMO_DAY for v in h.visits)
+        assert [v.day for v in h.visits] == sorted(v.day for v in h.visits)
+        assert all(first <= v.day < demo.DEMO_DAY for v in h.visits)
 
 
 def test_the_portal_accounts_have_their_posted_ids() -> None:
