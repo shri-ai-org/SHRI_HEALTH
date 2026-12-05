@@ -332,16 +332,20 @@ _COMPARE = {
     "eq": "(x.vc IS NULL AND x.v = {v})",
 }
 
+# A visit with no facility (an unscheduled telephone or documentation-only visit, D16) counts
+# too: its window is in the clinic's zone, and its chart is still scoped by the user's facilities.
 _VISIT = """
 SELECT {chart} AS chart_id, e.id AS record_id
-FROM clinical.encounter e JOIN admin.facility vf ON vf.id = e.ext_facility_id
+FROM clinical.encounter e LEFT JOIN admin.facility vf ON vf.id = e.ext_facility_id
 WHERE e.status NOT IN ('entered-in-error', 'cancelled')
-  AND e.ext_facility_id = ANY(CAST(:facilities AS uuid[]))
+  AND (e.ext_facility_id IS NULL OR e.ext_facility_id = ANY(CAST(:facilities AS uuid[])))
   AND (CAST(:visit_from AS date) IS NULL
-       OR (coalesce(e.period_start, e.created_at) AT TIME ZONE vf.timezone)::date
+       OR (coalesce(e.period_start, e.created_at)
+           AT TIME ZONE coalesce(vf.timezone, (SELECT name FROM zone)))::date
           >= CAST(:visit_from AS date))
   AND (CAST(:visit_to AS date) IS NULL
-       OR (coalesce(e.period_start, e.created_at) AT TIME ZONE vf.timezone)::date
+       OR (coalesce(e.period_start, e.created_at)
+           AT TIME ZONE coalesce(vf.timezone, (SELECT name FROM zone)))::date
           <= CAST(:visit_to AS date))
   AND NOT (e.meta_security && CAST(:hidden AS varchar[]))
   AND EXISTS (SELECT 1 FROM clinical.encounter_reason r WHERE r.encounter_id = e.id

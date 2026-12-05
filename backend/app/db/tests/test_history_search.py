@@ -456,6 +456,33 @@ async def test_visit_reasons_within_the_visit_window_in_the_facilitys_zone(
     assert page.audit_criteria["visitReasonsFrom"] == "2026-10-26"
 
 
+async def test_a_visit_with_no_facility_matches_in_the_clinics_zone(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    """D16's unscheduled visits have no facility (Thulasi's and Vimal's review of #529): their
+    reasons still match, with the window in the clinic's zone. 05:00 UTC on 27 October is still
+    26 October in Los Angeles; the chart stays scoped by its visit at the user's facility."""
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE admin.tenant SET timezone = 'America/Los_Angeles' WHERE id = :t"),
+                  {"t": clinic["tenant"]})
+    pid, _ = await _patient(database, clinic, "Abbott", "Ann")
+    async with session(database, clinic) as s:
+        call = await STORE.create_encounter(s, fs.EncounterIn(
+            patient_id=pid, facility_id=clinic["facility"], class_code="VR",
+            started_at=dt.datetime(2026, 10, 27, 5, tzinfo=dt.UTC),
+            participants=(fs.ParticipantIn(practitioner_id=clinic["practitioner"]),),
+            reasons=(fs.Coded(text="Knee pain"),)))
+        await s.commit()
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE clinical.encounter SET ext_facility_id = NULL WHERE id = :e"),
+                  {"e": call.id})
+    day = dt.date(2026, 10, 26)
+    assert await _ids(database, clinic, F(visit_reasons=("knee",))) == {pid}
+    assert await _ids(database, clinic, F(visit_reasons=("knee",), visit_reasons_from=day,
+                                          visit_reasons_to=day)) == {pid}
+    assert await _ids(database, clinic, F(visit_reasons=("knee",),
+                                          visit_reasons_from=day + dt.timedelta(1))) == set()
+
+
 # ====================================================================== scope
 async def test_a_restricted_chart_is_neither_listed_nor_counted(
         database: Database, clinic: dict[str, Any]) -> None:
