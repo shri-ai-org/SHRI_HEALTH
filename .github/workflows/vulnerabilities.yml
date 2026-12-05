@@ -1,0 +1,66 @@
+# Known-vulnerability scan of every lockfile with Trivy (Apache-2.0, D75): the backend's hashed
+# Python locks and the npm lockfiles. Fails on HIGH and CRITICAL advisories. The Trivy binary is
+# downloaded from its release and checked against the published SHA-256, as the secret scan does
+# for gitleaks, so no third-party Action runs. An advisory that can't be fixed yet goes in
+# .trivyignore with its reason, its owner and a date to look again.
+name: vulnerabilities
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'backend/requirements*.lock'
+      - '**/package-lock.json'
+      - '.trivyignore'
+      - '.github/workflows/vulnerabilities.yml'
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 3 * * 1'  # weekly: new advisories against lockfiles that didn't change
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vulnerabilities-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  trivy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TRIVY_VERSION: 0.76.2
+      TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  # Linux-64bit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Trivy (checksum-verified)
+        run: |
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$archive"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" trivy
+
+      - name: Collect the lockfiles
+        # Trivy reads Python requirements by name, so each hashed lock is copied as a
+        # requirements.txt; each npm lockfile goes with its package.json.
+        run: |
+          scan="$RUNNER_TEMP/scan"
+          mkdir -p "$scan/backend" "$scan/backend-dev"
+          cp backend/requirements.lock "$scan/backend/requirements.txt"
+          cp backend/requirements-dev.lock "$scan/backend-dev/requirements.txt"
+          git ls-files '*package-lock.json' | while read -r lock; do
+            dir="$scan/npm/$(dirname "$lock")"
+            mkdir -p "$dir"
+            cp "$lock" "$dir/package-lock.json"
+            cp "$(dirname "$lock")/package.json" "$dir/package.json"
+          done
+
+      - name: Scan (fails on HIGH and CRITICAL)
+        run: |
+          "$RUNNER_TEMP/trivy" fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
+            --ignorefile .trivyignore --no-progress "$RUNNER_TEMP/scan"
