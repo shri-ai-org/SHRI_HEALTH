@@ -605,7 +605,7 @@ def test_a_suggested_order_is_a_draft_only_md_or_app_confirms(
 def test_a_suggested_order_needs_the_callers_own_answer_about_the_patient(
         client: Any, practice: Practice, lab: Lab, users: dict[str, CurrentUser]) -> None:
     kaia = practice.patients["kaia"]
-    others = [_answer(practice, users["app"], kaia), str(uuid.uuid4()),
+    others = [_answer(practice, users["rn"], kaia), str(uuid.uuid4()),
               _answer(practice, users["md"], next(p for n, p in practice.patients.items()
                                                   if n != "kaia"))]
     for answer in others:  # another clinician's, an unknown one, another patient's
