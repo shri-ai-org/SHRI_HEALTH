@@ -72,13 +72,15 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | history patients short of their imaging reports | `0` | The same | The same |
 | history patients short of their vital signs | `0` | The same | The same |
 | the alert scenarios (James aspirin; Robert amoxicillin and metformin) | `3` | The same | The same |
+| Robert Miller has 8 HbA1c values | `8` | A seed older than his 2023–2025 story (1 Dec), or `up` only | Reset |
+| Robert Miller has 4 open care gaps as of the demo day | `4` (on 15 Dec 2026, the demo day: eye exam, urine ACR, foot exam, influenza vaccine); `SKIP … n/a: care_gaps not installed (#484)` until #484 is merged | The same | Reset; if it stays, Anand |
 
 ## The shown patients
 
 | Patient | What's there |
 |---|---|
 | **Kaia401 Lindgren118** | The demo visit's new patient, booked right after Linda; demo.patient's portal account |
-| **Robert Miller** | Diabetes, hypertension, high cholesterol; amoxicillin allergy; metformin, lisinopril, atorvastatin; 11 lab reports |
+| **Robert Miller** | The clinician AI workspace's patient: three years of diabetes, hypertension and high cholesterol care (eight visits from November 2023); amoxicillin allergy; metformin, lisinopril, atorvastatin; 25 lab reports, 8 HbA1c values (2 point-of-care); a foot exam (2023), an eye exam (2024), a colonoscopy (2019), influenza (Oct 2025) and PCV20 (2024) vaccines; 4 open care gaps on 15 Dec 2026 (the demo day) |
 | **Linda Thompson** | Chronic low back pain; 5 lab reports, a lumbar spine MRI; a portal account |
 | **James Wilson** | Asthma; aspirin allergy; 6 lab reports, a chest X-ray; a portal account |
 | **Patricia Davis** | Breast cancer on anastrozole; 8 lab reports, a mammogram and a bone density scan |
@@ -86,7 +88,7 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | **Maria Gonzalez** | COPD and knee osteoarthritis; 2 lab reports, a chest X-ray and knee X-rays; a portal account |
 | Emily Carter, Daniel Brooks, Sofia Ramirez, Michael Chen, Aisha Johnson | Registration and insurance only, no clinical history, by design |
 
-**Seeded results:** 42 studies for the six history patients, each ordered at a past visit and reported a few hours after collection. Lab results carry UCUM units, reference ranges and `H`/`L` flags. Imaging reports are text only: the impression plus the technique and findings, with no images. The screens show each code's short clinical name ("Lipid panel", "LDL cholesterol (calculated)"); the coding keeps the LOINC code and its long name.
+**Seeded results:** 69 studies for the six history patients, each ordered at a past visit and reported a few hours after collection; Robert Miller's two point-of-care HbA1c tests ten minutes after, by the practice, and the draws his notes quote on the morning of the visit, reported before the note is signed. Lab results carry UCUM units, reference ranges and `H`/`L` flags. Imaging reports are text only: the impression plus the technique and findings, with no images. The screens show each code's short clinical name ("Lipid panel", "LDL cholesterol (calculated)"); the coding keeps the LOINC code and its long name.
 
 ## The three alert scenarios (prescribing, as demo.doctor)
 

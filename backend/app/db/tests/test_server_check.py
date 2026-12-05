@@ -139,6 +139,55 @@ def test_lindas_prescriptions_fail_when_they_are_the_old_reported_ones(
         "reset needed")
 
 
+def test_roberts_hba1c_and_care_gap_lines(
+        admin_engine: Engine, migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On the seed, Robert Miller has his 8 HbA1c values. His care-gap line counts 4 open gaps
+    on 15 Dec 2026 once admin.care_gaps() exists (#484, migration 0034); before that, it says
+    so and is not a failure."""
+    from sqlalchemy.orm import Session
+
+    from app.db.seed import demo
+    from app.db.tests.test_seed_results import _load
+
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    with Session(migrator_engine) as db, db.begin():
+        demo.load_demo(db)
+    _load()
+    lines = {c.name: c for c in sc.demo_checks(demo.DEMO_DAY)}
+    a1c = lines["Robert Miller has 8 HbA1c values"]
+    gaps = lines["Robert Miller has 4 open care gaps as of the demo day"]
+    assert "DATE '2026-12-15'" in gaps.sql and "('due', 'overdue')" in gaps.sql
+    with admin_engine.connect() as conn:
+        installed = conn.execute(text(sc.CARE_GAPS[0])).scalar_one()
+        got = dict((c.name, v) for c, v in sc.run(conn, [a1c, gaps]))
+    assert got[a1c.name] == "8" and a1c.passes("8") and not a1c.passes("3")
+    if installed:
+        assert got[gaps.name] == "4" and sc.line(gaps, "4") == (
+            "PASS  Robert Miller has 4 open care gaps as of the demo day: 4")
+    else:
+        assert got[gaps.name] == "n/a: care_gaps not installed (#484)"
+        assert gaps.passes(got[gaps.name])
+        assert sc.line(gaps, got[gaps.name]) == (
+            "SKIP  Robert Miller has 4 open care gaps as of the demo day: n/a: care_gaps not "
+            "installed (#484)")
+    assert sc.line(gaps, "5").startswith(
+        "FAIL  Robert Miller has 4 open care gaps as of the demo day: 5 (expected 4); reset")
+
+
+def test_a_check_that_needs_a_later_migration_is_skipped_until_it_lands(
+        admin_engine: Engine) -> None:
+    later = sc.Check("later", "SELECT count(*) FROM no_such_table", "1",
+                     requires=("SELECT to_regclass('no_such_table') IS NOT NULL", "n/a: later"))
+    present = sc.Check("present", "SELECT 1", "1",
+                       requires=("SELECT to_regclass('admin.tenant') IS NOT NULL", "n/a"))
+    with admin_engine.connect() as conn:
+        got = sc.run(conn, [later, present])
+    assert got == [(later, "n/a: later"), (present, "1")]
+    assert later.passes("n/a: later") and sc.line(later, "n/a: later") == "SKIP  later: n/a: later"
+    assert sc.line(present, "1") == "PASS  present: 1"
+    assert not sc.Check("x", "SELECT 1", "1").skipped("n/a")
+
+
 def test_an_at_least_check_takes_more_but_not_fewer() -> None:
     check = sc.Check("visits", "SELECT 1", "6", at_least=True)
     assert check.passes("7") and check.passes("6")
