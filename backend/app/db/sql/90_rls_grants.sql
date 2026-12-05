@@ -87,6 +87,7 @@ ALTER TABLE clinical.allergy_reaction_manifestation FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON clinical.allergy_reaction_manifestation USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
 GRANT SELECT ON clinical.annotation TO shri_fhir_reader;
+GRANT SELECT ON clinical.annotation TO shri_integration;
 GRANT SELECT, INSERT, UPDATE, DELETE ON clinical.annotation TO shri_app;
 ALTER TABLE clinical.annotation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE clinical.annotation FORCE ROW LEVEL SECURITY;
@@ -236,6 +237,7 @@ ALTER TABLE admin.compendium_panel_member ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.compendium_panel_member FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.compendium_panel_member USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT ON admin.compendium_test TO shri_integration;
 GRANT SELECT, INSERT, UPDATE ON admin.compendium_test TO shri_app;
 ALTER TABLE admin.compendium_test ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.compendium_test FORCE ROW LEVEL SECURITY;
@@ -699,6 +701,7 @@ ALTER TABLE admin.lab_account_bill_to ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.lab_account_bill_to FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.lab_account_bill_to USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT ON admin.lab_provider TO shri_integration;
 GRANT SELECT, INSERT, UPDATE ON admin.lab_provider TO shri_app;
 ALTER TABLE admin.lab_provider ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.lab_provider FORCE ROW LEVEL SECURITY;

@@ -116,6 +116,10 @@ INTEGRATION_READ_TABLES = {
     "eligibility_service_type", "coverage", "coverage_payor", "coverage_class",
     "related_person", "payer", "payer_clearinghouse_id", "appointment",
     "appointment_participant", "facility", "organization",
+    # The LabOrder it builds at send time (order_repository._LAB_ORDER; Thulasi on #85): the
+    # order's test and lab, and its note to the performer (migration 0035). On annotation a
+    # RESTRICTIVE policy there, integration_order_notes_only, keeps it to the notes on orders.
+    "compendium_test", "lab_provider", "annotation",
 }
 #: Read only these columns: the request's service date needs the clinic's time zone, and
 #: nothing else of the clinic (never its pre-registration code). Migration 0018.
