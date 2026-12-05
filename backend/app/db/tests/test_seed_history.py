@@ -90,7 +90,7 @@ def _counts(admin: Engine, n: int) -> tuple[int, ...]:
 
 def _listed(h: history.History) -> int:
     """The reported medications the history records: none written in the clinic (Robert
-    Miller's metformin, a signed prescription when seed/cohort.py's ROBERT_CLINIC_RX is on)."""
+    Miller's metformin is a signed prescription, seed/cohort.py)."""
     return sum(1 for m in h.medications if m.reported)
 
 
@@ -241,11 +241,10 @@ def test_the_doctor_reads_it_through_the_api(seeded: None, admin_engine: Engine)
     def codes(concept: dict[str, Any]) -> set[str]:
         return {c["code"] for c in concept.get("codings") or []}
 
-    # His metformin is on the history's reported list unless seed/cohort.py writes it in the
-    # clinic (ROBERT_CLINIC_RX, off until Vimal says yes); either way it is on his list.
-    reported = {"861007"} if history.HISTORY[2].medications[0].reported else set()
+    # His metformin is a prescription written in the clinic (seed/cohort.py, demo data pack 2),
+    # not on the history's reported list, so this layer alone doesn't list it.
     assert set().union(*(codes(m["medication"]) for m in meds.json()["items"])) >= {
-        "314076", "617311"} | reported
+        "314076", "617311"}
     assert [codes(a["code"]) for a in allergies.json()["items"]] == [{"723"}]
     assert vitals.json()["items"]
 

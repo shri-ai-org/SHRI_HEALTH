@@ -74,10 +74,10 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | the alert scenarios (James aspirin; Robert amoxicillin and metformin) | `3` | The same | The same |
 | Robert Miller has 8 HbA1c values | `8` | A seed older than his 2023–2025 story (1 Dec), or `up` only | Reset |
 | Robert Miller has 4 open care gaps as of the demo day | `4` (on 15 Dec 2026, the demo day: eye exam, urine ACR, foot exam, influenza vaccine); `SKIP … n/a: care_gaps not installed (#484)` until #484 is merged | The same | Reset; if it stays, Anand |
-| the history-search patients' lab reports (demo data pack 2) | `46` | A reset before 11 Dec 2026 (the pack's last visit is 10 Dec and is never written ahead of time), or `up` only | Reset on or after 11 Dec |
-| Robert Miller's metformin is a signed order, sent and filled (only with `cohort.ROBERT_CLINIC_RX` on) | `1` | A seed older than the switch, or `up` only | Reset |
-| demo.doctor's open unsigned notes and results to review | `1 and 1` | A rehearsal signed Sandra Coleman's note or acknowledged her HbA1c, or a reset before 11 Dec | Reset on or after 11 Dec |
-| demo.doctor's visits in the 30 days before and after the demo day | `4 and 4` | A reset before 11 Dec (the last past visits are not written yet) | Reset on or after 11 Dec |
+| the history-search patients' lab reports (demo data pack 2) | `46` | A seed older than demo data pack 2, or `up` only | Reset |
+| Robert Miller's metformin is a signed order, sent and filled | `1` | A seed older than demo data pack 2, or `up` only | Reset |
+| demo.doctor's open unsigned notes and results to review | `1 and 1` | A rehearsal signed Sandra Coleman's note or acknowledged her HbA1c | Reset |
+| demo.doctor's visits in the 30 days before and after the demo day (around today) | `4 and 4` | A reset on an earlier day (the dates count from the reset day), or `up` only | Reset |
 
 ## The shown patients
 
@@ -94,20 +94,20 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 
 ## Demo data pack 2: the history-search patients (`seed/cohort.py`)
 
-Seven more named, fictional patients of the demo doctor at the main office, for the patient search by history (D125), and the demo doctor's recent and upcoming work. Self-reviewed from public sources (CDC, NIH/NIDDK, USPSTF, FDA labels; D127); not a clinician review. They are not shown patients (no emergency contact). **Dates in the last and next month count from the demo day, 15 Dec 2026, never from the reset day; a reset before 11 Dec leaves the last visits out** (they are never written ahead of time): Sandra Coleman's 10 Dec visit stays a booked appointment, with no note, result or inbox item.
+Seven more named, fictional patients of the demo doctor at the main office, for the patient search by history (D125), and the demo doctor's recent and upcoming work. Self-reviewed from public sources (CDC, NIH/NIDDK, USPSTF, FDA labels; D127); not a clinician review. They are not shown patients (no emergency contact). **Dates in the last and next month count from the demo day, the reset day (or `SHRI_DEMO_DAY`), so the story is the same on every run (15, 17 and 19 Dec)** (Vimal on #85, 7368264912); nothing lands on that day. Below, D is the reset day.
 
 | Patient | What's there | Searches it shows |
 |---|---|---|
-| **Harold Foster**, 70 | Type 2 diabetes (E11.65), metformin; HbA1c 9.6% in Oct 2025, down to 7.4% on 24 Nov | Type 2 diabetes with an HbA1c over 9 in 2025; on metformin |
+| **Harold Foster**, 70 | Type 2 diabetes (E11.65), metformin; HbA1c 9.6% in Oct 2025, down to 7.4% on D−21 | Type 2 diabetes with an HbA1c over 9 in 2025; on metformin |
 | **Yolanda Ortiz**, 55 | Type 2 diabetes; metformin stopped in 2024 (diarrhea), glipizide; HbA1c 10.2% then 9.3% in 2025 | HbA1c over 9 in 2025; not "on metformin, active only" |
-| **Walter Hughes**, 76 | Type 2 diabetes with chronic kidney disease (E11.22, I12.9, N18.9 since Jun 2026; E11.9 and I10 before, resolved); eGFR 49, 44, 42, 38 (1 Dec); metformin reduced to 500 mg twice daily after a documented review | eGFR under 45; diabetes and metformin and eGFR under 45 |
+| **Walter Hughes**, 76 | Type 2 diabetes with chronic kidney disease (E11.22, I12.9, N18.9 since Jun 2026; E11.9 and I10 before, resolved); eGFR 49, 44, 42, 38 (D−14); metformin reduced to 500 mg twice daily after a documented review | eGFR under 45; diabetes and metformin and eGFR under 45 |
 | **Diane Wallace**, 64 | Type 2 diabetes since Feb 2025 (HbA1c 9.4%, confirmed 9.2%), metformin; latest 2025 HbA1c 8.1%; eGFR 56 | Over 9 in 2025 only when every result counts; eGFR under 60, not under 45 |
-| **Raymond Russell**, 58 | No diabetes (HbA1c 5.5%); seen for chest pain with exertion on 17 Nov | Visit reason "chest pain" |
-| **Sandra Coleman**, 47 | Prediabetes (R73.03, not under E11); her 10 Dec note **unsigned** and her HbA1c 5.8% **to acknowledge** | Left out of every diabetes search |
+| **Raymond Russell**, 58 | No diabetes (HbA1c 5.5%); seen for chest pain with exertion on D−28 | Visit reason "chest pain" |
+| **Sandra Coleman**, 47 | Prediabetes (R73.03, not under E11); her D−5 note **unsigned** and her HbA1c 5.8% **to acknowledge** | Left out of every diabetes search |
 | **Tyler Simmons**, 34 | Type 1 diabetes (E10.65), insulin; HbA1c 9.2% in Aug 2025 | HbA1c over 9 in 2025, but not "type 2 diabetes and HbA1c over 9" |
 
-- **Robert Miller's metformin, behind one switch, `cohort.ROBERT_CLINIC_RX`, off until Vimal says yes** (#85, 7351138129). Off, his medicines are exactly as the history writes them (a reported entry). On, it becomes a prescription written at his 15 Sep 2026 visit (90 days, no refills, the Demo Pharmacy; NewRx accepted, filled 19 Sep), still one metformin on his list, so the duplicate warning and the alert-scenarios line are unchanged, and a renewal is due on the demo day. Flipping it needs a reset.
-- **Bookings:** past visits with demo.doctor on 17 Nov, 24 Nov, 1 Dec and 10 Dec; revisits booked on 22 Dec (Raymond Russell), 29 Dec (Yolanda Ortiz), 6 Jan (Diane Wallace) and 12 Jan (Robert Miller). Nothing on the demo day, so today's visits and Linda Thompson's first place are unchanged.
+- **Robert Miller's metformin** (Vimal's yes, #85 7368264912) is a prescription written at his 15 Sep 2026 visit (90 days, no refills, the Demo Pharmacy; NewRx accepted; first filled 87 days before the demo day), not a reported entry: still one metformin on his list, so the duplicate warning and the alert-scenarios line are unchanged, and a renewal is due on the demo day.
+- **Bookings:** past visits with demo.doctor on D−28, D−21, D−14 and D−5; revisits booked on D+7 (Raymond Russell), D+14 (Yolanda Ortiz), D+22 (Diane Wallace) and D+28 (Robert Miller, "Diabetes follow-up"). Nothing on the demo day, so today's visits and Linda Thompson's first place are unchanged.
 - **Results to review:** every seeded report is acknowledged ("reviewed") by demo.doctor one business day after it was issued, except Sandra Coleman's HbA1c.
 
 **Seeded results:** 69 studies for the six history patients, each ordered at a past visit and reported a few hours after collection; Robert Miller's two point-of-care HbA1c tests ten minutes after, by the practice, and the draws his notes quote on the morning of the visit, reported before the note is signed. Lab results carry UCUM units, reference ranges and `H`/`L` flags. Imaging reports are text only: the impression plus the technique and findings, with no images. The screens show each code's short clinical name ("Lipid panel", "LDL cholesterol (calculated)"); the coding keeps the LOINC code and its long name.
