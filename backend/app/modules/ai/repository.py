@@ -169,6 +169,8 @@ class AIRepository(Protocol):
 
     async def month_usage(self, db: AsyncSession) -> list[Usage]: ...
 
+    async def clinic_time_zone(self, db: AsyncSession) -> str: ...
+
     async def decision_record(self, db: AsyncSession, suggestion_id: UUID
                               ) -> DecisionRecord | None: ...
 
@@ -350,6 +352,10 @@ class SqlAIRepository:
         rows = (await db.execute(_MONTH_USAGE)).mappings().all()
         return [Usage(r["model_name"], int(r["tokens_in"]), int(r["tokens_out"])) for r in rows]
 
+    async def clinic_time_zone(self, db: AsyncSession) -> str:
+        """The clinic's IANA time zone (``admin.tenant.timezone``; RLS shows only its own)."""
+        return str((await db.execute(_CLINIC_ZONE)).scalar_one())
+
     async def decision_record(self, db: AsyncSession, suggestion_id: UUID
                               ) -> DecisionRecord | None:
         """Who decided a suggestion, when, and what they wrote (the rejection reason, the
@@ -405,6 +411,7 @@ LEFT JOIN clinical.composition_section cs
 WHERE s.id = ANY(CAST(:ids AS uuid[]))
 """)
 _TENANT = text("SELECT ai_enabled, updated_at FROM admin.tenant")
+_CLINIC_ZONE = text("SELECT timezone FROM admin.tenant")
 _TENANT_LOCKED = text("SELECT ai_enabled, updated_at FROM admin.tenant FOR UPDATE")
 # shri_app may update ai_enabled (a column grant), not updated_at: the settings' ETag covers the
 # switch's value, which is what a second admin's PUT must not overwrite unseen.
