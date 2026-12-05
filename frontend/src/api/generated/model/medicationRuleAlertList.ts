@@ -16,6 +16,7 @@
  */
 import type { Id } from './id';
 import type { MedicationRuleAlert } from './medicationRuleAlert';
+import type { MedicationRuleEvaluation } from './medicationRuleEvaluation';
 import type { Timestamp } from './timestamp';
 
 /**
@@ -33,4 +34,9 @@ export interface MedicationRuleAlertList {
   alerts: MedicationRuleAlert[];
   /** True when some rules were not run because the caller may not read their inputs. */
   partial: boolean;
+  /**
+     * Every rule that ran for this patient, whether or not it fired, each with the records it read (D127: the Copilot's "Checked: no concerns found by <rules>, using <records>" line cites them). Rules left out because the caller may not read their inputs are not listed (see `partial`). Additive (5 Dec 2026); filled by the medications service whenever the rules run.
+     * @maxItems 50
+     */
+  evaluated?: MedicationRuleEvaluation[];
 }
