@@ -591,6 +591,29 @@ download is made once and a file that doesn't match is refused, never cached or 
 loads both as `shri_migrator`. About 35 s, and a rerun changes nothing. A new release is a new
 pin in `terminology/fetch.py`, in a reviewed PR.
 
+**LOINC 2.83** (lab codes; D125, D127): `python -m app.db.terminology loinc <Loinc_2.83.zip>`
+loads LOINC's main table (`LoincTable/Loinc.csv` in the release zip) into `admin.concept` under
+the LOINC code system, as `shri_migrator`. The display is `LONG_COMMON_NAME`. Its properties,
+when the release gives them: `component`, `property`, `time_aspect`, `system`, `scale`,
+`method`, `class`, `status`, `short_name`, `order_obs`, `example_ucum_units`, and
+`external_copyright` (the code carries third-party content under its own copyright). A
+`DEPRECATED` code, or one a later release drops, is inactive, never deleted; `TRIAL` and
+`DISCOURAGED` codes stay active. A rerun writes nothing (about 30 s the first time, 10 s a
+rerun, for a full-size table).
+- **Never downloaded** (it needs a loinc.org sign-in): `all` reads it from the cache folder,
+  `$SHRI_TERMINOLOGY_CACHE/Loinc_2.83.zip` (`/terminology/Loinc_2.83.zip` on a deployed host),
+  and without it prints "LOINC 2.83 not in the cache: copy Loinc_2.83.zip to … and run again;
+  skipped" and still exits 0.
+- **Checked before loading:** its MD5 against the register's and its SHA-256 (`fetch.LOINC`);
+  **both must match**. The SHA-256 is recorded from the file Vimal shares, and until it is
+  pinned nothing loads (fail closed). A file that doesn't match is never loaded; in `all` it
+  stops the whole run.
+- **Licence (the LOINC license, DECISIONS' register line):** the root `NOTICE`'s LOINC
+  attribution goes wherever LOINC content is shown; LOINC content is stored exactly as released
+  (a value too long for its column is an error, never shortened) and never modified; no other
+  vocabulary is built from it; the table and the zip are never committed (tests use a synthetic
+  release built in the test).
+
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
 - `python -m app.db.tools.server_check --patients 512` runs, as the master user, read-only, the

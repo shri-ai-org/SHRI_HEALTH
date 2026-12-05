@@ -232,6 +232,9 @@ services:
         # The screens' password help (reset by email): "on" only with SHRI_DEMO=true (deploy.sh),
         # where Keycloak's mail goes to Mailpit; "off" everywhere else.
         VITE_FEATURE_PASSWORD_HELP: ${SHRI_WEB_PASSWORD_HELP:-off}
+        # The D126 dictation fields (browser speech recognition, until Q37): "on" only with
+        # SHRI_DEMO=true (deploy.sh), "off" everywhere else.
+        VITE_FEATURE_DICTATION_FIELDS: ${SHRI_WEB_DICTATION_FIELDS:-off}
         # Lab orders (doctors' portal) and refill requests (patient portal): "on" only with
         # SHRI_DEMO=true (deploy.sh), "off" everywhere else.
         VITE_FEATURE_LAB_ORDERS: ${SHRI_WEB_LAB_ORDERS:-off}

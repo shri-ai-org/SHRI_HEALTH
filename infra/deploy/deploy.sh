@@ -237,6 +237,13 @@ load_env() {
         unset COMPOSE_PROFILES
         export SHRI_WEB_PASSWORD_HELP=off
     fi
+    # The D126 dictation fields (browser speech recognition, until Q37): demo hosts only, built
+    # "on" with SHRI_DEMO=true and "off" everywhere else. Set here, never in the settings file.
+    if [ "${SHRI_DEMO:-false}" = true ]; then
+        export SHRI_WEB_DICTATION_FIELDS=on
+    else
+        export SHRI_WEB_DICTATION_FIELDS=off
+    fi
     # The demo's screen flags (lab orders, the portal's refill requests): built "on" only with
     # SHRI_DEMO=true, "off" everywhere else. Set here, never in the settings file.
     if [ "${SHRI_DEMO:-false}" = true ]; then

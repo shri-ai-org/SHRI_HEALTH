@@ -16,6 +16,7 @@ The development stack (`infra/compose/docker-compose.yml`) with the overlay `doc
 | Egress proxy | **The API and the worker have no route to the internet** (the internal `backend` network). Their one way out is this Nginx stream proxy (`egress/nginx.conf`), and only to `api.anthropic.com` over HTTPS: it passes the connection on by its TLS name without decrypting it, so the API checks Anthropic's real certificate; any other name is refused. Its log shows each connection (time, name, bytes), never content. A real partner is added to its list when chosen. The code load (`deploy.sh reset`) runs as the `code-loader` service, which has internet |
 | Simulated payer and pharmacy | Only with `SHRI_DEMO=true`; refused when `SHRI_ENVIRONMENT=production` (by `deploy.sh` and by the API's settings) |
 | Mailpit (the demo mail catcher) | Only with `SHRI_DEMO=true`; never in production. Catches Keycloak's mail (password reset) and shows it in a web UI; nothing is ever delivered. See [Mailpit](#mailpit-demo-hosts-only) |
+| The doctors' portal's dictation fields (D126) | Browser speech recognition, until Q37: `VITE_FEATURE_DICTATION_FIELDS` is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 | Lab orders and refill requests (screens) | `VITE_FEATURE_LAB_ORDERS` (doctors' portal) and `VITE_FEATURE_REFILL_REQUESTS` (patient portal) are built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 
 ## Host setup (once)
