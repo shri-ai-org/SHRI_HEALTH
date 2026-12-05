@@ -611,4 +611,5 @@ def test_a_suggested_order_needs_the_callers_own_answer_about_the_patient(
     for answer in others:  # another clinician's, an unknown one, another patient's
         refused = _create(client, practice, lab, aiChartAnswerId=answer)
         assert refused.status_code == 422, refused.text
-        assert refused.json()["errors"][0]["pointer"] == "/aiChartAnswerId"
+        assert refused.json()["errors"][0] == {"in": "body", "pointer": "/aiChartAnswerId",
+                                               "code": "invalid-reference"}

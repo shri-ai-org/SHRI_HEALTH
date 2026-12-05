@@ -40,7 +40,7 @@ async def confirm(db: AsyncSession, user: CurrentUser, answer_id: UUID,
         raise Forbidden("Only MD and APP may confirm a suggested action")
     row = (await db.execute(_ANSWER, {"id": answer_id})).first()
     if row is None or row.user_id != user.id or row.patient_id != patient_id:
-        raise ValidationFailed(errors=[field_error("body", POINTER, "invalid")])
+        raise ValidationFailed(errors=[field_error("body", POINTER, "invalid-reference")])
 
 
 #: Anand's column (#85); False until his migration lands, so nothing is written to it yet.
