@@ -349,7 +349,7 @@ export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?:
       </ConfirmDialog>
       <ConfirmDialog
         open={cancelling !== null}
-        title={`Cancel ${cancelling?.order.display ?? ''}?`}
+        title={`Void ${cancelling?.order.display ?? ''}?`}
         consequence="The order is cancelled, not deleted. It stays visible with your reason recorded against it, and the lab is told."
         confirmLabel={busy ? 'Cancelling…' : 'Void this order'}
         confirmDisabled={busy || reasonTooLong}
