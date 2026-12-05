@@ -131,6 +131,15 @@ async def _medication(database: Database, clinic: dict[str, Any], patient: uuid.
     return w.id
 
 
+async def _finish(database: Database, clinic: dict[str, Any], encounter: uuid.UUID) -> None:
+    async with session(database, clinic) as s:
+        await STORE.set_encounter_status(s, encounter, "in-progress",
+                                         at=NOW + dt.timedelta(minutes=10))
+        await STORE.set_encounter_status(s, encounter, "finished",
+                                         at=NOW + dt.timedelta(minutes=40))
+        await s.commit()
+
+
 def _organization(admin: Engine, clinic: dict[str, Any]) -> uuid.UUID:
     org: uuid.UUID = _rows(admin, "SELECT id FROM clinical.organization WHERE tenant_id = :t "
                            "ORDER BY created_at LIMIT 1", t=clinic["tenant"])[0].id
@@ -229,9 +238,10 @@ async def test_conditions_follow_the_icd10_hierarchy(database: Database,
     plain, enc = await _patient(database, clinic, "Abbott", "Ann")
     hyper, _ = await _patient(database, clinic, "Baker", "Ben")
     pressure, _ = await _patient(database, clinic, "Cole", "Cy")
-    async with session(database, clinic) as s:            # a visit diagnosis counts too
+    async with session(database, clinic) as s:            # a finished visit's diagnosis
         diagnosis = await STORE.add_encounter_diagnosis(s, enc, fs.DiagnosisIn(code=icd("E11.9")))
         await s.commit()
+    await _finish(database, clinic, enc)
     await _problem(database, clinic, hyper, "E11.65")
     await _problem(database, clinic, pressure, "I10")
 
@@ -347,7 +357,7 @@ async def test_a_bounded_result_matches_only_what_its_bound_guarantees(
     _set(admin_engine, "observation", obs, "value_quantity_comparator", ">")
 
     def lab(comparator: str, value: str) -> hs.HistoryFilter:
-        return F(labs=(Lab("98979-8", comparator, Decimal(value)),))
+        return F(labs=(Lab("98979-8", comparator, Decimal(value), "mL/min/{1.73_m2}"),))
 
     assert await _ids(database, clinic, lab("gt", "59")) == {pid}
     assert await _ids(database, clinic, lab("gt", "60")) == {pid}
@@ -403,6 +413,74 @@ async def test_entered_in_error_refuted_and_psy_records_never_match(
     _set(admin_engine, "encounter", enc, "status", "entered-in-error")
     assert await _ids(database, clinic, F(medications=(Med(METFORMIN_IN),))) == set()
     assert await _ids(database, clinic, F(visit_reasons=("chest",))) == set()
+
+
+async def test_only_active_problems_and_diagnoses_of_finished_visits_match(
+        database: Database, clinic: dict[str, Any]) -> None:
+    active, _ = await _patient(database, clinic, "Abbott", "Ann")
+    inactive, _ = await _patient(database, clinic, "Baker", "Ben")
+    finished, done = await _patient(database, clinic, "Cole", "Cy")
+    open_visit, ongoing = await _patient(database, clinic, "Diaz", "Dee")
+    await _problem(database, clinic, active, "E11.9")
+    await _problem(database, clinic, inactive, "E11.9", clinical_status="inactive")
+    async with session(database, clinic) as s:
+        for enc in (done, ongoing):
+            await STORE.add_encounter_diagnosis(s, enc, fs.DiagnosisIn(code=icd("E11.9")))
+        await s.commit()
+    await _finish(database, clinic, done)
+    assert await _ids(database, clinic, F(conditions=(C("E11"),))) == {active, finished}
+    await _finish(database, clinic, ongoing)               # the visit ends: now it counts
+    assert await _ids(database, clinic, F(conditions=(C("E11"),))) == {
+        active, finished, open_visit}
+
+
+async def test_visit_reasons_within_the_visit_window_in_the_facilitys_zone(
+        database: Database, clinic: dict[str, Any]) -> None:
+    """The facility is in New York: 03:00 UTC on 27 October is still 26 October there."""
+    late, _ = await _patient(database, clinic, "Abbott", "Ann", reasons=("Knee pain",),
+                             at=dt.datetime(2026, 10, 27, 3, tzinfo=dt.UTC))
+    early, _ = await _patient(database, clinic, "Baker", "Ben", reasons=("Knee pain",),
+                              at=dt.datetime(2026, 9, 1, 15, tzinfo=dt.UTC))
+    day = dt.date(2026, 10, 26)
+
+    def visits(**kw: Any) -> hs.HistoryFilter:
+        return F(visit_reasons=("knee",), **kw)
+
+    assert await _ids(database, clinic, visits()) == {late, early}
+    assert await _ids(database, clinic, visits(visit_reasons_from=day,
+                                               visit_reasons_to=day)) == {late}
+    assert await _ids(database, clinic, visits(visit_reasons_to=day - dt.timedelta(1))) == {
+        early}
+    assert await _ids(database, clinic, visits(visit_reasons_from=day + dt.timedelta(1))) == set()
+    page = await _search(database, clinic, visits(visit_reasons_from=day))
+    assert page.audit_criteria["visitReasonsFrom"] == "2026-10-26"
+
+
+async def test_a_visit_with_no_facility_matches_in_the_clinics_zone(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    """D16's unscheduled visits have no facility (Thulasi's and Vimal's review of #529): their
+    reasons still match, with the window in the clinic's zone. 05:00 UTC on 27 October is still
+    26 October in Los Angeles; the chart stays scoped by its visit at the user's facility."""
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE admin.tenant SET timezone = 'America/Los_Angeles' WHERE id = :t"),
+                  {"t": clinic["tenant"]})
+    pid, _ = await _patient(database, clinic, "Abbott", "Ann")
+    async with session(database, clinic) as s:
+        call = await STORE.create_encounter(s, fs.EncounterIn(
+            patient_id=pid, facility_id=clinic["facility"], class_code="VR",
+            started_at=dt.datetime(2026, 10, 27, 5, tzinfo=dt.UTC),
+            participants=(fs.ParticipantIn(practitioner_id=clinic["practitioner"]),),
+            reasons=(fs.Coded(text="Knee pain"),)))
+        await s.commit()
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE clinical.encounter SET ext_facility_id = NULL WHERE id = :e"),
+                  {"e": call.id})
+    day = dt.date(2026, 10, 26)
+    assert await _ids(database, clinic, F(visit_reasons=("knee",))) == {pid}
+    assert await _ids(database, clinic, F(visit_reasons=("knee",), visit_reasons_from=day,
+                                          visit_reasons_to=day)) == {pid}
+    assert await _ids(database, clinic, F(visit_reasons=("knee",),
+                                          visit_reasons_from=day + dt.timedelta(1))) == set()
 
 
 # ====================================================================== scope
@@ -569,6 +647,10 @@ async def test_unknown_codes_names_codes_missing_from_our_tables(
     F(medications=(Med("12345678901"),)),
     F(labs=(Lab("4548"),)),
     F(labs=(Lab("4548-4", "gt"),)),
+    F(labs=(Lab("4548-4", "gt", Decimal(9)),)),                  # a value needs its unit
+    F(labs=(Lab("4548-4", value=Decimal(9), unit="%"),)),
+    F(visit_reasons=("pain",), visit_reasons_from=dt.date(2026, 2, 1),
+      visit_reasons_to=dt.date(2026, 1, 1)),
     F(labs=(Lab("4548-4", value=Decimal(9)),)),
     F(labs=(Lab("4548-4", "gte", Decimal(9)),)),
     F(labs=(Lab("4548-4", "gt", Decimal("NaN")),)),
@@ -590,5 +672,5 @@ def test_the_audit_criteria_hold_codes_and_parameters() -> None:
         "medications": [{"code": "6809", "activeOnly": True}],
         "labs": [{"code": "4548-4", "comparator": "ge", "value": "9.0", "unit": "%",
                   "from": "2025-01-01", "to": None, "latestOnly": True}],
-        "visitReasons": ["chest pain"]}
+        "visitReasons": ["chest pain"], "visitReasonsFrom": None, "visitReasonsTo": None}
     assert hs.escape_like("a%b_c\\d") == "%a\\%b\\_c\\\\d%"
