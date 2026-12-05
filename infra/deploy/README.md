@@ -17,6 +17,7 @@ The development stack (`infra/compose/docker-compose.yml`) with the overlay `doc
 | Simulated payer and pharmacy | Only with `SHRI_DEMO=true`; refused when `SHRI_ENVIRONMENT=production` (by `deploy.sh` and by the API's settings) |
 | Mailpit (the demo mail catcher) | Only with `SHRI_DEMO=true`; never in production. Catches Keycloak's mail (password reset) and shows it in a web UI; nothing is ever delivered. See [Mailpit](#mailpit-demo-hosts-only) |
 | The doctors' portal's dictation fields (D126) | Browser speech recognition, until Q37: `VITE_FEATURE_DICTATION_FIELDS` is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Lab orders and refill requests (screens) | `VITE_FEATURE_LAB_ORDERS` (doctors' portal) and `VITE_FEATURE_REFILL_REQUESTS` (patient portal) are built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 
 ## Host setup (once)
 
@@ -183,7 +184,7 @@ In order:
 2. Drops the application database and creates it again empty, as the master user (`postgres/recreate-database.sql`): UTF-8 with the builtin C.UTF-8 locale (D33), owned by `shri_migrator`, `CONNECT` for the service roles only. The service roles belong to the server, so they and their passwords stay. It refuses `postgres`, the templates and `keycloak`.
 3. Adds the extensions, as the master user.
 4. Runs `python -m app.db.seed reset` as `shri_migrator` (Anand's half): the migrations to head, then the demo data, booked on `SHRI_DEMO_DAY` (empty: the day of the reset). It refuses a database that already has tables.
-   Then loads the diagnosis and drug codes (`python -m app.db.terminology all`, as `shri_migrator`): the pinned ICD-10-CM and RxNorm releases, checked by SHA-256. The downloads are kept in the `shri-terminology` volume, so a host fetches each release once.
+   Then loads the diagnosis and drug codes (`python -m app.db.terminology all`, as `shri_migrator`): the pinned ICD-10-CM and RxNorm releases, checked by SHA-256. LOINC 2.83 loads too when `Loinc_2.83.zip` is in the `$PROJECT-terminology` volume (`/terminology/Loinc_2.83.zip`; copied there once by hand, never downloaded; checked by MD5 and SHA-256). The downloads are kept in the `shri-terminology` volume, so a host fetches each release once.
 5. Puts the demo accounts back (`infra/keycloak/reset-demo-users.sh`): enabled again, with the authenticators they already have.
 6. Starts the API and the worker, and runs the health check.
 
