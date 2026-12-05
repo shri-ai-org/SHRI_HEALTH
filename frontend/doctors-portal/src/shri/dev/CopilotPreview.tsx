@@ -146,13 +146,14 @@ export default function CopilotPreview() {
 
   return (
     <div className="min-h-dvh bg-sh-canvas px-[16px] py-[20px] text-sh-text lg:h-dvh lg:overflow-hidden">
-      {/* Controls on the left, the bubble beside them at desktop; stacked on a phone. The bubble never grows past the window. */}
-      <div className="mx-auto grid w-full max-w-[1100px] gap-[20px] lg:h-full lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="flex min-w-0 flex-col gap-[16px] lg:overflow-y-auto">
+      {/* One centered column: the title, then the controls with the bubble beside them (tops aligned) at desktop; stacked on a phone. The bubble never grows past the window. */}
+      <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-[16px] lg:h-full lg:w-fit">
         <header>
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-sh-warn-fg">Development preview · synthetic data · not the real API</p>
           <h1 className="text-[22px] font-semibold">Clinical Copilot</h1>
         </header>
+      <div className="grid gap-[32px] lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,560px)_380px] lg:items-start">
+        <div className="flex min-w-0 flex-col gap-[16px] lg:overflow-y-auto">
         <fieldset className="flex flex-wrap gap-[8px]">
           <legend className="mb-[6px] text-[13px] font-medium text-sh-text-2">What the preview answers</legend>
           {STATES.map(([s, label]) => (
@@ -182,7 +183,7 @@ export default function CopilotPreview() {
         </fieldset>
         {/* The bubble's panel at its own width (380px; full width on a phone). */}
         </div>
-        <section aria-label="Assistant" className="flex h-[min(640px,calc(100dvh-40px))] w-full max-w-[380px] justify-self-center flex-col lg:h-full lg:max-h-[720px] lg:self-center overflow-hidden rounded-sh-modal bg-sh-surface shadow-sh-modal">
+        <section aria-label="Assistant" className="flex h-[min(640px,calc(100dvh-40px))] w-full max-w-[380px] justify-self-center flex-col lg:h-full lg:max-h-[720px] lg:self-start overflow-hidden rounded-sh-modal bg-sh-surface shadow-sh-modal">
           <RealAssistantBody
             key={key}
             ask={ask}
@@ -192,6 +193,7 @@ export default function CopilotPreview() {
             prescriber={prescriber}
           />
         </section>
+      </div>
       </div>
     </div>
   )
