@@ -222,6 +222,9 @@ class Study:
     values: tuple[tuple[str, str], ...] = ()
     findings: tuple[str, ...] = ()
     impression: str | None = None
+    #: Measured in the room at the visit and recorded at once (James Wilson's peak flows): his
+    #: signed note quotes it, so it is recorded before the note is signed.
+    point_of_care: bool = False
 
     @property
     def category(self) -> str:
@@ -263,6 +266,7 @@ def _spiro(fev1: str, fvc: str, ratio: str, predicted: str, fev1_post: str, rati
 
 D, T = dt.date, dt.time
 MORNING = T(10, 0)   # the visit starts at 09:30; blood is drawn after the visit
+POC = T(9, 50)       # a point-of-care test, as soon as the order is signed
 #: The order is signed this long after the visit starts; nothing is collected before it.
 SIGNED_AFTER = dt.timedelta(minutes=20)
 #: The studies, by patient. Robert Miller's A1c, LDL and potassium match his signed notes (A1c
@@ -325,8 +329,8 @@ STUDIES: tuple[Study, ...] = (
           _cbc("7.4", "5.0", "15.1", "44.5", "89", "245") + (("711-2", "0.52"), ("713-8", "7.0"))),
     Study(4, D(2025, 12, 2), "81459-0", (D(2025, 12, 2), T(10, 30)), "Asthma, not controlled",
           _spiro("3.02", "4.38", "69", "76", "3.48", "76")),
-    Study(4, D(2025, 12, 2), "19935-6", (D(2025, 12, 2), MORNING), "Asthma",
-          (("19935-6", "410"),)),
+    Study(4, D(2025, 12, 2), "19935-6", (D(2025, 12, 2), POC), "Asthma",
+          (("19935-6", "410"),), point_of_care=True),
     Study(4, D(2025, 12, 2), "36643-5", (D(2025, 12, 2), T(14, 0)),
           "Asthma with recurrent wheeze",
           findings=("Technique: PA and lateral views of the chest.",
@@ -334,12 +338,12 @@ STUDIES: tuple[Study, ...] = (
                     "pneumothorax. Normal heart size and mediastinal contours. No "
                     "hyperinflation."),
           impression="Normal chest radiograph."),
-    Study(4, D(2026, 3, 31), "19935-6", (D(2026, 3, 31), MORNING), "Asthma on controller",
-          (("19935-6", "500"),)),
+    Study(4, D(2026, 3, 31), "19935-6", (D(2026, 3, 31), POC), "Asthma on controller",
+          (("19935-6", "500"),), point_of_care=True),
     Study(4, D(2026, 8, 11), "81459-0", (D(2026, 8, 11), T(10, 30)), "Asthma on controller",
           _spiro("3.52", "4.45", "79", "88", "3.66", "82")),
-    Study(4, D(2026, 8, 11), "19935-6", (D(2026, 8, 11), MORNING), "Asthma on controller",
-          (("19935-6", "530"),)),
+    Study(4, D(2026, 8, 11), "19935-6", (D(2026, 8, 11), POC), "Asthma on controller",
+          (("19935-6", "530"),), point_of_care=True),
     # ---------------------------------- 5 Patricia Davis, 61: breast cancer survivor, anastrozole
     Study(5, D(2026, 1, 13), "58410-2", (D(2026, 1, 13), MORNING), "Oncology follow-up",
           _cbc("5.8", "4.4", "13.2", "39.4", "90", "228")),
@@ -451,7 +455,10 @@ def performed(s: Study) -> dt.datetime:
 
 
 def issued(s: Study) -> dt.datetime:
-    """Reported four hours after collection, six after an imaging study."""
+    """Reported four hours after collection, six after an imaging study, and ten minutes after
+    a point-of-care test."""
+    if s.point_of_care:
+        return performed(s) + dt.timedelta(minutes=10)
     return performed(s) + dt.timedelta(hours=6 if s.category == "RAD" else 4)
 
 
