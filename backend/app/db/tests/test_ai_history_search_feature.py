@@ -1,4 +1,4 @@
-"""Migration 0037: the AI feature ``history-search`` and the per-role switch (D125, #504). As
+"""Migration 0035: the AI feature ``history-search`` and the per-role switch (D125, #504). As
 shri_app, a clinic's history-search setting stores and reads its roles, an unknown role is
 refused, and a history-search ai_request is accepted; an unknown feature still is not. The role
 list is core's ROLE_PERMISSIONS. Synthetic data only."""

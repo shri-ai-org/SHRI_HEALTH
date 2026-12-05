@@ -52,13 +52,13 @@ RESOURCE_TYPE = "resource_type ~ '^[A-Z][A-Za-z]{2,63}$'"
 
 
 #: The staff role codes a feature can be switched on for: exactly core's (ROLE_PERMISSIONS).
-#: A new role code needs a migration that rewrites ck_ai_feature_setting_roles_codes (0037).
+#: A new role code needs a migration that rewrites ck_ai_feature_setting_roles_codes (0035).
 STAFF_ROLE_CODES = tuple(sorted(ROLE_PERMISSIONS))
 
 
 class AIFeatureSetting(Base, AdminMixin):
     """Feature-level kill switch (the tenant-level switch is tenant.ai_enabled). ``roles`` is the
-    contract's AiFeatureSetting.roles (D125, migration 0037): the staff roles the feature is on
+    contract's AiFeatureSetting.roles (D125, migration 0035): the staff roles the feature is on
     for; empty means not set per role (the API applies the feature's default)."""
     __tablename__ = "ai_feature_setting"
     __table_args__ = (UniqueConstraint("tenant_id", "feature"),

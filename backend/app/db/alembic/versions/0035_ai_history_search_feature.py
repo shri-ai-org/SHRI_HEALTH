@@ -21,16 +21,16 @@ No policy, function or grant changes: shri_app already reads and writes ai_featu
 ``roles``. The downgrade refuses while any row uses either feature or holds roles, then restores
 the eight features and drops the column.
 
-Revision ID: 0037
-Revises: 0029
+Revision ID: 0035
+Revises: 0034
 Create Date: 2026-12-01
 """
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0037"
-down_revision = "0029"
+revision = "0035"
+down_revision = "0034"
 branch_labels = None
 depends_on = None
 
@@ -76,7 +76,7 @@ DO $$ BEGIN
      OR EXISTS (SELECT 1 FROM admin.ai_suggestion
                  WHERE feature IN ('history-search', 'assistant')) THEN
     RAISE EXCEPTION 'history-search or assistant rows, or per-role AI switches, exist: remove '
-      'them before downgrading 0037' USING ERRCODE = 'P0001';
+      'them before downgrading 0035' USING ERRCODE = 'P0001';
   END IF;
 END $$;
 ALTER TABLE admin.ai_feature_setting FORCE ROW LEVEL SECURITY;

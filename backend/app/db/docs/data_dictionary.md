@@ -48,7 +48,7 @@ Composite foreign keys: `fk_abn_notice_medical_necessity_check_id_tenant`, `fk_a
 
 ## `admin.ai_feature_setting`
 
-Admin (normalized). Feature-level kill switch (the tenant-level switch is tenant.ai_enabled). ``roles`` is the contract's AiFeatureSetting.roles (D125, migration 0037): the staff roles the feature is on for; empty means not set per role (the API applies the feature's default).
+Admin (normalized). Feature-level kill switch (the tenant-level switch is tenant.ai_enabled). ``roles`` is the contract's AiFeatureSetting.roles (D125, migration 0035): the staff roles the feature is on for; empty means not set per role (the API applies the feature's default).
 
 Release: **P0**.
 
