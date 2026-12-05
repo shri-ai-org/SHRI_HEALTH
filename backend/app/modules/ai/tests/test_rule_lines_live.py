@@ -16,10 +16,11 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.core.deps import CLINIC_A, DEV_USERS, FACILITY_A, CurrentUser
+from app.db.models import systems
 from app.db.seed import demo
 from app.db.seed.starter import sid
 from app.db.tests.conftest import TEST_DATABASE_URL
@@ -41,6 +42,11 @@ NOTHING_SAID = json.dumps({"statements": [], "insufficientEvidence": True})
 CHECKED = ("Checked: no concerns found by the medication rules (metformin-egfr, "
            "acei-arb-potassium, acei-arb-egfr-fall), as of ")
 NOT_RUN = "some medication rules (their results are not readable by this user)"
+#: Synthetic RxNorm rows (as the medications module's live tests load them): the seed's
+#: metformin product (861007) with its ingredient (6809), so the metformin rule applies. The
+#: test database holds no RxNorm release.
+CONCEPTS = (("861007", "metFORMIN HCl 500 MG Oral Tablet", ("6809",)),
+            ("6809", "metformin", ()))
 
 
 @dataclass(frozen=True)
@@ -66,11 +72,24 @@ def users() -> dict[str, CurrentUser]:
 @pytest.fixture
 def seeded(migrator_engine: Engine,  # noqa: F811
            monkeypatch: pytest.MonkeyPatch) -> None:
-    """The demo seed (idempotent), at the seed tests' own reset time."""
+    """The demo seed (idempotent), at the seed tests' own reset time, and the metformin rows."""
     monkeypatch.setenv("ENVIRONMENT", "test")
     monkeypatch.setattr(demo, "POPULATION_SIZE", 5)
     with Session(migrator_engine) as db, db.begin():
         demo.load_demo(db, RESET_AT)
+        system = db.execute(text("SELECT id FROM admin.code_system WHERE uri = :u"),
+                            {"u": systems.RXNORM}).scalar_one()
+        for code, display, ingredients in CONCEPTS:
+            concept = db.execute(text(
+                "INSERT INTO admin.concept (id, code_system_id, code, display, is_active) "
+                "VALUES (gen_random_uuid(), :s, :c, :d, true) ON CONFLICT (code_system_id, code) "
+                "DO UPDATE SET is_active = true RETURNING id"),
+                {"s": system, "c": code, "d": display}).scalar_one()
+            for value in ingredients:
+                db.execute(text(
+                    "INSERT INTO admin.concept_property (id, concept_id, property, value) "
+                    "VALUES (gen_random_uuid(), :c, 'ingredient', :v) ON CONFLICT DO NOTHING"),
+                    {"c": concept, "v": value})
 
 
 def _switches_on(client: Client) -> None:
