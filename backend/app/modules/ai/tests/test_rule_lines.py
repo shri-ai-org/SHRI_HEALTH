@@ -8,6 +8,7 @@ Miller's story in Anand's seed (#502): eye exam last September 2024, foot exam N
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
@@ -383,3 +384,37 @@ async def test_a_statement_explaining_a_rule_line_carries_its_rule_id() -> None:
     assert kept.statements[0]["sources"] == [{
         "resourceType": "Observation", "resourceId": str(EYE),
         "label": "Care-gap rule: Eye (retinal) exam for type 2 diabetes"}]
+
+
+# ------------------------------------------------- care_gap_reader's per-rule permissions
+@dataclass(frozen=True)
+class _Without(CurrentUser):
+    missing: frozenset[str] = frozenset()
+
+    def can(self, permission: str) -> bool:
+        return permission not in self.missing and super().can(permission)
+
+
+def _md_without(*missing: str) -> CurrentUser:
+    return _Without(id=uuid.uuid4(), organization_id=uuid.uuid4(), roles=frozenset({"MD"}),
+                    missing=frozenset(missing))
+
+
+def test_every_platform_rule_names_the_permissions_of_its_records() -> None:
+    from app.modules.ai import care_gap_reader as cg
+    assert cg.RULE_KINDS, "the platform rules (#484)"
+    for code, kinds in cg.RULE_KINDS.items():
+        assert kinds and all(k in cg.KIND_PERMISSIONS for k in kinds), code
+        assert cg.readable(_user("MD"), code), code
+
+
+def test_a_rule_whose_records_the_asker_may_not_read_is_left_out() -> None:
+    from app.modules.ai import care_gap_reader as cg
+    no_results = _md_without("results:read")
+    assert not cg.readable(no_results, "diabetes-urine-acr")     # lab
+    assert not cg.readable(no_results, "diabetes-eye-exam")      # exam: results or procedures
+    assert not cg.readable(no_results, "colorectal-cancer-screening")  # its lab alternative
+    assert cg.readable(no_results, "influenza-vaccine")
+    assert not cg.readable(_md_without("timeline:read"), "influenza-vaccine")
+    assert not cg.readable(_md_without("vitals:read"), "diabetes-blood-pressure")
+    assert not cg.readable(_user("MD"), "a-clinics-own-rule")      # unknown inputs: left out

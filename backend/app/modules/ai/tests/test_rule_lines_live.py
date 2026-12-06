@@ -1,10 +1,15 @@
-"""The Copilot's medication rules through the real API on the demo seed's clinic (D99, D127):
-the rules run in the medications service (listMedicationAlerts' function, #545) as the asker,
-for both the chart question and the bubble's patient mode. Robert Miller's eGFR (78-86) fires
-no rule, so the model gets one "Checked:" line, never silence; an asker who may not read
-results gets no "Checked:" line, only "not available"; care gaps stay "not available yet"
-until #484. A local stand-in answers for the Claude API. Synthetic data only: Robert Miller is
-the demo seed's fictional patient (Anand's seed)."""
+"""The Copilot's fixed rules through the real API on the demo seed's clinic (D99, D127), for
+both the chart question and the bubble's patient mode, read as the asker:
+
+- medication rules in the medications service (listMedicationAlerts' function, #545): Robert
+  Miller's eGFR (78-86) fires no rule, so the model gets one "Checked:" line, never silence; an
+  asker who may not read results gets no "Checked:" line, only "not available";
+- care gaps through ``admin.care_gaps()`` (#484, care_gap_reader.py): Robert Miller's four
+  gaps (eye exam, foot exam, influenza dose, urine ACR), each one cited line; an asker who may
+  not read results gets only the rules whose records they may read, and "partial".
+
+A local stand-in answers for the Claude API. Synthetic data only: Robert Miller is the demo
+seed's fictional patient (Anand's seed)."""
 
 from __future__ import annotations
 
@@ -26,6 +31,7 @@ from app.db.seed.starter import sid
 from app.db.tests.conftest import TEST_DATABASE_URL
 from app.db.tests.test_seed import migrator_engine  # noqa: F401
 from app.db.tests.test_seed_demo import RESET_AT
+from app.db.tests.test_seed_results import _load as load_history_and_results
 
 from .stub_claude_server import StubClaudeServer
 
@@ -41,6 +47,10 @@ NOTHING_SAID = json.dumps({"statements": [], "insufficientEvidence": True})
 CHECKED = ("Checked: no concerns found by the medication rules (metformin-egfr, "
            "acei-arb-potassium, acei-arb-egfr-fall), as of ")
 NOT_RUN = "some medication rules (their results are not readable by this user)"
+GAPS_LEFT_OUT = "some care-gap rules (their records are not readable by this user)"
+ROBERT_GAPS = {"diabetes-eye-exam", "diabetes-foot-exam", "influenza-vaccine",
+               "diabetes-urine-acr"}
+_RULE_LINE = re.compile(r"^(S[0-9]+): Rule ([a-z0-9-]+) ")
 #: Synthetic RxNorm rows (as the medications module's live tests load them): the seed's
 #: metformin product (861007) with its ingredient (6809), so the metformin rule applies. The
 #: test database holds no RxNorm release.
@@ -71,7 +81,9 @@ def users() -> dict[str, CurrentUser]:
 @pytest.fixture
 def seeded(migrator_engine: Engine,  # noqa: F811
            monkeypatch: pytest.MonkeyPatch) -> None:
-    """The demo seed (idempotent), at the seed tests' own reset time, and the metformin rows."""
+    """The demo seed (idempotent), at the seed tests' own reset time, Robert Miller's history and
+    results (his conditions, medications, exams and labs; idempotent, as the reset loads them),
+    and the metformin rows."""
     monkeypatch.setenv("ENVIRONMENT", "test")
     monkeypatch.setattr(demo, "POPULATION_SIZE", 5)
     with Session(migrator_engine) as db, db.begin():
@@ -89,6 +101,7 @@ def seeded(migrator_engine: Engine,  # noqa: F811
                     "INSERT INTO admin.concept_property (id, concept_id, property, value) "
                     "VALUES (gen_random_uuid(), :c, 'ingredient', :v) ON CONFLICT DO NOTHING"),
                     {"c": concept, "v": value})
+    load_history_and_results()
 
 
 @pytest.fixture(autouse=True)
@@ -108,10 +121,16 @@ def _ask(client: Client, user: str, path: str, answers: str, body: dict[str, Any
     return answer
 
 
-def _chart_question(client: Client, user: str = "doctor") -> dict[str, Any]:
+def _chart_question(client: Client, user: str = "doctor",
+                    intent: str = "medication-concerns") -> dict[str, Any]:
     return _ask(client, user, f"{API}/ai/chart-questions", f"{API}/ai/chart-answers", {
-        "question": "Are there any medication concerns?", "intent": "medication-concerns",
-        "pageType": "chart", "patientId": str(ROBERT)})
+        "question": "Are there any concerns?", "intent": intent, "pageType": "chart",
+        "patientId": str(ROBERT)})
+
+
+def _rule_lines(chart: str) -> dict[str, str]:
+    """The rule lines sent: rule ID -> its line number."""
+    return {m.group(2): m.group(1) for m in map(_RULE_LINE.match, chart.splitlines()) if m}
 
 
 def _sent(claude_server: StubClaudeServer) -> str:
@@ -153,7 +172,35 @@ def test_without_results_read_the_rules_are_not_run_and_nothing_is_claimed(
     assert answer["insufficientEvidence"] is True
 
 
-def test_the_bubbles_patient_mode_reads_the_same_rules_and_names_care_gaps_unbuilt(
+def test_robert_millers_care_gaps_are_his_four_gaps_each_cited_by_its_rule(
+        client: Client, seeded: None, claude_server: StubClaudeServer) -> None:
+    claude_server.reply = NOTHING_SAID
+    _chart_question(client, intent="care-gaps")
+    chart = _sent(claude_server)
+    lines = _rule_lines(chart)
+    assert set(lines) == ROBERT_GAPS, chart
+    assert "Checked:" not in chart and "care-gap" not in chart.split("Not available:")[-1]
+    assert "medication rule" not in chart                       # not read for this intent
+    claude_server.reply = json.dumps({"statements": [
+        {"text": "The eye exam is overdue.", "sources": [lines["diabetes-eye-exam"]]}],
+        "insufficientEvidence": False})
+    (statement,) = _chart_question(client, intent="care-gaps")["statements"]
+    assert statement["ruleId"] == "diabetes-eye-exam"
+    (source,) = statement["sources"]
+    assert source["resourceType"] in {"Observation", "Procedure", "Condition"}
+    assert source["label"].startswith("Care-gap rule: ")
+
+
+def test_without_results_read_only_the_rules_whose_records_are_readable_are_sent(
+        client: Client, seeded: None, claude_server: StubClaudeServer) -> None:
+    claude_server.reply = NOTHING_SAID
+    _chart_question(client, "no-results", intent="care-gaps")
+    chart = _sent(claude_server)
+    assert set(_rule_lines(chart)) == {"influenza-vaccine"}, chart  # lab and exam rules: out
+    assert GAPS_LEFT_OUT in chart and "Checked:" not in chart
+
+
+def test_the_bubbles_patient_mode_reads_both_kinds(
         client: Client, seeded: None, claude_server: StubClaudeServer) -> None:
     claude_server.reply = NOTHING_SAID
     _ask(client, "doctor", f"{API}/ai/assistant-questions", f"{API}/ai/assistant-answers", {
@@ -161,4 +208,5 @@ def test_the_bubbles_patient_mode_reads_the_same_rules_and_names_care_gaps_unbui
         "patientId": str(ROBERT)})
     chart = _sent(claude_server)
     assert len([line for line in chart.splitlines() if CHECKED in line]) == 1, chart
-    assert "care-gap results (not available yet)" in chart
+    assert set(_rule_lines(chart)) == ROBERT_GAPS
+    assert "(not available yet)" not in chart

@@ -61,7 +61,7 @@ from app.modules.practice_setup.repository import SqlSetupRepository
 from app.modules.scheduling import service as scheduling_service
 from app.modules.scheduling.reference import reference as scheduling_reference
 
-from . import assistant, rule_lines
+from . import assistant, care_gap_reader, rule_lines
 from . import chart_answers as answers
 from . import chart_context as chart_lines
 from . import chart_summaries as summaries
@@ -461,13 +461,16 @@ def rules_reader() -> rule_lines.RulesReader:
     """The fixed rules' results for the Copilot (D99, D127), read as the asker through their
     owning service: the medication rules through listMedicationAlerts' function (#545), with
     its chart check (D37), its `results:read` reads and `partial`; `medications:read` is
-    checked by the reader, as the route's `require` does. Care gaps stay "not available yet"
-    until #484 and its service land."""
+    checked by the reader, as the route's `require` does. Care gaps through
+    care_gap_reader (Anand's `admin.care_gaps()`, #484) until a listCareGaps service exists,
+    with the chart check, each rule's own read permissions and `partial`; `problems:read` is
+    checked by the reader."""
     async def medication_alerts(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> Any:
         return await medication_alerts_service.list_medication_alerts(
             db, SqlMedicationRepository(), core_access.ensure_chart_access,
             medication_alerts_service.read_labs, user, patient_id)
-    return rule_lines.reader(medication_alerts=medication_alerts,
+    return rule_lines.reader(care_gaps=care_gap_reader.list_care_gaps,
+                             medication_alerts=medication_alerts,
                              medication_rules=tuple(medication_rules.RULE_INPUTS))
 
 
