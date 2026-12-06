@@ -121,6 +121,7 @@ TAGS: dict[str, str] = {
     # admin.practice
     "appointment_type": P0,
     "availability_rule_appointment_type": P0,
+    "care_gap_rule": P1,       # FRS §3.4 care gaps (P0 / P1), the plan's AI-03 (P1); 0034
     "cds_rule": P0,
     "consent_requirement": P0,
     "note_template": P0,
