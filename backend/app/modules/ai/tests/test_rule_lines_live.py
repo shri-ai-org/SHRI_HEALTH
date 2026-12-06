@@ -28,7 +28,6 @@ from app.db.tests.test_seed import migrator_engine  # noqa: F401
 from app.db.tests.test_seed_demo import RESET_AT
 
 from .stub_claude_server import StubClaudeServer
-from .test_ai01_live import _settings
 
 pytestmark = [
     pytest.mark.db,
@@ -92,12 +91,11 @@ def seeded(migrator_engine: Engine,  # noqa: F811
                     {"c": concept, "v": value})
 
 
-def _switches_on(client: Client) -> None:
-    saved = _settings(client, {"clinicEnabled": True, "features": [
-        {"feature": "chart-summary", "enabled": True},
-        {"feature": "medication-assistance", "enabled": True},
-        {"feature": "order-suggestion", "enabled": True}]})
-    assert saved.status_code == 200, saved.text
+@pytest.fixture(autouse=True)
+def ai_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The demo clinic's AI on as on a demo server (D118: a feature never set is on), so the
+    tests write no settings row that would outlive them on the shared demo clinic."""
+    monkeypatch.setenv("SHRI_AI_ON_BY_DEFAULT", "true")
 
 
 def _ask(client: Client, user: str, path: str, answers: str, body: dict[str, Any]
@@ -123,7 +121,6 @@ def _sent(claude_server: StubClaudeServer) -> str:
 
 def test_robert_millers_medication_concerns_get_the_checked_line_and_can_cite_it(
         client: Client, seeded: None, claude_server: StubClaudeServer) -> None:
-    _switches_on(client)
     claude_server.reply = NOTHING_SAID
     _chart_question(client)
     chart = _sent(claude_server)
@@ -145,7 +142,6 @@ def test_robert_millers_medication_concerns_get_the_checked_line_and_can_cite_it
 
 def test_without_results_read_the_rules_are_not_run_and_nothing_is_claimed(
         client: Client, seeded: None, claude_server: StubClaudeServer) -> None:
-    _switches_on(client)
     alerts = client("no-results").get(f"{API}/patients/{ROBERT}/medication-alerts")
     assert alerts.status_code == 200, alerts.text
     assert alerts.json()["partial"] is True, "the seed's Robert Miller takes metformin"
@@ -159,7 +155,6 @@ def test_without_results_read_the_rules_are_not_run_and_nothing_is_claimed(
 
 def test_the_bubbles_patient_mode_reads_the_same_rules_and_names_care_gaps_unbuilt(
         client: Client, seeded: None, claude_server: StubClaudeServer) -> None:
-    _switches_on(client)
     claude_server.reply = NOTHING_SAID
     _ask(client, "doctor", f"{API}/ai/assistant-questions", f"{API}/ai/assistant-answers", {
         "question": "What investigations should be considered?", "intent": "investigations",
