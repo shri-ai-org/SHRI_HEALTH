@@ -73,6 +73,7 @@ class World:
     prescriptions: dict[UUID, tuple[UUID, PrescriptionRow]] = field(default_factory=dict)
     allergies: dict[UUID, list[rules.Allergy]] = field(default_factory=dict)  # by patient
     ingredients: dict[str, frozenset[str]] = field(default_factory=dict)  # RxNorm code →
+    time_zone: str = "America/Los_Angeles"  # the clinic's zone, for dates
     schedules: dict[str, str] = field(default_factory=dict)  # RxNorm code → DEA schedule
     known: set[str] = field(default_factory=lambda: {"308191", "314076", "7980", "723"})
     sent: list[UUID] = field(default_factory=list)  # prescriptions whose NewRx was queued
@@ -184,6 +185,9 @@ class FakeRepository:
     async def drug_ingredients(self, db: Any, codes: Iterable[str]
                                ) -> dict[str, frozenset[str]]:
         return {code: self.world.ingredients.get(code, frozenset({code})) for code in codes}
+
+    async def practice_time_zone(self, db: Any) -> str:
+        return self.world.time_zone
 
     async def medication(self, db: Any, medication_id: UUID) -> MedicationRow | None:
         found = self._mine(db, self.world.entries.get(medication_id))
