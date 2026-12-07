@@ -70,6 +70,8 @@ jobs:
       # GitHub records who applied it (sender) and checks out the PR as it was at that moment. Any
       # later push starts a synchronize run, which fails until the label is applied again, so an
       # approval always comes after the latest commit. Commit dates are not trusted (authors set them).
+      # If the base branch's bundle can't be read, only the comparison is skipped (with a notice),
+      # the head bundle must still be readable, and the label is required as for a breaking change.
       - name: Breaking-change check against the base branch
         if: github.event_name == 'pull_request'
         env:
@@ -78,16 +80,4 @@ jobs:
           LABEL: ${{ github.event.label.name }}
           SENDER: ${{ github.event.sender.login }}
           APPROVER: vimalshriai  # only Vimal may approve a breaking change (CONTRACT_GOVERNANCE §4.2)
-        run: |
-          set +e; bash scripts/check-breaking.sh; rc=$?; set -e
-          if [ "$rc" -eq 0 ]; then exit 0; fi
-          if [ "$rc" -ne 3 ]; then
-            echo "::error::The breaking-change check could not run (exit $rc). A tool failure is never approved by the label."
-            exit 1
-          fi
-          if [ "$ACTION" = "labeled" ] && [ "$LABEL" = "breaking-change-approved" ] && [ "$SENDER" = "$APPROVER" ]; then
-            echo "Breaking change approved by $APPROVER, who applied breaking-change-approved to this commit."
-            exit 0
-          fi
-          echo "::error::Breaking contract change. $APPROVER must apply the breaking-change-approved label after the latest commit (remove and re-apply it after any new push)."
-          exit 1
+        run: bash ../.github/scripts/contracts-breaking.sh
