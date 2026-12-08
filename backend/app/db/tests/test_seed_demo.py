@@ -253,7 +253,8 @@ def test_the_shown_patients_are_vimals_list() -> None:
 #: the sex its first name reads as: the portal patient, the four staff accounts, the providers.
 ACCOUNT_NAMES = {"Hannah Price": "female", "Gloria Reyes": "female", "Kevin Tran": "male",
                  "Rachel Bennett": "female", "Laura Mitchell": "female",
-                 "Thomas Greene": "male", "Grace Okafor": "female"}
+                 "Thomas Greene": "male", "Grace Okafor": "female",
+                 "Olivia Bradley": "female", "Maya Sullivan": "female"}
 
 
 def _named_people() -> dict[str, list[str]]:
@@ -296,6 +297,12 @@ def test_the_accounts_names_match_their_sex_and_no_shown_patients() -> None:
     assert ACCOUNT_NAMES[f"{portal.given} {portal.family}"] == portal.gender == "female"
     shown = set(people["patient"][1:]) | set(people["emergency contact"])
     assert not set(ACCOUNT_NAMES) & shown
+    # Nor a shown patient's or contact's surname, so no account reads as a patient's relative.
+    assert not {n.split()[-1] for n in ACCOUNT_NAMES} & {n.split()[-1] for n in shown}
+    # demo.app is the NP of its own practitioner, never a dev user's (one user per practitioner).
+    app = next(provider for _, u, _, _, _, provider in demo.DEMO_USERS if u == "demo.app")
+    assert app is not None and starter.PROVIDERS[app - 1][0] not in DEV_USERS
+    assert starter.PROVIDERS[app - 1][1:5] == ("Sullivan", "Maya", None, "NP")
     # The demo doctor is one person in the seed: account, practitioner and the history's notes.
     doctor = next(p for p in starter.PROVIDERS if p[0] == "demo")
     assert (doctor[2], doctor[1], doctor[3], doctor[4]) == ("Rachel", "Bennett", "Dr.", "MD")
@@ -331,11 +338,14 @@ def test_each_history_patients_conditions() -> None:
     assert problems == {2: {"I10", "E11.9", "E78.5", "Z87.891"}, 3: {"M54.50", "G89.29"},
                         4: {"J45.40", "J30.2"}, 5: {"C50.912", "Z92.3", "Z79.811"},
                         6: {"G43.009"}, 7: {"J44.9", "M17.0", "Z87.891"}}
-    for h in history.HISTORY.values():
-        assert 3 <= len(h.visits) <= 4 and h.allergies and h.medications
+    for n, h in history.HISTORY.items():     # Robert Miller: three years, from November 2023
+        first, visits = ((dt.date(2023, 11, 14), (8, 8)) if n == 2
+                         else (dt.date(2025, 11, 11), (3, 4)))
+        assert visits[0] <= len(h.visits) <= visits[1] and h.allergies and h.medications
         assert h.family and h.surgeries
         assert len({v.day for v in h.visits}) == len(h.visits)
-        assert all(dt.date(2025, 11, 11) <= v.day < demo.DEMO_DAY for v in h.visits)
+        assert [v.day for v in h.visits] == sorted(v.day for v in h.visits)
+        assert all(first <= v.day < demo.DEMO_DAY for v in h.visits)
 
 
 def test_the_portal_accounts_have_their_posted_ids() -> None:
@@ -679,9 +689,9 @@ def test_no_two_seed_kinds_share_a_number() -> None:
     import ast
 
     used: dict[int, list[str]] = {}
-    from app.db.seed import results
+    from app.db.seed import cohort, results
 
-    for module in (starter, demo, results):
+    for module in (starter, demo, results, cohort):
         source = Path(module.__file__ or "").read_text()
         for node in ast.parse(source).body:
             if (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Tuple)

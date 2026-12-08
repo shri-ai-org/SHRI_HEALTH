@@ -82,6 +82,9 @@ PROVIDERS = (
     # The demo doctor's (app.db.seed.demo): no dev user, since a practitioner has one user.
     # Named as the demo.doctor Keycloak account is (#152, D112): Dr. Rachel Bennett, MD.
     ("demo", "Bennett", "Rachel", "Dr.", "MD", "1999999927"),
+    # demo.app's own practitioner (Vimal, #85 7312486435; Anand's choice on #513, 7377526674):
+    # the dev user "app" is already Grace Okafor's user, and a practitioner has one user.
+    ("demo-app", "Sullivan", "Maya", None, "NP", "1999999935"),
 )
 
 #: (code, name, minutes, new patient, telehealth, note template code)

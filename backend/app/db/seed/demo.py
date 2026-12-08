@@ -370,14 +370,18 @@ def _consent_requirements(db: Session) -> None:
                 effective_date=dt.date(2026, 10, 1))
 
 
-def _patient(db: Session, p: DemoPatient) -> Any:
+def _patient(db: Session, p: DemoPatient, registered: dt.datetime | None = None) -> Any:
+    """``registered``: when the patient was registered, if not now (the history's patients: a
+    week before their first past visit)."""
     row = db.get(M["patient"], sid(PATIENT, p.n))
     if row is not None:
         return row
     mrn = db.execute(text("SELECT system, value FROM admin.next_mrn()")).one()
     pt = M["patient"](id=sid(PATIENT, p.n), tenant_id=CLINIC_A, gender=p.gender,
                       birth_date=p.birth_date, ext_birthsex="F" if p.gender == "female" else "M")
-    if p.history:                       # registered a week before the first past visit
+    if registered is not None:
+        pt.created_at = registered
+    elif p.history:                     # registered a week before the first past visit
         from app.db.seed.history import HISTORY  # history imports this module
         pt.created_at = HISTORY[p.n].visits[0].start - dt.timedelta(days=7)
     pt.identifier = [M["identifier"](id=sid(P_MRN, p.n), system=mrn.system, value=mrn.value,
@@ -460,6 +464,10 @@ DEMO_USERS = (
     (2, "demo.ma", "8474b553-c2bb-4a7b-a098-cc4bfdf5f4ac", "Kevin Tran", "MA", None),
     (3, "demo.doctor", "490ef6d1-2e36-40ed-88eb-132538695ad9", "Rachel Bennett", "MD", 3),
     (4, "demo.admin", "9a805285-df36-4ce9-abcc-3844ab784dfa", "Laura Mitchell", "ADM", None),
+    # demo.rn and demo.app (Vimal, #85 7312486435; the Keycloak IDs are Thulasi's, #513). demo.app
+    # is the NP of its own practitioner (the starter's provider 4), so it can create drafts.
+    (5, "demo.rn", "d8a2e2bc-cd5f-4f30-9869-91c0089c4918", "Olivia Bradley", "RN", None),
+    (6, "demo.app", "06d3f1e1-3f3e-4c07-93a3-79c73a1579bf", "Maya Sullivan", "APP", 4),
 )
 #: The patient realm's demo account, and the demo patient whose chart it opens (the visit).
 DEMO_PATIENT_SUBJECT = "8e477695-3ea5-4082-8765-2b8edee9123c"

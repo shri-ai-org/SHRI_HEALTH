@@ -3,15 +3,21 @@ front desk and the doctor's screens read before the visit.
 
 - Every shown patient (``demo.SHOWN_PATIENTS``) gets an emergency contact (a RelatedPerson).
 - The six history patients get a year of care: three or four past visits, each with vitals,
-  diagnoses and a signed SOAP note; problems with onset dates; allergies with their reactions;
-  current medications with dose, route, frequency, start date and prescriber; and family, social
-  and surgical history. Patient 1, the demo visit's new patient, gets none: rooming and the
-  doctor record it live. Patients 8 to 12 have no clinical history, by design.
+  diagnoses and a signed SOAP note (Robert Miller, the clinician AI workspace's demo patient,
+  three years: eight visits from November 2023, Vimal on #85, 1 Dec); problems with onset
+  dates; allergies with their reactions; current medications with dose, route, frequency, start
+  date and prescriber; and family, social and surgical history. Patient 1, the demo visit's new
+  patient, gets none: rooming and the doctor record it live. Patients 8 to 12 have no clinical
+  history, by design.
 - Vitals trends (``VITALS``): six to eight readings over the year for each history patient,
   the visits' own and short walk-in nurse visits between them (by demo.ma, with no booking or
   note) (blood pressure, heart rate and weight; oxygen
   saturation for asthma and COPD), with values that fit each condition. No A1c: there is no
   lab-result helper yet.
+- Robert Miller's coded exams and procedures (a foot exam, a dilated eye exam, a colonoscopy) and
+  immunizations (``History.exams``, ``History.vaccines``): what the care-gap rules read. Neither
+  has a store helper yet, so they are written here as the rows the API reads, each with a
+  Provenance "synthetic demo import".
 - Patient 6's chart is restricted at the end (D37), with the change's Provenance, as the
   demo admin.
 - Each past note is signed at its visit's end, with a Provenance whose reason is "synthetic demo
@@ -43,6 +49,7 @@ import datetime as dt
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
@@ -116,6 +123,10 @@ def sct(code: str, display: str) -> fs.Coded:
     return fs.Coded(system=SNOMED, code=code, display=display, text=display)
 
 
+def cvx(code: str, display: str) -> fs.Coded:
+    return fs.Coded(system=systems.CVX, code=code, display=display, text=display)
+
+
 def role(code: str, display: str) -> fs.Coded:
     return fs.Coded(system=ROLE_CODE, code=code, display=display, text=display)
 
@@ -153,6 +164,10 @@ class PastVisit:
     plan: str
     instructions: str
     diagnoses: tuple[fs.Coded, ...]
+    #: The revisit the doctor asks for, in months, when it isn't the time to the next visit,
+    #: rounded (Robert Miller's November 2024 "6 months", seen in 7; his June 2025 recheck in 3
+    #: months, which he missed: the next visit is in December). It is booked as the next visit.
+    revisit_months: int | None = None
 
     @property
     def start(self) -> dt.datetime:           # 09:30 at the clinic (San Jose), all year
@@ -187,6 +202,17 @@ class Medication:
     why: str
     ended: dt.date | None = None              # stopped at that visit, for stop_reason
     stop_reason: str | None = None
+    #: Written in the clinic as a signed prescription when ``cohort.ROBERT_CLINIC_RX`` is on
+    #: (Robert Miller's metformin, demo data pack 2), so the history then doesn't record it as
+    #: reported: nothing is on the list twice, as for Linda's (``History.prescribed``).
+    prescribed_in_clinic: bool = False
+
+    @property
+    def reported(self) -> bool:
+        """Recorded by the history as a reported list entry (not written in the clinic)."""
+        from app.db.seed.cohort import ROBERT_CLINIC_RX  # cohort imports this module
+
+        return not (self.prescribed_in_clinic and ROBERT_CLINIC_RX)
 
     @property
     def status(self) -> str:
@@ -219,6 +245,26 @@ class Surgery:
 
 
 @dataclass(frozen=True)
+class Exam:
+    """A coded exam or procedure (a Procedure, not surgical history): at the past visit of its
+    day, by the demo doctor, or, with no visit that day, at an outside practice."""
+    code: fs.Coded                            # SNOMED CT
+    day: dt.date
+    note: str
+    outcome: str
+    text: str | None = None                   # the name the screens show, if not the display
+
+
+@dataclass(frozen=True)
+class Vaccine:
+    """A completed Immunization: given at the past visit of its day, or, with no visit that
+    day, outside the practice (not a primary source)."""
+    code: fs.Coded                            # CVX
+    day: dt.date
+    note: str
+
+
+@dataclass(frozen=True)
 class History:
     visits: tuple[PastVisit, ...]
     problems: tuple[Problem, ...]
@@ -235,6 +281,9 @@ class History:
     #: The medications are signed prescriptions (``linda.py``), not reported list entries, so
     #: the history records none of them and nothing is on the list twice (Minalini, #85).
     prescribed: bool = False
+    #: Coded exams and procedures, and immunizations: what the care-gap rules read.
+    exams: tuple[Exam, ...] = ()
+    vaccines: tuple[Vaccine, ...] = ()
 
 
 # ---------------------------------------------------------------- the vitals trends, one table
@@ -264,9 +313,15 @@ def r(day: str, bp: str, heart_rate: int, weight: str, spo2: int | None = None,
 #: weight drifts down; James Wilson's oxygen saturation rises on his controller; Patricia Davis's
 #: weight creeps up on anastrozole; David Nguyen's heart rate and blood pressure fall on
 #: propranolol; Maria Gonzalez's saturation dips with her February exacerbation and recovers after
-#: rehabilitation. A visit's day must have a reading (a test checks).
+#: rehabilitation. A visit's day must have a reading (a test checks). Robert Miller's also start
+#: two years earlier, at his 2023 to 2025 visits: blood pressure and weight drift up after he
+#: retires, then fall on treatment from December 2025.
 VITALS: dict[int, tuple[Reading, ...]] = {
-    2: (r("2025-12-09", "148/90", 78, "212", temperature="98.4", rr=16),
+    2: (r("2023-11-14", "132/82", 74, "204", temperature="98.4", rr=16),
+        r("2024-05-21", "134/84", 75, "207", temperature="98.2", rr=16),
+        r("2024-11-19", "138/86", 76, "210", temperature="98.4", rr=16),
+        r("2025-06-10", "144/88", 77, "213", temperature="98.3", rr=16),
+        r("2025-12-09", "148/90", 78, "212", temperature="98.4", rr=16),
         r("2026-01-20", "144/88", 77, "211"),
         r("2026-03-10", "140/86", 76, "208", temperature="98.2", rr=16),
         r("2026-04-28", "136/84", 75, "206"),
@@ -312,22 +367,72 @@ VITALS: dict[int, tuple[Reading, ...]] = {
 # ------------------------------------------------------------------ the history, one per patient
 HISTORY: dict[int, History] = {
     2: History(  # Robert Miller, 68: type 2 diabetes and hypertension, improving on treatment
+        # Three years, the clinician AI workspace's story (~/shri-notes/robert-miller-story.md,
+        # Vimal on #85, 1 Dec 2026; self-reviewed from public sources, not a clinician review).
         visits=(
+            PastVisit(dt.date(2023, 11, 14), "Annual diabetes review",
+                      "Feels well. Taking metformin, lisinopril and atorvastatin every day. No "
+                      "chest pain, no foot numbness or sores.",
+                      "Heart regular, lungs clear, no edema. Comprehensive diabetic foot exam: "
+                      "skin intact, pedal pulses present, monofilament sensation normal in both "
+                      "feet.",
+                      "Type 2 diabetes on metformin. Hypertension. Hyperlipidemia on "
+                      "atorvastatin 20 mg. Foot exam normal.",
+                      "Continue metformin 500 mg twice daily, lisinopril 10 mg and atorvastatin "
+                      "20 mg. HbA1c, lipid panel, basic metabolic panel, urine albumin/creatinine "
+                      "ratio and blood count today. Revisit in 6 months.",
+                      "Same medicines. Look at your feet every day and call about any sore.",
+                      (E11_9, I10, E78_5)),
+            PastVisit(dt.date(2024, 5, 21), "Six-month diabetes check",
+                      "No new symptoms. Taking his medicines every day.",
+                      "Heart regular, lungs clear, no edema.",
+                      "Type 2 diabetes, stable. Hypertension, stable.",
+                      "Continue metformin, lisinopril and atorvastatin. HbA1c today. Revisit in "
+                      "6 months.",
+                      "Same medicines.",
+                      (E11_9, I10)),
+            PastVisit(dt.date(2024, 11, 19), "Annual diabetes review",
+                      "Retired from full-time work in the summer and now works part time; less "
+                      "active, and his weight is up. Dilated eye exam 24 Sep 2024: no "
+                      "retinopathy.",
+                      "Weight 210 lb, up from 207 in May. Heart regular, lungs clear, no edema.",
+                      "Type 2 diabetes. Hypertension. Hyperlipidemia on atorvastatin 20 mg. "
+                      "Weight gain after retirement.",
+                      "Pneumococcal conjugate vaccine (PCV20) given. HbA1c, lipid panel, basic "
+                      "metabolic panel, urine albumin/creatinine ratio and blood count today. "
+                      "Diet and activity reviewed. Revisit in 6 months, with HbA1c, basic "
+                      "metabolic panel and urine albumin/creatinine ratio that morning.",
+                      "Same medicines. Walk most days.",
+                      (E11_9, I10, E78_5), revisit_months=6),
+            PastVisit(dt.date(2025, 6, 10), "Six-month diabetes check",
+                      "Feels well. Snacking more since retiring. Taking his medicines every "
+                      "day.",
+                      "Heart regular, lungs clear, no edema.",
+                      "Type 2 diabetes. HbA1c 7.6%, slightly above goal: diet, recheck in 3 "
+                      "months. Hypertension.",
+                      "Continue metformin, lisinopril and atorvastatin. Diet review. Revisit in "
+                      "3 months, with HbA1c, lipid panel, metabolic panel and blood count that "
+                      "morning.",
+                      "Cut down on snacks between meals. Same medicines.",
+                      (E11_9, I10), revisit_months=3),
             PastVisit(dt.date(2025, 12, 9), "Diabetes and blood pressure follow-up",
-                      "Home blood pressure 140s/90s. Eating out more over the holidays. No chest "
-                      "pain, no foot numbness. Taking metformin and lisinopril every day.",
-                      "Alert, no distress. Heart regular, lungs clear. Feet: pulses present, "
-                      "monofilament sensation intact. Point-of-care A1c 7.9%.",
+                      "Home blood pressure not checked recently. Missed the September recheck. "
+                      "Misses atorvastatin some evenings. Eating out more over the holidays. No "
+                      "chest pain, no foot numbness. Taking metformin and lisinopril every day.",
+                      "Alert, no distress. Heart regular, lungs clear. HbA1c 7.9% (lab).",
                       "Type 2 diabetes above goal. Hypertension above goal. Hyperlipidemia on "
                       "atorvastatin.",
-                      "Increase metformin to 1,000 mg twice daily. Diet review; walk 30 minutes "
-                      "five days a week. Home blood pressure log. Revisit in 3 months.",
+                      "Increase metformin by 500 mg a week to 1,000 mg twice daily. GLP-1 RA or "
+                      "SGLT2 inhibitor discussed; he prefers to titrate metformin first. Diet "
+                      "review; walk 30 minutes five days a week. Home blood pressure log. "
+                      "Revisit in 3 months.",
                       "Take metformin 2 tablets twice a day with meals. Write down your blood "
                       "pressure each morning and bring the log.",
                       (E11_9, I10, E78_5)),
             PastVisit(dt.date(2026, 3, 10), "Three-month diabetes and blood pressure check",
                       "Log averages 142/88. Mild stomach upset on the higher metformin dose, "
-                      "now settled. Walking three days a week.",
+                      "now settled. Walking three days a week. Now taking atorvastatin every "
+                      "day.",
                       "Heart regular, lungs clear, no edema. Point-of-care A1c 7.4%.",
                       "Diabetes improving. Hypertension still above goal.",
                       "Increase lisinopril to 20 mg once daily. Basic metabolic panel in two "
@@ -337,33 +442,30 @@ HISTORY: dict[int, History] = {
             PastVisit(dt.date(2026, 6, 16), "Diabetes and blood pressure follow-up",
                       "Log averages 132/82. Potassium and creatinine normal after the dose "
                       "change. Walking most days.",
-                      "Heart regular, lungs clear, no edema. Point-of-care A1c 7.2%. LDL "
-                      "92 mg/dL.",
-                      "Diabetes near goal. Hypertension improving. LDL above goal for diabetes "
-                      "(under 70).",
+                      "Heart regular, lungs clear, no edema. HbA1c 7.2% (lab). LDL 92 mg/dL.",
+                      "Diabetes near goal. Hypertension improving. LDL 92 on 20 mg.",
                       "Increase atorvastatin to 40 mg at bedtime (high intensity). Diabetic eye "
                       "exam referral. Revisit in 3 months.",
                       "Take atorvastatin 40 mg at bedtime. Book the eye exam.",
                       (E11_9, I10, E78_5)),
             PastVisit(dt.date(2026, 9, 15), "Quarterly diabetes and blood pressure visit",
-                      "Log averages 126/78. Eye exam done in August: no retinopathy. Feels "
-                      "well.",
-                      "Heart regular, lungs clear, feet intact. Point-of-care A1c 7.1%. LDL "
-                      "66 mg/dL.",
+                      "Log averages 126/78. Eye exam not booked yet; last one September 2024. "
+                      "Feels well.",
+                      "Heart regular, lungs clear. Point-of-care A1c 7.1%. LDL 81 mg/dL.",
                       "Type 2 diabetes at goal (under 7.5% for age). Hypertension at goal. LDL "
-                      "at goal on atorvastatin 40 mg.",
-                      "Continue metformin, lisinopril and atorvastatin. Influenza vaccine "
-                      "given. Revisit in November.",
-                      "Same medicines. Next visit in about two months.",
+                      "improved on atorvastatin 40 mg.",
+                      "Continue metformin, lisinopril and atorvastatin. Not yet vaccinated this "
+                      "season. Revisit in about 3 months.",
+                      "Same medicines. Next visit in about three months.",
                       (E11_9, I10)),
         ),
         problems=(
             Problem(I10, "2015", "Home readings 120s to 130s over 70s to 80s since lisinopril "
                                  "20 mg (March 2026)."),
             Problem(E11_9, "2018", "Point-of-care A1c 7.1% in September 2026; goal under 7.5%. "
-                                   "No retinopathy (August 2026)."),
-            Problem(E78_5, "2016", "LDL 66 mg/dL in September 2026 on atorvastatin 40 mg (goal "
-                                   "under 70 with diabetes); 92 on 20 mg in June."),
+                                   "No retinopathy at the last eye exam (September 2024)."),
+            Problem(E78_5, "2016", "LDL 81 mg/dL in September 2026 on atorvastatin 40 mg; 92 on "
+                                   "20 mg in June."),
             Problem(Z87_891, "2005", "Quit smoking in 2005 after about 25 pack-years."),
         ),
         allergies=(
@@ -378,7 +480,8 @@ HISTORY: dict[int, History] = {
             Medication(rx("861007", "metFORMIN HCl 500 MG Oral Tablet"),
                        "1,000 mg (2 tablets) by mouth twice daily with meals",
                        dt.date(2018, 5, 14), DR_GREENE,
-                       "For type 2 diabetes; increased to 1,000 mg twice daily on 2025-12-09."),
+                       "For type 2 diabetes; increased to 1,000 mg twice daily on 2025-12-09.",
+                       prescribed_in_clinic=True),
             Medication(rx("314076", "lisinopril 10 MG Oral Tablet"),
                        "20 mg (2 tablets) by mouth once daily",
                        dt.date(2015, 9, 3), DR_GREENE,
@@ -388,13 +491,11 @@ HISTORY: dict[int, History] = {
                        "20 mg (1 tablet) by mouth at bedtime",
                        dt.date(2016, 11, 8), DR_GREENE, "For hyperlipidemia.",
                        ended=dt.date(2026, 6, 16),
-                       stop_reason=f"increased to 40 mg by {DR_BENNETT} (LDL 92; goal under "
-                                   "70 with diabetes)."),
+                       stop_reason=f"increased to 40 mg by {DR_BENNETT} (LDL 92 on 20 mg)."),
             Medication(rx("617311", "atorvastatin calcium 40 MG Oral Tablet"),
                        "40 mg (1 tablet) by mouth at bedtime",
                        dt.date(2026, 6, 16), DR_BENNETT,
-                       "For hyperlipidemia; increased from 20 mg (LDL goal under 70 with "
-                       "diabetes)."),
+                       "For hyperlipidemia; increased from 20 mg (LDL 92 on 20 mg)."),
         ),
         family=(
             Relative(role("FTH", "father"), "male",
@@ -409,6 +510,25 @@ HISTORY: dict[int, History] = {
                     "Open appendectomy for appendicitis; no complications."),
         ),
         height_in=Decimal("70"),
+        exams=(
+            Exam(sct("401191002", "Diabetic foot examination"), dt.date(2023, 11, 14),
+                 "Comprehensive foot exam: skin intact, pedal pulses present, monofilament "
+                 "sensation normal in both feet.", "Normal foot exam"),
+            Exam(sct("36228007", "Ophthalmic examination and evaluation"), dt.date(2024, 9, 24),
+                 "Dilated eye exam at an outside eye practice: no diabetic retinopathy in "
+                 "either eye.", "No diabetic retinopathy", text="Dilated eye exam"),
+            Exam(sct("73761001", "Colonoscopy"), dt.date(2019, 4, 16),
+                 "Screening colonoscopy at an outside gastroenterology practice: normal. Next "
+                 "in 2029.", "Normal colonoscopy"),
+        ),
+        vaccines=(
+            Vaccine(cvx("135", "Influenza, high-dose, trivalent, PF"), dt.date(2025, 10, 7),
+                    "High-dose influenza vaccine (a product for 65 and older), 2025-26 "
+                    "season; given outside the practice."),
+            Vaccine(cvx("216", "Pneumococcal conjugate PCV20, polysaccharide CRM197 "
+                               "conjugate, adjuvant, PF"), dt.date(2024, 11, 19),
+                    "PCV20: one dose completes the pneumococcal series."),
+        ),
     ),
     3: History(  # Linda Thompson, 57: chronic low back pain
         visits=(
@@ -893,9 +1013,12 @@ def _vitals(reading: Reading, height_in: Decimal | None) -> tuple[fs.VitalIn, ..
 
 async def _visit(store: fs.SqlFhirStore, db: AsyncSession, patient_id: uuid.UUID, n: int,
                  visit: PastVisit, reading: Reading, height_in: Decimal, appointment: uuid.UUID,
-                 follow_up: tuple[int, uuid.UUID | None, str | None]) -> uuid.UUID:
+                 follow_up: tuple[int, uuid.UUID | None, str | None], *,
+                 sign: bool = True) -> uuid.UUID:
     """Check-in to check-out, as the live visit writes it: the encounter, the steps, the room,
-    vitals, diagnoses, the signed SOAP note and the follow-up request (booked, or declined)."""
+    vitals, diagnoses, the signed SOAP note and the follow-up request (booked, or declined).
+    ``sign`` False leaves the note a draft, as a doctor who hasn't signed it yet (demo data pack
+    2's one unsigned note)."""
     start = visit.start
     await _step(db, appointment, n, 1, "checked-in", start, FRONT_DESK_USER)
     written = await store.create_encounter(db, fs.EncounterIn(
@@ -926,7 +1049,8 @@ async def _visit(store: fs.SqlFhirStore, db: AsyncSession, patient_id: uuid.UUID
                   fs.SectionIn(code="18776-5", title="Plan", text=visit.plan),
                   fs.SectionIn(code="69730-0", title="Patient instructions",
                                text=visit.instructions))))
-    await _sign_as_imported(db, note.id, note.version, start + dt.timedelta(minutes=40))
+    if sign:
+        await _sign_as_imported(db, note.id, note.version, start + dt.timedelta(minutes=40))
     months, booked, declined = follow_up
     db.add(M["encounter_follow_up"](
         id=sid(PA_FOLLOW_UP, n), encounter_id=encounter, patient_id=patient_id,
@@ -1021,7 +1145,7 @@ async def _patient_history(store: fs.SqlFhirStore, db: AsyncSession, p: DemoPati
     for i, v in enumerate(h.visits, start=1):
         follow_up: tuple[int, uuid.UUID | None, str | None]
         if i < len(h.visits):               # booked as the next past visit
-            follow_up = (_months(v.day, h.visits[i].day), booked[i], None)
+            follow_up = (v.revisit_months or _months(v.day, h.visits[i].day), booked[i], None)
         elif h.last_follow_up is None:      # the demo-day appointment books it
             follow_up = (_months(v.day, DEMO_DAY), sid(APPOINTMENT, p.n), None)
         else:
@@ -1046,8 +1170,9 @@ async def _patient_history(store: fs.SqlFhirStore, db: AsyncSession, p: DemoPati
             reactions=(fs.ReactionIn(manifestations=(a.manifestation,), severity=a.severity,
                                      description=a.description, onset=_noon(a.onset)),)))
     started_at = {v.day: (e, v.start) for v, e in zip(h.visits, visits, strict=True)}
-    for m in () if h.prescribed else h.medications:    # at the visit it started at, or
-        encounter, at = started_at.get(m.started, (first, h.visits[0].start))   # the first
+    listed = () if h.prescribed else tuple(m for m in h.medications if m.reported)
+    for m in listed:                    # at the visit it started at, or the first
+        encounter, at = started_at.get(m.started, (first, h.visits[0].start))
         await _record_as_imported(db, fs.MedicationIn(
             patient_id=patient_id, medication=m.product, dosage_text=m.sig, status=m.status,
             note=m.note, encounter_id=encounter), at, m.stop_reason)
@@ -1066,6 +1191,61 @@ async def _patient_history(store: fs.SqlFhirStore, db: AsyncSession, p: DemoPati
         await store.create_surgical_history(db, fs.SurgicalHistoryIn(
             patient_id=patient_id, code=s.code, performed=s.performed, body_site=s.body_site,
             note=s.note, encounter_id=first))
+    for e in h.exams:
+        await _exam(db, patient_id, e, started_at.get(e.day))
+    for shot in h.vaccines:
+        await _vaccine(db, patient_id, shot, started_at.get(shot.day))
+
+
+async def _exam(db: AsyncSession, patient_id: uuid.UUID, e: Exam,
+                visit: tuple[uuid.UUID, dt.datetime] | None) -> None:
+    """A completed Procedure with its outcome and note: at the visit (the demo doctor
+    performing it, 20 minutes in), or at an outside practice at noon, linked to no visit. No
+    store helper writes one yet (only surgical history), so the seed writes the rows, as it
+    does a booking, with its Provenance."""
+    user = await fs._current_user(db)
+    at = visit[1] + dt.timedelta(minutes=20) if visit else _noon(e.day)
+    proc = M["procedure"](
+        status="completed", code_system=e.code.system, code_code=e.code.code,
+        code_display=e.code.display, code_text=e.text or e.code.text,
+        subject_patient_id=patient_id, encounter_id=visit[0] if visit else None,
+        performed_date_time=at, outcome_text=e.outcome, created_by_user_id=user.id,
+        updated_by_user_id=user.id)
+    if visit:
+        proc.performer = [M["procedure_performer"](actor_practitioner_id=DOCTOR)]
+    db.add(proc)
+    await db.flush()
+    db.add(M["annotation"](procedure_id=proc.id, text=e.note, time=at))
+    await _imported(db, "Procedure", proc)
+
+
+async def _vaccine(db: AsyncSession, patient_id: uuid.UUID, v: Vaccine,
+                   visit: tuple[uuid.UUID, dt.datetime] | None) -> None:
+    """A completed Immunization: given at the visit (30 minutes in), or outside the practice
+    at noon and recorded as not from a primary source. No store helper writes one yet."""
+    user = await fs._current_user(db)
+    at = visit[1] + dt.timedelta(minutes=30) if visit else _noon(v.day)
+    shot = M["immunization"](
+        status="completed", vaccine_code_system=v.code.system, vaccine_code_code=v.code.code,
+        vaccine_code_display=v.code.display, vaccine_code_text=v.code.text,
+        patient_id=patient_id, encounter_id=visit[0] if visit else None,
+        occurrence_date_time=at, recorded=at, primary_source=visit is not None,
+        created_by_user_id=user.id, updated_by_user_id=user.id)
+    db.add(shot)
+    await db.flush()
+    db.add(M["annotation"](immunization_id=shot.id, text=v.note, time=at))
+    await _imported(db, "Immunization", shot)
+
+
+async def _imported(db: AsyncSession, resource_type: str, row: Any) -> None:
+    """The row's version, and its Provenance: created by the current user, "synthetic demo
+    import"."""
+    await db.flush()
+    await db.refresh(row, attribute_names=["meta_version_id", "meta_last_updated"])
+    await fs._provenance(db, resource_type,
+                         fs.Written(row.id, row.meta_version_id, row.meta_last_updated),
+                         (systems.V3_DATA_OPERATION, "CREATE", None),
+                         reason=fs.Reason(IMPORT_REASON))
 
 
 async def _as_user(db: AsyncSession, user: uuid.UUID) -> None:

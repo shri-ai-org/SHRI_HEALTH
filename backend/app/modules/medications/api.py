@@ -43,6 +43,7 @@ from app.core.deps import CurrentUser, require, tenant_db
 from ..patients import service as patients
 from ..patients.repository import SqlPatientRepository
 from . import (
+    medication_alerts,
     partner_bridge,  # noqa: F401  (registers with core's partner registries)
     refill_service,
     schemas,
@@ -118,6 +119,24 @@ async def list_medications(
 ) -> schemas.MedicationList:
     return await service.list_medications(db, repo, check, user, patient_id, status=status,
                                           limit=limit, cursor=cursor)
+
+
+def lab_reader() -> medication_alerts.LabReader:
+    """FastAPI dependency: the results the medication rules read, as the caller (D127)."""
+    return medication_alerts.read_labs
+
+
+Labs = Annotated[medication_alerts.LabReader, Depends(lab_reader)]
+
+
+@router.get("/patients/{patientId}/medication-alerts", operation_id="listMedicationAlerts",
+            response_model=schemas.MedicationRuleAlertList, response_model_exclude_none=True)
+async def list_medication_alerts(
+    user: Annotated[CurrentUser, Depends(require("medications:read"))],
+    patient_id: PatientId, db: DB, repo: Repo, check: Check, labs: Labs,
+) -> schemas.MedicationRuleAlertList:
+    return await medication_alerts.list_medication_alerts(db, repo, check, labs, user,
+                                                          patient_id)
 
 
 @router.get("/encounters/{encounterId}/prescriptions", operation_id="listEncounterPrescriptions",
