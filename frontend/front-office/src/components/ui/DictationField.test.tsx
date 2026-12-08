@@ -48,6 +48,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs()
   delete (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition
+  delete (document as unknown as { hidden?: boolean }).hidden
 })
 
 describe('DictationField', () => {
@@ -79,6 +80,22 @@ describe('DictationField', () => {
     await user.click(screen.getByRole('button', { name: 'Stop dictating into Why is it turned off?' }))
     expect(screen.getByRole('button', { name: 'Dictate into Why is it turned off?' }).getAttribute('aria-pressed')).toBe('false')
     expect(await axeViolations()).toEqual([])
+  })
+
+  it('stops listening when the tab is hidden, keeping what was heard', async () => {
+    vi.stubEnv('VITE_FEATURE_DICTATION_FIELDS', 'on')
+    const user = userEvent.setup()
+    render(<Harness initial="Pilot paused." />)
+    await user.click(screen.getByRole('button', { name: 'Dictate into Why is it turned off?' }))
+    act(() => live().say('waiting for the vendor review'))
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(live().stopped).toBe(1)
+    expect(live().started).toBe(1)
+    expect(screen.getByRole('button', { name: 'Dictate into Why is it turned off?' }).getAttribute('aria-pressed')).toBe('false')
+    expect((screen.getByLabelText('Why is it turned off?') as HTMLTextAreaElement).value).toBe('Pilot paused. waiting for the vendor review')
   })
 
   it('says why it stopped when the microphone is blocked', async () => {

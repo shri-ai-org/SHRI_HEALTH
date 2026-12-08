@@ -97,6 +97,18 @@ export function DictationField({
     [],
   )
 
+  // D126: the take pauses when the tab is hidden, as Stop does; what was heard stays in the box.
+  useEffect(() => {
+    if (!listening) return
+    function onVisibility() {
+      if (!document.hidden) return
+      wanted.current = false
+      recognition.current?.stop()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [listening])
+
   function start() {
     if (!Ctor) return
     const rec = new Ctor()
