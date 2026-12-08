@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import UUID
 
@@ -247,6 +247,20 @@ ChartPrepare = Callable[[AsyncSession, CurrentUser, ChartQuestionCreate], Awaita
 ChartAnswerer = Callable[[AsyncSession, Any], Awaitable[UUID]]
 
 
+@dataclass(frozen=True)
+class HistoryRead:
+    """History search in the bubble (D125, D128): the criteria understood (``criteria``, the same
+    editable chips as the search bar, with the "can't search by ... yet" terms), then the patients
+    the database search returned (``patients``), or only what keeps it from running."""
+    blocks: list[dict[str, Any]] = field(default_factory=list)
+    unavailable: tuple[str, ...] = ()
+
+
+#: Dashboard mode's history search: (db, user, the typed text) -> HistoryRead. The permission,
+#: the per-role switch, the hourly limit and the clinic's switch are the reader's (api.py).
+HistoryReader = Callable[[AsyncSession, CurrentUser, str], Awaitable[HistoryRead]]
+
+
 def _rule(pointer: str) -> ValidationFailed:
     return ValidationFailed(code="business-rule-violation",
                             errors=[field_error("body", pointer, "not-allowed-value")])
@@ -337,7 +351,8 @@ async def create(db: AsyncSession, repo: AIRepository, model: Any, check: Any,
                  user: CurrentUser, body: AssistantQuestionCreate,
                  name_patients: Callable[[list[UUID]], None],
                  prepare_chart: ChartPrepare | None = None,
-                 answer_chart: ChartAnswerer | None = None) -> Operation:
+                 answer_chart: ChartAnswerer | None = None,
+                 history: HistoryReader | None = None) -> Operation:
     """createAssistantQuestion (D128): the switch (409), the mode and intent (422), the chart
     check in patient mode (403/404), the readers, then the stored answer as a finished
     operation. Every patient the answer shows is named for the audit."""
@@ -353,6 +368,7 @@ async def create(db: AsyncSession, repo: AIRepository, model: Any, check: Any,
     async def work() -> UUID:
         intent = await _intent(db, repo, model, body)
         read, unavailable = Read(), list[str]()
+        found = HistoryRead()
         if intent in PATIENT_INTENTS:
             if prepare_chart is None or answer_chart is None or body.patient_id is None:
                 unavailable.append(NOT_BUILT_PATIENT)
@@ -360,7 +376,11 @@ async def create(db: AsyncSession, repo: AIRepository, model: Any, check: Any,
                 return await _patient_answer(db, repo, model, prepare_chart, answer_chart,
                                              user, body, intent, name_patients)
         elif intent == "history-search":
-            unavailable.append(NOT_BUILT_SEARCH)
+            if history is None:
+                unavailable.append(NOT_BUILT_SEARCH)
+            else:
+                found = await history(db, user, body.question)
+                unavailable.extend(found.unavailable)
         else:
             first, last = ((span.first, span.last) if intent == "consultations"
                            else (now_local.date(), now_local.date()))
@@ -371,9 +391,10 @@ async def create(db: AsyncSession, repo: AIRepository, model: Any, check: Any,
                         unavailable=seen.unavailable + waiting.unavailable)
             unavailable.extend(read.unavailable)
         out = (_with_patients(blocks(intent, read, now=span.now), read, intent)
-               if intent in ("summarize-my-day", "pending-for-me", "consultations") else [])
+               if intent in ("summarize-my-day", "pending-for-me", "consultations")
+               else list(found.blocks))
         request_id, text = (await _narrative(db, repo, model, intent, read)
-                            if out else (None, None))
+                            if out and intent != "history-search" else (None, None))
         if text:
             out.insert(0, {"type": "text", "text": text})
         if request_id is None:  # nothing to say: no narrative call, and a record that says so

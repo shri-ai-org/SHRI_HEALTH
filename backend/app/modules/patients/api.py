@@ -372,3 +372,9 @@ if pre_registration_ready():
     from .pre_registration_api import router as _pre_registration_router
 
     router.include_router(_pre_registration_router)
+
+# Search by history (D125): mounted now that core has `patients:history-search` (#573), AIFeature
+# has `history-search` (#514, 0035) and the database search is on main (#512, #529).
+from .history_search_api import router as _history_search_router  # noqa: E402
+
+router.include_router(_history_search_router)

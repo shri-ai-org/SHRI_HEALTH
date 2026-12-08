@@ -46,6 +46,9 @@ BY_DESIGN = "patient-level, clinic-wide by design (§5.1 patient row)"
 NO_RECORD_ID = {
     "registerPatient": "creates a patient; takes no record ID (the clinic is the session's)",
     "submitPreRegistration": "the public form: no user; the clinic comes from the link (D96)",
+    "searchPatientsByHistory": ("a coded filter in the body, no record ID; the database search "
+                                "keeps the clinic, the user's facilities and restricted charts "
+                                "out (D125; test_history_search_live.py)"),
 }
 RELATIVE = {"name": {"family": "Lindgren118", "given": ["Signe77"]},
             "relationships": [{"system": "http://terminology.hl7.org/CodeSystem/v3-RoleCode",

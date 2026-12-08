@@ -20,20 +20,21 @@ only, D127); not a clinician review. Synthetic data only.
   like a lab's with the practice as performer); a draw after the visit (10:00, reported 14:00) is
   never quoted that day. eGFR is the race-free CKD-EPI 2021 equation (NIDDK) on the creatinine,
   at the patient's age on the day.
-- **Dates:** relative ones (the last month's visits, next month's bookings) count from ``ANCHOR``,
-  the demo day 15 Dec 2026, never the reset day. A past record timed after the reset (the
-  ``now`` the load runs at) is not written: the visit that hasn't happened yet stays a booked
-  appointment, and its results, note and pending items wait for a reset after it.
+- **Dates:** relative ones (the last month's visits, next month's bookings, Robert Miller's
+  fill and revisit) count from the demo day, ``demo.DEMO_DAY``: the reset day, or
+  ``SHRI_DEMO_DAY`` (Vimal on #85, 7368264912), so the story is current on every run (15, 17
+  and 19 Dec). Nothing lands on that day, so today's visits are unchanged. A record is never
+  written in the future: with ``SHRI_DEMO_DAY`` set to a later day, a visit not yet held stays a
+  booked appointment.
 - **Pending for the demo doctor:** the unsigned note and its ``unsigned-note`` work item; Sandra
   Coleman's HbA1c, unacknowledged, with a ``result-review`` work item. Every other seeded report
   is acknowledged ("reviewed") one business day after it was issued.
-- **Robert Miller's metformin**, only with ``ROBERT_CLINIC_RX`` (off until Vimal says yes): a
-  prescription written at his 15 Sep 2026 visit, 90 days, no refills, to the Demo Pharmacy,
-  signed, the NewRx accepted and the first fill dispensed on 19 Sep, so a renewal is due on the
-  demo day. The history then no longer records it as reported
-  (``Medication.prescribed_in_clinic``): one active metformin row, as before. Off, his
-  medicines are exactly as the history writes them. His revisit a month after the demo day is
-  booked either way.
+- **Robert Miller's metformin** (Vimal's yes, #85 7368264912): a prescription written at his
+  15 Sep 2026 visit, 90 days, no refills, to the Demo Pharmacy, signed, the NewRx accepted and
+  the first fill dispensed 87 days before the demo day (never before the day after the visit),
+  so its supply ends two to seven days after the demo day and a renewal is due then. The
+  history no longer records it as reported (``Medication.prescribed_in_clinic``): one active
+  metformin row, as before. His revisit, a month after the demo day, is booked.
 
 As shri_migrator, in the demo clinic, as the demo doctor, after ``linda``. Fixed IDs (kinds 73 to
 82, and the demo layer's patient and past-visit kinds); a patient whose first past booking
@@ -76,8 +77,8 @@ from app.db.seed.history import (
     DOCTOR,
     DOCTOR_SCHEDULE,
     DOCTOR_USER,
-    DR_HALVORSEN,
-    DR_LINDQVIST,
+    DR_BENNETT,
+    DR_GREENE,
     FOLLOW_UP_TYPE,
     MAIN_OFFICE,
     NEVER_SMOKED,
@@ -100,8 +101,12 @@ M = MAPPERS
 FUTURE_APPOINTMENT, FA_PATIENT, FA_PROVIDER, FA_LOCATION, FA_REASON, COHORT_ORDER, \
     COHORT_REPORT, RESULT_ACK, WORK_ITEM, RX_FILL = range(73, 83)
 
-#: The demo day the relative dates count from (a constant, never the reset day).
-ANCHOR = dt.date(2026, 12, 15)
+
+def demo_day() -> dt.date:
+    """The day the relative dates count from: the demo layer's (the reset day in the clinic's
+    zone, or ``SHRI_DEMO_DAY``), read at call time."""
+    return demo.DEMO_DAY
+
 FIRST = 13                                   # the pack's patients are n 13 to 19
 
 D = dt.date
@@ -152,7 +157,7 @@ def age_on(born: dt.date, day: dt.date) -> int:
 # ------------------------------------------------------------------------------------ the tables
 @dataclass(frozen=True)
 class Visit:
-    """One past visit by the demo doctor: its day (a date, or days from ``ANCHOR``), the SOAP
+    """One past visit by the demo doctor: its day (a date, or days from the demo day), the SOAP
     note, the vitals and the revisit asked for. ``signed`` False leaves the note a draft."""
     when: dt.date | int
     reason: str
@@ -220,7 +225,7 @@ class CohortPatient:
     labs: tuple[Lab, ...]
     problems: tuple[Problem, ...] = ()
     medications: tuple[ListMedication, ...] = ()
-    #: The revisit booked after the last visit: (days from ANCHOR, reason); else declined.
+    #: The revisit booked after the last visit: (days from the demo day, reason); else declined.
     booking: tuple[int, str] | None = None
     declined: str = "Will call to book."
     smoking: fs.Coded = field(default=NEVER_SMOKED)
@@ -250,8 +255,8 @@ def _bmp(n: int, visits: tuple[Visit, ...], drawn: int, glucose: str, bun: str,
          creatinine: str, potassium: str, anchor: dt.date | None = None
          ) -> tuple[tuple[str, str], ...]:
     """A basic metabolic panel whose eGFR is the CKD-EPI 2021 equation at the patient's age on
-    the draw day (``anchor`` places a relative day; the table is built with ``ANCHOR``)."""
-    day = visits[drawn].day(anchor or ANCHOR)
+    the draw day (``anchor``, the demo day, places a relative day)."""
+    day = visits[drawn].day(anchor or demo_day())
     egfr = egfr_2021(Decimal(creatinine), age_on(BORN[n], day), n in FEMALE)
     return (("2345-7", glucose), ("3094-0", bun), ("2160-0", creatinine), ("2951-2", "139"),
             ("2823-3", potassium), ("2075-0", "103"), ("2028-9", "25"), ("17861-6", "9.4"),
@@ -265,7 +270,7 @@ def _lipids(total: str, hdl: str, ldl: str, tg: str) -> tuple[tuple[str, str], .
 def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
     """The seven patients. ``anchor`` only moves the eGFR of a relative-day draw by the age on
     that day (the tests use an earlier anchor so every record is in the past)."""
-    a = anchor or ANCHOR
+    a = anchor or demo_day()
 
     # ------------------------------------------------------------------ 13 Harold Foster, 70
     harold_visits = (
@@ -329,11 +334,11 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
                   Problem(I10, "2014", "On lisinopril 10 mg.")),
         medications=(
             ListMedication(METFORMIN_500, "1,000 mg (2 tablets) by mouth twice daily with meals",
-                           D(2019, 3, 12), DR_LINDQVIST,
+                           D(2019, 3, 12), DR_GREENE,
                            "For type 2 diabetes; 500 mg twice daily from 2019, increased by "
                            "500 mg a week to 1,000 mg twice daily from 2025-10-14."),
             ListMedication(LISINOPRIL_10, "10 mg (1 tablet) by mouth once daily",
-                           D(2014, 6, 3), DR_LINDQVIST, "For hypertension.")),
+                           D(2014, 6, 3), DR_GREENE, "For hypertension.")),
         booking=(91, "Diabetes follow-up"))
 
     # ------------------------------------------------------------------ 14 Yolanda Ortiz, 55
@@ -387,13 +392,13 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
                                          "glipizide 10 mg."),),
         medications=(
             ListMedication(METFORMIN_500, "500 mg (1 tablet) by mouth twice daily with meals",
-                           D(2023, 5, 9), DR_HALVORSEN, "For type 2 diabetes.",
+                           D(2023, 5, 9), DR_BENNETT, "For type 2 diabetes.",
                            ended=D(2024, 2, 13),
                            stop_reason="diarrhea on every dose tried (a common reaction on the "
                                        "FDA label)."),
             ListMedication(GLIPIZIDE_5,
                            "10 mg (2 x 5 mg tablets) by mouth once daily before breakfast",
-                           D(2024, 2, 13), DR_HALVORSEN,
+                           D(2024, 2, 13), DR_BENNETT,
                            "For type 2 diabetes; 5 mg (1 tablet) from 2024-02-13, 10 mg (2 "
                            "tablets) from 2025-06-17.")),
         booking=(14, "Diabetes follow-up"))
@@ -466,16 +471,16 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
                                          "albumin/creatinine 120 to 140 mg/g.", at=2)),
         medications=(
             ListMedication(METFORMIN_500, "1,000 mg (2 tablets) by mouth twice daily with meals",
-                           D(2014, 4, 8), DR_LINDQVIST, "For type 2 diabetes.",
+                           D(2014, 4, 8), DR_GREENE, "For type 2 diabetes.",
                            ended=D(2026, 3, 10),
                            stop_reason="reduced to 500 mg twice daily after eGFR fell below 45 "
                                        "(benefit and risk reviewed)."),
             ListMedication(METFORMIN_500, "500 mg (1 tablet) by mouth twice daily with meals",
-                           D(2026, 3, 10), DR_HALVORSEN,
+                           D(2026, 3, 10), DR_BENNETT,
                            "For type 2 diabetes; reduced dose after the eGFR review on "
                            "2026-03-10; eGFR every 3 to 6 months."),
             ListMedication(LISINOPRIL_20, "20 mg (1 tablet) by mouth once daily",
-                           D(2015, 2, 3), DR_LINDQVIST, "For hypertension.")),
+                           D(2015, 2, 3), DR_GREENE, "For hypertension.")),
         declined="Will book the 3-month recheck in the new year.")
 
     # ------------------------------------------------------------------ 16 Diane Wallace, 64
@@ -534,7 +539,7 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
                                                "9.2%); on metformin.", at=1),),
         medications=(
             ListMedication(METFORMIN_500, "1,000 mg (2 tablets) by mouth twice daily with meals",
-                           D(2025, 2, 11), DR_HALVORSEN,
+                           D(2025, 2, 11), DR_BENNETT,
                            "For type 2 diabetes; started at 500 mg twice daily, increased by "
                            "500 mg a week."),),
         booking=(22, "Diabetes follow-up; kidney function recheck"))
@@ -642,25 +647,29 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
 PATIENTS = tuple(p.person for p in patients())
 
 #: Robert Miller's revisit a month after the demo day (Vimal's item 6), booked ahead by the front
-#: desk two weeks before the demo day: (days from ANCHOR, reason).
+#: desk two weeks before the demo day: (days from the demo day, reason; Vimal, 7368264912).
 ROBERT_REVISIT = (28, "Diabetes follow-up")
 ROBERT_BOOKED = -14
-#: Robert Miller's metformin written at his 15 Sep 2026 visit (Vimal's item 3), replacing his
-#: reported list entry: **off until Vimal says yes** (Anand's decision default, #85 7351138129;
-#: the plan, 7313637776). Off, his medicines are exactly #502's (the history records the reported
-#: entry, and no order, NewRx or fill is written); on, the history leaves the entry out and this
-#: module writes the signed 90-day order, its NewRx and its fill, so a renewal is due on the demo
-#: day. Flipping it needs a reset.
-ROBERT_CLINIC_RX = False
+#: Robert Miller's metformin written at his 15 Sep 2026 visit (Vimal's item 3; his yes on #85,
+#: 7368264912), replacing his reported list entry, with a renewal due on the demo day.
 ROBERT = 2
 RX_VISIT = D(2026, 9, 15)
 RX_SIG = "1,000 mg (2 tablets) by mouth twice daily with meals"
 RX_SUPPLY = (Decimal(360), "tablet", 90, 0)
-RX_NOTE = (f"Started 2018-05-14. Prescriber then: {DR_LINDQVIST}. 1,000 mg twice daily since "
+RX_NOTE = (f"Started 2018-05-14. Prescriber then: {DR_GREENE}. 1,000 mg twice daily since "
            "December 2025, reached by 500 mg weekly steps. 90-day supply at the quarterly "
            "visit.")
-RX_FILLED = dt.datetime(2026, 9, 19, 11, 0, tzinfo=CLINIC_ZONE)
 RX_SIGNED_AFTER = dt.timedelta(minutes=40)
+#: The first fill: 87 days before the demo day, so the 90 days' supply ends 2 days after it (a
+#: renewal is due); never before the day after the visit (a demo day before 12 Dec ends it 3 to
+#: 4 days after).
+RX_FILL_BEFORE = 87
+
+
+def rx_filled(anchor: dt.date | None = None) -> dt.datetime:
+    day = max((anchor or demo_day()) - dt.timedelta(days=RX_FILL_BEFORE),
+              RX_VISIT + dt.timedelta(days=1))
+    return dt.datetime.combine(day, dt.time(11, 0), tzinfo=CLINIC_ZONE)
 
 
 # --------------------------------------------------------------------------------------- loading
@@ -671,7 +680,7 @@ def _register(db: Session) -> None:
     db.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
     starter._set_clinic(db, CLINIC_A)
     for p in patients():
-        first = p.visits[0].day(ANCHOR)
+        first = p.visits[0].day(demo_day())
         registered = dt.datetime.combine(first, dt.time(9, 30), tzinfo=CLINIC_ZONE) \
             - dt.timedelta(days=7)
         demo._patient(db, p.person, registered)
@@ -866,9 +875,9 @@ async def _results(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime,
 
 async def _robert(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime,
                   anchor: dt.date) -> int:
-    """Robert Miller's revisit a month after the demo day and, only with ``ROBERT_CLINIC_RX``,
-    his metformin written in the clinic. Skipped when already there."""
-    written = await _robert_prescription(store, db, now) if ROBERT_CLINIC_RX else 0
+    """Robert Miller's metformin written in the clinic, and his revisit a month after the demo
+    day. Skipped when already there."""
+    written = await _robert_prescription(store, db, now, anchor)
     days, reason = ROBERT_REVISIT
     if await db.get(M["appointment"], sid(FUTURE_APPOINTMENT, ROBERT)) is None and \
             await _booking(db, sid(PATIENT, ROBERT), FUTURE, ROBERT,
@@ -880,9 +889,9 @@ async def _robert(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime,
 
 
 async def _robert_prescription(store: fs.SqlFhirStore, db: AsyncSession,
-                               now: dt.datetime) -> int:
-    """Robert Miller's metformin, written, signed and sent at his 15 Sep 2026 visit and filled on
-    19 Sep (``ROBERT_CLINIC_RX``). Skipped when already there."""
+                               now: dt.datetime, anchor: dt.date) -> int:
+    """Robert Miller's metformin, written, signed and sent at his 15 Sep 2026 visit and first
+    filled ``RX_FILL_BEFORE`` days before the demo day. Skipped when already there."""
     from app.db.seed.linda import _sign_as_imported
 
     patient, written = sid(PATIENT, ROBERT), 0
@@ -907,11 +916,12 @@ async def _robert_prescription(store: fs.SqlFhirStore, db: AsyncSession,
         await _sign_as_imported(db, draft.id, version, start + RX_SIGNED_AFTER)
         order = draft.id
         written += 1
-    if order is not None and RX_FILLED <= now and await db.get(ErxTransaction,
-                                                               sid(RX_FILL, 1)) is None:
+    filled = rx_filled(anchor)
+    if order is not None and filled <= now and await db.get(ErxTransaction,
+                                                            sid(RX_FILL, 1)) is None:
         db.add(ErxTransaction(id=sid(RX_FILL, 1), medication_request_id=order,
                               patient_id=patient, pharmacy_id=PHARMACY_ID, message_type="RxFill",
-                              direction="inbound", status="received", occurred_at=RX_FILLED,
+                              direction="inbound", status="received", occurred_at=filled,
                               created_by_user_id=DOCTOR_USER, updated_by_user_id=DOCTOR_USER))
         await db.flush()
         written += 1
@@ -985,10 +995,10 @@ async def _pending(db: AsyncSession, anchor: dt.date) -> int:
 async def load_cohort(engine: AsyncEngine, now: dt.datetime | None = None,
                       anchor: dt.date | None = None) -> int:
     """Writes what is missing as of ``now`` (the reset's time; the clock when None); returns how
-    many records it wrote. ``anchor``: the demo day the relative dates count from (``ANCHOR``;
-    the tests pass an earlier one so that every record is in the past)."""
+    many records it wrote. ``anchor``: the day the relative dates count from (the demo day,
+    ``demo.DEMO_DAY``, when None)."""
     now = now or dt.datetime.now(dt.UTC)
-    anchor = anchor or ANCHOR
+    anchor = anchor or demo_day()
     store, written = fs.SqlFhirStore(), 0
     async with AsyncSession(engine, expire_on_commit=False) as db, db.begin():
         db.info[TENANT_ID_INFO_KEY] = CLINIC_A

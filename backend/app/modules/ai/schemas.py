@@ -190,7 +190,8 @@ Decision = Literal["pending", "accepted", "edited", "rejected"]
 Confidence = Literal["low", "medium", "high"]
 SourceStatus = Literal["sourced", "no-source", "conflicting"]
 FeatureName = Literal["ambient-documentation", "chart-summary", "medication-assistance",
-                      "order-suggestion"]
+                      "order-suggestion", "history-search", "assistant"]
+RoleCode = Annotated[str, StringConstraints(max_length=4, pattern=r"^[A-Z]{2,4}$")]
 
 
 class NoteDraftCreate(Closed):
@@ -273,6 +274,7 @@ class AiFeatureSetting(Out):
     enabled: bool
     reason: str | None = None
     updated_at: datetime | None = None
+    roles: list[str] | None = None      # only for a feature set per role (D125, D128)
 
 
 class AiSettings(Out):
@@ -284,6 +286,7 @@ class AiFeatureSettingUpdate(Closed):
     feature: FeatureName
     enabled: bool
     reason: Annotated[str, StringConstraints(min_length=1, max_length=500)] | None = None
+    roles: Annotated[list[RoleCode], Field(max_length=12)] | None = None
 
 
 class AiSettingsUpdate(Closed):
@@ -461,6 +464,31 @@ class MorningBrief(Out):
     id: UUID
     date: Date
     appointments: list[MorningBriefItem]
+    ai_generated: Literal[True] = True
+    generated_by: AiGeneratedBy
+    created_at: datetime
+
+
+# ---------------------------------------------------- history-search translation (D125)
+UnmappedKind = Literal["condition", "medication", "lab", "other"]
+
+
+class HistorySearchTranslationCreate(Closed):
+    """What the clinician typed; used for one translation only, never logged or stored."""
+    text: Annotated[str, StringConstraints(min_length=3, max_length=300)]
+
+
+class HistorySearchUnmapped(Out):
+    term: str
+    kind: UnmappedKind
+
+
+class HistorySearchTranslation(Out):
+    id: UUID
+    #: The contract's HistorySearchFilter, already in its camelCase shape (every code from our
+    #: code tables; history_translation.map_terms).
+    filter: dict[str, Any]
+    unmapped: list[HistorySearchUnmapped]
     ai_generated: Literal[True] = True
     generated_by: AiGeneratedBy
     created_at: datetime

@@ -14,13 +14,14 @@
  *
  * OpenAPI spec version: 1.0.0-draft.1
  */
+import type { AdministrativeGender } from './administrativeGender';
 import type { Date } from './date';
 import type { HistorySearchCondition } from './historySearchCondition';
 import type { HistorySearchLab } from './historySearchLab';
 import type { HistorySearchMedication } from './historySearchMedication';
 
 /**
- * The structured filter (D125): every listed condition must match. At least one item in all. The screen shows each item as an editable chip.
+ * The structured filter (D125): every listed condition must match. At least one condition, medication, lab or visit reason in all: age and legal sex narrow those and never stand alone (no list of every patient, D65). The screen shows each item as an editable chip.
  */
 export interface HistorySearchFilter {
   /**
@@ -49,4 +50,18 @@ export interface HistorySearchFilter {
   visitReasonsFrom?: Date;
   /** Visits on or before this date, for `visitReasons`. */
   visitReasonsTo?: Date;
+  /**
+     * Patients at least this old, in whole years on today's date in the clinic's time zone (D40), from the chart's date of birth.
+     * @minimum 0
+     * @maximum 130
+     */
+  ageFrom?: number;
+  /**
+     * Patients at most this old, in whole years, as for `ageFrom`. With both, `ageFrom` is at most `ageTo`.
+     * @minimum 0
+     * @maximum 130
+     */
+  ageTo?: number;
+  /** The chart's legal sex (`Patient.gender`, administrative gender). A chart stored as `unknown` matches only `unknown`. */
+  gender?: AdministrativeGender;
 }

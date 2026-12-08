@@ -157,8 +157,9 @@ def test_robert_millers_medication_concerns_get_the_checked_line_and_can_cite_it
     answer = _chart_question(client)
     (statement,) = answer["statements"]
     assert "ruleId" not in statement                # one line for several rules
-    (source,) = statement["sources"]                # the newest record the rules read
-    assert source["resourceType"] == "Observation"
+    (source,) = statement["sources"]                # the newest record the rules read: the
+    # eGFR or the metformin order, whichever the seed dates later (#528 renews the order)
+    assert source["resourceType"] in ("Observation", "MedicationRequest")
     assert source["label"] == "Medication rules checked"
 
 

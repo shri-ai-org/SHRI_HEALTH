@@ -207,8 +207,11 @@ export function shownBlocks(answer: AssistantAnswer): AnswerBlock[] {
         return Boolean(b.labTrend)
       case 'actions':
         return (b.actions?.length ?? 0) > 0
+      case 'criteria':
+        // A history search: what was understood, and what couldn't be searched (Vimal on #85, 8 Dec).
+        return Boolean(b.filter) || (b.unmapped?.length ?? 0) > 0
       default:
-        // `criteria` waits for the history search (#504); a kind this screen doesn't know is skipped (the contract says so).
+        // A kind this screen doesn't know is skipped (the contract says so).
         return false
     }
   })

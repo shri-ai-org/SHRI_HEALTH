@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0034"
+HEAD = "0036"
 #: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500 and demo data pack 2's seven
 #: (app.db.seed.cohort; a test checks it).
 PATIENTS = 519
@@ -33,10 +33,6 @@ PGVECTOR = "0.8.2"   # RDS's version (D31); the server image pins it
 RESET = "reset needed: deploy.sh reset, after 13:30 IST (up only adds missing rows; Anand's seed)"
 AI_FIX = "switch it on in the AI settings as demo.admin, or reset (D118)"
 CODES = "load the codes: deploy.sh reset loads them (python -m app.db.terminology all)"
-#: Demo data pack 2's last past visit is 10 Dec 2026 (seed/cohort.py's ANCHOR minus 5 days): a
-#: reset before 11 Dec leaves its last records out, by design (never written in the future).
-PACK_FIX = "reset on or after 11 Dec 2026 (deploy.sh reset; an earlier reset leaves the pack's " \
-    "last visits out)"
 #: The demo day Robert Miller's story is checked on: Tue 15 Dec 2026 (Vimal on #85, 7312034878).
 CARE_GAPS_ON = dt.date(2026, 12, 15)
 #: admin.care_gaps() comes with migration 0034 (#484); before it, its line is not applicable.
@@ -117,7 +113,7 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
     the clinic's own day, in its zone; a test passes the seed's own `day` (demo.DEMO_DAY), so a
     session that runs past midnight in San Jose still counts the day the seed booked."""
     from app.core.deps import CLINIC_A, FACILITY_A
-    from app.db.seed import cohort, demo, history, results
+    from app.db.seed import cohort, demo, history, results, starter
     from app.db.seed.starter import PRACTITIONER, sid
 
     clinic = f"'{CLINIC_A}'::uuid"
@@ -127,6 +123,12 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
     accounts = [(demo.DEMO_PATIENT_SUBJECT, demo.DEMO_PORTAL_PATIENT),
                 *((subject, n) for _, n, _, subject in demo.PORTAL_USERS)]
     pairs = ", ".join(f"('{s}', '{sid(demo.PATIENT, n)}')" for s, n in accounts)
+    # Everyone the seed names: every seeded patient (their fixed IDs share one prefix, so a
+    # patient registered live, such as a dry run's, never counts), the providers, the staff.
+    seeded = str(sid(demo.PATIENT, 0))[:24]
+    providers = ", ".join(f"'{sid(PRACTITIONER, i)}'"
+                          for i in range(1, len(starter.PROVIDERS) + 1))
+    staff = ", ".join(f"'{sid(demo.DEMO_USER, n)}'" for n, *_ in demo.DEMO_USERS)
 
     def short_of(expected: dict[int, int], category_table: str, category: str,
                  extra: str = "") -> str:
@@ -181,6 +183,14 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
         Check("the 11 shown patients",
               f"SELECT count(*) FROM clinical.patient WHERE id IN ({shown})",
               str(len(demo.SHOWN_PATIENTS)), fix=RESET),
+        # Realistic invented names (D112 as amended): a server seeded before the rename keeps
+        # the old names with digits, since the additive seed never changes a row it finds.
+        Check("no seeded patient or practitioner name contains a digit",
+              "SELECT (SELECT count(*) FROM clinical.human_name WHERE (patient_id::text LIKE "
+              f"'{seeded}%' OR practitioner_id IN ({providers})) AND (family ~ '[0-9]' "
+              "OR array_to_string(given, ' ') ~ '[0-9]')) + (SELECT count(*) FROM "
+              f"admin.app_user WHERE id IN ({staff}) AND display_name ~ '[0-9]')", "0",
+              fix=RESET),
         Check("portal accounts active on their charts",
               "SELECT count(*) FROM admin.portal_account WHERE status = 'active' AND "
               f"(keycloak_user_id::text, patient_id::text) IN ({pairs})", str(len(accounts)),
@@ -253,11 +263,11 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               f"'{sid(demo.PATIENT, 2)}'::uuid, DATE '{CARE_GAPS_ON.isoformat()}') "
               "WHERE status IN ('due', 'overdue')", "4", fix=RESET, requires=CARE_GAPS),
         # Demo data pack 2 (seed/cohort.py): the history-search patients' reports, every one
-        # issued by the anchor day's start (a reset before 11 Dec has fewer: reset again).
+        # issued before the demo day (its dates count from it).
         Check("the history-search patients' lab reports (demo data pack 2)",
               "SELECT count(*) FROM clinical.diagnostic_report WHERE id IN ("
               + ", ".join(f"'{sid(cohort.COHORT_REPORT, k)}'" for k, _, _ in cohort.report_ids())
-              + ") AND status = 'final'", str(len(cohort.report_ids())), fix=PACK_FIX),
+              + ") AND status = 'final'", str(len(cohort.report_ids())), fix=RESET),
         # demo.doctor's inbox: Sandra Coleman's unsigned note and her HbA1c to acknowledge
         # (signing or acknowledging in a rehearsal completes them: reset).
         Check("demo.doctor's open unsigned notes and results to review",
@@ -265,24 +275,22 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               "count(*) FILTER (WHERE item_type = 'result-review') FROM admin.work_item "
               f"WHERE tenant_id = {clinic} AND status = 'open' AND assigned_user_id = "
               f"'{sid(demo.DEMO_USER, 3)}' AND id IN ('{sid(cohort.WORK_ITEM, 1)}', "
-              f"'{sid(cohort.WORK_ITEM, 2)}')", "1 and 1", fix=PACK_FIX),
+              f"'{sid(cohort.WORK_ITEM, 2)}')", "1 and 1", fix=RESET),
         # Past visits with demo.doctor in the 30 days before the demo day, and revisits booked
-        # in the 30 days after it (Vimal's item 6), from the pack's anchor: the seed's own
-        # bookings (their fixed IDs), so a rehearsal's revisit doesn't count.
+        # in the 30 days after it (Vimal's item 6), around today (the clinic's day): the seed's
+        # own bookings (their fixed IDs), so a rehearsal's revisit doesn't count.
         Check("demo.doctor's visits in the 30 days before and after the demo day",
               "SELECT count(*) FILTER (WHERE a.status = 'fulfilled' AND d < anchor) || ' and ' "
               "|| count(*) FILTER (WHERE a.status = 'booked' AND d > anchor) FROM ("
-              f"SELECT a.status, (a.start AT TIME ZONE '{zone}')::date AS d, DATE "
-              f"'{cohort.ANCHOR.isoformat()}' AS anchor FROM clinical.appointment a JOIN "
+              f"SELECT a.status, (a.start AT TIME ZONE '{zone}')::date AS d, {today} "
+              "AS anchor FROM clinical.appointment a JOIN "
               "clinical.appointment_participant x ON x.appointment_id = a.id WHERE "
               f"a.tenant_id = {clinic} AND x.actor_practitioner_id = '{sid(PRACTITIONER, 3)}' "
               f"AND (a.id::text LIKE '{str(sid(demo.PAST_APPOINTMENT, 0))[:9]}%' OR a.id::text "
               f"LIKE '{str(sid(cohort.FUTURE_APPOINTMENT, 0))[:9]}%')"
-              ") a WHERE d BETWEEN anchor - 30 AND anchor + 30", "4 and 4", fix=PACK_FIX),
-    ] + ([
+              ") a WHERE d BETWEEN anchor - 30 AND anchor + 30", "4 and 4", fix=RESET),
         # Robert's metformin, written in the clinic on 15 Sep 2026: signed, the NewRx accepted
-        # and the first fill dispensed (no refills, so a renewal is due on the demo day). Only
-        # with seed/cohort.py's ROBERT_CLINIC_RX (off until Vimal says yes).
+        # and the first fill dispensed (no refills, so a renewal is due on the demo day).
         Check("Robert Miller's metformin is a signed order, sent and filled",
               "SELECT count(*) FROM clinical.medication_request m WHERE m.subject_patient_id = "
               f"'{sid(demo.PATIENT, 2)}' AND m.intent = 'order' AND m.status = 'active' "
@@ -291,7 +299,7 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               "= m.id AND x.message_type = 'NewRx' AND x.status = 'accepted') AND EXISTS ("
               "SELECT 1 FROM admin.erx_transaction x WHERE x.medication_request_id = m.id AND "
               "x.message_type = 'RxFill')", "1", fix=RESET),
-    ] if cohort.ROBERT_CLINIC_RX else [])
+    ]
 
 
 def run(conn: Connection, todo: Sequence[Check]) -> list[tuple[Check, str | None]]:
