@@ -6,7 +6,7 @@
 // sends the audio to the browser maker's service (Google, in Chrome), as the notes' dictation does.
 // Nothing heard is stored: the words go only into the box. The mic shows only with
 // VITE_FEATURE_DICTATION_FIELDS on and a browser that can listen.
-import { Mic, Square } from 'lucide-react'
+import { CircleAlert, Mic, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '../../utils/cn'
 import { errorClass, hintClass, inputClass, labelClass } from '../../utils/formClasses'
@@ -144,14 +144,16 @@ export function DictationField({
 
   const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null, notice ? `${id}-notice` : null].filter(Boolean).join(' ') || undefined
 
+  const micLabel = listening ? `Stop dictating into ${label}` : `Dictate into ${label}`
+
   return (
-    <div>
+    <div className="w-full">
       <label htmlFor={id} className={labelClass}>
         {label}
-        {required ? <span className="text-critical-fg"> *</span> : null}
+        {required ? <span className="text-critical-fg">*</span> : null}
       </label>
       {hint ? (
-        <p id={`${id}-hint`} className={hintClass}>
+        <p id={`${id}-hint`} className={cn(hintClass, '-mt-0.5 mb-1.5')}>
           {hint}
         </p>
       ) : null}
@@ -160,41 +162,56 @@ export function DictationField({
           id={id}
           name={name}
           value={value}
-          rows={3}
+          rows={4}
           maxLength={maxLength}
           required={required}
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={Boolean(error)}
           aria-describedby={describedBy}
-          className={cn(inputClass, 'py-2.5', canListen && 'pr-12', error && errorClass)}
+          className={cn(
+            inputClass,
+            'block min-h-[6.5rem] resize-y py-2.5 leading-relaxed break-words',
+            // Room for the mic, so text never runs under it.
+            canListen && 'pr-14 sm:pr-12',
+            listening && 'border-primary-600/40 ring-2 ring-primary-600/15',
+            (error || notice) && errorClass,
+          )}
         />
         {canListen ? (
           <button
             type="button"
             onClick={listening ? stop : start}
             aria-pressed={listening}
-            aria-label={listening ? `Stop dictating into ${label}` : `Dictate into ${label}`}
+            aria-label={micLabel}
+            title={micLabel}
             className={cn(
-              'focus-ring absolute right-2 top-2 inline-flex h-9 w-9 items-center justify-center rounded-full transition-colors',
-              listening ? 'bg-critical-fg text-white' : 'bg-surface-2 text-ink-muted hover:text-ink',
+              'focus-ring absolute right-2 top-2 inline-flex h-10 w-10 items-center justify-center rounded-lg border transition-colors duration-150 sm:h-9 sm:w-9',
+              listening
+                ? 'border-primary-600/30 bg-primary-50 text-primary-text'
+                : 'border-border-soft bg-surface-1 text-ink-muted hover:border-border hover:bg-surface-2 hover:text-ink',
             )}
           >
-            {listening ? <Square aria-hidden="true" className="h-4 w-4" /> : <Mic aria-hidden="true" className="h-4 w-4" />}
+            {listening ? <Square aria-hidden="true" className="h-3.5 w-3.5 fill-current" /> : <Mic aria-hidden="true" className="h-4 w-4" />}
           </button>
         ) : null}
       </div>
-      {listening ? (
-        <p className="mt-1 text-xs text-ink-muted" role="status">
-          Listening… press stop when you're done.
-        </p>
-      ) : null}
+      <div aria-live="polite">
+        {listening ? (
+          <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-primary-text" role="status">
+            <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-primary-600" />
+            Listening… press stop when you're done.
+          </p>
+        ) : null}
+      </div>
       {notice ? (
-        <p id={`${id}-notice`} className="mt-1 text-xs text-ink-muted" role="status">
+        <p id={`${id}-notice`} role="alert" className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-critical-fg">
+          <CircleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
           {notice}
         </p>
       ) : null}
       {error ? (
-        <p id={`${id}-error`} className="mt-1 text-xs text-critical-fg">
+        <p id={`${id}-error`} role="alert" className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-critical-fg">
+          <CircleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
           {error}
         </p>
       ) : null}
