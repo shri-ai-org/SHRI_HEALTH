@@ -63,9 +63,13 @@ describe('the offer (D125)', () => {
     expect(mayHistorySearch((p) => p === 'patients:history-search')).toBe(true)
     expect(mayHistorySearch(() => false)).toBe(false)
   })
-  it.each(['Linda Thompson', 'thompson, linda', "O'Brien", 'RFM-000003', '04/12/1969', '1969-04-12', '(408) 555-0142'])('leaves "%s" to the name search', (q) => {
+  it.each(['RFM-000003', '04/12/1969', '1969-04-12', '(408) 555-0142'])('never offers "%s" (an MRN, date of birth or phone)', (q) => {
     expect(looksLikeIdentifier(q)).toBe(true)
     expect(historyOffer(q, { on: true, may: true })).toBeNull()
+  })
+  it.each(['Linda Thompson', 'thompson, linda', "O'Brien", 'diabetics on metformin'])('offers "%s" only when the name search found nobody', (q) => {
+    expect(historyOffer(q, { on: true, may: true, nameMatches: 2 })).toBeNull()
+    expect(historyOffer(q, { on: true, may: true, nameMatches: 0 })).toBe(q)
   })
   it('offers any other text, trimmed, 3 to 300 characters', () => {
     expect(historyOffer('  diabetics with an A1c over 9 last year ', { on: true, may: true })).toBe('diabetics with an A1c over 9 last year')

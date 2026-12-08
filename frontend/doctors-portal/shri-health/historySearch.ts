@@ -26,24 +26,31 @@ export function mayHistorySearch(may: (permission: string) => boolean = hasPermi
 export const MIN_TEXT = 3
 export const MAX_TEXT = 300
 
-/**
- * True for what the name search already handles: a phone number, a date of birth, an MRN, or a
- * name of one to three words. Anything else is a question about history.
- */
+/** True for a phone number, a date of birth or an MRN: the name search's own, never a question. */
 export function looksLikeIdentifier(text: string): boolean {
   const q = text.trim()
   const digits = q.replace(/\D/g, '')
   if (/^[+\d\s().-]+$/.test(q) && digits.length >= 7) return true // phone
   if (/^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(q) || /^\d{4}-\d{2}-\d{2}$/.test(q)) return true // date of birth
-  if (/^[A-Za-z]{2,6}-?\d{3,}$/.test(q) || /^\d{4,}$/.test(q)) return true // MRN
-  return /^[\p{L}'’.-]+(?:,?\s+[\p{L}'’.-]+){0,2}$/u.test(q) // a name
+  return /^[A-Za-z]{2,6}-?\d{3,}$/.test(q) || /^\d{4,}$/.test(q) // MRN
 }
 
-/** The text the history option offers, or null when it shouldn't appear. */
-export function historyOffer(text: string, opts: { on: boolean; may: boolean }): string | null {
+/** One to three words of letters: it may be a name, or a short question ("diabetics on metformin"). */
+export function mayBeName(text: string): boolean {
+  return /^[\p{L}'’.-]+(?:,?\s+[\p{L}'’.-]+){0,2}$/u.test(text.trim())
+}
+
+/**
+ * The text the history option offers, or null when it shouldn't appear. A phone, date of birth or
+ * MRN never gets it; what may be a name gets it only when the name search found nobody (D125: names
+ * search as today); anything else always does.
+ */
+export function historyOffer(text: string, opts: { on: boolean; may: boolean; nameMatches?: number }): string | null {
   const q = text.trim()
   if (!opts.on || !opts.may || q.length < MIN_TEXT || q.length > MAX_TEXT) return null
-  return looksLikeIdentifier(q) ? null : q
+  if (looksLikeIdentifier(q)) return null
+  if (mayBeName(q) && (opts.nameMatches ?? 0) > 0) return null
+  return q
 }
 
 /** Why a call didn't go through, one case per answer the contract defines. */
