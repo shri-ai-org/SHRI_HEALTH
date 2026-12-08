@@ -669,6 +669,10 @@ export function RegisterFromPortalPage() {
             <Button type="button" variant="outline" disabled>
               Download PDF
             </Button>
+            {/* Edit after submit (Vimal's review, 8 Dec): the front office only; the patient portal has none. */}
+            <Button type="button" variant="outline" icon={<Pencil className="h-4 w-4" aria-hidden="true" />} onClick={() => navigate(`/patients/${submission.patientId}`, { replace: true, state: { editDetails: true } })}>
+              Edit details
+            </Button>
             <Button type="button" onClick={() => navigate(`/patients/${submission.patientId}`, { replace: true })}>
               Ok
             </Button>
