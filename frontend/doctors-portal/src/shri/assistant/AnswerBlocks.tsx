@@ -18,6 +18,7 @@ import { TrendPanel } from '../record/LabTrendCard'
 import { Icon, PillTag } from '../ui/primitives'
 
 import { Action, Sources } from './CopilotAnswer'
+import { CriteriaChips, noMatchesText } from '../ui/CriteriaChips'
 
 const PRIORITY: Record<string, { word: string; tone: string }> = {
   high: { word: 'High priority', tone: 'bg-sh-crit-bg text-sh-crit-fg' },
@@ -40,6 +41,13 @@ function LinkOrText({ link, label, children, onOpen }: { link?: AnswerLink; labe
 function Block({ b, prescriber, encounterId, onOpen, onSource }: { b: AnswerBlock; prescriber: boolean; encounterId?: string; onOpen: (to: string) => void; onSource: (src: AiSourceLink) => void }) {
   const title = b.title ? <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-sh-text-3">{b.title}</h4> : null
   switch (b.type) {
+    case 'criteria':
+      return (
+        <section className="flex flex-col gap-[6px]">
+          {title}
+          <CriteriaChips filter={b.filter ?? {}} unmapped={b.unmapped ?? []} label="Searched for" />
+        </section>
+      )
     case 'text':
       return (
         <section className="flex flex-col gap-[4px]">
@@ -154,6 +162,7 @@ function Block({ b, prescriber, encounterId, onOpen, onSource }: { b: AnswerBloc
 export function AnswerBlocks({ answer, prescriber, focusRef }: { answer: AssistantAnswer; prescriber: boolean; focusRef?: Ref<HTMLDivElement> }) {
   const navigate = useNavigate()
   const blocks = shownBlocks(answer)
+  const searched = blocks.find((b) => b.type === 'criteria')
   // A dashboard source opens its patient or visit; other records have no screen to open from here.
   const onSource = (src: AiSourceLink) => {
     const to = routeForAnswerLink(src)
@@ -172,6 +181,8 @@ export function AnswerBlocks({ answer, prescriber, focusRef }: { answer: Assista
       ) : (
         blocks.map((b, i) => <Block key={i} b={b} prescriber={prescriber} encounterId={answer.encounterId} onOpen={navigate} onSource={onSource} />)
       )}
+      {/* A history search that found nobody says so, and how to widen it (Vimal on #85, 8 Dec). */}
+      {searched && !blocks.some((b) => b.type === 'patients') && <p className="text-[13px] text-sh-text-2">{noMatchesText(searched.filter ?? {})}</p>}
       {/* Parts the doctor may not read, or that have no source yet, are named, never guessed. */}
       {answer.unavailable.length > 0 && <p className="text-[12px] text-sh-text-3">Not included: {answer.unavailable.join(', ')}.</p>}
       {answer.insufficientEvidence && blocks.length > 0 && (

@@ -88,6 +88,12 @@ def _counts(admin: Engine, n: int) -> tuple[int, ...]:
         return tuple(c.execute(text(COUNTS), {"p": sid(demo.PATIENT, n)}).one())
 
 
+def _listed(h: history.History) -> int:
+    """The reported medications the history records: none written in the clinic (Robert
+    Miller's metformin, a signed prescription when seed/cohort.py's ROBERT_CLINIC_RX is on)."""
+    return sum(1 for m in h.medications if m.reported)
+
+
 def _observations(n: int, h: history.History) -> int:
     """Each reading's vitals (a visit's adds height), and the two social history answers."""
     days = {v.day for v in h.visits}
@@ -101,7 +107,7 @@ def _expected(n: int, h: history.History) -> tuple[int, ...]:
     nurse visit for every other reading), observations, family, surgery and coded exams,
     signed notes, immunizations."""
     return (len(h.problems) + sum(len(v.diagnoses) for v in h.visits), len(h.allergies),
-            0 if h.prescribed else len(h.medications), len(history.VITALS[n]),
+            0 if h.prescribed else _listed(h), len(history.VITALS[n]),
             _observations(n, h), len(h.family),
             len(h.surgeries) + len(h.exams), len(h.visits), len(h.vaccines))
 
@@ -235,8 +241,11 @@ def test_the_doctor_reads_it_through_the_api(seeded: None, admin_engine: Engine)
     def codes(concept: dict[str, Any]) -> set[str]:
         return {c["code"] for c in concept.get("codings") or []}
 
+    # His metformin is on the history's reported list unless seed/cohort.py writes it in the
+    # clinic (ROBERT_CLINIC_RX, off until Vimal says yes); either way it is on his list.
+    reported = {"861007"} if history.HISTORY[2].medications[0].reported else set()
     assert set().union(*(codes(m["medication"]) for m in meds.json()["items"])) >= {
-        "314076", "861007", "617311"}
+        "314076", "617311"} | reported
     assert [codes(a["code"]) for a in allergies.json()["items"]] == [{"723"}]
     assert vitals.json()["items"]
 
@@ -286,8 +295,7 @@ def test_each_medication_is_recorded_at_its_visits_start_as_a_synthetic_import(
             "AND pv.activity_code = 'CREATE' "
             "WHERE m.subject_patient_id = ANY(:ps) AND m.intent = 'plan'"),
             {"ps": [sid(demo.PATIENT, n) for n in history.HISTORY]}).all()
-    assert len(rows) == sum(len(h.medications) for h in history.HISTORY.values()
-                            if not h.prescribed)
+    assert len(rows) == sum(_listed(h) for h in history.HISTORY.values() if not h.prescribed)
     assert {tuple(r) for r in rows} == {(True, True, True, history.IMPORT_REASON)}
 
 

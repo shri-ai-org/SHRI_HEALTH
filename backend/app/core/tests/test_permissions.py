@@ -215,3 +215,10 @@ def test_todo_notes_go_to_exactly_the_roles_that_have_the_inbox() -> None:
         todo = {p for p in granted if p.startswith("todo-notes:")}
         expected = {"todo-notes:read", "todo-notes:create", "todo-notes:update"} if inbox else set()
         assert todo == expected, role
+
+
+def test_history_search_is_for_the_clinical_roles_only() -> None:
+    """D125: MD, APP, RN and MA; never the front desk, billing, admin or anyone else."""
+    holders = {role for role, granted in ROLE_PERMISSIONS.items()
+               if "patients:history-search" in granted}
+    assert holders == {"MD", "APP", "RN", "MA"}

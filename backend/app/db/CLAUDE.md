@@ -527,6 +527,31 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
 - **Platform rules (migration 0013):** `admin.cds_rule` rows with `tenant_id` NULL, read by
   every clinic and written by no role; a migration inserts them as the owner with RLS unforced
   for that statement (`sql_0013/04_platform_rules.sql`).
+- **Care gaps (migration 0034, for the clinician AI):** `admin.care_gap_rule` holds platform
+  rules (`tenant_id` NULL; `shri_app` SELECT only, no role writes one), generated from
+  `PLATFORM_CARE_GAP_RULES` (`models/admin/practice.py`) and inserted as 0013 did. Each rule is
+  in our own words, never quoted text, and names its public guideline: `source_text` (at most
+  200 characters) the publishers, plus "self-reviewed from public sources on <date>; not a
+  clinician review" where our team checked the rule against them; `source_citation` (at most
+  300) each page's title, publisher, date and URL, or the FDA label's openFDA set id (the
+  influenza rule still names only the ACIP schedule's title and year). `code` is
+  contract #493's `ruleId` (`^[a-z0-9][a-z0-9-]{1,63}$`, a CHECK). Every rule is
+  `to-be-reviewed-by-a-clinician` until a reviewed migration says otherwise.
+  `app.db.care_gaps.care_gaps(db, patient_id, as_of)` (dataclasses) calls
+  `admin.care_gaps(:patient, :as_of)`, SECURITY INVOKER, `EXECUTE` for
+  `shri_app` only: the caller's row security applies (another clinic's patient: no rows), and
+  break-glass for a restricted chart stays the caller's check (D37). One row per active rule
+  whose population includes the patient on `as_of` (NULL: today in the clinic's time zone):
+  `met`; `due` from 30 days before `next_due` (last done plus the interval) through `next_due`;
+  `overdue` after it or never done; `unknown` when a matching record has no readable date, or
+  the rule needs an age or sex the chart doesn't have; every status, `met` included, has a
+  `status_reason`. Only final, amended or corrected results with a value count (never
+  preliminary, entered-in-error, or a result of a withdrawn report), completed procedures and
+  immunizations; blood pressure is met when every finished visit in the rule's window (6
+  months) has a reading. Records come back typed for contract #493's `CareGapRecordRef`:
+  `evidence`/`evidence_types` and `population_evidence`/`population_evidence_types` are
+  parallel arrays (IDs and FHIR resource types, same order), which the wrapper turns into
+  `RecordRef(resource_type, resource_id)`. The full rules are in `sql_0034/03_care_gaps.sql`.
 - **Merge by link (D103, migration 0012):** a merge records `admin.patient_merge` and both
   patients' `patient_link` rows (the merged one `replaced-by` the surviving one, which
   `replaces` it) and makes the merged patient inactive, in one transaction. No record moves.
@@ -591,9 +616,32 @@ download is made once and a file that doesn't match is refused, never cached or 
 loads both as `shri_migrator`. About 35 s, and a rerun changes nothing. A new release is a new
 pin in `terminology/fetch.py`, in a reviewed PR.
 
+**LOINC 2.83** (lab codes; D125, D127): `python -m app.db.terminology loinc <Loinc_2.83.zip>`
+loads LOINC's main table (`LoincTable/Loinc.csv` in the release zip) into `admin.concept` under
+the LOINC code system, as `shri_migrator`. The display is `LONG_COMMON_NAME`. Its properties,
+when the release gives them: `component`, `property`, `time_aspect`, `system`, `scale`,
+`method`, `class`, `status`, `short_name`, `order_obs`, `example_ucum_units`, and
+`external_copyright` (the code carries third-party content under its own copyright). A
+`DEPRECATED` code, or one a later release drops, is inactive, never deleted; `TRIAL` and
+`DISCOURAGED` codes stay active. A rerun writes nothing (about 30 s the first time, 10 s a
+rerun, for a full-size table).
+- **Never downloaded** (it needs a loinc.org sign-in): `all` reads it from the cache folder,
+  `$SHRI_TERMINOLOGY_CACHE/Loinc_2.83.zip` (`/terminology/Loinc_2.83.zip` on a deployed host),
+  and without it prints "LOINC 2.83 not in the cache: copy Loinc_2.83.zip to … and run again;
+  skipped" and still exits 0.
+- **Checked before loading:** its MD5 against the register's and its SHA-256 (`fetch.LOINC`);
+  **both must match**. The SHA-256 is recorded from the file Vimal shares, and until it is
+  pinned nothing loads (fail closed). A file that doesn't match is never loaded; in `all` it
+  stops the whole run.
+- **Licence (the LOINC license, DECISIONS' register line):** the root `NOTICE`'s LOINC
+  attribution goes wherever LOINC content is shown; LOINC content is stored exactly as released
+  (a value too long for its column is an error, never shortened) and never modified; no other
+  vocabulary is built from it; the table and the zip are never committed (tests use a synthetic
+  release built in the test).
+
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 512` runs, as the master user, read-only, the
+- `python -m app.db.tools.server_check --patients 519` runs, as the master user, read-only, the
   six database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, and the patient count. Each prints PASS or FAIL, and the exit status is 1 if any fails. The URL is
@@ -690,6 +738,20 @@ stays, as the test's only allowed overlap.
 | 63 | `LAB_ORDER` (results) | a history study's order (ServiceRequest) | the labs and reports seed |
 | 64 | `LAB_REPORT` (results) | its report (DiagnosticReport) | the labs and reports seed |
 | 65 | `RESULT_ORG` (results) | the lab and the radiology group | the labs and reports seed |
+| 73 | `FUTURE_APPOINTMENT` (cohort) | a revisit booked after the demo day | demo data pack 2 |
+| 74 | `FA_PATIENT` (cohort) | its patient participant | demo data pack 2 |
+| 75 | `FA_PROVIDER` (cohort) | its provider participant | demo data pack 2 |
+| 76 | `FA_LOCATION` (cohort) | its location participant | demo data pack 2 |
+| 77 | `FA_REASON` (cohort) | its reason | demo data pack 2 |
+| 78 | `COHORT_ORDER` (cohort) | a pack patient's lab order (ServiceRequest) | demo data pack 2 |
+| 79 | `COHORT_REPORT` (cohort) | its report (DiagnosticReport) | demo data pack 2 |
+| 80 | `RESULT_ACK` (cohort) | a seeded report's acknowledgement (`n` = results' study, or 1000 + the pack's) | demo data pack 2 |
+| 81 | `WORK_ITEM` (cohort) | demo.doctor's seeded inbox item (unsigned note, result to review) | demo data pack 2 |
+| 82 | `RX_FILL` (cohort) | Robert Miller's metformin fill (RxFill) | demo data pack 2 |
+
+66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
+to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and their past visits
+(n 131 to 193) reuse the demo layer's patient and past-visit kinds.
 
 ## Rules that never bend
 

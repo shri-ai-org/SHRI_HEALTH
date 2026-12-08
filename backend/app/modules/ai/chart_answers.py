@@ -133,11 +133,13 @@ INTENTS: dict[str, Intent] = {
     "medication-concerns": Intent(
         "Are there any medication concerns?",
         "Explain each medication rule result given (the lines that start with 'Rule'), citing "
-        "it. Add no concern that no rule line states."),
+        "it. A line that starts with 'Checked' means the rules ran and found nothing: say so, "
+        "citing it. Add no concern that no rule line states."),
     "care-gaps": Intent(
         "Which care is due or overdue?",
         "Explain each care-gap rule result given (the lines that start with 'Rule'), citing it. "
-        "Add no gap that no rule line states."),
+        "A line that starts with 'Checked' means the rules ran and found nothing: say so, "
+        "citing it. Add no gap that no rule line states."),
     "investigations": Intent(
         "What investigations should be considered?",
         "From the rule lines and the chart, say which tests are due or worth considering and "
@@ -163,9 +165,10 @@ COPILOT_PAGES = ("consultation", "chart")
 
 @dataclass(frozen=True)
 class RuleLines:
-    """The fixed rules' results as chart lines, each with the rule behind it."""
+    """The fixed rules' results as chart lines, each with the rule behind it (None for a
+    'Checked' line that covers several rules)."""
     lines: tuple[ChartLine, ...] = ()
-    rule_ids: tuple[str, ...] = ()
+    rule_ids: tuple[str | None, ...] = ()
     unavailable: tuple[str, ...] = ()
 
 
