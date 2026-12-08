@@ -2296,7 +2296,7 @@ paths:
     post:
       operationId: searchPatientsByHistory
       summary: Search patients by their history
-      description: 'Patient search by history (D125): the structured filter the clinician confirmed as chips (diagnoses as ICD-10-CM codes with their hierarchy, medications as RxNorm ingredients, lab results as LOINC codes with a comparison and a date window, visit reasons as words), run in the database with parameters only. Every condition must match (and). Every code must exist in our code tables (`GET /codes`), otherwise `422`. Only patients of the clinic at the user''s own facilities; **restricted charts are left out of the results and of the count**. At most 50 per page, with `count`; no export and no list of every patient (D65). Governed by the `history-search` AI switch for the clinic and the user''s role (MD, APP, RN and MA by default): a role switched off gets `403 permission-denied`, as a missing permission (core''s gate, #500); AI or `history-search` off for the clinic is `409 feature-disabled`, and limited to 30 searches an hour per user. Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician typed never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations` or from the chips the clinician edited. x-owner Vimal; the database search is Anand''s.'
+      description: 'Patient search by history (D125): the structured filter the clinician confirmed as chips (diagnoses as ICD-10-CM codes with their hierarchy, medications as RxNorm ingredients, lab results as LOINC codes with a comparison and a date window, visit reasons as words; age in years and legal sex narrow them, never alone), run in the database with parameters only. Every condition must match (and). Every code must exist in our code tables (`GET /codes`), otherwise `422`; so is a filter with only age or legal sex, or with `ageFrom` above `ageTo`. Only patients of the clinic at the user''s own facilities; **restricted charts are left out of the results and of the count**. At most 50 per page, with `count`; no export and no list of every patient (D65). Governed by the `history-search` AI switch for the clinic and the user''s role (MD, APP, RN and MA by default): a role switched off gets `403 permission-denied`, as a missing permission (core''s gate, #500); AI or `history-search` off for the clinic is `409 feature-disabled`, and limited to 30 searches an hour per user. Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician typed never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations` or from the chips the clinician edited. x-owner Vimal; the database search is Anand''s.'
       tags:
         - patients
       x-owner: vimal
@@ -29620,7 +29620,7 @@ components:
           - value
           - unit
     HistorySearchFilter:
-      description: 'The structured filter (D125): every listed condition must match. At least one item in all. The screen shows each item as an editable chip.'
+      description: 'The structured filter (D125): every listed condition must match. At least one condition, medication, lab or visit reason in all: age and legal sex narrow those and never stand alone (no list of every patient, D65). The screen shows each item as an editable chip.'
       type: object
       additionalProperties: false
       properties:
@@ -29661,6 +29661,24 @@ components:
         visitReasonsTo:
           $ref: '#/components/schemas/Date'
           description: Visits on or before this date, for `visitReasons`.
+          x-phi: none
+        ageFrom:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 130
+          description: Patients at least this old, in whole years on today's date in the clinic's time zone (D40), from the chart's date of birth.
+          x-phi: none
+        ageTo:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 130
+          description: Patients at most this old, in whole years, as for `ageFrom`. With both, `ageFrom` is at most `ageTo`.
+          x-phi: none
+        gender:
+          $ref: '#/components/schemas/AdministrativeGender'
+          description: The chart's legal sex (`Patient.gender`, administrative gender). A chart stored as `unknown` matches only `unknown`.
           x-phi: none
     HistorySearchRequest:
       description: A history search (D125).
