@@ -201,6 +201,8 @@ class MedicationRepository(Protocol):
         ...
     async def alert_prescription(self, db: AsyncSession, alert_id: UUID) -> UUID | None: ...
     async def safety_facts(self, db: AsyncSession, row: PrescriptionRow) -> SafetyFacts: ...
+    async def drug_ingredients(self, db: AsyncSession, codes: Iterable[str]
+                               ) -> dict[str, frozenset[str]]: ...
 
     # writes, through Anand's helpers (no commit)
     async def record_medication(self, db: AsyncSession, data: fs.MedicationIn) -> UUID: ...
@@ -606,6 +608,10 @@ class SqlMedicationRepository:
         found: UUID | None = (await db.execute(_ALERT_PRESCRIPTION, {"id": alert_id})
                               ).scalar_one_or_none()
         return found
+
+    async def drug_ingredients(self, db: AsyncSession, codes: Iterable[str]
+                               ) -> dict[str, frozenset[str]]:
+        return await ingredients(db, codes)
 
     async def safety_facts(self, db: AsyncSession, row: PrescriptionRow) -> SafetyFacts:
         allergy_rows = (await db.execute(_ALLERGIES, {"patient": row.patient_id,

@@ -88,6 +88,29 @@ class Medication(Out):
     prescriber_display_name: str | None = Field(default=None, max_length=200)
 
 
+class GuidanceSource(Out):
+    text: str
+    citation: str
+
+
+class MedicationRuleAlert(Out):
+    """One fixed medication rule's result (D127), computed on read."""
+    rule_id: str
+    kind: str
+    severity: Literal["info", "warning", "high"]
+    message: str
+    medication_id: UUID
+    observation_id: UUID | None = None
+    source: GuidanceSource
+
+
+class MedicationRuleAlertList(Out):
+    patient_id: UUID
+    evaluated_at: datetime
+    alerts: list[MedicationRuleAlert]
+    partial: bool
+
+
 class MedicationList(Out):
     items: list[Medication]
     next_cursor: str | None = None
