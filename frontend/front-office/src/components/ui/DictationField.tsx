@@ -186,9 +186,10 @@ export function DictationField({
             title={micLabel}
             className={cn(
               'focus-ring absolute right-2 top-2 inline-flex h-10 w-10 items-center justify-center rounded-lg border transition-colors duration-150 sm:h-9 sm:w-9',
+              // A tinted icon tile at rest, the strong accent while listening (the look-and-feel guide).
               listening
-                ? 'border-primary-600/30 bg-primary-50 text-primary-text'
-                : 'border-border-soft bg-surface-1 text-ink-muted hover:border-border hover:bg-surface-2 hover:text-ink',
+                ? 'border-primary-600 bg-primary-600 text-white shadow-sm hover:bg-primary-700'
+                : 'border-primary-600/20 bg-primary-50 text-primary-text hover:border-primary-600/40 hover:bg-primary-100',
             )}
           >
             {listening ? <Square aria-hidden="true" className="h-3.5 w-3.5 fill-current" /> : <Mic aria-hidden="true" className="h-4 w-4" />}
