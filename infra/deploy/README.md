@@ -219,6 +219,7 @@ The partner worker sends the API's email (portal invitations, later others) thro
 - **Its one way out** is the egress proxy, which allows only `api.anthropic.com` and `api.brevo.com`, by name, never decrypted (`egress/nginx.conf`).
 - **Never logged:** the key, the addresses, the subjects and the text. The worker logs only the message ID, where it went (`brevo` or `mailpit`) and a short error code.
 - **Before real patients:** a provider that signs a BAA (Q15) replaces Brevo, as configuration only. Brevo's free plan signs none.
+- **Keycloak's own emails don't use Brevo:** password resets, "Forgot password?" approvals and any other Keycloak action email go through Keycloak's own SMTP setting, which `deploy.sh` points at Mailpit on a demo host (below). They never reach a real inbox. This is deliberate: Keycloak can't send through Brevo's API (only SMTP); the worker's allowlist and outbox audit don't apply to its mail; and Brevo's SMTP key would have to sit in Keycloak's realm settings, outside OpenBao. Only the worker's outbox email can reach the team's real addresses.
 
 ## The scheduled purges (hourly, as shri_maintenance)
 
