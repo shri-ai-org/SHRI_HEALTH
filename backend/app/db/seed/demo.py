@@ -216,7 +216,7 @@ def _shown(n: int, given: str, family: str, born: dt.date, gender: str, payer: i
 #: insurance and no clinical history, by design. Every person, address, phone and employer is
 #: fictional; the birth dates give the ages Vimal asked for on the demo day.
 PATIENTS = (
-    DemoPatient(1, "Kaia401", "Lindgren118", dt.date(1990, 3, 14), "female", "+14085550142",
+    DemoPatient(1, "Hannah", "Price", dt.date(1990, 3, 14), "female", "+14085550142",
                 "42 Sample Avenue", 1, (dt.time(9, 0), "NEW", 3)),
     _shown(2, "Robert", "Miller", dt.date(1958, 7, 2), "male", 2, (dt.time(9, 40), "FU", 3),
            "M", WHITE, NOT_HISPANIC, "Hardware store sales associate (part time)",
@@ -502,11 +502,15 @@ def _coverage(db: Session, p: DemoPatient) -> None:
 #: names are #152's (infra/keycloak/reset-demo-users.sh): Keycloak's names are the source of
 #: truth, so a person has one name on every screen and in sign-in (D112).
 DEMO_USERS = (
-    (1, "demo.frontdesk", "bfb3e893-5380-4260-b1b9-420ee3a9e6e4", "Marlo512 Ferreira77", "FD",
+    (1, "demo.frontdesk", "bfb3e893-5380-4260-b1b9-420ee3a9e6e4", "Gloria Reyes", "FD",
      None),
-    (2, "demo.ma", "8474b553-c2bb-4a7b-a098-cc4bfdf5f4ac", "Tobias289 Lindqvist45", "MA", None),
-    (3, "demo.doctor", "490ef6d1-2e36-40ed-88eb-132538695ad9", "Rowan318 Halvorsen64", "MD", 3),
-    (4, "demo.admin", "9a805285-df36-4ce9-abcc-3844ab784dfa", "Sasha627 Brennan52", "ADM", None),
+    (2, "demo.ma", "8474b553-c2bb-4a7b-a098-cc4bfdf5f4ac", "Kevin Tran", "MA", None),
+    (3, "demo.doctor", "490ef6d1-2e36-40ed-88eb-132538695ad9", "Rachel Bennett", "MD", 3),
+    (4, "demo.admin", "9a805285-df36-4ce9-abcc-3844ab784dfa", "Laura Mitchell", "ADM", None),
+    # demo.rn and demo.app (Vimal, #85 7312486435; the Keycloak IDs are Thulasi's, #513). demo.app
+    # is the NP of its own practitioner (the starter's provider 4), so it can create drafts.
+    (5, "demo.rn", "d8a2e2bc-cd5f-4f30-9869-91c0089c4918", "Olivia Bradley", "RN", None),
+    (6, "demo.app", "06d3f1e1-3f3e-4c07-93a3-79c73a1579bf", "Maya Sullivan", "APP", 4),
 )
 #: The patient realm's demo account, and the demo patient whose chart it opens (the visit).
 DEMO_PATIENT_SUBJECT = "8e477695-3ea5-4082-8765-2b8edee9123c"

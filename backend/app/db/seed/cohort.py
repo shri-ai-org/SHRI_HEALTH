@@ -76,8 +76,8 @@ from app.db.seed.history import (
     DOCTOR,
     DOCTOR_SCHEDULE,
     DOCTOR_USER,
-    DR_HALVORSEN,
-    DR_LINDQVIST,
+    DR_BENNETT,
+    DR_GREENE,
     FOLLOW_UP_TYPE,
     MAIN_OFFICE,
     NEVER_SMOKED,
@@ -329,11 +329,11 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
                   Problem(I10, "2014", "On lisinopril 10 mg.")),
         medications=(
             ListMedication(METFORMIN_500, "1,000 mg (2 tablets) by mouth twice daily with meals",
-                           D(2019, 3, 12), DR_LINDQVIST,
+                           D(2019, 3, 12), DR_GREENE,
                            "For type 2 diabetes; 500 mg twice daily from 2019, increased by "
                            "500 mg a week to 1,000 mg twice daily from 2025-10-14."),
             ListMedication(LISINOPRIL_10, "10 mg (1 tablet) by mouth once daily",
-                           D(2014, 6, 3), DR_LINDQVIST, "For hypertension.")),
+                           D(2014, 6, 3), DR_GREENE, "For hypertension.")),
         booking=(91, "Diabetes follow-up"))
 
     # ------------------------------------------------------------------ 14 Yolanda Ortiz, 55
@@ -387,13 +387,13 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
                                          "glipizide 10 mg."),),
         medications=(
             ListMedication(METFORMIN_500, "500 mg (1 tablet) by mouth twice daily with meals",
-                           D(2023, 5, 9), DR_HALVORSEN, "For type 2 diabetes.",
+                           D(2023, 5, 9), DR_BENNETT, "For type 2 diabetes.",
                            ended=D(2024, 2, 13),
                            stop_reason="diarrhea on every dose tried (a common reaction on the "
                                        "FDA label)."),
             ListMedication(GLIPIZIDE_5,
                            "10 mg (2 x 5 mg tablets) by mouth once daily before breakfast",
-                           D(2024, 2, 13), DR_HALVORSEN,
+                           D(2024, 2, 13), DR_BENNETT,
                            "For type 2 diabetes; 5 mg (1 tablet) from 2024-02-13, 10 mg (2 "
                            "tablets) from 2025-06-17.")),
         booking=(14, "Diabetes follow-up"))
@@ -466,16 +466,16 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
                                          "albumin/creatinine 120 to 140 mg/g.", at=2)),
         medications=(
             ListMedication(METFORMIN_500, "1,000 mg (2 tablets) by mouth twice daily with meals",
-                           D(2014, 4, 8), DR_LINDQVIST, "For type 2 diabetes.",
+                           D(2014, 4, 8), DR_GREENE, "For type 2 diabetes.",
                            ended=D(2026, 3, 10),
                            stop_reason="reduced to 500 mg twice daily after eGFR fell below 45 "
                                        "(benefit and risk reviewed)."),
             ListMedication(METFORMIN_500, "500 mg (1 tablet) by mouth twice daily with meals",
-                           D(2026, 3, 10), DR_HALVORSEN,
+                           D(2026, 3, 10), DR_BENNETT,
                            "For type 2 diabetes; reduced dose after the eGFR review on "
                            "2026-03-10; eGFR every 3 to 6 months."),
             ListMedication(LISINOPRIL_20, "20 mg (1 tablet) by mouth once daily",
-                           D(2015, 2, 3), DR_LINDQVIST, "For hypertension.")),
+                           D(2015, 2, 3), DR_GREENE, "For hypertension.")),
         declined="Will book the 3-month recheck in the new year.")
 
     # ------------------------------------------------------------------ 16 Diane Wallace, 64
@@ -534,7 +534,7 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
                                                "9.2%); on metformin.", at=1),),
         medications=(
             ListMedication(METFORMIN_500, "1,000 mg (2 tablets) by mouth twice daily with meals",
-                           D(2025, 2, 11), DR_HALVORSEN,
+                           D(2025, 2, 11), DR_BENNETT,
                            "For type 2 diabetes; started at 500 mg twice daily, increased by "
                            "500 mg a week."),),
         booking=(22, "Diabetes follow-up; kidney function recheck"))
@@ -656,7 +656,7 @@ ROBERT = 2
 RX_VISIT = D(2026, 9, 15)
 RX_SIG = "1,000 mg (2 tablets) by mouth twice daily with meals"
 RX_SUPPLY = (Decimal(360), "tablet", 90, 0)
-RX_NOTE = (f"Started 2018-05-14. Prescriber then: {DR_LINDQVIST}. 1,000 mg twice daily since "
+RX_NOTE = (f"Started 2018-05-14. Prescriber then: {DR_GREENE}. 1,000 mg twice daily since "
            "December 2025, reached by 500 mg weekly steps. 90-day supply at the quarterly "
            "visit.")
 RX_FILLED = dt.datetime(2026, 9, 19, 11, 0, tzinfo=CLINIC_ZONE)

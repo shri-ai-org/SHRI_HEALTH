@@ -105,9 +105,9 @@ FOLLOW_UP_TYPE = sid(VISIT, 2)              # the starter's FU visit type
 #: The demo admin (demo.admin), who restricts a chart.
 ADMIN_USER = sid(DEMO_USER, 4)
 #: The practice's prescribers, as the medication notes name them (the starter's providers).
-DR_HALVORSEN = "Dr. Rowan318 Halvorsen64 (this practice)"
-DR_LINDQVIST = "Dr. Avery401 Lindqvist58 (this practice)"
-NP_OKONKWO = "Jordan552 Okonkwo73, NP (this practice)"
+DR_BENNETT = "Dr. Rachel Bennett (this practice)"
+DR_GREENE = "Dr. Thomas Greene (this practice)"
+NP_OKAFOR = "Grace Okafor, NP (this practice)"
 RESTRICT_REASON = "Restricted at the patient's request (synthetic demo chart)"
 
 
@@ -479,22 +479,22 @@ HISTORY: dict[int, History] = {
         medications=(
             Medication(rx("861007", "metFORMIN HCl 500 MG Oral Tablet"),
                        "1,000 mg (2 tablets) by mouth twice daily with meals",
-                       dt.date(2018, 5, 14), DR_LINDQVIST,
+                       dt.date(2018, 5, 14), DR_GREENE,
                        "For type 2 diabetes; increased to 1,000 mg twice daily on 2025-12-09.",
                        prescribed_in_clinic=True),
             Medication(rx("314076", "lisinopril 10 MG Oral Tablet"),
                        "20 mg (2 tablets) by mouth once daily",
-                       dt.date(2015, 9, 3), DR_LINDQVIST,
+                       dt.date(2015, 9, 3), DR_GREENE,
                        "For hypertension; increased to 20 mg on 2026-03-10 by "
-                       f"{DR_HALVORSEN}."),
+                       f"{DR_BENNETT}."),
             Medication(rx("617310", "atorvastatin calcium 20 MG Oral Tablet"),
                        "20 mg (1 tablet) by mouth at bedtime",
-                       dt.date(2016, 11, 8), DR_LINDQVIST, "For hyperlipidemia.",
+                       dt.date(2016, 11, 8), DR_GREENE, "For hyperlipidemia.",
                        ended=dt.date(2026, 6, 16),
-                       stop_reason=f"increased to 40 mg by {DR_HALVORSEN} (LDL 92 on 20 mg)."),
+                       stop_reason=f"increased to 40 mg by {DR_BENNETT} (LDL 92 on 20 mg)."),
             Medication(rx("617311", "atorvastatin calcium 40 MG Oral Tablet"),
                        "40 mg (1 tablet) by mouth at bedtime",
-                       dt.date(2026, 6, 16), DR_HALVORSEN,
+                       dt.date(2026, 6, 16), DR_BENNETT,
                        "For hyperlipidemia; increased from 20 mg (LDL 92 on 20 mg)."),
         ),
         family=(
@@ -594,14 +594,14 @@ HISTORY: dict[int, History] = {
         medications=(
             Medication(rx("198014", "naproxen 500 MG Oral Tablet"),
                        "500 mg (1 tablet) by mouth twice daily with food as needed for back pain",
-                       dt.date(2025, 11, 18), DR_HALVORSEN, "For low back pain."),
+                       dt.date(2025, 11, 18), DR_BENNETT, "For low back pain."),
             Medication(rx("828348", "cyclobenzaprine HCl 10 MG Oral Tablet"),
                        "10 mg (1 tablet) by mouth at bedtime as needed for muscle spasm",
-                       dt.date(2026, 2, 24), DR_HALVORSEN, "For night muscle spasm."),
+                       dt.date(2026, 2, 24), DR_BENNETT, "For night muscle spasm."),
             Medication(rx("198440", "acetaminophen 500 MG Oral Tablet"),
                        "1,000 mg (2 tablets) by mouth every 8 hours as needed for pain; no more "
                        "than 3,000 mg a day",
-                       dt.date(2024, 3, 5), NP_OKONKWO, "First choice for mild back pain."),
+                       dt.date(2024, 3, 5), NP_OKAFOR, "First choice for mild back pain."),
         ),
         family=(
             Relative(role("MTH", "mother"), "female",
@@ -669,7 +669,7 @@ HISTORY: dict[int, History] = {
             Medication(rx("896209", "fluticasone propionate/salmeterol 250/50 MCG/INHAL Dry "
                                     "Powder Inhaler, 60 Blisters"),
                        "1 inhalation by mouth twice daily; rinse the mouth after use",
-                       dt.date(2025, 12, 2), DR_HALVORSEN, "Asthma controller."),
+                       dt.date(2025, 12, 2), DR_BENNETT, "Asthma controller."),
             Medication(rx("801092", "albuterol 90 MCG/INHAL Metered Dose Inhaler, 60 ACTUAT, "
                                     "generic for Ventolin"),
                        "2 puffs by mouth every 4 to 6 hours as needed for wheeze or shortness "
@@ -678,7 +678,7 @@ HISTORY: dict[int, History] = {
                        "Asthma reliever."),
             Medication(rx("200224", "montelukast sodium 10 MG Oral Tablet"),
                        "10 mg (1 tablet) by mouth every evening",
-                       dt.date(2026, 3, 31), DR_HALVORSEN,
+                       dt.date(2026, 3, 31), DR_BENNETT,
                        "For seasonal allergic rhinitis with asthma."),
         ),
         family=(
@@ -761,11 +761,11 @@ HISTORY: dict[int, History] = {
             Medication(rx("198440", "acetaminophen 500 MG Oral Tablet"),
                        "1,000 mg (2 tablets) by mouth every 8 hours as needed for joint aches; "
                        "no more than 3,000 mg a day",
-                       dt.date(2026, 1, 13), DR_HALVORSEN, "For aromatase-inhibitor joint aches."),
+                       dt.date(2026, 1, 13), DR_BENNETT, "For aromatase-inhibitor joint aches."),
             Medication(rx("428485", "calcium 600 MG / vitamin D3 10 MCG (400 UNT) Oral Tablet, "
                                     "as calcium carbonate"),
                        "1 tablet by mouth twice daily with meals",
-                       dt.date(2026, 7, 28), DR_HALVORSEN, "For osteopenia on anastrozole."),
+                       dt.date(2026, 7, 28), DR_BENNETT, "For osteopenia on anastrozole."),
         ),
         family=(
             Relative(role("MTH", "mother"), "female",
@@ -837,7 +837,7 @@ HISTORY: dict[int, History] = {
                        "Migraine treatment."),
             Medication(rx("856457", "propranolol HCl 20 MG Oral Tablet"),
                        "20 mg (1 tablet) by mouth twice daily",
-                       dt.date(2025, 12, 16), DR_HALVORSEN, "Migraine prevention."),
+                       dt.date(2025, 12, 16), DR_BENNETT, "Migraine prevention."),
         ),
         family=(
             Relative(role("MTH", "mother"), "female",
@@ -915,17 +915,17 @@ HISTORY: dict[int, History] = {
             Medication(rx("1651274", "tiotropium bromide 2.5 MCG / olodaterol 2.5 MCG per INHAL "
                                      "Metered Dose Inhalation Spray, 60 ACTUAT"),
                        "2 inhalations by mouth once daily",
-                       dt.date(2026, 2, 17), DR_HALVORSEN,
+                       dt.date(2026, 2, 17), DR_BENNETT,
                        "COPD maintenance, stepped up from tiotropium 18 mcg (since 2016-10-04) "
                        "after the February exacerbation."),
             Medication(rx("801092", "albuterol 90 MCG/INHAL Metered Dose Inhaler, 60 ACTUAT, "
                                     "generic for Ventolin"),
                        "2 puffs by mouth every 4 to 6 hours as needed for shortness of breath",
-                       dt.date(2016, 10, 4), DR_LINDQVIST, "COPD reliever."),
+                       dt.date(2016, 10, 4), DR_GREENE, "COPD reliever."),
             Medication(rx("198440", "acetaminophen 500 MG Oral Tablet"),
                        "1,000 mg (2 tablets) by mouth every 8 hours as needed for knee pain; no "
                        "more than 3,000 mg a day",
-                       dt.date(2019, 5, 21), NP_OKONKWO, "For knee osteoarthritis."),
+                       dt.date(2019, 5, 21), NP_OKAFOR, "For knee osteoarthritis."),
         ),
         family=(
             Relative(role("FTH", "father"), "male",

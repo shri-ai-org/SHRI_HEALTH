@@ -25,7 +25,7 @@ The demo clinic is in San Jose (`America/Los_Angeles`). Its day starts at midnig
 
 - **Default (empty):** the demo patients are booked on the day the seed runs, in the clinic's time zone.
 - **Set (`YYYY-MM-DD`):** booked on that day instead, to rehearse a particular day. Leave it empty afterwards. `deploy.sh` passes it to the seed only when set. Anything that isn't a date stops the seed with `SHRI_DEMO_DAY must be a date as YYYY-MM-DD (for example 2026-11-20), not '…'`.
-- **What is booked on the demo day, all with demo.doctor, back to back (each as long as its visit type):** **Linda Thompson first**, then Kaia401 Lindgren118 (the demo visit's new patient, 40 minutes), Robert Miller, James Wilson (annual, 40 minutes), Patricia Davis, David Nguyen and Maria Gonzalez; three hours in all.
+- **What is booked on the demo day, all with demo.doctor, back to back (each as long as its visit type):** **Linda Thompson first**, then Hannah Price (the demo visit's new patient, 40 minutes), Robert Miller, James Wilson (annual, 40 minutes), Patricia Davis, David Nguyen and Maria Gonzalez; three hours in all.
   - **Default:** the first visit starts at the next 5-minute mark at least 10 minutes after the reset, in San Jose time (a reset at 06:12 puts Linda at 06:25). If the run would end after 23:55, it moves earlier on the same San Jose day, because check-in is same-day only. Nothing is at a fixed clock time, and Linda's is always the first visit on My Day.
   - **With `SHRI_DEMO_DAY` set:** at fixed times from 09:00 on that day (Linda 09:00, the last visit 11:40).
   - A re-run (`up`) never moves a visit already booked.
@@ -83,7 +83,7 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 
 | Patient | What's there |
 |---|---|
-| **Kaia401 Lindgren118** | The demo visit's new patient, booked right after Linda; demo.patient's portal account |
+| **Hannah Price** | The demo visit's new patient, booked right after Linda; demo.patient's portal account |
 | **Robert Miller** | The clinician AI workspace's patient: three years of diabetes, hypertension and high cholesterol care (eight visits from November 2023); amoxicillin allergy; metformin, lisinopril, atorvastatin; 25 lab reports, 8 HbA1c values (2 point-of-care); a foot exam (2023), an eye exam (2024), a colonoscopy (2019), influenza (Oct 2025) and PCV20 (2024) vaccines; 4 open care gaps on 15 Dec 2026 (the demo day) |
 | **Linda Thompson** | Chronic low back pain; 5 lab reports, a lumbar spine MRI; a portal account |
 | **James Wilson** | Asthma; aspirin allergy; 6 lab reports, a chest X-ray; a portal account |
@@ -126,8 +126,8 @@ Type the words exactly: `metformin 1000` alone lists a combination product first
 
 ## Demo accounts (names only)
 
-- **Staff:** demo.frontdesk, demo.ma, demo.doctor, demo.admin.
-- **Patients:** demo.patient (Kaia401 Lindgren118), plus the portal accounts of Linda Thompson, James Wilson and Maria Gonzalez for self-booking.
+- **Staff:** demo.frontdesk (Gloria Reyes), demo.ma (Kevin Tran), demo.doctor (Dr. Rachel Bennett, MD), demo.admin (Laura Mitchell), demo.rn (Olivia Bradley, RN) and demo.app (Maya Sullivan, NP; her own practitioner, so she can create drafts). Thulasi's realm script carries the same names in the same release.
+- **Patients:** demo.patient (Hannah Price), plus the portal accounts of Linda Thompson, James Wilson and Maria Gonzalez for self-booking.
 
 Passwords and second factors are never written down here; the deploy kit's reset script puts the accounts back.
 
