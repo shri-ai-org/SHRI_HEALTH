@@ -162,6 +162,6 @@ describe('dashboard mode', () => {
       { type: 'criteria', filter: {} },
       { type: 'future-kind' },
     ]
-    expect(shownBlocks({ blocks } as never).map((b) => b.type)).toEqual(['text', 'list'])
+    expect(shownBlocks({ blocks } as never).map((b) => b.type)).toEqual(['text', 'list', 'criteria'])
   })
 })

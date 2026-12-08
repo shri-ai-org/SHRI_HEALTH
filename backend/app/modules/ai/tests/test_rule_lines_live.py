@@ -2,8 +2,10 @@
 both the chart question and the bubble's patient mode, read as the asker:
 
 - medication rules in the medications service (listMedicationAlerts' function, #545): Robert
-  Miller's eGFR (78-86) fires no rule, so the model gets one "Checked:" line, never silence; an
-  asker who may not read results gets no "Checked:" line, only "not available";
+  Miller's eGFR (78-86) fires no rule, so the model gets one "Checked:" line naming the rules
+  and the records they read (``evaluated``, #550, #562), never silence; an asker who may not read
+  results gets no line for the metformin rule, only "not available" (the ACE/ARB rules, which
+  read no result of his, still say "Checked:");
 - care gaps through ``admin.care_gaps()`` (#484, care_gap_reader.py): Robert Miller's four
   gaps (eye exam, foot exam, influenza dose, urine ACR), each one cited line; an asker who may
   not read results gets only the rules whose records they may read, and "partial".
@@ -44,8 +46,8 @@ API = "/api/v1"
 Client = Callable[[str], TestClient]
 ROBERT = sid(demo.PATIENT, 2)
 NOTHING_SAID = json.dumps({"statements": [], "insufficientEvidence": True})
-CHECKED = ("Checked: no concerns found by the medication rules (metformin-egfr, "
-           "acei-arb-potassium, acei-arb-egfr-fall), as of ")
+CHECKED = ("Checked: no concerns found by metformin-egfr, acei-arb-potassium, "
+           "acei-arb-egfr-fall, using their records (metformin-egfr: MedicationRequest ")
 NOT_RUN = "some medication rules (their results are not readable by this user)"
 GAPS_LEFT_OUT = "some care-gap rules (their records are not readable by this user)"
 ROBERT_GAPS = {"diabetes-eye-exam", "diabetes-foot-exam", "influenza-vaccine",
@@ -155,11 +157,13 @@ def test_robert_millers_medication_concerns_get_the_checked_line_and_can_cite_it
     answer = _chart_question(client)
     (statement,) = answer["statements"]
     assert "ruleId" not in statement                # one line for several rules
-    assert statement["sources"] == [{"resourceType": "Patient", "resourceId": str(ROBERT),
-                                     "label": "Medication rules checked"}]
+    (source,) = statement["sources"]                # the newest record the rules read: the
+    # eGFR or the metformin order, whichever the seed dates later (#528 renews the order)
+    assert source["resourceType"] in ("Observation", "MedicationRequest")
+    assert source["label"] == "Medication rules checked"
 
 
-def test_without_results_read_the_rules_are_not_run_and_nothing_is_claimed(
+def test_without_results_read_the_metformin_rule_is_not_run_and_not_claimed(
         client: Client, seeded: None, claude_server: StubClaudeServer) -> None:
     alerts = client("no-results").get(f"{API}/patients/{ROBERT}/medication-alerts")
     assert alerts.status_code == 200, alerts.text
@@ -167,7 +171,9 @@ def test_without_results_read_the_rules_are_not_run_and_nothing_is_claimed(
     claude_server.reply = NOTHING_SAID
     answer = _chart_question(client, "no-results")
     chart = _sent(claude_server)
-    assert "Checked:" not in chart and "Rule metformin-egfr" not in chart
+    assert "Rule metformin-egfr" not in chart and "metformin-egfr" not in chart
+    assert [line for line in chart.splitlines() if "Checked:" in line
+            and "acei-arb-potassium, acei-arb-egfr-fall" not in line] == [], chart
     assert NOT_RUN in chart
     assert answer["insufficientEvidence"] is True
 

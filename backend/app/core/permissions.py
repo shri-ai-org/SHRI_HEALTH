@@ -36,6 +36,7 @@ CATALOGUE: frozenset[str] = _expand(
     "password-resets:read|approve",  # demo-only password help (D123): ADM
     # Patients (Vimal)
     "patients:search|read|create|update|restrict",
+    "patients:history-search",  # D125: search by history; MD, APP, RN and MA only
     "coverages:read|create|update|entered-in-error",  # entered-in-error: D45 (T40)
     "consents:read|create", "timeline:read", "duplicates:read|merge|dismiss",  # dismiss: D46
     "patient-merges:read|undo",  # read: D51 (T41)
@@ -94,6 +95,9 @@ CATALOGUE: frozenset[str] = _expand(
 
 # Reusable groups from the matrix rows.
 _PATIENT_LOOKUP = _expand("patients:search|read")
+# D125: patient search by history, the clinical roles only (and core's per-role switch,
+# role_features.py, with 30 searches an hour).
+_HISTORY_SEARCH = _expand("patients:history-search")
 _SCHEDULE_READ = _expand("slots:read", "appointments:read", "status-board:read")
 # FD, MA, RN, MD, APP, BIL, ADM (D49, amended 13 Nov)
 _BOOKING_REFERENCE = _expand("scheduling-reference:read")
@@ -151,7 +155,8 @@ _ROOMING = _expand("vitals:create", "allergies:create|update", "appointments:sta
                    "encounters:update")
 
 _MD = frozenset().union(
-    _PATIENT_LOOKUP, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _CLINICIAN_WRITE,
+    _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ,
+    _CLINICIAN_WRITE,
     _ROOMING, _AI_CLINICAL,
     _CLINICAL_ENTERED_IN_ERROR, _MED_READ, _RX_DRAFT, _RX_PRESCRIBE, _ORDER_DRAFT, _ORDER_SIGN,
     _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ,
@@ -180,7 +185,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     ),
     # Medical assistant (rooming). Orders: point-of-care results only, as in §4.3; no order entry.
     "MA": frozenset().union(
-        _PATIENT_LOOKUP, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _ROOMING, _MED_READ,
+        _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ,
+        _ROOMING, _MED_READ,
         _ORDER_READ, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 "codes:read", "medication-reconciliations:create", "medications:create",
@@ -189,7 +195,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     ),
     # Nurse
     "RN": frozenset().union(
-        _PATIENT_LOOKUP, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _ROOMING,
+        _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _ROOMING,
         _CLINICAL_ENTERED_IN_ERROR,
         _MED_READ, _MED_RECORD, _ORDER_DRAFT, _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES,
         _AVS_READ,
