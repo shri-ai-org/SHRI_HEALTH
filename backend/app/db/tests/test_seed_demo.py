@@ -33,7 +33,8 @@ COUNTED = ("admin.pharmacy", "admin.payer", "admin.practice_payer", "admin.conse
            "clinical.patient_general_practitioner", "clinical.coverage_class",
            "clinical.coverage_cost_to_beneficiary", "admin.portal_account",
            "admin.online_booking_setting", "admin.online_bookable_type",
-           "clinical.appointment_reason")
+           "clinical.appointment_reason", "admin.lab_provider", "admin.compendium_test",
+           "admin.compendium_test_code")
 
 
 @pytest.fixture(autouse=True)
@@ -114,6 +115,76 @@ def test_a_signed_prescription_has_one_connection_to_send_through(
         conn = db.bind
         db.close()
         conn.close()  # type: ignore[union-attr]
+
+
+def test_an_order_has_one_lab_to_go_to(migrator_engine: Engine, front_desk: Session,
+                                      app_engine: Engine) -> None:
+    """Orders' send (the outbox's lookup: one active lab connection) and the lab it names
+    (Thulasi on #85): the simulated lab, with no secret, linked to the lab provider, whose
+    organization files the results; a second run adds nothing and keeps the IDs."""
+    _seed(migrator_engine)
+    _seed(migrator_engine)
+    lab = ("SELECT id, adapter, environment, name, secret_ref FROM admin.integration_endpoint "
+           "WHERE kind = 'lab' AND is_active")
+    assert [tuple(r) for r in front_desk.execute(text(lab))] == [
+        (sid(demo.LAB_ENDPOINT, 1), "simulated-lab", "test", "Simulated lab (demo)", None)]
+    provider = front_desk.execute(text(
+        "SELECT p.id, p.code, p.name, p.integration_endpoint_id, p.is_active, o.name AS org "
+        "FROM admin.lab_provider p JOIN clinical.organization o ON o.id = p.organization_id"
+    )).one()
+    assert tuple(provider) == (sid(demo.LAB_PROVIDER, 1), "SIM-LAB",
+                               "Example Reference Laboratory (synthetic)",
+                               sid(demo.LAB_ENDPOINT, 1), True,
+                               "Example Reference Laboratory (synthetic)")
+    tests = front_desk.execute(text(
+        "SELECT id, test_code FROM admin.compendium_test WHERE lab_provider_id = :p "
+        "ORDER BY test_code"), {"p": provider.id}).all()
+    assert sorted(tests) == sorted((sid(demo.COMPENDIUM_TEST, n), code)
+                                   for n, code, *_ in demo.LAB_TESTS)
+    codes = front_desk.execute(text(
+        "SELECT t.test_code, c.code_system, c.code FROM admin.compendium_test_code c "
+        "JOIN admin.compendium_test t ON t.id = c.compendium_test_id")).all()
+    assert sorted(codes) == sorted(
+        [(code, systems.LOINC, loinc) for _, code, loinc, *_ in demo.LAB_TESTS]
+        + [("SIM-CXR", systems.SNOMED, "363679005")])
+    db = open_session(app_engine, CLINIC_B)
+    try:
+        for table in ("admin.lab_provider", "admin.compendium_test"):
+            assert db.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 0  # noqa: S608
+        assert list(db.execute(text(lab))) == []        # the other clinic has none of its own
+    finally:
+        conn = db.bind
+        db.close()
+        conn.close()  # type: ignore[union-attr]
+
+
+async def test_the_lab_compendium_lists_the_seeded_tests(migrator_engine: Engine) -> None:
+    """listOrderableTests' own read (orders' repository), as shri_app in the demo clinic: every
+    seeded test is orderable, from the simulated lab, and the chest X-ray is the one imaging
+    study (its SNOMED CT 363679005 row)."""
+    from pydantic import SecretStr
+
+    from app.core.config import Settings
+    from app.core.db import Database
+    from app.db.tests.conftest import TEST_DATABASE_URL, switch_to_role
+    from app.modules.orders.order_repository import SqlOrderRepository
+    _seed(migrator_engine)
+    database = Database(Settings(database_url=SecretStr(TEST_DATABASE_URL or "")))
+    switch_to_role(database.engine.sync_engine, "shri_app")
+    try:
+        async with database.system_session(CLINIC_A) as s:
+            listed = await SqlOrderRepository().tests(s, query=None, category=None, limit=100,
+                                                      offset=0)
+    finally:
+        await database.dispose()
+    assert sorted((t.test_code, t.name, t.category, t.provider_name) for t in listed) == sorted(
+        (code, name, "imaging" if code == "SIM-CXR" else "laboratory",
+         "Example Reference Laboratory (synthetic)")
+        for code, name in (("SIM-A1C", "Hemoglobin A1c"),
+                           ("SIM-UACR", "Urine albumin/creatinine ratio"),
+                           ("SIM-LIPID", "Lipid panel"), ("SIM-BMP", "Basic metabolic panel"),
+                           ("SIM-CBC", "Complete blood count"), ("SIM-CXR", "XR chest, 2 views")))
+    assert all(len(t.loinc) == 1 for t in listed)
 
 
 def test_no_provider_is_double_booked(migrator_engine: Engine, front_desk: Session) -> None:
@@ -482,9 +553,9 @@ def test_no_two_seed_kinds_share_a_number() -> None:
     import ast
 
     used: dict[int, list[str]] = {}
-    from app.db.seed import results
+    from app.db.seed import cohort, results
 
-    for module in (starter, demo, results):
+    for module in (starter, demo, results, cohort):
         source = Path(module.__file__ or "").read_text()
         for node in ast.parse(source).body:
             if (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Tuple)

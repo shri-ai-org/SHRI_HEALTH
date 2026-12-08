@@ -48,7 +48,7 @@ Composite foreign keys: `fk_abn_notice_medical_necessity_check_id_tenant`, `fk_a
 
 ## `admin.ai_feature_setting`
 
-Admin (normalized). Feature-level kill switch (the tenant-level switch is tenant.ai_enabled).
+Admin (normalized). Feature-level kill switch (the tenant-level switch is tenant.ai_enabled). ``roles`` is the contract's AiFeatureSetting.roles (D125, migration 0035): the staff roles the feature is on for; empty means not set per role (the API applies the feature's default).
 
 Release: **P0**.
 
@@ -59,6 +59,7 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `feature` | varchar(40) | no |  |  | — |
 | `is_enabled` | boolean | no |  |  | — |
 | `reason` | varchar(500) | yes |  |  | — |
+| `roles` | array | no |  |  | — |
 | `id` | uuid | no |  |  | — |
 | `tenant_id` | uuid | no |  | admin.tenant.id | — |
 | `created_at` | datetime | no |  |  | — |
@@ -66,7 +67,7 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `created_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 | `updated_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 
-Checks: `ck_ai_feature_setting_disabled_has_reason`, `ck_ai_feature_setting_feature_codes`
+Checks: `ck_ai_feature_setting_disabled_has_reason`, `ck_ai_feature_setting_feature_codes`, `ck_ai_feature_setting_roles_codes`
 
 Unique: `uq_ai_feature_setting_tenant_id_feature`
 
