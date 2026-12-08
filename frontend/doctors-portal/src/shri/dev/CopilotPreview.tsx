@@ -73,6 +73,36 @@ function answer(intent: string): ChartAnswer {
 }
 
 /** Dashboard mode's synthetic answer: cited text, today's table, a prioritized list and patient cards (#508). */
+type History = 'matches' | 'unmapped' | 'none'
+const HISTORY: [History, string][] = [
+  ['matches', 'Matches'],
+  ['unmapped', 'With terms it can’t search'],
+  ['none', 'No matches'],
+]
+
+/** A history search answered in the bubble (D125, D128): the criteria, any terms it can't search, and the patients. */
+function historyAnswer(kind: History): AssistantAnswer {
+  const pt = (n: number) => `00000000-0000-4000-8000-0000000d0b0${n}`
+  const filter = {
+    conditions: [{ code: 'E11', display: 'Type 2 diabetes mellitus', includeDescendants: true }],
+    labs: [{ code: '4548-4', display: 'Hemoglobin A1c', comparator: 'gt' as const, value: '9', unit: '%', from: '2025-01-01', to: '2025-12-31' }],
+  }
+  return {
+    ...dashboardAnswer('history-search'),
+    intent: 'history-search',
+    blocks: [
+      { type: 'criteria', filter, ...(kind === 'unmapped' ? { unmapped: [{ term: 'over 65 (age)', kind: 'age' }, { term: 'not on insulin (not on)', kind: 'negation' }] } : {}) },
+      ...(kind === 'none'
+        ? []
+        : [{ type: 'patients', title: 'Patients', patients: [
+            { patientId: pt(1), displayName: 'Jordan Example', mrn: 'SYN-000201', detail: 'Hemoglobin A1c 9.6% on Oct 2, 2025' },
+            { patientId: pt(2), displayName: 'Riley Testpatient', mrn: 'SYN-000202', detail: 'Hemoglobin A1c 10.1% on Jul 14, 2025' },
+          ] }]),
+    ],
+    unavailable: [],
+  } as AssistantAnswer
+}
+
 function dashboardAnswer(intent: string): AssistantAnswer {
   const enc = (n: number) => ({ resourceType: 'Encounter', resourceId: `00000000-0000-4000-8000-0000000d0e0${n}`, label: 'Visit' })
   const pt = (n: number) => `00000000-0000-4000-8000-0000000d0a0${n}`
@@ -128,6 +158,7 @@ export default function CopilotPreview() {
   const [state, setState] = useState<State>('answers')
   const [prescriber, setPrescriber] = useState(true)
   const [dashboard, setDashboard] = useState(false)
+  const [history, setHistory] = useState<History>('matches')
   // "Create draft order" here never calls the API: a stand-in draft, then a line instead of the Orders page.
   const [drafted, setDrafted] = useState(false)
   const previewDraft: ContextType<typeof DraftOrderContext> = {
@@ -138,10 +169,12 @@ export default function CopilotPreview() {
     opened: () => setDrafted(true),
   }
   // Each change of state, role or mode starts a fresh conversation.
-  const key = `${state}-${prescriber}-${dashboard}`
+  const key = `${state}-${prescriber}-${dashboard}-${history}`
 
   const askDashboard = (q: { question: string; intent?: string }): Promise<AssistantOutcome> => {
     if (state === 'loading') return new Promise(() => undefined)
+    // A question about patients' history (type one in the box) gets the chosen history answer.
+    if (state === 'answers' && /history|diabet|a1c|patients (with|on)/i.test(`${q.intent ?? ''} ${q.question}`)) return Promise.resolve({ kind: 'ok', answer: historyAnswer(history) })
     if (state === 'answers') return Promise.resolve(/pending|summar|day|consult/i.test(`${q.intent ?? ''} ${q.question}`)
       ? { kind: 'ok', answer: dashboardAnswer(q.intent ?? 'free-text') }
       : { kind: 'ok', answer: { ...dashboardAnswer('free-text'), blocks: [], unavailable: [] } })
@@ -165,6 +198,11 @@ export default function CopilotPreview() {
       legend: 'Where the bubble is',
       name: 'copilot-mode',
       options: ([false, true] as const).map((d) => ({ label: d ? 'Dashboard mode (no chart open)' : 'Patient mode (a visit open)', checked: dashboard === d, choose: () => setDashboard(d) })),
+    },
+    {
+      legend: 'History question (dashboard mode)',
+      name: 'copilot-history',
+      options: HISTORY.map(([h, label]) => ({ label, checked: history === h, choose: () => setHistory(h) })),
     },
     {
       legend: 'Signed in as',
@@ -204,7 +242,7 @@ export default function CopilotPreview() {
                 Draft created (preview only). In the app, the visit’s Orders page opens now, with the draft marked “Suggested by the assistant”.
               </p>
             )}
-            <p className="mt-auto border-t border-sh-line pt-[16px] text-[12px] text-sh-text-3">Switch the options to see each state; nothing here calls the real API.</p>
+            <p className="mt-auto border-t border-sh-line pt-[16px] text-[12px] text-sh-text-3">Switch the options to see each state; nothing here calls the real API. For a history answer, choose dashboard mode and ask, for example, “diabetics with an A1c over 9”.</p>
           </section>
         <section aria-label="Assistant" className="flex h-[min(640px,calc(100dvh-40px))] w-full max-w-[380px] justify-self-center flex-col lg:h-full overflow-hidden rounded-sh-modal bg-sh-surface shadow-sh-modal">
           <DraftOrderContext.Provider value={previewDraft}>

@@ -1,7 +1,8 @@
 """The demo layer (issue #85; demo 20 Nov): the starter layer plus a pharmacy and the main
-practice's connection to the simulated pharmacy, more payers, the consent requirements, and
-synthetic patients with their coverage, preferred pharmacy and appointments on the demo day, plus
-500 more synthetic patients without appointments (``population()``).
+practice's connections to the simulated pharmacy and lab, the lab and its tests, more payers,
+the consent requirements, and synthetic patients with their coverage, preferred pharmacy and
+appointments on the demo day, plus 500 more synthetic patients without appointments
+(``population()``).
 The same rules as the starter layer: synthetic only, fixed IDs, inserted only if missing, so a
 second run changes nothing; it runs as shri_migrator with the clinic set, so forced RLS checks
 every row.
@@ -41,6 +42,7 @@ from app.core.deps import CLINIC_A, FACILITY_A
 from app.db.models import MAPPERS, systems
 from app.db.seed import starter
 from app.db.seed.starter import PAYER, PRACTICE_PAYER, SCHEDULE, SITE, VISIT, _ensure, sid
+from app.modules.orders.order_repository import IMAGING_CATEGORY
 
 M = MAPPERS
 
@@ -55,6 +57,9 @@ P_EMAIL, P_RACE, P_ETHNICITY, P_EMPLOYER, P_PCP, C_PLAN, C_COPAY, BOOKING_SETTIN
 PAST_APPOINTMENT, PA_PATIENT, PA_PROVIDER, PA_LOCATION, PA_STEP, PA_ROOM, PA_FOLLOW_UP, \
     PA_REASON, A_REASON = range(53, 62)
 AI_FEATURE = 62
+#: The simulated lab (after the results seed's 63-65 and #479's 66-68 for the secure messages):
+#: its connection, the lab, its tests and their codes (n = test n * 10 + the code's number).
+LAB_ENDPOINT, LAB_PROVIDER, COMPENDIUM_TEST, COMPENDIUM_CODE = range(69, 73)
 
 #: The demo clinic's zone: its main office's (San Jose, America/Los_Angeles), from the starter.
 CLINIC_ZONE = ZoneInfo(starter.PRACTICES[0].facilities[0][3])
@@ -355,6 +360,52 @@ def _payers(db: Session) -> None:
             is_active=True)
 
 
+#: The simulated lab's orderable tests (n, the lab's test code, LOINC, specimen, panel). Each
+#: name and LOINC display is the results seed's (results.SHORT, results.LOINC: the codes NLM's
+#: LOINC data gives, checked there), so a new result reads like the seeded ones. The last is an
+#: imaging study: it also carries SNOMED CT 363679005 (Imaging), which is how the compendium
+#: marks one (it has no category column; contract_mapping.yaml, "Lab compendium").
+LAB_TESTS = ((1, "SIM-A1C", "4548-4", "Whole blood", False),
+             (2, "SIM-UACR", "9318-7", "Urine", False),
+             (3, "SIM-LIPID", "24331-1", "Serum or plasma", True),
+             (4, "SIM-BMP", "24321-2", "Serum or plasma", True),
+             (5, "SIM-CBC", "58410-2", "Whole blood", True),
+             (6, "SIM-CXR", "36643-5", None, False))
+IMAGING_TESTS = frozenset({6})
+
+
+def _simulated_lab(db: Session) -> None:
+    """The demo clinic's lab (Thulasi on #85): the connection a signed order is sent through,
+    Thulasi's simulated lab and imaging center (adapter ``simulated-lab``, which answers only
+    where SIMULATED_PARTNERS is on, never in production; no secret: it needs none), the lab with
+    the results seed's organization as its performer, and its tests. Setup data only: no
+    patient, order or result."""
+    from app.db.seed.results import LAB, LOINC, PERFORMERS, SHORT  # results imports this module
+    starter._set_clinic(db, CLINIC_A)
+    endpoint = _ensure(db, "integration_endpoint", sid(LAB_ENDPOINT, 1), tenant_id=CLINIC_A,
+                       kind="lab", adapter="simulated-lab", name="Simulated lab (demo)",
+                       environment="test", baa_on_file=False, is_active=True)
+    lab_name = dict(PERFORMERS)[LAB]
+    # As the results seed writes it (it skips one that exists), so a filed result names it.
+    _ensure(db, "organization", LAB, tenant_id=CLINIC_A, name=lab_name,
+            type_system=systems.ORGANIZATION_TYPE, type_code="prov")
+    lab = _ensure(db, "lab_provider", sid(LAB_PROVIDER, 1), tenant_id=CLINIC_A, code="SIM-LAB",
+                  name=lab_name, organization_id=LAB, connection_type="direct-hl7",
+                  integration_endpoint_id=endpoint.id, supports_electronic_orders=True,
+                  supports_electronic_results=True, is_active=True)
+    for n, code, loinc, specimen, panel in LAB_TESTS:
+        _ensure(db, "compendium_test", sid(COMPENDIUM_TEST, n), tenant_id=CLINIC_A,
+                lab_provider_id=lab.id, test_code=code, test_name=SHORT[loinc],
+                specimen_type=specimen, is_panel=panel, requires_fasting=False, is_active=True)
+        codes = [(systems.LOINC, loinc, LOINC[loinc])]
+        if n in IMAGING_TESTS:
+            codes.append((systems.SNOMED, *IMAGING_CATEGORY))
+        for k, (system, value, display) in enumerate(codes, start=1):
+            _ensure(db, "compendium_test_code", sid(COMPENDIUM_CODE, n * 10 + k),
+                    tenant_id=CLINIC_A, compendium_test_id=sid(COMPENDIUM_TEST, n),
+                    code_system=system, code=value, display=display)
+
+
 def _consent_requirements(db: Session) -> None:
     for i, (kind, title, required) in enumerate(CONSENTS, start=1):
         _ensure(db, "consent_requirement", sid(CONSENT_REQUIREMENT, i), tenant_id=CLINIC_A,
@@ -362,14 +413,18 @@ def _consent_requirements(db: Session) -> None:
                 effective_date=dt.date(2026, 10, 1))
 
 
-def _patient(db: Session, p: DemoPatient) -> Any:
+def _patient(db: Session, p: DemoPatient, registered: dt.datetime | None = None) -> Any:
+    """``registered``: when the patient was registered, if not now (the history's patients: a
+    week before their first past visit)."""
     row = db.get(M["patient"], sid(PATIENT, p.n))
     if row is not None:
         return row
     mrn = db.execute(text("SELECT system, value FROM admin.next_mrn()")).one()
     pt = M["patient"](id=sid(PATIENT, p.n), tenant_id=CLINIC_A, gender=p.gender,
                       birth_date=p.birth_date, ext_birthsex="F" if p.gender == "female" else "M")
-    if p.history:                       # registered a week before the first past visit
+    if registered is not None:
+        pt.created_at = registered
+    elif p.history:                     # registered a week before the first past visit
         from app.db.seed.history import HISTORY  # history imports this module
         pt.created_at = HISTORY[p.n].visits[0].start - dt.timedelta(days=7)
     pt.identifier = [M["identifier"](id=sid(P_MRN, p.n), system=mrn.system, value=mrn.value,
@@ -613,6 +668,7 @@ def load_demo(db: Session, now: dt.datetime | None = None) -> None:
     reset's time; the clock when None) places today's visits."""
     starter.load_starter(db)                    # checks the environment first
     _payers(db)
+    _simulated_lab(db)
     _consent_requirements(db)
     visits = {code: sid(VISIT, i) for i, (code, *_) in enumerate(starter.VISIT_TYPES, start=1)}
     starts = _todays_starts(now)
