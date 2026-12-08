@@ -57,6 +57,13 @@ def test_robert_miller_has_no_alert_and_a_full_list(client: Client, seeded: None
     body = answer.json()
     assert body["patientId"] == str(ROBERT)
     assert body["alerts"] == [] and body["partial"] is False
+    evaluated = {e["ruleId"]: e for e in body["evaluated"]}
+    assert set(evaluated) == {"metformin-egfr", "acei-arb-potassium", "acei-arb-egfr-fall"}
+    assert not any(e["fired"] for e in evaluated.values())
+    # The test database has no RxNorm ingredient properties, so his metformin (861007) and
+    # lisinopril match no rule here; with RxNorm loaded they do (test_medication_alerts_api).
+    for e in evaluated.values():
+        assert all(i["resourceId"] and i["effectiveDate"] for i in e["inputs"])
 
 
 def test_a_restricted_chart_is_refused(client: Client, seeded: None) -> None:
