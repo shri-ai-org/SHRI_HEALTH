@@ -54,7 +54,8 @@ def test_a_code_from_the_model_is_never_used_and_unknown_terms_are_unmapped() ->
     assert mapped.filter == {}
     assert mapped.unmapped == [{"term": "E11.9 diabetes", "kind": "condition"},
                                {"term": "zz", "kind": "medication"},
-                               {"term": "seen by Dr. Halvorsen", "kind": "other"}]
+                               {"term": "seen by Dr. Halvorsen (not understood)",
+                                "kind": "other"}]
 
 
 def test_a_comparison_needs_a_decimal_and_bad_dates_are_left_out() -> None:
@@ -96,3 +97,51 @@ def test_a_typed_unit_wins_over_the_table() -> None:
     mapped = _map({"labs": [{"term": "glucose", "comparator": "lt", "value": "4",
                              "unit": "mmol/L"}]})
     assert mapped.filter["labs"][0]["unit"] == "mmol/L"
+
+
+def test_a_drug_class_goes_back_with_one_medicine_to_try() -> None:
+    mapped = _map({"medications": [{"term": "statin"}, {"term": "Insulin"},
+                                   {"term": "metformin"}]})
+    assert mapped.filter["medications"] == [{"code": "6809", "display": "metformin",
+                                             "activeOnly": False}]
+    assert mapped.unmapped == [
+        {"term": "statin (a drug class: search by one medicine, such as atorvastatin)",
+         "kind": "medication"},
+        {"term": "Insulin (a drug class: search by one medicine, such as insulin glargine)",
+         "kind": "medication"}]
+
+
+def test_a_medication_term_must_name_the_ingredient() -> None:
+    assert not ht._names_ingredient("statin", "nystatin")
+    assert not ht._names_ingredient("insulin", "insulin lispro")
+    assert ht._names_ingredient("metformin hydrochloride", "metformin")
+    assert ht._names_ingredient("metfromin", "metformin")          # a near-miss spelling
+    assert not ht._names_ingredient("metoprolol", "metformin")
+
+
+def test_visit_reasons_keep_their_dates() -> None:
+    mapped = _map({"visitReasons": ["chest pain"], "visitReasonsFrom": "2026-11-30",
+                   "visitReasonsTo": "2026-11-01"})
+    assert mapped.filter == {"visitReasons": ["chest pain"], "visitReasonsFrom": "2026-11-01",
+                             "visitReasonsTo": "2026-11-30"}
+    alone = _map({"visitReasonsFrom": "2026-11-01", "conditions": [{"term": "type 2 diabetes"}]})
+    assert "visitReasonsFrom" not in alone.filter     # no reason, no visit window
+
+
+def test_what_the_search_cannot_do_yet_says_so_in_plain_words() -> None:
+    mapped = _map({"conditions": [{"term": "type 2 diabetes"}],
+                   "other": ["over 65", "women", "not on a statin", "missed appointments",
+                             "lives near the clinic"]})
+    assert mapped.filter["conditions"][0]["code"] == "E11"
+    assert [u["term"] for u in mapped.unmapped] == [
+        "over 65 (I can't search by age yet)", "women (I can't search by sex yet)",
+        "not on a statin (I can't search for what a patient doesn't have yet)",
+        "missed appointments (I can't search appointments yet)",
+        "lives near the clinic (not understood)"]
+
+
+def test_unit_spellings_become_ucum() -> None:
+    mapped = _map({"labs": [{"term": "creatinine", "comparator": "gt", "value": "1.5",
+                             "unit": "mg/dl"}]})
+    assert mapped.filter["labs"][0]["unit"] == "mg/dL"
+    assert ht._ucum("lbs") == "[lb_av]" and ht._ucum("mmol/L") == "mmol/L"

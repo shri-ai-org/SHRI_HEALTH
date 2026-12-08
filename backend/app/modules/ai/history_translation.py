@@ -54,7 +54,7 @@ from .service import BudgetReached, ModelUnavailable, OutputRejected, ensure_ena
 log = logging.getLogger("app.modules.ai.gateway")
 
 PROMPT_CODE = "history-search-translation"
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 FEATURE_CODE = "history-search"
 TRANSLATION = "HistorySearchTranslation"          # ai_suggestion.target_resource_type
 TRANSLATION_KIND = "ai.history-search-translation"
@@ -91,6 +91,8 @@ TERMS_SCHEMA: dict[str, Any] = {
                 "latestOnly": {"type": "boolean"}}}},
         "visitReasons": {"type": "array", "maxItems": 5,
                          "items": {"type": "string", "minLength": 2, "maxLength": 100}},
+        "visitReasonsFrom": {"type": "string", "format": "date"},
+        "visitReasonsTo": {"type": "string", "format": "date"},
         "other": {"type": "array", "maxItems": 10,
                   "items": {"type": "string", "minLength": 1, "maxLength": 200}},
     },
@@ -102,10 +104,17 @@ TRANSLATE_V1 = "\n".join((
     "Return only a JSON object, with no other text:",
     '{"conditions": [{"term": "type 2 diabetes"}], "medications": [{"term": "metformin"}], '
     '"labs": [{"term": "hemoglobin A1c", "comparator": "gt", "value": "9", "unit": "%", '
-    '"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}], "visitReasons": [], "other": []}',
+    '"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}], "visitReasons": ["chest pain"], '
+    '"visitReasonsFrom": "YYYY-MM-DD", "visitReasonsTo": "YYYY-MM-DD", "other": []}',
     "Rules:",
     "- Use plain clinical names for terms (a diagnosis, a drug ingredient, a lab test); never "
-    "a code.",
+    "a code. Correct misspellings and expand abbreviations (DM2: type 2 diabetes; high BP: "
+    "hypertension).",
+    "- A drug class (a statin, insulin, an ACE inhibitor) stays as the class name, as typed.",
+    "- A lab's unit is the usual US unit when the text gives none (HbA1c %, eGFR "
+    "mL/min/{1.73_m2}, LDL mg/dL).",
+    "- Visit reasons are the words of the reason for the visit (chest pain, follow-up); when "
+    "the visits have a time, it goes in visitReasonsFrom and visitReasonsTo.",
     "- Dates are absolute, worked out from today's date given below. 'Last year' is the "
     "previous calendar year.",
     "- A lab comparison needs a number in value; leave the comparison out when the text has "
@@ -137,10 +146,167 @@ class Mapped:
 #: How many products to look through for a medication's single ingredient.
 _PRODUCTS = 5
 
+# --- Common names a clinician types or says (lower case, single-spaced). Each maps to a code a
+# --- US clinic records, which the lookup still finds in our own code table first; a code our
+# --- table lacks falls back to the table's search. No code is taken from the model.
 
-def _named(term: str, name: str) -> bool:
-    a, b = term.casefold(), name.casefold()
-    return a in b or b in a
+#: A general disease -> its ICD-10-CM category, so every code under it matches ("type 2
+#: diabetes" finds E11.65 as well as E11.9). "Diabetes" alone is type 2 (E11); the chip shows it.
+COMMON_CONDITIONS: dict[str, str] = {
+    **dict.fromkeys(("diabetes", "diabetes mellitus", "diabetic", "diabetics", "dm",
+                     "type 2 diabetes", "type 2 diabetes mellitus", "type ii diabetes",
+                     "diabetes type 2", "t2dm", "dm2", "type 2 dm", "niddm"), "E11"),
+    **dict.fromkeys(("type 1 diabetes", "type 1 diabetes mellitus", "t1dm", "dm1",
+                     "diabetes type 1", "iddm"), "E10"),
+    **dict.fromkeys(("hypertension", "essential hypertension", "high blood pressure",
+                     "high bp", "htn", "hypertensive"), "I10"),
+    **dict.fromkeys(("chronic kidney disease", "ckd", "kidney disease",
+                     "chronic renal disease", "chronic renal failure"), "N18"),
+    **dict.fromkeys(("copd", "chronic obstructive pulmonary disease"), "J44"),
+    **dict.fromkeys(("asthma", "asthmatic"), "J45"),
+    **dict.fromkeys(("hyperlipidemia", "high cholesterol", "cholesterol", "dyslipidemia",
+                     "hypercholesterolemia", "lipid disorder"), "E78"),
+    **dict.fromkeys(("heart failure", "chf", "congestive heart failure"), "I50"),
+    **dict.fromkeys(("atrial fibrillation", "afib", "a fib", "a-fib"), "I48"),
+    **dict.fromkeys(("coronary artery disease", "cad", "ischemic heart disease"), "I25"),
+    **dict.fromkeys(("hypothyroidism", "hypothyroid", "underactive thyroid"), "E03"),
+    **dict.fromkeys(("obesity", "obese"), "E66"),
+    **dict.fromkeys(("migraine", "migraines"), "G43"),
+    **dict.fromkeys(("gerd", "acid reflux", "reflux"), "K21"),
+    **dict.fromkeys(("knee osteoarthritis", "osteoarthritis of knee",
+                     "osteoarthritis of the knee"), "M17"),
+    **dict.fromkeys(("prediabetes", "pre-diabetes", "prediabetic"), "R73.03"),
+    **dict.fromkeys(("breast cancer",), "C50"),
+}
+
+#: A lab's common names -> (LOINC code, its UCUM unit) as US labs report it.
+COMMON_LABS: dict[str, tuple[str, str]] = {
+    **dict.fromkeys(("hemoglobin a1c", "haemoglobin a1c", "hba1c", "a1c", "hb a1c",
+                     "glycated hemoglobin", "glycosylated hemoglobin", "glycohemoglobin",
+                     "sugar control"), ("4548-4", "%")),
+    **dict.fromkeys(("egfr", "estimated glomerular filtration rate", "gfr", "estimated gfr",
+                     "glomerular filtration rate", "kidney function"),
+                    ("98979-8", "mL/min/{1.73_m2}")),
+    **dict.fromkeys(("ldl", "ldl cholesterol", "ldl-c", "low density lipoprotein",
+                     "low-density lipoprotein cholesterol", "bad cholesterol"),
+                    ("13457-7", "mg/dL")),
+    **dict.fromkeys(("hdl", "hdl cholesterol", "hdl-c", "good cholesterol"),
+                    ("2085-9", "mg/dL")),
+    **dict.fromkeys(("total cholesterol", "cholesterol"), ("2093-3", "mg/dL")),
+    **dict.fromkeys(("triglycerides", "triglyceride", "tg"), ("2571-8", "mg/dL")),
+    **dict.fromkeys(("creatinine", "serum creatinine", "creat"), ("2160-0", "mg/dL")),
+    **dict.fromkeys(("potassium", "serum potassium", "k"), ("2823-3", "mmol/L")),
+    **dict.fromkeys(("sodium", "serum sodium", "na"), ("2951-2", "mmol/L")),
+    **dict.fromkeys(("glucose", "blood glucose", "blood sugar", "serum glucose", "sugar"),
+                    ("2345-7", "mg/dL")),
+    **dict.fromkeys(("urine albumin/creatinine ratio", "urine albumin creatinine ratio",
+                     "albumin/creatinine ratio", "albumin creatinine ratio", "uacr", "acr",
+                     "microalbumin", "urine microalbumin"), ("9318-7", "mg/g")),
+    **dict.fromkeys(("bun", "urea nitrogen", "blood urea nitrogen"), ("3094-0", "mg/dL")),
+    **dict.fromkeys(("hemoglobin", "haemoglobin", "hgb"), ("718-7", "g/dL")),
+    **dict.fromkeys(("platelets", "platelet count"), ("777-3", "10*3/uL")),
+    **dict.fromkeys(("white blood cells", "white blood cell count", "wbc", "leukocytes"),
+                    ("6690-2", "10*3/uL")),
+    **dict.fromkeys(("tsh", "thyroid stimulating hormone"), ("3016-3", "m[IU]/L")),
+    **dict.fromkeys(("alt", "alanine aminotransferase"), ("1742-6", "U/L")),
+    **dict.fromkeys(("ast", "aspartate aminotransferase"), ("1920-8", "U/L")),
+    **dict.fromkeys(("psa", "prostate specific antigen"), ("2857-1", "ng/mL")),
+    **dict.fromkeys(("body weight", "weight"), ("29463-7", "[lb_av]")),
+    **dict.fromkeys(("systolic blood pressure", "systolic bp", "systolic"), ("8480-6", "mm[Hg]")),
+    **dict.fromkeys(("diastolic blood pressure", "diastolic bp", "diastolic"),
+                    ("8462-4", "mm[Hg]")),
+    **dict.fromkeys(("heart rate", "pulse"), ("8867-4", "/min")),
+}
+
+#: Common unit spellings -> UCUM. A unit not listed is used as typed.
+UNITS: dict[str, str] = {
+    "percent": "%", "pct": "%", "mg/dl": "mg/dL", "mmol/l": "mmol/L", "g/dl": "g/dL",
+    "mg/g": "mg/g", "ml/min": "mL/min/{1.73_m2}", "ml/min/1.73m2": "mL/min/{1.73_m2}",
+    "ml/min/1.73 m2": "mL/min/{1.73_m2}", "ml/min/{1.73_m2}": "mL/min/{1.73_m2}",
+    "lb": "[lb_av]", "lbs": "[lb_av]", "pounds": "[lb_av]", "mmhg": "mm[Hg]", "bpm": "/min",
+    "u/l": "U/L", "ng/ml": "ng/mL", "miu/l": "m[IU]/L", "uiu/ml": "m[IU]/L",
+}
+
+#: Drug classes -> one common medicine of the class, for the clinician's next try. A filter
+#: names one ingredient, so a class goes back to the clinician instead of a guess.
+DRUG_CLASSES: dict[str, str] = {
+    **dict.fromkeys(("statin", "statins", "cholesterol medication", "cholesterol medicine"),
+                    "atorvastatin"),
+    **dict.fromkeys(("insulin", "insulins"), "insulin glargine"),
+    **dict.fromkeys(("ace inhibitor", "ace inhibitors", "acei", "blood pressure medication",
+                     "blood pressure medicine"), "lisinopril"),
+    **dict.fromkeys(("arb", "arbs", "angiotensin receptor blocker"), "losartan"),
+    **dict.fromkeys(("beta blocker", "beta blockers", "beta-blocker", "beta-blockers"),
+                    "metoprolol"),
+    **dict.fromkeys(("sglt2 inhibitor", "sglt2 inhibitors", "sglt2"), "empagliflozin"),
+    **dict.fromkeys(("glp-1", "glp-1 agonist", "glp-1 agonists", "glp1"), "semaglutide"),
+    **dict.fromkeys(("diuretic", "diuretics"), "hydrochlorothiazide"),
+    **dict.fromkeys(("blood thinner", "blood thinners", "anticoagulant", "anticoagulants"),
+                    "apixaban"),
+    **dict.fromkeys(("ppi", "ppis", "proton pump inhibitor"), "omeprazole"),
+    **dict.fromkeys(("antibiotic", "antibiotics"), "amoxicillin"),
+    **dict.fromkeys(("nsaid", "nsaids"), "ibuprofen"),
+    **dict.fromkeys(("opioid", "opioids"), "oxycodone"),
+    **dict.fromkeys(("inhaler", "inhalers"), "albuterol"),
+    **dict.fromkeys(("steroid", "steroids"), "prednisone"),
+    **dict.fromkeys(("antidepressant", "antidepressants"), "sertraline"),
+    **dict.fromkeys(("diabetes medication", "diabetes medicine"), "metformin"),
+}
+
+
+def drug_class(term: str, example: str) -> str:
+    return f"{term} (a drug class: search by one medicine, such as {example})"[:200]
+
+
+#: What the search can't do yet, recognised in the model's ``other`` items, with the plain
+#: words for the clinician. Anything else unplaced is "not understood".
+_CANT = (
+    (re.compile(r"\b(age|aged|years?\s+old|yo|older|younger|elderly|seniors?|over\s+\d+|"
+                r"under\s+\d+|above\s+\d+|below\s+\d+|children|kids|adults?|"
+                r"pediatric|geriatric)\b", re.I), "I can't search by age yet"),
+    (re.compile(r"\b(women|woman|men|man|female|male|females|males|girls?|boys?|sex|"
+                r"gender)\b", re.I), "I can't search by sex yet"),
+    (re.compile(r"\b(missed|no[- ]shows?|cancell?ed|appointments?)\b", re.I),
+     "I can't search appointments yet"),
+    (re.compile(r"^\s*(not|no|without|never|isn't|aren't|off)\b", re.I),
+     "I can't search for what a patient doesn't have yet"),
+)
+NOT_UNDERSTOOD = "not understood"
+
+
+def _norm(term: str) -> str:
+    return " ".join(term.casefold().replace("’", "'").split())
+
+
+def _why_not(term: str) -> str:
+    """The plain reason an unplaced item isn't searched."""
+    return next((why for rule, why in _CANT if rule.search(term)), NOT_UNDERSTOOD)
+
+
+def _ucum(unit: str) -> str:
+    return UNITS.get(_norm(unit), unit.strip())
+
+
+def _edits(a: str, b: str) -> int:
+    """Levenshtein distance (small words only)."""
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, cb in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
+    return row[-1]
+
+
+def _names_ingredient(term: str, name: str) -> bool:
+    """True when the term names this ingredient: every word of the ingredient is a word of the
+    term ("metformin hydrochloride" names metformin; "statin" doesn't name nystatin, nor
+    "insulin" insulin lispro), or a one-word term is a near-miss spelling of a one-word
+    ingredient (at most two edits, lengths within one, six letters or more: "metfromin")."""
+    t, n = _norm(term).split(), _norm(name).split()
+    if n and set(n) <= set(t):
+        return True
+    return (len(t) == len(n) == 1 and len(t[0]) >= 6 and abs(len(t[0]) - len(n[0])) <= 1
+            and _edits(t[0], n[0]) <= 2)
 
 
 def code_tables(db: AsyncSession) -> CodeLookup:
@@ -149,14 +315,24 @@ def code_tables(db: AsyncSession) -> CodeLookup:
     prescribable product, preferring one whose ingredient the term names. Never a model code.
     A lab carries its example UCUM units from the LOINC table (#546); map_terms uses one only
     when there is exactly one, else the term goes back to the clinician (``NEEDS_UNIT``)."""
+    async def exact(system: str, code: str) -> CodeHit | None:
+        found, _ = await code_search.search(db, system, code, limit=1)
+        return CodeHit(found[0].code, found[0].display) if found and found[0].code == code \
+            else None
+
     async def lookup(system: str, term: str) -> CodeHit | None:
         if system == "rxnorm-ingredient":
             found, _ = await code_search.search(db, "rxnorm", term, limit=_PRODUCTS)
             single = [m.drug.ingredients[0] for m in found
                       if m.drug is not None and len(m.drug.ingredients) == 1]
-            best = next((i for i in single if _named(term, i.name)), None) or next(
-                iter(single), None)
+            best = next((i for i in single if _names_ingredient(term, i.name)), None)
             return CodeHit(best.rxcui, best.name) if best else None
+        if system == "icd-10-cm" and (code := COMMON_CONDITIONS.get(_norm(term))):
+            if (hit := await exact(system, code)) is not None:
+                return hit
+        if system == "loinc" and (common := COMMON_LABS.get(_norm(term))):
+            if (hit := await exact(system, common[0])) is not None:
+                return CodeHit(hit.code, hit.display, (common[1],))
         found, _ = await code_search.search(db, system, term,
                                             also=synonyms.expand(system, term), limit=1)
         if not found:
@@ -198,6 +374,10 @@ async def map_terms(found: dict[str, Any], lookup: CodeLookup) -> Mapped:
         conditions.append({"code": hit.code, "display": hit.display,
                            "includeDescendants": True})
     for item in found.get("medications", []):
+        if (example := DRUG_CLASSES.get(_norm(item["term"]))) is not None:
+            out.unmapped.append({"term": drug_class(item["term"], example),
+                                 "kind": "medication"})
+            continue
         hit = await lookup("rxnorm-ingredient", item["term"])
         if hit is None:
             out.unmapped.append({"term": item["term"], "kind": "medication"})
@@ -214,7 +394,8 @@ async def map_terms(found: dict[str, Any], lookup: CodeLookup) -> Mapped:
         if comparator in _COMPARATORS and isinstance(value, str) and _DECIMAL.match(value):
             # The unit as typed, else our table's unit when it gives exactly one; otherwise the
             # term goes back to the clinician instead of a filter the search would refuse.
-            unit = item.get("unit") or (hit.units[0] if len(hit.units) == 1 else None)
+            typed = _ucum(item["unit"]) if item.get("unit") else None
+            unit = typed or (hit.units[0] if len(hit.units) == 1 else None)
             if not unit:
                 said = f"{item['term']} {_SYMBOLS[comparator]} {value} ({NEEDS_UNIT})"
                 out.unmapped.append({"term": said[:200], "kind": "lab"})
@@ -226,12 +407,20 @@ async def map_terms(found: dict[str, Any], lookup: CodeLookup) -> Mapped:
         if item.get("latestOnly"):
             lab["latestOnly"] = True
         labs.append(lab)
-    out.unmapped += [{"term": t, "kind": "other"} for t in found.get("other", [])]
+    out.unmapped += [{"term": f"{t} ({_why_not(t)})"[:200], "kind": "other"}
+                     for t in found.get("other", [])]
     reasons = [r.strip() for r in found.get("visitReasons", []) if len(r.strip()) >= 2]
     for key, items in (("conditions", conditions), ("medications", medications),
                        ("labs", labs), ("visitReasons", reasons)):
         if items:
             out.filter[key] = _unique(items)
+    if reasons:
+        start, end = _date(found.get("visitReasonsFrom")), _date(found.get("visitReasonsTo"))
+        if start and end and start > end:
+            start, end = end, start
+        for key, day in (("visitReasonsFrom", start), ("visitReasonsTo", end)):
+            if day is not None:
+                out.filter[key] = day
     out.unmapped = out.unmapped[:10]
     return out
 
