@@ -24,7 +24,7 @@ import {
 import { fromSummary } from '../../../shri-health/search'
 import { P } from '../app/paths'
 import { initials } from '../lib/initials'
-import { CriteriaChips } from '../ui/CriteriaChips'
+import { CriteriaChips, noMatchesText } from '../ui/CriteriaChips'
 import { Avatar, Icon, Pill } from '../ui/primitives'
 
 /** The bar's calls and its gates; the development preview passes stand-ins. */
@@ -186,7 +186,7 @@ export function HistoryPanel({ text, onClose, onPicked, onForbidden }: { text: s
         </div>
       </div>
       {phase.patients.length === 0 ? (
-        <p className="px-[12px] pb-[8px] text-[13px] text-sh-text-2">No patients match these criteria. Change them and search again.</p>
+        <p className="px-[12px] pb-[8px] text-[13px] text-sh-text-2">{noMatchesText(filter)}</p>
       ) : (
         <ul aria-label="History search results" className="flex flex-col gap-[2px]">
           {phase.patients.map((s) => {

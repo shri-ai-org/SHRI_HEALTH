@@ -49,11 +49,11 @@ test('MOCKED: chips, then results with the count and paging; nothing personal in
 test('MOCKED: terms not understood are listed; no patients says so', async ({ page }) => {
   let panel = await ask(page, 'With terms not understood')
   await panel.getByRole('option', { name: /Search by history/ }).click()
-  await expect(panel.getByText(/Not understood: “smokers”/)).toBeVisible()
+  await expect(panel.getByText('I can’t search for “smokers” yet; showing all matches for the rest.')).toBeVisible()
   panel = await ask(page, 'No patients')
   await panel.getByRole('option', { name: /Search by history/ }).click()
   await panel.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(panel.getByText('No patients match these criteria. Change them and search again.')).toBeVisible()
+  await expect(panel.getByText('No patients match these criteria. To find more, remove a criterion or widen the dates.')).toBeVisible()
 })
 
 test('MOCKED: every refusal reads in plain words', async ({ page }) => {

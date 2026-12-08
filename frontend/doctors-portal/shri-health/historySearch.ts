@@ -181,3 +181,31 @@ export interface HistorySearchData {
   search: (filter: HistorySearchFilter, cursor?: string) => Promise<SearchOutcome>
 }
 export const REAL_HISTORY_SEARCH: HistorySearchData = { translate: (t) => translateHistory(t), search: searchByHistory }
+
+const REST = 'showing all matches for the rest.'
+
+/**
+ * One plain line for a term the search couldn't use (Vimal on #85, 8 Dec): never a silent empty
+ * list. The translation sends the words typed with its reason in brackets ("over 65 (age)"); the
+ * reason, or else `kind`, picks the line, and anything unknown gets the generic one.
+ */
+export function unmappedLine(u: HistorySearchUnmapped): string {
+  const m = u.term.match(/^(.*?)\s*\(([^()]*)\)\s*$/)
+  const words = (m ? m[1] : u.term)?.trim() || u.term.trim()
+  const reason = (m ? m[2] : u.kind)?.trim().toLowerCase() ?? ''
+  if (/^age\b/.test(reason)) return `I can’t search by age yet; ${REST}`
+  if (/^(sex|gender)\b/.test(reason)) return `I can’t search by sex yet; ${REST}`
+  if (/^not on\b|negation|exclu/.test(reason)) return `I can’t search for patients not on a medicine yet (“${words}”); ${REST}`
+  if (/appointment/.test(reason)) return `I can’t search by appointments yet; ${REST}`
+  const cls = reason.match(/drug class(?:\W+(?:one medicine to )?try:?\s*(.+))?/)
+  if (cls) {
+    const tryOne = cls[1] ? `try one medicine, such as ${cls[1].trim()}` : 'try one medicine instead'
+    return `I can’t search by a drug class yet (“${words}”); ${tryOne}. Showing all matches for the rest.`
+  }
+  return `I can’t search for “${words}” yet; ${REST}`
+}
+
+/** True when the filter has a date window, so widening the dates is worth suggesting. */
+export function hasDates(f: HistorySearchFilter): boolean {
+  return Boolean(f.visitReasonsFrom || f.visitReasonsTo || f.labs?.some((l) => l.from || l.to))
+}

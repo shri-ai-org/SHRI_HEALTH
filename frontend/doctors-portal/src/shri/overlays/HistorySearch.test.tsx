@@ -141,13 +141,13 @@ describe('the search', () => {
     await type(QUESTION)
     await startHistory()
     await press('Search')
-    expect(screen.getByText('No patients match these criteria. Change them and search again.')).toBeTruthy()
+    expect(screen.getByText('No patients match these criteria. To find more, remove a criterion.')).toBeTruthy()
   })
   it('lists what was not understood', async () => {
     await open(data({ translate: [{ kind: 'ok', translation: { filter: FILTER, unmapped: [{ term: 'smokers', kind: 'unknown' }] } }] }).d)
     await type(QUESTION)
     await startHistory()
-    expect(screen.getByText(/Not understood: “smokers”/)).toBeTruthy()
+    expect(screen.getByText('I can’t search for “smokers” yet; showing all matches for the rest.')).toBeTruthy()
   })
 })
 

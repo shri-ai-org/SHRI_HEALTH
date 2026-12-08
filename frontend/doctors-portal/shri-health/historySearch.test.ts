@@ -5,6 +5,8 @@ import {
   POLL_SCHEDULE,
   canRetry,
   emptyFilter,
+  hasDates,
+  unmappedLine,
   historyOffer,
   historyProblem,
   historyProblemText,
@@ -146,5 +148,25 @@ describe('problems', () => {
     expect(emptyFilter({})).toBe(true)
     expect(emptyFilter({ conditions: [], visitReasons: [] })).toBe(true)
     expect(emptyFilter({ visitReasons: ['headache'] })).toBe(false)
+  })
+})
+
+describe('terms it can’t search (Vimal on #85, 8 Dec)', () => {
+  it.each([
+    [{ term: 'over 65 (age)', kind: 'age' }, 'I can’t search by age yet; showing all matches for the rest.'],
+    [{ term: 'women (sex)', kind: 'sex' }, 'I can’t search by sex yet; showing all matches for the rest.'],
+    [{ term: 'not on insulin (not on)', kind: 'negation' }, 'I can’t search for patients not on a medicine yet (“not on insulin”); showing all matches for the rest.'],
+    [{ term: 'booked next week (appointments)', kind: 'appointment' }, 'I can’t search by appointments yet; showing all matches for the rest.'],
+    [{ term: 'statins (drug class; try atorvastatin)', kind: 'drug-class' }, 'I can’t search by a drug class yet (“statins”); try one medicine, such as atorvastatin. Showing all matches for the rest.'],
+    [{ term: 'statins (drug class)', kind: 'drug-class' }, 'I can’t search by a drug class yet (“statins”); try one medicine instead. Showing all matches for the rest.'],
+    [{ term: 'smokers', kind: 'unknown' }, 'I can’t search for “smokers” yet; showing all matches for the rest.'],
+    [{ term: 'over 65', kind: 'age' }, 'I can’t search by age yet; showing all matches for the rest.'],
+  ])('%o reads as one plain line', (u, line) => {
+    expect(unmappedLine(u)).toBe(line)
+  })
+  it('knows when the criteria carry dates', () => {
+    expect(hasDates({ conditions: [{ code: 'E11' }] })).toBe(false)
+    expect(hasDates({ labs: [{ code: '4548-4', from: '2025-01-01' }] })).toBe(true)
+    expect(hasDates({ visitReasons: ['headache'], visitReasonsTo: '2025-06-01' })).toBe(true)
   })
 })

@@ -9,6 +9,7 @@ import { Pencil, X } from 'lucide-react'
 import { useId, useState } from 'react'
 
 import type { HistorySearchFilter, HistorySearchLab, HistorySearchLabComparator, HistorySearchUnmapped } from '../../../../src/api/generated/model'
+import { hasDates, unmappedLine } from '../../../shri-health/historySearch'
 import { cn } from '../lib/cn'
 import { Select, TextInput } from './forms'
 import { Icon, Pill } from './primitives'
@@ -166,10 +167,19 @@ export function CriteriaChips({
         ))}
       </ul>
       {unmapped.length > 0 && (
-        <p className="text-[12px] text-sh-text-2">
-          Not understood: {unmapped.map((u) => `“${u.term}”`).join(', ')}. These words aren’t in the search; remove them or add them as criteria another way.
-        </p>
+        <ul aria-label="Not searched" className="flex flex-col gap-[4px]">
+          {unmapped.map((u, i) => (
+            <li key={`${u.term}-${i}`} className="text-[12px] text-sh-text-2">
+              {unmappedLine(u)}
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )
+}
+
+/** Zero matches (Vimal on #85, 8 Dec): the criteria stay shown, and this says how to widen them. */
+export function noMatchesText(filter: HistorySearchFilter): string {
+  return `No patients match these criteria. To find more, remove a criterion${hasDates(filter) ? ' or widen the dates' : ''}.`
 }
