@@ -201,12 +201,17 @@ export function emptyRegistration(): RegistrationForm {
       'firstName', 'middleName', 'lastName', 'date', 'phoneNo', 'address', 'city', 'state', 'country', 'zip', 'maritalStatus',
       'gender', 'email', 'relationFirstname', 'relationLastname', 'relationPhoneno', 'relation', 'relationEmail',
     ]),
-    choicesForm: blank([
-      'provider', 'AllowPatientPortal', 'AllowSMS', 'AllowEmail', 'Language', 'ResponsibleParty', 'payMethod', 'insuranceCompany',
-      'planName', 'policyNumber', 'groupNumber', 'City', 'State', 'Country', 'Zip', 'relationship', 'newInsuranceCompany',
-      'newInsuranceCity', 'newInsuranceState', 'newInsuranceCountry', 'newInsuranceZip', 'newInsurancePlanName',
-      'newInsurancePolicyNumber', 'newInsuranceGroupNumber',
-    ]),
+    // Language starts as English (Vimal's review, 8 Dec); the provider stays empty for the patient
+    // or the desk to choose.
+    choicesForm: {
+      ...blank([
+        'provider', 'AllowPatientPortal', 'AllowSMS', 'AllowEmail', 'Language', 'ResponsibleParty', 'payMethod', 'insuranceCompany',
+        'planName', 'policyNumber', 'groupNumber', 'City', 'State', 'Country', 'Zip', 'relationship', 'newInsuranceCompany',
+        'newInsuranceCity', 'newInsuranceState', 'newInsuranceCountry', 'newInsuranceZip', 'newInsurancePlanName',
+        'newInsurancePolicyNumber', 'newInsuranceGroupNumber',
+      ]),
+      Language: 'en',
+    },
     AddInfo: blank([
       'pharmacyName', 'City', 'State', 'Country', 'Zip', 'newPharmacyName', 'newPharmacyCity', 'newPharmacyState', 'newPharmacyCountry',
       'newPharmacyZip',
@@ -445,7 +450,8 @@ export function basicInfoErrors(f: BasicInfo, today: string = todayIso()): Error
     firstName: name(f.firstName, true, 'First name required', 'Invalid first name'),
     middleName: name(f.middleName, false, '', 'Invalid middle name'),
     lastName: name(f.lastName, true, 'Last name required', 'Invalid last name'),
-    date: !f.date ? 'Date Required' : f.date > today ? 'Invalid Date' : undefined,
+    // The date field gives yyyy-mm-dd for a real date, or what was typed while it is not one.
+    date: !f.date ? 'Date Required' : !/^\d{4}-\d{2}-\d{2}$/.test(f.date) || f.date > today ? 'Invalid Date' : undefined,
     phoneNo: !f.phoneNo.trim() ? 'Phoneno required' : isUsPhone(f.phoneNo) ? undefined : 'Invalid phoneno',
     address: needed(f.address, 'Address required') ?? pattern(f.address, ADDRESS, 'Invalid Address', 100),
     city: needed(f.city, 'City required') ?? pattern(f.city, CITY, 'Invalid City', 60),
