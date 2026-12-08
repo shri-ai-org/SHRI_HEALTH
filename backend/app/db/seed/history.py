@@ -202,6 +202,17 @@ class Medication:
     why: str
     ended: dt.date | None = None              # stopped at that visit, for stop_reason
     stop_reason: str | None = None
+    #: Written in the clinic as a signed prescription when ``cohort.ROBERT_CLINIC_RX`` is on
+    #: (Robert Miller's metformin, demo data pack 2), so the history then doesn't record it as
+    #: reported: nothing is on the list twice, as for Linda's (``History.prescribed``).
+    prescribed_in_clinic: bool = False
+
+    @property
+    def reported(self) -> bool:
+        """Recorded by the history as a reported list entry (not written in the clinic)."""
+        from app.db.seed.cohort import ROBERT_CLINIC_RX  # cohort imports this module
+
+        return not (self.prescribed_in_clinic and ROBERT_CLINIC_RX)
 
     @property
     def status(self) -> str:
@@ -469,7 +480,8 @@ HISTORY: dict[int, History] = {
             Medication(rx("861007", "metFORMIN HCl 500 MG Oral Tablet"),
                        "1,000 mg (2 tablets) by mouth twice daily with meals",
                        dt.date(2018, 5, 14), DR_LINDQVIST,
-                       "For type 2 diabetes; increased to 1,000 mg twice daily on 2025-12-09."),
+                       "For type 2 diabetes; increased to 1,000 mg twice daily on 2025-12-09.",
+                       prescribed_in_clinic=True),
             Medication(rx("314076", "lisinopril 10 MG Oral Tablet"),
                        "20 mg (2 tablets) by mouth once daily",
                        dt.date(2015, 9, 3), DR_LINDQVIST,
@@ -1001,9 +1013,12 @@ def _vitals(reading: Reading, height_in: Decimal | None) -> tuple[fs.VitalIn, ..
 
 async def _visit(store: fs.SqlFhirStore, db: AsyncSession, patient_id: uuid.UUID, n: int,
                  visit: PastVisit, reading: Reading, height_in: Decimal, appointment: uuid.UUID,
-                 follow_up: tuple[int, uuid.UUID | None, str | None]) -> uuid.UUID:
+                 follow_up: tuple[int, uuid.UUID | None, str | None], *,
+                 sign: bool = True) -> uuid.UUID:
     """Check-in to check-out, as the live visit writes it: the encounter, the steps, the room,
-    vitals, diagnoses, the signed SOAP note and the follow-up request (booked, or declined)."""
+    vitals, diagnoses, the signed SOAP note and the follow-up request (booked, or declined).
+    ``sign`` False leaves the note a draft, as a doctor who hasn't signed it yet (demo data pack
+    2's one unsigned note)."""
     start = visit.start
     await _step(db, appointment, n, 1, "checked-in", start, FRONT_DESK_USER)
     written = await store.create_encounter(db, fs.EncounterIn(
@@ -1034,7 +1049,8 @@ async def _visit(store: fs.SqlFhirStore, db: AsyncSession, patient_id: uuid.UUID
                   fs.SectionIn(code="18776-5", title="Plan", text=visit.plan),
                   fs.SectionIn(code="69730-0", title="Patient instructions",
                                text=visit.instructions))))
-    await _sign_as_imported(db, note.id, note.version, start + dt.timedelta(minutes=40))
+    if sign:
+        await _sign_as_imported(db, note.id, note.version, start + dt.timedelta(minutes=40))
     months, booked, declined = follow_up
     db.add(M["encounter_follow_up"](
         id=sid(PA_FOLLOW_UP, n), encounter_id=encounter, patient_id=patient_id,
@@ -1154,8 +1170,9 @@ async def _patient_history(store: fs.SqlFhirStore, db: AsyncSession, p: DemoPati
             reactions=(fs.ReactionIn(manifestations=(a.manifestation,), severity=a.severity,
                                      description=a.description, onset=_noon(a.onset)),)))
     started_at = {v.day: (e, v.start) for v, e in zip(h.visits, visits, strict=True)}
-    for m in () if h.prescribed else h.medications:    # at the visit it started at, or
-        encounter, at = started_at.get(m.started, (first, h.visits[0].start))   # the first
+    listed = () if h.prescribed else tuple(m for m in h.medications if m.reported)
+    for m in listed:                    # at the visit it started at, or the first
+        encounter, at = started_at.get(m.started, (first, h.visits[0].start))
         await _record_as_imported(db, fs.MedicationIn(
             patient_id=patient_id, medication=m.product, dosage_text=m.sig, status=m.status,
             note=m.note, encounter_id=encounter), at, m.stop_reason)
