@@ -362,14 +362,18 @@ def _consent_requirements(db: Session) -> None:
                 effective_date=dt.date(2026, 10, 1))
 
 
-def _patient(db: Session, p: DemoPatient) -> Any:
+def _patient(db: Session, p: DemoPatient, registered: dt.datetime | None = None) -> Any:
+    """``registered``: when the patient was registered, if not now (the history's patients: a
+    week before their first past visit)."""
     row = db.get(M["patient"], sid(PATIENT, p.n))
     if row is not None:
         return row
     mrn = db.execute(text("SELECT system, value FROM admin.next_mrn()")).one()
     pt = M["patient"](id=sid(PATIENT, p.n), tenant_id=CLINIC_A, gender=p.gender,
                       birth_date=p.birth_date, ext_birthsex="F" if p.gender == "female" else "M")
-    if p.history:                       # registered a week before the first past visit
+    if registered is not None:
+        pt.created_at = registered
+    elif p.history:                     # registered a week before the first past visit
         from app.db.seed.history import HISTORY  # history imports this module
         pt.created_at = HISTORY[p.n].visits[0].start - dt.timedelta(days=7)
     pt.identifier = [M["identifier"](id=sid(P_MRN, p.n), system=mrn.system, value=mrn.value,

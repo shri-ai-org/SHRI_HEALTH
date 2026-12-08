@@ -29,7 +29,8 @@ from .repository import AIRepository, FeatureState, SettingsState
 from .schemas import AiFeatureSetting, AiSettings, AiSettingsUpdate
 
 #: The features this batch lists, in order (D68: later batches add theirs).
-FEATURES = (AIFeature.AMBIENT_DOCUMENTATION, AIFeature.CHART_SUMMARY)
+FEATURES = (AIFeature.AMBIENT_DOCUMENTATION, AIFeature.CHART_SUMMARY,
+            AIFeature.MEDICATION_ASSISTANCE, AIFeature.ORDER_SUGGESTION)   # D127
 
 
 def as_contract(state: SettingsState) -> AiSettings:

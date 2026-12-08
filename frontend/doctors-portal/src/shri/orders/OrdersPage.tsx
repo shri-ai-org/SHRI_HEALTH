@@ -43,13 +43,22 @@ import { RankedSort } from '../ui/RankedSort'
 import { Segmented } from '../ui/Segmented'
 import { VoiceField } from '../ui/VoiceField'
 
+import { RealOrdersPage } from './RealOrders'
+
 type Scope = 'open' | 'resulted' | 'earlier'
 const SCOPES: readonly Scope[] = ['open', 'resulted', 'earlier']
 const START_OF_TODAY = new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate())
 
 type Row = OrderRow & { priority?: OrderPriority; voidReason?: string }
 
+/** With the API (and VITE_FEATURE_LAB_ORDERS, checked by the route) the page reads the real orders. */
+const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
+
 export function OrdersPage() {
+  return REAL_API ? <RealOrdersPage /> : <SampleOrdersPage />
+}
+
+function SampleOrdersPage() {
   const { id } = useParams()
   const enc = maybeEncounter(id)
   if (!enc) return <NoSuchEncounter id={id} screenId="S-09-03" />

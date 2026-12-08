@@ -322,7 +322,11 @@ paths:
         /ai/suggestions/{suggestionId}/decision`); AI never signs. Allowed while the encounter is `arrived`, `triaged` or
         `in-progress`, which then moves to `in-progress`. The operation fails with `ai-unavailable` (the model is down, declined,
         or the monthly AI budget is used up) or `ai-output-rejected` (the output failed validation), and can be cancelled
-        while it runs. Refused with `409 feature-disabled` while AI or `ambient-documentation` is off for the clinic.'
+        while it runs. Refused with `409 feature-disabled` while AI or `ambient-documentation` is off for the clinic. With
+        `includeChartHistory` (D127, "prepare today''s note") the model also gets the patient''s chart as context for today''s
+        draft, each source read through its own module''s service with the caller''s permissions, facility scope and restricted-chart
+        check, never more than the caller may read; today''s content still comes only from the transcript or dictation, and
+        it then also needs `chart-summary` on.'
       tags:
       - ai
       x-owner: vimal
@@ -902,6 +906,379 @@ paths:
         '500':
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /ai/assistant-questions:
+    post:
+      operationId: createAssistantQuestion
+      summary: Ask the assistant bubble (the Clinical Copilot)
+      description: 'The Clinical Copilot is the assistant bubble (D128), on every page. **Dashboard mode** (no `patientId`):
+        `summarize-my-day` (today''s schedule, waiting patients, pending items: unsigned notes, results to acknowledge, refill
+        requests, messages, the to-do notes; plus the morning brief), `pending-for-me` (the same items by priority), `consultations`
+        (past and upcoming, in `dateFrom`..`dateTo`) and `history-search` (the typed text becomes editable criteria, D125;
+        the screen then runs `searchPatientsByHistory`). **Patient mode** (`patientId`): the six questions of D127 (`history-summary`,
+        `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`, `follow-up-plan`) or `free-text`. **The AI only
+        classifies the question (when `intent` is absent) and writes the short narrative; every item comes from deterministic
+        readers** (scheduling, encounters, the inbox''s work items, refill requests, results, history search, to-do notes),
+        each read within the caller''s own request with their permissions, facility scope and restricted-chart check (D37);
+        a part the caller may not read is never read, and the answer names it in `unavailable`. Returns `202` and an operation
+        of kind `ai.assistant-answer`; its result is the answer (`GET /ai/assistant-answers/{assistantAnswerId}`), made of
+        typed `blocks` the screens render as given. **No HTML or Markdown from the model reaches the screen:** every text
+        is plain. Action blocks hold drafts only, created one at a time through their own endpoints, by MD and APP only. Governed
+        by the `assistant` switch for the user''s role (MD, APP, RN and MA by default; FD, ADM and billing only when the admin
+        turns it on): a role switched off gets `403 permission-denied` (D125), and `409 feature-disabled` when AI or the feature
+        an intent needs (`chart-summary`; `medication-assistance`; `order-suggestion`; `history-search`) is off for the clinic.
+        The question is never logged. Fails with `ai-unavailable` or `ai-output-rejected`.'
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: chart-questions:create
+      x-audit:
+        action: C
+        category: ai
+        patient: result
+      x-idempotency: supported
+      x-async: true
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantQuestionCreate'
+            examples:
+              myDay:
+                summary: Summarize my day, from the dashboard
+                value:
+                  question: Summarize my day
+                  intent: summarize-my-day
+              chart:
+                summary: Sena's HbA1c question, with a chart open
+                value:
+                  question: Show the HbA1c trend.
+                  intent: lab-trend
+                  patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+      responses:
+        '202':
+          description: 202. Accepted; runs in the background. Poll `Location` after `Retry-After` seconds, or wait for `operation.completed`
+            on the event stream (API_STANDARDS §13).
+          headers:
+            Location:
+              $ref: ../components/headers/Location.yaml
+            Retry-After:
+              $ref: ../components/headers/RetryAfter.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/Operation.yaml
+              examples:
+                queued:
+                  summary: Answer queued
+                  value:
+                    id: 5e6f7a8b-9c0d-4e1f-8a2b-4c5d6e7f8a9d
+                    kind: ai.assistant-answer
+                    status: queued
+                    createdAt: '2026-12-02T15:12:00Z'
+                    updatedAt: '2026-12-02T15:12:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `chart-questions:create`, or the `assistant` switch is off
+            for it); `csrf-check-failed` (missing or wrong CSRF header or Origin); `break-glass-required` (patient mode on
+            a restricted chart the user may not open (D37)).
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such patient or visit in this clinic or the user's facilities).
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `feature-disabled`
+            (AI, or the feature the intent needs, is off for the clinic; the problem carries `feature`).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field is invalid); `business-rule-violation` (a patient-mode intent
+            without `patientId`, or a dashboard intent with one); `idempotency-key-reused` (the Idempotency-Key was used with
+            a different body).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /ai/assistant-answers/{assistantAnswerId}:
+    parameters:
+    - name: assistantAnswerId
+      in: path
+      required: true
+      description: Assistant answer ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: getAssistantAnswer
+      summary: Get an assistant answer
+      description: 'The result of `POST /ai/assistant-questions` (D128): typed blocks the screens render as given, each item
+        linking to its record. Labelled as AI output; only the narrative is the model''s, every item is from the readers.
+        Readable by its requester only, who must still be able to read what it shows (D37); anyone else gets `404`.'
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: chart-questions:create
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: The answer.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantAnswer'
+              examples:
+                myDay:
+                  summary: Summarize my day
+                  value:
+                    id: 6f7a8b9c-0d1e-4f2a-9b3c-5d6e7f8a9b0e
+                    mode: dashboard
+                    intent: summarize-my-day
+                    question: Summarize my day
+                    blocks:
+                    - type: text
+                      text: Eight visits today; two patients are waiting and three notes are unsigned.
+                    - type: list
+                      title: Pending for you
+                      items:
+                      - text: Unsigned note, Robert Miller's visit today
+                        priority: high
+                        link:
+                          resourceType: Composition
+                          resourceId: 9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2b
+                    unavailable: []
+                    insufficientEvidence: false
+                    aiGenerated: true
+                    generatedBy:
+                      modelName: claude-sonnet-5-5
+                      pipelineVersion: '1'
+                    createdAt: '2026-12-02T15:12:03Z'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `chart-questions:create`); `break-glass-required` (a restricted
+            chart the user may no longer open (D37)).
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such answer, or it is not the caller's).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /ai/history-search-translations:
+    post:
+      operationId: createHistorySearchTranslation
+      summary: Translate typed text into a history-search filter
+      description: 'Patient search by history (D125): the AI turns what the clinician typed (for example "diabetics with an
+        HbA1c over 9 last year") into a structured filter. **The AI only translates and never sees a patient record**: the
+        model gets the typed text only and returns terms with their kind (condition, medication, lab with a comparison and
+        a window, visit reason); the server maps each term to codes through our own code tables (ICD-10-CM, RxNorm, LOINC),
+        never to a code the model invents. A term with no code is returned in `unmapped` for the clinician to fix. Returns
+        `202` and an operation of kind `ai.history-search-translation`; its result is the translation (`GET /ai/history-search-translations/{translationId}`).
+        The screen shows the filter as editable chips; nothing is searched until the clinician runs `searchPatientsByHistory`.
+        The typed text is never logged or stored. Governed by the `history-search` switch: a role switched off gets `403 permission-denied`
+        (#500), and the clinic''s switch off is `409 feature-disabled`. The operation fails with `ai-unavailable` or `ai-output-rejected`.'
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: patients:history-search
+      x-audit:
+        action: C
+        category: ai
+      x-idempotency: supported
+      x-async: true
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistorySearchTranslationCreate'
+            examples:
+              hba1c:
+                summary: What was typed
+                value:
+                  text: diabetics with an HbA1c over 9 last year
+      responses:
+        '202':
+          description: 202. Accepted; runs in the background. Poll `Location` after `Retry-After` seconds, or wait for `operation.completed`
+            on the event stream (API_STANDARDS §13).
+          headers:
+            Location:
+              $ref: ../components/headers/Location.yaml
+            Retry-After:
+              $ref: ../components/headers/RetryAfter.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/Operation.yaml
+              examples:
+                queued:
+                  summary: Translation queued
+                  value:
+                    id: 5e6f7a8b-9c0d-4e1f-8a2b-4c5d6e7f8a9c
+                    kind: ai.history-search-translation
+                    status: queued
+                    createdAt: '2026-12-01T15:12:00Z'
+                    updatedAt: '2026-12-01T15:12:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `patients:history-search`, or `history-search` is switched
+            off for it); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `feature-disabled`
+            (AI or `history-search` is off for the clinic; the problem carries `feature`).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field is invalid); `idempotency-key-reused` (the Idempotency-Key was
+            used with a different body).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /ai/history-search-translations/{translationId}:
+    parameters:
+    - name: translationId
+      in: path
+      required: true
+      description: Translation ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: getHistorySearchTranslation
+      summary: Get a history-search translation
+      description: 'The result of `POST /ai/history-search-translations` (D125): the filter, with every code from our code
+        tables, and the terms that could not be mapped. Labelled as AI output. Readable by its requester only; anyone else
+        gets `404`. The typed text is not kept.'
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: patients:history-search
+      x-audit:
+        action: R
+        category: ai
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: The translation.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistorySearchTranslation'
+              examples:
+                hba1c:
+                  summary: Two chips, nothing unmapped
+                  value:
+                    id: 6f7a8b9c-0d1e-4f2a-9b3c-5d6e7f8a9b0d
+                    filter:
+                      conditions:
+                      - code: E11
+                        display: Type 2 diabetes mellitus
+                        includeDescendants: true
+                      labs:
+                      - code: 4548-4
+                        display: Hemoglobin A1c
+                        comparator: gt
+                        value: '9'
+                        unit: '%'
+                        from: '2025-01-01'
+                        to: '2025-12-31'
+                    unmapped: []
+                    aiGenerated: true
+                    generatedBy:
+                      modelName: claude-sonnet-5-5
+                      pipelineVersion: '1'
+                    createdAt: '2026-12-01T15:12:03Z'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `patients:history-search`).
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such translation, or it is not the caller's).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
   /ai/chart-questions:
     post:
       operationId: createChartQuestion
@@ -916,7 +1293,20 @@ paths:
         question the answer says so (`insufficientEvidence`). The answer is AI output, never part of the chart, and readable
         by its requester only. The question and the answer are never logged. Governed by the `chart-summary` switch: refused
         with `409 feature-disabled` while AI or `chart-summary` is off for the clinic. The operation fails with `ai-unavailable`
-        (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected`.'
+        (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected`. **Clinical Copilot (D127):**
+        an optional `intent` names one of the workspace''s questions (`history-summary`, `lab-trend`, `medication-concerns`,
+        `care-gaps`, `investigations`, `follow-up-plan`); without it the question is `free-text`. For `lab-trend` the answer
+        also carries `labTrend`, the series read from the observations (never produced by the model), for the screen to draw.
+        For `medication-concerns` and `care-gaps` the fixed rules run first (`GET /patients/{patientId}/medication-alerts`,
+        `GET /patients/{patientId}/care-gaps`; D99) and the model only explains their results, each statement naming its `ruleId`;
+        it never adds, ranks or suppresses a rule result. For `investigations` and `follow-up-plan` the answer may carry `suggestedActions`:
+        **drafts, never actions**. Nothing is created until the clinician confirms one, one at a time, through the action''s
+        own endpoint (`POST /orders`, `POST /referrals`, `PUT /encounters/{encounterId}/follow-up`), and `canCreateDraft`
+        is true only for MD and APP; RN and MA see the suggestions but cannot create the drafts. "Prepare today''s note" is
+        `POST /ai/note-drafts` with `includeChartHistory`. **Switches:** every intent needs `chart-summary`; `medication-concerns`
+        also needs `medication-assistance`, and `investigations` and `follow-up-plan` also need `order-suggestion` (the clinic''s
+        existing AI features); otherwise `409 feature-disabled` names the missing one. `lab-trend` reads the series through
+        the database''s lab-series helper (#485), whose LOINC aliases count HbA1c under `4548-4`, `17856-6` and `4549-2`.'
       tags:
       - ai
       x-owner: vimal
@@ -1094,7 +1484,7 @@ paths:
     get:
       operationId: listSuggestedQuestions
       summary: Suggested questions for a page
-      description: "A fixed list of suggested questions for the page the AI bubble is on (consultation, prescribing, check-out, chart or front-desk), from a rule table: no model call, no patient data, the same for every patient. Only questions the caller's role can get an answer to are listed (the front desk gets scheduling questions only)."
+      description: "A fixed list of suggested questions for the page the AI bubble is on (consultation, prescribing, check-out, chart or front-desk), from a rule table: no model call, no patient data, the same for every patient. Only questions the caller's role can get an answer to are listed (the front desk gets scheduling questions only). `suggestions` gives each question with its Copilot `intent` (D127), so the screen sends the intent with the question."
       tags:
       - ai
       x-owner: vimal
@@ -2173,13 +2563,20 @@ components:
           x-phi: none
     AiFeature:
       description: 'An AI feature with its own switch (FRS §3.4): `ambient-documentation` (AI-01: audio, transcript, note
-        draft) and `chart-summary` (AI-02). An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68),
-        so screens show an unknown value as it is.'
+        draft), `chart-summary` (AI-02 and the Copilot), `medication-assistance` (the Copilot''s medication explanations,
+        D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). `history-search` (patient
+        search by history, D125: the translation and the search). `assistant` (the assistant bubble, D128; set per role).
+        An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68), so screens show an unknown value
+        as it is.'
       type: string
       maxLength: 64
       x-extensible-enum:
       - ambient-documentation
       - chart-summary
+      - medication-assistance
+      - order-suggestion
+      - history-search
+      - assistant
     AiConfidence:
       description: 'The qualitative confidence band every AI output carries (FRS §3.4; D70): `high`, `medium` or `low`. Never
         a number.'
@@ -2623,7 +3020,11 @@ components:
           x-phi: none
     NoteDraftCreate:
       description: 'Body to draft a note (inventory #110), from a transcription or from dictated text. Send exactly one: `transcriptionId`,
-        or `encounterId` with `dictation`.'
+        or `encounterId` with `dictation`. "Prepare today''s note" (D127, as Vimal defined it on 3 Dec) is a draft of **today''s**
+        consultation: from the transcription or the dictated text of this visit, with `includeChartHistory: true` adding the
+        patient''s chart (recent signed notes, results, medications, diagnoses) as **context only**. Every statement about
+        today comes from today''s transcript or dictation; the chart only informs it, and each section cites what it rests
+        on. The doctor reviews, edits and signs it; AI never signs.'
       type: object
       additionalProperties: false
       required:
@@ -2648,6 +3049,16 @@ components:
           $ref: ../components/schemas/Id.yaml
           description: A practice or personal note template (`/note-templates`); the model fills its sections.
           x-phi: internal-id
+        includeChartHistory:
+          type: boolean
+          default: false
+          description: 'True to give the model the patient''s chart (recent signed notes, results, medications, diagnoses)
+            as context for today''s draft (D127). Today''s content still comes only from `transcriptionId` or `dictation`,
+            one of which is required as always. Every chart source is read within the caller''s own request, through its own
+            module''s service, with the caller''s permissions, facility scope and restricted-chart check (D37); a source the
+            caller may not read is never read, and each read is audited as `ai`. Needs the `chart-summary` switch as well
+            as `ambient-documentation`.'
+          x-phi: none
     ChartSummaryCreate:
       description: 'Body to summarize a chart (inventory #111).'
       type: object
@@ -2816,6 +3227,17 @@ components:
           $ref: ../components/schemas/Timestamp.yaml
           description: Last change. Absent if never set.
           x-phi: none
+        roles:
+          type: array
+          maxItems: 12
+          uniqueItems: true
+          items:
+            type: string
+            pattern: ^[A-Z]{2,4}$
+            maxLength: 4
+          description: The roles the feature is on for (D125), for example MD, APP, RN and MA. Absent for a feature that is
+            not set per role.
+          x-phi: none
     AiSettings:
       description: 'The clinic''s AI switches (inventory #114): the clinic-wide kill switch and one switch per feature (FRS
         §3.4). Settings, not patient data.'
@@ -2848,6 +3270,10 @@ components:
           enum:
           - ambient-documentation
           - chart-summary
+          - medication-assistance
+          - order-suggestion
+          - history-search
+          - assistant
           description: The feature.
           x-phi: none
         enabled:
@@ -2859,6 +3285,17 @@ components:
           minLength: 1
           maxLength: 500
           description: Why it is turned off. Required when `enabled` is false; not allowed otherwise.
+          x-phi: none
+        roles:
+          type: array
+          maxItems: 12
+          uniqueItems: true
+          items:
+            type: string
+            pattern: ^[A-Z]{2,4}$
+            maxLength: 4
+          description: The roles to turn the feature on for (D125, D128). For `history-search` and `assistant`; when absent
+            the current roles are kept. A role left out is off for it; the server enforces it on every request.
           x-phi: none
     AiSettingsUpdate:
       description: 'Body to change the AI settings (inventory #115). Features left out keep their setting.'
@@ -2878,6 +3315,394 @@ components:
             $ref: '#/components/schemas/AiFeatureSettingUpdate'
           description: The features to set, each at most once.
           x-phi: none
+    AssistantIntent:
+      description: 'What the bubble is asked (D128). Dashboard mode: `summarize-my-day`, `pending-for-me`, `consultations`,
+        `history-search`. Patient mode: the D127 intents (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`,
+        `investigations`, `follow-up-plan`) and `free-text`. An extensible enum: screens show an unknown value as free text.'
+      type: string
+      maxLength: 32
+      x-extensible-enum:
+      - summarize-my-day
+      - pending-for-me
+      - consultations
+      - history-search
+      - history-summary
+      - lab-trend
+      - medication-concerns
+      - care-gaps
+      - investigations
+      - follow-up-plan
+      - free-text
+    AssistantQuestionCreate:
+      description: A question to the assistant bubble, from any page (D128).
+      type: object
+      additionalProperties: false
+      required:
+      - question
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: The question, typed or dictated (D126). Never logged.
+          x-phi: clinical
+        intent:
+          $ref: '#/components/schemas/AssistantIntent'
+          description: The intent, when the screen knows it (a suggested question); otherwise the AI classifies the question.
+          x-phi: none
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient mode, the chart open on the page. Absent on a dashboard.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit, when the page is about one.
+          x-phi: internal-id
+        labCode:
+          type: string
+          pattern: ^[0-9]{1,7}-[0-9]$
+          maxLength: 10
+          description: 'For `lab-trend`: the LOINC code to trend; HbA1c when absent.'
+          x-phi: none
+        dateFrom:
+          $ref: ../components/schemas/Date.yaml
+          description: 'For `consultations`: the first day, in the facility''s time zone (D40); 30 days ago when absent.'
+          x-phi: none
+        dateTo:
+          $ref: ../components/schemas/Date.yaml
+          description: 'For `consultations`: the last day; 30 days ahead when absent. At most 92 days after `dateFrom`.'
+          x-phi: none
+    AnswerLink:
+      description: The record an item opens; the screen opens it through the record's own endpoint and rules (D37).
+      type: object
+      required:
+      - resourceType
+      - resourceId
+      properties:
+        resourceType:
+          type: string
+          pattern: ^[A-Z][A-Za-z]{2,63}$
+          maxLength: 64
+          description: 'A FHIR resource type (`Patient`, `Encounter`, `Appointment`, `Composition`, `Observation`, `DiagnosticReport`,
+            `MedicationRequest`, `Task`) or `RefillRequest`, `InboxItem`, `TodoNote`.'
+          x-phi: none
+        resourceId:
+          $ref: ../components/schemas/Id.yaml
+          description: Its ID.
+          x-phi: internal-id
+    AnswerRow:
+      description: One table row; its cells are plain text.
+      type: object
+      required:
+      - cells
+      properties:
+        cells:
+          type: array
+          maxItems: 8
+          items:
+            type: string
+            maxLength: 200
+          description: The cells, in the table's column order.
+          x-phi: clinical
+        link:
+          $ref: '#/components/schemas/AnswerLink'
+          description: The record the row opens.
+          x-phi: internal-id
+    AnswerListItem:
+      description: One list item; plain text.
+      type: object
+      required:
+      - text
+      properties:
+        text:
+          type: string
+          maxLength: 500
+          description: The item.
+          x-phi: clinical
+        priority:
+          type: string
+          enum:
+          - high
+          - normal
+          - low
+          description: 'For `pending-for-me`: how soon, from the item''s own priority and due time.'
+          x-phi: none
+        link:
+          $ref: '#/components/schemas/AnswerLink'
+          description: The record the item opens.
+          x-phi: internal-id
+        sources:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/AiSourceLink'
+          description: The records behind a narrative item.
+          x-phi: clinical
+    AnswerPatientCard:
+      description: A patient the answer names, linking to the chart. Summary fields only.
+      type: object
+      required:
+      - patientId
+      - displayName
+      properties:
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: The patient; the card opens the chart.
+          x-phi: internal-id
+        displayName:
+          type: string
+          maxLength: 200
+          description: The patient's name as the screens show it.
+          x-phi: identifier
+        mrn:
+          type: string
+          maxLength: 40
+          description: The medical record number.
+          x-phi: identifier
+        detail:
+          type: string
+          maxLength: 200
+          description: One line of context, for example "Follow-up at 09:40, waiting".
+          x-phi: clinical
+    AnswerBlock:
+      description: 'One block of an answer (D128). The screens render each `type` with their own components; every text is
+        plain (no HTML, no Markdown). `text`: a short narrative with its `sources`. `table`: `columns` and `rows`. `list`:
+        `items`. `patients`: `patients` as cards. `trend`: `labTrend`. `actions`: `actions`, drafts only (D127). `criteria`:
+        a history-search `filter` as editable chips, with `unmapped` terms (D125).'
+      type: object
+      required:
+      - type
+      properties:
+        type:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+          - text
+          - table
+          - list
+          - patients
+          - trend
+          - actions
+          - criteria
+          description: The block's kind. Screens skip a kind they don't know.
+          x-phi: none
+        title:
+          type: string
+          maxLength: 200
+          description: A heading for the block.
+          x-phi: none
+        text:
+          type: string
+          maxLength: 2000
+          description: 'For `text`: the narrative, plain text.'
+          x-phi: clinical
+        sources:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/AiSourceLink'
+          description: 'For `text`: the records the narrative rests on.'
+          x-phi: clinical
+        columns:
+          type: array
+          maxItems: 8
+          items:
+            type: string
+            maxLength: 60
+          description: 'For `table`: the column headings.'
+          x-phi: none
+        rows:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/AnswerRow'
+          description: 'For `table`: the rows.'
+          x-phi: clinical
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/AnswerListItem'
+          description: 'For `list`: the items.'
+          x-phi: clinical
+        patients:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/AnswerPatientCard'
+          description: 'For `patients`: the cards.'
+          x-phi: identifier
+        labTrend:
+          $ref: '#/components/schemas/LabTrend'
+          description: 'For `trend`: the series, read from the observations, never from the model.'
+          x-phi: clinical
+        actions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/SuggestedAction'
+          description: 'For `actions`: drafts the clinician may confirm, one at a time.'
+          x-phi: clinical
+        filter:
+          $ref: ./patients.yaml#/components/schemas/HistorySearchFilter
+          description: 'For `criteria`: the filter, every code from our code tables.'
+          x-phi: clinical
+        unmapped:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchUnmapped'
+          description: 'For `criteria`: terms that could not be mapped.'
+          x-phi: clinical
+    AssistantAnswer:
+      description: An assistant answer (D128). Read-only, never part of the chart; readable by its requester only.
+      type: object
+      required:
+      - id
+      - mode
+      - intent
+      - question
+      - blocks
+      - unavailable
+      - insufficientEvidence
+      - aiGenerated
+      - generatedBy
+      - createdAt
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Assistant answer ID.
+          x-phi: internal-id
+        mode:
+          type: string
+          enum:
+          - dashboard
+          - patient
+          description: '`dashboard` (no chart open) or `patient`.'
+          x-phi: none
+        intent:
+          $ref: '#/components/schemas/AssistantIntent'
+          description: The intent answered (given, or classified by the AI).
+          x-phi: none
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient mode, the patient.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit, when there was one.
+          x-phi: internal-id
+        question:
+          type: string
+          maxLength: 1000
+          description: The question as asked.
+          x-phi: clinical
+        blocks:
+          type: array
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/AnswerBlock'
+          description: The answer, in order.
+          x-phi: clinical
+        unavailable:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            maxLength: 120
+          description: Parts the caller may not read or that have no source yet, for example "refill requests".
+          x-phi: none
+        insufficientEvidence:
+          type: boolean
+          description: True when the records do not fully answer the question.
+          x-phi: none
+        aiGenerated:
+          type: boolean
+          const: true
+          description: 'Always true: label the answer as AI output.'
+          x-phi: none
+        generatedBy:
+          $ref: '#/components/schemas/AiGeneratedBy'
+          description: Model, prompt and pipeline versions.
+          x-phi: none
+        createdAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was made.
+          x-phi: none
+    HistorySearchTranslationCreate:
+      description: What the clinician typed in the search bar (D125).
+      type: object
+      additionalProperties: false
+      required:
+      - text
+      properties:
+        text:
+          type: string
+          minLength: 3
+          maxLength: 300
+          description: The typed text. Used for this translation only; never logged or stored.
+          x-phi: clinical
+    HistorySearchUnmapped:
+      description: A term the model found that our code tables could not map.
+      type: object
+      required:
+      - term
+      - kind
+      properties:
+        term:
+          type: string
+          maxLength: 200
+          description: The term, in the model's words.
+          x-phi: clinical
+        kind:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+          - condition
+          - medication
+          - lab
+          - other
+          description: What it seemed to be.
+          x-phi: none
+    HistorySearchTranslation:
+      description: An AI translation of typed text into a history-search filter (D125). Readable by its requester only.
+      type: object
+      required:
+      - id
+      - filter
+      - unmapped
+      - aiGenerated
+      - generatedBy
+      - createdAt
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Translation ID.
+          x-phi: internal-id
+        filter:
+          $ref: ./patients.yaml#/components/schemas/HistorySearchFilter
+          description: The filter, every code from our code tables.
+          x-phi: clinical
+        unmapped:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchUnmapped'
+          description: Terms that could not be mapped; empty when everything was.
+          x-phi: clinical
+        aiGenerated:
+          type: boolean
+          const: true
+          description: 'Always true: label it as AI output.'
+          x-phi: none
+        generatedBy:
+          $ref: '#/components/schemas/AiGeneratedBy'
+          description: Model, prompt and pipeline versions.
+          x-phi: none
+        createdAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was made.
+          x-phi: none
     ChartQuestionPageType:
       description: The page the AI bubble is on; it picks the suggested questions and frames the answer.
       type: string
@@ -2887,6 +3712,20 @@ components:
       - check-out
       - chart
       - front-desk
+    ChartQuestionIntent:
+      description: 'Which Clinical Copilot question this is (D127): `free-text` (the default), `history-summary`, `lab-trend`,
+        `medication-concerns`, `care-gaps`, `investigations` or `follow-up-plan`. An extensible enum (API_STANDARDS §6.5):
+        screens show an unknown value as free text.'
+      type: string
+      maxLength: 32
+      x-extensible-enum:
+      - free-text
+      - history-summary
+      - lab-trend
+      - medication-concerns
+      - care-gaps
+      - investigations
+      - follow-up-plan
     ChartQuestionCreate:
       description: A question about one patient's chart, from a page.
       type: object
@@ -2914,6 +3753,17 @@ components:
           $ref: ../components/schemas/Id.yaml
           description: The visit, when the page is about one.
           x-phi: internal-id
+        intent:
+          $ref: "#/components/schemas/ChartQuestionIntent"
+          description: The Copilot question (D127); `free-text` when absent.
+          x-phi: none
+        labCode:
+          type: string
+          pattern: ^[0-9]{1,7}-[0-9]$
+          maxLength: 10
+          description: 'For `lab-trend`: the LOINC code of the result to trend, for example `4548-4` (hemoglobin A1c). Without
+            it the trend is for HbA1c.'
+          x-phi: none
     ChartAnswerStatement:
       description: One statement of an answer, with the records it rests on (at least one).
       type: object
@@ -2942,6 +3792,13 @@ components:
             $ref: "#/components/schemas/AiSourceLink"
           description: The records behind it.
           x-phi: clinical
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: 'For `medication-concerns` and `care-gaps`: the fixed rule whose result this statement explains (D99,
+            D127), as in the rule''s own response.'
+          x-phi: none
     ChartAnswer:
       description: An AI answer to a chart question. Read-only, never part of the chart; readable by its requester only.
       type: object
@@ -2988,6 +3845,22 @@ components:
           type: boolean
           description: True when the records do not fully answer the question; the screen says "not in the chart".
           x-phi: none
+        intent:
+          $ref: "#/components/schemas/ChartQuestionIntent"
+          description: The Copilot question it answers (D127).
+          x-phi: none
+        labTrend:
+          $ref: "#/components/schemas/LabTrend"
+          description: 'For `lab-trend`: the series to draw, read from the observations, never produced by the model.'
+          x-phi: clinical
+        suggestedActions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/SuggestedAction"
+          description: 'For `investigations` and `follow-up-plan`: drafts the clinician may confirm, one at a time (D127).
+            Nothing is created by the answer itself.'
+          x-phi: clinical
         aiGenerated:
           type: boolean
           const: true
@@ -3020,6 +3893,162 @@ components:
             maxLength: 200
           description: The questions, in order.
           x-phi: none
+        suggestions:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required:
+            - question
+            - intent
+            properties:
+              question:
+                type: string
+                maxLength: 200
+                description: The question, as in `questions`.
+                x-phi: none
+              intent:
+                $ref: "#/components/schemas/ChartQuestionIntent"
+                description: The Copilot intent to send with it.
+                x-phi: none
+          description: The same questions with their Copilot intent (D127), in order.
+          x-phi: none
+    LabTrendPoint:
+      description: One result in a lab trend, from its observation.
+      type: object
+      required:
+      - observationId
+      - effectiveAt
+      - value
+      - unit
+      properties:
+        observationId:
+          $ref: ../components/schemas/Id.yaml
+          description: The observation; the screen opens it through its own endpoint.
+          x-phi: internal-id
+        effectiveAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the specimen was taken.
+          x-phi: clinical
+        value:
+          type: string
+          pattern: ^-?[0-9]{1,9}(\.[0-9]{1,6})?$
+          maxLength: 17
+          description: The value as an exact decimal string, as stored.
+          x-phi: clinical
+        unit:
+          type: string
+          maxLength: 32
+          description: The UCUM unit as stored, for example `%`.
+          x-phi: none
+        interpretation:
+          type: string
+          maxLength: 8
+          description: The laboratory's flag as stored (`H`, `L`, `N`, `HH`, `LL`), when there is one.
+          x-phi: clinical
+        referenceRange:
+          type: string
+          maxLength: 64
+          description: The laboratory's reference range as stored, for example "4.0-5.6", when there is one.
+          x-phi: clinical
+        reportId:
+          $ref: ../components/schemas/Id.yaml
+          description: The report (`DiagnosticReport`) the result belongs to.
+          x-phi: internal-id
+    LabTrend:
+      description: 'A lab series for the Copilot''s trend chart (D127), oldest first, read from the patient''s final, amended
+        or corrected observations with that LOINC code (at most 40, the most recent). Entered-in-error results are never included.'
+      type: object
+      required:
+      - labCode
+      - display
+      - points
+      properties:
+        labCode:
+          type: string
+          maxLength: 10
+          description: The LOINC code.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: The test's name, for example "Hemoglobin A1c".
+          x-phi: none
+        points:
+          type: array
+          maxItems: 40
+          items:
+            $ref: "#/components/schemas/LabTrendPoint"
+          description: The results, oldest first. Empty when the chart has none.
+          x-phi: clinical
+    SuggestedAction:
+      description: 'A draft the clinician may confirm (D127): an investigation (`order`), a `referral` or a `follow-up` request.
+        Confirming opens the action''s own endpoint pre-filled; nothing exists until the clinician sends it, one at a time.'
+      type: object
+      required:
+      - sequence
+      - kind
+      - text
+      - canCreateDraft
+      - sources
+      properties:
+        sequence:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 10
+          description: Order, from 1.
+          x-phi: none
+        kind:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+          - order
+          - referral
+          - follow-up
+          description: '`order` (`POST /orders`), `referral` (`POST /referrals`) or `follow-up` (`PUT /encounters/{encounterId}/follow-up`).
+            A `follow-up` is offered only when the question names a visit (`encounterId`), since a follow-up request belongs
+            to one (D98).'
+          x-phi: none
+        text:
+          type: string
+          maxLength: 500
+          description: What is suggested and why, in words.
+          x-phi: clinical
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: The care-gap or medication rule behind it, when there is one.
+          x-phi: none
+        orderableTestId:
+          $ref: ../components/schemas/Id.yaml
+          description: 'For `order`: the test to pre-fill (`testId`, from `GET /lab-compendium`). Only tests in the compendium;
+            never invented.'
+          x-phi: internal-id
+        referralSpecialty:
+          $ref: ./orders.yaml#/components/schemas/ReferralSpecialty
+          description: 'For `referral`: the specialty to pre-fill, from the referral''s fixed list (NUCC code).'
+          x-phi: clinical
+        followUpWeeks:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 104
+          description: 'For `follow-up`: the interval to pre-fill, in weeks from the visit (D98).'
+          x-phi: none
+        canCreateDraft:
+          type: boolean
+          description: True only for MD and APP (D127); RN and MA see the suggestion without the confirm button.
+          x-phi: none
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/AiSourceLink"
+          description: The records behind it.
+          x-phi: clinical
     MorningBriefCreate:
       description: The day to brief on.
       type: object
@@ -3160,6 +4189,13 @@ components:
           items:
             $ref: "#/components/schemas/AiSourceLink"
           description: The records behind it.
+          x-phi: clinical
+        evidence:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/ChartAnswerStatement"
+          description: 'Evidence lines (D127): each finding for (or against) the candidate, citing the records it rests on.'
           x-phi: clinical
     Differential:
       description: An AI differential for a visit (AI-03). It suggests and never concludes; read-only, never part of the chart;

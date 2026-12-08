@@ -27,6 +27,7 @@ import { ScreenHeader } from '../app/ScreenHeader'
 import { AI_DIFFERENTIAL_ON } from '../logic/assistant'
 import { differentialsFor, type Differential } from '../logic/differentials'
 import { maybeEncounter } from '../../../shri-health/encounter'
+import { showOrdersLink } from '../../../shri-health/labOrders'
 import { hasPermission } from '../../../shri-health/opd'
 import { RecordDoors } from '../record/RecordDoors'
 import { useAiActive } from '../state/ai'
@@ -106,6 +107,8 @@ function Consultation({ encounterId }: { encounterId: string }) {
   const differentials = differentialsFor(p.id)
   const rx = `/encounter/${enc.id}/rx`
   const order = `/encounter/${enc.id}/orders/new`
+  // The visit's lab orders with the API, behind VITE_FEATURE_LAB_ORDERS and orders:read.
+  const orders = `/encounter/${enc.id}/orders`
   // Vimal's follow-up request screen (#272, S-06-19); shown once that route exists.
   const followUp = `/encounter/${enc.id}/follow-up`
 
@@ -135,6 +138,11 @@ function Consultation({ encounterId }: { encounterId: string }) {
             {!REAL_API && may(order) && (
               <Pill variant="card" size="xl" icon={ClipboardList} iconSize={17} onClick={() => navigate(order)}>
                 Order
+              </Pill>
+            )}
+            {REAL_API && showOrdersLink() && (
+              <Pill variant="card" size="xl" icon={ClipboardList} iconSize={17} onClick={() => navigate(orders)}>
+                Orders
               </Pill>
             )}
             {!REAL_API && canAdmit(p, admissions) && (

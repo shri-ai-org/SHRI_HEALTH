@@ -10,6 +10,7 @@
     files        the file service
     ai           the Claude API key (from OpenBao)
     email        the partner worker's email: Brevo's key (OpenBao only), the team allowlist, Mailpit
+    password_help  demo-only "Forgot password?" (D123) and its staff-realm service account
 
 They combine into one Settings object with the same environment variable names, defaults and
 validation as before the split; `app.core.config` re-exports it, so imports don't change.
@@ -35,6 +36,7 @@ from app.core.settings.events import EventsFields
 from app.core.settings.files import OBJECT_STORE_FIELDS, FilesFields
 from app.core.settings.openbao import OpenBaoFields
 from app.core.settings.outbox import OutboxFields
+from app.core.settings.password_help import PasswordHelpFields
 from app.core.settings.portal import PortalFields
 from app.core.settings.public_form import PublicFormFields
 
@@ -42,7 +44,8 @@ __all__ = ["AuthMode", "Environment", "OpenBaoSource", "Settings", "get_settings
 
 
 class Settings(BaseFields, AuthFields, PortalFields, OpenBaoFields, PublicFormFields,
-               OutboxFields, EventsFields, FilesFields, AiFields, EmailFields):
+               OutboxFields, EventsFields, FilesFields, AiFields, EmailFields,
+               PasswordHelpFields):
     model_config = SettingsConfigDict(env_file=None, extra="ignore", case_sensitive=False)
 
     @model_validator(mode="after")
@@ -75,6 +78,18 @@ class Settings(BaseFields, AuthFields, PortalFields, OpenBaoFields, PublicFormFi
             raise ValueError("portal_demo_sign_in is never allowed in production (D121)")
         if self.portal_demo_sign_in and not self.shri_demo:
             raise ValueError("portal_demo_sign_in needs SHRI_DEMO=true (D121: demo servers only)")
+        return self
+
+    @model_validator(mode="after")
+    def _password_help_only_on_a_demo_server(self) -> "Settings":
+        # D123: an administrator approves a reset without meeting the requester, so password
+        # help runs only on a demo server with synthetic accounts, never in production.
+        if self.password_help and self.environment == "production":
+            raise ValueError("password_help is never allowed in production (D123)")
+        if self.password_help and not self.shri_demo:
+            raise ValueError("password_help needs SHRI_DEMO=true (D123: demo servers only)")
+        if not 60 <= self.password_help_link_seconds <= 3600:
+            raise ValueError("PASSWORD_HELP_LINK_SECONDS is between 60 and 3600 (a short link)")
         return self
 
     @model_validator(mode="after")

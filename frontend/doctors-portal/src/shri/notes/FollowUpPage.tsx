@@ -9,8 +9,8 @@
  * someone changed the visit since it was read: the screen reads it again and says so.
  */
 import { CalendarClock, Undo2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useParams } from 'react-router-dom'
 
 import {
   FollowUpRefusal,
@@ -25,6 +25,7 @@ import {
   type Unit,
 } from '../../../shri-health/followUp'
 import { ScreenFrame } from '../app/ScreenFrame'
+import { VoiceField } from '../ui/VoiceField'
 
 const UNITS: Unit[] = ['day', 'week', 'month']
 const LIMITS: Record<Unit, number> = { day: 365, week: 104, month: 24 }
@@ -33,6 +34,12 @@ const STATUS_TEXT: Record<string, string> = {
   booked: 'Booked by the front desk.',
   declined: 'The patient declined to book it.',
   withdrawn: 'Withdrawn.',
+}
+
+/** The weeks a Copilot suggestion passed in the page's state (not its address), when they are a valid interval. */
+function copilotWeeks(state: unknown): number | undefined {
+  const w = (state as { copilotFollowUpWeeks?: unknown } | null)?.copilotFollowUpWeeks
+  return typeof w === 'number' && Number.isInteger(w) && w >= 1 && w <= LIMITS.week ? w : undefined
 }
 
 function emptyForm(): FollowUpForm {
@@ -61,10 +68,16 @@ export function FollowUpPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<FollowUpRefusal | null>(null)
 
+  // The Copilot's suggested follow-up (D127) opens this page pre-filled until the doctor acts; nothing is asked for until they send it.
+  const suggested = useRef(copilotWeeks(useLocation().state))
   const read = useCallback(async () => {
     const fresh = await loadFollowUp(id)
     setState(fresh)
-    setForm(formOf(fresh))
+    const weeks = suggested.current
+    if (weeks !== undefined && fresh.followUp?.status !== 'open') {
+      setForm({ ...emptyForm(), value: weeks, unit: 'week' })
+      setNotice(`Filled in from the assistant’s suggestion: ${weeks} ${weeks === 1 ? 'week' : 'weeks'}. Check it, then ask for the follow-up.`)
+    } else setForm(formOf(fresh))
     return fresh
   }, [id])
 
@@ -79,6 +92,8 @@ export function FollowUpPage() {
   }, [read])
 
   async function act(run: () => Promise<FollowUpState>, done: string) {
+    // Once the doctor sends or withdraws, the suggestion has been used.
+    suggested.current = undefined
     setBusy(true)
     setError(null)
     setNotice(null)
@@ -180,12 +195,15 @@ export function FollowUpPage() {
               {choices.providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </select>
           </label>
-          <label className="grid text-sm">
-            Note for the front desk (optional)
-            <textarea maxLength={500} value={form.note}
-                      onChange={(ev) => setForm({ ...form, note: ev.target.value })}
-                      className="rounded border px-2 py-1" rows={2} />
-          </label>
+          {/* D126: the mic shows only with VITE_FEATURE_DICTATION_FIELDS=on; without it the box is as it was. */}
+          <div className="grid text-sm">
+            <label htmlFor="follow-up-note">Note for the front desk (optional)</label>
+            <VoiceField id="follow-up-note" label="Note for the front desk" mic="flag" value={form.note}
+                        onChange={(note) => setForm({ ...form, note })}
+                        box={<textarea id="follow-up-note" maxLength={500} value={form.note}
+                                       onChange={(ev) => setForm({ ...form, note: ev.target.value })}
+                                       className="rounded border px-2 py-1" rows={2} />} />
+          </div>
           <button type="submit" disabled={!valid || busy}
                   className="inline-flex w-fit items-center gap-2 rounded bg-brand px-3 py-1.5 text-sm text-white disabled:opacity-50">
             <CalendarClock size={16} aria-hidden /> {open ? 'Change the follow-up' : 'Ask for a follow-up'}
@@ -203,11 +221,12 @@ export function FollowUpPage() {
             void act(() => withdrawFollowUp(state, reason), 'Follow-up withdrawn.')
           }}
         >
-          <label className="grid text-sm">
-            Reason for withdrawing
-            <input required maxLength={500} value={reason} onChange={(ev) => setReason(ev.target.value)}
-                   className="rounded border px-2 py-1" />
-          </label>
+          <div className="grid text-sm">
+            <label htmlFor="follow-up-withdraw-reason">Reason for withdrawing</label>
+            <VoiceField id="follow-up-withdraw-reason" label="Reason for withdrawing" mic="flag" value={reason} onChange={setReason}
+                        box={<input id="follow-up-withdraw-reason" required maxLength={500} value={reason}
+                                    onChange={(ev) => setReason(ev.target.value)} className="rounded border px-2 py-1" />} />
+          </div>
           <button type="submit" disabled={!reason.trim() || busy}
                   className="inline-flex w-fit items-center gap-2 rounded border px-3 py-1.5 text-sm disabled:opacity-50">
             <Undo2 size={16} aria-hidden /> Withdraw

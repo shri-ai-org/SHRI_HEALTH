@@ -536,13 +536,16 @@ def test_on_a_demo_server_the_settings_show_never_set_features_on(
     assert first.status_code == 200
     assert first.json() == {"clinicEnabled": True, "features": [
         {"feature": "ambient-documentation", "enabled": True},
-        {"feature": "chart-summary", "enabled": True}]}
+        {"feature": "chart-summary", "enabled": True},
+        {"feature": "medication-assistance", "enabled": True},
+        {"feature": "order-suggestion", "enabled": True}]}
     off = client("adm").put(path, json={"clinicEnabled": True, "features": [
         {"feature": "chart-summary", "enabled": False, "reason": "Paused for the rehearsal."}]},
         headers={"If-Match": first.headers["ETag"]})
     assert off.status_code == 200, off.text
     features = {f["feature"]: f["enabled"] for f in client("adm").get(path).json()["features"]}
-    assert features == {"ambient-documentation": True, "chart-summary": False}
+    assert features == {"ambient-documentation": True, "chart-summary": False,
+                        "medication-assistance": True, "order-suggestion": True}
 
 
 def test_ai_settings_read_replace_and_their_guards(client: Client, practice: Practice) -> None:
@@ -551,7 +554,9 @@ def test_ai_settings_read_replace_and_their_guards(client: Client, practice: Pra
     assert first.status_code == 200
     assert first.json() == {"clinicEnabled": True, "features": [
         {"feature": "ambient-documentation", "enabled": False},
-        {"feature": "chart-summary", "enabled": False}]}       # never set: off, no reason
+        {"feature": "chart-summary", "enabled": False},
+        {"feature": "medication-assistance", "enabled": False},
+        {"feature": "order-suggestion", "enabled": False}]}     # never set: off, no reason
     tag = first.headers["ETag"]
     # Permission: clinicians neither read nor change the switches.
     assert client("md").get(path).status_code == 403
@@ -591,7 +596,8 @@ def test_ai_settings_read_replace_and_their_guards(client: Client, practice: Pra
     assert on.status_code == 200
     assert on.json()["clinicEnabled"] is False
     assert [(f["feature"], f["enabled"]) for f in on.json()["features"]] == [
-        ("ambient-documentation", True), ("chart-summary", False)]
+        ("ambient-documentation", True), ("chart-summary", False),
+        ("medication-assistance", False), ("order-suggestion", False)]
     assert client("adm").get(path).headers["ETag"] == on.headers["ETag"]
     # The old ETag no longer matches: a second admin tab gets 412.
     assert client("adm").put(path, json=body,

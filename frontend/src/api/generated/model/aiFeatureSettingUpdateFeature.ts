@@ -24,4 +24,8 @@ export type AiFeatureSettingUpdateFeature = typeof AiFeatureSettingUpdateFeature
 export const AiFeatureSettingUpdateFeature = {
   'ambient-documentation': 'ambient-documentation',
   'chart-summary': 'chart-summary',
+  'medication-assistance': 'medication-assistance',
+  'order-suggestion': 'order-suggestion',
+  'history-search': 'history-search',
+  assistant: 'assistant',
 } as const;
