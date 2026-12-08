@@ -1,11 +1,9 @@
 """Search by history route (D125; contracts/openapi/modules/patients.yaml
 searchPatientsByHistory, merged in #525).
 
-**Not mounted yet.** ``api.py`` includes this router once core has the
-``patients:history-search`` permission (``require()`` refuses an unknown one at import, so
-nothing imports this module but its tests, which stand in for core's row), AIFeature has
-``history-search`` (Anand's migration 0037, #514) and the database search is on main (#512,
-#529; history_search_repository.HELPER). The rules are in history_search.py.
+**Mounted** in ``api.py`` (8 Dec 2026): core has the ``patients:history-search`` permission
+(#573), AIFeature has ``history-search`` (Anand's migration 0035, #514) and the database search
+is on main (#512, #529; history_search_repository.HELPER). The rules are in history_search.py.
 
 Order: the permission, then core's per-role switch and hourly limit (``require_feature``), then
 the request's session; the rules check the clinic's switch first.

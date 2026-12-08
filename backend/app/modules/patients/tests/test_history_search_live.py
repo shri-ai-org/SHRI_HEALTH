@@ -4,12 +4,11 @@ diabetes (ICD-10-CM E11 with its descendants), the restricted chart is never in 
 count, and the search writes its ``phi-read`` row with the patients returned.
 
 Skipped until #512/#529 put ``app.db.history_search`` on main and AIFeature has
-``history-search`` (Anand's migration 0037, #514); core's permission row is stood in for until it
+``history-search`` (Anand's migration 0035, #514); core's permission row is stood in for until it
 lands. Seeded at the demo's reset time, never at clock time. Synthetic data only."""
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Iterator
 from typing import Any
 
@@ -21,11 +20,10 @@ from sqlalchemy.orm import Session
 from app.core import permissions, role_features
 from app.core.config import Settings
 from app.core.deps import DEV_USER_HEADER, DEV_USERS
-from app.core.routing import API_PREFIX
 from app.db.models.enums import AIFeature
 from app.db.seed import demo
 from app.db.seed.starter import sid
-from app.db.tests.conftest import TEST_DATABASE_URL, admin_engine  # noqa: F401
+from app.db.tests.conftest import TEST_DATABASE_URL, admin_engine, switch_to_role  # noqa: F401
 from app.db.tests.test_code_search import loaded  # noqa: F401
 from app.db.tests.test_seed_demo import RESET_AT, migrator_engine  # noqa: F401
 from app.db.tests.test_seed_history import _load
@@ -41,7 +39,7 @@ pytestmark = [
     pytest.mark.skipif(not TEST_DATABASE_URL, reason="needs a test database"),
     pytest.mark.skipif(not READY, reason=(
         "waits for Anand's database search (app.db.history_search, #512/#529) and AIFeature "
-        "history-search (migration 0037, #514)")),
+        "history-search (migration 0035, #514)")),
 ]
 
 
@@ -67,8 +65,7 @@ def client(seeded: None, loaded: None,  # noqa: F811
     role_features.reset_limits()
     app = create_app(Settings(environment="test", auth_mode="dev_header",
                               database_url=TEST_DATABASE_URL))
-    module = importlib.import_module("app.modules.patients.history_search_api")
-    app.include_router(module.router, prefix=API_PREFIX)
+    switch_to_role(app.state.db.engine.sync_engine, "shri_app")  # the API's own role (RLS)
     with TestClient(app) as test_client:
         test_client.headers[DEV_USER_HEADER] = "md"
         yield test_client
