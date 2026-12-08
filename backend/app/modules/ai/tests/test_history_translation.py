@@ -105,9 +105,9 @@ def test_a_drug_class_goes_back_with_one_medicine_to_try() -> None:
     assert mapped.filter["medications"] == [{"code": "6809", "display": "metformin",
                                              "activeOnly": False}]
     assert mapped.unmapped == [
-        {"term": "statin (a drug class: search by one medicine, such as atorvastatin)",
+        {"term": "statin (drug class: try atorvastatin)",
          "kind": "medication"},
-        {"term": "Insulin (a drug class: search by one medicine, such as insulin glargine)",
+        {"term": "Insulin (drug class: try insulin glargine)",
          "kind": "medication"}]
 
 
@@ -134,9 +134,9 @@ def test_what_the_search_cannot_do_yet_says_so_in_plain_words() -> None:
                              "lives near the clinic"]})
     assert mapped.filter["conditions"][0]["code"] == "E11"
     assert [u["term"] for u in mapped.unmapped] == [
-        "over 65 (I can't search by age yet)", "women (I can't search by sex yet)",
-        "not on a statin (I can't search for what a patient doesn't have yet)",
-        "missed appointments (I can't search appointments yet)",
+        "over 65 (age)", "women (sex)",
+        "not on a statin (not on)",
+        "missed appointments (appointments)",
         "lives near the clinic (not understood)"]
 
 

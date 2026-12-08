@@ -255,21 +255,21 @@ DRUG_CLASSES: dict[str, str] = {
 
 
 def drug_class(term: str, example: str) -> str:
-    return f"{term} (a drug class: search by one medicine, such as {example})"[:200]
+    return f"{term} (drug class: try {example})"[:200]
 
 
-#: What the search can't do yet, recognised in the model's ``other`` items, with the plain
-#: words for the clinician. Anything else unplaced is "not understood".
+#: What the search can't do yet, recognised in the model's ``other`` items, with the short
+#: reason the screens turn into a plain line (#565). Anything else unplaced is "not understood".
 _CANT = (
     (re.compile(r"\b(age|aged|years?\s+old|yo|older|younger|elderly|seniors?|over\s+\d+|"
                 r"under\s+\d+|above\s+\d+|below\s+\d+|children|kids|adults?|"
-                r"pediatric|geriatric)\b", re.I), "I can't search by age yet"),
+                r"pediatric|geriatric)\b", re.I), "age"),
     (re.compile(r"\b(women|woman|men|man|female|male|females|males|girls?|boys?|sex|"
-                r"gender)\b", re.I), "I can't search by sex yet"),
+                r"gender)\b", re.I), "sex"),
     (re.compile(r"\b(missed|no[- ]shows?|cancell?ed|appointments?)\b", re.I),
-     "I can't search appointments yet"),
+     "appointments"),
     (re.compile(r"^\s*(not|no|without|never|isn't|aren't|off)\b", re.I),
-     "I can't search for what a patient doesn't have yet"),
+     "not on"),
 )
 NOT_UNDERSTOOD = "not understood"
 
