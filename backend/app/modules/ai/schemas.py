@@ -451,6 +451,31 @@ class MorningBrief(Out):
     created_at: datetime
 
 
+# ---------------------------------------------------- history-search translation (D125)
+UnmappedKind = Literal["condition", "medication", "lab", "other"]
+
+
+class HistorySearchTranslationCreate(Closed):
+    """What the clinician typed; used for one translation only, never logged or stored."""
+    text: Annotated[str, StringConstraints(min_length=3, max_length=300)]
+
+
+class HistorySearchUnmapped(Out):
+    term: str
+    kind: UnmappedKind
+
+
+class HistorySearchTranslation(Out):
+    id: UUID
+    #: The contract's HistorySearchFilter, already in its camelCase shape (every code from our
+    #: code tables; history_translation.map_terms).
+    filter: dict[str, Any]
+    unmapped: list[HistorySearchUnmapped]
+    ai_generated: Literal[True] = True
+    generated_by: AiGeneratedBy
+    created_at: datetime
+
+
 class DifferentialCreate(Closed):
     encounter_id: UUID
 
