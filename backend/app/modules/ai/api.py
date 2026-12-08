@@ -31,8 +31,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import access as core_access
 from app.core import audit as core_audit
 from app.core.deps import CurrentUser, require, tenant_db
-from app.core.errors import Forbidden, NotFound
+from app.core.errors import AppError, Forbidden, NotFound
 from app.core.long_running import accepted
+from app.core.role_features import FeatureRateLimited, require_feature
 from app.db import timeline as db_timeline
 from app.db.fhir_store import SqlFhirStore
 from app.db.models import systems
@@ -57,6 +58,10 @@ from app.modules.medications import service as medications_service
 from app.modules.medications.repository import SqlMedicationRepository
 from app.modules.orders import service as orders_service
 from app.modules.orders.repository import SqlResultsRepository
+from app.modules.patients import history_search as patients_history
+from app.modules.patients.history_search_repository import HelperBackend
+from app.modules.patients.repository import SqlPatientRepository
+from app.modules.patients.schemas import HistorySearchRequest
 from app.modules.practice_setup.repository import SqlSetupRepository
 from app.modules.scheduling import service as scheduling_service
 from app.modules.scheduling.reference import reference as scheduling_reference
@@ -68,6 +73,7 @@ from . import chart_summaries as summaries
 from . import coding_suggestions as coding
 from . import differentials as ddx
 from . import drafts as rules
+from . import history_translation as ht
 from . import morning_briefs as briefs
 from . import settings as ai_settings
 from . import summary as summary_lines
@@ -106,7 +112,7 @@ from .schemas import (
     VisitSummaryCreate,
     VisitSummaryDecision,
 )
-from .service import Gateway
+from .service import BudgetReached, Gateway, ModelUnavailable, OutputRejected, ensure_enabled
 from .transcripts import FileTranscripts, Transcripts
 
 router = APIRouter(tags=["ai"])
@@ -591,6 +597,80 @@ def assistant_pending(
     return read
 
 
+#: How many patient cards the bubble shows; the count says how many matched (the bar pages them).
+_BUBBLE_CARDS = 10
+_TEXT_MAX = 300   # the translation's own limit (HistorySearchTranslationCreate)
+_CLINICAL = ("conditions", "medications", "labs", "visitReasons")
+
+
+def _name(p: Any) -> str:
+    return " ".join([*(p.name.given or []), p.name.family]).strip()[:200]
+
+
+def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(repository)],
+                      ai_model: Annotated[ModelClient, Depends(model)]) -> assistant.HistoryReader:
+    """History search in the bubble (D125, D128), with the search bar's own rules: the
+    `patients:history-search` permission, core's per-role switch and hourly limit
+    (role_features), the clinic's switch, then #505's translation (the typed text only; no
+    chart) and #549's database search (the user's facilities, restricted charts left out). The
+    answer is the criteria understood, with the honest "can't search by ... yet" terms, and the
+    patients found. Every search is audited with its coded criteria, as the bar's is."""
+    gate = require_feature("history-search")
+
+    async def clinic_on(db: AsyncSession) -> None:   # the search's own check (409 when off)
+        await ensure_enabled(db, repo, ht.feature())
+
+    async def read(db: AsyncSession, user: CurrentUser, text: str) -> assistant.HistoryRead:
+        if not user.can("patients:history-search"):
+            return assistant.HistoryRead(unavailable=("history search (not for your role)",))
+        try:
+            await gate(request, user)
+        except FeatureRateLimited:
+            return assistant.HistoryRead(unavailable=(
+                "history search (30 an hour: try again later)",))
+        except Forbidden:
+            return assistant.HistoryRead(unavailable=("history search (off for your role)",))
+        try:
+            await ensure_enabled(db, repo, ht.feature())
+        except AppError:
+            return assistant.HistoryRead(unavailable=(
+                "history search (turned off for the clinic)",))
+        today = datetime.now(ZoneInfo(await repo.clinic_time_zone(db))).date()
+        try:
+            translation = await ht.translate(db, repo, ai_model, ht.code_tables(db),
+                                             text.strip()[:_TEXT_MAX], today)
+        except (BudgetReached, ModelUnavailable, OutputRejected):
+            return assistant.HistoryRead(unavailable=("history search (the AI is unavailable)",))
+        found = await repo.suggestion(db, translation)
+        content = found.content if found is not None else {}
+        filt, unmapped = dict(content.get("filter", {})), list(content.get("unmapped", []))
+        criteria: dict[str, Any] = {"type": "criteria", "title": "Searched for", "filter": filt,
+                                    "unmapped": unmapped[:10]}
+        if not any(filt.get(k) for k in _CLINICAL):   # nothing searchable: say so, search nothing
+            return assistant.HistoryRead(blocks=[criteria])
+        try:
+            searched = await patients_history.search(
+                db, HelperBackend(), SqlPatientRepository(), clinic_on, user,
+                HistorySearchRequest.model_validate({"filter": filt, "limit": _BUBBLE_CARDS}))
+        except AppError:
+            return assistant.HistoryRead(blocks=[criteria], unavailable=(
+                "history search (these criteria could not be searched)",))
+        core_audit.audit_detail(request, action="read", reason=searched.audit_reason)
+        page = searched.result
+        if not page.items:
+            return assistant.HistoryRead(blocks=[criteria])
+        cards = [{"patientId": str(p.id), "displayName": _name(p), "mrn": p.mrn,
+                  "_patient": str(p.id)} for p in page.items]
+        shown = (f"{page.count} patient{'s' if page.count != 1 else ''} match"
+                 f"{'es' if page.count == 1 else ''}"
+                 + (f"; the first {len(cards)} are below." if page.count > len(cards) else "."))
+        return assistant.HistoryRead(blocks=[
+            criteria, {"type": "text", "text": shown},
+            {"type": "patients", "title": "Patients", "patients": cards}])
+    return read
+
+
+AssistantHistory = Annotated[assistant.HistoryReader, Depends(assistant_history)]
 VisitPatient = Annotated[Any, Depends(visit_patient)]
 VisitReader = Annotated[summaries.VisitOf, Depends(visit_of)]
 IfMatch = Annotated[str | None, Header(alias="If-Match", max_length=128)]
@@ -731,7 +811,7 @@ async def create_assistant_question(
     pending: Annotated[assistant.PendingReader, Depends(assistant_pending)],
     today: Annotated[assistant.Today, Depends(assistant_today)],
     visit: VisitPatient, chart: SummaryChartReader, schedule: ScheduleReader, lab: LabSeries,
-    read_rules: RulesRead,
+    read_rules: RulesRead, history: AssistantHistory,
 ) -> JSONResponse:
     """The assistant bubble (D128). The question is never logged; every patient shown is
     audited. The `assistant` per-role switch joins core's gate (role_features) with Thulasi's
@@ -748,7 +828,7 @@ async def create_assistant_question(
         db, repo, ai_model, check, visits, pending, today, user, body,
         lambda ids: _audit(request, audit, [*ids, *([body.patient_id] if body.patient_id
                                                      else [])]),
-        prepare_chart=prepare_chart, answer_chart=answer_chart)
+        prepare_chart=prepare_chart, answer_chart=answer_chart, history=history)
     return accepted(operation)
 
 
