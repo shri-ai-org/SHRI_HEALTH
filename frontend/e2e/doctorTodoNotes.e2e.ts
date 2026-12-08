@@ -1,20 +1,20 @@
 import { expect, test, type Route } from '@playwright/test'
 
+import { doctorsPort } from '../playwright.config'
+
 // MOCKED NETWORK: the To-do panel on My Day reading the user's own notes (D128; listTodoNotes)
 // with VITE_FEATURE_TODO_NOTES=on, as the development physician. Only GET /me/todo-notes is
-// answered at the browser (the route isn't on main yet); the rest is the real API. Runs against
-// TODO_NOTES_URL (a doctors' portal started with the flag on) and skips without it.
+// answered at the browser (the route isn't on main yet); the rest is the real API. The doctors'
+// server in playwright.config.ts has the flag on; TODO_NOTES_URL points it elsewhere.
 // Synthetic notes only.
 
-const URL = process.env.TODO_NOTES_URL
+const URL = process.env.TODO_NOTES_URL ?? `http://localhost:${doctorsPort}`
 const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, contentType: status >= 400 ? 'application/problem+json' : 'application/json', body: JSON.stringify(body) })
 const NOTES = [
   { id: '00000000-0000-4000-8000-0000000000e1', text: 'Call the lab about the A1c', done: false, createdAt: '2026-12-01T17:00:00Z', updatedAt: '2026-12-08T17:05:00Z', version: 1 },
   { id: '00000000-0000-4000-8000-0000000000e2', text: 'Sign the refill drafts', dueDate: '2026-12-09', done: false, createdAt: '2026-12-02T17:00:00Z', updatedAt: '2026-12-08T18:30:00Z', version: 2 },
 ]
-
-test.skip(!URL, 'Set TODO_NOTES_URL to a doctors’ portal started with VITE_FEATURE_TODO_NOTES=on')
 
 test('MOCKED: My Day lists my open to-do notes, soonest due first, with no Delete', async ({ page }) => {
   const asked: string[] = []
