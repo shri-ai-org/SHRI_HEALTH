@@ -149,6 +149,7 @@ export function AiSettingsPage({ data = REAL, mayChange }: { data?: AiSettingsDa
                       <Toggle
                         key={r}
                         label={roleName(r)}
+                        name={`${featureName(f.feature)} for ${roleName(r).toLowerCase()}`}
                         on={f.roles!.includes(r)}
                         disabled={!canChange || !f.enabled || !draft.clinicEnabled}
                         onChange={(on) => setFeature(f.feature, { role: [r, on] })}

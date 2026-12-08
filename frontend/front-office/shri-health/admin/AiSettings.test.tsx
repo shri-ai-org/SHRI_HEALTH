@@ -111,8 +111,8 @@ describe('AiSettingsPage', () => {
     const list = screen.getByRole('list', { name: 'AI features' })
     expect(within(list).getByRole('switch', { name: 'Chart summary' })).toBeTruthy()
     expect(within(list).getByRole('switch', { name: 'future-thing' })).toBeTruthy()
-    expect((within(list).getByRole('switch', { name: 'Medical assistants' }) as HTMLInputElement).checked).toBe(true)
-    expect((within(list).getByRole('switch', { name: 'Front desk' }) as HTMLInputElement).checked).toBe(false)
+    expect((within(list).getByRole('switch', { name: 'Assistant for medical assistants' }) as HTMLInputElement).checked).toBe(true)
+    expect((within(list).getByRole('switch', { name: 'Assistant for front desk' }) as HTMLInputElement).checked).toBe(false)
     expect(list.textContent).toContain('Last changed Dec 3, 2026, 9:05 AM')
     expect(await axeViolations()).toEqual([])
   })
@@ -120,7 +120,7 @@ describe('AiSettingsPage', () => {
   it('asks for a reason when a role is turned off, then saves exactly over the version read', async () => {
     const { d, saves } = data()
     await open(d)
-    await click(screen.getByRole('switch', { name: 'Medical assistants' }))
+    await click(screen.getByRole('switch', { name: 'Assistant for medical assistants' }))
     await click(screen.getByRole('button', { name: 'Save' }))
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByRole('list', { name: 'Changes to save' }).textContent).toBe('Assistant for medical assistants: off')
@@ -137,7 +137,7 @@ describe('AiSettingsPage', () => {
   it('says someone else changed them on a 412, and reloads', async () => {
     const { d, loads } = data({ save: [{ kind: 'problem', problem: { kind: 'stale' } }] })
     await open(d)
-    await click(screen.getByRole('switch', { name: 'Front desk' }))
+    await click(screen.getByRole('switch', { name: 'Assistant for front desk' }))
     await click(screen.getByRole('button', { name: 'Save' }))
     await click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }))
     expect(screen.getByText('Someone else changed these settings. Reload to see the current ones.')).toBeTruthy()
