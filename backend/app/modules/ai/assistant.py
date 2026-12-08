@@ -404,7 +404,8 @@ async def _patient_answer(db: AsyncSession, repo: AIRepository, model: Any,
     """Patient mode (D127's six questions, or free text): the chart question's own pipeline
     answers (cited statements, the fixed rules' lines, the trend from the observations), and its
     stored answer becomes the bubble's blocks: the statements as a list, each with its sources,
-    and the trend as a ``trend`` block. Nothing the model writes is shown but cited text."""
+    the trend as a ``trend`` block, and the follow-up plan's draft (fixed rules, not the model)
+    as an ``actions`` block. Nothing the model writes is shown but cited text."""
     patient_id = body.patient_id
     if patient_id is None:  # pragma: no cover - the caller sends patient mode only with one
         raise _rule("/patientId")
@@ -423,6 +424,9 @@ async def _patient_answer(db: AsyncSession, repo: AIRepository, model: Any,
         trend = content["labTrend"]
         out.append({"type": "trend", "title": str(trend.get("display", ""))[:200],
                     "labTrend": trend})
+    if content.get("suggestedActions"):  # drafts only (D127): nothing exists until confirmed
+        out.append({"type": "actions", "title": "Drafts to confirm",
+                    "actions": content["suggestedActions"][:10]})
     name_patients([patient_id])
     request_id = await calls.Recorder(db, repo, model, calls.Call(
         feature=AIFeature.CHART_SUMMARY, name="assistant-chart", messages=[], schema={},

@@ -20,7 +20,7 @@ type Answer = {
   insufficientEvidence: boolean
   intent?: string
   labTrend?: { labCode: string; points: { observationId: string; value: string }[] }
-  suggestedActions?: { kind: string; canCreateDraft: boolean }[]
+  suggestedActions?: { kind: string; canCreateDraft: boolean; followUpWeeks?: number; sources: { resourceType: string }[] }[]
 }
 
 async function robertId(page: Page): Promise<string> {
@@ -35,11 +35,11 @@ async function robertId(page: Page): Promise<string> {
 }
 
 /** Ask one Copilot question and wait for the answer (createChartQuestion, then the operation). */
-async function ask(page: Page, intent: string, question: string): Promise<Answer> {
+async function ask(page: Page, intent: string, question: string, encounterId?: string): Promise<Answer> {
   const patientId = await robertId(page)
   const res = await page.request.post(`${API}/ai/chart-questions`, {
     headers: await unsafe(page),
-    data: { question, pageType: 'chart', patientId, intent },
+    data: { question, pageType: 'chart', patientId, intent, ...(encounterId ? { encounterId } : {}) },
   })
   expect(res.status(), await res.text()).toBe(202)
   let operation = (await res.json()) as { id: string; status: string; result?: { id: string } }
@@ -96,9 +96,19 @@ test('C5. Prepare today\'s note: drafted from today\'s dictation with his chart 
 })
 
 test('C6. The follow-up plan: a cited draft, nothing created until the doctor confirms', async ({ page }) => {
-  test.skip(true, WAITING.rules)
   await as(page, 'doctor', '/')
-  const answer = await ask(page, 'follow-up-plan', 'What should the follow-up plan be?')
+  const patientId = await robertId(page)
+  const visits = await page.request.get(`${API}/patients/${patientId}/encounters?limit=1`)
+  expect(visits.status(), await visits.text()).toBe(200)
+  const encounterId = ((await visits.json()) as { items: { id: string }[] }).items[0].id
+  const before = (await (await page.request.get(`${API}/encounters/${encounterId}`)).json()) as { followUp?: unknown }
+  const answer = await ask(page, 'follow-up-plan', 'What should the follow-up plan be?', encounterId)
   cited(answer)
-  for (const action of answer.suggestedActions ?? []) expect(action.canCreateDraft, 'the doctor may confirm it').toBe(true)
+  const drafts = (answer.suggestedActions ?? []).filter((a) => a.kind === 'follow-up')
+  expect(drafts.length, 'one follow-up draft, timed by the fixed rule').toBe(1)
+  expect(drafts[0].canCreateDraft, 'the doctor may confirm it').toBe(true)
+  expect(drafts[0].followUpWeeks).toBeGreaterThanOrEqual(1)
+  expect(drafts[0].sources.length, 'the draft cites its records').toBeGreaterThan(0)
+  const after = (await (await page.request.get(`${API}/encounters/${encounterId}`)).json()) as { followUp?: unknown }
+  expect(after.followUp, 'nothing is created until the doctor confirms').toEqual(before.followUp)
 })
