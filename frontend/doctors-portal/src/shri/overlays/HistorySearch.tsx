@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom'
 
 import type { HistorySearchFilter, PatientSummary } from '../../../../src/api/generated/model'
 import {
+  PAGE_SIZE,
   REAL_HISTORY_SEARCH,
   canRetry,
   emptyFilter,
@@ -177,7 +178,7 @@ export function HistoryPanel({ text, onClose, onPicked, onForbidden }: { text: s
         <div className="flex flex-wrap items-center gap-[8px]">
           <p role="status" className="min-w-0 flex-1 text-[13px] font-semibold text-sh-text">
             {phase.count === 1 ? '1 patient' : `${phase.count.toLocaleString('en-US')} patients`}
-            {phase.count > 0 && <span className="font-normal text-sh-text-3"> · page {page}</span>}
+            {phase.count > 0 && <span className="font-normal text-sh-text-3"> · page {page} of {Math.ceil(phase.count / PAGE_SIZE)}</span>}
           </p>
           <Pill variant="control" size="xl" onClick={() => setPhase({ kind: 'review' })}>
             Change criteria

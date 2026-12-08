@@ -37,10 +37,10 @@ test('MOCKED: chips, then results with the count and paging; nothing personal in
   await remove.click()
   await expect(chips).not.toContainText('metformin')
   await panel.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(panel.getByRole('status')).toHaveText('137 patients · page 1')
+  await expect(panel.getByRole('status')).toHaveText('137 patients · page 1 of 3')
   await expect(panel.getByRole('list', { name: 'History search results' }).getByRole('listitem')).toHaveCount(50)
   await panel.getByRole('button', { name: 'Next page' }).click()
-  await expect(panel.getByRole('status')).toHaveText('137 patients · page 2')
+  await expect(panel.getByRole('status')).toHaveText('137 patients · page 2 of 3')
   // D13: neither the question nor the criteria travel in an address.
   expect(urls.filter((u) => /diabetics|A1c|metformin/i.test(decodeURIComponent(u)))).toEqual([])
   expect(page.url()).toBe(PREVIEW)
