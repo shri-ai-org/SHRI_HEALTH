@@ -84,10 +84,13 @@ def test_nothing_searchable_searches_nothing(client: Client,
 
 
 @pytest.mark.usefixtures("seeded")
-def test_the_front_desk_gets_the_plain_line_and_no_search(
+def test_the_front_desk_has_no_bubble_and_no_search(
         client: Client, claude_server: StubClaudeServer) -> None:
+    """The bubble is off for the front desk by default (core's `assistant` switch, D128): 403,
+    whatever the intent, and nothing reaches the model."""
     before = len(claude_server.requests)
-    answer = _history(client, "fd", "diabetics")
-    assert answer["blocks"] == []
-    assert "history search (not for your role)" in answer["unavailable"]
-    assert len(claude_server.requests) == before                 # no translation either
+    for intent in ("history-search", "summarize-my-day"):
+        refused = client("fd").post(ASK, json={"question": "diabetics", "intent": intent})
+        assert refused.status_code == 403, refused.text
+        assert refused.json()["code"] == "permission-denied"
+    assert len(claude_server.requests) == before
