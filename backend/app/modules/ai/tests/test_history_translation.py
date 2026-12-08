@@ -130,12 +130,12 @@ def test_visit_reasons_keep_their_dates() -> None:
 
 def test_what_the_search_cannot_do_yet_says_so_in_plain_words() -> None:
     mapped = _map({"conditions": [{"term": "type 2 diabetes"}],
-                   "other": ["over 65", "women", "not on a statin", "missed appointments",
-                             "lives near the clinic"]})
+                   "other": ["over 65", "women", "not on a statin", "no eye exam this year",
+                             "missed appointments", "lives near the clinic"]})
     assert mapped.filter["conditions"][0]["code"] == "E11"
     assert [u["term"] for u in mapped.unmapped] == [
         "over 65 (age)", "women (sex)",
-        "not on a statin (not on)",
+        "not on a statin (not on)", "no eye exam this year (absence)",
         "missed appointments (appointments)",
         "lives near the clinic (not understood)"]
 
