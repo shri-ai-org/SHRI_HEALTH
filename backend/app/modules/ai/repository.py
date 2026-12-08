@@ -44,7 +44,7 @@ from .schemas import (
     SourceRef,
 )
 
-#: Whether admin.ai_feature_setting has its per-role ``roles`` column (Anand's migration 0037,
+#: Whether admin.ai_feature_setting has its per-role ``roles`` column (Anand's migration 0035,
 #: #514). Until then roles are neither stored nor read; replaceAiSettings refuses them.
 PER_ROLE_STORAGE = "roles" in AIFeatureSetting.__table__.columns
 
@@ -63,7 +63,7 @@ class FeatureState:
     enabled: bool
     reason: str | None = None
     updated_at: datetime | None = None   # None: never set (config.features_on_by_default)
-    #: admin.ai_feature_setting.roles (migration 0037, #514): the roles the feature is on for;
+    #: admin.ai_feature_setting.roles (migration 0035, #514): the roles the feature is on for;
     #: empty: not set per role (the feature's default applies).
     roles: tuple[str, ...] = ()
 
@@ -200,9 +200,9 @@ class SqlAIRepository:
                           roles: tuple[str, ...] | None = None) -> None:
         """One clinic's switch for one feature. Turning it off needs a reason (the table's
         ``disabled_has_reason``); replaceAiSettings (#115) calls this. ``roles`` (None: keep
-        them) needs the column (``PER_ROLE_STORAGE``, migration 0037)."""
+        them) needs the column (``PER_ROLE_STORAGE``, migration 0035)."""
         if roles is not None and not PER_ROLE_STORAGE:
-            raise RuntimeError("admin.ai_feature_setting has no roles column yet (0037, #514)")
+            raise RuntimeError("admin.ai_feature_setting has no roles column yet (0035, #514)")
         row = (await db.execute(select(AIFeatureSetting).where(
             AIFeatureSetting.feature == feature).with_for_update())).scalar_one_or_none()
         user = session_user_id(db)
@@ -213,7 +213,7 @@ class SqlAIRepository:
         else:
             row.is_enabled, row.reason, row.updated_by_user_id = enabled, reason, user
         if roles is not None:
-            setattr(row, "roles", list(roles))  # noqa: B010  (the column arrives with 0037)
+            setattr(row, "roles", list(roles))  # noqa: B010  (the column arrives with 0035)
         await db.flush()
 
     async def active_prompt(self, db: AsyncSession, code: str) -> PromptRef | None:

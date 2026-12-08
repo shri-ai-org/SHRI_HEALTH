@@ -527,7 +527,7 @@ def test_a_restricted_chart_needs_break_glass(
 
 def _batch_features(settings: dict[str, Any]) -> dict[str, Any]:
     """The settings without the per-role features (history-search, assistant), which are listed
-    once the database has them (migration 0037, #514; test_ai_settings_roles_live.py)."""
+    once the database has them (migration 0035, #514; test_ai_settings_roles_live.py)."""
     return settings | {"features": [f for f in settings["features"]
                                     if f["feature"] not in ("history-search", "assistant")]}
 

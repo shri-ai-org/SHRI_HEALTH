@@ -8,11 +8,11 @@ state (both switches, every feature's setting and when it changed), so ``PUT`` w
 ``If-Match`` gets ``412`` with the current ``ETag`` instead of overwriting another admin's change.
 
 **Per-role switches (D125, D128):** ``history-search`` and ``assistant`` also carry the roles
-they are on for (``admin.ai_feature_setting.roles``, Anand's migration 0037, #514). ``GET`` shows
+they are on for (``admin.ai_feature_setting.roles``, Anand's migration 0035, #514). ``GET`` shows
 the stored roles, or the feature's default (MD, APP, RN and MA) while none are stored; ``PUT``
 with ``roles`` replaces them, and without keeps them. ``roles`` on another feature, or a code
 that isn't a staff role, is ``422``. A feature this server's database doesn't know yet (until
-0037 for ``history-search``; ``assistant`` until its migration) is ``422
+0035 for ``history-search``; ``assistant`` until its migration) is ``422
 business-rule-violation`` and isn't listed. Core's per-role gate (``core/role_features.py``)
 reads these rows once its stand-in is replaced.
 
@@ -43,7 +43,7 @@ PER_ROLE = ("history-search", "assistant")
 #: Their default roles while none are stored: the clinical roles (D125, D128).
 DEFAULT_ROLES = ("APP", "MA", "MD", "RN")
 #: The staff roles a feature can be switched on for (core's roles; admin.ai_feature_setting's
-#: CHECK, 0037).
+#: CHECK, 0035).
 STAFF_ROLES = frozenset(ROLE_PERMISSIONS)
 
 

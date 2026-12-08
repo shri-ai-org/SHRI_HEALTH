@@ -2,8 +2,8 @@
 AiFeatureSettingUpdate.roles): replaceAiSettings stores ``roles`` for ``history-search`` and
 ``assistant`` and getAiSettings returns them, the feature's default while none are stored.
 
-The storage is Anand's migration 0037 (#514: the ``roles`` column and ``history-search``). The
-refusals run on main today; the storing tests are skipped until 0037 is on main. Fresh clinic per
+The storage is Anand's migration 0035 (#514: the ``roles`` column and ``history-search``). The
+refusals run on main today; the storing tests are skipped until 0035 is on main. Fresh clinic per
 test; synthetic data only."""
 
 from __future__ import annotations
@@ -25,9 +25,9 @@ from .test_ai01_live import _code, _settings
 PATH = "/api/v1/ai-settings"
 Client = Callable[[str], TestClient]
 HISTORY_READY = PER_ROLE_STORAGE and ai_settings.known("history-search") is not None
-needs_0037 = pytest.mark.skipif(not HISTORY_READY, reason=(
+needs_0035 = pytest.mark.skipif(not HISTORY_READY, reason=(
     "waits for admin.ai_feature_setting.roles and AIFeature history-search (Anand's migration "
-    "0037, #514)"))
+    "0035, #514)"))
 
 
 def _put(client: Client, features: list[dict[str, Any]]) -> Any:
@@ -77,10 +77,10 @@ def test_a_feature_the_database_doesnt_know_yet_is_refused_and_not_listed(
         assert refused.json()["errors"][0]["pointer"] == "/features/0/feature"
 
 
-# ================================================================== waits for migration 0037
+# ================================================================== waits for migration 0035
 @pytest.mark.db
 @pytest.mark.skipif(not TEST_DATABASE_URL, reason="needs a test database")
-@needs_0037
+@needs_0035
 def test_history_search_roles_are_stored_and_read_back(client: Client,
                                                        practice: Practice) -> None:
     first = client("adm").get(PATH)
