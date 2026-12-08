@@ -1,8 +1,9 @@
 // SHRI_HEALTH: the Administration area's "AI features" screen (D125, D128): the clinic-wide AI
 // switch and each feature's switch, per role where the answer carries roles. getAiSettings and
 // replaceAiSettings (generated client only); changes are sent only on Save, with If-Match. Turning
-// a feature off, or a role off for it, needs a reason (the contract requires one to turn a feature
-// off; a role taken away is a turn-off too). Behind VITE_FEATURE_ADMIN_AI_SETTINGS.
+// a feature off needs a reason, and only then is one sent: the contract requires `reason` when
+// `enabled` is false and refuses it otherwise (a role taken away while the feature stays on sends
+// none). Behind VITE_FEATURE_ADMIN_AI_SETTINGS.
 import { ApiError, etagOf } from '../../../src/api/client'
 import { getAiSettings, replaceAiSettings } from '../../../src/api/generated/endpoints/ai/ai'
 import type { AiFeatureSettingUpdate, AiSettings, AiSettingsUpdate } from '../../../src/api/generated/model'
@@ -99,28 +100,31 @@ export function changesBetween(was: Draft, now: Draft): Change[] {
   return out
 }
 
-/** True when Save needs a reason: a feature, or a role for a feature, is being turned off. */
+/** True when Save needs a reason: a changed feature ends up turned off (the only case the body carries one). */
 export function needsReason(was: Draft, now: Draft): boolean {
-  return changesBetween(was, now).some((c) => c.off)
+  return now.features.some((f) => {
+    const before = was.features.find((b) => b.feature === f.feature)
+    return !!before && !f.enabled && (before.enabled !== f.enabled || !sameRoles(before.roles, f.roles))
+  })
 }
 
 export const REASON_MAX = 500
 
 /**
  * The request: the clinic switch and only the features that changed (a feature left out keeps its
- * setting). A changed feature that turns off, or loses a role, carries the reason.
+ * setting). A changed feature that ends up off carries the reason; one that stays on never does.
  */
 export function updateBody(was: Draft, now: Draft, reason: string): AiSettingsUpdate {
   const features: AiFeatureSettingUpdate[] = []
   for (const f of now.features) {
     const before = was.features.find((b) => b.feature === f.feature)
     if (!before || (before.enabled === f.enabled && sameRoles(before.roles, f.roles))) continue
-    const turnsOff = (before.enabled && !f.enabled) || (before.roles ?? []).some((r) => !(f.roles ?? []).includes(r))
     features.push({
       feature: f.feature as AiFeatureSettingUpdate['feature'],
       enabled: f.enabled,
       ...(f.roles ? { roles: [...f.roles] } : {}),
-      ...(turnsOff ? { reason: reason.trim() } : {}),
+      // AiFeatureSettingUpdate.reason: required when `enabled` is false, not allowed otherwise.
+      ...(!f.enabled ? { reason: reason.trim() } : {}),
     })
   }
   return { clinicEnabled: now.clinicEnabled, ...(features.length ? { features } : {}) }

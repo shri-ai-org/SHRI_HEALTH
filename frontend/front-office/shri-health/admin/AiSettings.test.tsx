@@ -73,7 +73,7 @@ describe('the data layer', () => {
     expect(featureName('order-suggestion')).toBe('Order suggestions')
     expect(featureName('future-thing')).toBe('future-thing')
   })
-  it('lists the changes, sends only changed features, and puts the reason on a turn-off', () => {
+  it('lists the changes, sends only changed features, and puts the reason only on a feature turned off', () => {
     const was = toDraft(SETTINGS)
     const now = { ...was, features: was.features.map((f) => (f.feature === 'assistant' ? { ...f, roles: ['MD', 'APP', 'RN', 'FD'] } : f.feature === 'chart-summary' ? { ...f, enabled: false } : f)) }
     expect(changesBetween(was, now).map((c) => c.text)).toEqual(['Chart summary: off', 'Assistant for medical assistants: off', 'Assistant for front desk: on'])
@@ -82,7 +82,8 @@ describe('the data layer', () => {
       clinicEnabled: true,
       features: [
         { feature: 'chart-summary', enabled: false, reason: 'Pilot paused' },
-        { feature: 'assistant', enabled: true, roles: ['MD', 'APP', 'RN', 'FD'], reason: 'Pilot paused' },
+        // The feature stays on: no reason (the contract allows one only when `enabled` is false).
+        { feature: 'assistant', enabled: true, roles: ['MD', 'APP', 'RN', 'FD'] },
       ],
     })
   })
@@ -117,21 +118,32 @@ describe('AiSettingsPage', () => {
     expect(await axeViolations()).toEqual([])
   })
 
-  it('asks for a reason when a role is turned off, then saves exactly over the version read', async () => {
+  it('sends no reason when a role is taken away and the feature stays on, saving over the version read', async () => {
     const { d, saves } = data()
     await open(d)
     await click(screen.getByRole('switch', { name: 'Assistant for medical assistants' }))
     await click(screen.getByRole('button', { name: 'Save' }))
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByRole('list', { name: 'Changes to save' }).textContent).toBe('Assistant for medical assistants: off')
+    expect(within(dialog).queryByLabelText(/Why is it turned off/)).toBeNull()
+    await click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(saves).toEqual([[{ clinicEnabled: true, features: [{ feature: 'assistant', enabled: true, roles: ['MD', 'APP', 'RN'] }] }, '"3"']])
+    expect(screen.getByText('Saved. The changes apply from the next AI request.')).toBeTruthy()
+  })
+
+  it('asks for a reason when a feature is turned off, and sends it with that feature only', async () => {
+    const { d, saves } = data()
+    await open(d)
+    await click(screen.getByRole('switch', { name: 'Chart summary' }))
+    await click(screen.getByRole('button', { name: 'Save' }))
+    const dialog = screen.getByRole('dialog')
     const confirm = within(dialog).getByRole('button', { name: 'Save' })
     expect(confirm.hasAttribute('disabled')).toBe(true)
     await act(async () => {
-      fireEvent.change(within(dialog).getByLabelText(/Why is it turned off/), { target: { value: 'MA pilot paused' } })
+      fireEvent.change(within(dialog).getByLabelText(/Why is it turned off/), { target: { value: 'Pilot paused' } })
     })
     await click(confirm)
-    expect(saves).toEqual([[{ clinicEnabled: true, features: [{ feature: 'assistant', enabled: true, roles: ['MD', 'APP', 'RN'], reason: 'MA pilot paused' }] }, '"3"']])
-    expect(screen.getByText('Saved. The changes apply from the next AI request.')).toBeTruthy()
+    expect(saves).toEqual([[{ clinicEnabled: true, features: [{ feature: 'chart-summary', enabled: false, reason: 'Pilot paused' }] }, '"3"']])
   })
 
   it('says someone else changed them on a 412, and reloads', async () => {
