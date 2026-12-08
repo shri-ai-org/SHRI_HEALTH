@@ -11,6 +11,7 @@ import { Card, CardBody } from '../../src/components/ui/Card'
 import { EmptyState } from '../../src/components/ui/EmptyState'
 import { cn } from '../../src/utils/cn'
 import { sectionsFor, useAdminAccess, type AdminSection } from './access'
+import { AiSettingsPage } from './AiSettingsPage'
 import { AuditTrailPage } from './AuditTrailPage'
 import { FhirRecordPage } from './FhirRecordPage'
 import { IntegrationsPage } from './IntegrationsPage'
@@ -18,6 +19,7 @@ import { PasswordResetsPage } from './PasswordResetsPage'
 import { UsersRolesPage } from './UsersRolesPage'
 
 const PAGES: Record<AdminSection['path'], ComponentType> = {
+  'ai-features': AiSettingsPage,
   users: UsersRolesPage,
   audit: AuditTrailPage,
   fhir: FhirRecordPage,
