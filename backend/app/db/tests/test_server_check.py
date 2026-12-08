@@ -14,9 +14,9 @@ __all__ = ["migrator_engine"]       # a fixture, used by name
 
 
 def test_the_default_patient_count_is_the_demo_seeds() -> None:
-    from app.db.seed import demo
+    from app.db.seed import cohort, demo
 
-    assert sc.PATIENTS == len(demo.PATIENTS) + demo.POPULATION_SIZE
+    assert sc.PATIENTS == len(demo.PATIENTS) + demo.POPULATION_SIZE + len(cohort.PATIENTS)
 
 
 def test_a_migrated_database_passes_and_a_wrong_count_fails(admin_engine: Engine) -> None:
@@ -71,20 +71,13 @@ def test_it_needs_the_url(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_the_demo_checks_pass_on_the_seed_and_name_what_is_missing(
         admin_engine: Engine, migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
-    """After the demo seed, its history, its results and Linda's extras, every demo check passes
-    but the code lists (the test database has none loaded); an AI feature switched off fails its
-    own line."""
-    from sqlalchemy.orm import Session
-
+    """After the demo seed, its history, its results, Linda's extras and demo data pack 2,
+    every demo check passes but the code lists (the test database has none loaded); an AI
+    feature switched off fails its own line."""
     from app.db.seed import demo
-    from app.db.tests.test_seed_linda import load_linda
-    from app.db.tests.test_seed_results import _load
+    from app.db.tests.test_seed_cohort import seed_all
 
-    monkeypatch.setenv("ENVIRONMENT", "test")
-    with Session(migrator_engine) as db, db.begin():
-        demo.load_demo(db)
-    _load()
-    load_linda()
+    seed_all(migrator_engine, monkeypatch)      # every layer, demo data pack 2 included
     with admin_engine.connect() as conn:
         failed = {c.name for c, v in sc.run(conn, sc.demo_checks(demo.DEMO_DAY)) if not c.passes(v)}
         assert failed <= {"ICD-10-CM codes loaded", "RxNorm codes loaded"}, failed

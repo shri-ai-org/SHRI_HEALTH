@@ -11,11 +11,13 @@ The reset has two halves. Dropping and recreating the database, with its databas
 3. load the ``demo`` layer (which loads ``starter`` first) in one transaction;
 4. load the demo patients' clinical history (``history.py``) in a second one, their results
    and imaging reports (``results.py``) in a third, and Linda Thompson's after-visit
-   summaries and refill-ready prescription (``linda.py``) in a fourth; the images and the
-   summaries are stored encrypted, so the file store and the key service must be reachable;
+   summaries and refill-ready prescription (``linda.py``) in a fourth, and demo data pack 2
+   (``cohort.py``: the history-search patients, the demo doctor's consultations and pending
+   items, Robert Miller's prescription) last; the images and the summaries are stored
+   encrypted, so the file store and the key service must be reachable;
 5. check the result and print a short summary: the migration head, and the demo clinic's
    patients and appointments, read inside that clinic as row-level security requires. The
-   reset fails (a non-zero exit and one line) unless the clinic has at least 512 patients, its
+   reset fails (a non-zero exit and one line) unless the clinic has at least 519 patients, its
    zone is America/Los_Angeles, both AI features are on, at least 6 visits are booked on the
    demo day, the four portal accounts are on their charts and the MRN counter answers.
 
@@ -34,7 +36,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.core.deps import CLINIC_A, FACILITY_A
-from app.db.seed import history, linda, results, starter
+from app.db.seed import cohort, history, linda, results, starter
 from app.db.seed.demo import (
     CLINIC_ZONE,
     DEMO_DAY,
@@ -96,6 +98,7 @@ def reset(engine: Engine) -> ResetSummary:
     history.run(engine)
     results.run(engine)
     linda.run(engine)
+    cohort.run(engine)
     with Session(engine) as db, db.begin():
         found = summary(db)
         problems = verify(db, found)
@@ -113,7 +116,7 @@ def verify(db: Session, found: ResetSummary) -> list[str]:
     """Each way the reset left the demo unusable, as one short phrase; empty when all is well.
     Runs in the summary's transaction, with the demo clinic set."""
     problems = []
-    expected = len(PATIENTS) + len(population())
+    expected = len(PATIENTS) + len(population()) + len(cohort.PATIENTS)
     if found.patients < expected:
         problems.append(f"{found.patients} patients, expected at least {expected}")
     zone = db.execute(text("SELECT t.timezone, f.timezone FROM admin.tenant t, admin.facility f "
