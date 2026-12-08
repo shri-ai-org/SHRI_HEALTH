@@ -190,6 +190,8 @@ services:
       EMAIL_TEAM_ALLOWLIST: ${SHRI_WORKER_EMAIL_TEAM_ALLOWLIST:-}
       EMAIL_FROM_ADDRESS: ${SHRI_WORKER_EMAIL_FROM_ADDRESS:-}
       MAILPIT_SMTP_HOST: ${SHRI_WORKER_MAILPIT_SMTP_HOST:-}
+      # The portal invitation email's link (D124): the portal's public address.
+      PORTAL_INVITE_BASE_URL: ${SHRI_PUBLIC_URL:?run through deploy.sh}/portal
       # The simulated payer, pharmacy and lab (D95): demo hosts only; settings refuse it in production.
       SIMULATED_PARTNERS: ${SHRI_DEMO:-false}
       SIMULATED_PARTNER_CALLBACK_URL: http://api:8000
