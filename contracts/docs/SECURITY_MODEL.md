@@ -214,7 +214,8 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | `inbox:*`, `messages:create` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | `todo-notes:read\|create\|update` (D128: each user's own to-do notes, #508; in core with this row) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | `exports:*` | – | – | – | – | – | – | ✓ | ✓ | – | – |
-| `audit-events:read`, `chart-access-reports:read` | – | – | – | – | – | – | – | ✓ | – | – |
+| `audit-events:read` (ADM since 2026-11-20, Vimal: the admin area's Audit trail tab) | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| `chart-access-reports:read` | – | – | – | – | – | – | – | ✓ | – | – |
 | `password-resets:read\|approve` (D123: demo-only password help, approvals in the admin area; in core since this change) | – | – | – | – | – | – | ✓ | – | – | – |
 | `patients:break-glass` ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | – | – |
 | `integration-messages:read` (metadata only), `:replay` | – | – | – | – | – | R | ✓ | – | ✓ | – |

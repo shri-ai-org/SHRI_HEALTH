@@ -2,7 +2,7 @@
 each, pass or fail, after ``deploy.sh up`` or ``reset``.
 
     SERVER_CHECK_DATABASE_URL=postgresql+psycopg://postgres:…@host:5432/shri \\
-        python -m app.db.tools.server_check --patients 512
+        python -m app.db.tools.server_check --patients 519
 
 It connects as the master user, read-only: the patient count needs a role that row security
 doesn't hide rows from, and nothing here writes. The URL comes from the environment and is
@@ -23,15 +23,20 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0029"
-#: The demo seed's patients: app.db.seed.demo's PATIENTS and its 500 (a test checks it).
-PATIENTS = 512
+HEAD = "0034"
+#: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500 and demo data pack 2's seven
+#: (app.db.seed.cohort; a test checks it).
+PATIENTS = 519
 PGVECTOR = "0.8.2"   # RDS's version (D31); the server image pins it
 #: What a failed demo line needs. The seed's rows come back only with a reset: `deploy.sh up`
 #: adds missing rows and never changes existing ones (the zone, today's visits).
 RESET = "reset needed: deploy.sh reset, after 13:30 IST (up only adds missing rows; Anand's seed)"
 AI_FIX = "switch it on in the AI settings as demo.admin, or reset (D118)"
 CODES = "load the codes: deploy.sh reset loads them (python -m app.db.terminology all)"
+#: Demo data pack 2's last past visit is 10 Dec 2026 (seed/cohort.py's ANCHOR minus 5 days): a
+#: reset before 11 Dec leaves its last records out, by design (never written in the future).
+PACK_FIX = "reset on or after 11 Dec 2026 (deploy.sh reset; an earlier reset leaves the pack's " \
+    "last visits out)"
 #: The demo day Robert Miller's story is checked on: Tue 15 Dec 2026 (Vimal on #85, 7312034878).
 CARE_GAPS_ON = dt.date(2026, 12, 15)
 #: admin.care_gaps() comes with migration 0034 (#484); before it, its line is not applicable.
@@ -112,7 +117,7 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
     the clinic's own day, in its zone; a test passes the seed's own `day` (demo.DEMO_DAY), so a
     session that runs past midnight in San Jose still counts the day the seed booked."""
     from app.core.deps import CLINIC_A, FACILITY_A
-    from app.db.seed import demo, history, results
+    from app.db.seed import cohort, demo, history, results
     from app.db.seed.starter import PRACTITIONER, sid
 
     clinic = f"'{CLINIC_A}'::uuid"
@@ -247,7 +252,46 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               "SELECT count(*) FROM admin.care_gaps("
               f"'{sid(demo.PATIENT, 2)}'::uuid, DATE '{CARE_GAPS_ON.isoformat()}') "
               "WHERE status IN ('due', 'overdue')", "4", fix=RESET, requires=CARE_GAPS),
-    ]
+        # Demo data pack 2 (seed/cohort.py): the history-search patients' reports, every one
+        # issued by the anchor day's start (a reset before 11 Dec has fewer: reset again).
+        Check("the history-search patients' lab reports (demo data pack 2)",
+              "SELECT count(*) FROM clinical.diagnostic_report WHERE id IN ("
+              + ", ".join(f"'{sid(cohort.COHORT_REPORT, k)}'" for k, _, _ in cohort.report_ids())
+              + ") AND status = 'final'", str(len(cohort.report_ids())), fix=PACK_FIX),
+        # demo.doctor's inbox: Sandra Coleman's unsigned note and her HbA1c to acknowledge
+        # (signing or acknowledging in a rehearsal completes them: reset).
+        Check("demo.doctor's open unsigned notes and results to review",
+              "SELECT count(*) FILTER (WHERE item_type = 'unsigned-note') || ' and ' || "
+              "count(*) FILTER (WHERE item_type = 'result-review') FROM admin.work_item "
+              f"WHERE tenant_id = {clinic} AND status = 'open' AND assigned_user_id = "
+              f"'{sid(demo.DEMO_USER, 3)}' AND id IN ('{sid(cohort.WORK_ITEM, 1)}', "
+              f"'{sid(cohort.WORK_ITEM, 2)}')", "1 and 1", fix=PACK_FIX),
+        # Past visits with demo.doctor in the 30 days before the demo day, and revisits booked
+        # in the 30 days after it (Vimal's item 6), from the pack's anchor: the seed's own
+        # bookings (their fixed IDs), so a rehearsal's revisit doesn't count.
+        Check("demo.doctor's visits in the 30 days before and after the demo day",
+              "SELECT count(*) FILTER (WHERE a.status = 'fulfilled' AND d < anchor) || ' and ' "
+              "|| count(*) FILTER (WHERE a.status = 'booked' AND d > anchor) FROM ("
+              f"SELECT a.status, (a.start AT TIME ZONE '{zone}')::date AS d, DATE "
+              f"'{cohort.ANCHOR.isoformat()}' AS anchor FROM clinical.appointment a JOIN "
+              "clinical.appointment_participant x ON x.appointment_id = a.id WHERE "
+              f"a.tenant_id = {clinic} AND x.actor_practitioner_id = '{sid(PRACTITIONER, 3)}' "
+              f"AND (a.id::text LIKE '{str(sid(demo.PAST_APPOINTMENT, 0))[:9]}%' OR a.id::text "
+              f"LIKE '{str(sid(cohort.FUTURE_APPOINTMENT, 0))[:9]}%')"
+              ") a WHERE d BETWEEN anchor - 30 AND anchor + 30", "4 and 4", fix=PACK_FIX),
+    ] + ([
+        # Robert's metformin, written in the clinic on 15 Sep 2026: signed, the NewRx accepted
+        # and the first fill dispensed (no refills, so a renewal is due on the demo day). Only
+        # with seed/cohort.py's ROBERT_CLINIC_RX (off until Vimal says yes).
+        Check("Robert Miller's metformin is a signed order, sent and filled",
+              "SELECT count(*) FROM clinical.medication_request m WHERE m.subject_patient_id = "
+              f"'{sid(demo.PATIENT, 2)}' AND m.intent = 'order' AND m.status = 'active' "
+              "AND m.medication_codeable_concept_code = '861007' AND m.ext_signed_at IS NOT NULL "
+              "AND EXISTS (SELECT 1 FROM admin.erx_transaction x WHERE x.medication_request_id "
+              "= m.id AND x.message_type = 'NewRx' AND x.status = 'accepted') AND EXISTS ("
+              "SELECT 1 FROM admin.erx_transaction x WHERE x.medication_request_id = m.id AND "
+              "x.message_type = 'RxFill')", "1", fix=RESET),
+    ] if cohort.ROBERT_CLINIC_RX else [])
 
 
 def run(conn: Connection, todo: Sequence[Check]) -> list[tuple[Check, str | None]]:

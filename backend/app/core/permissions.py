@@ -240,6 +240,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
                 "password-resets:read|approve",  # demo-only password help (D123)
                 "remittances:read", "billing-reports:read", "exports:read|create",
                 "integration-messages:read|replay", "operations-dashboard:read",
+                "audit-events:read",  # the admin area's Audit trail tab (Vimal, 2026-11-20)
                 # gap: upload the onboarding import file and download exports; the file
                 # service limits which file purposes each role may use.
                 "files:create|read"),

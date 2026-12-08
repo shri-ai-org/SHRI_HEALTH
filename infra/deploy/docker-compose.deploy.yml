@@ -235,6 +235,10 @@ services:
         # The D126 dictation fields (browser speech recognition, until Q37): "on" only with
         # SHRI_DEMO=true (deploy.sh), "off" everywhere else.
         VITE_FEATURE_DICTATION_FIELDS: ${SHRI_WEB_DICTATION_FIELDS:-off}
+        # Lab orders (doctors' portal) and refill requests (patient portal): "on" only with
+        # SHRI_DEMO=true (deploy.sh), "off" everywhere else.
+        VITE_FEATURE_LAB_ORDERS: ${SHRI_WEB_LAB_ORDERS:-off}
+        VITE_FEATURE_REFILL_REQUESTS: ${SHRI_WEB_REFILL_REQUESTS:-off}
     # SHRI_BIND is 127.0.0.1 behind a shared host's Nginx (deploy.sh sets it from SHRI_PUBLIC_URL),
     # so only that host reaches us; 0.0.0.0 on a host of our own.
     ports: !override
