@@ -60,7 +60,7 @@ TEAM = frozenset({"anand", "minalini", "rajesh", "sena", "thulasi", "vimal"})
 #: (#517). A new named person's surname is added here; a test checks the seeded ones are.
 RESERVED_SURNAMES = frozenset({
     # demo staff and providers, and the portal patient
-    "Bennett", "Reyes", "Tran", "Mitchell", "Price", "Greene", "Okafor",
+    "Bennett", "Reyes", "Tran", "Mitchell", "Price", "Greene", "Okafor", "Bradley", "Sullivan",
     # demo pack 2's history-search patients (#517)
     "Foster", "Ortiz", "Hughes", "Wallace", "Russell", "Coleman", "Simmons",
     # the 11 shown patients

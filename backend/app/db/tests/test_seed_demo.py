@@ -632,7 +632,8 @@ def test_no_background_patient_has_a_shown_persons_surname(
     from app.db.seed import names
 
     monkeypatch.undo()                                  # the full 500, not the fixture's 5
-    assert {"Bennett", "Reyes", "Tran", "Mitchell", "Price", "Greene", "Okafor"} | {
+    assert {"Bennett", "Reyes", "Tran", "Mitchell", "Price", "Greene", "Okafor", "Bradley",
+            "Sullivan"} | {
         "Foster", "Ortiz", "Hughes", "Wallace", "Russell", "Coleman", "Simmons"} | {
         "Miller", "Thompson", "Wilson", "Davis", "Nguyen", "Gonzalez", "Carter", "Brooks",
         "Ramirez", "Chen", "Johnson"} == names.RESERVED_SURNAMES
