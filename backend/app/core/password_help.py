@@ -471,6 +471,6 @@ def register_state(app: FastAPI, settings: Settings) -> None:
                     "requests for that realm match no account")
     directory = KeycloakDirectory(getattr(app.state, "db", None), staff, patient)
     on_shutdown(app, directory.aclose)
-    setattr(app.state, STORE, store_for(settings))
+    setattr(app.state, STORE, store_for(settings, getattr(app.state, "db", None)))
     setattr(app.state, DIRECTORY, directory)
     setattr(app.state, GUARD, PasswordHelpGuard(settings))
