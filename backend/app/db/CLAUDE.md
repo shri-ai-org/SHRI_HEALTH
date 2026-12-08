@@ -641,7 +641,7 @@ rerun, for a full-size table).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 512` runs, as the master user, read-only, the
+- `python -m app.db.tools.server_check --patients 519` runs, as the master user, read-only, the
   six database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, and the patient count. Each prints PASS or FAIL, and the exit status is 1 if any fails. The URL is
@@ -738,6 +738,20 @@ stays, as the test's only allowed overlap.
 | 63 | `LAB_ORDER` (results) | a history study's order (ServiceRequest) | the labs and reports seed |
 | 64 | `LAB_REPORT` (results) | its report (DiagnosticReport) | the labs and reports seed |
 | 65 | `RESULT_ORG` (results) | the lab and the radiology group | the labs and reports seed |
+| 73 | `FUTURE_APPOINTMENT` (cohort) | a revisit booked after the demo day | demo data pack 2 |
+| 74 | `FA_PATIENT` (cohort) | its patient participant | demo data pack 2 |
+| 75 | `FA_PROVIDER` (cohort) | its provider participant | demo data pack 2 |
+| 76 | `FA_LOCATION` (cohort) | its location participant | demo data pack 2 |
+| 77 | `FA_REASON` (cohort) | its reason | demo data pack 2 |
+| 78 | `COHORT_ORDER` (cohort) | a pack patient's lab order (ServiceRequest) | demo data pack 2 |
+| 79 | `COHORT_REPORT` (cohort) | its report (DiagnosticReport) | demo data pack 2 |
+| 80 | `RESULT_ACK` (cohort) | a seeded report's acknowledgement (`n` = results' study, or 1000 + the pack's) | demo data pack 2 |
+| 81 | `WORK_ITEM` (cohort) | demo.doctor's seeded inbox item (unsigned note, result to review) | demo data pack 2 |
+| 82 | `RX_FILL` (cohort) | Robert Miller's metformin fill (RxFill) | demo data pack 2 |
+
+66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
+to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and their past visits
+(n 131 to 193) reuse the demo layer's patient and past-visit kinds.
 
 ## Rules that never bend
 
