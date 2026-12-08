@@ -101,3 +101,40 @@ def test_no_medication_a_rule_applies_to_is_never_partial() -> None:
     assert mr.run([OTHER], {}) == ([], False)
     assert not mr.applies("metformin-egfr", [OTHER])
     assert mr.applies("acei-arb-potassium", [LOSARTAN])
+
+
+# -------------------------------------------------------------------------------- evaluate
+def test_evaluate_lists_every_rule_run_with_what_it_read() -> None:
+    labs = {mr.EGFR: egfr("60", "40"), mr.POTASSIUM: potassium("4.4", "4.6")}
+    alerts, partial, evaluated = mr.evaluate([LISINOPRIL, METFORMIN, OTHER], labs)
+    assert partial is False
+    by_rule = {e.rule_id: e for e in evaluated}
+    assert list(by_rule) == ["metformin-egfr", "acei-arb-potassium", "acei-arb-egfr-fall"]
+    assert {r for r, e in by_rule.items() if e.fired} == {a.rule_id for a in alerts} == {
+        "metformin-egfr", "acei-arb-egfr-fall"}
+    assert by_rule["metformin-egfr"].medications == (METFORMIN,)
+    assert [v.value for v in by_rule["metformin-egfr"].labs] == [Decimal(40)]  # the latest
+    assert [v.value for v in by_rule["acei-arb-egfr-fall"].labs] == [Decimal(60), Decimal(40)]
+    potassium_rule = by_rule["acei-arb-potassium"]
+    assert not potassium_rule.fired and potassium_rule.medications == (LISINOPRIL,)
+    assert [v.value for v in potassium_rule.labs] == [Decimal("4.6")]
+    assert potassium_rule.source_text == "FDA label"
+
+
+def test_evaluate_lists_a_rule_with_nothing_to_look_at_as_reading_nothing() -> None:
+    _, partial, evaluated = mr.evaluate([OTHER], {})
+    assert partial is False
+    assert [(e.rule_id, e.fired, e.medications, e.labs) for e in evaluated] == [
+        (rule, False, (), ()) for rule in mr.RULES]
+
+
+def test_evaluate_leaves_out_a_rule_whose_input_cant_be_read() -> None:
+    _, partial, evaluated = mr.evaluate([METFORMIN], {mr.EGFR: None})
+    assert partial is True
+    assert "metformin-egfr" not in {e.rule_id for e in evaluated}
+
+
+def test_evaluate_reads_no_result_in_another_unit() -> None:
+    _, _, evaluated = mr.evaluate([METFORMIN], {mr.EGFR: egfr("40", unit="mg/dL")})
+    [metformin] = [e for e in evaluated if e.rule_id == "metformin-egfr"]
+    assert not metformin.fired and metformin.labs == () and metformin.medications == (METFORMIN,)

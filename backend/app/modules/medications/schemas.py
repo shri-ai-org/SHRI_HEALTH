@@ -8,7 +8,7 @@ Built by Vimal under D97, reviewed by Thulasi as the medications owner.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -104,11 +104,27 @@ class MedicationRuleAlert(Out):
     source: GuidanceSource
 
 
+class MedicationRuleInput(Out):
+    """One record a medication rule read (#550)."""
+    resource_type: Literal["MedicationRequest", "Observation"]
+    resource_id: UUID
+    effective_date: date | None = None
+
+
+class MedicationRuleEvaluation(Out):
+    """One medication rule as it ran: whether it fired, and the records it read (#550)."""
+    rule_id: str
+    fired: bool
+    inputs: list[MedicationRuleInput]
+    source: GuidanceSource
+
+
 class MedicationRuleAlertList(Out):
     patient_id: UUID
     evaluated_at: datetime
     alerts: list[MedicationRuleAlert]
     partial: bool
+    evaluated: list[MedicationRuleEvaluation] = Field(default_factory=list)
 
 
 class MedicationList(Out):
