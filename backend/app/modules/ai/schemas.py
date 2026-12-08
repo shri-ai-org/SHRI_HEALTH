@@ -199,6 +199,8 @@ class NoteDraftCreate(Closed):
     encounter_id: UUID | None = None
     dictation: Annotated[str, StringConstraints(min_length=1, max_length=20000)] | None = None
     template_id: UUID
+    #: "Prepare today's note" (D127, #519): the patient's chart as context only.
+    include_chart_history: bool = False
 
 
 class AiSuggestionDecision(Closed):
