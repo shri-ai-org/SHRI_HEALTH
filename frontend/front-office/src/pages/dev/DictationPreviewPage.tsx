@@ -9,7 +9,7 @@ export function DictationPreviewPage() {
   const [value, setValue] = useState('')
   return (
     <div>
-      <PageHeader eyebrow="Dev preview" title="Dictation field" subtitle="Voice input for free-text boxes (D126). Nothing here is sent or stored." />
+      <PageHeader eyebrow="Dev preview" title="Dictation field" subtitle="Voice input for free-text boxes (D126). Spoken words are processed by your browser's speech service." />
       <div className="mt-5 max-w-[40rem]">
         <Card>
           <CardBody>
