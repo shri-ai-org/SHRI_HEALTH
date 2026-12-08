@@ -212,6 +212,19 @@ describe('Copilot dashboard mode (#508)', () => {
     return { asked }
   }
 
+  it('draws a history search: the criteria, a line per term it can’t search, and how to widen zero matches', async () => {
+    const filter = { conditions: [{ code: 'E11', display: 'Type 2 diabetes mellitus' }], labs: [{ code: '4548-4', display: 'Hemoglobin A1c', from: '2025-01-01' }] }
+    renderDashboard({ kind: 'ok', answer: dash({ intent: 'history-search', blocks: [{ type: 'criteria', filter, unmapped: [{ term: 'over 65 (age)', kind: 'age' }] }] as never }) })
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'What’s pending for me?' }))
+    })
+    expect(screen.getByRole('list', { name: 'Searched for' }).textContent).toContain('Type 2 diabetes mellitus')
+    expect(screen.getByText('I can’t search by age yet; showing all matches for the rest.')).toBeTruthy()
+    expect(screen.getByText('No patients match these criteria. To find more, remove a criterion or widen the dates.')).toBeTruthy()
+    expect(screen.queryByText('Not in the chart.')).toBeNull()
+    expect(await axeViolations()).toEqual([])
+  })
+
   it('says "Looking it up…" while it waits, since no chart is open', async () => {
     renderDashboard(new Promise(() => undefined))
     const starter = await screen.findByRole('button', { name: 'What’s pending for me?' })
