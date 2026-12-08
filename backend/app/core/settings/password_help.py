@@ -11,12 +11,17 @@ at startup by OpenBaoSource) or the environment, never from a file in the reposi
 keeps them out of every repr, log line and error.
 """
 
+from typing import Literal
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings
 
 
 class PasswordHelpFields(BaseSettings):
     password_help: bool = False
+    # Where requests are kept: "memory" (the stand-in, lost on restart) until Anand's
+    # admin.password_reset_request lands, then "postgres" (password_help_sql.py).
+    password_help_store: Literal["memory", "postgres"] = "memory"  # noqa: S105 (not a secret)
     # The staff realm's service account for password help (keycloak_realm, keycloak_internal_url).
     password_help_admin_client_id: str = "shri-password-help"  # noqa: S105 (a client ID)
     password_help_admin_client_secret: SecretStr | None = None

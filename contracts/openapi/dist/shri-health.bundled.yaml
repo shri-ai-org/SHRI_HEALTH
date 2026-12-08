@@ -21950,6 +21950,42 @@ paths:
                         source:
                           text: FDA label
                           citation: Metformin hydrochloride label, Dosage and Administration, renal impairment
+                    evaluated:
+                      - ruleId: metformin-egfr
+                        fired: true
+                        inputs:
+                          - resourceType: MedicationRequest
+                            resourceId: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
+                            effectiveDate: '2026-09-15'
+                          - resourceType: Observation
+                            resourceId: 8c9d0e1f-2a3b-4c4d-8e5f-6a7b8c9d0e1f
+                            effectiveDate: '2026-11-24'
+                        source:
+                          text: FDA label
+                          citation: Metformin hydrochloride label, Dosage and Administration, renal impairment
+                noneFired:
+                  summary: The rules ran and none fired (eGFR 79)
+                  value:
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    evaluatedAt: '2026-12-01T16:00:00Z'
+                    partial: false
+                    alerts: []
+                    evaluated:
+                      - ruleId: metformin-egfr
+                        fired: false
+                        inputs:
+                          - resourceType: MedicationRequest
+                            resourceId: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
+                            effectiveDate: '2026-09-15'
+                          - resourceType: Observation
+                            resourceId: 9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a
+                            effectiveDate: '2026-09-15'
+                        source:
+                          text: FDA label
+                          citation: Metformin hydrochloride label, Dosage and Administration, renal impairment
+                      - ruleId: acei-arb-potassium
+                        fired: false
+                        inputs: []
         '401':
           $ref: '#/components/responses/Unauthorized'
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
@@ -40946,6 +40982,60 @@ components:
           $ref: '#/components/schemas/GuidanceSource'
           description: The public-domain source the rule follows.
           x-phi: none
+    MedicationRuleInput:
+      description: One record a medication rule read.
+      type: object
+      required:
+        - resourceType
+        - resourceId
+      properties:
+        resourceType:
+          type: string
+          maxLength: 32
+          x-extensible-enum:
+            - MedicationRequest
+            - Observation
+            - Condition
+            - AllergyIntolerance
+          description: The FHIR resource type of the record.
+          x-phi: none
+        resourceId:
+          $ref: '#/components/schemas/Id'
+          description: The record.
+          x-phi: internal-id
+        effectiveDate:
+          $ref: '#/components/schemas/Date'
+          description: The record's clinical date (a result's effective date, a medication's authored date), in the facility's time zone.
+          x-phi: clinical
+    MedicationRuleEvaluation:
+      description: 'One medication rule as it ran: whether it fired, and the records it read (D127, D99).'
+      type: object
+      required:
+        - ruleId
+        - fired
+        - inputs
+      properties:
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: The rule, as in `MedicationRuleAlert.ruleId` (for example `metformin-egfr`).
+          x-phi: none
+        fired:
+          type: boolean
+          description: True when the rule produced an alert in `alerts`.
+          x-phi: none
+        inputs:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/MedicationRuleInput'
+          description: The records the rule read (for example the medication and the eGFR result it compared). Empty when the rule found nothing it applies to.
+          x-phi: clinical
+        source:
+          $ref: '#/components/schemas/GuidanceSource'
+          description: The guidance the rule follows.
+          x-phi: none
     MedicationRuleAlertList:
       description: The medication rules' results for one patient (D127).
       type: object
@@ -40974,6 +41064,13 @@ components:
           type: boolean
           description: True when some rules were not run because the caller may not read their inputs.
           x-phi: none
+        evaluated:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/MedicationRuleEvaluation'
+          description: 'Every rule that ran for this patient, whether or not it fired, each with the records it read (D127: the Copilot''s "Checked: no concerns found by <rules>, using <records>" line cites them). Rules left out because the caller may not read their inputs are not listed (see `partial`). Additive (5 Dec 2026); filled by the medications service whenever the rules run.'
+          x-phi: clinical
     PrescriptionStatus:
       description: '`draft` (editable), `active` (signed and sent), `cancelled`, `completed`, `entered-in-error`. A signed prescription is locked.'
       type: string

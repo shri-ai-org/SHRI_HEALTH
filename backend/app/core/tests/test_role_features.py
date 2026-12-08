@@ -13,17 +13,19 @@ from fastapi.testclient import TestClient
 from app.core import role_features
 from app.core.deps import CurrentUser, current_user
 from app.core.errors import install_error_handlers
+from app.core.permissions import ROLE_PERMISSIONS
 from app.core.role_features import DefaultSwitches, require_feature, set_switches
 
 CLINIC = uuid4()
 
 
-def _app(roles: set[str], user_id: UUID | None = None) -> TestClient:
+def _app(roles: set[str], user_id: UUID | None = None,
+         feature: str = "history-search") -> TestClient:
     app = FastAPI()
     install_error_handlers(app)
     app.state.db = None  # the denial audit is skipped without a database (core/audit.py)
 
-    @app.get("/search", dependencies=[Depends(require_feature("history-search"))])
+    @app.get("/search", dependencies=[Depends(require_feature(feature))])
     async def search() -> dict[str, str]:
         return {"ok": "yes"}
 
@@ -97,3 +99,40 @@ def test_a_refused_role_uses_none_of_the_limit() -> None:
 def test_an_unknown_feature_fails_at_import_time() -> None:
     with pytest.raises(ValueError, match="Unknown feature"):
         require_feature("no-such-feature")
+
+
+def test_the_assistant_defaults_are_d128s_clinical_roles() -> None:
+    assert role_features.FEATURE_DEFAULTS["assistant"] == {"MD", "APP", "RN", "MA"}
+    # Every default role can ask at all (chart-questions:create); FD can too, for scheduling
+    # answers, but the assistant stays off for it until the admin switches it on.
+    asking = {role for role, granted in ROLE_PERMISSIONS.items()
+              if "chart-questions:create" in granted}
+    assert role_features.FEATURE_DEFAULTS["assistant"] < asking and "FD" in asking
+
+
+@pytest.mark.parametrize("role", ["MD", "APP", "RN", "MA"])
+def test_the_assistant_is_on_for_its_default_roles(role: str) -> None:
+    assert _app({role}, feature="assistant").get("/search").status_code == 200
+
+
+@pytest.mark.parametrize("role", ["FD", "ADM", "BIL", "CO", "DSP"])
+def test_the_assistant_is_off_for_every_other_role(role: str) -> None:
+    answer = _app({role}, feature="assistant").get("/search")
+    assert answer.status_code == 403
+    assert answer.json()["code"] == "permission-denied"
+
+
+def test_the_assistant_has_no_hourly_limit() -> None:
+    client = _app({"MD"}, feature="assistant")
+    for _ in range(31):
+        assert client.get("/search").status_code == 200
+
+
+def test_a_clinic_can_switch_the_assistant_on_or_off_for_a_role() -> None:
+    class FrontDeskOnNurseOff:
+        async def enabled_roles(self, tenant_id: UUID, feature: str) -> frozenset[str] | None:
+            return frozenset({"MD", "FD"}) if feature == "assistant" else None
+
+    set_switches(FrontDeskOnNurseOff())
+    assert _app({"FD"}, feature="assistant").get("/search").status_code == 200
+    assert _app({"RN"}, feature="assistant").get("/search").status_code == 403
