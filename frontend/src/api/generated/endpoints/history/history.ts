@@ -25,6 +25,7 @@ import type {
   AllergyList,
   AllergyPatch,
   BadRequestResponse,
+  CareGapList,
   ConflictResponse,
   FamilyHistory,
   FamilyHistoryCreate,
@@ -147,6 +148,69 @@ export const getPatientTimeline = async (patientId: Id,
     params?: GetPatientTimelineParams, options?: Parameters<typeof apiFetch>[1]): Promise<getPatientTimelineResponse> => {
 
   return apiFetch<getPatientTimelineResponse>(getGetPatientTimelineUrl(patientId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listCareGapsResponse200 = {
+  data: CareGapList
+  status: 200
+}
+
+export type listCareGapsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listCareGapsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listCareGapsResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listCareGapsResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listCareGapsResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listCareGapsResponseSuccess = (listCareGapsResponse200) & {
+  headers: Headers;
+};
+export type listCareGapsResponseError = (listCareGapsResponse401 | listCareGapsResponse403 | listCareGapsResponse404 | listCareGapsResponse429 | listCareGapsResponse500) & {
+  headers: Headers;
+};
+
+export type listCareGapsResponse = (listCareGapsResponseSuccess | listCareGapsResponseError)
+
+export const getListCareGapsUrl = (patientId: Id,) => {
+
+
+
+
+  return `/patients/${patientId}/care-gaps`
+}
+
+/**
+ * Care gaps (D127): the fixed care-gap rules (`admin.care_gaps()`, #484) run on the chart: for diabetes, HbA1c every 6 months; urine albumin-creatinine ratio, kidney function, eye exam, foot exam and lipids every 12 months; blood pressure at every visit; preventive, the influenza vaccine yearly (CDC/ACIP), the pneumococcal vaccine from 65 and colorectal screening from 45 to 75 (USPSTF). **Fixed rules in code, each with its tests; never AI** (D99): the Copilot only explains their results (`createChartQuestion` with `care-gaps`) and never adds, ranks or suppresses one. Each rule that applies is returned with its status, why it applies, when it was last and is next due, the records behind it, its public-domain source and its review status; the ADA Standards of Care are not used. Computed on every read; nothing is stored. Entered-in-error records never count. Intervals are confirmed by the clinical advisors (Q38). **Each rule reads its inputs through their own module's service with the caller's permissions, facility scope and restricted-chart check** (for example results need `results:read`, procedures and immunizations their own read permissions); a rule whose inputs the caller may not read is not run, is left out, and the list says `partial: true`. A gap never reveals a record the caller could not open directly.
+ * @summary Run the care-gap rules on a patient's chart
+ */
+export const listCareGaps = async (patientId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<listCareGapsResponse> => {
+
+  return apiFetch<listCareGapsResponse>(getListCareGapsUrl(patientId),
   {
     ...options,
     method: 'GET'

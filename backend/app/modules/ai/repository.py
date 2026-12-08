@@ -22,6 +22,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import TENANT_ID_INFO_KEY, session_user_id
+from app.db.models import systems
 from app.db.models.admin.ai import (
     AIFeatureSetting,
     AIRequest,
@@ -168,6 +169,8 @@ class AIRepository(Protocol):
     async def practitioner_of_user(self, db: AsyncSession, user_id: UUID) -> UUID | None: ...
 
     async def month_usage(self, db: AsyncSession) -> list[Usage]: ...
+
+    async def clinic_time_zone(self, db: AsyncSession) -> str: ...
 
     async def decision_record(self, db: AsyncSession, suggestion_id: UUID
                               ) -> DecisionRecord | None: ...
@@ -350,6 +353,10 @@ class SqlAIRepository:
         rows = (await db.execute(_MONTH_USAGE)).mappings().all()
         return [Usage(r["model_name"], int(r["tokens_in"]), int(r["tokens_out"])) for r in rows]
 
+    async def clinic_time_zone(self, db: AsyncSession) -> str:
+        """The clinic's IANA time zone (``admin.tenant.timezone``; RLS shows only its own)."""
+        return str((await db.execute(_CLINIC_ZONE)).scalar_one())
+
     async def decision_record(self, db: AsyncSession, suggestion_id: UUID
                               ) -> DecisionRecord | None:
         """Who decided a suggestion, when, and what they wrote (the rejection reason, the
@@ -405,6 +412,12 @@ LEFT JOIN clinical.composition_section cs
 WHERE s.id = ANY(CAST(:ids AS uuid[]))
 """)
 _TENANT = text("SELECT ai_enabled, updated_at FROM admin.tenant")
+_CLINIC_ZONE = text("SELECT timezone FROM admin.tenant")
+_LOINC_UNITS = text("""
+SELECT p.value FROM admin.concept c
+JOIN admin.code_system s ON s.id = c.code_system_id
+JOIN admin.concept_property p ON p.concept_id = c.id AND p.property = 'example_ucum_units'
+WHERE s.uri = :system AND c.code = :code AND c.is_active""")
 _TENANT_LOCKED = text("SELECT ai_enabled, updated_at FROM admin.tenant FOR UPDATE")
 # shri_app may update ai_enabled (a column grant), not updated_at: the settings' ETag covers the
 # switch's value, which is what a second admin's PUT must not overwrite unseen.
@@ -474,3 +487,12 @@ FROM admin.ai_suggestion s
 LEFT JOIN admin.app_user u ON u.id = s.decided_by_user_id
 WHERE s.id = :id
 """)
+
+
+async def loinc_units(db: AsyncSession, code: str) -> tuple[str, ...]:
+    """A LOINC code's example UCUM units in our table (the loader's ``example_ucum_units``, the
+    release's EXAMPLE_UCUM_UNITS, #546), each once; LOINC separates several with ";"."""
+    values = (await db.execute(_LOINC_UNITS, {"system": systems.LOINC, "code": code})
+              ).scalars().all()
+    return tuple(dict.fromkeys(u.strip() for v in values for u in str(v).split(";")
+                               if u.strip()))

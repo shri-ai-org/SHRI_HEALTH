@@ -45,6 +45,7 @@ from app.db.models.enums import AIConfidence, AIDecision, AIFeature, AIRequestSt
 from . import calls
 from .differentials import ChartCheck, VisitChart, VisitReader, lines_of
 from .output import DROP, prune
+from .prompts import system_message
 from .repository import AIRepository, SuggestionHead, SuggestionRecord
 from .schemas import (
     AiSourceLink,
@@ -110,7 +111,7 @@ def render(found: VisitChart, context: str | None) -> list[dict[str, str]]:
         "The chart:\n" + (chart or "(nothing recorded)"),
         "Not available: " + "; ".join(found.chart.unavailable) + "."
         if found.chart.unavailable else "") if p)
-    return [{"role": "system", "content": VISIT_SUMMARY_V1}, {"role": "user", "content": body}]
+    return [system_message(VISIT_SUMMARY_V1), {"role": "user", "content": body}]
 
 
 def keep(raw: Any, lines: tuple[ChartLine, ...]) -> tuple[list[dict[str, Any]], bool] | None:

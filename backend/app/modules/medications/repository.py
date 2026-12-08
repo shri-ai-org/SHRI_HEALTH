@@ -201,6 +201,11 @@ class MedicationRepository(Protocol):
         ...
     async def alert_prescription(self, db: AsyncSession, alert_id: UUID) -> UUID | None: ...
     async def safety_facts(self, db: AsyncSession, row: PrescriptionRow) -> SafetyFacts: ...
+    async def drug_ingredients(self, db: AsyncSession, codes: Iterable[str]
+                               ) -> dict[str, frozenset[str]]: ...
+    async def practice_time_zone(self, db: AsyncSession) -> str:
+        """The clinic's first active facility's zone (D40), for dates without a facility."""
+        ...
 
     # writes, through Anand's helpers (no commit)
     async def record_medication(self, db: AsyncSession, data: fs.MedicationIn) -> UUID: ...
@@ -287,6 +292,10 @@ FROM clinical.medication_request m
 # here (intent order); drafts, unsigned orders and entered-in-error entries never.
 _ON_THE_LIST = """((m.intent = 'plan' AND m.reported_boolean)
        OR (m.intent = 'order' AND m.ext_signed_at IS NOT NULL))"""
+# The clinic's zone for dates with no facility of their own (as the portal's summaries, D40).
+_ZONE = text("SELECT timezone FROM admin.facility WHERE is_active ORDER BY code, id LIMIT 1")
+DEFAULT_ZONE = "UTC"
+
 _LIST = text(_LIST_COLUMNS + """
 WHERE m.subject_patient_id = :patient AND m.status = ANY(:statuses) AND """ + _ON_THE_LIST + """
 ORDER BY (m.status = 'active') DESC, coalesce(m.ext_signed_at, m.authored_on, m.created_at) DESC,
@@ -606,6 +615,14 @@ class SqlMedicationRepository:
         found: UUID | None = (await db.execute(_ALERT_PRESCRIPTION, {"id": alert_id})
                               ).scalar_one_or_none()
         return found
+
+    async def drug_ingredients(self, db: AsyncSession, codes: Iterable[str]
+                               ) -> dict[str, frozenset[str]]:
+        return await ingredients(db, codes)
+
+    async def practice_time_zone(self, db: AsyncSession) -> str:
+        found = (await db.execute(_ZONE)).scalar_one_or_none()
+        return str(found) if found else DEFAULT_ZONE
 
     async def safety_facts(self, db: AsyncSession, row: PrescriptionRow) -> SafetyFacts:
         allergy_rows = (await db.execute(_ALLERGIES, {"patient": row.patient_id,
