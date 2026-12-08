@@ -1,10 +1,10 @@
 """Where password-help requests are kept (D123): the repository's final signature, and the
 in-memory STAND-IN used until Anand's table `admin.password_reset_request` exists.
 
-**The stand-in is the only implementation today.** `store_for()` is the one place that picks
-it; when the table and its repository land, that function returns the repository instead and
-nothing else in core changes. The stand-in keeps everything in this process's memory, so a
-restart forgets every request (acceptable on a demo server, where requests live 24 hours).
+**Two implementations; `store_for()` is the one place that picks.** The in-memory stand-in (the
+default) keeps everything in this process's memory, so a restart forgets every request
+(acceptable on a demo server, where requests live 24 hours). The Postgres store
+(password_help_sql.py) is chosen with PASSWORD_HELP_STORE=postgres once Anand's table lands.
 
 The agreed table, which the Protocol mirrors: id, tenant_id, realm (staff | patient),
 keycloak_subject (null for a request that matched no account), requested_at,
@@ -35,6 +35,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.db import Database
 
 Realm = Literal["staff", "patient"]
 Status = Literal["pending", "approved", "declined", "expired"]
@@ -177,7 +178,13 @@ class InMemoryPasswordResetStore:
                 self._by_hash.pop(row.status_token_hash, None)
 
 
-def store_for(settings: Settings) -> PasswordResetStore:
-    """The one place that picks the store: the stand-in until admin.password_reset_request and
-    its repository exist (Anand)."""
+def store_for(settings: Settings, db: Database | None = None) -> PasswordResetStore:
+    """The one place that picks the store: the in-memory stand-in by default; the Postgres store
+    (password_help_sql.py) with PASSWORD_HELP_STORE=postgres, once admin.password_reset_request
+    exists (Anand)."""
+    if settings.password_help_store == "postgres":  # noqa: S105 (a store name)
+        if db is None:
+            raise RuntimeError("PASSWORD_HELP_STORE=postgres needs the database")
+        from app.core.password_help_sql import SqlPasswordResetStore  # it imports this module
+        return SqlPasswordResetStore(db)
     return InMemoryPasswordResetStore()
