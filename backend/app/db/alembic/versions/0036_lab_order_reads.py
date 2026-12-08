@@ -19,16 +19,15 @@ Changes:
 No INSERT, UPDATE or DELETE on them, nothing else. The lab's answers are filed by /hooks/lab,
 as shri_app.
 
-Number: 0035 while #463 (0030), #482 (0033) and #484 (0034) are open drafts; it takes the next
-free number, and down_revision the head of main, when it is approved (#85, the agreed order).
+Number: 0036 on 0035 (#514's): numbers follow merge order (Anand, 5 Dec).
 
-Frozen SQL in sql_0035/:
+Frozen SQL in sql_0036/:
   01_grants.sql     as generated (gen_db_rules.INTEGRATION_READ_TABLES)
   02_policies.sql   hand-written, as 0005's integration_assigned_only is
   90_downgrade.sql  the policy dropped and the grants revoked
 
-Revision ID: 0035
-Revises: 0029
+Revision ID: 0036
+Revises: 0035
 Create Date: 2026-12-01
 """
 from __future__ import annotations
@@ -37,12 +36,12 @@ import pathlib
 
 from alembic import op
 
-revision = "0035"
-down_revision = "0029"
+revision = "0036"
+down_revision = "0035"
 branch_labels = None
 depends_on = None
 
-SQL_DIR = pathlib.Path(__file__).with_name("sql_0035")
+SQL_DIR = pathlib.Path(__file__).with_name("sql_0036")
 
 
 def upgrade() -> None:

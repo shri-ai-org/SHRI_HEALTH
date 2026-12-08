@@ -1,4 +1,4 @@
-"""Migration 0035: the partner worker reads what the LabOrder needs (the order's test, its lab and
+"""Migration 0036: the partner worker reads what the LabOrder needs (the order's test, its lab and
 the note to the performer), in its clinic only, and changes none of it (Thulasi on #85). Of the
 clinic's notes it sees only those on orders (integration_order_notes_only, Thulasi's review).
 
@@ -36,7 +36,7 @@ M = MAPPERS
 NOTE = "Synthetic note to the lab."
 CONDITION_NOTE = "Synthetic note on a problem."
 
-#: The three tables 0035 opens (gen_db_rules.INTEGRATION_READ_TABLES): a column and which of
+#: The three tables 0036 opens (gen_db_rules.INTEGRATION_READ_TABLES): a column and which of
 #: the clinic's rows it should find there.
 READS = {
     "admin.lab_provider": ("id", "lab"),
