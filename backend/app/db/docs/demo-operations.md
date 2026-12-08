@@ -43,7 +43,7 @@ The demo clinic is in San Jose (`America/Los_Angeles`). Its day starts at midnig
 Right after a reset, before any dry run or rehearsal (a dry run's new patient makes the patient-count line fail). On the server, as the master user, read-only, inside the API container. Follow the deploy kit for loading the settings file and exporting `SERVER_CHECK_DATABASE_URL`; the URL is never printed. Then:
 
 ```bash
-python -m app.db.tools.server_check --patients 512 --demo
+python -m app.db.tools.server_check --patients 519 --demo
 ```
 
 Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with what to do. Who fixes it:
@@ -55,7 +55,7 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | row security on and forced on every clinic table | `0` | A table without forced RLS | Anand |
 | collation C.UTF-8 (D33) | `C.UTF-8` | The database was created wrongly | Thulasi (image), Anand |
 | no service role bypasses row security | `0` | A role was altered | Thulasi |
-| demo patients loaded | `512` | The seed didn't run, or a dry run added a patient | Reset |
+| demo patients loaded | `519` (the 12 shown patients, the 500 and demo data pack 2's 7) | The seed didn't run, or a dry run added a patient | Reset |
 | both AI features on in the demo clinic | `2` | Someone switched one off | Switch it on as demo.admin, or reset |
 | the demo clinic's time zone | `America/Los_Angeles` | `up` ran without a reset | Reset |
 | the demo clinic's main office's time zone | `America/Los_Angeles` | The same | Reset |
@@ -72,13 +72,19 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | history patients short of their imaging reports | `0` | The same | The same |
 | history patients short of their vital signs | `0` | The same | The same |
 | the alert scenarios (James aspirin; Robert amoxicillin and metformin) | `3` | The same | The same |
+| Robert Miller has 8 HbA1c values | `8` | A seed older than his 2023–2025 story (1 Dec), or `up` only | Reset |
+| Robert Miller has 4 open care gaps as of the demo day | `4` (on 15 Dec 2026, the demo day: eye exam, urine ACR, foot exam, influenza vaccine); `SKIP … n/a: care_gaps not installed (#484)` until #484 is merged | The same | Reset; if it stays, Anand |
+| the history-search patients' lab reports (demo data pack 2) | `46` | A reset before 11 Dec 2026 (the pack's last visit is 10 Dec and is never written ahead of time), or `up` only | Reset on or after 11 Dec |
+| Robert Miller's metformin is a signed order, sent and filled (only with `cohort.ROBERT_CLINIC_RX` on) | `1` | A seed older than the switch, or `up` only | Reset |
+| demo.doctor's open unsigned notes and results to review | `1 and 1` | A rehearsal signed Sandra Coleman's note or acknowledged her HbA1c, or a reset before 11 Dec | Reset on or after 11 Dec |
+| demo.doctor's visits in the 30 days before and after the demo day | `4 and 4` | A reset before 11 Dec (the last past visits are not written yet) | Reset on or after 11 Dec |
 
 ## The shown patients
 
 | Patient | What's there |
 |---|---|
 | **Kaia401 Lindgren118** | The demo visit's new patient, booked right after Linda; demo.patient's portal account |
-| **Robert Miller** | Diabetes, hypertension, high cholesterol; amoxicillin allergy; metformin, lisinopril, atorvastatin; 11 lab reports |
+| **Robert Miller** | The clinician AI workspace's patient: three years of diabetes, hypertension and high cholesterol care (eight visits from November 2023); amoxicillin allergy; metformin, lisinopril, atorvastatin; 25 lab reports, 8 HbA1c values (2 point-of-care); a foot exam (2023), an eye exam (2024), a colonoscopy (2019), influenza (Oct 2025) and PCV20 (2024) vaccines; 4 open care gaps on 15 Dec 2026 (the demo day) |
 | **Linda Thompson** | Chronic low back pain; 5 lab reports, a lumbar spine MRI; a portal account |
 | **James Wilson** | Asthma; aspirin allergy; 6 lab reports, a chest X-ray; a portal account |
 | **Patricia Davis** | Breast cancer on anastrozole; 8 lab reports, a mammogram and a bone density scan |
@@ -86,7 +92,25 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | **Maria Gonzalez** | COPD and knee osteoarthritis; 2 lab reports, a chest X-ray and knee X-rays; a portal account |
 | Emily Carter, Daniel Brooks, Sofia Ramirez, Michael Chen, Aisha Johnson | Registration and insurance only, no clinical history, by design |
 
-**Seeded results:** 42 studies for the six history patients, each ordered at a past visit and reported a few hours after collection. Lab results carry UCUM units, reference ranges and `H`/`L` flags. Imaging reports are text only: the impression plus the technique and findings, with no images. The screens show each code's short clinical name ("Lipid panel", "LDL cholesterol (calculated)"); the coding keeps the LOINC code and its long name.
+## Demo data pack 2: the history-search patients (`seed/cohort.py`)
+
+Seven more named, fictional patients of the demo doctor at the main office, for the patient search by history (D125), and the demo doctor's recent and upcoming work. Self-reviewed from public sources (CDC, NIH/NIDDK, USPSTF, FDA labels; D127); not a clinician review. They are not shown patients (no emergency contact). **Dates in the last and next month count from the demo day, 15 Dec 2026, never from the reset day; a reset before 11 Dec leaves the last visits out** (they are never written ahead of time): Sandra Coleman's 10 Dec visit stays a booked appointment, with no note, result or inbox item.
+
+| Patient | What's there | Searches it shows |
+|---|---|---|
+| **Harold Foster**, 70 | Type 2 diabetes (E11.65), metformin; HbA1c 9.6% in Oct 2025, down to 7.4% on 24 Nov | Type 2 diabetes with an HbA1c over 9 in 2025; on metformin |
+| **Yolanda Ortiz**, 55 | Type 2 diabetes; metformin stopped in 2024 (diarrhea), glipizide; HbA1c 10.2% then 9.3% in 2025 | HbA1c over 9 in 2025; not "on metformin, active only" |
+| **Walter Hughes**, 76 | Type 2 diabetes with chronic kidney disease (E11.22, I12.9, N18.9 since Jun 2026; E11.9 and I10 before, resolved); eGFR 49, 44, 42, 38 (1 Dec); metformin reduced to 500 mg twice daily after a documented review | eGFR under 45; diabetes and metformin and eGFR under 45 |
+| **Diane Wallace**, 64 | Type 2 diabetes since Feb 2025 (HbA1c 9.4%, confirmed 9.2%), metformin; latest 2025 HbA1c 8.1%; eGFR 56 | Over 9 in 2025 only when every result counts; eGFR under 60, not under 45 |
+| **Raymond Russell**, 58 | No diabetes (HbA1c 5.5%); seen for chest pain with exertion on 17 Nov | Visit reason "chest pain" |
+| **Sandra Coleman**, 47 | Prediabetes (R73.03, not under E11); her 10 Dec note **unsigned** and her HbA1c 5.8% **to acknowledge** | Left out of every diabetes search |
+| **Tyler Simmons**, 34 | Type 1 diabetes (E10.65), insulin; HbA1c 9.2% in Aug 2025 | HbA1c over 9 in 2025, but not "type 2 diabetes and HbA1c over 9" |
+
+- **Robert Miller's metformin, behind one switch, `cohort.ROBERT_CLINIC_RX`, off until Vimal says yes** (#85, 7351138129). Off, his medicines are exactly as the history writes them (a reported entry). On, it becomes a prescription written at his 15 Sep 2026 visit (90 days, no refills, the Demo Pharmacy; NewRx accepted, filled 19 Sep), still one metformin on his list, so the duplicate warning and the alert-scenarios line are unchanged, and a renewal is due on the demo day. Flipping it needs a reset.
+- **Bookings:** past visits with demo.doctor on 17 Nov, 24 Nov, 1 Dec and 10 Dec; revisits booked on 22 Dec (Raymond Russell), 29 Dec (Yolanda Ortiz), 6 Jan (Diane Wallace) and 12 Jan (Robert Miller). Nothing on the demo day, so today's visits and Linda Thompson's first place are unchanged.
+- **Results to review:** every seeded report is acknowledged ("reviewed") by demo.doctor one business day after it was issued, except Sandra Coleman's HbA1c.
+
+**Seeded results:** 69 studies for the six history patients, each ordered at a past visit and reported a few hours after collection; Robert Miller's two point-of-care HbA1c tests ten minutes after, by the practice, and the draws his notes quote on the morning of the visit, reported before the note is signed. Lab results carry UCUM units, reference ranges and `H`/`L` flags. Imaging reports are text only: the impression plus the technique and findings, with no images. The screens show each code's short clinical name ("Lipid panel", "LDL cholesterol (calculated)"); the coding keeps the LOINC code and its long name.
 
 ## The three alert scenarios (prescribing, as demo.doctor)
 

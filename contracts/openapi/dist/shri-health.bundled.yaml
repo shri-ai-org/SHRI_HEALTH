@@ -15481,7 +15481,7 @@ paths:
     post:
       operationId: createNoteDraft
       summary: Draft a note from a transcript or from dictated text
-      description: 'AI-01 (inventory #110; FRS §3.4; VD-G11): turns a visit into a **draft** note on its encounter, from a note template. The visit comes either from a transcription (`transcriptionId`) or as text the clinician dictated or typed on the consultation screen (`encounterId` with `dictation`); send exactly one of the two. The dictated text is used for this draft only and is not stored: the request record keeps its hash. Returns `202` and an operation of kind `ai.note-draft`; its result is the draft note (`GET /notes/{noteId}`), made through the same notes service as `POST /encounters/{encounterId}/notes`, with the caller as author. The gateway sends only the visit text, the template''s sections and what the caller may read of the patient''s allergies, medications and diagnoses, checks the output against the prompt''s schema, and drops anything outside it; a section the visit says nothing about stays empty (unknown stays unknown). Each filled section has `entrySource: ai-generated`, `aiDecision: pending` and its `aiSuggestion` (confidence band, rationale, and links to the transcript segments it came from; a draft from dictation has no segments, so its sections are `no-source`). The note cannot be signed until every AI section is accepted, edited or rejected (`POST /ai/suggestions/{suggestionId}/decision`); AI never signs. Allowed while the encounter is `arrived`, `triaged` or `in-progress`, which then moves to `in-progress`. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected` (the output failed validation), and can be cancelled while it runs. Refused with `409 feature-disabled` while AI or `ambient-documentation` is off for the clinic. With `includeChartHistory` (D127) it also reads the interval history since the previous visit (signed notes, results, medication changes, diagnoses), each through its own module''s service with the caller''s permissions, facility scope and restricted-chart check, never more than the caller may read; it then also needs `chart-summary` on.'
+      description: 'AI-01 (inventory #110; FRS §3.4; VD-G11): turns a visit into a **draft** note on its encounter, from a note template. The visit comes either from a transcription (`transcriptionId`) or as text the clinician dictated or typed on the consultation screen (`encounterId` with `dictation`); send exactly one of the two. The dictated text is used for this draft only and is not stored: the request record keeps its hash. Returns `202` and an operation of kind `ai.note-draft`; its result is the draft note (`GET /notes/{noteId}`), made through the same notes service as `POST /encounters/{encounterId}/notes`, with the caller as author. The gateway sends only the visit text, the template''s sections and what the caller may read of the patient''s allergies, medications and diagnoses, checks the output against the prompt''s schema, and drops anything outside it; a section the visit says nothing about stays empty (unknown stays unknown). Each filled section has `entrySource: ai-generated`, `aiDecision: pending` and its `aiSuggestion` (confidence band, rationale, and links to the transcript segments it came from; a draft from dictation has no segments, so its sections are `no-source`). The note cannot be signed until every AI section is accepted, edited or rejected (`POST /ai/suggestions/{suggestionId}/decision`); AI never signs. Allowed while the encounter is `arrived`, `triaged` or `in-progress`, which then moves to `in-progress`. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected` (the output failed validation), and can be cancelled while it runs. Refused with `409 feature-disabled` while AI or `ambient-documentation` is off for the clinic. With `includeChartHistory` (D127, "prepare today''s note") the model also gets the patient''s chart as context for today''s draft, each source read through its own module''s service with the caller''s permissions, facility scope and restricted-chart check, never more than the caller may read; today''s content still comes only from the transcript or dictation, and it then also needs `chart-summary` on.'
       tags:
         - ai
       x-owner: vimal
@@ -21950,6 +21950,42 @@ paths:
                         source:
                           text: FDA label
                           citation: Metformin hydrochloride label, Dosage and Administration, renal impairment
+                    evaluated:
+                      - ruleId: metformin-egfr
+                        fired: true
+                        inputs:
+                          - resourceType: MedicationRequest
+                            resourceId: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
+                            effectiveDate: '2026-09-15'
+                          - resourceType: Observation
+                            resourceId: 8c9d0e1f-2a3b-4c4d-8e5f-6a7b8c9d0e1f
+                            effectiveDate: '2026-11-24'
+                        source:
+                          text: FDA label
+                          citation: Metformin hydrochloride label, Dosage and Administration, renal impairment
+                noneFired:
+                  summary: The rules ran and none fired (eGFR 79)
+                  value:
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    evaluatedAt: '2026-12-01T16:00:00Z'
+                    partial: false
+                    alerts: []
+                    evaluated:
+                      - ruleId: metformin-egfr
+                        fired: false
+                        inputs:
+                          - resourceType: MedicationRequest
+                            resourceId: 6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d
+                            effectiveDate: '2026-09-15'
+                          - resourceType: Observation
+                            resourceId: 9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a
+                            effectiveDate: '2026-09-15'
+                        source:
+                          text: FDA label
+                          citation: Metformin hydrochloride label, Dosage and Administration, renal impairment
+                      - ruleId: acei-arb-potassium
+                        fired: false
+                        inputs: []
         '401':
           $ref: '#/components/responses/Unauthorized'
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
@@ -36985,7 +37021,7 @@ components:
           description: When it was made.
           x-phi: none
     NoteDraftCreate:
-      description: 'Body to draft a note (inventory #110), from a transcription or from dictated text. Send exactly one: `transcriptionId`, or `encounterId` with `dictation`. "Prepare today''s note" (D127) adds `includeChartHistory: true`, and may then send `encounterId` alone: the draft is filled from the interval history (the signed notes, results, medication changes and diagnoses since the patient''s previous visit), each section citing its records, plus the transcript or dictation when one is sent.'
+      description: 'Body to draft a note (inventory #110), from a transcription or from dictated text. Send exactly one: `transcriptionId`, or `encounterId` with `dictation`. "Prepare today''s note" (D127, as Vimal defined it on 3 Dec) is a draft of **today''s** consultation: from the transcription or the dictated text of this visit, with `includeChartHistory: true` adding the patient''s chart (recent signed notes, results, medications, diagnoses) as **context only**. Every statement about today comes from today''s transcript or dictation; the chart only informs it, and each section cites what it rests on. The doctor reviews, edits and signs it; AI never signs.'
       type: object
       additionalProperties: false
       required:
@@ -37012,7 +37048,7 @@ components:
         includeChartHistory:
           type: boolean
           default: false
-          description: True to fill the draft from the interval history since the previous visit as well (D127); each section it fills cites its records. With `encounterId`, `dictation` becomes optional. Every interval-history source is read within the caller's own request, through its own module's service, with the caller's permissions, facility scope and restricted-chart check (D37); a source the caller may not read is never read, and each read is audited as `ai`. Needs the `chart-summary` switch as well as `ambient-documentation`.
+          description: True to give the model the patient's chart (recent signed notes, results, medications, diagnoses) as context for today's draft (D127). Today's content still comes only from `transcriptionId` or `dictation`, one of which is required as always. Every chart source is read within the caller's own request, through its own module's service, with the caller's permissions, facility scope and restricted-chart check (D37); a source the caller may not read is never read, and each read is audited as `ai`. Needs the `chart-summary` switch as well as `ambient-documentation`.
           x-phi: none
     ChartSummaryCreate:
       description: 'Body to summarize a chart (inventory #111).'
@@ -40946,6 +40982,60 @@ components:
           $ref: '#/components/schemas/GuidanceSource'
           description: The public-domain source the rule follows.
           x-phi: none
+    MedicationRuleInput:
+      description: One record a medication rule read.
+      type: object
+      required:
+        - resourceType
+        - resourceId
+      properties:
+        resourceType:
+          type: string
+          maxLength: 32
+          x-extensible-enum:
+            - MedicationRequest
+            - Observation
+            - Condition
+            - AllergyIntolerance
+          description: The FHIR resource type of the record.
+          x-phi: none
+        resourceId:
+          $ref: '#/components/schemas/Id'
+          description: The record.
+          x-phi: internal-id
+        effectiveDate:
+          $ref: '#/components/schemas/Date'
+          description: The record's clinical date (a result's effective date, a medication's authored date), in the facility's time zone.
+          x-phi: clinical
+    MedicationRuleEvaluation:
+      description: 'One medication rule as it ran: whether it fired, and the records it read (D127, D99).'
+      type: object
+      required:
+        - ruleId
+        - fired
+        - inputs
+      properties:
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: The rule, as in `MedicationRuleAlert.ruleId` (for example `metformin-egfr`).
+          x-phi: none
+        fired:
+          type: boolean
+          description: True when the rule produced an alert in `alerts`.
+          x-phi: none
+        inputs:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/MedicationRuleInput'
+          description: The records the rule read (for example the medication and the eGFR result it compared). Empty when the rule found nothing it applies to.
+          x-phi: clinical
+        source:
+          $ref: '#/components/schemas/GuidanceSource'
+          description: The guidance the rule follows.
+          x-phi: none
     MedicationRuleAlertList:
       description: The medication rules' results for one patient (D127).
       type: object
@@ -40974,6 +41064,13 @@ components:
           type: boolean
           description: True when some rules were not run because the caller may not read their inputs.
           x-phi: none
+        evaluated:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/MedicationRuleEvaluation'
+          description: 'Every rule that ran for this patient, whether or not it fired, each with the records it read (D127: the Copilot''s "Checked: no concerns found by <rules>, using <records>" line cites them). Rules left out because the caller may not read their inputs are not listed (see `partial`). Additive (5 Dec 2026); filled by the medications service whenever the rules run.'
+          x-phi: clinical
     PrescriptionStatus:
       description: '`draft` (editable), `active` (signed and sent), `cancelled`, `completed`, `entered-in-error`. A signed prescription is locked.'
       type: string

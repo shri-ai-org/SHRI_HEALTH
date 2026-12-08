@@ -2,16 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../src/api/client'
 import type { ChartAnswer, LabTrend, SuggestedAction } from '../../src/api/generated/model'
-import { actionView, askCopilot, citedStatements, copilotOutcome, copilotSuggestions, POLL_LIMIT, seriesFromLabTrend } from './copilot'
+import { actionView, askAssistant, askCopilot, routeForAnswerLink, shownBlocks, citedStatements, copilotOutcome, copilotSuggestions, POLL_LIMIT, seriesFromLabTrend } from './copilot'
 
 // The Copilot's data layer (#491): the intent goes with the question, each refusal is its own
 // outcome, the answer is polled with a limit, and the lab trend is read from the stored values.
 
-const api = vi.hoisted(() => ({ create: vi.fn(), answer: vi.fn(), suggested: vi.fn(), operation: vi.fn() }))
+const api = vi.hoisted(() => ({ create: vi.fn(), answer: vi.fn(), suggested: vi.fn(), operation: vi.fn(), createA: vi.fn(), answerA: vi.fn() }))
 vi.mock('../../src/api/generated/endpoints/ai/ai', () => ({
   createChartQuestion: api.create,
   getChartAnswer: api.answer,
   listSuggestedQuestions: api.suggested,
+  createAssistantQuestion: api.createA,
+  getAssistantAnswer: api.answerA,
 }))
 vi.mock('../../src/api/generated/endpoints/platform/platform', () => ({ getOperation: api.operation }))
 
@@ -122,5 +124,44 @@ describe('the answer’s parts', () => {
     expect(actionView(fu, { prescriber: true })).toBe('hidden')
     expect(actionView({ ...fu, kind: 'order' }, { prescriber: true, encounterId: 'e1' })).toBe('read-only')
     expect(actionView({ ...fu, kind: 'referral' }, { prescriber: true, encounterId: 'e1' })).toBe('read-only')
+  })
+
+  it('with VITE_FEATURE_LAB_ORDERS an order is a draft for MD and APP on a visit, and says so without one', () => {
+    const order = { sequence: 2, kind: 'order', text: 'Urine albumin-creatinine ratio', canCreateDraft: true, orderableTestId: 't1', sources: [] } as unknown as SuggestedAction
+    expect(actionView(order, { prescriber: true, encounterId: 'e1', labOrders: true })).toBe('confirm')
+    expect(actionView(order, { prescriber: true, labOrders: true })).toBe('needs-visit')
+    expect(actionView(order, { prescriber: false, encounterId: 'e1', labOrders: true })).toBe('read-only')
+    expect(actionView({ ...order, canCreateDraft: false }, { prescriber: true, encounterId: 'e1', labOrders: true })).toBe('read-only')
+    expect(actionView({ ...order, orderableTestId: undefined } as SuggestedAction, { prescriber: true, encounterId: 'e1', labOrders: true })).toBe('read-only')
+    expect(actionView(order, { prescriber: true, encounterId: 'e1' })).toBe('read-only')
+  })
+})
+
+describe('dashboard mode', () => {
+  it('asks with no patient and reads the answer', async () => {
+    api.createA.mockResolvedValue(op('succeeded', { id: 'd1' }))
+    api.answerA.mockResolvedValue({ data: { id: 'd1', blocks: [] } })
+    expect(await askAssistant({ question: 'Summarize my day', intent: 'summarize-my-day' })).toEqual({ kind: 'ok', answer: { id: 'd1', blocks: [] } })
+    expect(api.createA.mock.calls[0][0]).toEqual({ question: 'Summarize my day', intent: 'summarize-my-day' })
+  })
+  it('a refusal is the same outcome as in patient mode', async () => {
+    api.createA.mockRejectedValue(problem(403, 'permission-denied'))
+    expect(await askAssistant({ question: 'Summarize my day' })).toEqual({ kind: 'switched-off' })
+  })
+  it('links open a patient or a visit by ID only; other records have no screen here', () => {
+    expect(routeForAnswerLink({ resourceType: 'Patient', resourceId: 'p 1' })).toBe('/patient/p%201')
+    expect(routeForAnswerLink({ resourceType: 'Encounter', resourceId: 'e1' })).toBe('/encounter/e1')
+    expect(routeForAnswerLink({ resourceType: 'Appointment', resourceId: 'a1' })).toBeNull()
+  })
+  it('shows cited text and non-empty blocks of known kinds only', () => {
+    const blocks = [
+      { type: 'text', text: 'cited', sources: [{ resourceType: 'Encounter', resourceId: 'e1' }] },
+      { type: 'text', text: 'uncited' },
+      { type: 'table', columns: ['A'], rows: [] },
+      { type: 'list', items: [{ text: 'x' }] },
+      { type: 'criteria', filter: {} },
+      { type: 'future-kind' },
+    ]
+    expect(shownBlocks({ blocks } as never).map((b) => b.type)).toEqual(['text', 'list', 'criteria'])
   })
 })

@@ -2,10 +2,13 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axeViolations } from '../../../../test/axe'
 import { PortalApiContext, type PortalApi } from '../../api/portalApi'
-import { forgetStatusToken, keepStatusToken, notYetConnected, passwordHelpOn, takeStatusToken, type PasswordHelpHandlers, type RequestOutcome, type StatusViewState } from '../../passwordHelp'
+import { connected, forgetStatusToken, keepStatusToken, passwordHelpOn, takeStatusToken, type PasswordHelpHandlers, type RequestOutcome, type StatusViewState } from '../../passwordHelp'
 import { PortalApp, resetAutoSignInForTests } from '../../PortalApp'
 import { PortalRouter } from '../../router'
 import { PasswordHelpRequestPage, PasswordHelpStatusPage, SENT_TEXT, SENT_TITLE } from './PasswordHelpPages'
+
+const gen = vi.hoisted(() => ({ request: vi.fn(), status: vi.fn() }))
+vi.mock('../../../../api/generated/endpoints/portal/portal', async (actual) => ({ ...(await actual<object>()), requestPortalPasswordHelp: gen.request, getPortalPasswordHelpStatus: gen.status }))
 import { SignInPage } from './SignInPage'
 
 // "Forgot password?" for patients (#85): the request form, the status page, the status token and
@@ -236,12 +239,19 @@ describe('the token helpers, the switch and the sign-in link', () => {
     expect(sessionStorage.getItem(KEY)).toBeNull()
   })
 
-  it('is off unless the build sets VITE_FEATURE_PASSWORD_HELP=on, and answers "unavailable" before the contract', async () => {
+  it('is off unless the build sets VITE_FEATURE_PASSWORD_HELP=on', () => {
     expect(passwordHelpOn()).toBe(false)
     vi.stubEnv('VITE_FEATURE_PASSWORD_HELP', 'on')
     expect(passwordHelpOn()).toBe(true)
-    expect(await notYetConnected.requestReset('example.patient')).toEqual({ kind: 'unavailable' })
-    expect(await notYetConnected.readStatus(TOKEN)).toEqual({ kind: 'ready', status: 'unavailable' })
+  })
+
+  it('calls the portal’s operations with the login and the status token in the body only', async () => {
+    gen.request.mockResolvedValueOnce({ data: { statusToken: TOKEN, expiresAt: '2026-12-04T05:00:00Z' } })
+    expect(await connected.requestReset('example.patient')).toEqual({ kind: 'accepted', statusToken: TOKEN })
+    expect(gen.request.mock.calls[0]?.[0]).toEqual({ login: 'example.patient' })
+    gen.status.mockResolvedValueOnce({ data: { status: 'approved' } })
+    expect(await connected.readStatus(TOKEN)).toEqual({ kind: 'ready', status: 'approved' })
+    expect(gen.status.mock.calls[0]?.[0]).toEqual({ statusToken: TOKEN })
   })
 
   it('links "Forgot your password?" from the sign-in page only when the switch is on', () => {

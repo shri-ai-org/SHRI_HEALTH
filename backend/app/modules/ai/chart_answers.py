@@ -35,7 +35,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -133,11 +133,13 @@ INTENTS: dict[str, Intent] = {
     "medication-concerns": Intent(
         "Are there any medication concerns?",
         "Explain each medication rule result given (the lines that start with 'Rule'), citing "
-        "it. Add no concern that no rule line states."),
+        "it. A line that starts with 'Checked' means the rules ran and found nothing: say so, "
+        "citing it. Add no concern that no rule line states."),
     "care-gaps": Intent(
         "Which care is due or overdue?",
         "Explain each care-gap rule result given (the lines that start with 'Rule'), citing it. "
-        "Add no gap that no rule line states."),
+        "A line that starts with 'Checked' means the rules ran and found nothing: say so, "
+        "citing it. Add no gap that no rule line states."),
     "investigations": Intent(
         "What investigations should be considered?",
         "From the rule lines and the chart, say which tests are due or worth considering and "
@@ -153,6 +155,8 @@ INTENT_FEATURES: dict[str, AIFeature] = {
     "investigations": AIFeature.ORDER_SUGGESTION,
     "follow-up-plan": AIFeature.ORDER_SUGGESTION,
 }
+#: Reads one analyte's series for the trend: (db, user, patient, LOINC code) -> LabTrend or None.
+LabSeriesReader = Callable[[AsyncSession, CurrentUser, UUID, str], Awaitable[LabTrend | None]]
 #: Intents that read the fixed rules' results (care gaps, medication rules).
 RULE_INTENTS = ("medication-concerns", "care-gaps", "investigations", "follow-up-plan")
 #: The pages where the Copilot's questions are offered to clinical roles.
@@ -161,9 +165,10 @@ COPILOT_PAGES = ("consultation", "chart")
 
 @dataclass(frozen=True)
 class RuleLines:
-    """The fixed rules' results as chart lines, each with the rule behind it."""
+    """The fixed rules' results as chart lines, each with the rule behind it (None for a
+    'Checked' line that covers several rules)."""
     lines: tuple[ChartLine, ...] = ()
-    rule_ids: tuple[str, ...] = ()
+    rule_ids: tuple[str | None, ...] = ()
     unavailable: tuple[str, ...] = ()
 
 
@@ -348,12 +353,13 @@ async def answer(db: AsyncSession, repo: AIRepository, model: ModelClient,
 
 
 # ------------------------------------------------------------------------------- the rules
-async def create(db: AsyncSession, repo: AIRepository, model: ModelClient, check: Any,
-                 visit_patient: Any, read_clinical: Any, read_schedule: Any,
-                 user: CurrentUser, body: ChartQuestionCreate, read_rules: Any = None,
-                 read_lab_series: Any = None) -> Operation:
-    """createChartQuestion: the switches (409), the chart check (404, 403 D37), the visit's
-    patient (404, 422), then the answer as a finished operation."""
+async def prepare(db: AsyncSession, repo: AIRepository, check: Any, visit_patient: Any,
+                  read_clinical: Any, read_schedule: Any, user: CurrentUser,
+                  body: ChartQuestionCreate, read_rules: Any = None,
+                  read_lab_series: Any = None) -> QuestionRequest:
+    """Everything before the model call: the switches (409), the chart check (404, 403 D37),
+    the visit's patient (404, 422), the chart lines, the rule lines and the trend. Shared by
+    createChartQuestion and the assistant bubble's patient mode (assistant.py)."""
     await ensure_enabled(db, repo, AIFeature.CHART_SUMMARY)
     if body.intent in INTENT_FEATURES:
         await ensure_enabled(db, repo, INTENT_FEATURES[body.intent])
@@ -387,12 +393,21 @@ async def create(db: AsyncSession, repo: AIRepository, model: ModelClient, check
             chart = SummaryChart(lines=chart.lines, unavailable=chart.unavailable
                                  + (f"the lab series for {code}",),
                                  reason_for_visit=chart.reason_for_visit)
-    request = QuestionRequest(
+    return QuestionRequest(
         patient_id=body.patient_id, encounter_id=encounter_id, page_type=body.page_type,
         question=body.question.strip(), chart=chart, scheduling_only=scheduling_only,
         patient_context=None if scheduling_only
         else await repo.patient_context(db, body.patient_id),
         intent=intent, rule_ids=rule_ids, lab_trend=lab_trend)
+
+
+async def create(db: AsyncSession, repo: AIRepository, model: ModelClient, check: Any,
+                 visit_patient: Any, read_clinical: Any, read_schedule: Any,
+                 user: CurrentUser, body: ChartQuestionCreate, read_rules: Any = None,
+                 read_lab_series: Any = None) -> Operation:
+    """createChartQuestion: ``prepare``, then the answer as a finished operation."""
+    request = await prepare(db, repo, check, visit_patient, read_clinical, read_schedule, user,
+                            body, read_rules, read_lab_series)
     operation = await create_operation(db, ANSWER_KIND)
     try:
         answer_id = await answer(db, repo, model, request)

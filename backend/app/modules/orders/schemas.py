@@ -135,6 +135,7 @@ class OrderCreate(Closed):
     reason: Reason | None = None
     note_to_performer: Annotated[str, StringConstraints(max_length=500)] | None = None
     duplicate_override_reason: Reason | None = None
+    ai_chart_answer_id: UUID | None = None  # D127: MD and APP only (ai_answer.py)
 
 
 class OrderCancel(Closed):
@@ -181,6 +182,7 @@ class ReferralCreate(Closed):
     reason: Annotated[str, StringConstraints(min_length=3, max_length=500)]
     urgency: ReferralUrgency
     note: Note | None = None
+    ai_chart_answer_id: UUID | None = None  # D127: MD and APP only (ai_answer.py)
 
 
 class ReferralStatusUpdate(Closed):

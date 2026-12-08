@@ -83,7 +83,8 @@ test('MOCKED AI: a starter sends its intent, the answer cites its records and dr
   await page.getByRole('button', { name: 'How is the HbA1c trending?' }).click()
   await expect(page.getByText('HbA1c rose from 6.8% to 7.9%, then fell to 7.1%.')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Hemoglobin A1c' })).toBeVisible()
-  await expect(page.getByText('Ordering from here isn’t available yet.')).toBeVisible()
+  // VITE_FEATURE_LAB_ORDERS is on for this server: MD on a visit can turn the suggested test into a draft.
+  await expect(page.getByRole('button', { name: 'Create draft order' })).toBeVisible()
   // The intent goes with the question, in the body only (D13).
   expect(asked[0].body).toMatchObject({ question: 'How is the HbA1c trending?', intent: 'lab-trend', patientId, encounterId })
   expect(asked[0].url).not.toContain('HbA1c')

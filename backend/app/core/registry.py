@@ -35,6 +35,7 @@ from app.core import (
     idempotency,
     long_running,
     me_api,
+    password_help_api,
     portal_auth_api,
     portal_sign_in,
     public_form,
@@ -43,6 +44,7 @@ from app.core import (
     routing,
     safe_logging,
     session,
+    shared_limits,
 )
 from app.core.config import Settings
 from app.integration import admin_api as integration_admin_api
@@ -54,6 +56,7 @@ FEATURES: tuple[tuple[str, Register], ...] = (
     # App state
     ("database", db.register),
     ("field encryption", crypto.register),
+    ("shared limits", shared_limits.register),
     ("public forms", public_form.register),
     ("staff sessions", session.register),
     ("download tokens", download_tokens.register),
@@ -77,6 +80,7 @@ FEATURES: tuple[tuple[str, Register], ...] = (
     ("current user", me_api.register),
     ("bot challenge", public_form.register_routes),
     ("patient sign-in routes", portal_auth_api.register),
+    ("password help", password_help_api.register),
     ("events", events.register),
     ("operations", long_running.register),
     ("break-glass", break_glass_api.register),

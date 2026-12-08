@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { forgetStatusToken, keepStatusToken, notYetConnected, passwordHelpOn, takeStatusToken } from './passwordHelp'
+import { ApiError } from '../../src/api/client'
+import { connected, forgetStatusToken, keepStatusToken, passwordHelpOn, takeStatusToken } from './passwordHelp'
+
+const api = vi.hoisted(() => ({ request: vi.fn(), status: vi.fn() }))
+vi.mock('../../src/api/generated/endpoints/platform/platform', () => ({ requestPasswordHelp: api.request, getPasswordHelpStatus: api.status }))
+const refusal = (status: number, code: string) => new ApiError({ type: 'about:blank', title: code, status, code } as never, new Headers())
 
 // The status token's handling on the "Forgot password?" status page (#85). Synthetic values only.
 const TOKEN = 'status-token-for-unit-tests'
@@ -70,8 +75,26 @@ describe('the switch and the handlers before the contract', () => {
     expect(passwordHelpOn({ VITE_FEATURE_PASSWORD_HELP: 'true' })).toBe(false)
   })
 
-  it('answers "unavailable" for every call, never a made-up result', async () => {
-    expect(await notYetConnected.requestReset('example.user')).toEqual({ kind: 'unavailable' })
-    expect(await notYetConnected.readStatus(TOKEN)).toEqual({ kind: 'ready', status: 'unavailable' })
+  it('sends the username and the status token only in the body, with an Idempotency-Key on the request', async () => {
+    api.request.mockResolvedValueOnce({ data: { statusToken: TOKEN, expiresAt: '2026-12-04T05:00:00Z' } })
+    expect(await connected.requestReset('example.user')).toEqual({ kind: 'accepted', statusToken: TOKEN })
+    expect(api.request.mock.calls[0][0]).toEqual({ login: 'example.user' })
+    expect(api.request.mock.calls[0][1]['Idempotency-Key']).toBeTruthy()
+    api.status.mockResolvedValueOnce({ data: { status: 'waiting', expiresAt: '2026-12-04T05:00:00Z' } })
+    expect(await connected.readStatus(TOKEN)).toEqual({ kind: 'ready', status: 'waiting', expiresAt: new Date('2026-12-04T05:00:00Z') })
+    expect(api.status.mock.calls[0][0]).toEqual({ statusToken: TOKEN })
+  })
+
+  it('names only the rate limit and "switched off"; anything else is one plain error', async () => {
+    api.request.mockRejectedValueOnce(refusal(429, 'rate-limited'))
+    expect(await connected.requestReset('example.user')).toEqual({ kind: 'rate-limited' })
+    api.request.mockRejectedValueOnce(refusal(404, 'not-found'))
+    expect(await connected.requestReset('example.user')).toEqual({ kind: 'unavailable' })
+    api.request.mockRejectedValueOnce(refusal(422, 'validation-failed'))
+    expect(await connected.requestReset('example.user')).toEqual({ kind: 'error' })
+    api.status.mockRejectedValueOnce(refusal(404, 'not-found'))
+    expect(await connected.readStatus(TOKEN)).toEqual({ kind: 'ready', status: 'unavailable' })
+    api.status.mockRejectedValueOnce(refusal(429, 'rate-limited'))
+    expect(await connected.readStatus(TOKEN)).toEqual({ kind: 'rate-limited' })
   })
 })

@@ -15,6 +15,16 @@ import { RealAssistantBody } from './RealAssistant'
 const roles = vi.hoisted(() => ({ list: ['MD'] as string[] }))
 vi.mock('../../../shri-health/opd', async (actual) => ({ ...(await actual<object>()), signedInUser: () => ({ roles: roles.list }) }))
 vi.mock('../../../shri-health/encounter', async (actual) => ({ ...(await actual<object>()), maybeEncounter: (id?: string) => (id ? { id, patientId: 'p1' } : undefined) }))
+// The lab-orders flag and createOrder, switched per test (off by default, as in a real build).
+const lab = vi.hoisted(() => ({ on: false, calls: [] as unknown[][], answer: { kind: 'done', order: { id: 'o9' } } as unknown }))
+vi.mock('../../../shri-health/labOrders', async (actual) => ({
+  ...(await actual<object>()),
+  labOrdersOn: () => lab.on,
+  draftOrder: (...args: unknown[]) => {
+    lab.calls.push(args)
+    return Promise.resolve(lab.answer)
+  },
+}))
 vi.mock('@/store/session', async (actual) => ({ ...(await actual<object>()), useCurrentStaff: () => ({ id: 'u1', name: 'Test Clinician' }) }))
 
 const SRC = { resourceType: 'Observation', resourceId: 'o1', label: 'HbA1c, Jan 10' }
@@ -177,5 +187,187 @@ describe('Copilot refusals', () => {
     await askStarter()
     expect((await screen.findByRole('status')).textContent).toContain('The assistant isn’t turned on for your role.')
     expect(screen.queryByLabelText('Ask the assistant')).toBeNull()
+  })
+})
+
+describe('Copilot dashboard mode (#508)', () => {
+  const dash = (extra: object = {}) => ({
+    id: 'd1', mode: 'dashboard', intent: 'pending-for-me', question: 'q', unavailable: [], insufficientEvidence: false, aiGenerated: true,
+    generatedBy: { modelName: 'Claude (stub)', pipelineVersion: 'test' }, createdAt: '2026-12-03T17:00:00Z', blocks: [], ...extra,
+  })
+  function renderDashboard(outcome: unknown) {
+    const asked: unknown[] = []
+    const askDashboard = vi.fn(async (q: unknown) => {
+      asked.push(q)
+      return outcome as never
+    })
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<RealAssistantBody askDashboard={askDashboard} suggest={suggest} />} />
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    return { asked }
+  }
+
+  it('draws a history search: the criteria, a line per term it can’t search, and how to widen zero matches', async () => {
+    const filter = { conditions: [{ code: 'E11', display: 'Type 2 diabetes mellitus' }], labs: [{ code: '4548-4', display: 'Hemoglobin A1c', from: '2025-01-01' }] }
+    renderDashboard({ kind: 'ok', answer: dash({ intent: 'history-search', blocks: [{ type: 'criteria', filter, unmapped: [{ term: 'over 65 (age)', kind: 'age' }] }] as never }) })
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'What’s pending for me?' }))
+    })
+    expect(screen.getByRole('list', { name: 'Searched for' }).textContent).toContain('Type 2 diabetes mellitus')
+    expect(screen.getByText('I can’t search by age yet; showing all matches for the rest.')).toBeTruthy()
+    expect(screen.getByText('No patients match these criteria. To find more, remove a criterion or widen the dates.')).toBeTruthy()
+    expect(screen.queryByText('Not in the chart.')).toBeNull()
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('says "Looking it up…" while it waits, since no chart is open', async () => {
+    renderDashboard(new Promise(() => undefined))
+    const starter = await screen.findByRole('button', { name: 'What’s pending for me?' })
+    await act(async () => {
+      fireEvent.click(starter)
+    })
+    expect(screen.getByRole('status').textContent).toBe('Looking it up…')
+  })
+
+  it('offers the dashboard’s questions and draws a table, a prioritized list and patient cards, passing axe', async () => {
+    const { asked } = renderDashboard({
+      kind: 'ok',
+      answer: dash({
+        unavailable: ['messages'],
+        blocks: [
+          { type: 'text', text: 'Three items need you today.', sources: [{ resourceType: 'Encounter', resourceId: 'e9', label: 'Visit' }] },
+          { type: 'text', text: 'Uncited summary.' },
+          { type: 'table', title: 'Today', columns: ['Time', 'Patient'], rows: [{ cells: ['9:40 AM', 'Example Patient'], link: { resourceType: 'Patient', resourceId: 'p7' } }] },
+          { type: 'list', title: 'Pending', items: [{ text: 'Sign the note for the 9:40 AM visit', priority: 'high', link: { resourceType: 'Encounter', resourceId: 'e9' } }] },
+          { type: 'patients', patients: [{ patientId: 'p7', displayName: 'Example Patient', mrn: 'EX-000007', detail: 'Waiting since 9:30 AM' }] },
+          { type: 'criteria', filter: {} },
+        ],
+      }),
+    })
+    const starter = await screen.findByRole('button', { name: 'What’s pending for me?' })
+    await act(async () => {
+      fireEvent.click(starter)
+    })
+    expect(asked[0]).toEqual({ question: 'What’s pending for me?', intent: 'pending-for-me' })
+    expect(await screen.findByText('Three items need you today.')).toBeTruthy()
+    expect(screen.queryByText('Uncited summary.')).toBeNull()
+    expect(screen.getByRole('columnheader', { name: 'Time' })).toBeTruthy()
+    expect(screen.getByText('High priority')).toBeTruthy()
+    expect(screen.getByText('Not included: messages.')).toBeTruthy()
+    expect(await axeViolations()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Open Example Patient’s chart' }))
+    expect(screen.getByTestId('where').textContent).toBe('/patient/p7 null')
+  })
+
+  it('says "Not in the chart" when no block can be shown', async () => {
+    renderDashboard({ kind: 'ok', answer: dash({ blocks: [{ type: 'text', text: 'Uncited.' }] }) })
+    const starter = await screen.findByRole('button', { name: 'Summarize my day' })
+    await act(async () => {
+      fireEvent.click(starter)
+    })
+    expect(await screen.findByText('Not in the chart.')).toBeTruthy()
+  })
+
+  it('a restricted chart and a switched-off role are told apart here too', async () => {
+    renderDashboard({ kind: 'restricted' })
+    const starter = await screen.findByRole('button', { name: 'Summarize my day' })
+    await act(async () => {
+      fireEvent.click(starter)
+    })
+    expect((await screen.findByRole('alert')).textContent).toContain('Restricted chart.')
+  })
+})
+
+describe('the question box mic (D126)', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  it('is hidden with the dictation flag off, and shown with it on', async () => {
+    renderAt('/patient/p1/record', { kind: 'ok', answer: answer() })
+    await screen.findByRole('button', { name: 'How is the HbA1c trending?' })
+    expect(screen.queryByRole('button', { name: /Dictate into ask the assistant/ })).toBeNull()
+    cleanup()
+    vi.stubEnv('VITE_FEATURE_DICTATION_FIELDS', 'on')
+    renderAt('/patient/p1/record', { kind: 'ok', answer: answer() })
+    expect(await screen.findByRole('button', { name: 'Dictate into ask the assistant' })).toBeTruthy()
+  })
+})
+
+describe('source labels', () => {
+  it('numbers labels that repeat, so no two source links read the same', async () => {
+    const { sourceLabels } = await import('./CopilotAnswer')
+    const enc = (id: string) => ({ resourceType: 'Encounter', resourceId: id })
+    expect(sourceLabels([enc('a'), enc('b'), { resourceType: 'Observation', resourceId: 'c', label: 'Potassium' }])).toEqual(['Visit 1', 'Visit 2', 'Potassium'])
+    expect(sourceLabels([enc('a')])).toEqual(['Visit'])
+  })
+})
+
+describe('a suggested lab order (VITE_FEATURE_LAB_ORDERS)', () => {
+  const order = { sequence: 2, kind: 'order', text: 'Urine albumin-creatinine ratio: none in the last 12 months.', canCreateDraft: true, orderableTestId: 't1', sources: [SRC] }
+  beforeEach(() => {
+    lab.on = true
+    lab.calls = []
+    lab.answer = { kind: 'done', order: { id: 'o9' } }
+    roles.list = ['MD']
+    sessionStorage.clear()
+  })
+  afterEach(() => {
+    lab.on = false
+  })
+
+  it('MD on a visit creates a routine draft with the answer as provenance, then opens the visit’s orders', async () => {
+    renderAt('/encounter/e1', { kind: 'ok', answer: answer({ encounterId: 'e1', suggestedActions: [order] as never }) })
+    await askStarter()
+    const create = await screen.findByRole('button', { name: 'Create draft order' })
+    expect(screen.queryByText('Ordering from here isn’t available yet.')).toBeNull()
+    expect(await axeViolations()).toEqual([])
+    await act(async () => {
+      fireEvent.click(create)
+    })
+    expect(lab.calls[0]?.[0]).toEqual({ patientId: 'p1', encounterId: 'e1', testId: 't1', priority: 'routine', reason: order.text, aiChartAnswerId: 'a1' })
+    expect(lab.calls[0]?.[1]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(screen.getByTestId('where').textContent).toBe('/encounter/e1/orders null')
+    expect(JSON.parse(sessionStorage.getItem('shri.orders.suggested-drafts') ?? '[]')).toEqual(['o9'])
+  })
+
+  it('says "Open a visit to order." with no visit open', async () => {
+    renderAt('/patient/p1/record', { kind: 'ok', answer: answer({ suggestedActions: [order] as never }) })
+    await askStarter()
+    expect(await screen.findByText('Open a visit to order.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create draft order' })).toBeNull()
+  })
+
+  it.each([['RN'], ['MA']])('%s sees the suggestion with no button and no line', async (role) => {
+    roles.list = [role]
+    renderAt('/encounter/e1', { kind: 'ok', answer: answer({ encounterId: 'e1', suggestedActions: [{ ...order, canCreateDraft: false }] as never }) })
+    await askStarter()
+    expect(await screen.findByText(order.text)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create draft order' })).toBeNull()
+    expect(screen.queryByText('Ordering from here isn’t available yet.')).toBeNull()
+  })
+
+  it.each([
+    [{ kind: 'restricted' }, 'Restricted chart'],
+    [{ kind: 'visit-closed' }, 'This visit is closed, so orders can no longer be added to it.'],
+  ])('a refusal reads in plain words and stays on the answer (%o)', async (problem, words) => {
+    lab.answer = { kind: 'problem', problem }
+    renderAt('/encounter/e1', { kind: 'ok', answer: answer({ encounterId: 'e1', suggestedActions: [order] as never }) })
+    await askStarter()
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Create draft order' }))
+    })
+    expect(screen.getByRole('alert').textContent).toBe(words)
+    expect(screen.queryByTestId('where')).toBeNull()
+  })
+
+  it('keeps the old line with the flag off', async () => {
+    lab.on = false
+    renderAt('/encounter/e1', { kind: 'ok', answer: answer({ encounterId: 'e1', suggestedActions: [order] as never }) })
+    await askStarter()
+    expect(await screen.findByText('Ordering from here isn’t available yet.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create draft order' })).toBeNull()
   })
 })
