@@ -956,3 +956,11 @@ async def replace_ai_settings(
     saved, tag = await ai_settings.replace(db, repo, body, if_match)
     response.headers["ETag"] = tag
     return saved
+
+
+# History-search translation (D125): mounted now that core has `patients:history-search` (#573)
+# and AIFeature has `history-search` (#514, 0035). It imports this module's Model and Repo, so it
+# is included last.
+from .history_api import router as _history_router  # noqa: E402
+
+router.include_router(_history_router)

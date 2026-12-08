@@ -1,11 +1,8 @@
 """History-search translation routes (D125; contracts/openapi/modules/ai.yaml
 createHistorySearchTranslation, getHistorySearchTranslation).
 
-**Not mounted yet.** ``api.py`` includes this router once core has the
-``patients:history-search`` permission and AIFeature has ``history-search`` (Anand's migration
-0037, #514); before that ``require()`` refuses the unknown permission at import, so nothing
-imports this module but its tests, which stand in for core's permission rows. Routing is then
-one line in api.py (``router.include_router(history_api.router)``).
+**Mounted** in ``api.py`` (8 Dec 2026): core has the ``patients:history-search`` permission
+(#573) and AIFeature has ``history-search`` (Anand's migration 0035, #514).
 
 The model gets the typed text only (history_translation.py); codes come from our own code
 tables through the code search the screens use (``GET /codes``): the best ICD-10-CM match, the

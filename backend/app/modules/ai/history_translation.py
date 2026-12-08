@@ -12,7 +12,7 @@ The translation is stored as an AI suggestion of its requester (no patient), rea
 only; the request record carries the tokens and the model, never the text, not even as a hash.
 
 Routing waits for two pieces owned by others: the ``history-search`` feature code (AIFeature)
-and its per-role storage (Anand's migration 0037, #514) and the ``patients:history-search``
+and its per-role storage (Anand's migration 0035, #514) and the ``patients:history-search``
 permission (Thulasi's core). The routes are in history_api.py, which api.py mounts once both
 are on main.
 """
@@ -435,7 +435,7 @@ def _unique(items: Sequence[Any]) -> list[Any]:
 
 # ------------------------------------------------------------------- the gateway and the reads
 def feature() -> AIFeature:
-    """The ``history-search`` feature (AIFeature gains it with Anand's migration 0037, #514)."""
+    """The ``history-search`` feature (AIFeature gains it with Anand's migration 0035, #514)."""
     return AIFeature(FEATURE_CODE)
 
 

@@ -5,14 +5,13 @@ refusals (permission, the per-role switch, the clinic's switch).
 
 The routes (history_api.py) are not mounted on the app yet: core's ``patients:history-search``
 permission is stood in for here, as the pre-registration tests stand in for theirs, and the tests
-that store a translation wait for AIFeature ``history-search`` (Anand's migration 0037, #514).
+that store a translation wait for AIFeature ``history-search`` (Anand's migration 0035, #514).
 Fresh clinic per test, in San Jose's time zone; no patient is read or created. Synthetic data
 only."""
 
 from __future__ import annotations
 
 import datetime as dt
-import importlib
 import json
 import logging
 import re
@@ -26,7 +25,6 @@ from fastapi.testclient import TestClient
 
 from app.core import permissions, role_features
 from app.core.operations import route_problems
-from app.core.routing import API_PREFIX
 from app.db.models.enums import AIFeature
 from app.db.tests.conftest import TEST_DATABASE_URL
 from app.db.tests.test_code_search import app_db, loaded  # noqa: F401
@@ -53,7 +51,7 @@ Client = Callable[[str], TestClient]
 FEATURE_READY = ht.FEATURE_CODE in {f.value for f in AIFeature}
 needs_feature = pytest.mark.skipif(
     not FEATURE_READY,
-    reason="AIFeature has no history-search yet (Anand's migration 0037, #514)")
+    reason="AIFeature has no history-search yet (Anand's migration 0035, #514)")
 
 
 @pytest.fixture
@@ -65,9 +63,7 @@ def mounted(ai_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAP
             monkeypatch.setitem(permissions.ROLE_PERMISSIONS, role,
                                 permissions.ROLE_PERMISSIONS[role] | {PERMISSION})
     role_features.reset_limits()
-    module = importlib.import_module("app.modules.ai.history_api")
-    ai_app.include_router(module.router, prefix=API_PREFIX)
-    yield ai_app
+    yield ai_app                                    # mounted in api.py (#573, #514)
     role_features.reset_limits()
 
 
@@ -146,7 +142,8 @@ def test_a_translation_carries_our_codes_and_only_its_requester_reads_it(
     assert body["filter"]["conditions"][0]["code"].startswith("E11")
     assert body["filter"]["medications"] == [
         {"code": "723", "display": "amoxicillin", "activeOnly": False}]
-    assert body["unmapped"] == [{"term": "seen by Dr. Quillfeather401", "kind": "other"}]
+    assert body["unmapped"] == [
+        {"term": "seen by Dr. Quillfeather401 (not understood)", "kind": "other"}]
     assert body["aiGenerated"] is True and body["generatedBy"]["modelName"]
     # Requester only: a colleague, another clinic, an unknown ID.
     for other in ("rn", "ma", "md-b"):
