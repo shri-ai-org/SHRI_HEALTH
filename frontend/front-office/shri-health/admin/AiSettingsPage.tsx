@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert } from '../../src/components/ui/Alert'
 import { Button } from '../../src/components/ui/Button'
 import { Card, CardBody, CardHeader } from '../../src/components/ui/Card'
+import { DictationField, dictationEnabled } from '../../src/components/ui/DictationField'
 import { Modal } from '../../src/components/ui/Modal'
 import { TextAreaField } from '../../src/pages/register/fields'
 import type { AiSettingsUpdate } from '../../../src/api/generated/model'
@@ -205,7 +206,12 @@ export function AiSettingsPage({ data = REAL, mayChange }: { data?: AiSettingsDa
         </ul>
         {reasonNeeded && (
           <div className="pt-3">
-            <TextAreaField id="ai-settings-reason" name="reason" label="Why is it turned off?" required value={reason} onChange={setReason} maxLength={REASON_MAX} {...(reasonError ? { error: reasonError } : {})} />
+            {/* D126: voice input on the reason, behind VITE_FEATURE_DICTATION_FIELDS; off, the box is as before. */}
+            {dictationEnabled() ? (
+              <DictationField id="ai-settings-reason" name="reason" label="Why is it turned off?" required value={reason} onChange={setReason} maxLength={REASON_MAX} {...(reasonError ? { error: reasonError } : {})} />
+            ) : (
+              <TextAreaField id="ai-settings-reason" name="reason" label="Why is it turned off?" required value={reason} onChange={setReason} maxLength={REASON_MAX} {...(reasonError ? { error: reasonError } : {})} />
+            )}
           </div>
         )}
       </Modal>
