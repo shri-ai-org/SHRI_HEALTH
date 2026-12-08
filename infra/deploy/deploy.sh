@@ -969,7 +969,39 @@ up() {
     check
 }
 
-[ $# -eq 2 ] || die "usage: deploy.sh {init-env|up|check|reset|down|host-nginx|maintain|maintenance-timer} SETTINGS_FILE"
+restore_check() {
+    # A restore drill without touching the live database: the newest dump of $POSTGRES_DB (or
+    # the one given) into a throwaway database, Anand's restore_db.sh, his server_check against
+    # it, then the throwaway database is dropped, whatever happened. Read-only for the live data.
+    local dump="${1:-}" dir="${SHRI_BACKUP_DIR:-$SHRI_STATE_DIR/backups}"
+    local target="shri_restore_check_$(date +%s)" rc=0
+    if [ -z "$dump" ]; then
+        dump="$(ls -1t "$dir/$POSTGRES_DB"-*.dump 2>/dev/null | head -n 1 || true)"
+    fi
+    [ -n "$dump" ] && [ -s "$dump" ] \
+        || die "no backup to check (looked in $dir); make one with backend/app/db/tools/backup_db.sh"
+    say "Restore check: $(basename "$dump") into the throwaway database $target"
+    PGPASSWORD="$POSTGRES_PASSWORD" RESTORE_CONFIRM="$target" \
+        PSQL="$DC exec -T -e PGPASSWORD postgres psql" \
+        PG_RESTORE="$DC exec -T -e PGPASSWORD postgres pg_restore" \
+        bash "$REPO/backend/app/db/tools/restore_db.sh" -U "$POSTGRES_USER" "$dump" "$target" || rc=$?
+    if [ "$rc" = 0 ]; then
+        SERVER_CHECK_DATABASE_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${target}" \
+            $DC run --rm --no-deps -T -e SERVER_CHECK_DATABASE_URL --entrypoint python api \
+            -m app.db.tools.server_check ${SERVER_CHECK_PATIENTS:+--patients "$SERVER_CHECK_PATIENTS"} || rc=$?
+    fi
+    $DC exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -q -h 127.0.0.1 -U "$POSTGRES_USER" -d postgres -c "DROP DATABASE IF EXISTS \"$1\" WITH (FORCE)"' _ "$target" \
+        || die "could not drop the throwaway database $target: drop it by hand"
+    [ "$rc" = 0 ] || die "restore check FAILED (exit $rc): the backup doesn't restore cleanly"
+    say "Restore check passed: $(basename "$dump") restores and passes server_check ($target dropped)"
+}
+
+USAGE="usage: deploy.sh {init-env|up|check|reset|down|host-nginx|maintain|maintenance-timer} SETTINGS_FILE, or deploy.sh restore-check SETTINGS_FILE [DUMP]"
+if [ "${1:-}" = restore-check ]; then
+    [ $# -eq 2 ] || [ $# -eq 3 ] || die "$USAGE"
+    load_env "$2"; restore_check "${3:-}"; exit 0
+fi
+[ $# -eq 2 ] || die "$USAGE"
 case "$1" in
     init-env) init_env "$2" ;;
     up) load_env "$2"; up ;;
@@ -979,5 +1011,5 @@ case "$1" in
     host-nginx) load_env "$2"; host_nginx ;;
     maintain) load_env "$2"; maintain ;;
     maintenance-timer) load_env "$2"; maintenance_timer ;;
-    *) die "usage: deploy.sh {init-env|up|check|reset|down|host-nginx|maintain|maintenance-timer} SETTINGS_FILE" ;;
+    *) die "$USAGE" ;;
 esac
