@@ -810,16 +810,35 @@ def test_an_invalid_demo_day_is_refused_with_the_format(
         demo._demo_day()
 
 
-def test_the_demo_clinic_has_both_ai_features_on(migrator_engine: Engine,
+def test_the_demo_clinic_has_every_ai_feature_on(migrator_engine: Engine,
                                                 admin_engine: Engine) -> None:
     """A feature without a row is off (modules/ai), so a reset without these leaves the AI off.
-    A second run changes nothing."""
+    Every feature the demo shows is on (Vimal's D130 ask); the per-role ones (D125) store the
+    clinical roles. A second run changes nothing."""
     _seed(migrator_engine)
     _seed(migrator_engine)
     with admin_engine.connect() as c:
-        rows = c.execute(text("SELECT feature, is_enabled FROM admin.ai_feature_setting "
+        rows = c.execute(text("SELECT feature, is_enabled, roles FROM admin.ai_feature_setting "
                               "WHERE tenant_id = :t ORDER BY feature"), {"t": CLINIC_A}).all()
-    assert [tuple(r) for r in rows] == [("ambient-documentation", True), ("chart-summary", True)]
+    clinical = ["MD", "APP", "RN", "MA"]
+    assert [tuple(r) for r in rows] == [
+        ("ambient-documentation", True, []), ("assistant", True, clinical),
+        ("chart-summary", True, []), ("history-search", True, clinical),
+        ("medication-assistance", True, []), ("order-suggestion", True, [])]
+
+
+def test_the_demo_clinic_can_queue_email(migrator_engine: Engine, front_desk: Session,
+                                        admin_engine: Engine) -> None:
+    """The outbox's lookup (app.integration.api): one active notification connection, or
+    enqueue() is 503 (Thulasi on #85). Only the demo clinic has it."""
+    _seed(migrator_engine)
+    rows = front_desk.execute(text(
+        "SELECT tenant_id, adapter, environment, baa_on_file FROM admin.integration_endpoint "
+        "WHERE kind = 'notification' AND is_active")).all()
+    assert [tuple(r) for r in rows] == [(CLINIC_A, "email", "test", False)]
+    with admin_engine.connect() as c:                   # every clinic: the demo clinic's only
+        assert c.execute(text("SELECT count(*) FROM admin.integration_endpoint "
+                              "WHERE kind = 'notification'")).scalar_one() == 1
 
 
 def test_a_history_patient_was_registered_before_the_first_visit(
@@ -858,11 +877,37 @@ def test_an_additive_run_restores_a_missing_ai_row_on_and_keeps_a_deliberate_off
                        "AND feature = 'chart-summary'"), {"t": CLINIC_A})
     try:
         _seed(migrator_engine)
-        assert _ai(admin_engine) == {"ambient-documentation": False, "chart-summary": True}
+        assert _ai(admin_engine) == {f: f != "ambient-documentation" for f in demo.AI_FEATURES_ON}
     finally:
         with admin_engine.begin() as c:
             c.execute(text("UPDATE admin.ai_feature_setting SET is_enabled = true, reason = NULL "
                            "WHERE tenant_id = :t"), {"t": CLINIC_A})
+
+
+def test_an_additive_run_keeps_a_feature_the_admin_saved(
+        migrator_engine: Engine, admin_engine: Engine) -> None:
+    """A feature saved from the AI settings has a row of its own (a new ID, one per clinic and
+    feature): `up`'s seed leaves it as it is and never adds a second one."""
+    _seed(migrator_engine)
+    with admin_engine.begin() as c:
+        c.execute(text("DELETE FROM admin.ai_feature_setting WHERE tenant_id = :t "
+                       "AND feature = 'history-search'"), {"t": CLINIC_A})
+        c.execute(text("INSERT INTO admin.ai_feature_setting (id, tenant_id, feature, is_enabled, "
+                       "reason, roles) VALUES (gen_random_uuid(), :t, 'history-search', false, "
+                       ":r, ARRAY['MD']::varchar[])"),
+                  {"t": CLINIC_A, "r": "Switched off for a rehearsal (synthetic)"})
+    try:
+        _seed(migrator_engine)
+        with admin_engine.connect() as c:
+            rows = c.execute(text("SELECT is_enabled, roles FROM admin.ai_feature_setting "
+                                  "WHERE tenant_id = :t AND feature = 'history-search'"),
+                             {"t": CLINIC_A}).all()
+        assert [tuple(r) for r in rows] == [(False, ["MD"])]
+    finally:
+        with admin_engine.begin() as c:
+            c.execute(text("DELETE FROM admin.ai_feature_setting WHERE tenant_id = :t "
+                           "AND feature = 'history-search'"), {"t": CLINIC_A})
+        _seed(migrator_engine)
 
 
 def test_an_additive_run_leaves_live_work_alone(migrator_engine: Engine, admin_engine: Engine,
