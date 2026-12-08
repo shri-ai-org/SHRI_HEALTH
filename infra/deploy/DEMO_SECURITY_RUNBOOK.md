@@ -1,6 +1,6 @@
 # Demo security runbook (the demo host)
 
-Three security moments to show on the demo host, each with what the audience should see, and how to roll back if something goes wrong. Synthetic data only (D12, D112): every account and patient here is fictional. Run `deploy.sh check` first; every step below assumes it passed.
+Three security moments to show on the demo host, each with what the audience should see, and how to roll back if something goes wrong. Synthetic data only (D12, D112): every account and patient here is fictional. Take a backup immediately before every deploy (`backend/app/db/tools/backup_db.sh`, run as its header shows) and keep that dump's name: it is the only way back once the release's migrations have run. Run `deploy.sh check` after the deploy; every step below assumes it passed.
 
 The demo accounts are Keycloak's (`infra/keycloak/reset-demo-users.sh`); their password comes from the settings file (`DEMO_PASSWORD`), never from this page.
 
@@ -42,7 +42,7 @@ Without a grant or care-team membership, the after-visit summary of that chart i
 |---|---|
 | A step misbehaves mid-demo | Move on to the next moment; don't debug live. Every step is read-only or reversible (a break-glass grant expires on its own after 4 hours). |
 | The demo data is in a bad state | `infra/deploy/deploy.sh reset /etc/shri/deploy.env` (type the hostname when asked): the demo data and accounts come back, everyone is signed out. |
-| The new release is broken | Check out the previous release and deploy it: `git checkout <previous commit>`, then `infra/deploy/deploy.sh up /etc/shri/deploy.env`, then `infra/deploy/deploy.sh check /etc/shri/deploy.env` (it confirms the API's build stamp names that commit). |
+| The new release is broken | The release's migrations have already changed the database, so the previous commit alone won't start (Alembic: "Can't locate revision"). Restore the backup taken before the deploy, then deploy the previous release: (1) stop what uses the database: `$DC stop api integration-worker` (`$DC` as in `backup_db.sh`'s header); (2) `RESTORE_CONFIRM="$POSTGRES_DB" backend/app/db/tools/restore_db.sh -U "$POSTGRES_USER" <that dump> "$POSTGRES_DB"`, with `PSQL` and `PG_RESTORE` set as its header says; (3) `git checkout <previous commit>`, then `infra/deploy/deploy.sh up /etc/shri/deploy.env`, then `infra/deploy/deploy.sh check /etc/shri/deploy.env` (it confirms the API's build stamp names that commit). `alembic downgrade` is not the rollback: some downgrades refuse while their rows exist. |
 | A user stays disabled | Keycloak console: **Enabled: on**, or `deploy.sh reset`. |
 | The demo host is unreachable | The laptop fallback in the README ("Laptop fallback"): the same commit with `SHRI_DEMO=true`. |
 
