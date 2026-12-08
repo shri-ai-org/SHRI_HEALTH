@@ -115,6 +115,10 @@ services:
         BUILD_VERSION: ${SHRI_BUILD_VERSION:-dev}
         BUILD_COMMIT: ${SHRI_RELEASE}
     environment:
+      # Sign-out after 10 minutes without activity, staff and patients (Vimal, 8 Dec); Keycloak's
+      # SSO idle is 10 + 5 minutes (infra/keycloak). Core's defaults stay 15 until changed there.
+      SESSION_IDLE_MINUTES: "10"
+      PORTAL_IDLE_MINUTES: "10"
       ENVIRONMENT: ${SHRI_ENVIRONMENT:-staging}
       FORWARDED_ALLOW_IPS: ${SHRI_NET_B:-172.31.251}.10  # Nginx's address on backend
       # A demo server's AI is on: a feature never set counts as on, after every reset too; the
