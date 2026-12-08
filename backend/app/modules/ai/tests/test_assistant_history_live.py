@@ -1,0 +1,93 @@
+"""History search in the assistant bubble (D125, D128) through the real API on the demo seed's
+clinic: the bubble's `history-search` intent runs #505's translation and #549's database search
+under the search bar's own rules, and answers with the criteria understood (the editable chips,
+with the honest "can't search by ... yet" terms) and the patients found. A role without
+`patients:history-search` gets a plain "not for your role" line; nothing searchable searches
+nothing. A local stand-in answers for the Claude API. Synthetic data only (Anand's seed)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from app.core import role_features
+from app.core.deps import CLINIC_A, DEV_USERS, FACILITY_A, CurrentUser
+from app.db.models.enums import AIFeature
+from app.db.seed import demo
+from app.db.seed.starter import sid
+from app.db.tests.conftest import TEST_DATABASE_URL
+from app.db.tests.test_code_search import app_db, loaded  # noqa: F401
+from app.db.tests.test_seed import migrator_engine  # noqa: F401
+
+from .stub_claude_server import StubClaudeServer
+from .test_rule_lines_live import API, ROBERT, Client, _ask, ai_on, seeded  # noqa: F401
+
+pytestmark = [
+    pytest.mark.db,
+    pytest.mark.skipif(not TEST_DATABASE_URL, reason="needs a test database"),
+    pytest.mark.skipif("history-search" not in {f.value for f in AIFeature},
+                       reason="AIFeature has no history-search"),
+]
+
+ASK, ANSWERS = f"{API}/ai/assistant-questions", f"{API}/ai/assistant-answers"
+
+
+@pytest.fixture
+def users() -> dict[str, CurrentUser]:
+    """The seed's demo doctor, the dev front desk (no history search) and the administrator."""
+    return {"doctor": CurrentUser(id=sid(demo.DEMO_USER, 3), organization_id=CLINIC_A,
+                                  roles=frozenset({"MD"}), facility_ids=frozenset({FACILITY_A}),
+                                  display_name="Test MD"),
+            "fd": DEV_USERS["fd"], "adm": DEV_USERS["adm"]}
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits() -> Any:
+    role_features.reset_limits()
+    yield
+    role_features.reset_limits()
+
+
+def _history(client: Client, user: str, question: str) -> dict[str, Any]:
+    return _ask(client, user, ASK, ANSWERS, {"question": question, "intent": "history-search"})
+
+
+@pytest.mark.usefixtures("seeded", "loaded")
+def test_the_doctor_finds_robert_with_chips_and_the_honest_line(
+        client: Client, claude_server: StubClaudeServer) -> None:
+    claude_server.reply = json.dumps({"conditions": [{"term": "type 2 diabetes"}],
+                                      "other": ["over 65"]})
+    answer = _history(client, "doctor", "diabetics over 65")
+    kinds = [b["type"] for b in answer["blocks"]]
+    assert kinds == ["criteria", "text", "patients"], answer
+    criteria = answer["blocks"][0]
+    assert [c["code"][:3] for c in criteria["filter"]["conditions"]] == ["E11"]
+    assert criteria["unmapped"] == [{"term": "over 65 (age)", "kind": "other"}]
+    cards = answer["blocks"][2]["patients"]
+    assert str(ROBERT) in {c["patientId"] for c in cards}
+    assert all("_patient" not in c for c in cards)              # the private key never leaves
+    assert "match" in answer["blocks"][1]["text"]
+    sent = json.dumps(claude_server.requests[-1]["messages"])
+    assert "diabetics over 65" in sent and str(ROBERT) not in sent  # the AI sees the text only
+
+
+@pytest.mark.usefixtures("seeded", "loaded")
+def test_nothing_searchable_searches_nothing(client: Client,
+                                            claude_server: StubClaudeServer) -> None:
+    claude_server.reply = json.dumps({"other": ["missed appointments"]})
+    answer = _history(client, "doctor", "missed appointments")
+    assert [b["type"] for b in answer["blocks"]] == ["criteria"]
+    assert answer["blocks"][0]["unmapped"] == [
+        {"term": "missed appointments (appointments)", "kind": "other"}]
+
+
+@pytest.mark.usefixtures("seeded")
+def test_the_front_desk_gets_the_plain_line_and_no_search(
+        client: Client, claude_server: StubClaudeServer) -> None:
+    before = len(claude_server.requests)
+    answer = _history(client, "fd", "diabetics")
+    assert answer["blocks"] == []
+    assert "history search (not for your role)" in answer["unavailable"]
+    assert len(claude_server.requests) == before                 # no translation either
