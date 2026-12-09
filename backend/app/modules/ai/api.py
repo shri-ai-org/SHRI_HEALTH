@@ -740,12 +740,14 @@ async def create_note_draft(
     user: Annotated[CurrentUser, Depends(require("note-drafts:create"))],
     body: NoteDraftCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
     drafts: Drafts, texts: Texts, check: Check, audit: Audit, templates: Templates,
-    chart: Chart,
+    chart: Chart, chart_history: SummaryChartReader,
 ) -> JSONResponse:
-    """Idempotency-Key is optional (x-idempotency: supported): core claims and replays it."""
+    """Idempotency-Key is optional (x-idempotency: supported): core claims and replays it.
+    With `includeChartHistory` ("prepare today's note"), the chart is read as for a summary."""
     gateway = Gateway(repo=repo, model=ai_model, drafts=drafts)
     operation = await rules.create_note_draft(db, gateway, drafts, texts, check, templates,
-                                              chart, user, body, _named(request, audit))
+                                              chart, user, body, _named(request, audit),
+                                              history=chart_history)
     return accepted(operation)
 
 

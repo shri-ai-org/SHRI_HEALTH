@@ -215,11 +215,22 @@ def test_patient_mode_draws_robert_millers_hba1c_trend(
 
 def test_history_search_is_named_not_guessed(
         client: Client, on_the_day: dt.datetime, claude_server: StubClaudeServer) -> None:
+    """With `history-search` switched off for the clinic, the bubble says so and reads nothing
+    (the demo reset turns it on, D130, so the test switches it off itself and back on after)."""
     _summary_on(client)
-    search = _ask(client, "doctor", {"question": "diabetics with an HbA1c over 9",
-                                     "intent": "history-search"})
-    assert search["blocks"] == [] and search["unavailable"]
-    assert claude_server.requests == []  # nothing to read: no model call
+    off = _settings(client, {"clinicEnabled": True, "features": [{
+        "feature": "history-search", "enabled": False, "reason": "Checking the off state"}]})
+    assert off.status_code == 200, off.text
+    try:
+        search = _ask(client, "doctor", {"question": "diabetics with an HbA1c over 9",
+                                         "intent": "history-search"})
+        assert search["blocks"] == []
+        assert "history search (turned off for the clinic)" in search["unavailable"]
+        assert claude_server.requests == []  # nothing to read: no model call
+    finally:
+        on = _settings(client, {"clinicEnabled": True, "features": [{
+            "feature": "history-search", "enabled": True}]})
+        assert on.status_code == 200, on.text
 
 
 def test_refusals(client: Client, on_the_day: dt.datetime,

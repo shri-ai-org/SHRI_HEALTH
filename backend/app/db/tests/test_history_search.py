@@ -1,6 +1,7 @@
 """Patient search by history (app.db.history_search, D125, #504) against a live database, as
 shri_app through the core's tenant session: each filter, the ICD-10-CM hierarchy, RxNorm
-ingredients, lab comparisons, windows and latest-only, AND, paging and order, and the scope
+ingredients, lab comparisons, windows and latest-only, age and legal sex (#577), AND, paging
+and order, and the scope
 (clinic, facility, restricted charts out of the count, PSY and entered-in-error never matching).
 Fixtures are test_fhir_store's. Synthetic data only."""
 from __future__ import annotations
@@ -99,11 +100,11 @@ async def _ids(database: Database, clinic: dict[str, Any], f: hs.HistoryFilter,
 async def _patient(database: Database, clinic: dict[str, Any], family: str = "Nguyen",
                    given: str = "Mai", *, facility: uuid.UUID | None = None,
                    reasons: tuple[str, ...] = ("Annual physical",),
-                   at: dt.datetime = NOW) -> tuple[uuid.UUID, uuid.UUID]:
+                   at: dt.datetime = NOW, **demographics: Any) -> tuple[uuid.UUID, uuid.UUID]:
     """A patient with one visit (at the clinic's facility unless another is given): the
-    patient's and the visit's IDs."""
+    patient's and the visit's IDs. ``demographics``: ``birth_date``, ``gender``."""
     patient = await _create(database, clinic, names=(fs.Name(use="official", family=family,
-                                                             given=(given,)),))
+                                                             given=(given,)),), **demographics)
     async with session(database, clinic) as s:
         enc = await STORE.create_encounter(s, fs.EncounterIn(
             patient_id=patient.id, facility_id=facility or clinic["facility"], started_at=at,
@@ -484,6 +485,73 @@ async def test_a_visit_with_no_facility_matches_in_the_clinics_zone(
 
 
 # ====================================================================== scope
+def _clinic_today(admin_engine: Engine, clinic: dict[str, Any]) -> dt.date:
+    """Today's date in the clinic's time zone, as the search reads it."""
+    with admin_engine.connect() as c:
+        day: dt.date = c.execute(text(
+            "SELECT (now() AT TIME ZONE t.timezone)::date FROM admin.tenant t WHERE t.id = :t"),
+            {"t": clinic["tenant"]}).scalar_one()
+    return day
+
+
+def _years_before(day: dt.date, years: int) -> dt.date:
+    try:
+        return day.replace(year=day.year - years)
+    except ValueError:                                  # 29 February
+        return day.replace(year=day.year - years, day=28)
+
+
+async def test_age_and_legal_sex_narrow_the_other_items(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    """Whole years on the clinic's date, both bounds inclusive: 40 on the 40th birthday, 39 the
+    day before it. Legal sex is ``patient.gender``; ``unknown`` matches only ``unknown``."""
+    today = _clinic_today(admin_engine, clinic)
+    forty, _ = await _patient(database, clinic, "Abbott", "Ann",
+                              birth_date=_years_before(today, 40), gender="female")
+    almost, _ = await _patient(database, clinic, "Baker", "Ben", gender="male",
+                               birth_date=_years_before(today, 40) + dt.timedelta(days=1))
+    older, _ = await _patient(database, clinic, "Clark", "Cora",
+                              birth_date=_years_before(today, 61), gender="female")
+    unknown, _ = await _patient(database, clinic, "Dunn", "Dee",
+                                birth_date=_years_before(today, 50), gender="unknown")
+    for pid in (forty, almost, older, unknown):
+        await _problem(database, clinic, pid, "E11.9")
+    e11 = (C("E11"),)
+    assert await _ids(database, clinic, F(conditions=e11, age_from=40)) == {forty, older, unknown}
+    assert await _ids(database, clinic, F(conditions=e11, age_to=39)) == {almost}
+    assert await _ids(database, clinic, F(conditions=e11, age_from=40, age_to=60)) == {
+        forty, unknown}
+    assert await _ids(database, clinic, F(conditions=e11, age_from=41, age_to=49)) == set()
+    assert await _ids(database, clinic, F(conditions=e11, gender="female")) == {forty, older}
+    assert await _ids(database, clinic, F(conditions=e11, gender="unknown")) == {unknown}
+    assert await _ids(database, clinic, F(conditions=e11, gender="male", age_to=39)) == {almost}
+    assert await _ids(database, clinic, F(conditions=(C("I10"),), gender="female")) == set()
+    page = await _search(database, clinic, F(conditions=e11, age_from=40, gender="female"))
+    assert (page.count, set(page.patient_ids)) == (2, {forty, older})
+    assert (page.audit_criteria["ageFrom"], page.audit_criteria["ageTo"],
+            page.audit_criteria["gender"]) == (40, None, "female")
+
+
+async def test_age_counts_on_the_clinics_date(database: Database, clinic: dict[str, Any],
+                                              admin_engine: Engine) -> None:
+    """Kiritimati (UTC+14) and Pago Pago (UTC-11) are 25 hours apart, so never on the same
+    date: born on Kiritimati's date 40 years ago is 40 there and still 39 in Pago Pago."""
+    def zone(name: str) -> None:
+        with admin_engine.begin() as c:
+            c.execute(text("UPDATE admin.tenant SET timezone = :z WHERE id = :t"),
+                      {"z": name, "t": clinic["tenant"]})
+
+    zone("Pacific/Kiritimati")
+    pid, _ = await _patient(database, clinic,
+                            birth_date=_years_before(_clinic_today(admin_engine, clinic), 40))
+    await _problem(database, clinic, pid, "E11.9")
+    forty = F(conditions=(C("E11"),), age_from=40)
+    assert await _ids(database, clinic, forty) == {pid}
+    zone("Pacific/Pago_Pago")
+    assert await _ids(database, clinic, forty) == set()
+    assert await _ids(database, clinic, F(conditions=(C("E11"),), age_to=39)) == {pid}
+
+
 async def test_a_restricted_chart_is_neither_listed_nor_counted(
         database: Database, clinic: dict[str, Any]) -> None:
     open_, _ = await _patient(database, clinic, "Abbott", "Ann")
@@ -657,6 +725,13 @@ async def test_unknown_codes_names_codes_missing_from_our_tables(
     F(labs=(Lab("4548-4", "gt", Decimal("1e12")),)),
     F(labs=(Lab("4548-4", unit="x" * 33),)),
     F(labs=(Lab("4548-4", date_from=dt.date(2026, 2, 1), date_to=dt.date(2026, 1, 1)),)),
+    F(age_from=40),                                  # age and legal sex never stand alone
+    F(age_to=60, gender="female"),
+    F(conditions=(C("E11"),), age_from=61, age_to=60),
+    F(conditions=(C("E11"),), age_from=-1),
+    F(conditions=(C("E11"),), age_to=131),
+    F(conditions=(C("E11"),), age_from=True),
+    F(conditions=(C("E11"),), gender="F"),
 ])
 def test_the_contracts_rules_are_checked_again(f: hs.HistoryFilter) -> None:
     with pytest.raises(hs.InvalidHistoryFilter):
@@ -672,5 +747,6 @@ def test_the_audit_criteria_hold_codes_and_parameters() -> None:
         "medications": [{"code": "6809", "activeOnly": True}],
         "labs": [{"code": "4548-4", "comparator": "ge", "value": "9.0", "unit": "%",
                   "from": "2025-01-01", "to": None, "latestOnly": True}],
-        "visitReasons": ["chest pain"], "visitReasonsFrom": None, "visitReasonsTo": None}
+        "visitReasons": ["chest pain"], "visitReasonsFrom": None, "visitReasonsTo": None,
+        "ageFrom": None, "ageTo": None, "gender": None}
     assert hs.escape_like("a%b_c\\d") == "%a\\%b\\_c\\\\d%"
