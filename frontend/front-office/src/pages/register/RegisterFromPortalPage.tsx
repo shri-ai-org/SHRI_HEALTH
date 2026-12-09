@@ -13,6 +13,7 @@ import { Button } from '../../components/ui/Button'
 import { Alert } from '../../components/ui/Alert'
 import { Avatar } from '../../components/ui/Avatar'
 import { Modal } from '../../components/ui/Modal'
+import { DateOfBirthField } from '../../components/ui/DateOfBirthField'
 import { StepRail, SummaryItem } from '../../components/flow/Quadrant'
 import { initialsOf } from '../../utils/format'
 import { revealFirstInvalid } from '../../utils/revealInvalid'
@@ -74,6 +75,19 @@ const PAGES = [
 const REVIEW = PAGES.length - 1
 
 type Group = Exclude<keyof RegistrationForm, 'consent'>
+
+/**
+ * The all-optional pages that get Skip, by page index (Medication and Allergy to
+ * Hospitalization/Procedure). Never the required pages, and never Consent Forms (page 9).
+ */
+const SKIPPABLE: Partial<Record<number, Group>> = {
+  3: 'medicationForm',
+  4: 'medicalHistoryForm',
+  5: 'familyHistoryForm',
+  6: 'socialHistoryForm',
+  7: 'SurgicalHistory',
+  8: 'Hospitalization',
+}
 
 const STEP_LABEL: Record<'patient' | 'contact' | 'coverage', string> = {
   patient: 'The patient was not registered',
@@ -195,6 +209,16 @@ export function RegisterFromPortalPage() {
     go(page + 1)
   }
 
+  /** Skip (Vimal's review, 8 Dec): an all-optional page is cleared and left unchecked. */
+  function onSkip() {
+    const group = SKIPPABLE[page]
+    if (!group) return
+    setForm((current) => ({ ...current, [group]: emptyRegistration()[group] }))
+    setTouched((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${group}.`))))
+    setAttempted((current) => ({ ...current, [page]: false }))
+    go(page + 1)
+  }
+
   async function onDone(override?: string) {
     // The Basic Information page is what the server needs (name, date of birth: D44).
     if (hasErrors(errors.basicInfo)) {
@@ -265,7 +289,7 @@ export function RegisterFromPortalPage() {
                 <TextField id="reg-firstName" name="firstName" label="First Name" required value={b.firstName} onChange={(v) => set('basicInfo', 'firstName', v)} onBlur={touch('basicInfo', 'firstName')} error={shown('basicInfo', 'firstName')} maxLength={100} />
                 <TextField id="reg-middleName" name="middleName" label="Middle Name" value={b.middleName} onChange={(v) => set('basicInfo', 'middleName', v)} onBlur={touch('basicInfo', 'middleName')} error={shown('basicInfo', 'middleName')} maxLength={100} />
                 <TextField id="reg-lastName" name="lastName" label="Last Name" required value={b.lastName} onChange={(v) => set('basicInfo', 'lastName', v)} onBlur={touch('basicInfo', 'lastName')} error={shown('basicInfo', 'lastName')} maxLength={100} />
-                <TextField id="reg-date" name="date" type="date" label="DOB" required max={today} value={b.date} onChange={(v) => set('basicInfo', 'date', v)} onBlur={touch('basicInfo', 'date')} error={shown('basicInfo', 'date')} />
+                <DateOfBirthField id="reg-date" name="date" label="DOB" required max={today} value={b.date} onChange={(v) => set('basicInfo', 'date', v)} onBlur={touch('basicInfo', 'date')} error={shown('basicInfo', 'date')} />
                 <TextField id="reg-phoneNo" name="phoneNo" type="tel" inputMode="tel" label="Phone No" required value={b.phoneNo} onChange={(v) => set('basicInfo', 'phoneNo', formatUsPhone(v))} onBlur={touch('basicInfo', 'phoneNo')} error={shown('basicInfo', 'phoneNo')} />
                 <TextField id="reg-address" name="address" label="Address Line" required value={b.address} onChange={(v) => set('basicInfo', 'address', v)} onBlur={touch('basicInfo', 'address')} error={shown('basicInfo', 'address')} maxLength={100} />
                 <TextField id="reg-city" name="city" label="City" required value={b.city} onChange={(v) => set('basicInfo', 'city', v)} onBlur={touch('basicInfo', 'city')} error={shown('basicInfo', 'city')} maxLength={60} />
@@ -616,6 +640,11 @@ export function RegisterFromPortalPage() {
             {page > 0 ? (
               <Button type="button" variant="outline" onClick={() => go(page - 1)}>
                 Previous
+              </Button>
+            ) : null}
+            {SKIPPABLE[page] ? (
+              <Button type="button" variant="secondary" onClick={onSkip}>
+                Skip
               </Button>
             ) : null}
             {page < REVIEW ? (
