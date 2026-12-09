@@ -27,6 +27,12 @@ The filter (every item must match, AND):
   unit (the quantity's code or unit): a result in another unit never matches.
   ``latest_only``: each patient's latest result within the window decides (a latest result in
   another unit doesn't match, even if an older one would).
+- ``age_from``/``age_to`` (#577) and ``gender``: they narrow the items above and never stand
+  alone (an empty filter is refused either way). Age is whole years on today's date in the
+  clinic's time zone (``admin.tenant.timezone``, D40), from the chart's ``birth_date``
+  (PostgreSQL's ``age()``); both bounds inclusive. ``gender`` is the chart's legal sex
+  (``patient.gender``, administrative gender): ``unknown`` matches only ``unknown``. Both read
+  the chart a merged record counts for.
 - ``visit_reasons``: literal text (no wildcards: ``%``, ``_`` and ``\\`` are escaped) found,
   ignoring case, in a reason of one visit at the user's facilities that isn't cancelled or
   entered-in-error. Each word may match a different visit. ``visit_reasons_from`` and
@@ -85,6 +91,10 @@ REPORT_STATUSES = ("final", "amended", "corrected", "appended")
 #: Labels that keep a record from matching (D86).
 HIDDEN_LABELS = ("PSY",)
 COMPARATORS = ("gt", "ge", "lt", "le", "eq")
+#: Legal sex, administrative gender (``ck_patient_gender_codes``; the contract's
+#: ``AdministrativeGender``).
+GENDERS = ("male", "female", "other", "unknown")
+MAX_AGE = 130
 
 _ICD10CM = re.compile(r"^[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$")
 _RXCUI = re.compile(r"^[0-9]{1,10}$")
@@ -129,6 +139,9 @@ class HistoryFilter:
     visit_reasons: tuple[str, ...] = ()
     visit_reasons_from: date | None = None    # the visit facility's local dates (D40)
     visit_reasons_to: date | None = None
+    age_from: int | None = None               # whole years on the clinic's date (#577)
+    age_to: int | None = None
+    gender: str | None = None                 # GENDERS
 
     def criteria(self) -> list[tuple[str, Any]]:
         """Each item with its key, ``conditions[0]`` and so on, in the filter's order."""
@@ -203,6 +216,14 @@ def validate(f: HistoryFilter) -> None:
     if (f.visit_reasons_from and f.visit_reasons_to
             and f.visit_reasons_from > f.visit_reasons_to):
         raise InvalidHistoryFilter("the visit window ends before it starts")
+    for age in (f.age_from, f.age_to):
+        if age is not None and (isinstance(age, bool) or not isinstance(age, int)
+                                or not 0 <= age <= MAX_AGE):
+            raise InvalidHistoryFilter(f"an age is 0 to {MAX_AGE} whole years")
+    if f.age_from is not None and f.age_to is not None and f.age_from > f.age_to:
+        raise InvalidHistoryFilter("the age range ends before it starts")
+    if f.gender is not None and f.gender not in GENDERS:
+        raise InvalidHistoryFilter("unknown legal sex")
 
 
 def _validate_lab(lab: LabCriterion) -> None:
@@ -237,6 +258,7 @@ def audit_criteria(f: HistoryFilter) -> dict[str, Any]:
         "visitReasons": list(f.visit_reasons),
         "visitReasonsFrom": f.visit_reasons_from and f.visit_reasons_from.isoformat(),
         "visitReasonsTo": f.visit_reasons_to and f.visit_reasons_to.isoformat(),
+        "ageFrom": f.age_from, "ageTo": f.age_to, "gender": f.gender,
     }
 
 
@@ -361,8 +383,9 @@ _AT_FACILITY = """(
                AND a.status <> 'entered-in-error'
                AND a.ext_facility_id = ANY(CAST(:facilities AS uuid[]))))"""
 
-# The charts in scope: active, not restricted (nor any chart merged into it), and seen or
-# booked at a user's facility (it, or a chart merged into it).
+# The charts in scope: active, not restricted (nor any chart merged into it), seen or booked at
+# a user's facility (it, or a chart merged into it), and of the age and legal sex asked for
+# (age in whole years on the clinic's date).
 _SCOPED = """
 scoped AS (
   SELECT p.id FROM hits h JOIN clinical.patient p ON p.id = h.chart_id
@@ -372,6 +395,13 @@ scoped AS (
                      WHERE g.chart_id = p.id
                        AND r.meta_security && CAST(:restricted AS varchar[]))
     AND ({here} OR EXISTS (SELECT 1 FROM merged g WHERE g.chart_id = p.id AND {there}))
+    AND (CAST(:age_from AS integer) IS NULL
+         OR extract(year FROM age((now() AT TIME ZONE (SELECT name FROM zone))::date,
+                                  p.birth_date)) >= CAST(:age_from AS integer))
+    AND (CAST(:age_to AS integer) IS NULL
+         OR extract(year FROM age((now() AT TIME ZONE (SELECT name FROM zone))::date,
+                                  p.birth_date)) <= CAST(:age_to AS integer))
+    AND (CAST(:gender AS varchar) IS NULL OR p.gender = CAST(:gender AS varchar))
 )""".format(here=_AT_FACILITY.format(col="p.id"), there=_AT_FACILITY.format(col="g.member_id"))
 
 # The patient search's order (modules/patients/repository.py's _SEARCH).
@@ -441,7 +471,8 @@ def _base_params(user: CurrentUser, f: HistoryFilter) -> dict[str, Any]:
             "visit_from": f.visit_reasons_from, "visit_to": f.visit_reasons_to,
             "hidden": list(HIDDEN_LABELS), "restricted": list(RESTRICTED_LABELS),
             "results": list(RESULT_STATUSES), "reports": list(REPORT_STATUSES),
-            "facilities": sorted(user.facility_ids)}
+            "facilities": sorted(user.facility_ids),
+            "age_from": f.age_from, "age_to": f.age_to, "gender": f.gender}
 
 
 def _fragments(f: HistoryFilter, params: dict[str, Any], *, page: bool = False
