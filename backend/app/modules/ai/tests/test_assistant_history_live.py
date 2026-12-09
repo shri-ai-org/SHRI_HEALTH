@@ -7,6 +7,7 @@ nothing. A local stand-in answers for the Claude API. Synthetic data only (Anand
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -22,6 +23,7 @@ from app.db.tests.test_code_search import app_db, loaded  # noqa: F401
 from app.db.tests.test_seed import migrator_engine  # noqa: F401
 
 from .stub_claude_server import StubClaudeServer
+from .test_ai01_live import _settings
 from .test_rule_lines_live import API, ROBERT, Client, _ask, ai_on, seeded  # noqa: F401
 
 pytestmark = [
@@ -93,4 +95,44 @@ def test_the_front_desk_has_no_bubble_and_no_search(
         refused = client("fd").post(ASK, json={"question": "diabetics", "intent": intent})
         assert refused.status_code == 403, refused.text
         assert refused.json()["code"] == "permission-denied"
+    assert len(claude_server.requests) == before
+
+
+@pytest.mark.usefixtures("seeded")
+def test_a_role_the_clinic_left_out_gets_the_plain_line_and_no_search(
+        client: Client, claude_server: StubClaudeServer, users: dict[str, CurrentUser]) -> None:
+    """Thulasi's review of #580: the admin saves history search for APP, MA and RN only, so the
+    doctor (MD) gets "off for your role", no patients and no translation, through core's stored
+    switches (#594). The clinical roles are saved back after (D130)."""
+    saved = _settings(client, {"clinicEnabled": True, "features": [
+        {"feature": "history-search", "enabled": True, "roles": ["APP", "MA", "RN"]}]})
+    assert saved.status_code == 200, saved.text
+    try:
+        before = len(claude_server.requests)
+        answer = _history(client, "doctor", "diabetics")
+        assert answer["blocks"] == []
+        assert "history search (off for your role)" in answer["unavailable"]
+        assert len(claude_server.requests) == before
+    finally:
+        back = _settings(client, {"clinicEnabled": True, "features": [
+            {"feature": "history-search", "enabled": True,
+             "roles": ["MD", "APP", "RN", "MA"]}]})
+        assert back.status_code == 200, back.text
+
+
+@pytest.mark.usefixtures("seeded")
+def test_the_thirty_first_search_in_an_hour_waits(
+        client: Client, claude_server: StubClaudeServer, users: dict[str, CurrentUser]) -> None:
+    """Thulasi's review of #580: D125's 30 history searches an hour per user count the bubble's
+    too. With 30 already used this hour, the next gets "30 an hour: try again later", no
+    patients and no translation."""
+    doctor = users["doctor"]
+    limit = role_features.HOURLY_LIMITS["history-search"]
+    for _ in range(limit):
+        assert asyncio.run(role_features._limits.hit(
+            "feature:history-search", str(doctor.id), limit, role_features.HOUR)) is None
+    before = len(claude_server.requests)
+    answer = _history(client, "doctor", "diabetics")
+    assert answer["blocks"] == []
+    assert "history search (30 an hour: try again later)" in answer["unavailable"]
     assert len(claude_server.requests) == before

@@ -31,7 +31,8 @@ export interface AiFeatureSettingUpdate {
      */
   reason?: string;
   /**
-     * The roles to turn the feature on for (D125, D128). For `history-search` and `assistant`; when absent the current roles are kept. A role left out is off for it; the server enforces it on every request.
+     * The roles to turn the feature on for (D125, D128). For `history-search` and `assistant`; when absent the current roles are kept. At least one role (to turn the feature off for everyone, set `enabled` to false, with a reason). A role left out is off for it; the server enforces it on every request.
+     * @minItems 1
      * @maxItems 12
      * @items.maxLength 4
      * @items.pattern ^[A-Z]{2,4}$

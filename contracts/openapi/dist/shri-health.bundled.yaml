@@ -38512,13 +38512,14 @@ components:
           x-phi: none
         roles:
           type: array
+          minItems: 1
           maxItems: 12
           uniqueItems: true
           items:
             type: string
             pattern: ^[A-Z]{2,4}$
             maxLength: 4
-          description: The roles to turn the feature on for (D125, D128). For `history-search` and `assistant`; when absent the current roles are kept. A role left out is off for it; the server enforces it on every request.
+          description: The roles to turn the feature on for (D125, D128). For `history-search` and `assistant`; when absent the current roles are kept. At least one role (to turn the feature off for everyone, set `enabled` to false, with a reason). A role left out is off for it; the server enforces it on every request.
           x-phi: none
     AiSettingsUpdate:
       description: 'Body to change the AI settings (inventory #115). Features left out keep their setting.'
