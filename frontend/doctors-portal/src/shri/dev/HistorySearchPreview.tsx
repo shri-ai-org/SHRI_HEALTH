@@ -10,10 +10,12 @@ import type { HistoryProblem, SearchOutcome, TranslateOutcome } from '../../../s
 import { HistorySearchContext } from '../overlays/HistorySearch'
 import { PatientSearchPanel } from '../overlays/PatientSearch'
 
-type Answer = 'good' | 'unmapped' | 'forbidden' | 'switched-off' | 'invalid' | 'rate-limited' | 'timeout' | 'empty' | 'many'
+type Answer = 'good' | 'age-sex' | 'unmapped' | 'forbidden' | 'switched-off' | 'invalid' | 'rate-limited' | 'timeout' | 'empty' | 'many'
 
 const ANSWERS: [Answer, string][] = [
   ['good', 'A good translation'],
+  // Dev only: how the age and sex chips look once the translation sends them (#577).
+  ['age-sex', 'With age and legal sex'],
   ['unmapped', 'With terms not understood'],
   ['forbidden', '403 role not allowed'],
   ['switched-off', '409 switch off'],
@@ -55,6 +57,7 @@ function stand(answer: Answer): ContextType<typeof HistorySearchContext> {
         if (answer === 'forbidden') return later(problem({ kind: 'forbidden' }))
         if (answer === 'switched-off') return later(problem({ kind: 'switched-off', feature: 'history-search' }))
         if (answer === 'timeout') return later(problem({ kind: 'timeout' }), 1200)
+        if (answer === 'age-sex') return later({ kind: 'ok', translation: { filter: { ...FILTER, ageFrom: 50, ageTo: 70, gender: 'female' }, unmapped: [] } })
         return later({ kind: 'ok', translation: { filter: FILTER, unmapped: answer === 'unmapped' ? [{ term: 'smokers', kind: 'unknown' }] : [] } })
       },
       search: (_filter, cursor): Promise<SearchOutcome> => {
