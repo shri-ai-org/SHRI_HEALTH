@@ -27,8 +27,14 @@ async function show() {
   })
 }
 
-beforeEach(() => setFacilityTimeZone('America/Los_Angeles'))
+// The notes' due dates are fixed, so "today" is too: without it the labels change with the
+// calendar ("Due today" on 9 Dec).
+beforeEach(() => {
+  setFacilityTimeZone('America/Los_Angeles')
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-03T17:00:00Z') })
+})
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   list.mockReset()
   vi.unstubAllEnvs()
