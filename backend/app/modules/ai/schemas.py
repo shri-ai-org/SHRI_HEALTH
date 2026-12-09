@@ -377,6 +377,20 @@ class LabTrend(Out):
     points: list[LabTrendPoint]
 
 
+class SuggestedAction(Out):
+    """ai.yaml SuggestedAction: a draft the clinician may confirm (D127); nothing is created
+    until they send it through the action's own endpoint."""
+    sequence: int
+    kind: str
+    text: str
+    rule_id: str | None = None
+    orderable_test_id: UUID | None = None
+    referral_specialty: str | None = None
+    follow_up_weeks: int | None = None
+    can_create_draft: bool
+    sources: list[AiSourceLink]
+
+
 class ChartAnswer(Out):
     id: UUID
     patient_id: UUID
@@ -387,6 +401,7 @@ class ChartAnswer(Out):
     insufficient_evidence: bool
     intent: str | None = None
     lab_trend: LabTrend | None = None
+    suggested_actions: list[SuggestedAction] | None = None
     ai_generated: Literal[True] = True
     generated_by: AiGeneratedBy
     created_at: datetime

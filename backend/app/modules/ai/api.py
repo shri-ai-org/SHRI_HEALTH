@@ -66,7 +66,7 @@ from app.modules.practice_setup.repository import SqlSetupRepository
 from app.modules.scheduling import service as scheduling_service
 from app.modules.scheduling.reference import reference as scheduling_reference
 
-from . import assistant, care_gap_reader, rule_lines
+from . import assistant, care_gap_reader, follow_up_plan, rule_lines
 from . import chart_answers as answers
 from . import chart_context as chart_lines
 from . import chart_summaries as summaries
@@ -483,6 +483,76 @@ def rules_reader() -> rule_lines.RulesReader:
 RulesRead = Annotated[rule_lines.RulesReader, Depends(rules_reader)]
 
 
+def plan_clock() -> Callable[[], datetime]:
+    """"Now" for the plan's upcoming appointments; the live tests pin it to the seed's day."""
+    return lambda: datetime.now(UTC)
+
+
+def plan_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)],
+                clock: Annotated[Callable[[], datetime], Depends(plan_clock)]
+                ) -> follow_up_plan.PlanReader:
+    """What only the follow-up plan needs (follow_up_plan.py), read as the asker through each
+    owning service: the visit's day (facility time, D40), the upcoming appointments
+    (``appointments:read``, facility scope), each active prescription's supply
+    (``medications:read`` and ``prescriptions:read``, with the chart check, D37) and the
+    HbA1c's last values (``results:read``). A part the asker may not read is named."""
+    trend = lab_series_reader()
+
+    async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID,
+                   encounter_id: UUID | None) -> follow_up_plan.PlanFacts:
+        unavailable: list[str] = []
+        visit_day: date | None = None
+        if encounter_id is not None:
+            found = await encounters_service.get(db, SqlEncounterRepository(), check, user,
+                                                 encounter_id)
+            if found.value.started_at is not None:
+                visit_zone = found.value.time_zone
+                visit_day = (found.value.started_at.astimezone(ZoneInfo(visit_zone))
+                             if visit_zone else found.value.started_at).date()
+        upcoming: list[follow_up_plan.Upcoming] = []
+        if user.can("appointments:read"):
+            now = clock()
+            items, _, zone = await scheduling_service.patient_history(
+                db, scheduling_reference(), user, patient_id, date_from=now.date()
+                - timedelta(days=1), date_to=None, limit=20, offset=0)
+            today = (now.astimezone(ZoneInfo(zone)) if zone else now).date()
+            for a in items:
+                day = (a.start_at.astimezone(ZoneInfo(zone)) if zone else a.start_at).date()
+                if day >= today:
+                    upcoming.append(follow_up_plan.Upcoming(
+                        a.id, day, a.appointment_type.name, a.provider.display_name, a.status))
+        else:
+            unavailable.append("upcoming appointments (no permission)")
+        supplies: list[follow_up_plan.Supply] = []
+        if user.can("medications:read") and user.can("prescriptions:read"):
+            repo = SqlMedicationRepository()
+            listed = await medications_service.list_medications(
+                db, repo, check, user, patient_id, status="active", limit=chart_lines.LIMIT,
+                cursor=None)
+            for m in listed.items:
+                name = chart_lines.label(m.medication)
+                if m.prescription_id is None or name is None:
+                    continue
+                row = await medications_service.readable(db, repo, check, user,
+                                                         m.prescription_id)
+                if row.days_supply is None or row.days_supply < 1:
+                    continue
+                supplies.append(follow_up_plan.Supply(
+                    m.id, name, m.recorded_at.date(), int(row.days_supply), row.refills or 0))
+        else:
+            unavailable.append("prescription supply (no permission)")
+        lab = await trend(db, user, patient_id, answers.HBA1C)
+        if lab is None and not user.can("results:read"):
+            unavailable.append("lab values (no permission)")
+        return follow_up_plan.PlanFacts(visit_day=visit_day, appointments=tuple(upcoming),
+                                        supplies=tuple(supplies), lab=lab,
+                                        unavailable=tuple(unavailable))
+    return read
+
+
+PlanRead = Annotated[follow_up_plan.PlanReader, Depends(plan_reader)]
+
+
 # ---------------------------------------------------------------- the assistant bubble's readers
 #: Statuses the bubble shows (not cancelled, waitlisted or entered in error).
 _SHOWN = ("pending", "booked", "arrived", "checked-in", "fulfilled", "noshow")
@@ -782,12 +852,13 @@ async def create_chart_question(
     user: Annotated[CurrentUser, Depends(require("chart-questions:create"))],
     body: ChartQuestionCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
     check: Check, audit: Audit, visit: VisitPatient, chart: SummaryChartReader,
-    schedule: ScheduleReader, lab: LabSeries, read_rules: RulesRead,
+    schedule: ScheduleReader, lab: LabSeries, read_rules: RulesRead, read_plan: PlanRead,
 ) -> JSONResponse:
     """The question is never logged (chart_answers.py)."""
     _audit(request, audit, [body.patient_id])
     operation = await answers.create(db, repo, ai_model, check, visit, chart, schedule, user,
-                                     body, read_rules=read_rules, read_lab_series=lab)
+                                     body, read_rules=read_rules, read_lab_series=lab,
+                                     read_plan=read_plan)
     return accepted(operation)
 
 
@@ -816,7 +887,7 @@ async def create_assistant_question(
     pending: Annotated[assistant.PendingReader, Depends(assistant_pending)],
     today: Annotated[assistant.Today, Depends(assistant_today)],
     visit: VisitPatient, chart: SummaryChartReader, schedule: ScheduleReader, lab: LabSeries,
-    read_rules: RulesRead, history: AssistantHistory,
+    read_rules: RulesRead, read_plan: PlanRead, history: AssistantHistory,
 ) -> JSONResponse:
     """The assistant bubble (D128). The question is never logged; every patient shown is
     audited. Both `chart-questions:create` and core's per-role `assistant` switch must allow the
@@ -824,7 +895,8 @@ async def create_assistant_question(
     async def prepare_chart(db: AsyncSession, user: CurrentUser,
                             asked: ChartQuestionCreate) -> Any:
         return await answers.prepare(db, repo, check, visit, chart, schedule, user, asked,
-                                     read_rules=read_rules, read_lab_series=lab)
+                                     read_rules=read_rules, read_lab_series=lab,
+                                     read_plan=read_plan)
 
     async def answer_chart(db: AsyncSession, prepared: Any) -> UUID:
         return await answers.answer(db, repo, ai_model, prepared)
