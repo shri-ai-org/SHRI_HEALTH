@@ -807,6 +807,9 @@ async def get_chart_answer(
              responses={202: {"description": "The operation (core's Operation)."}})
 async def create_assistant_question(
     user: Annotated[CurrentUser, Depends(require("chart-questions:create"))],
+    # After the permission: core's per-role `assistant` switch (D128; MD, APP, RN and MA by
+    # default). A role switched off, the front desk by default, gets 403 (the contract).
+    _switch: Annotated[CurrentUser, Depends(require_feature("assistant"))],
     body: AssistantQuestionCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
     check: Check, audit: Audit,
     visits: Annotated[assistant.VisitReader, Depends(assistant_visits)],
@@ -816,8 +819,8 @@ async def create_assistant_question(
     read_rules: RulesRead, history: AssistantHistory,
 ) -> JSONResponse:
     """The assistant bubble (D128). The question is never logged; every patient shown is
-    audited. The `assistant` per-role switch joins core's gate (role_features) with Thulasi's
-    change; until then `chart-questions:create` decides, which the same roles hold."""
+    audited. Both `chart-questions:create` and core's per-role `assistant` switch must allow the
+    role (the front desk holds the first for chart questions, but the bubble is off for it)."""
     async def prepare_chart(db: AsyncSession, user: CurrentUser,
                             asked: ChartQuestionCreate) -> Any:
         return await answers.prepare(db, repo, check, visit, chart, schedule, user, asked,
