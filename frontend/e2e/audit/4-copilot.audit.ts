@@ -5,22 +5,35 @@ import { API, as, unsafe } from './audit'
 // Sena's six Clinical Copilot questions (D127) on the demo patient Robert Miller (Anand's seed),
 // asked as the doctor through the API the Copilot sidebar uses (PR 491, PR 497, both on main). Each
 // check still waiting is skipped with its reason; remove its `test.skip` when that lands. Every
-// statement must cite a record of Robert's chart. Synthetic data only.
+// statement must cite a record of Robert's chart. The rules behind C3 and C4 are fixed rules in
+// code (D99); the AI only explains them. Synthetic data only.
 
 test.describe.configure({ mode: 'default' })
 
 const WAITING = {
-  rules: 'The care-gap rules wait on PR 484 (Anand) and the medication-rule readers on their backend (Thulasi; contract PR 492 is on main)',
-  note: '"Prepare today\'s note" is in the contract (PR 519, on main) but not built yet',
+  note: '"Prepare today\'s note" waits for its backend (PR 583, not merged) and its screen (not built); the contract is on main (PR 519)',
 }
+
+/** Robert Miller's care gaps in Anand's seed: the rules (PR 484) that must fire for him. */
+const ROBERT_GAPS = ['diabetes-eye-exam', 'diabetes-urine-acr', 'diabetes-foot-exam', 'influenza-vaccine']
 
 type Statement = { text: string; sources: { resourceType: string; resourceId: string }[]; ruleId?: string }
 type Answer = {
   statements: Statement[]
   insufficientEvidence: boolean
   intent?: string
+  generatedBy?: { modelName: string }
   labTrend?: { labCode: string; points: { observationId: string; value: string }[] }
   suggestedActions?: { kind: string; canCreateDraft: boolean; followUpWeeks?: number; sources: { resourceType: string }[] }[]
+}
+
+/** The gateway's stub (no model key, as on a development preview) answers with the same canned
+ *  sentence citing the chart's first line, so it never explains a rule line: rule IDs are checked
+ *  only when a model answered. */
+function stub(answer: Answer): boolean {
+  const yes = answer.generatedBy?.modelName === 'stub'
+  if (yes) test.info().annotations.push({ type: 'note', description: "the AI gateway's stub answered: rule IDs on statements not checked" })
+  return yes
 }
 
 async function robertId(page: Page): Promise<string> {
@@ -73,21 +86,35 @@ test('C2. The HbA1c trend: the series from his results, and a cited narrative', 
 })
 
 test('C3. Medication concerns come from the fixed rules, each explained with its rule', async ({ page }) => {
-  test.skip(true, WAITING.rules)
   await as(page, 'doctor', '/')
+  // The fixed rules themselves (listMedicationAlerts, Thulasi's; `evaluated` since PR 562): run on his chart, never AI.
+  const rules = await page.request.get(`${API}/patients/${await robertId(page)}/medication-alerts`)
+  expect(rules.status(), await rules.text()).toBe(200)
+  const list = (await rules.json()) as { partial: boolean; alerts: { ruleId: string }[]; evaluated?: { ruleId: string }[] }
+  const ran = new Set((list.evaluated ?? []).map((r) => r.ruleId))
+  expect.soft(list.partial, 'every medication rule could run for the doctor').toBe(false)
+  expect.soft(ran.has('metformin-egfr'), 'the metformin and eGFR rule ran on his metformin').toBe(true)
+  for (const a of list.alerts) expect.soft(ran.has(a.ruleId), `alert ${a.ruleId} comes from a rule that ran`).toBe(true)
+  // The Copilot explains them (PR 541): every statement cited; a statement tied to a rule names one that ran.
   const answer = await ask(page, 'medication-concerns', 'Are there any medication concerns?')
-  for (const s of answer.statements) expect(s.sources.length).toBeGreaterThan(0)
+  expect(answer.intent).toBe('medication-concerns')
+  cited(answer)
+  for (const s of answer.statements) if (s.ruleId) expect.soft(ran.has(s.ruleId), `"${s.text}" names a rule that ran`).toBe(true)
+  if (!stub(answer)) for (const a of list.alerts) expect.soft(answer.statements.some((s) => s.ruleId === a.ruleId), `alert ${a.ruleId} is explained`).toBe(true)
 })
 
 test('C4. Investigations to consider: his four care gaps, cited, drafts only for the doctor', async ({ page }) => {
-  test.skip(true, WAITING.rules)
   await as(page, 'doctor', '/')
+  // The care-gap rules (admin.care_gaps(), PR 484) have no HTTP read of their own yet (listCareGaps
+  // is in the contract, not served); the Copilot reads them through its rule reader (PR 541).
   const answer = await ask(page, 'care-gaps', 'Which care is due or overdue?')
-  const rules = new Set(answer.statements.map((s) => s.ruleId).filter(Boolean))
-  for (const rule of ['diabetes-eye-exam', 'diabetes-urine-acr', 'diabetes-foot-exam', 'influenza-vaccine']) {
-    expect(rules.has(rule), `the ${rule} gap is explained`).toBe(true)
-  }
+  expect(answer.intent).toBe('care-gaps')
   cited(answer)
+  for (const s of answer.statements) if (s.ruleId) expect.soft(ROBERT_GAPS, `"${s.text}" names one of his gaps`).toContain(s.ruleId)
+  for (const action of answer.suggestedActions ?? []) expect.soft(action.canCreateDraft, 'the doctor may confirm a draft').toBe(true)
+  if (stub(answer)) return
+  const rules = new Set(answer.statements.map((s) => s.ruleId).filter(Boolean))
+  for (const rule of ROBERT_GAPS) expect.soft(rules.has(rule), `the ${rule} gap is explained`).toBe(true)
 })
 
 test('C5. Prepare today\'s note: drafted from today\'s dictation with his chart as context, every section cited', async ({ page }) => {

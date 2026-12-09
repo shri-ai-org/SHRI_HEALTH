@@ -268,8 +268,10 @@ _CANT = (
                 r"gender)\b", re.I), "sex"),
     (re.compile(r"\b(missed|no[- ]shows?|cancell?ed|appointments?)\b", re.I),
      "appointments"),
-    (re.compile(r"^\s*(not|no|without|never|isn't|aren't|off)\b", re.I),
+    (re.compile(r"^\s*((not|never|isn't|aren't)\s+(on|taking|using|prescribed)|off)\b", re.I),
      "not on"),
+    # Any other "no ..." / "without ..." (an exam, a vaccine): not a medicine, so the plain line.
+    (re.compile(r"^\s*(not|no|without|never|isn't|aren't)\b", re.I), "absence"),
 )
 NOT_UNDERSTOOD = "not understood"
 
