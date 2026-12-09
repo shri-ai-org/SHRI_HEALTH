@@ -19,7 +19,7 @@ from typing import Any
 
 REALM_FILE = Path(__file__).resolve().parents[1] / "realms" / "shri-patients.json"
 
-APP_IDLE_SECONDS = 15 * 60
+APP_IDLE_SECONDS = 10 * 60  # Vimal, 8 Dec: sign-out after 10 minutes without activity
 APP_ABSOLUTE_SECONDS = 4 * 60 * 60
 BACKSTOP_SECONDS = 5 * 60
 SIGN_IN_FLOW = "shri patient browser"
