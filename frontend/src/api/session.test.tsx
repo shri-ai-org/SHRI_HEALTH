@@ -79,10 +79,16 @@ describe('SessionProvider', () => {
     })
     render(<SessionProvider reloadDelayMs={60 * 60_000}><Who /></SessionProvider>)
     await screen.findByText('Signed in at Test Clinic')
-    fireEvent.mouseMove(window)
-    fireEvent.keyDown(window)
-    fireEvent.scroll(window)
-    await waitFor(() => expect(server.calls().filter((c) => c === 'POST /api/v1/auth/refresh')).toHaveLength(1))
+    // Activity until the keep-alive is listening (on a slow CI runner it may attach after the
+    // first paint); however many events, the throttle sends one refresh in the first minute.
+    const refreshes = () => server.calls().filter((c) => c === 'POST /api/v1/auth/refresh')
+    await waitFor(() => {
+      fireEvent.mouseMove(window)
+      fireEvent.keyDown(window)
+      fireEvent.scroll(window)
+      expect(refreshes().length).toBeGreaterThan(0)
+    }, { timeout: 3000 })
+    expect(refreshes()).toHaveLength(1)
   })
 
   it('goes straight to the sign-in form when nobody is signed in, with no prompt of its own', async () => {
