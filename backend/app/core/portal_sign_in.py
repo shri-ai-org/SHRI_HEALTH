@@ -3,7 +3,7 @@
 The staff model (session.py, ADR-0006) with its own everything, so neither side can use the other:
 - **Realm `shri-patients`**, client `shri-portal-web`, its own login-state and session cookies
   (`__Host-shri_portal_login`, `__Host-shri_portal`), its own session table and lookup function,
-  its own CSRF key (PORTAL_SESSION_SECRET) and timers (10 minutes idle, 4 hours absolute). A staff
+  its own CSRF key (PORTAL_SESSION_SECRET) and timers (30 minutes idle, 4 hours absolute). A staff
   route never reads the portal cookie and a portal route never reads the staff one.
 - **Enrolment only by invitation code** (§3). The front desk issues a code after an ID check
   (`issue_invitation`); it's shown once and stored only as an HMAC (PORTAL_INVITATION_SECRET).

@@ -12,7 +12,7 @@
   elsewhere (the back-channel logout token, D94) are verified with PyJWT once it's in the lock.
 - **The session cookie** `__Host-shri_session` holds a 256-bit reference token; the database
   keeps only its SHA-256 hash, and Keycloak's tokens only as Transit ciphertext (crypto.py).
-- **Idle and absolute limits** (10 minutes, 12 hours): only user-initiated requests move the
+- **Idle and absolute limits** (30 minutes, 12 hours): only user-initiated requests move the
   idle timer; reading the session, the event stream and operation polling don't.
 - **The 5-minute backstop** (D94): any request, user-initiated or not, refreshes the stored
   Keycloak tokens when they are older than token_refresh_minutes. If Keycloak refuses (the user

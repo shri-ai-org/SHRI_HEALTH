@@ -22,13 +22,13 @@ def test_default_auth_mode_is_not_the_stand_in() -> None:
     assert Settings().auth_mode == "keycloak"
 
 
-def test_staff_and_patients_are_signed_out_after_10_idle_minutes_by_default(
+def test_staff_and_patients_are_signed_out_after_30_idle_minutes_by_default(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    # Vimal, 8 Dec: 10 minutes without activity; Keycloak's SSO idle is 10 + 5 (infra/keycloak).
+    # D129, amended 10 Dec: 30 minutes without activity; Keycloak's SSO idle is 30 + 5.
     monkeypatch.delenv("SESSION_IDLE_MINUTES", raising=False)
     monkeypatch.delenv("PORTAL_IDLE_MINUTES", raising=False)
     settings = Settings()
-    assert (settings.session_idle_minutes, settings.portal_idle_minutes) == (10, 10)
+    assert (settings.session_idle_minutes, settings.portal_idle_minutes) == (30, 30)
     assert (settings.session_absolute_hours, settings.portal_absolute_hours) == (12, 4)
 
 
