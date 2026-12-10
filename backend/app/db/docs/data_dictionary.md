@@ -8428,6 +8428,20 @@ Paths: `/patients/{patientId}/surgical-history`
 | `recordedBy` | — | not mapped yet |
 | `status` | `procedure.status` | same name |
 
+### Lab compendium
+
+Paths: `/lab-compendium`
+
+| Property | Stored in | How |
+|---|---|---|
+| `category` | `compendium_test_code.code_system`, `compendium_test_code.code` | computed: imaging when the test has a compendium_test_code row with code_system SNOMED CT (http://snomed.info/sct) and code 363679005 (Imaging, US Core's ServiceRequest category), otherwise laboratory. The compendium has no category column: the marker row is how an imaging study is recorded, alongside its LOINC code (Thulasi on #85; order_repository) |
+| `code` | `compendium_test_code.code`, `compendium_test_code.display` | mapped: the test's LOINC row (code_system http://loinc.org), the first by created_at, id; a test without one is never orderable |
+| `id` | `compendium_test.id` | mapped |
+| `name` | `compendium_test.test_name` | mapped |
+| `providerName` | `lab_provider.name` | mapped: the test's lab (compendium_test.lab_provider_id); only an active lab's tests are listed |
+| `requiresFasting` | `compendium_test.requires_fasting` | mapped |
+| `specimenType` | `compendium_test.specimen_type` | mapped |
+
 ### Facilities, locations
 
 Paths: `/facilities`, `/locations`

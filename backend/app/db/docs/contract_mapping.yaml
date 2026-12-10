@@ -335,3 +335,29 @@
   updatedAt:
     columns: [composition.meta_last_updated]
     note: moves with every change, child rows included, as the ETag does (see Patient)
+
+"Lab compendium":
+  category:
+    computed: >-
+      imaging when the test has a compendium_test_code row with code_system SNOMED CT
+      (http://snomed.info/sct) and code 363679005 (Imaging, US Core's ServiceRequest category),
+      otherwise laboratory. The compendium has no category column: the marker row is how an
+      imaging study is recorded, alongside its LOINC code (Thulasi on #85; order_repository)
+    columns: [compendium_test_code.code_system, compendium_test_code.code]
+  id:
+    columns: [compendium_test.id]
+  code:
+    columns: [compendium_test_code.code, compendium_test_code.display]
+    note: >-
+      the test's LOINC row (code_system http://loinc.org), the first by created_at, id; a test
+      without one is never orderable
+  name:
+    columns: [compendium_test.test_name]
+  requiresFasting:
+    columns: [compendium_test.requires_fasting]
+  specimenType:
+    columns: [compendium_test.specimen_type]
+  providerName:
+    columns: [lab_provider.name]
+    note: the test's lab (compendium_test.lab_provider_id); only an active lab's tests are listed
+
