@@ -28,7 +28,7 @@ class AuthFields(BaseSettings):
     keycloak_redirect_uri: str | None = None  # https://<host>/api/v1/auth/callback
     session_secret: SecretStr | None = None
     allowed_origins: list[str] = []
-    session_idle_minutes: int = 15  # Q20, pending the clinical advisors
+    session_idle_minutes: int = 10  # Vimal, 8 Dec (was Q20's 15); Keycloak's SSO idle is 10 + 5
     session_absolute_hours: int = 12
     token_refresh_minutes: int = 5  # D94's backstop: a disabled user's refresh fails within this
     after_login_path: str = "/"
