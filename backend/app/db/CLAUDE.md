@@ -57,7 +57,7 @@ schema changes, never for serving a request.
 |---|---|---|
 | `shri_app` | the API | `clinical` + `admin` read/write per table (see `tools/gen_db_rules.py`'s classification); `audit.audit_event` select+insert, never update or delete (0004), `audit.break_glass_access` select+insert |
 | `shri_fhir_reader` | `/fhir` (read-only, machine-token access) | `clinical` schema, `SELECT` only; `audit.audit_event` `INSERT` only (migration 0003) |
-| `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Replies are filed as `shri_app`, by the inbound handlers |
+| `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Since #498 (migration 0036), also `SELECT` on `admin.compendium_test`, `admin.lab_provider` and `clinical.annotation`, for the LabOrder it builds at send time; on `clinical.annotation` the RESTRICTIVE policy `integration_order_notes_only` limits it to the notes on orders (`service_request_id IS NOT NULL`), and every table keeps its clinic's `tenant_isolation`. Replies are filed as `shri_app`, by the inbound handlers |
 | `shri_reporting` | approved reports | nothing yet — no reporting views exist; grants come when they do |
 | `shri_migrator` | migrations only, and the development and test seed (`app.db.seed`; on staging only with `SEED_ALLOW_STAGING=1`, the synthetic-only test server, #187); never production onboarding, which needs its own design | owns all three schemas |
 | `shri_maintenance` | the scheduled purges only (D23) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005) and the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014); no table privileges |
@@ -547,6 +547,19 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   else, and `cosigned` is final (`shri_composition_guard`). `cosignedAt` and `cosignedBy` are
   the `professional` attester. Each change is a version, so earlier returns stay in the
   history.
+- **Care-gap rule sources (#484, migration 0034, on main):** each platform rule in
+  `admin.care_gap_rule` names its public sources in two columns, from `PLATFORM_CARE_GAP_RULES`
+  (`models/admin/practice.py`), in our own words and never quoted. `source_text` (at most 200
+  characters, contract #493) is the publishers, separated by `; `, then `; self-reviewed from
+  public sources on <date>; not a clinician review` (today `2026-12-01`). `source_citation` (at
+  most 300) is each page as its title, its publisher, its date when the page gives one, and its
+  URL, separated by `; `; an FDA label is its title, `FDA`, its date and `openFDA set id <set
+  id>` instead of a URL. **On main, two rules don't follow it yet:** `influenza-vaccine`
+  (`source_text` is the ACIP publisher with no self-review note; `source_citation` is only the
+  2025 schedule's title and year) and `colorectal-cancer-screening` (`source_text` is
+  `U.S. Preventive Services Task Force` with no self-review note; its citation follows the
+  format); and `pneumococcal-vaccine`'s citation has no publisher (the schedule notes' title,
+  year and URL). Every other platform rule follows it in both columns.
 - **Platform rules (migration 0013):** `admin.cds_rule` rows with `tenant_id` NULL, read by
   every clinic and written by no role; a migration inserts them as the owner with RLS unforced
   for that statement (`sql_0013/04_platform_rules.sql`).
@@ -761,6 +774,10 @@ stays, as the test's only allowed overlap.
 | 63 | `LAB_ORDER` (results) | a history study's order (ServiceRequest) | the labs and reports seed |
 | 64 | `LAB_REPORT` (results) | its report (DiagnosticReport) | the labs and reports seed |
 | 65 | `RESULT_ORG` (results) | the lab and the radiology group | the labs and reports seed |
+| 69 | `LAB_ENDPOINT` (demo) | the demo clinic's lab connection | #507 |
+| 70 | `LAB_PROVIDER` (demo) | the simulated lab provider | #507 |
+| 71 | `COMPENDIUM_TEST` (demo) | its compendium tests | #507 |
+| 72 | `COMPENDIUM_CODE` (demo) | their codes (`n` = test n * 10 + the code's number) | #507 |
 | 73 | `FUTURE_APPOINTMENT` (cohort) | a revisit booked after the demo day | demo data pack 2 |
 | 74 | `FA_PATIENT` (cohort) | its patient participant | demo data pack 2 |
 | 75 | `FA_PROVIDER` (cohort) | its provider participant | demo data pack 2 |
@@ -771,10 +788,16 @@ stays, as the test's only allowed overlap.
 | 80 | `RESULT_ACK` (cohort) | a seeded report's acknowledgement (`n` = results' study, or 1000 + the pack's) | demo data pack 2 |
 | 81 | `WORK_ITEM` (cohort) | demo.doctor's seeded inbox item (unsigned note, result to review) | demo data pack 2 |
 | 82 | `RX_FILL` (cohort) | Robert Miller's metformin fill (RxFill) | demo data pack 2 |
+| 83 | `NOTIFICATION_ENDPOINT` (demo) | the demo clinic's email connection (notification, test) | #592 |
 
 66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
 to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
+
+**Reserved by open PRs** (the table lists merged kinds only): 66 to 68 are #479's, which adds
+its own rows. A new kind takes 88 or later. 84 to 87 stay unused, so that nobody reads
+`RX_FILL_BEFORE = 87` in `seed/cohort.py` as a kind: it is a number of days (the first metformin
+fill, 87 days before the demo day), not a kind.
 
 ## Rules that never bend
 
