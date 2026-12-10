@@ -129,6 +129,8 @@ export function DateOfBirthField({
           value={text}
           inputMode="numeric"
           autoComplete="bday"
+          // Typed, never scanned: the ABHA scanner listener leaves fast typing here alone.
+          data-no-scan=""
           placeholder="MM/DD/YYYY"
           maxLength={10}
           required={required}
