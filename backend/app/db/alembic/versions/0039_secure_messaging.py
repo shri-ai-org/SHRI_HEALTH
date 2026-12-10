@@ -53,7 +53,8 @@ replyToPortalMessageThread and replyToInboxItem; D77, D81, D84; Anand's go, 20 N
 Nothing here logs or raises message text; error messages carry no subject, body or name.
 
 Revision ID: 0039
-Revises: 0037 (renumbered from 0031; 0038 is #463, and whichever merges second takes the other as its parent)
+Revises: 0037 (renumbered from 0031; 0038 is #463: whichever merges second takes the other
+as its parent)
 Create Date: 2026-11-20
 """
 from __future__ import annotations
