@@ -89,7 +89,9 @@ def test_the_front_desk_sees_the_demo_day(migrator_engine: Engine,
     day = rows("SELECT a.start, t.code FROM clinical.appointment a JOIN admin.appointment_type t "
                f"ON t.id = a.ext_appointment_type_id WHERE a.start::date = '{demo.DEMO_DAY}' "
                "ORDER BY a.start")
-    assert [r.code for r in day] == ["FU", "NEW", "FU", "ANNUAL", "FU", "FU", "FU"]
+    # demo.doctor's seven, then demo.app's three new patients (Vimal on #85, 7582799516)
+    assert [r.code for r in day] == ["FU", "NEW", "FU", "ANNUAL", "FU", "FU", "FU",
+                                     "NEW", "NEW", "NEW"]
     first = dt.datetime.combine(demo.DEMO_DAY, dt.time(6, 25), SJ)
     assert day[0].start == first                  # 06:12 + 10 minutes, up to the next :05
     assert len(rows("SELECT 1 FROM clinical.coverage WHERE status = 'active'")) >= 4
@@ -1032,3 +1034,22 @@ def test_linda_is_first_and_a_rerun_never_moves_a_booked_visit(
     assert [r.subject_patient_id for r in rows] == [sid(demo.PATIENT, n)
                                                     for n in demo.VISIT_ORDER]
     assert rows[0].start == dt.datetime.combine(demo.DEMO_DAY, dt.time(6, 25), SJ)  # unmoved
+
+
+def test_demo_app_has_visits_today_and_demo_doctor_keeps_hers(
+        migrator_engine: Engine, admin_engine: Engine) -> None:
+    """Maya Sullivan (demo.app's practitioner, provider 4) sees three new patients today, so her
+    My Day isn't empty; Rachel Bennett (demo.doctor, provider 3) keeps her seven (Vimal on #85)."""
+    _seed(migrator_engine)
+    with admin_engine.connect() as c:
+        rows = c.execute(text(
+            "SELECT x.actor_practitioner_id, a.subject_patient_id FROM clinical.appointment a "
+            "JOIN clinical.appointment_participant x ON x.appointment_id = a.id "
+            "WHERE a.id = ANY(:ids) AND x.actor_practitioner_id IS NOT NULL"),
+            {"ids": [sid(demo.APPOINTMENT, n) for n in demo.VISIT_ORDER]}).all()
+    by_provider: dict[Any, set[Any]] = {}
+    for r in rows:
+        by_provider.setdefault(r.actor_practitioner_id, set()).add(r.subject_patient_id)
+    assert by_provider[starter.sid(starter.PRACTITIONER, 4)] == {
+        sid(demo.PATIENT, n) for n in (8, 9, 10)}
+    assert len(by_provider[starter.sid(starter.PRACTITIONER, 3)]) == 7

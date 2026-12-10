@@ -91,7 +91,9 @@ DEMO_DAY = _demo_day()
 
 #: Today's demo visits, in booking order (Vimal on #85, 17 Nov): Linda Thompson first, then the
 #: others in their earlier order, back to back, each as long as its visit type.
-VISIT_ORDER = (3, 1, 2, 4, 5, 6, 7)
+#: Patients 8 to 10 come last, as new-patient visits with Maya Sullivan, NP (demo.app's own
+#: practitioner, provider 4), so demo.app's My Day has visits too (Vimal on #85, 7582799516).
+VISIT_ORDER = (3, 1, 2, 4, 5, 6, 7, 8, 9, 10)
 #: The first visit starts at the next 5-minute mark at least this long after the reset...
 FIRST_VISIT_LEAD = dt.timedelta(minutes=10)
 #: ...unless SHRI_DEMO_DAY names the day: then at fixed clock times from 09:00 (relative times
@@ -255,16 +257,19 @@ PATIENTS = (
            "Example Community Library (synthetic)",
            EmergencyContact("Carlos", "Gonzalez", "SON", "son", "+14085550157", "male",
                             dt.date(1979, 7, 15), "57 Example Court"), history=True),
-    _shown(8, "Emily", "Carter", dt.date(1992, 6, 14), "female", 1, None, "M", WHITE,
+    _shown(8, "Emily", "Carter", dt.date(1992, 6, 14), "female", 1,
+           (dt.time(12, 0), "NEW", 4), "M", WHITE,
            NOT_HISPANIC, "Registered nurse", "Health care and social assistance",
            "Example Regional Hospital (synthetic)",
            EmergencyContact("Ryan", "Carter", "HUSB", "husband", "+14085550158", "male",
                             dt.date(1990, 10, 2))),
-    _shown(9, "Daniel", "Brooks", dt.date(1974, 1, 22), "male", 1, None, "M", BLACK,
+    _shown(9, "Daniel", "Brooks", dt.date(1974, 1, 22), "male", 1,
+           (dt.time(12, 40), "NEW", 4), "M", BLACK,
            NOT_HISPANIC, "Electrician", "Construction", "Example Electric LLC (synthetic)",
            EmergencyContact("Angela", "Brooks", "WIFE", "wife", "+14085550159", "female",
                             dt.date(1976, 4, 23))),
-    _shown(10, "Sofia", "Ramirez", dt.date(1985, 9, 30), "female", 3, None, "S", WHITE,
+    _shown(10, "Sofia", "Ramirez", dt.date(1985, 9, 30), "female", 3,
+           (dt.time(13, 20), "NEW", 4), "S", WHITE,
            HISPANIC, "Restaurant manager", "Accommodation and food services",
            "Example Family Restaurant (synthetic)",
            EmergencyContact("Rosa", "Ramirez", "MTH", "mother", "+14085550160", "female",
