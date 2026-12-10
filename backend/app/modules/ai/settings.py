@@ -10,11 +10,12 @@ state (both switches, every feature's setting and when it changed), so ``PUT`` w
 **Per-role switches (D125, D128):** ``history-search`` and ``assistant`` also carry the roles
 they are on for (``admin.ai_feature_setting.roles``, Anand's migration 0035, #514). ``GET`` shows
 the stored roles, or the feature's default (MD, APP, RN and MA) while none are stored; ``PUT``
-with ``roles`` replaces them, and without keeps them. ``roles`` on another feature, or a code
-that isn't a staff role, is ``422``. A feature this server's database doesn't know yet (until
+with ``roles`` replaces them, and without keeps them. ``roles`` on another feature, a code that
+isn't a staff role, or an empty list is ``422`` (to turn a feature off for everyone, set
+``enabled`` to false with a reason). A feature this server's database doesn't know yet (until
 0035 for ``history-search``; ``assistant`` until its migration) is ``422
-business-rule-violation`` and isn't listed. Core's per-role gate (``core/role_features.py``)
-reads these rows once its stand-in is replaced.
+business-rule-violation`` and isn't listed. Core's per-role gate (``core/role_features.py``,
+``StoredSwitches``, #594) reads these rows on every request.
 
 ``PUT`` sets the clinic switch and the features listed; a feature left out keeps its setting.
 Turning a feature off needs a ``reason`` (``422 validation-failed`` without one, or with one

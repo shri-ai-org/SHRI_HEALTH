@@ -288,7 +288,7 @@ class AiFeatureSettingUpdate(Closed):
     feature: FeatureName
     enabled: bool
     reason: Annotated[str, StringConstraints(min_length=1, max_length=500)] | None = None
-    roles: Annotated[list[RoleCode], Field(max_length=12)] | None = None
+    roles: Annotated[list[RoleCode], Field(min_length=1, max_length=12)] | None = None
 
 
 class AiSettingsUpdate(Closed):
