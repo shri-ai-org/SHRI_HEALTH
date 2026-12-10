@@ -38,6 +38,10 @@ OWNED_WRITES = {
                               "test_a_provider_and_a_schedule_are_audited_as_config_changes",
     "updatePracticeSettings": "app/modules/practice_setup/tests/test_practice_settings_live.py::"
                               "test_a_settings_change_is_audited_as_a_config_change",
+    "createTodoNote": "app/modules/inbox/tests/test_todo_notes_live.py::"
+                      "test_add_change_and_tick_off_audited",
+    "updateTodoNote": "app/modules/inbox/tests/test_todo_notes_live.py::"
+                      "test_add_change_and_tick_off_audited",
 }
 
 
