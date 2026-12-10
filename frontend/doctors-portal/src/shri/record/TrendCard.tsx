@@ -23,8 +23,8 @@ import type { VitalSeries } from '@/data/vitals-history'
 
 import { axisDay, spacedLabels } from '../logic/labTrends'
 import { cn } from '../lib/cn'
-import { EmptyState } from '../ui/EmptyState'
-import { Card, Icon, Pill } from '../ui/primitives'
+import { Icon, Pill } from '../ui/primitives'
+import { RecordEmpty, SectionCard } from './recordUi'
 
 import { ClinicalFlag } from './bits'
 
@@ -85,9 +85,9 @@ export function TrendCard({
   // Nothing repeated yet: the card keeps its place and says so, rather than leaving the row a card short.
   if (!r)
     return (
-      <Card titleSize="sm" title={title} className={className}>
-        <EmptyState compact icon={ChartLine} why="No result has two or more values yet" />
-      </Card>
+      <SectionCard title={title} icon={ChartLine} tone="accent" className={className}>
+        <RecordEmpty>No result has two or more values yet.</RecordEmpty>
+      </SectionCard>
     )
   const vital = fromVitals ? vitals.find((v) => `${VITAL}${v.label}` === r.id) : undefined
   const points: Point[] = vital
@@ -105,9 +105,10 @@ export function TrendCard({
   const range = r.refLow !== undefined && r.refHigh !== undefined ? `reference ${fmt(r.refLow)}–${fmt(r.refHigh)}` : 'no reference range'
 
   return (
-    <Card
-      titleSize="sm"
+    <SectionCard
       title={title}
+      icon={ChartLine}
+      tone="accent"
       right={
         series.length > 1 && (
           // Wrapped rows sit 16px apart so each pill keeps a 44px target of its own.
@@ -115,7 +116,7 @@ export function TrendCard({
             {series.map((t) => {
               const on = t.id === r.id
               return (
-                <Pill key={t.id} size="sm" variant={on ? 'primary' : 'control'} aria-pressed={on} onClick={() => setChosen(t.id)}>
+                <Pill key={t.id} size="sm" className="text-[13px]" variant={on ? 'primary' : 'control'} aria-pressed={on} onClick={() => setChosen(t.id)}>
                   {t.test}
                 </Pill>
               )
@@ -125,7 +126,7 @@ export function TrendCard({
       }
       className={className}
     >
-      <p className="text-[12px] text-sh-text-3">
+      <p className="text-[13px] text-sh-text-2">
         {r.test}
         {r.unit ? ` · ${r.unit}` : ''} · {points.length} {fromVitals ? 'readings — no result has a series yet' : 'results'} · {range}
       </p>
@@ -143,7 +144,7 @@ export function TrendCard({
           </Pill>
         )}
       </div>
-    </Card>
+    </SectionCard>
   )
 }
 
@@ -224,14 +225,14 @@ function TrendStats({ r, points: pts, fmt, when }: { r: ResultRow; points: Point
   return (
     <div className="mt-[12px] grid grid-cols-3 gap-[8px]">
       <div className="min-w-0 rounded-[14px] bg-sh-inner px-[12px] py-[8px]">
-        <p className="text-[11px] text-sh-text-3">Latest · {when(last.at)}</p>
+        <p className="text-[13px] text-sh-text-2">Latest · {when(last.at)}</p>
         <p className="mt-[2px] flex items-baseline gap-[4px] truncate">
           <span className="text-[20px]/[24px] font-semibold tabular-nums text-sh-text">{fmt(last.value)}</span>
-          <span className="text-[11px] text-sh-text-3">{r.unit}</span>
+          <span className="text-[13px] text-sh-text-2">{r.unit}</span>
         </p>
       </div>
       <div className="min-w-0 rounded-[14px] bg-sh-inner px-[12px] py-[8px]">
-        <p className="text-[11px] text-sh-text-3">{prev ? `Since ${when(prev.at)}` : 'Change'}</p>
+        <p className="text-[13px] text-sh-text-2">{prev ? `Since ${when(prev.at)}` : 'Change'}</p>
         <p className="mt-[2px] flex items-center gap-[5px] truncate">
           <span className={cn('inline-flex size-[22px] shrink-0 items-center justify-center rounded-full', last.flag ? 'bg-sh-warn-bg text-sh-warn-fg' : 'bg-sh-accent-soft text-sh-text')}>
             <Icon icon={Arrow} size={13} />
@@ -240,14 +241,14 @@ function TrendStats({ r, points: pts, fmt, when }: { r: ResultRow; points: Point
             {diff > 0 ? '+' : diff < 0 ? '−' : ''}
             {fmt(Math.abs(diff))}
           </span>
-          {prev && prev.value !== 0 && <span className="text-[11px] tabular-nums text-sh-text-3">{Math.round((Math.abs(diff) / Math.abs(prev.value)) * 100)}%</span>}
+          {prev && prev.value !== 0 && <span className="text-[13px] tabular-nums text-sh-text-2">{Math.round((Math.abs(diff) / Math.abs(prev.value)) * 100)}%</span>}
         </p>
       </div>
       <div className="min-w-0 rounded-[14px] bg-sh-inner px-[12px] py-[8px]">
-        <p className="text-[11px] text-sh-text-3">{pts.length} readings</p>
+        <p className="text-[13px] text-sh-text-2">{pts.length} readings</p>
         <p className="mt-[2px] truncate text-[16px]/[24px] font-semibold tabular-nums text-sh-text">
           {fmt(Math.min(...values))}–{fmt(Math.max(...values))}
-          <span className="text-[11px] font-normal text-sh-text-3">{unit}</span>
+          <span className="text-[13px] font-normal text-sh-text-2">{unit}</span>
         </p>
       </div>
     </div>
@@ -319,7 +320,7 @@ function TrendChart({ r, points: pts, fmt, when }: { r: ResultRow; points: Point
             {ticks(lo, hi).map((t) => (
               <g key={t}>
                 <line x1={PAD_L} x2={w - PAD_R} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeWidth="1" />
-                <text x={PAD_L - 8} y={y(t)} dy="0.32em" textAnchor="end" fontSize="10" fill="var(--muted)" className="tabular-nums">
+                <text x={PAD_L - 8} y={y(t)} dy="0.32em" textAnchor="end" fontSize="13" fill="var(--muted)" className="tabular-nums">
                   {Number.isInteger(t) ? t : t.toFixed(1)}
                 </text>
               </g>
@@ -330,7 +331,7 @@ function TrendChart({ r, points: pts, fmt, when }: { r: ResultRow; points: Point
                 inView(b) && (
                   <g key={k}>
                     <line x1={PAD_L} x2={w - PAD_R} y1={y(b!)} y2={y(b!)} stroke="var(--free-edge)" strokeWidth="1" strokeDasharray="4 4" />
-                    <text x={w - PAD_R} y={y(b!) + (k === 0 ? -5 : 12)} textAnchor="end" fontSize="10" fontWeight="600" fill="var(--norm-fg)">
+                    <text x={w - PAD_R} y={y(b!) + (k === 0 ? -5 : 12)} textAnchor="end" fontSize="13" fontWeight="600" fill="var(--norm-fg)">
                       {k === 0 ? 'upper' : 'lower'} {fmt(b!)}
                     </text>
                   </g>
@@ -346,7 +347,7 @@ function TrendChart({ r, points: pts, fmt, when }: { r: ResultRow; points: Point
                 <g key={pt.at.getTime()}>
                   <circle cx={xs[i]} cy={ys[i]} r={hover === i || i === last ? 6 : 4.5} fill={tone} stroke={pt.flag ? 'var(--card)' : 'var(--busy-edge)'} strokeWidth="2" />
                   {labelled && hover === null && i !== last && (
-                    <text x={xs[i]} y={ys[i] - 11} textAnchor="middle" fontSize="10" fontWeight="600" fill="var(--text-2)" className="tabular-nums">
+                    <text x={xs[i]} y={ys[i] - 11} textAnchor="middle" fontSize="13" fontWeight="600" fill="var(--text-2)" className="tabular-nums">
                       {fmt(pt.value)}
                     </text>
                   )}
@@ -357,7 +358,7 @@ function TrendChart({ r, points: pts, fmt, when }: { r: ResultRow; points: Point
         )}
         {w > 0 && n > 0 && hover === null && (
           <span
-            className="pointer-events-none absolute -translate-x-1/2 -translate-y-full rounded-full bg-sh-primary px-[8px] py-[5px] text-[11px]/none font-semibold tabular-nums text-sh-on-primary"
+            className="pointer-events-none absolute -translate-x-1/2 -translate-y-full rounded-full bg-sh-primary px-[8px] py-[5px] text-[13px]/none font-semibold tabular-nums text-sh-on-primary"
             style={{ left: clamp(x(last), 24), top: y(pts[last].value) - 14 }}
           >
             {fmt(pts[last].value)}
@@ -366,7 +367,7 @@ function TrendChart({ r, points: pts, fmt, when }: { r: ResultRow; points: Point
         {w > 0 && hover !== null && (
           <span
             role="status"
-            className="pointer-events-none absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-full bg-sh-primary px-[10px] py-[5px] text-[11px]/none font-semibold tabular-nums text-sh-on-primary shadow-sh-pop"
+            className="pointer-events-none absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-full bg-sh-primary px-[10px] py-[5px] text-[13px]/none font-semibold tabular-nums text-sh-on-primary shadow-sh-pop"
             style={{ left: clamp(x(hover), 62), top: y(pts[hover].value) - 12 }}
           >
             {when(pts[hover].at)} · {fmt(pts[hover].value)}
@@ -374,7 +375,7 @@ function TrendChart({ r, points: pts, fmt, when }: { r: ResultRow; points: Point
           </span>
         )}
       </div>
-      <div className="relative mt-[6px] h-[12px] text-[10px]/none tabular-nums text-sh-text-3" aria-hidden="true">
+      <div className="relative mt-[6px] h-[12px] text-[13px]/none tabular-nums text-sh-text-2" aria-hidden="true">
         {/* Only labels that fit side by side: always the first and last date (audit issue 3, at 390). */}
         {w > 0 &&
           spacedLabels(xs, 60).map((i) => (
@@ -393,7 +394,7 @@ function ValuesTable({ r, points, fmt, when }: { r: ResultRow; points: Point[]; 
   return (
     <table className="mt-[10px] w-full border-collapse text-[13px] tabular-nums">
       <thead>
-        <tr className="text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">
+        <tr className="text-left text-[13px] font-semibold text-sh-text-2">
           <th scope="col" className="h-[28px] font-semibold">
             When
           </th>
@@ -413,7 +414,7 @@ function ValuesTable({ r, points, fmt, when }: { r: ResultRow; points: Point[]; 
           <tr key={pt.at.getTime()} className="border-t border-sh-line">
             <td className="h-[40px] text-sh-text-2">{when(pt.at)}</td>
             <td className="h-[40px] font-semibold text-sh-text">
-              {fmt(pt.value)} {r.unit && <span className="text-[11px] font-normal text-sh-text-3">{r.unit}</span>}
+              {fmt(pt.value)} {r.unit && <span className="text-[13px] font-normal text-sh-text-2">{r.unit}</span>}
             </td>
             <td className="h-[40px] text-sh-text-2">{range}</td>
             <td className="h-[40px] text-right">
