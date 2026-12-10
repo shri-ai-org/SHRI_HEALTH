@@ -772,7 +772,9 @@ to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and the
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
 
 **Reserved by open PRs** (the table lists merged kinds only): 66 to 68 are #479's, which adds
-its own rows. A new kind takes 84 or later.
+its own rows. A new kind takes 88 or later. 84 to 87 stay unused, so that nobody reads
+`RX_FILL_BEFORE = 87` in `seed/cohort.py` as a kind: it is a number of days (the first metformin
+fill, 87 days before the demo day), not a kind.
 
 ## Rules that never bend
 
