@@ -1282,6 +1282,12 @@ ALTER TABLE admin.tenant_setting ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.tenant_setting FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.tenant_setting USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT, INSERT, UPDATE ON admin.todo_note TO shri_app;
+ALTER TABLE admin.todo_note ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.todo_note FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.todo_note USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+CREATE POLICY owner_only ON admin.todo_note AS RESTRICTIVE TO shri_app USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid) WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+
 GRANT SELECT, INSERT, UPDATE ON admin.transcript TO shri_app;
 ALTER TABLE admin.transcript ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.transcript FORCE ROW LEVEL SECURITY;

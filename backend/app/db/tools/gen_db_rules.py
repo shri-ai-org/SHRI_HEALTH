@@ -55,6 +55,12 @@ DELETABLE_ADMIN = {
 }
 # Nullable tenant_id, but tenants only ever see their own rows.
 TENANT_ONLY = {"audit_event"}
+#: Tables whose rows belong to one user, by the column naming them: shri_app reads and writes
+#: only the signed-in user's rows (app.current_user_id), through a RESTRICTIVE policy on top of
+#: the clinic's, so no other user, ADM included, ever sees one. No user set, no rows. todo_note
+#: (D128, #508, migration 0037): the user's own to-do notes, free text never shown to others.
+OWNER_ONLY = {"todo_note": "user_id"}
+CURRENT_USER = "NULLIF(current_setting('app.current_user_id', true), '')::uuid"
 # Insert-only tables (no UPDATE / DELETE, enforced by trigger and by privileges).
 INSERT_ONLY = {
     "audit_event", "fhir_resource_history", "work_item_event", "result_acknowledgement",
@@ -223,6 +229,8 @@ GUARDS = {
                             "shri_composition_content_guard()")],
     "composition_relates_to": [("content", "BEFORE INSERT OR UPDATE OR DELETE",
                                 "shri_composition_content_guard()")],
+    # Migration 0037 (D128): a to-do note never changes hands, nor when it was written.
+    "todo_note": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('user_id', 'created_at')")],
 }
 DEFERRED = {
     "composition": ("signed", "shri_composition_signed_check()"),
@@ -230,11 +238,12 @@ DEFERRED = {
 }
 #: Admin tables with VersionedMixin (A41/issue #13): practice-setup resources and
 #: patient_pharmacy, none of which have a FHIR meta_version_id of their own; tenant_setting for
-#: PATCH /practice-settings (A49, migration 0007); consent_requirement (D59, migration 0008).
+#: PATCH /practice-settings (A49, migration 0007); consent_requirement (D59, migration 0008);
+#: todo_note for PATCH /me/todo-notes/{id} (D128, migration 0037).
 VERSIONED_TABLES = {"facility", "appointment_type", "note_template", "lab_provider",
                     "lab_account", "patient_pharmacy", "payer", "fee_schedule",
                     "practice_payer", "tenant_setting", "consent_requirement",
-                    "online_booking_setting"}
+                    "online_booking_setting", "todo_note"}
 # child table -> (fk column, parent table, editable parent statuses)
 FROZEN_CHILDREN = {
     "dosage": ("medication_request_id", "medication_request", "draft"),
@@ -501,6 +510,10 @@ def rls_sql(only: set[str] | None = None) -> str:
         else:
             out.append(f"CREATE POLICY tenant_isolation ON {qt} USING ({own}) "
                        f"WITH CHECK ({own});")
+        if name in OWNER_ONLY:
+            mine = f"{OWNER_ONLY[name]} = {CURRENT_USER}"
+            out.append(f"CREATE POLICY owner_only ON {qt} AS RESTRICTIVE TO shri_app "
+                       f"USING ({mine}) WITH CHECK ({mine});")
         out.append("")
     return "\n".join(out) + "\n"
 
