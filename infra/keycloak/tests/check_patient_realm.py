@@ -5,7 +5,7 @@ Exit 1 with one line per problem. What it checks:
 - no self-registration; email as username, verified; no "remember me";
 - the one-time code REQUIRED on every sign-in and after a password reset (no CONDITIONAL step);
 - brute-force protection with temporary lockouts only;
-- Keycloak's idle and maximum are ours plus 5 minutes (10 + 5 minutes idle, 4 hours + 5 minutes absolute);
+- Keycloak's idle and maximum are ours plus 5 minutes (30 + 5 minutes idle, 4 hours + 5 minutes absolute);
 - shri-portal-web: confidential, code flow with PKCE S256 only, an exact https redirect URI,
   its secret from the environment, no offline access;
 - shri-portal-admin: a service account only, with manage-users and view-users in this realm
@@ -19,7 +19,7 @@ from typing import Any
 
 REALM_FILE = Path(__file__).resolve().parents[1] / "realms" / "shri-patients.json"
 
-APP_IDLE_SECONDS = 10 * 60  # Vimal, 8 Dec: sign-out after 10 minutes without activity
+APP_IDLE_SECONDS = 30 * 60  # D129, amended 10 Dec: sign-out after 30 minutes without activity
 APP_ABSOLUTE_SECONDS = 4 * 60 * 60
 BACKSTOP_SECONDS = 5 * 60
 SIGN_IN_FLOW = "shri patient browser"

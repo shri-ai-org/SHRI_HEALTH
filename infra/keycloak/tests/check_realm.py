@@ -24,7 +24,7 @@ from typing import Any
 REALM_FILE = Path(__file__).resolve().parents[1] / "realms" / "shri-staff.json"
 
 # Our timeouts (SECURITY_MODEL §2.1; Q20 pending) and Keycloak's backstop: ours plus 5 minutes (#35).
-APP_IDLE_SECONDS = 10 * 60  # Vimal, 8 Dec: sign-out after 10 minutes without activity
+APP_IDLE_SECONDS = 30 * 60  # D129, amended 10 Dec: sign-out after 30 minutes without activity
 APP_ABSOLUTE_SECONDS = 12 * 60 * 60
 BACKSTOP_SECONDS = 5 * 60
 

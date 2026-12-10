@@ -21,7 +21,7 @@
   "maxDeltaTimeSeconds": 43200,
   "quickLoginCheckMilliSeconds": 1000,
   "minimumQuickLoginWaitSeconds": 60,
-  "ssoSessionIdleTimeout": 900,
+  "ssoSessionIdleTimeout": 2100,
   "ssoSessionMaxLifespan": 14700,
   "accessTokenLifespan": 300,
   "revokeRefreshToken": true,

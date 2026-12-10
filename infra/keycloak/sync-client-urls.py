@@ -7,7 +7,7 @@ admin API on the host's loopback. Only those two settings of these two clients c
 that doesn't exist yet (shri-patients, #148) is skipped.
 
 It also sets each existing realm's SSO idle limit (ssoSessionIdleTimeout, SSO_IDLE_SECONDS: the
-API's 10-minute idle plus the 5-minute backstop) and its login theme to ours (LOGIN_THEME, infra/keycloak/themes/shri:
+API's 30-minute idle plus the 5-minute backstop) and its login theme to ours (LOGIN_THEME, infra/keycloak/themes/shri:
 the stock theme without the "Sign in to your account" heading), for the same reason: a realm
 imported before the theme existed keeps the stock one. Only that one realm setting changes, and
 only when it differs, so running it again changes nothing.
@@ -68,10 +68,10 @@ def _call(token: str, method: str, path: str, body: Any = None) -> Any:
 
 LOGIN_THEME = "shri"
 DEMO = os.environ.get("SHRI_DEMO", "false") == "true"
-#: The realm's SSO idle limit (Vimal, 8 Dec: sign-out after 10 minutes without activity): the
-#: API's 10 minutes plus the 5-minute refresh backstop, as in realms/*.json, so Keycloak never
+#: The realm's SSO idle limit (D129, amended 10 Dec: sign-out after 30 minutes without activity):
+#: the API's 30 minutes plus the 5-minute refresh backstop, as in realms/*.json, so Keycloak never
 #: ends a session before the API does while the user is active.
-SSO_IDLE_SECONDS = 10 * 60 + 5 * 60
+SSO_IDLE_SECONDS = 30 * 60 + 5 * 60
 
 
 def _demo_smtp() -> dict[str, str]:
