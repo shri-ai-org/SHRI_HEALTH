@@ -58,6 +58,9 @@ services:
       SHRI_WEB_POST_LOGOUT_URI: ${SHRI_PUBLIC_URL}/
       SHRI_PORTAL_REDIRECT_URI: ${SHRI_PUBLIC_URL}/api/v1/portal/auth/callback
       SHRI_PORTAL_POST_LOGOUT_URI: ${SHRI_PUBLIC_URL}/portal/
+      # The staff sign-in page's "Forgot password?" link (themes/shri, D123): on with the page
+      # itself (VITE_FEATURE_PASSWORD_HELP, demo servers only; deploy.sh).
+      SHRI_PASSWORD_HELP: ${SHRI_WEB_PASSWORD_HELP:-off}
     restart: unless-stopped
     depends_on:
       keycloak-db:
