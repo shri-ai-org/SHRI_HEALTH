@@ -9,7 +9,8 @@
 # Safe to run again, and run by every demo `up` and `reset`: a missing user is created as below
 # (fixed ID, the password DEMO_PASSWORD, the one-time code to set up at the first sign-in); an
 # existing one keeps its password and its authenticator, so presenters don't enrol again between
-# rehearsals, and is enabled again (the demo disables one in the console, D101). Multi-factor
+# rehearsals, and is enabled again (the demo disables one in the console, D101) and given the
+# names below (a skipped import would keep older ones, such as the digit names). Multi-factor
 # stays required either way. DEMO_USERS_RECREATE=1 puts every user back exactly as below
 # instead (the password reset, the authenticator removed): for a lost phone or password.
 # The password comes from the environment, never from this file; it must meet the realms' policy
@@ -43,9 +44,9 @@ case "$DEMO_PASSWORD" in *'"'*|*'\'*)
 esac
 
 # Fixed IDs: never change them, the seed and the demo script refer to them (#85).
-# Names (D112): these display names are the source of truth, which the database seed reads, and
-# every one is obviously fictional (Synthea-style, with digits) so no demo person resembles a real
-# one. The doctor matches the seed's practitioner and the patient the seed's patient 1.
+# Names (D112 as amended): realistic invented names, the same as the seed's (backend/app/db/seed/
+# demo.py DEMO_USERS), so a person has one name on every screen, in sign-in and in Keycloak's
+# emails (Vimal, #85 7582799516). The doctor matches the seed's practitioner.
 FD_ID=bfb3e893-5380-4260-b1b9-420ee3a9e6e4
 MA_ID=8474b553-c2bb-4a7b-a098-cc4bfdf5f4ac
 MD_ID=490ef6d1-2e36-40ed-88eb-132538695ad9
@@ -151,15 +152,19 @@ $body
 EOF
 }
 
-enable() {  # realm user-id...: a skipped user may have been disabled in the console (D101)
+enable() {  # realm (user-id first last)...: a skipped user may have been disabled in the
+    # console (D101), and keeps the names it was created with; both are put back here. Keycloak's
+    # PUT changes only the fields sent, so the password and the authenticator stay.
     realm=$1; shift
     # Skipping the code also clears a pending authenticator setup; otherwise a user's required
     # actions stay as they are (one who set up the authenticator isn't asked again).
-    body='{"enabled":true}'
-    [ "${DEMO_SKIP_AUTH_CODE:-}" = 1 ] && body='{"enabled":true,"requiredActions":[]}'
-    for id in "$@"; do
+    extra=''
+    [ "${DEMO_SKIP_AUTH_CODE:-}" = 1 ] && extra=',"requiredActions":[]'
+    while [ "$#" -ge 3 ]; do
         $CURL -o /dev/null -K "$auth" -X PUT -H "Content-Type: application/json" \
-            -d "$body" "$KC_URL/admin/realms/$realm/users/$id"
+            -d "{\"enabled\":true,\"firstName\":\"$2\",\"lastName\":\"$3\"$extra}" \
+            "$KC_URL/admin/realms/$realm/users/$1"
+        shift 3
     done
 }
 
@@ -169,7 +174,8 @@ $(user "$MD_ID" demo.doctor demo.doctor@example.com Rachel Bennett),\
 $(user "$ADM_ID" demo.admin demo.admin@example.com Laura Mitchell),\
 $(user "$RN_ID" demo.rn demo.rn@example.com Olivia Bradley),\
 $(user "$APP_ID" demo.app demo.app@example.com Maya Sullivan)"
-enable shri-staff "$FD_ID" "$MA_ID" "$MD_ID" "$ADM_ID" "$RN_ID" "$APP_ID"
+enable shri-staff "$FD_ID" Gloria Reyes "$MA_ID" Kevin Tran "$MD_ID" Rachel Bennett \
+    "$ADM_ID" Laura Mitchell "$RN_ID" Olivia Bradley "$APP_ID" Maya Sullivan
 code_step shri-staff "shri browser forms"
 if [ "${DEMO_SKIP_AUTH_CODE:-}" = 1 ]; then login_events shri-staff; fi
 echo "shri-staff: demo.frontdesk ($FD_ID), demo.ma ($MA_ID), demo.doctor ($MD_ID), demo.admin ($ADM_ID), demo.rn ($RN_ID), demo.app ($APP_ID)"
@@ -180,7 +186,8 @@ if $CURL -o /dev/null -K "$auth" "$KC_URL/admin/realms/shri-patients" 2>/dev/nul
 $(user "$LINDA_ID" linda.thompson@example.com linda.thompson@example.com Linda Thompson),\
 $(user "$JAMES_ID" james.wilson@example.com james.wilson@example.com James Wilson),\
 $(user "$MARIA_ID" maria.gonzalez@example.com maria.gonzalez@example.com Maria Gonzalez)"
-    enable shri-patients "$PATIENT_ID" "$LINDA_ID" "$JAMES_ID" "$MARIA_ID"
+    enable shri-patients "$PATIENT_ID" Hannah Price "$LINDA_ID" Linda Thompson \
+        "$JAMES_ID" James Wilson "$MARIA_ID" Maria Gonzalez
     code_step shri-patients "shri patient browser forms"
     if [ "${DEMO_SKIP_AUTH_CODE:-}" = 1 ]; then login_events shri-patients; fi
     echo "shri-patients: demo.patient@example.com ($PATIENT_ID), linda.thompson@example.com ($LINDA_ID),"
