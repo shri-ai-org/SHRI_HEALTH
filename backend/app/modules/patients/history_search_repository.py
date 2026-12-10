@@ -75,7 +75,8 @@ class HelperBackend:
                 x.code, x.comparator, None if x.value is None else Decimal(x.value), x.unit,
                 x.date_from, x.date_to, x.latest_only) for x in f.labs),
             visit_reasons=tuple(f.visit_reasons), visit_reasons_from=f.visit_reasons_from,
-            visit_reasons_to=f.visit_reasons_to)
+            visit_reasons_to=f.visit_reasons_to, age_from=f.age_from, age_to=f.age_to,
+            gender=f.gender)
 
     async def unknown_codes(self, db: AsyncSession, f: schemas.HistorySearchFilter
                             ) -> list[UnknownCode]:

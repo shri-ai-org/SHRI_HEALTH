@@ -145,3 +145,25 @@ def test_unit_spellings_become_ucum() -> None:
                              "unit": "mg/dl"}]})
     assert mapped.filter["labs"][0]["unit"] == "mg/dL"
     assert ht._ucum("lbs") == "[lb_av]" and ht._ucum("mmol/L") == "mmol/L"
+
+
+def test_age_and_legal_sex_become_filter_fields() -> None:
+    """#577: the database search applies them (#584; test_age_and_legal_sex_narrow_the_search),
+    so they go in the filter, whole years and inclusive. A reversed range is put in order; a
+    value outside 0..130, a fraction, or a sex other than female or male is left out."""
+    mapped = _map({"conditions": [{"term": "type 2 diabetes"}], "ageFrom": 66, "sex": "female"})
+    assert mapped.filter["ageFrom"] == 66 and "ageTo" not in mapped.filter
+    assert mapped.filter["gender"] == "female" and mapped.unmapped == []
+    assert {"ageFrom": 40, "ageTo": 60}.items() <= _map(
+        {"conditions": [{"term": "type 2 diabetes"}], "ageFrom": 60, "ageTo": 40}).filter.items()
+    assert "ageFrom" not in (ht.terms({"ageFrom": 131}) or {})
+    assert "ageFrom" not in (ht.terms({"conditions": [{"term": "type 2 diabetes"}],
+                                       "ageFrom": 65.5}) or {})
+    assert "sex" not in (ht.terms({"conditions": [{"term": "type 2 diabetes"}],
+                                   "sex": "unknown"}) or {})
+
+
+def test_the_prompt_asks_for_ages_in_whole_inclusive_years() -> None:
+    assert ht.PROMPT_VERSION == 3
+    assert "'over 65' is ageFrom 66" in ht.TRANSLATE_V1
+    assert "'under 18' is ageTo 17" in ht.TRANSLATE_V1

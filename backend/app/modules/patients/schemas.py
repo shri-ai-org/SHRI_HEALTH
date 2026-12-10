@@ -596,6 +596,11 @@ class HistorySearchFilter(Closed):
                              Field(max_length=5)] = []
     visit_reasons_from: date | None = None
     visit_reasons_to: date | None = None
+    #: Age in whole years on the clinic's date and the chart's legal sex (#577, Anand's #584):
+    #: they narrow the items above and never stand alone (check_filter).
+    age_from: Annotated[int, Field(ge=0, le=130)] | None = None
+    age_to: Annotated[int, Field(ge=0, le=130)] | None = None
+    gender: Gender | None = None
 
 
 class HistorySearchRequest(Closed):
