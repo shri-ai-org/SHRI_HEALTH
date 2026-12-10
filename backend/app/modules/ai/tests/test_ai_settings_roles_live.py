@@ -56,6 +56,7 @@ def test_roles_are_refused_where_they_dont_belong(client: Client, practice: Prac
         {"feature": "history-search", "enabled": True, "roles": ["MD", "MD"]},  # twice
         {"feature": "history-search", "enabled": True, "roles": ["md"]},        # pattern
         {"feature": "assistant", "enabled": True, "roles": ["MD"] * 13},        # over 12
+        {"feature": "history-search", "enabled": True, "roles": []},            # empty (#552)
     ]
     for bad in bads:
         refused = _put(client, [bad])

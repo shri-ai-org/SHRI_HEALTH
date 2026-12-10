@@ -58,6 +58,9 @@ services:
       SHRI_WEB_POST_LOGOUT_URI: ${SHRI_PUBLIC_URL}/
       SHRI_PORTAL_REDIRECT_URI: ${SHRI_PUBLIC_URL}/api/v1/portal/auth/callback
       SHRI_PORTAL_POST_LOGOUT_URI: ${SHRI_PUBLIC_URL}/portal/
+      # The staff sign-in page's "Forgot password?" link (themes/shri, D123): on with the page
+      # itself (VITE_FEATURE_PASSWORD_HELP, demo servers only; deploy.sh).
+      SHRI_PASSWORD_HELP: ${SHRI_WEB_PASSWORD_HELP:-off}
     restart: unless-stopped
     depends_on:
       keycloak-db:
@@ -115,6 +118,10 @@ services:
         BUILD_VERSION: ${SHRI_BUILD_VERSION:-dev}
         BUILD_COMMIT: ${SHRI_RELEASE}
     environment:
+      # Sign-out after 30 minutes without activity, staff and patients (D129, amended 10 Dec);
+      # Keycloak's SSO idle is 30 + 5 minutes (infra/keycloak). Core's defaults are 30 as well.
+      SESSION_IDLE_MINUTES: "30"
+      PORTAL_IDLE_MINUTES: "30"
       ENVIRONMENT: ${SHRI_ENVIRONMENT:-staging}
       FORWARDED_ALLOW_IPS: ${SHRI_NET_B:-172.31.251}.10  # Nginx's address on backend
       # A demo server's AI is on: a feature never set counts as on, after every reset too; the
@@ -239,6 +246,12 @@ services:
         # SHRI_DEMO=true (deploy.sh), "off" everywhere else.
         VITE_FEATURE_LAB_ORDERS: ${SHRI_WEB_LAB_ORDERS:-off}
         VITE_FEATURE_REFILL_REQUESTS: ${SHRI_WEB_REFILL_REQUESTS:-off}
+        VITE_FEATURE_HISTORY_SEARCH: ${SHRI_WEB_HISTORY_SEARCH:-off}
+        VITE_FEATURE_TODO_NOTES: ${SHRI_WEB_TODO_NOTES:-off}
+        VITE_FEATURE_ADMIN_AI_SETTINGS: ${SHRI_WEB_ADMIN_AI_SETTINGS:-off}
+        # "Prepare today's note" on the consultation (#583's includeChartHistory; D130): "on" only
+        # with SHRI_DEMO=true (deploy.sh), "off" everywhere else.
+        VITE_FEATURE_PREPARE_NOTE: ${SHRI_WEB_PREPARE_NOTE:-off}
     # SHRI_BIND is 127.0.0.1 behind a shared host's Nginx (deploy.sh sets it from SHRI_PUBLIC_URL),
     # so only that host reaches us; 0.0.0.0 on a host of our own.
     ports: !override

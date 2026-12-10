@@ -89,3 +89,36 @@ def test_the_demo_doctor_finds_robert_by_diabetes(client: TestClient,
             "AND patient_id = :p ORDER BY id DESC LIMIT 1"),
             {"u": DEV_USERS["md"].id, "p": robert}).one()
     assert row.category == "phi-read" and '"code":"E11"' in row.reason
+
+
+def test_age_and_legal_sex_narrow_the_search(client: TestClient,
+                                             admin_engine: Engine) -> None:  # noqa: F811
+    """#577 with Anand's #584: the route passes ageFrom, ageTo and gender to the database search,
+    which applies them. This fails if the filter is ignored (the history translation emits age
+    and sex only because of it). Robert's own age and legal sex keep him; one year past his age,
+    or the other sex, leave him out. Age or sex alone, or a range that ends before it starts, is
+    refused."""
+    robert = sid(demo.PATIENT, 2)
+    with admin_engine.connect() as c:
+        row = c.execute(text(
+            "SELECT p.gender, extract(year FROM age((now() AT TIME ZONE 'America/Los_Angeles')"
+            "::date, p.birth_date))::int AS age FROM clinical.patient p WHERE p.id = :p"),
+            {"p": robert}).one()
+    e11 = [{"code": "E11", "includeDescendants": True}]
+
+    def ids(**extra: Any) -> list[str]:
+        found = client.post("/api/v1/patients/history-search",
+                            json={"filter": {"conditions": e11, **extra}})
+        assert found.status_code == 200, found.text
+        return [i["id"] for i in found.json()["items"]]
+
+    other = "female" if row.gender == "male" else "male"
+    assert str(robert) in ids(ageFrom=row.age, ageTo=row.age, gender=row.gender)
+    assert str(robert) not in ids(ageFrom=row.age + 1)
+    assert str(robert) not in ids(ageTo=row.age - 1)
+    assert str(robert) not in ids(gender=other)
+    for bad, pointer in (({"ageFrom": 50}, "/filter"), ({"gender": "female"}, "/filter"),
+                         ({"conditions": e11, "ageFrom": 70, "ageTo": 60}, "/filter/ageTo")):
+        refused = client.post("/api/v1/patients/history-search", json={"filter": bad})
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["errors"][0]["pointer"] == pointer, refused.text

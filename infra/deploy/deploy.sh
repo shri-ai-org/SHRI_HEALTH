@@ -244,12 +244,18 @@ load_env() {
     else
         export SHRI_WEB_DICTATION_FIELDS=off
     fi
-    # The demo's screen flags (lab orders, the portal's refill requests): built "on" only with
-    # SHRI_DEMO=true, "off" everywhere else. Set here, never in the settings file.
+    # The demo's screen flags (lab orders, the portal's refill requests, history search in the
+    # search bar, the server's to-do notes, Administration > AI features, "Prepare today's note"
+    # on the consultation): built "on" only with SHRI_DEMO=true (D130), "off" everywhere else.
+    # Set here, never in the settings file.
+    # The server's to-do notes stay "off" even on demo hosts until their routes are on main
+    # (Anand's storage, then /me/todo-notes): the panel would otherwise show a read error.
     if [ "${SHRI_DEMO:-false}" = true ]; then
-        export SHRI_WEB_LAB_ORDERS=on SHRI_WEB_REFILL_REQUESTS=on
+        export SHRI_WEB_LAB_ORDERS=on SHRI_WEB_REFILL_REQUESTS=on SHRI_WEB_HISTORY_SEARCH=on \
+               SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=on SHRI_WEB_PREPARE_NOTE=on
     else
-        export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off
+        export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
+               SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off
     fi
     SHRI_MAILPIT_UI_PORT="${SHRI_MAILPIT_UI_PORT:-8025}"
     [[ "$SHRI_MAILPIT_UI_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || die "SHRI_MAILPIT_UI_PORT is a port number"

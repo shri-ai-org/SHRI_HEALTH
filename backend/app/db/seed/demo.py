@@ -57,6 +57,8 @@ P_EMAIL, P_RACE, P_ETHNICITY, P_EMPLOYER, P_PCP, C_PLAN, C_COPAY, BOOKING_SETTIN
 PAST_APPOINTMENT, PA_PATIENT, PA_PROVIDER, PA_LOCATION, PA_STEP, PA_ROOM, PA_FOLLOW_UP, \
     PA_REASON, A_REASON = range(53, 62)
 AI_FEATURE = 62
+#: The demo clinic's email connection (after demo data pack 2's 73-82).
+NOTIFICATION_ENDPOINT = 83
 #: The simulated lab (after the results seed's 63-65 and #479's 66-68 for the secure messages):
 #: its connection, the lab, its tests and their codes (n = test n * 10 + the code's number).
 LAB_ENDPOINT, LAB_PROVIDER, COMPENDIUM_TEST, COMPENDIUM_CODE = range(69, 73)
@@ -366,6 +368,14 @@ def _payers(db: Session) -> None:
             kind="clearinghouse", adapter="simulated-clearinghouse",
             name="Simulated payer (demo)", environment="test", baa_on_file=False,
             is_active=True)
+    # And the clinic's email (Thulasi on #85, 7506002006): without a `notification` connection
+    # enqueue() answers 503, so nothing can queue an email. The worker maps adapter `email`
+    # (integration/mail.py): the team's addresses through Brevo, any other to Mailpit, and with
+    # no mail route it sends nothing. No secret here: Brevo's key stays in OpenBao.
+    _ensure(db, "integration_endpoint", sid(NOTIFICATION_ENDPOINT, 1), tenant_id=CLINIC_A,
+            kind="notification", adapter="email",
+            name="Email: team via Brevo, others to Mailpit (demo)", environment="test",
+            baa_on_file=False, is_active=True)
 
 
 #: The simulated lab's orderable tests (n, the lab's test code, LOINC, specimen, panel). Each
@@ -665,14 +675,28 @@ def _daily_schedules(db: Session, visits: dict[str, uuid.UUID]) -> None:
     db.flush()
 
 
-#: The demo's AI switches (FRS §3.4, D116): both features on for the demo clinic, so every reset
-#: has the AI on. The clinic switch (tenant.ai_enabled) defaults to true; the kill switch stays
-#: the admin's PUT /ai-settings, and every demo step still works with them off (D108).
+#: The demo's AI switches (FRS §3.4, D116; every feature on for the demo, Vimal's D130 ask on #85,
+#: 7516499175): each on for the demo clinic, so the admin's screen shows every switch on after a
+#: reset, not "never set". The per-role features (D125, migration 0035) store the clinical roles.
+#: The clinic switch (tenant.ai_enabled) defaults to true; the kill switch stays the admin's
+#: PUT /ai-settings, and every demo step still works with them off (D108).
+AI_FEATURES_ON = ("ambient-documentation", "chart-summary", "medication-assistance",
+                  "order-suggestion", "history-search", "assistant")
+CLINICAL_ROLES = ("MD", "APP", "RN", "MA")
+PER_ROLE = frozenset({"history-search", "assistant"})
+
+
 def _ai_features(db: Session) -> None:
+    """Adds a feature's row only when the clinic has none for it (`deploy.sh up` never changes a
+    switch the admin set, D118, and never meets the one-row-per-feature rule)."""
     starter._set_clinic(db, CLINIC_A)
-    for i, feature in enumerate(("ambient-documentation", "chart-summary"), start=1):
-        _ensure(db, "ai_feature_setting", sid(AI_FEATURE, i), tenant_id=CLINIC_A,
-                feature=feature, is_enabled=True)
+    have = set(db.execute(text("SELECT feature FROM admin.ai_feature_setting "
+                               "WHERE tenant_id = :t"), {"t": CLINIC_A}).scalars())
+    for i, feature in enumerate(AI_FEATURES_ON, start=1):
+        if feature not in have:
+            _ensure(db, "ai_feature_setting", sid(AI_FEATURE, i), tenant_id=CLINIC_A,
+                    feature=feature, is_enabled=True,
+                    roles=list(CLINICAL_ROLES) if feature in PER_ROLE else [])
 
 
 def load_demo(db: Session, now: dt.datetime | None = None) -> None:

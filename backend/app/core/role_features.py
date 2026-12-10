@@ -14,11 +14,14 @@ takes both its permission and the feature's gate:
   answer is `429 rate-limited` with `Retry-After`. Counted in the shared limit store
   (core/shared_limits.py): this process's memory, or Postgres with SHARED_LIMITS=postgres.
 
-**STAND-IN:** the clinic's switches have no storage yet (the per-role switch table is Anand's;
-the admin screen is Minalini's; the contract is Vimal's). Until it lands, `DefaultSwitches`
-answers every clinic with D125's defaults: MD, APP, RN and MA on, everyone else off. The real
-store replaces it through `set_switches()`, with the same `RoleSwitches` signature; endpoints
-don't change.
+**Where the switches come from:** `StoredSwitches`, registered at startup, reads the clinic's
+row in `admin.ai_feature_setting` (Anand's migration 0035; saved by the admin's AI settings,
+modules/ai/settings.py). The clinic's own setting wins: its stored roles when it has some; D125's
+defaults (MD, APP, RN and MA) when it never set the feature or stored no roles. Whether the
+clinic switched the whole feature off is the AI settings' own check (`ensure_enabled`), which
+the endpoints run as well; this gate answers only "which roles". A failed read is a `500`, never
+the defaults. Without a database (unit tests) `DefaultSwitches` answers every clinic with the
+defaults.
 """
 
 from __future__ import annotations
@@ -27,9 +30,12 @@ from collections.abc import Callable, Coroutine
 from typing import Any, Protocol
 from uuid import UUID
 
-from fastapi import Depends, Request
+from fastapi import Depends, FastAPI, Request
+from sqlalchemy import text
 
 from app.core import audit
+from app.core.config import Settings
+from app.core.db import Database
 from app.core.deps import CurrentUser, current_user
 from app.core.errors import AppError, Forbidden
 from app.core.shared_limits import LimitStore, MemoryLimitStore
@@ -64,6 +70,24 @@ class DefaultSwitches:
         return None
 
 
+_STORED = text("SELECT roles FROM admin.ai_feature_setting "
+               "WHERE tenant_id = :tenant AND feature = :feature")
+
+
+class StoredSwitches:
+    """The clinic's saved switch (see the module docstring), read as shri_app in a session
+    scoped to that clinic, so row security keeps every other clinic's rows out."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    async def enabled_roles(self, tenant_id: UUID, feature: str) -> frozenset[str] | None:
+        async with self._db.system_session(tenant_id) as session:
+            roles = (await session.execute(_STORED, {"tenant": tenant_id, "feature": feature})
+                     ).scalar_one_or_none()
+        return frozenset(roles) if roles else None
+
+
 class FeatureRateLimited(AppError):
     default_code = "rate-limited"
 
@@ -73,7 +97,7 @@ _limits: LimitStore = MemoryLimitStore()
 
 
 def set_switches(switches: RoleSwitches) -> None:
-    """Puts the clinic switch store in place (the real one when it lands; tests)."""
+    """Puts the clinic switch store in place (startup's register; tests)."""
     global _switches
     _switches = switches
 
@@ -113,3 +137,10 @@ def require_feature(feature: str) -> Callable[..., Coroutine[Any, Any, CurrentUs
 
     check.__name__ = f"require_feature_{feature.replace('-', '_')}"
     return check
+
+
+def register(app: FastAPI, settings: Settings) -> None:
+    """The clinic's saved switches, after the database: StoredSwitches with one, else the
+    defaults (an app without a database answers 503 on any endpoint that needs it)."""
+    db = getattr(app.state, "db", None)
+    set_switches(StoredSwitches(db) if db is not None else DefaultSwitches())

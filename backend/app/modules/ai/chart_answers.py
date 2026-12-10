@@ -31,6 +31,7 @@ records sent.
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import logging
@@ -49,6 +50,7 @@ from app.core.request_id import current_request_id
 from app.db.models.enums import AIConfidence, AIFeature, AIRequestStatus
 
 from . import budget
+from . import follow_up_plan as plan
 from .claude_client import CACHE_KEY
 from .model_client import ModelClient, ModelError, ModelReply
 from .output import DROP, prune
@@ -63,6 +65,7 @@ from .schemas import (
     LabTrend,
     PromptRef,
     SourceRef,
+    SuggestedAction,
     SuggestedQuestion,
     SuggestedQuestionList,
 )
@@ -170,6 +173,11 @@ class RuleLines:
     lines: tuple[ChartLine, ...] = ()
     rule_ids: tuple[str | None, ...] = ()
     unavailable: tuple[str, ...] = ()
+    #: Per line: a care gap's next due date (None for any other line); empty means none.
+    due: tuple[dt.date | None, ...] = ()
+
+    def due_dates(self) -> tuple[dt.date | None, ...]:
+        return self.due or (None,) * len(self.lines)
 
 
 # ------------------------------------------------------------------ suggested questions
@@ -231,6 +239,8 @@ class QuestionRequest:
     intent: str = "free-text"
     rule_ids: tuple[str | None, ...] = ()     # per chart line: the rule behind it, if any
     lab_trend: LabTrend | None = None
+    #: follow-up-plan's drafts, by fixed rules (follow_up_plan.actions), never the model's.
+    suggested_actions: tuple[dict[str, Any], ...] = ()
 
 
 def render(request: QuestionRequest) -> list[dict[str, str]]:
@@ -345,7 +355,9 @@ async def answer(db: AsyncSession, repo: AIRepository, model: ModelClient,
                  "statements": kept.statements, "insufficientEvidence": kept.insufficient,
                  "intent": request.intent,
                  **({"labTrend": request.lab_trend.model_dump(mode="json", by_alias=True)}
-                    if request.lab_trend is not None else {})},
+                    if request.lab_trend is not None else {}),
+                 **({"suggestedActions": list(request.suggested_actions)}
+                    if request.suggested_actions else {})},
         confidence=confidence,
         rationale=("Answered by AI from the chart records cited; check them before acting. "
                    + (NOT_IN_CHART if kept.insufficient and not kept.statements else "")).strip(),
@@ -356,7 +368,7 @@ async def answer(db: AsyncSession, repo: AIRepository, model: ModelClient,
 async def prepare(db: AsyncSession, repo: AIRepository, check: Any, visit_patient: Any,
                   read_clinical: Any, read_schedule: Any, user: CurrentUser,
                   body: ChartQuestionCreate, read_rules: Any = None,
-                  read_lab_series: Any = None) -> QuestionRequest:
+                  read_lab_series: Any = None, read_plan: Any = None) -> QuestionRequest:
     """Everything before the model call: the switches (409), the chart check (404, 403 D37),
     the visit's patient (404, 422), the chart lines, the rule lines and the trend. Shared by
     createChartQuestion and the assistant bubble's patient mode (assistant.py)."""
@@ -377,14 +389,28 @@ async def prepare(db: AsyncSession, repo: AIRepository, check: Any, visit_patien
                    else read_clinical(db, user, body.patient_id))
     intent = "free-text" if scheduling_only else body.intent
     rule_ids: tuple[str | None, ...] = ()
+    rule_due: tuple[dt.date | None, ...] = ()
     lab_trend: LabTrend | None = None
+    actions: list[dict[str, Any]] = []
     if intent in RULE_INTENTS:
         rules = (await read_rules(db, user, body.patient_id, intent) if read_rules is not None
                  else RuleLines(unavailable=("rule results",)))
         rule_ids = (None,) * len(chart.lines) + tuple(rules.rule_ids)
+        rule_due = (None,) * len(chart.lines) + rules.due_dates()
         chart = SummaryChart(lines=chart.lines + rules.lines,
                              unavailable=chart.unavailable + rules.unavailable,
                              reason_for_visit=chart.reason_for_visit)
+    if intent == "follow-up-plan":
+        facts = (await read_plan(db, user, body.patient_id, encounter_id)
+                 if read_plan is not None else plan.PlanFacts(unavailable=("the plan's records",)))
+        added = plan.lines(facts)
+        start = len(chart.lines)
+        chart = SummaryChart(lines=chart.lines + added.lines,
+                             unavailable=chart.unavailable + facts.unavailable,
+                             reason_for_visit=chart.reason_for_visit)
+        actions = plan.actions(user=user, encounter_id=encounter_id, visit_day=facts.visit_day,
+                               chart_lines=chart.lines, plan_start=start, kinds=added.kinds,
+                               rule_ids=rule_ids, rule_due=rule_due)
     if intent == "lab-trend":
         code = body.lab_code or HBA1C
         lab_trend = (await read_lab_series(db, user, body.patient_id, code)
@@ -398,16 +424,17 @@ async def prepare(db: AsyncSession, repo: AIRepository, check: Any, visit_patien
         question=body.question.strip(), chart=chart, scheduling_only=scheduling_only,
         patient_context=None if scheduling_only
         else await repo.patient_context(db, body.patient_id),
-        intent=intent, rule_ids=rule_ids, lab_trend=lab_trend)
+        intent=intent, rule_ids=rule_ids, lab_trend=lab_trend,
+        suggested_actions=tuple(actions))
 
 
 async def create(db: AsyncSession, repo: AIRepository, model: ModelClient, check: Any,
                  visit_patient: Any, read_clinical: Any, read_schedule: Any,
                  user: CurrentUser, body: ChartQuestionCreate, read_rules: Any = None,
-                 read_lab_series: Any = None) -> Operation:
+                 read_lab_series: Any = None, read_plan: Any = None) -> Operation:
     """createChartQuestion: ``prepare``, then the answer as a finished operation."""
     request = await prepare(db, repo, check, visit_patient, read_clinical, read_schedule, user,
-                            body, read_rules, read_lab_series)
+                            body, read_rules, read_lab_series, read_plan)
     operation = await create_operation(db, ANSWER_KIND)
     try:
         answer_id = await answer(db, repo, model, request)
@@ -450,6 +477,8 @@ async def get(db: AsyncSession, repo: AIRepository, check: Any, user: CurrentUse
         intent=content.get("intent"),
         lab_trend=LabTrend.model_validate(content["labTrend"]) if content.get("labTrend")
         else None,
+        suggested_actions=[SuggestedAction.model_validate(a)
+                           for a in content.get("suggestedActions", [])] or None,
         ai_generated=True, generated_by=view.generated_by, created_at=view.created_at)
 
 

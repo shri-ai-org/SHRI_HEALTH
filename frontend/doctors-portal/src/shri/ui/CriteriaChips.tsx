@@ -8,7 +8,7 @@
 import { Pencil, X } from 'lucide-react'
 import { useId, useState } from 'react'
 
-import type { HistorySearchFilter, HistorySearchLab, HistorySearchLabComparator, HistorySearchUnmapped } from '../../../../src/api/generated/model'
+import type { AdministrativeGender, HistorySearchFilter, HistorySearchLab, HistorySearchLabComparator, HistorySearchUnmapped } from '../../../../src/api/generated/model'
 import { hasDates, unmappedLine } from '../../../shri-health/historySearch'
 import { cn } from '../lib/cn'
 import { Select, TextInput } from './forms'
@@ -44,10 +44,37 @@ export function labLabel(l: HistorySearchLab): string {
   return `${name}${value}${when ? `, ${when}` : ''}${l.latestOnly ? ' (latest result)' : ''}`
 }
 
-type ChipKind = 'conditions' | 'medications' | 'labs' | 'visitReasons'
+/** The chart's legal sex in plain words (#577: `gender` is the chart's administrative gender). */
+const SEX_LABEL: Record<AdministrativeGender, string> = { female: 'Female', male: 'Male', other: 'Other', unknown: 'Unknown' }
+
+/** Age in whole years (#577): "40 to 60", "50 and older", "60 and younger"; null without one. */
+export function ageLabel(f: HistorySearchFilter): string | null {
+  if (f.ageFrom !== undefined && f.ageTo !== undefined) return `${f.ageFrom} to ${f.ageTo}`
+  if (f.ageFrom !== undefined) return `${f.ageFrom} and older`
+  if (f.ageTo !== undefined) return `${f.ageTo} and younger`
+  return null
+}
+
+/** Why an age range can't be used, in words; null when it can (the API refuses "from" above "to", D65). */
+export function ageProblem(from: string, to: string): string | null {
+  const whole = (v: string) => v === '' || (/^\d{1,3}$/.test(v) && Number(v) <= 130)
+  if (!whole(from) || !whole(to)) return 'Use whole years from 0 to 130.'
+  if (from !== '' && to !== '' && Number(from) > Number(to)) return '“From” must not be above “To”.'
+  return null
+}
+
+type ChipKind = 'conditions' | 'medications' | 'labs' | 'visitReasons' | 'age' | 'sex'
 
 /** The filter without one criterion. */
 export function withoutChip(f: HistorySearchFilter, kind: ChipKind, index: number): HistorySearchFilter {
+  if (kind === 'age' || kind === 'sex') {
+    const next = { ...f }
+    if (kind === 'age') {
+      delete next.ageFrom
+      delete next.ageTo
+    } else delete next.gender
+    return next
+  }
   const list = (f[kind] ?? []) as unknown[]
   const next = { ...f, [kind]: list.filter((_, i) => i !== index) }
   if (kind === 'visitReasons' && next.visitReasons?.length === 0) {
@@ -118,6 +145,64 @@ function LabEditor({ lab, onDone }: { lab: HistorySearchLab; onDone: (l: History
   )
 }
 
+function AgeEditor({ filter, onDone }: { filter: HistorySearchFilter; onDone: (f: HistorySearchFilter) => void }) {
+  const id = useId()
+  const [from, setFrom] = useState(filter.ageFrom === undefined ? '' : String(filter.ageFrom))
+  const [to, setTo] = useState(filter.ageTo === undefined ? '' : String(filter.ageTo))
+  const problem = ageProblem(from.trim(), to.trim())
+  function done() {
+    const next = withoutChip(filter, 'age', 0)
+    if (from.trim() !== '') next.ageFrom = Number(from)
+    if (to.trim() !== '') next.ageTo = Number(to)
+    onDone(next)
+  }
+  return (
+    <li className="flex w-full flex-col gap-[10px] rounded-[16px] border border-sh-line bg-sh-surface p-[12px]">
+      <span className="text-[13px] font-semibold text-sh-text">Age, in whole years</span>
+      <div className="grid grid-cols-2 gap-[8px] sm:max-w-[320px]">
+        <label className="flex flex-col gap-[4px] text-[12px] text-sh-text-2" htmlFor={`${id}-from`}>
+          From
+          <TextInput id={`${id}-from`} inputMode="numeric" value={from} aria-invalid={Boolean(problem)} aria-describedby={problem ? `${id}-problem` : undefined} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-[4px] text-[12px] text-sh-text-2" htmlFor={`${id}-to`}>
+          To
+          <TextInput id={`${id}-to`} inputMode="numeric" value={to} aria-invalid={Boolean(problem)} aria-describedby={problem ? `${id}-problem` : undefined} onChange={(e) => setTo(e.target.value)} />
+        </label>
+      </div>
+      {problem && (
+        <p id={`${id}-problem`} role="alert" className="text-[12px] text-sh-crit-fg">
+          {problem}
+        </p>
+      )}
+      <Pill variant="primary" size="xl" className="self-start" disabled={Boolean(problem)} onClick={done}>
+        Done
+      </Pill>
+    </li>
+  )
+}
+
+function SexEditor({ filter, onDone }: { filter: HistorySearchFilter; onDone: (f: HistorySearchFilter) => void }) {
+  const id = useId()
+  const [sex, setSex] = useState<AdministrativeGender>(filter.gender ?? 'female')
+  return (
+    <li className="flex w-full flex-col gap-[10px] rounded-[16px] border border-sh-line bg-sh-surface p-[12px]">
+      <label className="flex flex-col gap-[4px] text-[12px] text-sh-text-2 sm:max-w-[240px]" htmlFor={`${id}-sex`}>
+        Legal sex
+        <Select id={`${id}-sex`} value={sex} onChange={(e) => setSex(e.target.value as AdministrativeGender)}>
+          {(Object.keys(SEX_LABEL) as AdministrativeGender[]).map((g) => (
+            <option key={g} value={g}>
+              {SEX_LABEL[g]}
+            </option>
+          ))}
+        </Select>
+      </label>
+      <Pill variant="primary" size="xl" className="self-start" onClick={() => onDone({ ...filter, gender: sex })}>
+        Done
+      </Pill>
+    </li>
+  )
+}
+
 /** Drops fields the user emptied, so no undefined goes in the request. */
 function clean(l: HistorySearchLab): HistorySearchLab {
   return Object.fromEntries(Object.entries(l).filter(([, v]) => v !== undefined)) as HistorySearchLab
@@ -135,10 +220,15 @@ export function CriteriaChips({
   onChange?: (f: HistorySearchFilter) => void
   label?: string
 }) {
-  const [editing, setEditing] = useState<number | null>(null)
+  const [editing, setEditing] = useState<number | 'age' | 'sex' | null>(null)
   const remove = onChange ? (kind: ChipKind, i: number) => () => onChange(withoutChip(filter, kind, i)) : () => undefined
   const editable = Boolean(onChange)
   const reasonsWhen = window_(filter.visitReasonsFrom, filter.visitReasonsTo)
+  const age = ageLabel(filter)
+  const finish = (next: HistorySearchFilter) => {
+    onChange?.(next)
+    setEditing(null)
+  }
   return (
     <div className="flex flex-col gap-[8px]">
       <ul aria-label={label} className="flex flex-wrap gap-[8px]">
@@ -165,6 +255,19 @@ export function CriteriaChips({
         {(filter.visitReasons ?? []).map((r, i) => (
           <Chip key={`v${i}`} kindLabel="Visit reason" label={`${r}${reasonsWhen ? `, ${reasonsWhen}` : ''}`} {...(editable ? { onRemove: remove('visitReasons', i) } : {})} />
         ))}
+        {/* Age and legal sex (#577) narrow the other criteria; they never stand alone. */}
+        {age !== null &&
+          (editing === 'age' && onChange ? (
+            <AgeEditor key="age" filter={filter} onDone={finish} />
+          ) : (
+            <Chip key="age" kindLabel="Age" label={age} {...(editable ? { onRemove: remove('age', 0), onEdit: () => setEditing('age') } : {})} />
+          ))}
+        {filter.gender !== undefined &&
+          (editing === 'sex' && onChange ? (
+            <SexEditor key="sex" filter={filter} onDone={finish} />
+          ) : (
+            <Chip key="sex" kindLabel="Legal sex" label={SEX_LABEL[filter.gender]} {...(editable ? { onRemove: remove('sex', 0), onEdit: () => setEditing('sex') } : {})} />
+          ))}
       </ul>
       {unmapped.length > 0 && (
         <ul aria-label="Not searched" className="flex flex-col gap-[4px]">

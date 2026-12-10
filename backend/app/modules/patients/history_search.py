@@ -46,8 +46,9 @@ def _rule(errors: list[dict[str, str]]) -> ValidationFailed:
 
 
 def check_filter(f: schemas.HistorySearchFilter) -> None:
-    """What the schema can't say: at least one item; a comparison has its value and unit (the
-    database search compares quantities in one unit); windows end after they start."""
+    """What the schema can't say: at least one item (age and legal sex only narrow, #577); a
+    comparison has its value and unit (the database search compares quantities in one unit);
+    windows and the age range end after they start."""
     if not (f.conditions or f.medications or f.labs or f.visit_reasons):
         raise _rule([field_error("body", "/filter", "required")])
     errors = []
@@ -61,6 +62,8 @@ def check_filter(f: schemas.HistorySearchFilter) -> None:
             errors.append(field_error("body", f"{where}/to", "conflicting-fields"))
     if f.visit_reasons_from and f.visit_reasons_to and f.visit_reasons_from > f.visit_reasons_to:
         errors.append(field_error("body", "/filter/visitReasonsTo", "conflicting-fields"))
+    if f.age_from is not None and f.age_to is not None and f.age_from > f.age_to:
+        errors.append(field_error("body", "/filter/ageTo", "conflicting-fields"))
     if any(not word.strip() for word in f.visit_reasons):
         errors.append(field_error("body", "/filter/visitReasons", "too-short"))
     if errors:
