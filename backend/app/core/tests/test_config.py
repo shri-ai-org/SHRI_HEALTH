@@ -22,6 +22,16 @@ def test_default_auth_mode_is_not_the_stand_in() -> None:
     assert Settings().auth_mode == "keycloak"
 
 
+def test_staff_and_patients_are_signed_out_after_30_idle_minutes_by_default(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # D129, amended 10 Dec: 30 minutes without activity; Keycloak's SSO idle is 30 + 5.
+    monkeypatch.delenv("SESSION_IDLE_MINUTES", raising=False)
+    monkeypatch.delenv("PORTAL_IDLE_MINUTES", raising=False)
+    settings = Settings()
+    assert (settings.session_idle_minutes, settings.portal_idle_minutes) == (30, 30)
+    assert (settings.session_absolute_hours, settings.portal_absolute_hours) == (12, 4)
+
+
 def test_unset_environment_is_production(monkeypatch: pytest.MonkeyPatch) -> None:
     # Review of #7 (Minalini): a deployment that forgets ENVIRONMENT must not end up in
     # development, where X-Dev-User and the API docs are on.

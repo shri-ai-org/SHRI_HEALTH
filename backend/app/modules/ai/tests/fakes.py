@@ -92,7 +92,8 @@ class FakeAIRepository:
         return Switches(clinic=self.clinic_on, feature=feature in self.features_on)
 
     async def set_feature(self, db: AsyncSession, feature: AIFeature, enabled: bool,
-                          reason: str | None = None) -> None:
+                          reason: str | None = None,
+                          roles: tuple[str, ...] | None = None) -> None:
         (self.features_on.add if enabled else self.features_on.discard)(feature)
 
     async def active_prompt(self, db: AsyncSession, code: str) -> PromptRef | None:
@@ -172,6 +173,9 @@ class FakeAIRepository:
 
     async def month_usage(self, db: AsyncSession) -> list[Usage]:
         return list(self.usage)
+
+    async def clinic_time_zone(self, db: AsyncSession) -> str:
+        return "America/Los_Angeles"
 
     async def decision_record(self, db: AsyncSession, suggestion_id: UUID
                               ) -> DecisionRecord | None:

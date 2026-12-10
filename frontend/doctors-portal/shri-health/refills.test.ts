@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../src/api/client'
-import { decisionOutcome, listProblem, loadOpenRefills, respondToRefill, toRow } from './refills'
+import { decisionOutcome, listProblem, loadOpenRefills, readDraft, rememberDraft, rememberedDrafts, respondToRefill, toRow } from './refills'
 
 // Refill requests for the doctor (#415's API): the list, the decisions and how each answer reads.
 // Plain stand-ins for the generated client, not vi.fn, so a refusal can reject. Synthetic only.
 const calls: { list: unknown[]; respond: unknown[] } = { list: [], respond: [] }
 let listAnswers: Array<() => Promise<unknown>> = []
 let respondAnswer: () => Promise<unknown> = () => Promise.resolve({ status: 200, data: { id: 'rr1', newPrescriptionId: 'rx-new' } })
+let prescriptionAnswer: () => Promise<unknown> = () => Promise.reject(new Error('unset'))
+const prescriptionReads: unknown[] = []
 vi.mock('../../src/api/generated/endpoints/medications/medications', () => ({
   listRefillRequests: (params: unknown) => {
     calls.list.push(params)
@@ -16,6 +18,10 @@ vi.mock('../../src/api/generated/endpoints/medications/medications', () => ({
   respondToRefillRequest: (...args: unknown[]) => {
     calls.respond.push(args)
     return respondAnswer()
+  },
+  getPrescription: (id: unknown) => {
+    prescriptionReads.push(id)
+    return prescriptionAnswer()
   },
 }))
 
@@ -96,5 +102,64 @@ describe('the decisions', () => {
     respondAnswer = () => Promise.reject(err)
     expect((await respondToRefill('rr1', { approve: true }, '33333333-3333-4333-8333-333333333333')).kind).toBe(kind)
     respondAnswer = () => Promise.resolve({ status: 200, data: { id: 'rr1' } })
+  })
+})
+
+describe('the draft an approval makes', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    prescriptionReads.length = 0
+  })
+
+  it('passes on the approval time with the new draft’s ID', async () => {
+    respondAnswer = () => Promise.resolve({ status: 200, data: { id: 'rr1', newPrescriptionId: 'rx-new', respondedAt: '2026-12-01T19:05:00Z' } })
+    expect(await respondToRefill('rr1', { approve: true }, '44444444-4444-4444-8444-444444444444')).toEqual({ kind: 'done', newPrescriptionId: 'rx-new', respondedAt: '2026-12-01T19:05:00Z' })
+  })
+
+  it('reads the draft with getPrescription and keeps what the screen shows', async () => {
+    prescriptionAnswer = () =>
+      Promise.resolve({
+        status: 200,
+        data: {
+          id: 'rx-new', patientId: 'p1', status: 'draft', dosageText: '1 capsule by mouth daily',
+          medication: { codings: [{ system: 'http://www.nlm.nih.gov/research/umls/rxnorm', code: '8163', display: 'omeprazole 20 MG Delayed Release Oral Capsule' }] },
+          transmission: { status: 'not-sent' }, alerts: [], createdAt: '2026-12-01T19:05:00Z', updatedAt: '2026-12-01T19:05:00Z',
+        },
+      })
+    expect(await readDraft('rx-new')).toEqual({
+      kind: 'ok',
+      draft: { id: 'rx-new', patientId: 'p1', drug: 'omeprazole 20 MG Delayed Release Oral Capsule', directions: '1 capsule by mouth daily', status: 'draft', signedAt: undefined },
+    })
+    expect(prescriptionReads).toEqual(['rx-new'])
+  })
+
+  it.each([
+    [problem(403, 'break-glass-required'), 'restricted'],
+    [problem(403, 'permission-denied'), 'forbidden'],
+    [problem(404, 'not-found'), 'not-found'],
+    [problem(429, 'rate-limited'), 'rate-limited'],
+    [new Error('offline'), 'error'],
+  ])('reads a failed read %s as %s', async (err, kind) => {
+    prescriptionAnswer = () => Promise.reject(err)
+    expect((await readDraft('rx-new')).kind).toBe(kind)
+  })
+
+  it('keeps IDs and the time only in the tab, newest first, once each', () => {
+    let list = rememberDraft([], { prescriptionId: 'rx1', patientId: 'p1', approvedAt: '2026-12-01T19:00:00Z', patientName: 'Example Patient' })
+    list = rememberDraft(list, { prescriptionId: 'rx2', patientId: 'p2', approvedAt: '2026-12-01T19:05:00Z' })
+    list = rememberDraft(list, { prescriptionId: 'rx1', patientId: 'p1', approvedAt: '2026-12-01T19:00:00Z' })
+    expect(list.map((d) => d.prescriptionId)).toEqual(['rx1', 'rx2'])
+    expect(sessionStorage.getItem('shri.refills.approved-drafts')).not.toContain('Example')
+    expect(rememberedDrafts()).toEqual([
+      { prescriptionId: 'rx1', patientId: 'p1', approvedAt: '2026-12-01T19:00:00Z' },
+      { prescriptionId: 'rx2', patientId: 'p2', approvedAt: '2026-12-01T19:05:00Z' },
+    ])
+  })
+
+  it('ignores anything in the tab that isn’t a remembered draft', () => {
+    sessionStorage.setItem('shri.refills.approved-drafts', '{not json')
+    expect(rememberedDrafts()).toEqual([])
+    sessionStorage.setItem('shri.refills.approved-drafts', JSON.stringify([{ prescriptionId: 1 }, { prescriptionId: 'rx1', patientId: 'p1', approvedAt: 'x', drug: 'y' }]))
+    expect(rememberedDrafts()).toEqual([{ prescriptionId: 'rx1', patientId: 'p1', approvedAt: 'x' }])
   })
 })

@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from typing import Any, Literal
+from uuid import UUID
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -117,9 +118,9 @@ class EmailSender:
         if where is None:
             raise DeliveryError("no-mail-route", permanent=True)
         if where == "brevo":
-            control = await self._brevo(email, message)
+            control = await self.brevo(email, message.id)
         else:
-            control = await self._mailpit(email, message)
+            control = await self._mailpit(email, message.id)
         log.info("Email for outbox message %s sent through %s", message.id, where)
         return Delivered(control_id=control)
 
@@ -127,14 +128,16 @@ class EmailSender:
         return self._settings.email_from_name, (self._settings.email_from_address
                                                 or "no-reply@shri-health.invalid")
 
-    async def _brevo(self, email: Email, message: OutboundMessage) -> str:
+    async def brevo(self, email: Email, message_id: UUID) -> str:
+        """Sends through Brevo; returns Brevo's message ID (ours when it gives none). Also the
+        self-test's path (email_selftest.py)."""
         key = self._settings.brevo_api_key
         if key is None:  # route() checked; kept for the type checker
             raise DeliveryError("no-mail-route", permanent=True)
         name, address = self._from()
         body = {"sender": {"name": name, "email": address}, "to": [{"email": email.to}],
                 "subject": email.subject, "textContent": email.text,
-                "headers": {"X-Shri-Message-Id": str(message.id)}}
+                "headers": {"X-Shri-Message-Id": str(message_id)}}
         try:
             response = await self._client.post(
                 BREVO_URL, json=body,
@@ -149,24 +152,24 @@ class EmailSender:
                 found = response.json().get("messageId")
             except ValueError:  # accepted, with no readable ID: ours stands in
                 found = None
-            return str(found) if found else str(message.id)
+            return str(found) if found else str(message_id)
         permanent = 400 <= status < 500 and status not in (408, 429)
         raise DeliveryError(f"http-{status}", permanent=permanent)
 
-    async def _mailpit(self, email: Email, message: OutboundMessage) -> str:
+    async def _mailpit(self, email: Email, message_id: UUID) -> str:
         mail = EmailMessage()
         mail["From"] = formataddr(self._from())
         mail["To"] = email.to
         mail["Subject"] = email.subject
-        message_id = make_msgid(idstring=message.id.hex, domain="shri-health.invalid")
-        mail["Message-ID"] = message_id
+        header_id = make_msgid(idstring=message_id.hex, domain="shri-health.invalid")
+        mail["Message-ID"] = header_id
         mail.set_content(email.text)
         try:
             await asyncio.to_thread(self._smtp_send, self._settings.mailpit_smtp_host,
                                     self._settings.mailpit_smtp_port, mail)
         except (OSError, smtplib.SMTPException):
             raise DeliveryError("mailpit-unavailable") from None
-        return message_id.strip("<>")
+        return header_id.strip("<>")
 
     async def aclose(self) -> None:
         await self._client.aclose()

@@ -33,7 +33,7 @@ test('registration records the required consents once the box is ticked', async 
   await page.goto(`${DESK}/register/new`)
   await page.locator('#reg-firstName').fill('Avery')
   await page.locator('#reg-lastName').fill(`Consenttest${randomInt(1000, 9999)}`)
-  await page.locator('#reg-date').fill('1988-04-12')
+  await page.locator('#reg-date').fill('04/12/1988')
   await page.getByRole('button', { name: 'Female', exact: true }).click()
   await page.locator('#reg-phoneNo').fill(`(408) 555-01${n}`)
   await page.locator('#reg-address').fill('100 Sample Way')

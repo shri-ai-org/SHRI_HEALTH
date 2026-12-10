@@ -38,6 +38,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from app.core.config import Settings
 from app.core.errors import AppError, Forbidden, ServiceUnavailable
 from app.core.lifecycle import on_shutdown
+from app.core.shared_limits import LimitStore, MemoryLimitStore
 
 ALGORITHM = "SHA-256"
 MIN_SECRET_LENGTH = 32
@@ -146,6 +147,28 @@ class BotCheck:
         now = self._clock()
         if expires is None or expires <= now:
             return False
+        return self._use(signature, expires, idempotency_key, now)
+
+    def checked(self, payload: str) -> tuple[str, int] | None:
+        """(signature, expiry) of a correct, signed, unexpired answer, without using it up:
+        the single-use step is the caller's (PublicFormGuards, through the shared store)."""
+        answer = _decode(payload)
+        if answer is None:
+            return None
+        algorithm, challenge, number, salt, signature = answer
+        if algorithm != ALGORITHM or not 0 <= number <= self._max_number:
+            return None
+        if not hmac.compare_digest(_sha256_hex(f"{salt}{number}"), challenge):
+            return None
+        if not hmac.compare_digest(self._sign(challenge), signature):
+            return None
+        expires = _expiry(salt)
+        if expires is None or expires <= self._clock():
+            return None
+        return signature, expires
+
+    def _use(self, signature: str, expires: int, idempotency_key: str | None,
+             now: float) -> bool:
         self._forget_expired(now)
         used = self._used.get(signature)
         if used is not None:
@@ -195,7 +218,7 @@ def _expiry(salt: str) -> int | None:
 class PublicFormGuards:
     """What a public form's route uses (the patients module's `PublicFormGuards` protocol)."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, store: LimitStore | None = None) -> None:
         if not settings.portal_origin or settings.public_form_secret is None:
             missing = settings.missing("portal_origin", "public_form_secret")
             raise ValueError(f"Public forms are not configured: set {', '.join(missing)}")
@@ -206,11 +229,12 @@ class PublicFormGuards:
         self._email_key = hmac.new(secret.encode(), b"shri-public-form:email", hashlib.sha256)
         bot_key = hmac.new(secret.encode(), b"shri-public-form:altcha", hashlib.sha256).digest()
         self._portal_origin = settings.portal_origin
-        self.limiter = RateLimiter({
+        self.limits = {
             "ip": (settings.public_form_ip_limit, settings.public_form_ip_window_seconds),
             "email": (settings.public_form_email_limit, settings.public_form_email_window_seconds),
             "challenge": (settings.bot_challenge_ip_limit, 3600),
-        })
+        }
+        self.store: LimitStore = store or MemoryLimitStore()
         self.bot_check = BotCheck(bot_key, settings.bot_check_max_number,
                                   settings.bot_check_ttl_seconds)
 
@@ -224,10 +248,19 @@ class PublicFormGuards:
         return mac.hexdigest()
 
     async def retry_after(self, scope: str, key: str) -> int | None:
-        return self.limiter.hit(scope, key)
+        if scope not in self.limits:
+            raise ValueError(f"Unknown rate-limit scope {scope!r}")
+        limit, window = self.limits[scope]
+        return await self.store.hit(f"public-form:{scope}", key, limit, window)
 
     async def bot_check_passes(self, payload: str, idempotency_key: str | None = None) -> bool:
-        return self.bot_check.verify(payload, idempotency_key)
+        """A correct answer, used once: a retry with the same Idempotency-Key may send it
+        again, any other request may not (through the shared store)."""
+        checked = self.bot_check.checked(payload)
+        if checked is None:
+            return False
+        signature, expires = checked
+        return await self.store.claim_once("bot-answer", signature, idempotency_key, expires)
 
     def create_challenge(self) -> Challenge:
         return self.bot_check.create_challenge()
@@ -291,7 +324,7 @@ def register(app: FastAPI, settings: Settings) -> None:
     if app.state.public_db is not None:
         on_shutdown(app, app.state.public_db.dispose)
     setattr(app.state, STATE,
-            PublicFormGuards(settings)
+            PublicFormGuards(settings, getattr(app.state, "limit_store", None))
             if settings.portal_origin or settings.public_form_secret else None)
 
 
