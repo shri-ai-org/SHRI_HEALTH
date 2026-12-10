@@ -8,6 +8,7 @@ import { hasOpenLayer } from '../../hooks/useLayer'
 import { findBillByNumber, getPatientFlags, getPatientSearchSuggestions, searchFailure, searchPatients } from '../../../shri-health/selectors'
 import { getAdmittedPatients } from '../../domain/admissionSelectors'
 import type { PatientFlags } from '../../../shri-health/selectors'
+import { planSearch } from '../../../shri-health/patients'
 import type { PatientCareStatus } from '../../domain/patientSelectors'
 import { usePatientCareStatus } from '../../hooks/useCareStatus'
 import { PatientStatusIcons } from './PatientStatusIcons'
@@ -258,7 +259,7 @@ export function PatientSearch(props: PatientSearchProps) {
           {options.length === 0 ? (
             <div className="px-4 py-3">
               <p className="text-sm text-ink-muted" role={failure ? 'alert' : undefined}>
-                {failure ? `The search didn't work: ${failure}` : 'No patient found.'}
+                {failure ? `The search didn't work: ${failure}` : searchHint(query)}
               </p>
               {navigateMode && query.trim() && !failure ? (
                 // Not found from the search: register them, with what was typed filled in.
@@ -349,4 +350,10 @@ function BillRow({ bill }: { bill: Payment }) {
       </span>
     </>
   )
+}
+
+/** The empty list's line: what a date of birth alone still needs, otherwise "No patient found." */
+function searchHint(query: string): string {
+  const plan = planSearch(query)
+  return query.trim() && 'needMore' in plan ? plan.needMore : 'No patient found.'
 }
