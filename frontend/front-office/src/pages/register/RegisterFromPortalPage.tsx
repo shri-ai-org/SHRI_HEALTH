@@ -77,10 +77,12 @@ const REVIEW = PAGES.length - 1
 type Group = Exclude<keyof RegistrationForm, 'consent'>
 
 /**
- * The all-optional pages that get Skip, by page index (Medication and Allergy to
- * Hospitalization/Procedure). Never the required pages, and never Consent Forms (page 9).
+ * The all-optional pages that get Skip, by page index (Choices to Hospitalization/Procedure).
+ * Never a page with a mandatory field: Basic Information (page 0) and Consent Forms (page 9).
  */
 const SKIPPABLE: Partial<Record<number, Group>> = {
+  1: 'choicesForm',
+  2: 'AddInfo',
   3: 'medicationForm',
   4: 'medicalHistoryForm',
   5: 'familyHistoryForm',
@@ -88,6 +90,10 @@ const SKIPPABLE: Partial<Record<number, Group>> = {
   7: 'SurgicalHistory',
   8: 'Hospitalization',
 }
+
+/** The pages with a mandatory field; Skip goes to the next of these. */
+const MANDATORY_PAGES = [0, 9] as const
+const CONSENT_PAGE = 9
 
 const STEP_LABEL: Record<'patient' | 'contact' | 'coverage', string> = {
   patient: 'The patient was not registered',
@@ -209,14 +215,25 @@ export function RegisterFromPortalPage() {
     go(page + 1)
   }
 
-  /** Skip (Vimal's review, 8 Dec): an all-optional page is cleared and left unchecked. */
+  /**
+   * Skip (Vimal's review, 8 Dec): an all-optional page is cleared and left unchecked, and the
+   * optional pages after it are passed over to the next page with a mandatory field (Consent
+   * Forms when none is left). A later page that already holds something invalid stops it there.
+   */
   function onSkip() {
     const group = SKIPPABLE[page]
     if (!group) return
     setForm((current) => ({ ...current, [group]: emptyRegistration()[group] }))
     setTouched((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${group}.`))))
     setAttempted((current) => ({ ...current, [page]: false }))
-    go(page + 1)
+    let target: number = MANDATORY_PAGES.find((p) => p > page) ?? CONSENT_PAGE
+    for (let p = page + 1; p < target; p++) {
+      if (hasErrors(PAGE_ERRORS[p] ?? {})) {
+        target = p
+        break
+      }
+    }
+    go(target)
   }
 
   async function onDone(override?: string) {
