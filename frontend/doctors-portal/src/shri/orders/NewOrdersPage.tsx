@@ -43,11 +43,19 @@ import { EmptyState } from '../ui/EmptyState'
 import { Select, TextInput } from '../ui/forms'
 import { Card, Diamond, Icon, Pill } from '../ui/primitives'
 import { ValidationSummary } from '../ui/states'
+import { RealNewOrderPage } from './RealNewOrder'
 
 const NO_LINES: BasketLine[] = []
 const PRIORITIES: OrderPriority[] = ['Routine', 'Urgent', 'Stat']
 
+/** With the API (and VITE_FEATURE_LAB_ORDERS, checked by the route) one lab test becomes a real draft. */
+const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
+
 export function NewOrdersPage() {
+  return REAL_API ? <RealNewOrderPage /> : <SampleNewOrdersPage />
+}
+
+function SampleNewOrdersPage() {
   const { id } = useParams()
   const enc = maybeEncounter(id)
   if (!enc) return <NoSuchEncounter id={id} screenId="S-09-01" />

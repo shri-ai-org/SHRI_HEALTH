@@ -19,7 +19,10 @@ dependency, so a caller without it gets 401 or 403 before anything else runs.
 
 Every order route names the patient for core's audit (x-audit patient "result" or
 "body:/patientId"). Not built here: the AOE questions, medical necessity, lab accounts and
-providers, and referrals.
+providers.
+- ``listReferrals``, ``createReferral``, ``updateReferralStatus`` (If-Match): outbound
+  referrals, signed when created, then moved on to scheduled, completed or cancelled
+  (referral_service.py; ServiceRequest rows, referral_repository.py).
 """
 from __future__ import annotations
 
@@ -35,13 +38,16 @@ from app.core import audit as core_audit
 from app.core.deps import CurrentUser, require, tenant_db
 
 from . import (
+    ai_answer,
     order_service,
     partner_bridge,  # noqa: F401  (registers the lab builder and send hooks with core)
+    referral_service,
     schemas,
     service,
 )
 from .order_repository import OrderRepository, OrderRow, SqlOrderRepository
 from .partner import Partner, partner
+from .referral_repository import ReferralRepository, ReferralRow, SqlReferralRepository
 from .repository import ResultsRepository, SqlResultsRepository
 
 router = APIRouter(tags=["orders"])
@@ -151,8 +157,13 @@ async def create_order(
     user: Annotated[CurrentUser, Depends(require("orders:create"))], body: schemas.OrderCreate,
     request: Request, response: Response, db: DB, orders: Orders, check: Check, audit: Audit,
 ) -> schemas.Order:
+    if body.ai_chart_answer_id is not None:  # D127: before anything is written
+        await ai_answer.confirm(db, user, body.ai_chart_answer_id, body.patient_id)
     row = await order_service.create_order(db, orders, check, user, body)
     audit(request, [body.patient_id])  # x-audit patient "body:/patientId"
+    if body.ai_chart_answer_id is not None:
+        await ai_answer.keep(db, row.id, body.ai_chart_answer_id)
+        core_audit.audit_detail(request, action="create", reason=ai_answer.AUDIT_REASON)
     if body.duplicate_override_reason is not None:  # the override is audited (#400)
         core_audit.audit_detail(request, action="create", reason="duplicate-order-override")
     await db.commit()
@@ -211,3 +222,69 @@ async def mark_order_entered_in_error(
     audit(request, [row.patient_id])
     await db.commit()
     return _order(response, row)
+
+
+# -------------------------------------------------------------------------------- referrals
+def referral_repository() -> ReferralRepository:
+    return SqlReferralRepository()
+
+
+Referrals = Annotated[ReferralRepository, Depends(referral_repository)]
+
+
+def _referral(response: Response, row: ReferralRow) -> schemas.Referral:
+    response.headers["ETag"] = order_service.etag(row.version)
+    return referral_service.to_referral(row)
+
+
+@router.get("/referrals", operation_id="listReferrals", response_model=schemas.ReferralList,
+            response_model_exclude_none=True)
+async def list_referrals(
+    user: Annotated[CurrentUser, Depends(require("orders:read"))], request: Request, db: DB,
+    referrals: Referrals, check: Check, audit: Audit,
+    patient_id: Annotated[UUID | None, Query(alias="patientId")] = None,
+    referral_status: Annotated[schemas.ReferralStatus | None, Query(alias="status")] = None,
+    limit: Limit = 25, cursor: Cursor = None,
+) -> schemas.ReferralList:
+    found = await referral_service.list_referrals(db, referrals, check, user,
+                                                  patient_id=patient_id, status=referral_status,
+                                                  limit=limit, cursor=cursor)
+    # x-audit patient "result": the patient asked for, else each patient listed
+    audit(request, [patient_id] if patient_id is not None
+          else [i.patient_id for i in found.items])
+    return found
+
+
+@router.post("/referrals", operation_id="createReferral", status_code=status.HTTP_201_CREATED,
+             response_model=schemas.Referral, response_model_exclude_none=True)
+async def create_referral(
+    user: Annotated[CurrentUser, Depends(require("orders:sign-and-send"))],
+    body: schemas.ReferralCreate, request: Request, response: Response, db: DB,
+    referrals: Referrals, orders: Orders, check: Check, audit: Audit,
+) -> schemas.Referral:
+    if body.ai_chart_answer_id is not None:  # D127: before anything is written
+        await ai_answer.confirm(db, user, body.ai_chart_answer_id, body.patient_id)
+    row = await referral_service.create_referral(db, referrals, orders, check, user, body)
+    audit(request, [body.patient_id])  # x-audit patient "body:/patientId"
+    if body.ai_chart_answer_id is not None:
+        await ai_answer.keep(db, row.id, body.ai_chart_answer_id)
+        core_audit.audit_detail(request, action="create", reason=ai_answer.AUDIT_REASON)
+    await db.commit()  # signed with its Provenance: together or not at all
+    response.headers["Location"] = f"{API}/referrals/{row.id}"
+    return _referral(response, row)
+
+
+@router.post("/referrals/{referralId}/status", operation_id="updateReferralStatus",
+             response_model=schemas.Referral, response_model_exclude_none=True)
+async def update_referral_status(
+    user: Annotated[CurrentUser, Depends(require("orders:sign-and-send"))],
+    referral_id: Annotated[UUID, Path(alias="referralId")],
+    body: schemas.ReferralStatusUpdate, request: Request, response: Response, db: DB,
+    referrals: Referrals, orders: Orders, check: Check, audit: Audit,
+    if_match: IfMatch = None,
+) -> schemas.Referral:
+    current = await referral_service.readable(db, referrals, check, user, referral_id)
+    row = await referral_service.move(db, referrals, orders, user, current, body, if_match)
+    audit(request, [row.patient_id])  # x-audit patient "result"
+    await db.commit()  # the status, its event and Provenance together
+    return _referral(response, row)

@@ -2,10 +2,12 @@
 // 19 Nov: the screen is Minalini's). listRefillRequests lists the clinic's open requests at the
 // user's facilities, oldest first; a restricted chart the user may not open comes without its
 // clinical fields (`restricted`). respondToRefillRequest approves (a draft prescription to check,
-// sign and send) or declines with a reason code; MD and APP only (D110). Generated client only.
+// sign and send) or declines with a reason code; MD and APP only (D110). The draft an approval
+// makes is read back with getPrescription (`newPrescriptionId`; Thulasi on #85, 1 Dec): it has no
+// visit, so it can't be signed from the visit's prescription screen yet. Generated client only.
 import { ApiError } from '../../src/api/client'
-import { listRefillRequests, respondToRefillRequest } from '../../src/api/generated/endpoints/medications/medications'
-import { RefillRequestResponseReason, type RefillRequest, type RefillRequestList } from '../../src/api/generated/model'
+import { getPrescription, listRefillRequests, respondToRefillRequest } from '../../src/api/generated/endpoints/medications/medications'
+import { RefillRequestResponseReason, type Prescription, type PrescriptionStatus, type RefillRequest, type RefillRequestList } from '../../src/api/generated/model'
 
 /** The screen and its rail item are off unless the build sets VITE_FEATURE_REFILL_REQUESTS=on. */
 export function refillRequestsOn(env: Record<string, unknown> = import.meta.env): boolean {
@@ -88,7 +90,7 @@ export function listProblem(err: unknown): ListProblem {
 
 /** A decision's outcome, one per answer the screen handles. */
 export type DecisionOutcome =
-  | { kind: 'done'; newPrescriptionId?: string }
+  | { kind: 'done'; newPrescriptionId?: string; respondedAt?: string }
   | { kind: 'restricted' } // 403 break-glass-required
   | { kind: 'forbidden' } // 403 permission-denied (not MD or APP)
   | { kind: 'not-found' } // 404
@@ -127,7 +129,85 @@ export async function respondToRefill(id: string, decision: { approve: true } | 
     const body = 'approve' in decision ? { decision: 'approve' as const } : { decision: 'decline' as const, reason: decision.decline }
     const res = await respondToRefillRequest(id, body, { 'Idempotency-Key': idempotencyKey })
     const data = res.data as RefillRequest
-    return { kind: 'done', ...(data.newPrescriptionId ? { newPrescriptionId: data.newPrescriptionId } : {}) }
+    return {
+      kind: 'done',
+      ...(data.newPrescriptionId ? { newPrescriptionId: data.newPrescriptionId } : {}),
+      ...(data.respondedAt ? { respondedAt: data.respondedAt } : {}),
+    }
+  } catch (err) {
+    return decisionOutcome(err)
+  }
+}
+
+/**
+ * A draft prescription an approval made in this tab. Only IDs and the time are kept in the tab's
+ * storage; the patient's name stays in memory, and everything clinical is read from the API.
+ */
+export interface ApprovedDraft {
+  prescriptionId: string
+  patientId: string
+  approvedAt: string
+  /** In memory only, never stored. */
+  patientName?: string
+}
+
+const DRAFTS_KEY = 'shri.refills.approved-drafts'
+const MAX_DRAFTS = 50
+
+function isApprovedDraft(v: unknown): v is ApprovedDraft {
+  const d = v as Partial<ApprovedDraft> | null
+  return !!d && typeof d.prescriptionId === 'string' && typeof d.patientId === 'string' && typeof d.approvedAt === 'string'
+}
+
+/** This tab's approved drafts, newest first. */
+export function rememberedDrafts(): ApprovedDraft[] {
+  try {
+    const parsed: unknown = JSON.parse(sessionStorage.getItem(DRAFTS_KEY) ?? '[]')
+    return Array.isArray(parsed) ? parsed.filter(isApprovedDraft).map(({ prescriptionId, patientId, approvedAt }) => ({ prescriptionId, patientId, approvedAt })) : []
+  } catch {
+    return []
+  }
+}
+
+/** Adds a draft to the front of the tab's list; IDs and the time only. */
+export function rememberDraft(drafts: ApprovedDraft[], draft: ApprovedDraft): ApprovedDraft[] {
+  const next = [draft, ...drafts.filter((d) => d.prescriptionId !== draft.prescriptionId)].slice(0, MAX_DRAFTS)
+  try {
+    sessionStorage.setItem(DRAFTS_KEY, JSON.stringify(next.map(({ prescriptionId, patientId, approvedAt }) => ({ prescriptionId, patientId, approvedAt }))))
+  } catch {
+    // Without storage the list lasts until the page is reloaded; nothing is lost on the server.
+  }
+  return next
+}
+
+/** A draft as the screen shows it. */
+export interface DraftView {
+  id: string
+  patientId: string
+  drug?: string
+  directions?: string
+  status: PrescriptionStatus
+  signedAt?: string
+}
+
+export function toDraftView(p: Prescription): DraftView {
+  return {
+    id: p.id,
+    patientId: p.patientId,
+    drug: p.medication.text ?? p.medication.codings?.[0]?.display ?? undefined,
+    directions: p.dosageText,
+    status: p.status,
+    signedAt: p.signedAt,
+  }
+}
+
+/** What reading a draft came to; the problems are the same as a decision's. */
+export type DraftRead = { kind: 'ok'; draft: DraftView } | Exclude<DecisionOutcome, { kind: 'done' }>
+
+export async function readDraft(prescriptionId: string): Promise<DraftRead> {
+  try {
+    const res = await getPrescription(prescriptionId)
+    return { kind: 'ok', draft: toDraftView(res.data as Prescription) }
   } catch (err) {
     return decisionOutcome(err)
   }

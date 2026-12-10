@@ -23,10 +23,12 @@ from app.core import (
     health,
     long_running,
     me_api,
+    password_help_api,
     portal_auth_api,
     portal_sign_in,
     public_form,
     safe_logging,
+    shared_limits,
 )
 from app.core.audit import AuditMiddleware
 from app.core.config import Settings
@@ -62,6 +64,7 @@ def _legacy_app(settings: Settings) -> FastAPI:
     application.state.settings = settings
     application.state.db = Database(settings) if settings.database_url else None
     application.state.crypto = FieldCrypto(settings) if settings.openbao_transit_addr else None
+    shared_limits.register(application, settings)  # added after the registry
     application.state.public_db = (Database(settings, settings.public_database_url)
                                    if settings.public_database_url else None)
     setattr(application.state, PUBLIC_FORM_GUARDS,
@@ -88,6 +91,7 @@ def _legacy_app(settings: Settings) -> FastAPI:
     me_api.register(application, settings)  # added after the registry
     public_form.include_routes(application, API_PREFIX)
     portal_auth_api.register(application, settings)  # added after the registry
+    password_help_api.register(application, settings)  # added after the registry
     application.include_router(events.router, prefix=API_PREFIX)
     application.include_router(long_running.router, prefix=API_PREFIX)
     break_glass_api.register(application, settings)  # added after the registry

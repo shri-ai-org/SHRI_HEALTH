@@ -845,7 +845,10 @@ function RxLineCard({
         disabled={locked}
         value={line.instructions ?? ''}
         onChange={(v) => onEdit({ instructions: v })}
+        // D126: no mic on any prescription field.
+        mic="none"
         placeholder="How to take it, and what to avoid…"
+        typedPlaceholder="How to take it, and what to avoid…"
         hint={REAL_API ? undefined : "Printed bilingually — English plus the patient's language"}
       />
     </li>

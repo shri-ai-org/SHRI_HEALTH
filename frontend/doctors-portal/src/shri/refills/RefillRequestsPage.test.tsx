@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { axeViolations } from '../../../../src/test/axe'
 import { setFacilityTimeZone } from '../../../shri-health/format'
-import type { DecisionOutcome, RefillRow } from '../../../shri-health/refills'
+import type { DecisionOutcome, DraftRead, DraftView, RefillRow } from '../../../shri-health/refills'
 import { RefillRequestsPage } from './RefillRequestsPage'
 
 // Refill requests (#415's API) for the doctor: the list, approve after a confirmation, decline
@@ -38,11 +38,27 @@ function data(rows: RefillRow[] | (() => Promise<RefillRow[]>), outcome: Decisio
   }
 }
 
+const DRAFT: DraftView = {
+  id: 'rx-new',
+  patientId: 'p1',
+  drug: 'omeprazole 20 MG Delayed Release Oral Capsule',
+  directions: '1 capsule by mouth daily',
+  status: 'draft',
+}
+const APPROVED: DecisionOutcome = { kind: 'done', newPrescriptionId: 'rx-new', respondedAt: '2026-12-01T19:05:00Z' }
+
+const reads: string[] = []
+let draftAnswer: (id: string) => Promise<DraftRead> = () => Promise.resolve({ kind: 'ok', draft: DRAFT })
+const readDraft = (id: string) => {
+  reads.push(id)
+  return draftAnswer(id)
+}
+
 async function open(d: ReturnType<typeof data>) {
   await act(async () => {
     render(
       <MemoryRouter>
-        <RefillRequestsPage load={d.load} respond={d.respond as never} />
+        <RefillRequestsPage load={d.load} respond={d.respond as never} read={readDraft} />
       </MemoryRouter>,
     )
   })
@@ -58,6 +74,9 @@ const dialog = () => screen.getByRole('alertdialog')
 
 beforeEach(() => {
   setFacilityTimeZone('America/Los_Angeles')
+  sessionStorage.clear()
+  reads.length = 0
+  draftAnswer = () => Promise.resolve({ kind: 'ok', draft: DRAFT })
   // jsdom has no ResizeObserver or matchMedia, which the dialog reads (its size, reduced motion, phone layout).
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
@@ -174,5 +193,91 @@ describe('approving and declining', () => {
     await press('Approve', dialog())
     expect(screen.getByText(text)).toBeTruthy()
     expect(d.calls.load).toBe(reload ? 2 : 1)
+  })
+})
+
+describe('the draft an approval makes', () => {
+  async function approve(d = data([OPEN], APPROVED)) {
+    await open(d)
+    await press(/Approve the refill of omeprazole/)
+    await press('Approve', dialog())
+    return d
+  }
+  const drafts = () => screen.getByRole('list', { name: 'Draft prescriptions approved in this session' })
+
+  it('shows it as "Draft, not signed" with the drug, directions, approval time and chart link, and moves focus to it', async () => {
+    await approve()
+    const item = within(drafts()).getByRole('listitem', { name: 'omeprazole 20 MG Delayed Release Oral Capsule' })
+    expect(within(item).getByText('Draft, not signed')).toBeTruthy()
+    expect(within(item).getByText('1 capsule by mouth daily')).toBeTruthy()
+    // 19:05 UTC on Dec 1 is 11:05 AM in Los Angeles.
+    expect(within(item).getByText('Approved Dec 1, 2026, 11:05 AM')).toBeTruthy()
+    expect(within(item).getByRole('link', { name: 'Example Patient’s chart' }).getAttribute('href')).toBe('/patient/p1')
+    expect(screen.getByText(/Drafts can’t be signed from this screen yet/)).toBeTruthy()
+    expect(reads).toEqual(['rx-new'])
+    await waitFor(() => expect(document.activeElement).toBe(item))
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('keeps only IDs and the time in the tab, and shows the draft again after a reload', async () => {
+    await approve()
+    const stored = sessionStorage.getItem('shri.refills.approved-drafts') ?? ''
+    expect(JSON.parse(stored)).toEqual([{ prescriptionId: 'rx-new', patientId: 'p1', approvedAt: '2026-12-01T19:05:00Z' }])
+    expect(stored).not.toMatch(/Example|omeprazole|RFM/)
+    cleanup()
+    await open(data([]))
+    const item = within(drafts()).getByRole('listitem', { name: 'omeprazole 20 MG Delayed Release Oral Capsule' })
+    expect(within(item).getByRole('link', { name: 'Open the patient’s chart' }).getAttribute('href')).toBe('/patient/p1')
+    expect(document.activeElement).not.toBe(item)
+  })
+
+  it('shows no drafts section before any approval, nor after a decline', async () => {
+    await open(data([OPEN], { kind: 'done' }))
+    await press(/Decline the refill of omeprazole/)
+    fireEvent.change(within(dialog()).getByLabelText(/Reason/), { target: { value: 'needs-visit' } })
+    await press('Decline', dialog())
+    expect(screen.queryByRole('list', { name: 'Draft prescriptions approved in this session' })).toBeNull()
+  })
+
+  it('says "Reading the draft…" while it reads', async () => {
+    draftAnswer = () => new Promise<DraftRead>(() => undefined)
+    await approve()
+    expect(within(drafts()).getByText('Reading the draft…')).toBeTruthy()
+  })
+
+  it('says "Signed", with the time, once the draft has been signed', async () => {
+    draftAnswer = () => Promise.resolve({ kind: 'ok', draft: { ...DRAFT, status: 'active', signedAt: '2026-12-01T20:15:00Z' } })
+    await approve()
+    expect(within(drafts()).getByText('Signed')).toBeTruthy()
+    expect(within(drafts()).getByText('Signed Dec 1, 2026, 12:15 PM')).toBeTruthy()
+    expect(within(drafts()).queryByText('Draft, not signed')).toBeNull()
+  })
+
+  it('shows a restricted chart as "Restricted chart", with no drug', async () => {
+    draftAnswer = () => Promise.resolve({ kind: 'restricted' })
+    await approve()
+    const item = within(drafts()).getByRole('listitem', { name: 'Restricted chart' })
+    expect(within(item).getByRole('link', { name: 'Open the chart' }).getAttribute('href')).toBe('/patient/p1')
+    expect(within(item).queryByText(/omeprazole/)).toBeNull()
+  })
+
+  it.each([
+    [{ kind: 'forbidden' } as const, "Your account can't read prescriptions.", false],
+    [{ kind: 'not-found' } as const, 'This draft no longer exists.', false],
+    [{ kind: 'conflict' } as const, "Couldn't read this draft as asked. Try again.", true],
+    [{ kind: 'stale' } as const, "Couldn't read this draft as asked. Try again.", true],
+    [{ kind: 'invalid' } as const, "Couldn't read this draft as asked. Try again.", true],
+    [{ kind: 'rate-limited' } as const, 'Too many reads. Wait a few minutes, then try again.', true],
+    [{ kind: 'error' } as const, "Couldn't read this draft. Check your connection, then try again.", true],
+  ])('says so for %o, with Try again where it helps', async (problem, text, retry) => {
+    draftAnswer = () => Promise.resolve(problem)
+    await approve()
+    expect(within(drafts()).getByText(text)).toBeTruthy()
+    const again = within(drafts()).queryByRole('button', { name: 'Try again' })
+    expect(Boolean(again)).toBe(retry)
+    if (again) {
+      await press('Try again', drafts())
+      expect(reads).toEqual(['rx-new', 'rx-new'])
+    }
   })
 })

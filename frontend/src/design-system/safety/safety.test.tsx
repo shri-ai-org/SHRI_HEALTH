@@ -138,14 +138,14 @@ describe('IdleTimeoutWarning', () => {
     expect(onExpired).toHaveBeenCalledTimes(1)
   })
 
-  it('warns 2 minutes before idle logout, counts down and expires', async () => {
+  it('warns 60 seconds before idle logout (at 9 of 10 minutes, D129), counts down and expires', async () => {
     vi.useFakeTimers()
     const start = Date.parse('2026-11-03T14:00:00Z')
     let clock = start
     const onExpired = vi.fn()
     render(
       <IdleTimeoutWarning
-        idleExpiresAt="2026-11-03T14:15:00Z"
+        idleExpiresAt="2026-11-03T14:10:00Z"
         expiresAt="2026-11-04T02:00:00Z"
         onStaySignedIn={async () => {}}
         onSignOut={() => {}}
@@ -154,21 +154,28 @@ describe('IdleTimeoutWarning', () => {
       />,
     )
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    clock = start + 8.5 * 60_000
+    act(() => vi.advanceTimersByTime(1000))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 
-    clock = start + 13 * 60_000
+    clock = start + 9 * 60_000
     act(() => vi.advanceTimersByTime(1000))
     const dialog = screen.getByRole('alertdialog', { name: 'Are you still there?' })
-    expect(dialog).toHaveTextContent('2:00')
+    expect(dialog).toHaveTextContent("You'll be signed out in 60 seconds")
     expect(screen.getByRole('button', { name: 'Stay signed in' })).toHaveFocus()
 
-    clock = start + 15 * 60_000
+    clock = start + 9.5 * 60_000
+    act(() => vi.advanceTimersByTime(1000))
+    expect(dialog).toHaveTextContent('30 seconds')
+
+    clock = start + 10 * 60_000
     act(() => vi.advanceTimersByTime(1000))
     expect(onExpired).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
   it('drives its own busy state and shows an error if the refresh fails', async () => {
-    const clock = Date.parse('2026-11-03T14:13:30Z')
+    const clock = Date.parse('2026-11-03T14:14:30Z')
     const onStaySignedIn = vi.fn().mockRejectedValue(new Error('network'))
     render(
       <IdleTimeoutWarning

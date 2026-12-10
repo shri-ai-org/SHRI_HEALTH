@@ -8,8 +8,8 @@
   sql/92_fhir_visibility.sql  what /fhir may see: restricted charts hidden from shri_fhir_reader,
                               and the audit function for a lookup it cannot serve (D22, 0006)
   sql/95_seed.sql             code systems, the settings catalogue, the platform's prescription
-                              rules and its staff roles (one per code in core's ROLE_PERMISSIONS;
-                              permissions stay in core)
+                              rules, its staff roles (one per code in core's ROLE_PERMISSIONS;
+                              permissions stay in core) and its care-gap rules (0034)
 
 Usage:  python -m app.db.tools.gen_db_rules     (writes the files above)
 
@@ -34,7 +34,7 @@ from app.db.base import ADMIN_SCHEMA, AUDIT_SCHEMA, CLINICAL_SCHEMA, Base
 from app.db.constraints import patient_column, referenced_table
 from app.db.models import FHIR_RESOURCES, GLOBAL_TABLES, MAPPERS, systems
 from app.db.models.admin.core import SETTINGS
-from app.db.models.admin.practice import PLATFORM_CDS_RULES
+from app.db.models.admin.practice import PLATFORM_CARE_GAP_RULES, PLATFORM_CDS_RULES
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]   # backend/app/db
 TENANT = "NULLIF(current_setting('app.current_tenant_id', true), '')::uuid"
@@ -89,6 +89,9 @@ APP_PRIVS = {
     # A clinician holds an item, and lifts the hold later; nothing else changes (D90).
     "release_hold": ["SELECT", "INSERT", "UPDATE (lifted_at, lifted_by_user_id, updated_at, "
                      "updated_by_user_id)"],
+    # Migration 0034: the care-gap rules are platform reference rows. Every clinic reads them
+    # (admin.care_gaps() runs as the caller); no role writes one, a reviewed migration does.
+    "care_gap_rule": ["SELECT"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -116,6 +119,10 @@ INTEGRATION_READ_TABLES = {
     "eligibility_service_type", "coverage", "coverage_payor", "coverage_class",
     "related_person", "payer", "payer_clearinghouse_id", "appointment",
     "appointment_participant", "facility", "organization",
+    # The LabOrder it builds at send time (order_repository._LAB_ORDER; Thulasi on #85): the
+    # order's test and lab, and its note to the performer (migration 0036). On annotation a
+    # RESTRICTIVE policy there, integration_order_notes_only, keeps it to the notes on orders.
+    "compendium_test", "lab_provider", "annotation",
 }
 #: Read only these columns: the request's service date needs the clinic's time zone, and
 #: nothing else of the clinic (never its pre-registration code). Migration 0018.
@@ -888,7 +895,8 @@ def seed_sql() -> str:
     out.append(",\n".join(f"  (gen_random_uuid(), {_lit(c)}, {_lit(u)}, {_lit(n)})"
                           for c, u, n in systems.SEED) + "\nON CONFLICT DO NOTHING;")
     return ("\n".join(out) + "\n\n" + settings_seed_sql() + "\n"
-            + platform_cds_rules_sql() + "\n" + platform_roles_sql())
+            + platform_cds_rules_sql() + "\n" + platform_roles_sql() + "\n"
+            + platform_care_gap_rules_sql())
 
 
 def platform_cds_rules_sql() -> str:
@@ -902,6 +910,38 @@ def platform_cds_rules_sql() -> str:
         f"  (gen_random_uuid(), NULL, {_lit(c)}, {_lit(n)}, {_lit(t)}, 'deterministic', "
         f"{_lit(sev)}, {str(reason).lower()}, {str(supp).lower()}, true)"
         for c, n, t, sev, reason, supp in PLATFORM_CDS_RULES)
+        + "\nON CONFLICT DO NOTHING;")
+    return "\n".join(out) + "\n"
+
+
+def _array(values: tuple[str, ...]) -> str:
+    return "ARRAY[" + ", ".join(_lit(v) for v in values) + "]::varchar[]" if values else "'{}'"
+
+
+def _int(value: int | None) -> str:
+    return "NULL" if value is None else str(value)
+
+
+def platform_care_gap_rules_sql() -> str:
+    """The platform's care-gap rules (admin/practice.py PLATFORM_CARE_GAP_RULES; migration
+    0034), every one to be reviewed by a clinician. No role may write a platform row, so a
+    migration inserts them as the owner with RLS not forced, as for the prescription rules."""
+    out = [f"INSERT INTO {_q(ADMIN_SCHEMA, 'care_gap_rule')} (id, tenant_id, code, name, "
+           "description, population_icd10cm_prefixes, population_snomed_codes, "
+           "population_min_age_years, population_max_age_years, measure_kind, measure_codes, "
+           "interval_months, alternative_measure_kind, alternative_measure_codes, "
+           "alternative_interval_months, source_text, source_citation, review_status, "
+           "is_active) VALUES"]
+    out.append(",\n".join(
+        f"  (gen_random_uuid(), NULL, {_lit(r.code)}, {_lit(r.name)}, {_lit(r.description)}, "
+        f"{_array(r.icd10cm_prefixes)}, {_array(r.snomed_codes)}, {_int(r.min_age_years)}, "
+        f"{_int(r.max_age_years)}, {_lit(r.measure_kind)}, {_array(r.measure_codes)}, "
+        f"{_int(r.interval_months)}, "
+        f"{_lit(r.alternative_measure_kind) if r.alternative_measure_kind else 'NULL'}, "
+        f"{_array(r.alternative_measure_codes)}, {_int(r.alternative_interval_months)}, "
+        f"{_lit(r.source_text)}, {_lit(r.source_citation)}, 'to-be-reviewed-by-a-clinician', "
+        "true)"
+        for r in PLATFORM_CARE_GAP_RULES)
         + "\nON CONFLICT DO NOTHING;")
     return "\n".join(out) + "\n"
 
