@@ -40,6 +40,9 @@ ARG VITE_FEATURE_REFILL_REQUESTS=off
 ARG VITE_FEATURE_HISTORY_SEARCH=off
 ARG VITE_FEATURE_TODO_NOTES=off
 ARG VITE_FEATURE_ADMIN_AI_SETTINGS=off
+# "Prepare today's note" on the doctors' portal's consultation (#583, D130): "on" only with
+# SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_PREPARE_NOTE=off
 WORKDIR /web
 COPY package.json package-lock.json .npmrc tsconfig.json tsconfig.app.json tsconfig.node.json ./
 # The apps import the shared session code (src/api) and the dev proxy's types (dev/).

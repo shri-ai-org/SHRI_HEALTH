@@ -246,6 +246,9 @@ services:
         VITE_FEATURE_HISTORY_SEARCH: ${SHRI_WEB_HISTORY_SEARCH:-off}
         VITE_FEATURE_TODO_NOTES: ${SHRI_WEB_TODO_NOTES:-off}
         VITE_FEATURE_ADMIN_AI_SETTINGS: ${SHRI_WEB_ADMIN_AI_SETTINGS:-off}
+        # "Prepare today's note" on the consultation (#583's includeChartHistory; D130): "on" only
+        # with SHRI_DEMO=true (deploy.sh), "off" everywhere else.
+        VITE_FEATURE_PREPARE_NOTE: ${SHRI_WEB_PREPARE_NOTE:-off}
     # SHRI_BIND is 127.0.0.1 behind a shared host's Nginx (deploy.sh sets it from SHRI_PUBLIC_URL),
     # so only that host reaches us; 0.0.0.0 on a host of our own.
     ports: !override
