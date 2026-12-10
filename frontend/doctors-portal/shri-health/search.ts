@@ -41,7 +41,7 @@ function ageOn(birthDate: string | undefined, on: Date): number {
   return on.getMonth() + 1 < m || (on.getMonth() + 1 === m && on.getDate() < d) ? age - 1 : age
 }
 
-function fromSummary(s: PatientSummary): Patient {
+export function fromSummary(s: PatientSummary): Patient {
   // The screen's shape, with what a summary carries; the rest stays empty (as shri-health/kit.ts).
   return {
     id: s.id,

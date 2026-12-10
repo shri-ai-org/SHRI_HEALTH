@@ -76,7 +76,7 @@ jobs:
           image="$(docker inspect --format '{{.Config.Image}}' "$api")"
           url="postgresql+psycopg://shri:$(sed -n 's/^POSTGRES_PASSWORD=//p' "$AUDIT_DIR/deploy.env")@postgres:5432/shri_health"
           docker run --rm --network shri-deploy_backend -e SERVER_CHECK_DATABASE_URL="$url" \
-            --entrypoint python "$image" -m app.db.tools.server_check --patients 512 --demo \
+            --entrypoint python "$image" -m app.db.tools.server_check --patients 519 --demo \
             2>&1 | tee "$AUDIT_DIR/out/server_check.txt"
 
       - name: Install the screens' tools (from the lockfile)

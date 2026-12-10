@@ -1,4 +1,4 @@
-"""Migration 0036: the referral status ``scheduled`` (#501). As shri_app, a referral order stores
+"""Migration 0040: the referral status ``scheduled`` (#501). As shri_app, a referral order stores
 ``ext_fulfillment_status`` 'scheduled' and its status event the same; a value outside
 OrderFulfillmentStatus is still refused by the database. Synthetic data only."""
 from __future__ import annotations

@@ -55,7 +55,9 @@ async def test_a_signed_order_goes_to_the_simulated_lab_and_its_result_comes_bac
     sent = loop.outbound(message.id)
     assert (sent.status, sent.last_error) == ("sent", None), sent
     assert sent.control_id.startswith("SIM-LAB-")
-    replies = [json.loads(p.body) for p in posted]
+    # The worker's claim is cross-clinic, so this round may also send orders that earlier tests
+    # left queued, and the simulated lab answers those too: keep this order's replies only.
+    replies = [r for r in (json.loads(p.body) for p in posted) if r["correlationId"] == order["id"]]
     assert [(r["messageType"], r.get("status")) for r in replies] == [
         ("LabOrderStatus", "received"), ("LabResult", None)]
     assert errors(lab_hooks.schema("lab-order-status.schema.json"), replies[0]) == []

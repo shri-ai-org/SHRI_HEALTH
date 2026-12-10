@@ -16,6 +16,7 @@
  */
 import type { AiConfidence } from './aiConfidence';
 import type { AiSourceLink } from './aiSourceLink';
+import type { ChartAnswerStatement } from './chartAnswerStatement';
 
 /**
  * One possible diagnosis, with why and the records it rests on (at least one).
@@ -45,4 +46,9 @@ export interface DifferentialCandidate {
      * @maxItems 20
      */
   sources: AiSourceLink[];
+  /**
+     * Evidence lines (D127): each finding for (or against) the candidate, citing the records it rests on.
+     * @maxItems 10
+     */
+  evidence?: ChartAnswerStatement[];
 }

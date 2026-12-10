@@ -24,10 +24,11 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access import ChartAccess
 from app.core.errors import AppError, Conflict, Forbidden, NotFound, ValidationFailed, field_error
 
 from . import schemas, service
-from .access import ChartCheck
+from .access import ChartCheck, ChartView
 from .pre_registration_repository import (
     IdempotencyKeyReused,
     PreRegistrationRepository,
@@ -132,7 +133,12 @@ def parse_idempotency_key(value: str) -> UUID:
 
 
 # --------------------------------------------------------------------------------- the staff queue
-async def to_response(cipher: FieldCipher, row: PreRegistrationRow) -> schemas.PreRegistration:
+async def to_response(cipher: FieldCipher, row: PreRegistrationRow,
+                      access: ChartAccess = ChartAccess.OPEN,
+                      summary: schemas.PatientSummary | None = None) -> schemas.PreRegistration:
+    """``access`` is how the reader may open the accepted request's chart. A restricted chart
+    they may not open (no grant, not on the care team; D37) shows its summary fields only, as
+    patient search does (SECURITY_MODEL §5.2 rule 2): no details, which are never decrypted."""
     rejection = identity = None
     delete_after = None
     if row.status == "rejected" and row.rejection_reason_code:
@@ -145,8 +151,11 @@ async def to_response(cipher: FieldCipher, row: PreRegistrationRow) -> schemas.P
             verified_at=row.decided_at)
     else:
         delete_after = row.submitted_at + KEEP_FOR
+    withheld = not access.allowed
     return schemas.PreRegistration(
-        id=row.id, status=row.status, details=await unseal(cipher, row.details),
+        id=row.id, status=row.status,
+        details=None if withheld else await unseal(cipher, row.details),
+        restricted=access is not ChartAccess.OPEN, patient=summary if withheld else None,
         submitted_at=row.submitted_at, decided_at=row.decided_at, decided_by=row.decided_by,
         patient_id=row.patient_id, rejection=rejection, identity_check=identity,
         delete_after=delete_after)
@@ -212,16 +221,40 @@ async def reject(db: AsyncSession, repo: PreRegistrationRepository, user: Any,
     await db.commit()
 
 
+async def _viewed(db: AsyncSession, cipher: FieldCipher, patients: PatientRepository,
+                  view: ChartView, user: Any, row: PreRegistrationRow) -> schemas.PreRegistration:
+    """One request as this user may see it. Only an accepted request has a chart to check; a
+    chart that can't be found is shown as blocked (fail closed)."""
+    if row.patient_id is None:
+        return await to_response(cipher, row)
+    access = await view(db, user, row.patient_id)
+    summary = None
+    if access is ChartAccess.BLOCKED:
+        summary = next(iter(await service.summaries(db, patients, [row.patient_id])), None)
+    elif access is ChartAccess.NOT_FOUND:
+        access = ChartAccess.BLOCKED
+    return await to_response(cipher, row, access, summary)
+
+
 async def read(db: AsyncSession, repo: PreRegistrationRepository, cipher: FieldCipher,
+               patients: PatientRepository, view: ChartView, user: Any,
                pre_registration_id: UUID) -> schemas.PreRegistration:
-    return await to_response(cipher, await repo.get(db, pre_registration_id))
+    row = await repo.get(db, pre_registration_id)
+    return await _viewed(db, cipher, patients, view, user, row)
 
 
 async def listing(db: AsyncSession, repo: PreRegistrationRepository, cipher: FieldCipher,
-                  status: str, limit: int, cursor: str | None) -> schemas.PreRegistrationList:
+                  patients: PatientRepository, view: ChartView, user: Any, status: str,
+                  limit: int, cursor: str | None) -> schemas.PreRegistrationList:
     offset = service.decode_cursor(cursor)
     rows = await repo.list(db, status, limit=limit + 1, offset=offset)
     page, next_cursor = service.page(rows, limit, offset)
-    return schemas.PreRegistrationList(items=[await to_response(cipher, r) for r in page],
-                                       next_cursor=next_cursor)
+    return schemas.PreRegistrationList(
+        items=[await _viewed(db, cipher, patients, view, user, r) for r in page],
+        next_cursor=next_cursor)
+
+
+def patients_shown(items: list[schemas.PreRegistration]) -> list[UUID]:
+    """The charts a read names, for its audit row (x-audit patient "result")."""
+    return [i.patient_id for i in items if i.patient_id is not None]
 

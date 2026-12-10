@@ -19,6 +19,8 @@ import type {
   AiSettingsUpdate,
   AiSuggestion,
   AiSuggestionDecision,
+  AssistantAnswer,
+  AssistantQuestionCreate,
   AudioRecording,
   AudioRecordingCreate,
   BadRequestResponse,
@@ -29,11 +31,13 @@ import type {
   CodingSuggestion,
   CodingSuggestionCreate,
   ConflictResponse,
+  CreateAssistantQuestionHeaders,
   CreateChartQuestionHeaders,
   CreateChartSummaryHeaders,
   CreateCodingSuggestionHeaders,
   CreateDifferentialHeaders,
   CreateEncounterAudioHeaders,
+  CreateHistorySearchTranslationHeaders,
   CreateMorningBriefHeaders,
   CreateNoteDraftHeaders,
   CreateTranscriptionHeaders,
@@ -44,6 +48,8 @@ import type {
   Differential,
   DifferentialCreate,
   ForbiddenResponse,
+  HistorySearchTranslation,
+  HistorySearchTranslationCreate,
   Id,
   InternalErrorResponse,
   ListSuggestedQuestionsParams,
@@ -388,7 +394,7 @@ export const getCreateNoteDraftUrl = () => {
 }
 
 /**
- * AI-01 (inventory #110; FRS §3.4; VD-G11): turns a visit into a **draft** note on its encounter, from a note template. The visit comes either from a transcription (`transcriptionId`) or as text the clinician dictated or typed on the consultation screen (`encounterId` with `dictation`); send exactly one of the two. The dictated text is used for this draft only and is not stored: the request record keeps its hash. Returns `202` and an operation of kind `ai.note-draft`; its result is the draft note (`GET /notes/{noteId}`), made through the same notes service as `POST /encounters/{encounterId}/notes`, with the caller as author. The gateway sends only the visit text, the template's sections and what the caller may read of the patient's allergies, medications and diagnoses, checks the output against the prompt's schema, and drops anything outside it; a section the visit says nothing about stays empty (unknown stays unknown). Each filled section has `entrySource: ai-generated`, `aiDecision: pending` and its `aiSuggestion` (confidence band, rationale, and links to the transcript segments it came from; a draft from dictation has no segments, so its sections are `no-source`). The note cannot be signed until every AI section is accepted, edited or rejected (`POST /ai/suggestions/{suggestionId}/decision`); AI never signs. Allowed while the encounter is `arrived`, `triaged` or `in-progress`, which then moves to `in-progress`. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected` (the output failed validation), and can be cancelled while it runs. Refused with `409 feature-disabled` while AI or `ambient-documentation` is off for the clinic.
+ * AI-01 (inventory #110; FRS §3.4; VD-G11): turns a visit into a **draft** note on its encounter, from a note template. The visit comes either from a transcription (`transcriptionId`) or as text the clinician dictated or typed on the consultation screen (`encounterId` with `dictation`); send exactly one of the two. The dictated text is used for this draft only and is not stored: the request record keeps its hash. Returns `202` and an operation of kind `ai.note-draft`; its result is the draft note (`GET /notes/{noteId}`), made through the same notes service as `POST /encounters/{encounterId}/notes`, with the caller as author. The gateway sends only the visit text, the template's sections and what the caller may read of the patient's allergies, medications and diagnoses, checks the output against the prompt's schema, and drops anything outside it; a section the visit says nothing about stays empty (unknown stays unknown). Each filled section has `entrySource: ai-generated`, `aiDecision: pending` and its `aiSuggestion` (confidence band, rationale, and links to the transcript segments it came from; a draft from dictation has no segments, so its sections are `no-source`). The note cannot be signed until every AI section is accepted, edited or rejected (`POST /ai/suggestions/{suggestionId}/decision`); AI never signs. Allowed while the encounter is `arrived`, `triaged` or `in-progress`, which then moves to `in-progress`. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected` (the output failed validation), and can be cancelled while it runs. Refused with `409 feature-disabled` while AI or `ambient-documentation` is off for the clinic. With `includeChartHistory` (D127, "prepare today's note") the model also gets the patient's chart as context for today's draft, each source read through its own module's service with the caller's permissions, facility scope and restricted-chart check, never more than the caller may read; today's content still comes only from the transcript or dictation, and it then also needs `chart-summary` on.
  * @summary Draft a note from a transcript or from dictated text
  */
 export const createNoteDraft = async (noteDraftCreate: NoteDraftCreate,
@@ -579,6 +585,313 @@ export const getChartSummary = async (chartSummaryId: Id, options?: Parameters<t
 );}
 
 
+export type createAssistantQuestionResponse202 = {
+  data: Operation
+  status: 202
+}
+
+export type createAssistantQuestionResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createAssistantQuestionResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createAssistantQuestionResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createAssistantQuestionResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type createAssistantQuestionResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type createAssistantQuestionResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type createAssistantQuestionResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createAssistantQuestionResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type createAssistantQuestionResponseSuccess = (createAssistantQuestionResponse202) & {
+  headers: Headers;
+};
+export type createAssistantQuestionResponseError = (createAssistantQuestionResponse400 | createAssistantQuestionResponse401 | createAssistantQuestionResponse403 | createAssistantQuestionResponse404 | createAssistantQuestionResponse409 | createAssistantQuestionResponse422 | createAssistantQuestionResponse429 | createAssistantQuestionResponse500) & {
+  headers: Headers;
+};
+
+export type createAssistantQuestionResponse = (createAssistantQuestionResponseSuccess | createAssistantQuestionResponseError)
+
+export const getCreateAssistantQuestionUrl = () => {
+
+
+
+
+  return `/ai/assistant-questions`
+}
+
+/**
+ * The Clinical Copilot is the assistant bubble (D128), on every page. **Dashboard mode** (no `patientId`): `summarize-my-day` (today's schedule, waiting patients, pending items: unsigned notes, results to acknowledge, refill requests, messages, the to-do notes; plus the morning brief), `pending-for-me` (the same items by priority), `consultations` (past and upcoming, in `dateFrom`..`dateTo`) and `history-search` (the typed text becomes editable criteria, D125; the screen then runs `searchPatientsByHistory`). **Patient mode** (`patientId`): the six questions of D127 (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`, `follow-up-plan`) or `free-text`. **The AI only classifies the question (when `intent` is absent) and writes the short narrative; every item comes from deterministic readers** (scheduling, encounters, the inbox's work items, refill requests, results, history search, to-do notes), each read within the caller's own request with their permissions, facility scope and restricted-chart check (D37); a part the caller may not read is never read, and the answer names it in `unavailable`. Returns `202` and an operation of kind `ai.assistant-answer`; its result is the answer (`GET /ai/assistant-answers/{assistantAnswerId}`), made of typed `blocks` the screens render as given. **No HTML or Markdown from the model reaches the screen:** every text is plain. Action blocks hold drafts only, created one at a time through their own endpoints, by MD and APP only. Governed by the `assistant` switch for the user's role (MD, APP, RN and MA by default; FD, ADM and billing only when the admin turns it on): a role switched off gets `403 permission-denied` (D125), and `409 feature-disabled` when AI or the feature an intent needs (`chart-summary`; `medication-assistance`; `order-suggestion`; `history-search`) is off for the clinic. The question is never logged. Fails with `ai-unavailable` or `ai-output-rejected`.
+ * @summary Ask the assistant bubble (the Clinical Copilot)
+ */
+export const createAssistantQuestion = async (assistantQuestionCreate: AssistantQuestionCreate,
+    headers?: CreateAssistantQuestionHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<createAssistantQuestionResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<createAssistantQuestionResponse>(getCreateAssistantQuestionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(assistantQuestionCreate)
+  }
+);}
+
+
+export type getAssistantAnswerResponse200 = {
+  data: AssistantAnswer
+  status: 200
+}
+
+export type getAssistantAnswerResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getAssistantAnswerResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getAssistantAnswerResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getAssistantAnswerResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getAssistantAnswerResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getAssistantAnswerResponseSuccess = (getAssistantAnswerResponse200) & {
+  headers: Headers;
+};
+export type getAssistantAnswerResponseError = (getAssistantAnswerResponse401 | getAssistantAnswerResponse403 | getAssistantAnswerResponse404 | getAssistantAnswerResponse429 | getAssistantAnswerResponse500) & {
+  headers: Headers;
+};
+
+export type getAssistantAnswerResponse = (getAssistantAnswerResponseSuccess | getAssistantAnswerResponseError)
+
+export const getGetAssistantAnswerUrl = (assistantAnswerId: Id,) => {
+
+
+
+
+  return `/ai/assistant-answers/${assistantAnswerId}`
+}
+
+/**
+ * The result of `POST /ai/assistant-questions` (D128): typed blocks the screens render as given, each item linking to its record. Labelled as AI output; only the narrative is the model's, every item is from the readers. Readable by its requester only, who must still be able to read what it shows (D37); anyone else gets `404`.
+ * @summary Get an assistant answer
+ */
+export const getAssistantAnswer = async (assistantAnswerId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getAssistantAnswerResponse> => {
+
+  return apiFetch<getAssistantAnswerResponse>(getGetAssistantAnswerUrl(assistantAnswerId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createHistorySearchTranslationResponse202 = {
+  data: Operation
+  status: 202
+}
+
+export type createHistorySearchTranslationResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createHistorySearchTranslationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createHistorySearchTranslationResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createHistorySearchTranslationResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type createHistorySearchTranslationResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type createHistorySearchTranslationResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createHistorySearchTranslationResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type createHistorySearchTranslationResponseSuccess = (createHistorySearchTranslationResponse202) & {
+  headers: Headers;
+};
+export type createHistorySearchTranslationResponseError = (createHistorySearchTranslationResponse400 | createHistorySearchTranslationResponse401 | createHistorySearchTranslationResponse403 | createHistorySearchTranslationResponse409 | createHistorySearchTranslationResponse422 | createHistorySearchTranslationResponse429 | createHistorySearchTranslationResponse500) & {
+  headers: Headers;
+};
+
+export type createHistorySearchTranslationResponse = (createHistorySearchTranslationResponseSuccess | createHistorySearchTranslationResponseError)
+
+export const getCreateHistorySearchTranslationUrl = () => {
+
+
+
+
+  return `/ai/history-search-translations`
+}
+
+/**
+ * Patient search by history (D125): the AI turns what the clinician typed (for example "diabetics with an HbA1c over 9 last year") into a structured filter. **The AI only translates and never sees a patient record**: the model gets the typed text only and returns terms with their kind (condition, medication, lab with a comparison and a window, visit reason); the server maps each term to codes through our own code tables (ICD-10-CM, RxNorm, LOINC), never to a code the model invents. A term with no code is returned in `unmapped` for the clinician to fix. Returns `202` and an operation of kind `ai.history-search-translation`; its result is the translation (`GET /ai/history-search-translations/{translationId}`). The screen shows the filter as editable chips; nothing is searched until the clinician runs `searchPatientsByHistory`. The typed text is never logged or stored. Governed by the `history-search` switch: a role switched off gets `403 permission-denied` (#500), and the clinic's switch off is `409 feature-disabled`. The operation fails with `ai-unavailable` or `ai-output-rejected`.
+ * @summary Translate typed text into a history-search filter
+ */
+export const createHistorySearchTranslation = async (historySearchTranslationCreate: HistorySearchTranslationCreate,
+    headers?: CreateHistorySearchTranslationHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<createHistorySearchTranslationResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<createHistorySearchTranslationResponse>(getCreateHistorySearchTranslationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(historySearchTranslationCreate)
+  }
+);}
+
+
+export type getHistorySearchTranslationResponse200 = {
+  data: HistorySearchTranslation
+  status: 200
+}
+
+export type getHistorySearchTranslationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getHistorySearchTranslationResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getHistorySearchTranslationResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getHistorySearchTranslationResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getHistorySearchTranslationResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getHistorySearchTranslationResponseSuccess = (getHistorySearchTranslationResponse200) & {
+  headers: Headers;
+};
+export type getHistorySearchTranslationResponseError = (getHistorySearchTranslationResponse401 | getHistorySearchTranslationResponse403 | getHistorySearchTranslationResponse404 | getHistorySearchTranslationResponse429 | getHistorySearchTranslationResponse500) & {
+  headers: Headers;
+};
+
+export type getHistorySearchTranslationResponse = (getHistorySearchTranslationResponseSuccess | getHistorySearchTranslationResponseError)
+
+export const getGetHistorySearchTranslationUrl = (translationId: Id,) => {
+
+
+
+
+  return `/ai/history-search-translations/${translationId}`
+}
+
+/**
+ * The result of `POST /ai/history-search-translations` (D125): the filter, with every code from our code tables, and the terms that could not be mapped. Labelled as AI output. Readable by its requester only; anyone else gets `404`. The typed text is not kept.
+ * @summary Get a history-search translation
+ */
+export const getHistorySearchTranslation = async (translationId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getHistorySearchTranslationResponse> => {
+
+  return apiFetch<getHistorySearchTranslationResponse>(getGetHistorySearchTranslationUrl(translationId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
 export type createChartQuestionResponse202 = {
   data: Operation
   status: 202
@@ -642,7 +955,7 @@ export const getCreateChartQuestionUrl = () => {
 }
 
 /**
- * Chart question and answer (FRS §3.4; the screens' AI bubble): a question in plain words, with the page it is asked from. Returns `202` and an operation of kind `ai.chart-answer`; its result is the answer (`GET /ai/chart-answers/{chartAnswerId}`). The gateway reads the chart within the caller's own request, through each module's service, with the same permissions, facility scope and restricted-chart check as the caller's own reads, audited as `ai`. A part the caller may not read is never read. **The front desk gets scheduling answers only**: for a role without clinical read permissions, only the patient's appointments are read, never clinical data. The model answers only from the records it was given: every statement cites at least one of them, a statement that cites none is dropped, and when the chart does not answer the question the answer says so (`insufficientEvidence`). The answer is AI output, never part of the chart, and readable by its requester only. The question and the answer are never logged. Governed by the `chart-summary` switch: refused with `409 feature-disabled` while AI or `chart-summary` is off for the clinic. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected`.
+ * Chart question and answer (FRS §3.4; the screens' AI bubble): a question in plain words, with the page it is asked from. Returns `202` and an operation of kind `ai.chart-answer`; its result is the answer (`GET /ai/chart-answers/{chartAnswerId}`). The gateway reads the chart within the caller's own request, through each module's service, with the same permissions, facility scope and restricted-chart check as the caller's own reads, audited as `ai`. A part the caller may not read is never read. **The front desk gets scheduling answers only**: for a role without clinical read permissions, only the patient's appointments are read, never clinical data. The model answers only from the records it was given: every statement cites at least one of them, a statement that cites none is dropped, and when the chart does not answer the question the answer says so (`insufficientEvidence`). The answer is AI output, never part of the chart, and readable by its requester only. The question and the answer are never logged. Governed by the `chart-summary` switch: refused with `409 feature-disabled` while AI or `chart-summary` is off for the clinic. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected`. **Clinical Copilot (D127):** an optional `intent` names one of the workspace's questions (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`, `follow-up-plan`); without it the question is `free-text`. For `lab-trend` the answer also carries `labTrend`, the series read from the observations (never produced by the model), for the screen to draw. For `medication-concerns` and `care-gaps` the fixed rules run first (`GET /patients/{patientId}/medication-alerts`, `GET /patients/{patientId}/care-gaps`; D99) and the model only explains their results, each statement naming its `ruleId`; it never adds, ranks or suppresses a rule result. For `investigations` and `follow-up-plan` the answer may carry `suggestedActions`: **drafts, never actions**. Nothing is created until the clinician confirms one, one at a time, through the action's own endpoint (`POST /orders`, `POST /referrals`, `PUT /encounters/{encounterId}/follow-up`), and `canCreateDraft` is true only for MD and APP; RN and MA see the suggestions but cannot create the drafts. "Prepare today's note" is `POST /ai/note-drafts` with `includeChartHistory`. **Switches:** every intent needs `chart-summary`; `medication-concerns` also needs `medication-assistance`, and `investigations` and `follow-up-plan` also need `order-suggestion` (the clinic's existing AI features); otherwise `409 feature-disabled` names the missing one. `lab-trend` reads the series through the database's lab-series helper (#485), whose LOINC aliases count HbA1c under `4548-4`, `17856-6` and `4549-2`.
  * @summary Ask a question about a patient's chart
  */
 export const createChartQuestion = async (chartQuestionCreate: ChartQuestionCreate,
@@ -795,7 +1108,7 @@ export const getListSuggestedQuestionsUrl = (params: ListSuggestedQuestionsParam
 }
 
 /**
- * A fixed list of suggested questions for the page the AI bubble is on (consultation, prescribing, check-out, chart or front-desk), from a rule table: no model call, no patient data, the same for every patient. Only questions the caller's role can get an answer to are listed (the front desk gets scheduling questions only).
+ * A fixed list of suggested questions for the page the AI bubble is on (consultation, prescribing, check-out, chart or front-desk), from a rule table: no model call, no patient data, the same for every patient. Only questions the caller's role can get an answer to are listed (the front desk gets scheduling questions only). `suggestions` gives each question with its Copilot `intent` (D127), so the screen sends the intent with the question.
  * @summary Suggested questions for a page
  */
 export const listSuggestedQuestions = async (params: ListSuggestedQuestionsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listSuggestedQuestionsResponse> => {

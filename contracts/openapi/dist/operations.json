@@ -122,6 +122,16 @@
    "path": "/api/v1/patients/{patientId}/surgical-history",
    "permission": "surgical-history:create"
   },
+  "approvePasswordResetRequest": {
+   "audit": {
+    "action": "U",
+    "category": "security"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/password-reset-requests/{resetRequestId}/approve",
+   "permission": "password-resets:approve"
+  },
   "attachCoverageCardImage": {
    "audit": {
     "action": "C",
@@ -330,6 +340,17 @@
    "path": "/api/v1/appointment-types",
    "permission": "practice-setup:create"
   },
+  "createAssistantQuestion": {
+   "audit": {
+    "action": "C",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/assistant-questions",
+   "permission": "chart-questions:create"
+  },
   "createCardSession": {
    "audit": {
     "action": "C",
@@ -457,6 +478,16 @@
    "method": "POST",
    "path": "/api/v1/fee-schedules",
    "permission": "practice-setup:create"
+  },
+  "createHistorySearchTranslation": {
+   "audit": {
+    "action": "C",
+    "category": "ai"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/history-search-translations",
+   "permission": "patients:history-search"
   },
   "createLabAccount": {
    "audit": {
@@ -630,6 +661,16 @@
    "path": "/api/v1/referrals",
    "permission": "orders:sign-and-send"
   },
+  "createTodoNote": {
+   "audit": {
+    "action": "C",
+    "category": "admin"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/me/todo-notes",
+   "permission": "todo-notes:create"
+  },
   "createTranscription": {
    "audit": {
     "action": "C",
@@ -705,6 +746,16 @@
    "method": "POST",
    "path": "/api/v1/encounters/{encounterId}/follow-up/decline",
    "permission": "follow-ups:decline"
+  },
+  "declinePasswordResetRequest": {
+   "audit": {
+    "action": "U",
+    "category": "security"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/password-reset-requests/{resetRequestId}/decline",
+   "permission": "password-resets:approve"
   },
   "disablePortalAccount": {
    "audit": {
@@ -836,6 +887,17 @@
    "path": "/api/v1/appointment-types/{appointmentTypeId}",
    "permission": "practice-setup:read"
   },
+  "getAssistantAnswer": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/assistant-answers/{assistantAnswerId}",
+   "permission": "chart-questions:create"
+  },
   "getBotChallenge": {
    "audit": {
     "action": "R",
@@ -964,6 +1026,16 @@
    "path": "/api/v1/fee-schedules/{feeScheduleId}",
    "permission": "practice-setup:read"
   },
+  "getHistorySearchTranslation": {
+   "audit": {
+    "action": "R",
+    "category": "ai"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/history-search-translations/{translationId}",
+   "permission": "patients:history-search"
+  },
   "getInboxItem": {
    "audit": {
     "action": "R",
@@ -1088,6 +1160,17 @@
    "path": "/api/v1/orders/{orderId}",
    "permission": "orders:read"
   },
+  "getPasswordHelpStatus": {
+   "audit": {
+    "action": "R",
+    "actor": "anonymous",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/auth/password-help/status",
+   "permission": "public"
+  },
   "getPatient": {
    "audit": {
     "action": "R",
@@ -1189,6 +1272,17 @@
    "path": "/api/v1/portal/me/messages/{threadId}",
    "permission": "portal-records:read"
   },
+  "getPortalPasswordHelpStatus": {
+   "audit": {
+    "action": "R",
+    "actor": "anonymous",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/portal/password-help/status",
+   "permission": "public"
+  },
   "getPortalProblem": {
    "audit": {
     "action": "R",
@@ -1283,7 +1377,8 @@
   "getPreRegistration": {
    "audit": {
     "action": "R",
-    "category": "phi-read"
+    "category": "phi-read",
+    "patient": "result"
    },
    "idempotency": null,
    "method": "GET",
@@ -1479,6 +1574,17 @@
    "path": "/api/v1/booking/providers",
    "permission": "scheduling-reference:read"
   },
+  "listCareGaps": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/care-gaps",
+   "permission": "problems:read"
+  },
   "listConsentRequirements": {
    "audit": {
     "action": "R",
@@ -1658,6 +1764,17 @@
    "path": "/api/v1/locations",
    "permission": "practice-setup:read"
   },
+  "listMedicationAlerts": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/medication-alerts",
+   "permission": "medications:read"
+  },
   "listMedications": {
    "audit": {
     "action": "R",
@@ -1710,6 +1827,16 @@
    "method": "GET",
    "path": "/api/v1/orders",
    "permission": "orders:read"
+  },
+  "listPasswordResetRequests": {
+   "audit": {
+    "action": "R",
+    "category": "security"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/password-reset-requests",
+   "permission": "password-resets:read"
   },
   "listPatientAppointments": {
    "audit": {
@@ -1963,7 +2090,8 @@
   "listPreRegistrations": {
    "audit": {
     "action": "R",
-    "category": "phi-read"
+    "category": "phi-read",
+    "patient": "result"
    },
    "idempotency": null,
    "method": "GET",
@@ -2085,6 +2213,16 @@
    "method": "GET",
    "path": "/api/v1/patients/{patientId}/surgical-history",
    "permission": "surgical-history:read"
+  },
+  "listTodoNotes": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/me/todo-notes",
+   "permission": "todo-notes:read"
   },
   "listUsers": {
    "audit": {
@@ -2456,6 +2594,17 @@
    "path": "/api/v1/portal/me/messages/{threadId}/replies",
    "permission": "portal-messages:create"
   },
+  "requestPasswordHelp": {
+   "audit": {
+    "action": "C",
+    "actor": "anonymous",
+    "category": "security"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/auth/password-help",
+   "permission": "public"
+  },
   "requestPortalChange": {
    "audit": {
     "action": "C",
@@ -2467,6 +2616,17 @@
    "method": "POST",
    "path": "/api/v1/portal/me/change-requests",
    "permission": "portal-profile:request-change"
+  },
+  "requestPortalPasswordHelp": {
+   "audit": {
+    "action": "C",
+    "actor": "anonymous",
+    "category": "security"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/portal/password-help",
+   "permission": "public"
   },
   "rescheduleAppointment": {
    "audit": {
@@ -2566,6 +2726,17 @@
    "method": "POST",
    "path": "/api/v1/patients/search",
    "permission": "patients:search"
+  },
+  "searchPatientsByHistory": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/patients/history-search",
+   "permission": "patients:history-search"
   },
   "setFollowUpRequest": {
    "audit": {
@@ -2960,6 +3131,16 @@
    "method": "PATCH",
    "path": "/api/v1/patients/{patientId}/related-persons/{relatedPersonId}",
    "permission": "patients:update"
+  },
+  "updateTodoNote": {
+   "audit": {
+    "action": "U",
+    "category": "admin"
+   },
+   "idempotency": null,
+   "method": "PATCH",
+   "path": "/api/v1/me/todo-notes/{todoNoteId}",
+   "permission": "todo-notes:update"
   },
   "withdrawFollowUpRequest": {
    "audit": {

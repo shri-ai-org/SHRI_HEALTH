@@ -14,16 +14,17 @@ function or grant changes: shri_app already writes service_request and inserts s
 The downgrade refuses while any row of the three tables holds ``scheduled``, then restores the
 nine values.
 
-Revision ID: 0036
-Revises: 0029
+Revision ID: 0040
+Revises: 0037 (renumbered from 0036; #463 0038 and #474 0039 are on 0037 too: each later
+merge takes the one before as its parent)
 Create Date: 2026-12-01
 """
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0036"
-down_revision = "0029"
+revision = "0040"
+down_revision = "0037"
 branch_labels = None
 depends_on = None
 
@@ -68,7 +69,7 @@ DO $$ BEGIN
                  WHERE fulfillment_status = 'scheduled')
      OR EXISTS (SELECT 1 FROM admin.lab_requisition WHERE fulfillment_status = 'scheduled') THEN
     RAISE EXCEPTION 'scheduled orders or status events exist: move them to another status '
-      'before downgrading 0036' USING ERRCODE = 'P0001';
+      'before downgrading 0040' USING ERRCODE = 'P0001';
   END IF;
 END $$;
 ALTER TABLE clinical.service_request FORCE ROW LEVEL SECURITY;

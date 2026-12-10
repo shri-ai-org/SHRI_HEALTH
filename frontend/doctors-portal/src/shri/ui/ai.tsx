@@ -39,6 +39,7 @@ import { useAiActive } from '../state/ai'
 
 import { Dialog } from './Dialog'
 import { CheckboxRow, TextArea } from './forms'
+import { VoiceField } from './VoiceField'
 import { Card, ConfidenceMark, Diamond, Icon, Pill, PillTag } from './primitives'
 
 /**
@@ -338,7 +339,15 @@ export function RejectDialog({
         ))}
       </div>
       {reason === 'Other' && (
-        <TextArea className="mt-[12px]" rows={3} aria-label="What was wrong with it" placeholder="Say what was wrong with it…" value={text} onChange={(e) => setText(e.target.value)} />
+        // D126: the mic shows only with VITE_FEATURE_DICTATION_FIELDS=on; without it the box is as it was.
+        <VoiceField
+          id="reject-reason-text"
+          label="What was wrong with it"
+          mic="flag"
+          value={text}
+          onChange={setText}
+          box={<TextArea className="mt-[12px]" rows={3} aria-label="What was wrong with it" placeholder="Say what was wrong with it…" value={text} onChange={(e) => setText(e.target.value)} />}
+        />
       )}
     </Dialog>
   )

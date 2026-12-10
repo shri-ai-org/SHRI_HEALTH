@@ -87,6 +87,7 @@ ALTER TABLE clinical.allergy_reaction_manifestation FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON clinical.allergy_reaction_manifestation USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
 GRANT SELECT ON clinical.annotation TO shri_fhir_reader;
+GRANT SELECT ON clinical.annotation TO shri_integration;
 GRANT SELECT, INSERT, UPDATE, DELETE ON clinical.annotation TO shri_app;
 ALTER TABLE clinical.annotation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE clinical.annotation FORCE ROW LEVEL SECURITY;
@@ -153,6 +154,12 @@ GRANT SELECT, INSERT ON audit.break_glass_access TO shri_app;
 ALTER TABLE audit.break_glass_access ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit.break_glass_access FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON audit.break_glass_access USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+GRANT SELECT ON admin.care_gap_rule TO shri_app;
+ALTER TABLE admin.care_gap_rule ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.care_gap_rule FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_read ON admin.care_gap_rule FOR SELECT USING (tenant_id IS NULL OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+CREATE POLICY tenant_write ON admin.care_gap_rule USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON admin.care_team_member TO shri_app;
 ALTER TABLE admin.care_team_member ENABLE ROW LEVEL SECURITY;
@@ -236,6 +243,7 @@ ALTER TABLE admin.compendium_panel_member ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.compendium_panel_member FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.compendium_panel_member USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT ON admin.compendium_test TO shri_integration;
 GRANT SELECT, INSERT, UPDATE ON admin.compendium_test TO shri_app;
 ALTER TABLE admin.compendium_test ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.compendium_test FORCE ROW LEVEL SECURITY;
@@ -699,6 +707,7 @@ ALTER TABLE admin.lab_account_bill_to ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.lab_account_bill_to FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.lab_account_bill_to USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT ON admin.lab_provider TO shri_integration;
 GRANT SELECT, INSERT, UPDATE ON admin.lab_provider TO shri_app;
 ALTER TABLE admin.lab_provider ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.lab_provider FORCE ROW LEVEL SECURITY;
@@ -1272,6 +1281,12 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON admin.tenant_setting TO shri_app;
 ALTER TABLE admin.tenant_setting ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.tenant_setting FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.tenant_setting USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+GRANT SELECT, INSERT, UPDATE ON admin.todo_note TO shri_app;
+ALTER TABLE admin.todo_note ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.todo_note FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.todo_note USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+CREATE POLICY owner_only ON admin.todo_note AS RESTRICTIVE TO shri_app USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid) WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
 
 GRANT SELECT, INSERT, UPDATE ON admin.transcript TO shri_app;
 ALTER TABLE admin.transcript ENABLE ROW LEVEL SECURITY;

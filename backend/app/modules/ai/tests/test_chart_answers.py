@@ -8,7 +8,9 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from app.core.deps import DEV_USERS
+from app.db.models.enums import AIFeature
 from app.modules.ai import chart_answers as qa
+from app.modules.ai.prompts import system_message
 from app.modules.ai.schemas import SourceRef
 from app.modules.ai.summary import ChartLine, SummaryChart
 
@@ -69,3 +71,47 @@ def test_the_front_desk_gets_scheduling_lines_and_questions_only() -> None:
     [line] = qa.schedule_lines([visit])
     assert line.text == "Appointment: 2026-11-24 15:00 UTC, Follow-up, with Dr. Sorensen77, booked"
     assert "Chest pain" not in line.text and line.source.resource_type == "Appointment"
+
+
+# ---------------------------------------------------------------- Clinical Copilot (D127)
+GAP = uuid4()
+RULE_CHART = SummaryChart(lines=CHART.lines + (
+    ChartLine("Rule diabetes-eye-exam: Diabetic eye exam overdue; last done 2024-09-24",
+              SourceRef("Condition", GAP), "Care gap"),))
+
+
+def test_the_copilot_task_line_follows_the_question_and_the_rules_stay() -> None:
+    system, _, ask = qa.render(_request(intent="care-gaps", question="Which care is due?"))
+    assert system == system_message(qa.PROMPT.template)
+    assert ask["content"].startswith("Page: consultation.\nQuestion: Which care is due?")
+    assert ask["content"].endswith(qa.INTENTS["care-gaps"].task)
+    _, _, plain = qa.render(_request())
+    assert "Task" not in plain["content"]
+
+
+def test_a_statement_explaining_a_rule_carries_its_rule_id() -> None:
+    kept = qa.keep({"statements": [
+        {"text": "The diabetic eye exam is overdue.", "sources": ["S3"]},
+        {"text": "Takes lisinopril.", "sources": ["S2"]}], "insufficientEvidence": False},
+        RULE_CHART, (None, None, "diabetes-eye-exam"))
+    assert kept is not None
+    assert kept.statements[0]["ruleId"] == "diabetes-eye-exam"
+    assert kept.statements[0]["sources"][0]["resourceId"] == str(GAP)
+    assert "ruleId" not in kept.statements[1]
+
+
+def test_clinicians_get_the_copilot_questions_with_their_intents() -> None:
+    md, fd = DEV_USERS["md"], DEV_USERS["fd"]
+    page = qa.suggested(md, "consultation")
+    assert [s.intent for s in page.suggestions][:6] == list(qa.INTENTS)
+    assert page.questions == [s.question for s in page.suggestions] and len(page.questions) <= 10
+    assert {s.intent for s in qa.suggested(md, "prescribing").suggestions} == {"free-text"}
+    assert {s.intent for s in qa.suggested(fd, "chart").suggestions} == {"free-text"}
+
+
+def test_intents_that_need_another_switch() -> None:
+    assert qa.INTENT_FEATURES == {
+        "medication-concerns": AIFeature.MEDICATION_ASSISTANCE,
+        "investigations": AIFeature.ORDER_SUGGESTION,
+        "follow-up-plan": AIFeature.ORDER_SUGGESTION}
+    assert set(qa.RULE_INTENTS) <= set(qa.INTENTS)

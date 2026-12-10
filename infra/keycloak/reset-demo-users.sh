@@ -50,6 +50,9 @@ FD_ID=bfb3e893-5380-4260-b1b9-420ee3a9e6e4
 MA_ID=8474b553-c2bb-4a7b-a098-cc4bfdf5f4ac
 MD_ID=490ef6d1-2e36-40ed-88eb-132538695ad9
 ADM_ID=9a805285-df36-4ce9-abcc-3844ab784dfa
+# The per-role AI switches' demo logins (D125, D128; Vimal on #85, 7312486435).
+RN_ID=d8a2e2bc-cd5f-4f30-9869-91c0089c4918
+APP_ID=06d3f1e1-3f3e-4c07-93a3-79c73a1579bf
 PATIENT_ID=8e477695-3ea5-4082-8765-2b8edee9123c
 # The portal accounts for self-booking (D108 as amended, D112 as amended: realistic invented
 # names). The IDs are the seed's (backend/app/db/seed/demo.py PORTAL_USERS, #293), which links
@@ -160,18 +163,20 @@ enable() {  # realm user-id...: a skipped user may have been disabled in the con
     done
 }
 
-import shri-staff "$(user "$FD_ID" demo.frontdesk demo.frontdesk@example.com Marlo512 Ferreira77),\
-$(user "$MA_ID" demo.ma demo.ma@example.com Tobias289 Lindqvist45),\
-$(user "$MD_ID" demo.doctor demo.doctor@example.com Rowan318 Halvorsen64),\
-$(user "$ADM_ID" demo.admin demo.admin@example.com Sasha627 Brennan52)"
-enable shri-staff "$FD_ID" "$MA_ID" "$MD_ID" "$ADM_ID"
+import shri-staff "$(user "$FD_ID" demo.frontdesk demo.frontdesk@example.com Gloria Reyes),\
+$(user "$MA_ID" demo.ma demo.ma@example.com Kevin Tran),\
+$(user "$MD_ID" demo.doctor demo.doctor@example.com Rachel Bennett),\
+$(user "$ADM_ID" demo.admin demo.admin@example.com Laura Mitchell),\
+$(user "$RN_ID" demo.rn demo.rn@example.com Olivia Bradley),\
+$(user "$APP_ID" demo.app demo.app@example.com Maya Sullivan)"
+enable shri-staff "$FD_ID" "$MA_ID" "$MD_ID" "$ADM_ID" "$RN_ID" "$APP_ID"
 code_step shri-staff "shri browser forms"
 if [ "${DEMO_SKIP_AUTH_CODE:-}" = 1 ]; then login_events shri-staff; fi
-echo "shri-staff: demo.frontdesk ($FD_ID), demo.ma ($MA_ID), demo.doctor ($MD_ID), demo.admin ($ADM_ID)"
+echo "shri-staff: demo.frontdesk ($FD_ID), demo.ma ($MA_ID), demo.doctor ($MD_ID), demo.admin ($ADM_ID), demo.rn ($RN_ID), demo.app ($APP_ID)"
 
 if $CURL -o /dev/null -K "$auth" "$KC_URL/admin/realms/shri-patients" 2>/dev/null; then
     # The patient signs in with the email as username (the realm's rule).
-    import shri-patients "$(user "$PATIENT_ID" demo.patient@example.com demo.patient@example.com Kaia401 Lindgren118),\
+    import shri-patients "$(user "$PATIENT_ID" demo.patient@example.com demo.patient@example.com Hannah Price),\
 $(user "$LINDA_ID" linda.thompson@example.com linda.thompson@example.com Linda Thompson),\
 $(user "$JAMES_ID" james.wilson@example.com james.wilson@example.com James Wilson),\
 $(user "$MARIA_ID" maria.gonzalez@example.com maria.gonzalez@example.com Maria Gonzalez)"

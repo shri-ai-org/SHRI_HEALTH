@@ -154,7 +154,7 @@ def _template_ok(template: TemplateView | None, user: CurrentUser) -> TemplateVi
 async def create_note_draft(db: AsyncSession, gateway: Gateway, drafts: Drafts,
                             transcripts: Transcripts, check: ChartCheck, template_of: Template,
                             chart: ChartReader, user: CurrentUser, body: NoteDraftCreate,
-                            name_patient: NamePatient) -> Operation:
+                            name_patient: NamePatient, history: Any = None) -> Operation:
     dictation = _one_source(body)
     await ensure_enabled(db, gateway.repo, AIFeature.AMBIENT_DOCUMENTATION)
     head = None
@@ -170,19 +170,32 @@ async def create_note_draft(db: AsyncSession, gateway: Gateway, drafts: Drafts,
     template = _template_ok(await template_of(db, body.template_id), user)
     encounter = await drafts.ready(db, check, user, encounter_id, template.note_type_loinc)
     context = await chart(db, user, encounter.patient_id, encounter.id)
+    chart_text, history_sources = context.text(), ()
+    if body.include_chart_history:
+        # "Prepare today's note" (D127): the chart as context only, read as the clinician through
+        # each module's service (api.summary_reader: permissions, facility scope, D37). Today's
+        # content still comes only from the transcript or the dictation (the prompt's rule).
+        await ensure_enabled(db, gateway.repo, AIFeature.CHART_SUMMARY)
+        found = await history(db, user, encounter.patient_id) if history is not None else None
+        if found is not None and found.lines:
+            chart_text = "\n".join(p for p in (
+                chart_text, "Chart history (background only; today's facts come from the visit):\n"
+                + "\n".join(line.text for line in found.lines)) if p)
+            history_sources = tuple(dict.fromkeys(line.source for line in found.lines))
     if head is not None:
         segments = await transcripts.segments(db, head)
         text, sources = transcript_text(segments), (SourceRef(TRANSCRIPTION, head.id),
-                                                    *context.sources)
+                                                    *context.sources, *history_sources)
     else:
-        segments, text, sources = (), dictation[1] if dictation else "", context.sources
+        segments, text = (), dictation[1] if dictation else ""
+        sources = (*context.sources, *history_sources)
     request = NoteDraftRequest(
         encounter_id=encounter.id, patient_id=encounter.patient_id, transcript=text,
         sections=template.sections, note_type_loinc=template.note_type_loinc,
         title=template.name, template_id=template.id,
         patient_context=await gateway.repo.patient_context(db, encounter.patient_id),
         sources=sources, transcription_id=head.id if head else None, segments=segments,
-        dictated=head is None, chart=context.text())
+        dictated=head is None, chart=chart_text)
     operation = await create_operation(db, NOTE_DRAFT_KIND)
     try:
         result = await gateway.draft_note(db, request)

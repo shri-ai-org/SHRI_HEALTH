@@ -435,7 +435,7 @@ class OrderFulfillmentStatus(StrEnum):  # FR-ORD-01 lab workflow (extension on S
     NOT_SENT = "not-sent"
     TRANSMITTED = "transmitted"
     ACKNOWLEDGED = "acknowledged"
-    SCHEDULED = "scheduled"  # a referral the receiving service has booked (#501, 0036)
+    SCHEDULED = "scheduled"  # a referral the receiving service has booked (#501, 0040)
     SPECIMEN_COLLECTED = "specimen-collected"
     IN_PROCESS = "in-process"
     PARTIAL_RESULT = "partial-result"
@@ -948,6 +948,8 @@ class AIFeature(StrEnum):
     MEDICATION_ASSISTANCE = "medication-assistance"   # FR-MED-02 (P1)
     DOCUMENT_EXTRACTION = "document-extraction"
     INSURANCE_CARD_OCR = "insurance-card-ocr"
+    HISTORY_SEARCH = "history-search"                 # D125 (the translation and the search)
+    ASSISTANT = "assistant"                           # D128 (the assistant bubble, the Copilot)
 
 
 class AIRequestStatus(StrEnum):
