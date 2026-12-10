@@ -22,6 +22,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import TENANT_ID_INFO_KEY, session_user_id
+from app.db.models import systems
 from app.db.models.admin.ai import (
     AIFeatureSetting,
     AIRequest,
@@ -44,6 +45,10 @@ from .schemas import (
     SourceRef,
 )
 
+#: Whether admin.ai_feature_setting has its per-role ``roles`` column (Anand's migration 0035,
+#: #514). Until then roles are neither stored nor read; replaceAiSettings refuses them.
+PER_ROLE_STORAGE = "roles" in AIFeatureSetting.__table__.columns
+
 
 @dataclass(frozen=True)
 class Switches:
@@ -59,6 +64,9 @@ class FeatureState:
     enabled: bool
     reason: str | None = None
     updated_at: datetime | None = None   # None: never set (config.features_on_by_default)
+    #: admin.ai_feature_setting.roles (migration 0035, #514): the roles the feature is on for;
+    #: empty: not set per role (the feature's default applies).
+    roles: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -127,7 +135,8 @@ class AIRepository(Protocol):
     async def switches(self, db: AsyncSession, feature: AIFeature) -> Switches: ...
 
     async def set_feature(self, db: AsyncSession, feature: AIFeature, enabled: bool,
-                          reason: str | None = None) -> None: ...
+                          reason: str | None = None,
+                          roles: tuple[str, ...] | None = None) -> None: ...
 
     async def active_prompt(self, db: AsyncSession, code: str) -> PromptRef | None: ...
 
@@ -169,6 +178,8 @@ class AIRepository(Protocol):
 
     async def month_usage(self, db: AsyncSession) -> list[Usage]: ...
 
+    async def clinic_time_zone(self, db: AsyncSession) -> str: ...
+
     async def decision_record(self, db: AsyncSession, suggestion_id: UUID
                               ) -> DecisionRecord | None: ...
 
@@ -188,17 +199,24 @@ class SqlAIRepository:
         return Switches(clinic=bool(clinic), feature=None if enabled is None else bool(enabled))
 
     async def set_feature(self, db: AsyncSession, feature: AIFeature, enabled: bool,
-                          reason: str | None = None) -> None:
+                          reason: str | None = None,
+                          roles: tuple[str, ...] | None = None) -> None:
         """One clinic's switch for one feature. Turning it off needs a reason (the table's
-        ``disabled_has_reason``); replaceAiSettings (#115) calls this."""
+        ``disabled_has_reason``); replaceAiSettings (#115) calls this. ``roles`` (None: keep
+        them) needs the column (``PER_ROLE_STORAGE``, migration 0035)."""
+        if roles is not None and not PER_ROLE_STORAGE:
+            raise RuntimeError("admin.ai_feature_setting has no roles column yet (0035, #514)")
         row = (await db.execute(select(AIFeatureSetting).where(
             AIFeatureSetting.feature == feature).with_for_update())).scalar_one_or_none()
         user = session_user_id(db)
         if row is None:
-            db.add(AIFeatureSetting(feature=feature, is_enabled=enabled, reason=reason,
-                                    created_by_user_id=user, updated_by_user_id=user))
+            row = AIFeatureSetting(feature=feature, is_enabled=enabled, reason=reason,
+                                   created_by_user_id=user, updated_by_user_id=user)
+            db.add(row)
         else:
             row.is_enabled, row.reason, row.updated_by_user_id = enabled, reason, user
+        if roles is not None:
+            setattr(row, "roles", list(roles))  # noqa: B010  (the column arrives with 0035)
         await db.flush()
 
     async def active_prompt(self, db: AsyncSession, code: str) -> PromptRef | None:
@@ -319,9 +337,10 @@ class SqlAIRepository:
         return SettingsState(
             clinic_enabled=bool(clinic and clinic["ai_enabled"]),
             clinic_updated_at=clinic["updated_at"] if clinic else None,
-            features={AIFeature(r.feature): FeatureState(AIFeature(r.feature), r.is_enabled,
-                                                         r.reason, r.updated_at)
-                      for r in rows})
+            features={AIFeature(r.feature): FeatureState(
+                AIFeature(r.feature), r.is_enabled, r.reason, r.updated_at,
+                tuple(getattr(r, "roles", None) or ()))
+                for r in rows})
 
     async def set_clinic(self, db: AsyncSession, enabled: bool) -> None:
         """The clinic-wide switch (``admin.tenant.ai_enabled``)."""
@@ -349,6 +368,10 @@ class SqlAIRepository:
         shows the clinic its own requests only."""
         rows = (await db.execute(_MONTH_USAGE)).mappings().all()
         return [Usage(r["model_name"], int(r["tokens_in"]), int(r["tokens_out"])) for r in rows]
+
+    async def clinic_time_zone(self, db: AsyncSession) -> str:
+        """The clinic's IANA time zone (``admin.tenant.timezone``; RLS shows only its own)."""
+        return str((await db.execute(_CLINIC_ZONE)).scalar_one())
 
     async def decision_record(self, db: AsyncSession, suggestion_id: UUID
                               ) -> DecisionRecord | None:
@@ -405,6 +428,12 @@ LEFT JOIN clinical.composition_section cs
 WHERE s.id = ANY(CAST(:ids AS uuid[]))
 """)
 _TENANT = text("SELECT ai_enabled, updated_at FROM admin.tenant")
+_CLINIC_ZONE = text("SELECT timezone FROM admin.tenant")
+_LOINC_UNITS = text("""
+SELECT p.value FROM admin.concept c
+JOIN admin.code_system s ON s.id = c.code_system_id
+JOIN admin.concept_property p ON p.concept_id = c.id AND p.property = 'example_ucum_units'
+WHERE s.uri = :system AND c.code = :code AND c.is_active""")
 _TENANT_LOCKED = text("SELECT ai_enabled, updated_at FROM admin.tenant FOR UPDATE")
 # shri_app may update ai_enabled (a column grant), not updated_at: the settings' ETag covers the
 # switch's value, which is what a second admin's PUT must not overwrite unseen.
@@ -474,3 +503,12 @@ FROM admin.ai_suggestion s
 LEFT JOIN admin.app_user u ON u.id = s.decided_by_user_id
 WHERE s.id = :id
 """)
+
+
+async def loinc_units(db: AsyncSession, code: str) -> tuple[str, ...]:
+    """A LOINC code's example UCUM units in our table (the loader's ``example_ucum_units``, the
+    release's EXAMPLE_UCUM_UNITS, #546), each once; LOINC separates several with ";"."""
+    values = (await db.execute(_LOINC_UNITS, {"system": systems.LOINC, "code": code})
+              ).scalars().all()
+    return tuple(dict.fromkeys(u.strip() for v in values for u in str(v).split(";")
+                               if u.strip()))

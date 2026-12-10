@@ -1,4 +1,4 @@
-"""Migration 0030: every trigger function and every SECURITY DEFINER function in clinical,
+"""Migration 0038: every trigger function and every SECURITY DEFINER function in clinical,
 admin, audit and public runs with search_path pinned to pg_catalog, pg_temp, and names every
 table and every one of our functions with its schema (Thulasi's #424 review; Anand's plan).
 
@@ -158,7 +158,7 @@ def test_a_table_in_none_of_our_schemas_is_refused(db: Session) -> None:
 def test_the_triggers_need_nothing_on_the_callers_search_path(db: Session) -> None:
     """As shri_app with an empty search_path: an admin row touches its clinical parent
     (shri_fhir_touch_parent across schemas, then shri_fhir_version, and at commit
-    shri_fhir_history with the snapshot); before 0030 this failed ("relation does not
+    shri_fhir_history with the snapshot); before 0038 this failed ("relation does not
     exist")."""
     pt = b.patient(db)
     db.commit()

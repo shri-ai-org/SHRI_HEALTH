@@ -11,7 +11,9 @@ import { asrUrl } from '../logic/asrStream'
 
 export type SpeechState = 'checking' | 'ready' | 'busy' | 'browser' | 'none'
 
-const TOKEN: string | undefined = import.meta.env.VITE_ASR_TOKEN || undefined
+// TODO(D126): when the speech service needs a credential, get a short-lived token from our
+// API at the moment of use (the pluggable engine); never from the build (vite.config.ts
+// refuses VITE_ASR_TOKEN).
 
 export const isBrave = () => Boolean((navigator as Navigator & { brave?: unknown }).brave)
 const browserCanListen = () => !isBrave() && Boolean((window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition)
@@ -33,7 +35,7 @@ function probe(): Promise<SpeechState> {
       }
       resolve(s)
     }
-    const ws = new WebSocket(TOKEN ? `${base}${base.includes('?') ? '&' : '?'}token=${encodeURIComponent(TOKEN)}` : base)
+    const ws = new WebSocket(base)
     const timer = window.setTimeout(() => done(fallback), 5000)
     ws.onmessage = (e) => {
       const m = JSON.parse(String(e.data)) as { type: string }

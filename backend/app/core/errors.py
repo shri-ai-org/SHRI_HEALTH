@@ -53,6 +53,7 @@ CATALOGUE: dict[str, ProblemType] = {
     "record-locked": ProblemType(409, "Record is locked"),
     "booking-conflict": ProblemType(409, "Booking conflict"),
     "possible-duplicate": ProblemType(409, "Possible duplicate patient"),
+    "duplicate-order": ProblemType(409, "Duplicate order"),
     "patient-merged": ProblemType(409, "Patient merged"),
     "idempotency-request-in-progress": ProblemType(409, "Request in progress"),
     "feature-disabled": ProblemType(409, "Feature disabled"),
@@ -83,6 +84,8 @@ FIELD_CODES = frozenset({
     # Asking for a refill from the portal (#400): not an active signed prescription, an open
     # request already, or Schedule II (no refills).
     "not-active", "refill-already-requested", "not-refillable",
+    # Ordering a test already active for the patient from the last 7 days (createOrder, #400).
+    "duplicate-order",
 })
 
 

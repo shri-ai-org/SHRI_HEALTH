@@ -18,14 +18,15 @@ const OFF_REASON = 'Switched off in the AI settings by the administrator'
 
 type Loaded = { settings: AiSettings; etag: string }
 
-function Toggle({ label, on, disabled, onChange }: { label: string; on: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+/** One labeled on/off switch (44 px), used here and on the Administration area's AI features page. */
+export function Toggle({ label, name, on, disabled, onChange }: { label: string; name?: string; on: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
   return (
     <label className="flex min-h-11 items-center justify-between gap-3 px-3 text-sm text-ink">
       <span className="min-w-0">{label}</span>
       <input
         type="checkbox"
         role="switch"
-        aria-label={label}
+        aria-label={name ?? label}
         checked={on}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}

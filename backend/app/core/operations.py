@@ -69,10 +69,16 @@ SELF_AUDITED = frozenset({"startLogin", "finishLogin", "refreshSession", "logout
                           "startPortalLogin", "completePortalLogin", "refreshPortalSession",
                           "signOutOfPortal", "enrollInPortal",
                           # The demo server's sign-in (portal_demo_sign_in.py, D121).
-                          "signInToPortalForDemo"})
+                          "signInToPortalForDemo",
+                          # Demo-only password help's public forms (password_help.py, D123):
+                          # an `anonymous` security row, written with the request, maybe with
+                          # no clinic (the staff form has none).
+                          "requestPasswordHelp", "requestPortalPasswordHelp"})
 # Idempotency-Key handled by the route itself, for a caller with no session yet: enrolment
-# replays a finished request's 204 for the same key and body (portal_sign_in.EnrollmentGuard).
-IDEMPOTENT_IN_ROUTE = frozenset({"enrollInPortal"})
+# replays a finished request's 204 for the same key and body (portal_sign_in.EnrollmentGuard);
+# password help replays a finished request's answer (password_help.PasswordHelpGuard).
+IDEMPOTENT_IN_ROUTE = frozenset({"enrollInPortal", "requestPasswordHelp",
+                                 "requestPortalPasswordHelp"})
 
 
 class OperationsMapError(RuntimeError):
@@ -243,6 +249,8 @@ def route_problems(app: FastAPI) -> list[str]:
                 if tenant_db in calls or portal_session in calls:
                     problems.append(f"{where}: {operation.operation_id} is a public form, so it "
                                     "uses neither tenant_db nor portal_session")
+                if operation.operation_id in SELF_AUDITED:
+                    continue  # core writes its anonymous row itself (password_help.py)
                 if operation.audit.audited and public_db not in calls:
                     problems.append(f"{where}: {operation.operation_id} is audited "
                                     f"({operation.audit.category}), so it needs Depends(public_db)")

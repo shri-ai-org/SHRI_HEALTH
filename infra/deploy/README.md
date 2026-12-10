@@ -16,6 +16,8 @@ The development stack (`infra/compose/docker-compose.yml`) with the overlay `doc
 | Egress proxy | **The API and the worker have no route to the internet** (the internal `backend` network). Their one way out is this Nginx stream proxy (`egress/nginx.conf`), and only to `api.anthropic.com` over HTTPS: it passes the connection on by its TLS name without decrypting it, so the API checks Anthropic's real certificate; any other name is refused. Its log shows each connection (time, name, bytes), never content. A real partner is added to its list when chosen. The code load (`deploy.sh reset`) runs as the `code-loader` service, which has internet |
 | Simulated payer and pharmacy | Only with `SHRI_DEMO=true`; refused when `SHRI_ENVIRONMENT=production` (by `deploy.sh` and by the API's settings) |
 | Mailpit (the demo mail catcher) | Only with `SHRI_DEMO=true`; never in production. Catches Keycloak's mail (password reset) and shows it in a web UI; nothing is ever delivered. See [Mailpit](#mailpit-demo-hosts-only) |
+| The doctors' portal's dictation fields (D126) | Browser speech recognition, until Q37: `VITE_FEATURE_DICTATION_FIELDS` is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Lab orders and refill requests (screens) | `VITE_FEATURE_LAB_ORDERS` (doctors' portal) and `VITE_FEATURE_REFILL_REQUESTS` (patient portal) are built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 
 ## Host setup (once)
 
@@ -92,6 +94,7 @@ infra/deploy/deploy.sh host-nginx /etc/shri/deploy.env   # writes SHRI_STATE_DIR
 
 ```bash
 sudo install -D -m 644 /etc/shri/shri-state/host-nginx/upstream.crt /etc/nginx/shri/shri-deploy-upstream.crt
+sudo install -m 644 /etc/shri/shri-state/host-nginx/log-format.conf /etc/nginx/conf.d/shri-log-format.conf
 sudo certbot certonly --webroot -w /var/www/html -d dep.shri-ai.org   # or --nginx; the certificate
 sudo install -m 644 /etc/shri/shri-state/host-nginx/dep.shri-ai.org.conf /etc/nginx/sites-available/dep.shri-ai.org
 sudo ln -s /etc/nginx/sites-available/dep.shri-ai.org /etc/nginx/sites-enabled/
@@ -100,10 +103,13 @@ sudo nginx -t && sudo systemctl reload nginx
 
 If certbot needs the port-80 block first, install the site file, reload, run certbot, then reload again. **Nothing else on the server changes:** the other sites' files aren't touched.
 
+**The host's access log for our paths** goes to `/var/log/nginx/shri-deploy.access.log` (the project's name), with the path only and never a query string, as our own edge logs: sign-in codes, download tokens (D105) and Keycloak's one-time links stay out of it. `log-format.conf` defines that format once at http level (`conf.d`), because the path mode's file sits inside the host's own server block, where a format can't be defined. Install it before the site file, or `nginx -t` fails with an unknown log format. On a host set up before this, run `host-nginx` again and repeat the install lines.
+
 **A path (`shri-ai.org/dep`):**
 
 ```bash
 sudo install -D -m 644 /etc/shri/shri-state/host-nginx/upstream.crt /etc/nginx/shri/shri-deploy-upstream.crt
+sudo install -m 644 /etc/shri/shri-state/host-nginx/log-format.conf /etc/nginx/conf.d/shri-log-format.conf
 sudo install -D -m 644 /etc/shri/shri-state/host-nginx/shri-ai.org-dep.locations.conf /etc/nginx/shri/shri-ai.org-dep.locations.conf
 sudo nano /etc/nginx/sites-available/shri-ai.org
 #   inside the server block with "listen 443 ssl" (never the port 80 one), add:
@@ -178,7 +184,7 @@ In order:
 2. Drops the application database and creates it again empty, as the master user (`postgres/recreate-database.sql`): UTF-8 with the builtin C.UTF-8 locale (D33), owned by `shri_migrator`, `CONNECT` for the service roles only. The service roles belong to the server, so they and their passwords stay. It refuses `postgres`, the templates and `keycloak`.
 3. Adds the extensions, as the master user.
 4. Runs `python -m app.db.seed reset` as `shri_migrator` (Anand's half): the migrations to head, then the demo data, booked on `SHRI_DEMO_DAY` (empty: the day of the reset). It refuses a database that already has tables.
-   Then loads the diagnosis and drug codes (`python -m app.db.terminology all`, as `shri_migrator`): the pinned ICD-10-CM and RxNorm releases, checked by SHA-256. The downloads are kept in the `shri-terminology` volume, so a host fetches each release once.
+   Then loads the diagnosis and drug codes (`python -m app.db.terminology all`, as `shri_migrator`): the pinned ICD-10-CM and RxNorm releases, checked by SHA-256. LOINC 2.83 loads too when `Loinc_2.83.zip` is in the `$PROJECT-terminology` volume (`/terminology/Loinc_2.83.zip`; copied there once by hand, never downloaded; checked by MD5 and SHA-256). The downloads are kept in the `shri-terminology` volume, so a host fetches each release once.
 5. Puts the demo accounts back (`infra/keycloak/reset-demo-users.sh`): enabled again, with the authenticators they already have.
 6. Starts the API and the worker, and runs the health check.
 
@@ -213,6 +219,27 @@ The partner worker sends the API's email (portal invitations, later others) thro
 - **Its one way out** is the egress proxy, which allows only `api.anthropic.com` and `api.brevo.com`, by name, never decrypted (`egress/nginx.conf`).
 - **Never logged:** the key, the addresses, the subjects and the text. The worker logs only the message ID, where it went (`brevo` or `mailpit`) and a short error code.
 - **Before real patients:** a provider that signs a BAA (Q15) replaces Brevo, as configuration only. Brevo's free plan signs none.
+- **Keycloak's own emails don't use Brevo:** password resets, "Forgot password?" approvals and any other Keycloak action email go through Keycloak's own SMTP setting, which `deploy.sh` points at Mailpit on a demo host (below). They never reach a real inbox. This is deliberate: Keycloak can't send through Brevo's API (only SMTP); the worker's allowlist and outbox audit don't apply to its mail; and Brevo's SMTP key would have to sit in Keycloak's realm settings, outside OpenBao. Only the worker's outbox email can reach the team's real addresses.
+
+## The scheduled purges (hourly, as shri_maintenance)
+
+Expired sessions, idempotency records, live-event rows and finished operations (0005), and uploads that never became clean (0014; expired My records exports once 0032 lands) are removed by an hourly one-shot job, `deploy.sh maintain`. It runs `python -m app.modules.files.purge`, then `python -m app.core.maintenance`, in one container from the API's image, as `shri_maintenance`. That role may only run the purge functions and sees no table (D23). Its login comes from the settings file and travels in the environment, never on a command line. The job logs only table names, counts and file IDs.
+
+Install the timer once, as the user that runs `deploy.sh` (no sudo):
+
+```bash
+infra/deploy/deploy.sh maintenance-timer /etc/shri/deploy.env   # writes SHRI_STATE_DIR/systemd/
+mkdir -p ~/.config/systemd/user
+cp /etc/shri/shri-state/systemd/shri-deploy-maintenance.* ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now shri-deploy-maintenance.timer
+loginctl enable-linger "$USER"   # so the timer runs while nobody is signed in
+```
+
+Run it by hand with `deploy.sh maintain /etc/shri/deploy.env`; see when it last ran with `systemctl --user list-timers`.
+
+## The upload scanner
+
+`deploy.sh check` (and so every `up`) asks clamd, from the API's container and on the API's own `CLAMD_ADDRESS`, for `PING` and `VERSION`. It fails unless clamd answers `PONG` and names a signature database. Without a scanner no upload can become clean. clamd loads its signatures for a minute or two after a start, so the check waits up to 3 minutes.
 
 ## Mailpit (demo hosts only)
 
@@ -233,6 +260,15 @@ On a demo host, the mail Keycloak sends (password reset, for the screens' passwo
 
   Then open `https://dep.shri-ai.org/mail/`. It is the host's Nginx rather than our edge because only the host's Nginx can reach Mailpit's port on `127.0.0.1`, and our edge serves every demo and non-demo host alike.
 - **A host of our own** (the laptop): no public path. Open `http://127.0.0.1:8025/mail/` on the laptop, or over an SSH tunnel (`ssh -L 8025:127.0.0.1:8025 …`), as for Keycloak's admin console.
+
+## Restore drill
+
+```bash
+infra/deploy/restore.sh --check /etc/shri/deploy.env            # the newest backup
+infra/deploy/restore.sh --check /etc/shri/deploy.env FILE.dump  # or this one
+```
+
+Restores a backup of the application database into a throwaway database (`shri_restore_check_<time>`), runs `server_check` against it (the Alembic head, pgvector, forced row security on every clinic table, C.UTF-8, no role bypassing row security, the patient count: set `SERVER_CHECK_PATIENTS` to the count the backup should hold), then drops it, whatever happened. **The live database is never touched.** It uses Anand's `restore_db.sh` and `server_check` (`backend/app/db/tools`). Backups are `backup_db.sh` dumps in `SHRI_BACKUP_DIR` (default `SHRI_STATE_DIR/backups`); with none, it says so and stops. A backup from an older release fails on the Alembic head, by design: restore drills check what this release would run on.
 
 ## Admin access
 

@@ -20,7 +20,7 @@
  * audit trail (the old build recorded none of the three).
  */
 
-import { Check, Lock, PenLine, Printer, Save, Signature, Sparkles, Stethoscope, Undo2, Upload, X } from 'lucide-react'
+import { Check, Lock, NotebookPen, PenLine, Printer, Save, Signature, Sparkles, Stethoscope, Undo2, Upload, X } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -71,6 +71,8 @@ export interface NoteAuthoringProps {
   scribeModel: string
   /** Opens the scribe overlay — the one emphasised header action. */
   onDraftAll?: () => void
+  /** "Prepare today's note" (D127): the same scribe, drafting with the patient's chart as background. */
+  onPrepareNote?: () => void
   /** Extra header actions — Prescribe, Order, Admit. */
   headerActions?: ReactNode
   rail?: ReactNode
@@ -103,6 +105,7 @@ export function NoteAuthoring({
   seeds,
   scribeModel,
   onDraftAll,
+  onPrepareNote,
   headerActions,
   rail,
   railTitle = 'Suggestions',
@@ -324,6 +327,20 @@ export function NoteAuthoring({
                 }}
               >
                 Draft with AI
+              </Pill>
+            )}
+            {!locked && onPrepareNote && aiActive && (
+              <Pill
+                variant="card"
+                size="xl"
+                icon={NotebookPen}
+                iconSize={17}
+                onClick={() => {
+                  aimScribe(enc.id, p.id)
+                  onPrepareNote()
+                }}
+              >
+                Prepare today’s note
               </Pill>
             )}
             {headerActions}

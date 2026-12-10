@@ -8,8 +8,8 @@
   sql/92_fhir_visibility.sql  what /fhir may see: restricted charts hidden from shri_fhir_reader,
                               and the audit function for a lookup it cannot serve (D22, 0006)
   sql/95_seed.sql             code systems, the settings catalogue, the platform's prescription
-                              rules and its staff roles (one per code in core's ROLE_PERMISSIONS;
-                              permissions stay in core)
+                              rules, its staff roles (one per code in core's ROLE_PERMISSIONS;
+                              permissions stay in core) and its care-gap rules (0034)
 
 Usage:  python -m app.db.tools.gen_db_rules     (writes the files above)
 
@@ -34,7 +34,7 @@ from app.db.base import ADMIN_SCHEMA, AUDIT_SCHEMA, CLINICAL_SCHEMA, Base
 from app.db.constraints import patient_column, referenced_table
 from app.db.models import FHIR_RESOURCES, GLOBAL_TABLES, MAPPERS, systems
 from app.db.models.admin.core import SETTINGS
-from app.db.models.admin.practice import PLATFORM_CDS_RULES
+from app.db.models.admin.practice import PLATFORM_CARE_GAP_RULES, PLATFORM_CDS_RULES
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]   # backend/app/db
 TENANT = "NULLIF(current_setting('app.current_tenant_id', true), '')::uuid"
@@ -55,6 +55,12 @@ DELETABLE_ADMIN = {
 }
 # Nullable tenant_id, but tenants only ever see their own rows.
 TENANT_ONLY = {"audit_event"}
+#: Tables whose rows belong to one user, by the column naming them: shri_app reads and writes
+#: only the signed-in user's rows (app.current_user_id), through a RESTRICTIVE policy on top of
+#: the clinic's, so no other user, ADM included, ever sees one. No user set, no rows. todo_note
+#: (D128, #508, migration 0037): the user's own to-do notes, free text never shown to others.
+OWNER_ONLY = {"todo_note": "user_id"}
+CURRENT_USER = "NULLIF(current_setting('app.current_user_id', true), '')::uuid"
 # Insert-only tables (no UPDATE / DELETE, enforced by trigger and by privileges).
 INSERT_ONLY = {
     "audit_event", "fhir_resource_history", "work_item_event", "result_acknowledgement",
@@ -89,6 +95,9 @@ APP_PRIVS = {
     # A clinician holds an item, and lifts the hold later; nothing else changes (D90).
     "release_hold": ["SELECT", "INSERT", "UPDATE (lifted_at, lifted_by_user_id, updated_at, "
                      "updated_by_user_id)"],
+    # Migration 0034: the care-gap rules are platform reference rows. Every clinic reads them
+    # (admin.care_gaps() runs as the caller); no role writes one, a reviewed migration does.
+    "care_gap_rule": ["SELECT"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -116,6 +125,10 @@ INTEGRATION_READ_TABLES = {
     "eligibility_service_type", "coverage", "coverage_payor", "coverage_class",
     "related_person", "payer", "payer_clearinghouse_id", "appointment",
     "appointment_participant", "facility", "organization",
+    # The LabOrder it builds at send time (order_repository._LAB_ORDER; Thulasi on #85): the
+    # order's test and lab, and its note to the performer (migration 0036). On annotation a
+    # RESTRICTIVE policy there, integration_order_notes_only, keeps it to the notes on orders.
+    "compendium_test", "lab_provider", "annotation",
 }
 #: Read only these columns: the request's service date needs the clinic's time zone, and
 #: nothing else of the clinic (never its pre-registration code). Migration 0018.
@@ -216,6 +229,8 @@ GUARDS = {
                             "shri_composition_content_guard()")],
     "composition_relates_to": [("content", "BEFORE INSERT OR UPDATE OR DELETE",
                                 "shri_composition_content_guard()")],
+    # Migration 0037 (D128): a to-do note never changes hands, nor when it was written.
+    "todo_note": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('user_id', 'created_at')")],
 }
 DEFERRED = {
     "composition": ("signed", "shri_composition_signed_check()"),
@@ -223,11 +238,12 @@ DEFERRED = {
 }
 #: Admin tables with VersionedMixin (A41/issue #13): practice-setup resources and
 #: patient_pharmacy, none of which have a FHIR meta_version_id of their own; tenant_setting for
-#: PATCH /practice-settings (A49, migration 0007); consent_requirement (D59, migration 0008).
+#: PATCH /practice-settings (A49, migration 0007); consent_requirement (D59, migration 0008);
+#: todo_note for PATCH /me/todo-notes/{id} (D128, migration 0037).
 VERSIONED_TABLES = {"facility", "appointment_type", "note_template", "lab_provider",
                     "lab_account", "patient_pharmacy", "payer", "fee_schedule",
                     "practice_payer", "tenant_setting", "consent_requirement",
-                    "online_booking_setting"}
+                    "online_booking_setting", "todo_note"}
 # child table -> (fk column, parent table, editable parent statuses)
 FROZEN_CHILDREN = {
     "dosage": ("medication_request_id", "medication_request", "draft"),
@@ -494,6 +510,10 @@ def rls_sql(only: set[str] | None = None) -> str:
         else:
             out.append(f"CREATE POLICY tenant_isolation ON {qt} USING ({own}) "
                        f"WITH CHECK ({own});")
+        if name in OWNER_ONLY:
+            mine = f"{OWNER_ONLY[name]} = {CURRENT_USER}"
+            out.append(f"CREATE POLICY owner_only ON {qt} AS RESTRICTIVE TO shri_app "
+                       f"USING ({mine}) WITH CHECK ({mine});")
         out.append("")
     return "\n".join(out) + "\n"
 
@@ -808,7 +828,7 @@ def fhir_lookup_denied_sql() -> str:
 -- same 404 either way (D22). Restricted: a security event (access denied). Not found: an
 -- ordinary failed read, so the compliance officer's security log holds only restricted hits.
 -- Every name in the body is schema-qualified, so search_path is pinned to pg_catalog, pg_temp
--- like every definer function (migration 0030; 0006 created it with pg_catalog, clinical, audit).
+-- like every definer function (migration 0038; 0006 created it with pg_catalog, clinical, audit).
 CREATE FUNCTION audit.record_fhir_lookup_denied(p_resource_type text, p_resource_id uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
@@ -890,7 +910,8 @@ def seed_sql() -> str:
     out.append(",\n".join(f"  (gen_random_uuid(), {_lit(c)}, {_lit(u)}, {_lit(n)})"
                           for c, u, n in systems.SEED) + "\nON CONFLICT DO NOTHING;")
     return ("\n".join(out) + "\n\n" + settings_seed_sql() + "\n"
-            + platform_cds_rules_sql() + "\n" + platform_roles_sql())
+            + platform_cds_rules_sql() + "\n" + platform_roles_sql() + "\n"
+            + platform_care_gap_rules_sql())
 
 
 def platform_cds_rules_sql() -> str:
@@ -904,6 +925,38 @@ def platform_cds_rules_sql() -> str:
         f"  (gen_random_uuid(), NULL, {_lit(c)}, {_lit(n)}, {_lit(t)}, 'deterministic', "
         f"{_lit(sev)}, {str(reason).lower()}, {str(supp).lower()}, true)"
         for c, n, t, sev, reason, supp in PLATFORM_CDS_RULES)
+        + "\nON CONFLICT DO NOTHING;")
+    return "\n".join(out) + "\n"
+
+
+def _array(values: tuple[str, ...]) -> str:
+    return "ARRAY[" + ", ".join(_lit(v) for v in values) + "]::varchar[]" if values else "'{}'"
+
+
+def _int(value: int | None) -> str:
+    return "NULL" if value is None else str(value)
+
+
+def platform_care_gap_rules_sql() -> str:
+    """The platform's care-gap rules (admin/practice.py PLATFORM_CARE_GAP_RULES; migration
+    0034), every one to be reviewed by a clinician. No role may write a platform row, so a
+    migration inserts them as the owner with RLS not forced, as for the prescription rules."""
+    out = [f"INSERT INTO {_q(ADMIN_SCHEMA, 'care_gap_rule')} (id, tenant_id, code, name, "
+           "description, population_icd10cm_prefixes, population_snomed_codes, "
+           "population_min_age_years, population_max_age_years, measure_kind, measure_codes, "
+           "interval_months, alternative_measure_kind, alternative_measure_codes, "
+           "alternative_interval_months, source_text, source_citation, review_status, "
+           "is_active) VALUES"]
+    out.append(",\n".join(
+        f"  (gen_random_uuid(), NULL, {_lit(r.code)}, {_lit(r.name)}, {_lit(r.description)}, "
+        f"{_array(r.icd10cm_prefixes)}, {_array(r.snomed_codes)}, {_int(r.min_age_years)}, "
+        f"{_int(r.max_age_years)}, {_lit(r.measure_kind)}, {_array(r.measure_codes)}, "
+        f"{_int(r.interval_months)}, "
+        f"{_lit(r.alternative_measure_kind) if r.alternative_measure_kind else 'NULL'}, "
+        f"{_array(r.alternative_measure_codes)}, {_int(r.alternative_interval_months)}, "
+        f"{_lit(r.source_text)}, {_lit(r.source_citation)}, 'to-be-reviewed-by-a-clinician', "
+        "true)"
+        for r in PLATFORM_CARE_GAP_RULES)
         + "\nON CONFLICT DO NOTHING;")
     return "\n".join(out) + "\n"
 

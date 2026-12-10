@@ -27,6 +27,22 @@ ARG VITE_FEATURE_DEMO_SIGN_IN=off
 # The screens' password help (reset by email): "on" only with SHRI_DEMO=true, where Keycloak's
 # mail goes to Mailpit (deploy.sh); "off" everywhere else.
 ARG VITE_FEATURE_PASSWORD_HELP=off
+# The doctors' portal's D126 dictation fields (browser speech recognition, until Q37): "on" only
+# with SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_DICTATION_FIELDS=off
+# Lab orders (doctors' portal) and refill requests (patient portal): "on" only with
+# SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_LAB_ORDERS=off
+ARG VITE_FEATURE_REFILL_REQUESTS=off
+# History search in the doctors' portal's search bar (#565), the server's to-do notes on My Day
+# (#572) and the front office's Administration > AI features (#567): "on" only with
+# SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_HISTORY_SEARCH=off
+ARG VITE_FEATURE_TODO_NOTES=off
+ARG VITE_FEATURE_ADMIN_AI_SETTINGS=off
+# "Prepare today's note" on the doctors' portal's consultation (#583, D130): "on" only with
+# SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_PREPARE_NOTE=off
 WORKDIR /web
 COPY package.json package-lock.json .npmrc tsconfig.json tsconfig.app.json tsconfig.node.json ./
 # The apps import the shared session code (src/api) and the dev proxy's types (dev/).

@@ -127,8 +127,8 @@ The per-endpoint assignment is in [ENDPOINT_INVENTORY.md](ENDPOINT_INVENTORY.md)
 
 | Area (owner) | Permissions |
 |---|---|
-| Platform (Thulasi) | `users:read`, `users:create`, `users:update`, `roles:read`, `user-roles:update`, `audit-events:read`, `chart-access-reports:read`, `patients:break-glass`, `integration-messages:read`, `integration-messages:replay` |
-| Patients (Vimal) | `patients:search`, `patients:read`, `patients:create`, `patients:update`, `patients:restrict`, `coverages:read`, `coverages:create`, `coverages:update`, `coverages:entered-in-error` (D45), `consents:read`, `consents:create`, `timeline:read`, `duplicates:read`, `duplicates:merge`, `duplicates:dismiss` (D46), `patient-merges:read` (D51), `patient-merges:undo` |
+| Platform (Thulasi) | `users:read`, `users:create`, `users:update`, `roles:read`, `user-roles:update`, `audit-events:read`, `chart-access-reports:read`, `patients:break-glass`, `integration-messages:read`, `integration-messages:replay`, `password-resets:read`, `password-resets:approve` (D123) |
+| Patients (Vimal) | `patients:search`, `patients:history-search` (D125), `patients:read`, `patients:create`, `patients:update`, `patients:restrict`, `coverages:read`, `coverages:create`, `coverages:update`, `coverages:entered-in-error` (D45), `consents:read`, `consents:create`, `timeline:read`, `duplicates:read`, `duplicates:merge`, `duplicates:dismiss` (D46), `patient-merges:read` (D51), `patient-merges:undo` |
 | Scheduling (Vimal) | `slots:read`, `appointments:read`, `appointments:create`, `appointments:update`, `appointments:cancel`, `appointments:check-in`, `appointments:undo-check-in` (D55), `appointments:reschedule` (D61), `appointments:status`, `status-board:read`, `scheduling-reference:read` (booking lists, D49) |
 | Eligibility (Vimal) | `eligibility-checks:read`, `eligibility-checks:create` |
 | Encounters and notes (Vimal) | `encounters:read`, `encounters:create`, `encounters:update`, `encounters:close`, `encounters:entered-in-error`, `vitals:read`, `vitals:create`, `vitals:entered-in-error`, `diagnoses:create`, `diagnoses:remove`, `diagnoses:entered-in-error`, `codes:read`, `notes:read`, `notes:create`, `notes:update`, `notes:sign`, `notes:cosign`, `notes:entered-in-error`, `note-addenda:create`, `favorites:read`, `favorites:update`, `after-visit-summaries:create`, `cosign-rules:read`, `cosign-rules:create`, `cosign-rules:update` |
@@ -165,6 +165,7 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | Permission group | FD | MA | RN | MD | APP | BIL | ADM | CO | SUP | DSP |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `patients:search`, `patients:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – |
+| `patients:history-search` (D125: patient search by history; clinical roles only) | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `patients:create`, `patients:update` | ✓ | – | – | – | – | – (BIL edits coverage only) | ✓ | – | – | – |
 | `patients:restrict` | – | – | – | – | – | – | ✓ | ✓ | – | – |
 | `coverages:*`, `eligibility-checks:*` | ✓ | R | R | R | R | ✓ | ✓ | – | – | – |
@@ -211,8 +212,11 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | `documents:*`, `fax-inbox:*`, `faxes:create` | ✓ | ✓ | ✓ | ✓ | ✓ | R (`documents:read` only; D71) | – | – | – | – |
 | `ccda:import\|export` | ✓ | – | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `inbox:*`, `messages:create` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – |
+| `todo-notes:read\|create\|update` (D128: each user's own to-do notes, #508; in core with this row) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | `exports:*` | – | – | – | – | – | – | ✓ | ✓ | – | – |
-| `audit-events:read`, `chart-access-reports:read` | – | – | – | – | – | – | – | ✓ | – | – |
+| `audit-events:read` (ADM since 2026-11-20, Vimal: the admin area's Audit trail tab) | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| `chart-access-reports:read` | – | – | – | – | – | – | – | ✓ | – | – |
+| `password-resets:read\|approve` (D123: demo-only password help, approvals in the admin area; in core since this change) | – | – | – | – | – | – | ✓ | – | – | – |
 | `patients:break-glass` ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | – | – |
 | `integration-messages:read` (metadata only), `:replay` | – | – | – | – | – | R | ✓ | – | ✓ | – |
 | `communication-preferences:*`, `communications:read` | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | R | – | – |

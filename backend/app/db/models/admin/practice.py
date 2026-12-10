@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
 
 from sqlalchemy import (
+    ARRAY,
     Boolean,
     CheckConstraint,
     Computed,
@@ -33,6 +35,7 @@ from app.db.base import (
     VersionedMixin,
     enum_type,
 )
+from app.db.models import systems
 from app.db.models.enums import (
     ConsentKind,
     DaysOfWeek,
@@ -341,6 +344,239 @@ class CdsRule(Base, UUIDPKMixin, OptionalTenantMixin, TimestampMixin):
     knowledge_base_version: Mapped[str | None] = mapped_column(String(60))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
+#: What satisfies a care-gap rule (admin.care_gap_rule.measure_kind, migration 0034):
+#: ``lab``: a final, amended or corrected laboratory Observation with one of the codes, with a
+#: value (no data-absent reason), not a result of a withdrawn report; ``exam``: such an
+#: Observation of any category, or a completed Procedure; ``procedure``: a completed Procedure;
+#: ``immunization``: a completed Immunization; ``vital-each-visit``: a final vital-signs
+#: Observation at every finished visit in the last ``interval_months``.
+CARE_GAP_MEASURE_KINDS = ("lab", "exam", "procedure", "immunization", "vital-each-visit")
+#: Every platform rule starts here; a clinician's review is a later, reviewed migration.
+CARE_GAP_REVIEW_STATUSES = ("to-be-reviewed-by-a-clinician", "reviewed-by-a-clinician")
+#: A measure's codings are ``<system URI>|<code>`` tokens, matched against the record's code and
+#: its extra codings.
+CARE_GAP_CODE_TOKENS = r"^[^|\s]+\|[^|\s]+( [^|\s]+\|[^|\s]+)*$"
+#: A rule's code is contract #493's ``ruleId``: lower-case letters, digits and hyphens, at most
+#: 64 characters.
+CARE_GAP_RULE_CODE = r"^[a-z0-9][a-z0-9-]{1,63}$"
+
+
+def _tokens(system: str, *codes: str) -> tuple[str, ...]:
+    return tuple(f"{system}|{c}" for c in codes)
+
+
+@dataclass(frozen=True)
+class CareGapRuleSeed:
+    """One platform care-gap rule, in our own words, naming the public guideline it follows
+    (never quoting it). ``interval_months`` None: once is enough."""
+    code: str
+    name: str
+    description: str
+    measure_kind: str
+    measure_codes: tuple[str, ...]
+    interval_months: int | None
+    source_text: str
+    source_citation: str
+    icd10cm_prefixes: tuple[str, ...] = ()
+    snomed_codes: tuple[str, ...] = ()
+    min_age_years: int | None = None
+    max_age_years: int | None = None
+    alternative_measure_kind: str | None = None
+    alternative_measure_codes: tuple[str, ...] = ()
+    alternative_interval_months: int | None = None
+
+
+#: Who published each source (source_text, at most 200 characters, contract #493), and the
+#: pages themselves (source_citation, at most 300): public U.S. government pages, in our own
+#: words, never quoted. The rules that follow them were checked against the pages by our own
+#: team, not by a clinician; each says so.
+_SELF_REVIEWED = "self-reviewed from public sources on 2026-12-01; not a clinician review"
+_CDC = "U.S. Centers for Disease Control and Prevention (CDC)"
+_NIDDK = "NIDDK (U.S. National Institutes of Health)"
+_FDA = "U.S. Food and Drug Administration (FDA)"
+_CDC_SCHEDULE = ("Your diabetes care schedule, CDC, May 2024, "
+                 "https://www.cdc.gov/diabetes/treatment/your-diabetes-care-schedule.html")
+_NIDDK_PREVENTING = ("Preventing diabetes problems, NIDDK, "
+                     "https://www.niddk.nih.gov/health-information/diabetes/overview/"
+                     "preventing-problems")
+_NIDDK_KIDNEY = ("Diabetic kidney disease, NIDDK, "
+                 "https://www.niddk.nih.gov/health-information/diabetes/overview/"
+                 "preventing-problems/diabetic-kidney-disease")
+_FDA_METFORMIN = ("Metformin hydrochloride tablets label, FDA, August 2024, openFDA set id "
+                  "011de1a5-1ac0-4831-9e8d-26ec79ba2205")
+_ACIP_NOTES = ("Recommended Adult Immunization Schedule, United States, 2025, notes "
+               "(pneumococcal), https://www.cdc.gov/vaccines/hcp/imz-schedules/adult-notes.html")
+
+
+def _source(*publishers: str) -> str:
+    return "; ".join((*publishers, _SELF_REVIEWED))
+
+
+def _cite(*pages: str) -> str:
+    return "; ".join(pages)
+
+
+_ACIP = ("CDC Advisory Committee on Immunization Practices (ACIP), adult immunization "
+         "schedule")
+_ACIP_2025 = "Recommended Adult Immunization Schedule, United States, 2025"
+_USPSTF = "U.S. Preventive Services Task Force"
+_USPSTF_COLORECTAL = ("Colorectal Cancer: Screening, Final Recommendation Statement, USPSTF, "
+                      "May 2021, https://www.uspreventiveservicestaskforce.org/uspstf/"
+                      "recommendation/colorectal-cancer-screening")
+_T2D_ICD10CM = ("E11",)            # type 2 diabetes mellitus, every E11 code
+_T2D_SNOMED = ("44054006",)        # Type 2 diabetes mellitus
+
+#: The platform's care-gap rules (migration 0034), each `to-be-reviewed-by-a-clinician`. Codes
+#: were checked against NLM's LOINC table, and SNOMED CT and CVX through tx.fhir.org (1 Dec 2026).
+#: The diabetes rules and the pneumococcal age follow the CDC, NIDDK and FDA pages above (read
+#: 1 Dec 2026); influenza and colorectal screening name the ACIP schedule and USPSTF.
+PLATFORM_CARE_GAP_RULES = [
+    CareGapRuleSeed(
+        "diabetes-hba1c", "HbA1c for type 2 diabetes",
+        "A patient with type 2 diabetes has an HbA1c result at least every 6 months.",
+        "lab", _tokens(systems.LOINC, "4548-4", "17856-6"), 6,
+        _source(_CDC), _cite(_CDC_SCHEDULE),
+        icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
+    CareGapRuleSeed(
+        "diabetes-urine-acr", "Urine albumin-to-creatinine ratio for type 2 diabetes",
+        "A patient with type 2 diabetes has a urine albumin-to-creatinine ratio every year.",
+        "lab", _tokens(systems.LOINC, "9318-7", "14959-1", "32294-1"), 12,
+        _source(_CDC, _NIDDK), _cite(_CDC_SCHEDULE, _NIDDK_KIDNEY),
+        icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
+    CareGapRuleSeed(
+        "diabetes-kidney-function", "Kidney function (eGFR or creatinine) for type 2 diabetes",
+        "A patient with type 2 diabetes has an eGFR or a serum creatinine every year.",
+        "lab", _tokens(systems.LOINC, "33914-3", "48642-3", "62238-1", "98979-8", "2160-0"), 12,
+        _source(_NIDDK, _FDA), _cite(_NIDDK_KIDNEY, _FDA_METFORMIN),
+        icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
+    CareGapRuleSeed(
+        "diabetes-eye-exam", "Eye (retinal) exam for type 2 diabetes",
+        "A patient with type 2 diabetes has a dilated or retinal eye exam every year, recorded "
+        "as a completed eye-exam procedure or a retina finding.",
+        "exam", _tokens(systems.SNOMED, "36228007", "274798009", "410451008")
+        + _tokens(systems.LOINC, "100223-7", "29105-4", "29106-2", "71490-7", "71491-5"), 12,
+        _source(_CDC, _NIDDK), _cite(_CDC_SCHEDULE, _NIDDK_PREVENTING),
+        icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
+    CareGapRuleSeed(
+        "diabetes-foot-exam", "Foot exam for type 2 diabetes",
+        "A patient with type 2 diabetes has a full foot exam every year, recorded as a "
+        "completed foot-exam or monofilament procedure or a foot finding.",
+        "exam", _tokens(systems.SNOMED, "401191002", "134388005")
+        + _tokens(systems.LOINC, "11428-0", "11397-7"), 12,
+        _source(_CDC), _cite(_CDC_SCHEDULE),
+        icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
+    CareGapRuleSeed(
+        "diabetes-lipids", "Lipid panel for type 2 diabetes",
+        "A patient with type 2 diabetes has an LDL cholesterol result (from a lipid panel or "
+        "alone) every year.",
+        "lab", _tokens(systems.LOINC, "13457-7", "18262-6", "2089-1"), 12,
+        _source(_CDC), _cite(_CDC_SCHEDULE),
+        icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
+    CareGapRuleSeed(
+        "diabetes-blood-pressure", "Blood pressure at every visit for type 2 diabetes",
+        "A patient with type 2 diabetes has a blood pressure taken at every finished visit; "
+        "checked over the last 6 months (visits come every 3 to 6 months).",
+        "vital-each-visit", _tokens(systems.LOINC, "85354-9"), 6,
+        _source(_CDC), _cite(_CDC_SCHEDULE),
+        icd10cm_prefixes=_T2D_ICD10CM, snomed_codes=_T2D_SNOMED),
+    CareGapRuleSeed(
+        "influenza-vaccine", "Influenza vaccine every year",
+        "An adult has a seasonal influenza vaccine every 12 months (the schedule starts at 6 "
+        "months of age; this rule covers adults only).",
+        "immunization", _tokens(systems.CVX, "88", "111", "135", "140", "141", "149", "150",
+                                "153", "155", "158", "161", "168", "171", "185", "186", "197",
+                                "205", "320", "333"), 12,
+        _ACIP, _ACIP_2025, min_age_years=18),
+    CareGapRuleSeed(
+        "pneumococcal-vaccine", "Pneumococcal vaccine at 50 or older",
+        "An adult aged 50 or older has had a pneumococcal vaccine; any recorded dose counts "
+        "(a simplification: one PCV20 or PCV21 dose completes the series, PCV15 needs a later "
+        "PPSV23).",
+        "immunization", _tokens(systems.CVX, "33", "109", "133", "152", "215", "216", "327"),
+        None, _source(_ACIP), _cite(_ACIP_NOTES), min_age_years=50),
+    CareGapRuleSeed(
+        "colorectal-cancer-screening", "Colorectal cancer screening, ages 45 to 75",
+        "An adult aged 45 to 75 is screened for colorectal cancer: a colonoscopy within 10 "
+        "years, or a stool immunochemical test (FIT) within 1 year.",
+        "procedure", _tokens(systems.SNOMED, "73761001"), 120,
+        _USPSTF, _cite(_USPSTF_COLORECTAL),
+        min_age_years=45, max_age_years=75, alternative_measure_kind="lab",
+        alternative_measure_codes=_tokens(systems.LOINC, "29771-3", "57905-2", "56490-6"),
+        alternative_interval_months=12),
+]
+
+
+class CareGapRule(Base, UUIDPKMixin, OptionalTenantMixin, TimestampMixin):
+    """A care-gap rule (FRS §3.4 care gaps; migration 0034): who it applies to and what record
+    closes it, for how long. tenant_id NULL is a platform rule: every clinic reads it, no role
+    writes it (shri_app SELECT only). ``admin.care_gaps(patient, as_of)`` evaluates the active
+    ones. Every rule is in our own words, naming the public guideline it follows."""
+    __tablename__ = "care_gap_rule"
+    __table_args__ = (
+        UniqueConstraint("code"),
+        CheckConstraint("cardinality(population_icd10cm_prefixes) + "
+                        "cardinality(population_snomed_codes) > 0 "
+                        "OR population_min_age_years IS NOT NULL", name="population"),
+        CheckConstraint("population_min_age_years IS NULL OR population_max_age_years IS NULL "
+                        "OR population_min_age_years <= population_max_age_years",
+                        name="age_range"),
+        CheckConstraint("measure_kind IN ("
+                        + ", ".join(f"'{k}'" for k in CARE_GAP_MEASURE_KINDS) + ")",
+                        name="measure_kind_codes"),
+        CheckConstraint(f"array_to_string(measure_codes, ' ') ~ '{CARE_GAP_CODE_TOKENS}'",
+                        name="measure_codes"),
+        CheckConstraint("interval_months > 0 AND alternative_interval_months > 0",
+                        name="intervals_positive"),
+        CheckConstraint("measure_kind <> 'vital-each-visit' OR interval_months IS NOT NULL",
+                        name="visit_window"),
+        # An alternative (CRC: colonoscopy or FIT) is a whole second measure, or none.
+        CheckConstraint(
+            "(alternative_measure_kind IS NULL AND alternative_interval_months IS NULL "
+            "AND cardinality(alternative_measure_codes) = 0) OR "
+            "(alternative_measure_kind IN ('lab', 'exam', 'procedure', 'immunization') "
+            f"AND array_to_string(alternative_measure_codes, ' ') ~ '{CARE_GAP_CODE_TOKENS}')",
+            name="alternative"),
+        CheckConstraint("population_sex IN ('female', 'male')", name="population_sex_codes"),
+        CheckConstraint("review_status IN ("
+                        + ", ".join(f"'{k}'" for k in CARE_GAP_REVIEW_STATUSES) + ")",
+                        name="review_status_codes"),
+        CheckConstraint("source_text ~ '[^[:space:]]' AND source_citation ~ '[^[:space:]]'",
+                        name="source"),
+        CheckConstraint(f"code ~ '{CARE_GAP_RULE_CODE}'", name="code_format"),
+    )
+
+    #: Contract #493's ``ruleId`` (CARE_GAP_RULE_CODE).
+    code: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(String(500), nullable=False)
+    #: ICD-10-CM code prefixes (``E11`` covers ``E11.9``) or SNOMED CT codes of an active
+    #: Condition (problem or diagnosis) that puts a patient in scope; and/or an age range on
+    #: the day asked (inclusive) and an administrative sex.
+    population_icd10cm_prefixes: Mapped[list[str]] = mapped_column(
+        ARRAY(String(10)), nullable=False, default=list, server_default=text("'{}'"))
+    population_snomed_codes: Mapped[list[str]] = mapped_column(
+        ARRAY(String(20)), nullable=False, default=list, server_default=text("'{}'"))
+    population_min_age_years: Mapped[int | None] = mapped_column(SmallInteger)
+    population_max_age_years: Mapped[int | None] = mapped_column(SmallInteger)
+    population_sex: Mapped[str | None] = mapped_column(String(10))
+    measure_kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    measure_codes: Mapped[list[str]] = mapped_column(ARRAY(String(120)), nullable=False)
+    #: NULL: once is enough. For ``vital-each-visit``, the window looked back over.
+    interval_months: Mapped[int | None] = mapped_column(SmallInteger)
+    alternative_measure_kind: Mapped[str | None] = mapped_column(String(30))
+    alternative_measure_codes: Mapped[list[str]] = mapped_column(
+        ARRAY(String(120)), nullable=False, default=list, server_default=text("'{}'"))
+    alternative_interval_months: Mapped[int | None] = mapped_column(SmallInteger)
+    #: Contract #493's ``GuidanceSource``: text at most 200 characters, citation at most 300.
+    source_text: Mapped[str] = mapped_column(String(200), nullable=False)
+    source_citation: Mapped[str] = mapped_column(String(300), nullable=False)
+    review_status: Mapped[str] = mapped_column(
+        String(40), nullable=False, default=CARE_GAP_REVIEW_STATUSES[0],
+        server_default=text(f"'{CARE_GAP_REVIEW_STATUSES[0]}'"))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True,
+                                            server_default=text("true"))
+
+
 
 class UserAlertSuppression(Base, AdminMixin):
     """Per-user suppression of low-value alerts. The composite FK on (rule, true) makes it
@@ -433,3 +669,30 @@ class WorkItemEvent(Base, AdminMixin):
     comment: Mapped[str | None] = mapped_column(Text)
     occurred_at: Mapped[datetime] = mapped_column(nullable=False)
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("admin.app_user.id"))
+
+
+#: ``text`` is a column name in TodoNote, so its class body can't call sqlalchemy's text().
+_FALSE = text("false")
+
+
+class TodoNote(Base, UUIDPKMixin, TenantMixin, TimestampMixin, VersionedMixin):
+    """A signed-in user's own to-do note (D128; #508's listTodoNotes, createTodoNote,
+    updateTodoNote; migration 0037). Free text that may hold clinical words: only its owner
+    reads or writes it, through the RESTRICTIVE policy ``owner_only`` for shri_app
+    (``gen_db_rules.OWNER_ONLY``), so no other user, ADM included, sees it. Never logged.
+    Nothing is deleted (no DELETE privilege): a done note leaves the open list. ``done_at`` is
+    when it was ticked off, set exactly while ``done``; ``version`` is the ETag for ``If-Match``,
+    bumped by the database on every update (A41). The owner never changes."""
+    __tablename__ = "todo_note"
+    __table_args__ = (
+        CheckConstraint("length(trim(text)) >= 1", name="text_given"),
+        CheckConstraint("done = (done_at IS NOT NULL)", name="done_has_time"),
+        Index("ix_todo_note_user_id_done_due_date", "user_id", "done", "due_date"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.app_user.id"), nullable=False)
+    text: Mapped[str] = mapped_column(String(500), nullable=False)
+    due_date: Mapped[date | None]
+    done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
+                                       server_default=_FALSE)
+    done_at: Mapped[datetime | None]
