@@ -119,6 +119,17 @@ describe('AiSettingsPage', () => {
     expect(await axeViolations()).toEqual([])
   })
 
+  it('keeps at least one role on: the last one can’t be unticked, and the feature’s switch is named instead (#597)', async () => {
+    await open(data().d)
+    for (const r of ['physicians', 'advanced practice providers', 'nurses']) await click(screen.getByRole('switch', { name: `Assistant for ${r}` }))
+    const last = screen.getByRole('switch', { name: 'Assistant for medical assistants' }) as HTMLInputElement
+    expect(last.checked).toBe(true)
+    expect(last.disabled).toBe(true)
+    expect(screen.getByText('Keep at least one role. To turn Assistant off for everyone, use its switch above.')).toBeTruthy()
+    expect((screen.getByRole('switch', { name: 'Assistant for physicians' }) as HTMLInputElement).disabled).toBe(false)
+    expect(await axeViolations()).toEqual([])
+  })
+
   it('sends no reason when a role is taken away and the feature stays on, saving over the version read', async () => {
     const { d, saves } = data()
     await open(d)

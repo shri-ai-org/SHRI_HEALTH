@@ -28,7 +28,7 @@ from app.modules.scheduling.tests.conftest import Practice
 from app.modules.scheduling.tests.test_check_in_live import _sql
 
 from .stub_claude_server import StubClaudeServer
-from .test_ai01_live import _ai_on, _code
+from .test_ai01_live import _ai_on, _code, _settings
 
 pytestmark = [
     pytest.mark.db,
@@ -251,3 +251,31 @@ def test_a_restricted_chart_needs_break_glass_for_a_dictation(
     _grant(practice, users["md"], patient)
     granted = client("md").post(DRAFTS, json=body)
     assert granted.status_code == 202 and granted.json()["status"] == "succeeded"
+
+
+def test_prepare_todays_note_adds_the_chart_history_as_background(
+        client: Client, practice: Practice, claude_server: StubClaudeServer) -> None:
+    """"Prepare today's note" (D127, #519): `includeChartHistory` adds the patient's chart, read as
+    the clinician (summary reader), as background after the visit's own chart lines; today's
+    content still comes only from the dictation. Without it nothing changes."""
+    claude_server.reply = json.dumps(REPLY)
+    _ai_on(client)
+    _chart(client, practice)
+    encounter = _checked_in(client, practice, "kaia")
+    template = _seeded_template(practice)
+    asked = _body(encounter, template, includeChartHistory=True)
+    off = client("md").post(DRAFTS, json=asked, headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert off.status_code == 409 and _code(off) == "feature-disabled", off.text  # chart-summary
+    on = _settings(client, {"clinicEnabled": True, "features": [
+        {"feature": "chart-summary", "enabled": True}]})
+    assert on.status_code == 200, on.text
+    made = client("md").post(DRAFTS, json=asked,
+                             headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert made.status_code == 202 and made.json()["status"] == "succeeded", made.text
+    user = claude_server.requests[-1]["messages"][0]["content"][0]["text"]
+    history = user.split("Chart history (background only; today's facts come from the visit):\n")
+    assert len(history) == 2, user
+    assert "Medication: Lisinopril 10 MG Oral Tablet" in history[1]
+    assert "Allergy: Peanuts" in history[1]
+    assert user.endswith(f"Dictation:\n{DICTATION}")
+    assert str(practice.patients["kaia"]) not in json.dumps(claude_server.requests[-1])

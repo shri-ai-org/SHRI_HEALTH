@@ -33,8 +33,8 @@ class PortalFields(BaseSettings):
     # Portal requests read and write as shri_portal (D93), never shri_app.
     portal_database_url: SecretStr | None = None
 
-    # Idle 15 minutes, absolute 4 hours (ADR-0013 §5; Q20).
-    portal_idle_minutes: int = 15
+    # Idle 10 minutes (Vimal, 8 Dec; was 15, ADR-0013 §5, Q20), absolute 4 hours.
+    portal_idle_minutes: int = 10
     portal_absolute_hours: int = 4
     # Enrolment attempts per client IP per 10 minutes, before the 429 (and nginx's own limit).
     portal_enrollment_ip_limit: int = 10

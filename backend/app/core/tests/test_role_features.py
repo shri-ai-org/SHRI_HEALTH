@@ -136,3 +136,19 @@ def test_a_clinic_can_switch_the_assistant_on_or_off_for_a_role() -> None:
     set_switches(FrontDeskOnNurseOff())
     assert _app({"FD"}, feature="assistant").get("/search").status_code == 200
     assert _app({"RN"}, feature="assistant").get("/search").status_code == 403
+
+
+def test_startup_reads_the_clinics_saved_switches_when_there_is_a_database() -> None:
+    from types import SimpleNamespace
+
+    from app.core.config import Settings
+    from app.core.db import Database
+
+    app = SimpleNamespace(state=SimpleNamespace(db=None))
+    role_features.register(app, Settings(environment="test"))  # type: ignore[arg-type]
+    assert isinstance(role_features._switches, DefaultSwitches)
+    db = Database(Settings(environment="test",
+                           database_url="postgresql+asyncpg://u:p@db.invalid/x"))
+    app.state.db = db
+    role_features.register(app, Settings(environment="test"))  # type: ignore[arg-type]
+    assert isinstance(role_features._switches, role_features.StoredSwitches)

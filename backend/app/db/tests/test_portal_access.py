@@ -47,7 +47,7 @@ def chart(app_engine: Engine, admin_engine: Engine) -> Iterator[dict[str, Any]]:
     s = open_session(app_engine, tenant)
     ctx = b.practice(s)
     out: dict[str, Any] = {"tenant": tenant, "ctx": ctx, "s": s}
-    for who, family in (("me", "Lindgren118"), ("other", "Okafor904")):
+    for who, family in (("me", "Price"), ("other", "Okafor904")):
         pt = b.patient(s, family, "Test")
         enc = b.encounter(s, pt, ctx, status="finished")
         out[who] = {"pt": pt, "enc": enc, "problem": b.condition(s, pt, enc),

@@ -184,7 +184,8 @@ def test_no_care_gap_rule_applying_is_one_checked_line_citing_the_patient() -> N
     rules = rule_lines.care_gap_lines(body, PATIENT)
     assert rules == RuleLines(lines=(ChartLine(
         "Checked: no care-gap rule applies to this patient, as of 2026-12-05 (when the rules "
-        "ran).", SourceRef("Patient", PATIENT), "Care-gap rules checked"),), rule_ids=(None,))
+        "ran).", SourceRef("Patient", PATIENT), "Care-gap rules checked"),), rule_ids=(None,),
+        due=(None,))
 
 
 def test_partial_care_gaps_name_the_rules_left_out() -> None:
