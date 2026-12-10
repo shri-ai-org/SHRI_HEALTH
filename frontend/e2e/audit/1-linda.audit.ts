@@ -48,7 +48,7 @@ test('1b. Registration has the consent checkbox, and Register waits for it', asy
   await readyOrWip(page, '01b-register', page.getByRole('heading', { name: 'Registration Form' }))
   await page.locator('#reg-firstName').fill('Avery')
   await page.locator('#reg-lastName').fill('Consentaudit')
-  await page.locator('#reg-date').fill('1988-04-12')
+  await page.locator('#reg-date').fill('04/12/1988')
   await page.getByRole('radio', { name: 'Female', exact: true }).click()
   await page.locator('#reg-phoneNo').fill('(408) 555-0142')
   await page.locator('#reg-address').fill('100 Sample Way')
