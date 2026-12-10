@@ -6,7 +6,7 @@ import {
   Button,
   ConfirmDialog,
   DataTable,
-  DateInput,
+  DateOfBirthInput,
   ErrorState,
   Field,
   formatDate,
@@ -89,7 +89,7 @@ export function DesignSystemPreview() {
                       {(p) => <TextInput {...p} autoComplete="family-name" />}
                     </Field>
                     <Field label="Date of birth" hint="MM/DD/YYYY" required error={birthDate === null ? 'Enter a real date as MM/DD/YYYY.' : undefined}>
-                      {(p) => <DateInput {...p} value="" onValueChange={setBirthDate} />}
+                      {(p) => <DateOfBirthInput label="Date of birth" {...p} value="" onValueChange={setBirthDate} />}
                     </Field>
                     <Field label="Mobile phone" error={phone === null ? 'Enter a 10-digit U.S. phone number.' : undefined}>
                       {(p) => <PhoneInput {...p} value="" onValueChange={setPhone} />}

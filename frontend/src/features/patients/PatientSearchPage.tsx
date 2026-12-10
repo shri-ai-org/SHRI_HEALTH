@@ -9,7 +9,7 @@ import {
   Badge,
   Button,
   DataTable,
-  DateInput,
+  DateOfBirthInput,
   Field,
   formatDate,
   formatNameFamilyFirst,
@@ -154,7 +154,7 @@ export function PatientSearchPage() {
         <div className="grid gap-4 md:grid-cols-3">
           <Field label="Last name">{(p) => <TextInput {...p} autoComplete="off" value={form.family} onChange={(e) => setForm({ ...form, family: e.target.value })} />}</Field>
           <Field label="First name">{(p) => <TextInput {...p} autoComplete="off" value={form.given} onChange={(e) => setForm({ ...form, given: e.target.value })} />}</Field>
-          <Field label="Date of birth" hint="MM/DD/YYYY">{(p) => <DateInput {...p} value="" onValueChange={(v) => setForm({ ...form, birthDate: v })} />}</Field>
+          <Field label="Date of birth" hint="MM/DD/YYYY">{(p) => <DateOfBirthInput label="Date of birth" {...p} value="" onValueChange={(v) => setForm({ ...form, birthDate: v })} />}</Field>
           <Field label="Phone">{(p) => <PhoneInput {...p} value="" onValueChange={(v) => setForm({ ...form, phone: v })} />}</Field>
           <Field label="MRN">{(p) => <TextInput {...p} autoComplete="off" value={form.mrn} onChange={(e) => setForm({ ...form, mrn: e.target.value })} />}</Field>
         </div>

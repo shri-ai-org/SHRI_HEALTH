@@ -1,7 +1,7 @@
 import { Smartphone } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import type { PortalSession } from '../../../../api/generated/model'
-import { Alert, Button, DateInput, Field, problemCopy, TextInput } from '../../../../design-system'
+import { Alert, Button, DateOfBirthInput, Field, problemCopy, TextInput } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem } from '../../api/useResource'
 import { ErrorSummary } from '../../ui'
@@ -69,7 +69,7 @@ export function DemoSignInForm({ onSignedIn }: { onSignedIn: (session: PortalSes
           {(p) => <TextInput {...p} type="tel" inputMode="tel" autoComplete="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} />}
         </Field>
         <Field id="demo-birth-date" label="Date of birth" hint="MM/DD/YYYY" required error={err('demo-birth-date')}>
-          {(p) => <DateInput {...p} value="" onValueChange={setBirthDate} />}
+          {(p) => <DateOfBirthInput label="Date of birth" {...p} value="" onValueChange={setBirthDate} />}
         </Field>
         <Button type="submit" loading={busy} className="w-full" size="lg">
           Sign in with my mobile number

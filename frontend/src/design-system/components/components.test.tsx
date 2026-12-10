@@ -25,7 +25,7 @@ describe('form fields', () => {
 
   it('labels controls and links hint and error', async () => {
     render(<Form onDate={() => {}} onPhone={() => {}} />)
-    const dob = screen.getByLabelText(/Date of birth/)
+    const dob = screen.getByRole('textbox', { name: /Date of birth/ })
     expect(dob).toHaveAccessibleDescription('MM/DD/YYYY Enter a real date.')
     expect(dob).toBeInvalid()
     expect(dob).toBeRequired()
@@ -37,7 +37,7 @@ describe('form fields', () => {
     const dates: Array<string | null> = []
     const phones: Array<string | null> = []
     render(<Form onDate={(v) => dates.push(v)} onPhone={(v) => phones.push(v)} />)
-    await user.type(screen.getByLabelText(/Date of birth/), '07/19/1984')
+    await user.type(screen.getByRole('textbox', { name: /Date of birth/ }), '07/19/1984')
     expect(dates.at(-1)).toBe('1984-07-19')
     const phone = screen.getByLabelText('Mobile phone')
     await user.type(phone, '6175550123')
