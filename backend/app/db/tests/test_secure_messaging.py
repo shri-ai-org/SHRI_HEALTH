@@ -1,4 +1,4 @@
-"""Migration 0031: secure messaging. A portal thread is a `patient-message` inbox item and its
+"""Migration 0039: secure messaging. A portal thread is a `patient-message` inbox item and its
 messages are admin.work_item_reply rows, reached only through SECURITY DEFINER functions: four
 for shri_portal (list, read, create, reply) and two for shri_app (reply, read replies). Run as
 the real roles against the real database. Synthetic data only."""

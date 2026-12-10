@@ -46,10 +46,10 @@ The contract has no endpoint without `x-permission` (lint rule, CONTRACT_GOVERNA
 | `Secure` | yes | HTTPS only |
 | `SameSite` | `Strict` | Not sent on cross-site requests; possible because Keycloak is same-origin at `/kc/` |
 | Login-state cookie | `__Host-shri_login`, `SameSite=Lax`, 10 minutes | Holds only a key to the server-side PKCE state |
-| Idle timeout | 15 minutes (**pending clinical advisors**) | Automatic logoff on shared clinic workstations (TA §9) |
+| Idle timeout | **30 minutes** without activity, staff and patient sessions (D129 as amended 10 Dec, answers Q20); Keycloak's SSO idle is 30 + 5 minutes in both realms | Automatic logoff on shared clinic workstations (TA §9) |
 | Absolute lifetime | 12 hours | One clinic day |
-| What resets the idle timer | **Only user-initiated requests.** The SSE stream, its keep-alives, `/operations` polling and `GET /auth/session` never reset it; otherwise no one would ever time out, and a tab re-reading the session before its idle warning would keep it alive | T9; Thulasi on #29 |
-| Idle warning | Shown at **13 minutes**, two minutes before logout, timed from `idleExpiresAt` returned by `GET /auth/session` (not a browser-only timer, so activity in another tab counts). A "Stay signed in" button calls `POST /auth/refresh` and counts as user activity | M15; confirmed by Thulasi (issue #3) |
+| What resets the idle timer | **Only user-initiated requests.** The SSE stream, its keep-alives, `/operations` polling and `GET /auth/session` never reset it; otherwise no one would ever time out, and a tab re-reading the session before its idle warning would keep it alive. Activity in the app (mouse, keys, click, scroll, touch) is a user action, reported through `POST /auth/refresh` at most once a minute and never inside the warning (D129) | T9; Thulasi on #29; D129 |
+| Idle warning | Shown at **29 minutes**, 60 seconds before logout (D129), timed from `idleExpiresAt` returned by `GET /auth/session` (not a browser-only timer, so activity in another tab counts). A "Stay signed in" button calls `POST /auth/refresh` and counts as user activity | M15; confirmed by Thulasi (issue #3) |
 | Absolute-limit notice | Shown before the 12-hour absolute limit (`expiresAt` from `GET /auth/session`), which **cannot be extended**, so people can save their work | Thulasi (issue #3) |
 | Refresh | `POST /auth/refresh` extends the idle timer (a user action) | CAT |
 | Logout | `POST /auth/logout` deletes the server session **and ends the user's Keycloak login session** (Keycloak's logout endpoint over the back channel, with the stored refresh token); returns `204` | CAT; Thulasi on #29 |
@@ -127,8 +127,8 @@ The per-endpoint assignment is in [ENDPOINT_INVENTORY.md](ENDPOINT_INVENTORY.md)
 
 | Area (owner) | Permissions |
 |---|---|
-| Platform (Thulasi) | `users:read`, `users:create`, `users:update`, `roles:read`, `user-roles:update`, `audit-events:read`, `chart-access-reports:read`, `patients:break-glass`, `integration-messages:read`, `integration-messages:replay` |
-| Patients (Vimal) | `patients:search`, `patients:read`, `patients:create`, `patients:update`, `patients:restrict`, `coverages:read`, `coverages:create`, `coverages:update`, `coverages:entered-in-error` (D45), `consents:read`, `consents:create`, `timeline:read`, `duplicates:read`, `duplicates:merge`, `duplicates:dismiss` (D46), `patient-merges:read` (D51), `patient-merges:undo` |
+| Platform (Thulasi) | `users:read`, `users:create`, `users:update`, `roles:read`, `user-roles:update`, `audit-events:read`, `chart-access-reports:read`, `patients:break-glass`, `integration-messages:read`, `integration-messages:replay`, `password-resets:read`, `password-resets:approve` (D123) |
+| Patients (Vimal) | `patients:search`, `patients:history-search` (D125), `patients:read`, `patients:create`, `patients:update`, `patients:restrict`, `coverages:read`, `coverages:create`, `coverages:update`, `coverages:entered-in-error` (D45), `consents:read`, `consents:create`, `timeline:read`, `duplicates:read`, `duplicates:merge`, `duplicates:dismiss` (D46), `patient-merges:read` (D51), `patient-merges:undo` |
 | Scheduling (Vimal) | `slots:read`, `appointments:read`, `appointments:create`, `appointments:update`, `appointments:cancel`, `appointments:check-in`, `appointments:undo-check-in` (D55), `appointments:reschedule` (D61), `appointments:status`, `status-board:read`, `scheduling-reference:read` (booking lists, D49) |
 | Eligibility (Vimal) | `eligibility-checks:read`, `eligibility-checks:create` |
 | Encounters and notes (Vimal) | `encounters:read`, `encounters:create`, `encounters:update`, `encounters:close`, `encounters:entered-in-error`, `vitals:read`, `vitals:create`, `vitals:entered-in-error`, `diagnoses:create`, `diagnoses:remove`, `diagnoses:entered-in-error`, `codes:read`, `notes:read`, `notes:create`, `notes:update`, `notes:sign`, `notes:cosign`, `notes:entered-in-error`, `note-addenda:create`, `favorites:read`, `favorites:update`, `after-visit-summaries:create`, `cosign-rules:read`, `cosign-rules:create`, `cosign-rules:update` |
@@ -165,6 +165,7 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | Permission group | FD | MA | RN | MD | APP | BIL | ADM | CO | SUP | DSP |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `patients:search`, `patients:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – |
+| `patients:history-search` (D125: patient search by history; clinical roles only) | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `patients:create`, `patients:update` | ✓ | – | – | – | – | – (BIL edits coverage only) | ✓ | – | – | – |
 | `patients:restrict` | – | – | – | – | – | – | ✓ | ✓ | – | – |
 | `coverages:*`, `eligibility-checks:*` | ✓ | R | R | R | R | ✓ | ✓ | – | – | – |
@@ -211,8 +212,11 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | `documents:*`, `fax-inbox:*`, `faxes:create` | ✓ | ✓ | ✓ | ✓ | ✓ | R (`documents:read` only; D71) | – | – | – | – |
 | `ccda:import\|export` | ✓ | – | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `inbox:*`, `messages:create` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – |
+| `todo-notes:read\|create\|update` (D128: each user's own to-do notes, #508; in core with this row) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | `exports:*` | – | – | – | – | – | – | ✓ | ✓ | – | – |
-| `audit-events:read`, `chart-access-reports:read` | – | – | – | – | – | – | – | ✓ | – | – |
+| `audit-events:read` (ADM since 2026-11-20, Vimal: the admin area's Audit trail tab) | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| `chart-access-reports:read` | – | – | – | – | – | – | – | ✓ | – | – |
+| `password-resets:read\|approve` (D123: demo-only password help, approvals in the admin area; in core since this change) | – | – | – | – | – | – | ✓ | – | – | – |
 | `patients:break-glass` ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | – | – |
 | `integration-messages:read` (metadata only), `:replay` | – | – | – | – | – | R | ✓ | – | ✓ | – |
 | `communication-preferences:*`, `communications:read` | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | R | – | – |
@@ -397,7 +401,7 @@ Thulasi signed off this document on issue #3 (2026-10-22). Remaining:
 
 | Item | Pending | Status / proposed answer |
 |---|---|---|
-| Idle timeout value (15 minutes) | Clinical advisors | Agreed by Thulasi; pending clinical advisors (§2.1) |
+| ~~Idle timeout value (15 minutes)~~ | — | **Decided (D129, amended 10 Dec):** 30 minutes without activity, staff and patients; warning at 29 minutes (§2.1) |
 | Clinical rows of the role matrix (‡) | Clinical advisors | §4.3 |
 | ~~HAPI partition design and the shared-resource question (T30, A33); how `/fhir` clients get their partition~~ | — | **Resolved by ADR-0011:** no HAPI partitions; clinic isolation is §5.3; `/fhir` clients get their clinic from the machine token (D22) |
 | ~~Care-team relationship restrictions are P1~~ | — | **Decided (D37):** MVP access by role and facility, break-glass for restricted charts except care-team members, all access audited; P1 practice setting limits all charts to the care team (§5.1, §5.2) |

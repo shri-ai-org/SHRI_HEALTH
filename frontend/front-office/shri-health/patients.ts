@@ -24,8 +24,22 @@ import {
   updatePatient as apiUpdatePatient,
 } from '../../src/api/generated/endpoints/patients/patients'
 import type { Patient as ApiPatient, PatientCreate, PatientPatch, PatientSearchRequestCriteria, PatientSummary } from '../../src/api/generated/model'
-import { etagOf } from '../../src/api/client'
-import { newIdempotencyKey } from './client'
+import { ApiError, etagOf } from '../../src/api/client'
+import { newIdempotencyKey, problemMessage } from './client'
+
+/**
+ * Why a details edit wasn't saved, in words the desk can act on (Vimal's review, 8 Dec): a 412 means
+ * someone else changed the record first, so the desk reloads to see it; 403 is a restricted chart;
+ * 404 a record that is gone. Anything else keeps the API's own message.
+ */
+export function detailsSaveProblem(err: unknown): { text: string; reload: boolean } {
+  if (err instanceof ApiError) {
+    if (err.status === 412) return { text: 'Someone else changed this patient’s details while you were editing. Reload to see the latest, then make your change again.', reload: true }
+    if (err.status === 403) return { text: 'Restricted chart: ask the care team to change these details.', reload: false }
+    if (err.status === 404) return { text: 'This patient record wasn’t found. It may have been merged or marked as entered in error; search for the patient again.', reload: false }
+  }
+  return { text: problemMessage(err), reload: false }
+}
 import { setState } from '../src/domain/store'
 import { formatMobile } from '../src/utils/phone'
 import type { Patient, Sex } from '../src/types/patient'

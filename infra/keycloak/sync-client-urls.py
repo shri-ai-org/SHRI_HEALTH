@@ -6,7 +6,8 @@ post-logout URLs in realms/*.json are fixed at the first start. When the public 
 admin API on the host's loopback. Only those two settings of these two clients change; a realm
 that doesn't exist yet (shri-patients, #148) is skipped.
 
-It also sets each existing realm's login theme to ours (LOGIN_THEME, infra/keycloak/themes/shri:
+It also sets each existing realm's SSO idle limit (ssoSessionIdleTimeout, SSO_IDLE_SECONDS: the
+API's 30-minute idle plus the 5-minute backstop) and its login theme to ours (LOGIN_THEME, infra/keycloak/themes/shri:
 the stock theme without the "Sign in to your account" heading), for the same reason: a realm
 imported before the theme existed keeps the stock one. Only that one realm setting changes, and
 only when it differs, so running it again changes nothing.
@@ -67,6 +68,10 @@ def _call(token: str, method: str, path: str, body: Any = None) -> Any:
 
 LOGIN_THEME = "shri"
 DEMO = os.environ.get("SHRI_DEMO", "false") == "true"
+#: The realm's SSO idle limit (D129, amended 10 Dec: sign-out after 30 minutes without activity):
+#: the API's 30 minutes plus the 5-minute refresh backstop, as in realms/*.json, so Keycloak never
+#: ends a session before the API does while the user is active.
+SSO_IDLE_SECONDS = 30 * 60 + 5 * 60
 
 
 def _demo_smtp() -> dict[str, str]:
@@ -81,8 +86,8 @@ def _demo_smtp() -> dict[str, str]:
 
 
 def _sync_realm(token: str, realm: str) -> None:
-    """The realm's login theme to ours and, on a demo host only, its mail to Mailpit
-    (idempotent); a realm that doesn't exist is skipped."""
+    """The realm's login theme to ours, its SSO idle limit to SSO_IDLE_SECONDS and, on a demo
+    host only, its mail to Mailpit (idempotent); a realm that doesn't exist is skipped."""
     try:
         current = _call(token, "GET", realm)
     except urllib.error.HTTPError as err:
@@ -94,6 +99,10 @@ def _sync_realm(token: str, realm: str) -> None:
         print(f"{realm}: login theme already {LOGIN_THEME}")
     else:
         change["loginTheme"] = LOGIN_THEME
+    if current.get("ssoSessionIdleTimeout") == SSO_IDLE_SECONDS:
+        print(f"{realm}: SSO idle already {SSO_IDLE_SECONDS} s")
+    else:
+        change["ssoSessionIdleTimeout"] = SSO_IDLE_SECONDS
     if DEMO:
         smtp = _demo_smtp()
         current_smtp = current.get("smtpServer") or {}
@@ -108,6 +117,8 @@ def _sync_realm(token: str, realm: str) -> None:
         print(f"{realm}: login theme now {LOGIN_THEME}")
     if "smtpServer" in change:
         print(f"{realm}: mail now to the demo mail catcher (mailpit:1025)")
+    if "ssoSessionIdleTimeout" in change:
+        print(f"{realm}: SSO idle now {SSO_IDLE_SECONDS} s")
 
 
 def main() -> int:

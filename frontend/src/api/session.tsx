@@ -24,6 +24,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, IdleTimeoutWarning } from '../design-system'
+import { useActivityKeepAlive } from './activityKeepAlive'
 import { API_BASE, ApiError, onUnauthenticated, onUserRequest, setCsrfToken } from './client'
 import { getSession, logout, refreshSession } from './generated/endpoints/platform/platform'
 import type { Session } from './generated/model'
@@ -101,8 +102,8 @@ function forgetAutoSignIn(): void {
   }
 }
 
-/** The idle warning shows this long before `idleExpiresAt` (13 of 15 minutes; SECURITY_MODEL §2.1). */
-const WARN_BEFORE_MS = 2 * 60_000
+/** The idle warning shows this long before `idleExpiresAt` (9 of 10 minutes; D129). */
+const WARN_BEFORE_MS = 60_000
 
 export interface SessionProviderProps {
   children: ReactNode
@@ -251,6 +252,9 @@ export function SessionProvider({ children, signedOut, reloadDelayMs = 1000 }: S
     const res = await refreshSession()
     if (res.status === 200) signedIn({ session: res.data, clockOffsetMs: offsetFrom(res.headers) })
   }, [signedIn])
+
+  // Activity in this tab keeps the session alive, at most one refresh a minute (D129).
+  useActivityKeepAlive({ idleExpiresAt, warnBeforeMs: WARN_BEFORE_MS, refresh: staySignedIn, now })
 
   const signOut = useCallback(async () => {
     let ended = false

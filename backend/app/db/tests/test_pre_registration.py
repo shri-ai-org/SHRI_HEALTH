@@ -37,7 +37,7 @@ SUBMIT = "admin.submit_pre_registration(text, uuid, text, jsonb, boolean, inet, 
 CALL = text("SELECT admin.submit_pre_registration(:code, :key, :hash, CAST(:details AS jsonb), "
             ":consent, CAST(:ip AS inet), :ua, :cid)")
 DETAILS: dict[str, Any] = {
-    "name": {"given": ["Kaia401"], "family": "Lindgren118"}, "birthDate": "1990-03-14",
+    "name": {"given": ["Hannah"], "family": "Price"}, "birthDate": "1990-03-14",
     "phones": [{"number": "+12175550142", "use": "mobile"}],
     "insurance": {"payerName": "Example Health Plan", "memberId": "TEST-MEMBER-042"},
 }

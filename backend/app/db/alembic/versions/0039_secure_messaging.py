@@ -52,16 +52,16 @@ replyToPortalMessageThread and replyToInboxItem; D77, D81, D84; Anand's go, 20 N
 
 Nothing here logs or raises message text; error messages carry no subject, body or name.
 
-Revision ID: 0031
-Revises: 0029 (0030 is #463; whichever merges second takes the other as its parent)
+Revision ID: 0039
+Revises: 0037 (renumbered from 0031; 0038 is #463, and whichever merges second takes the other as its parent)
 Create Date: 2026-11-20
 """
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0031"
-down_revision = "0029"
+revision = "0039"
+down_revision = "0037"
 branch_labels = None
 depends_on = None
 
@@ -402,7 +402,7 @@ ALTER TABLE admin.work_item_reply NO FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM admin.work_item WHERE item_type = 'patient-message')
      OR EXISTS (SELECT 1 FROM admin.work_item_reply) THEN
-    RAISE EXCEPTION 'messages exist; 0031 cannot be downgraded';
+    RAISE EXCEPTION 'messages exist; 0039 cannot be downgraded';
   END IF;
 END $$;
 ALTER TABLE admin.work_item FORCE ROW LEVEL SECURITY;""")

@@ -16,7 +16,7 @@
  */
 
 /**
- * An AI feature with its own switch (FRS §3.4): `ambient-documentation` (AI-01: audio, transcript, note draft) and `chart-summary` (AI-02). An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68), so screens show an unknown value as it is.
+ * An AI feature with its own switch (FRS §3.4): `ambient-documentation` (AI-01: audio, transcript, note draft), `chart-summary` (AI-02 and the Copilot), `medication-assistance` (the Copilot's medication explanations, D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). `history-search` (patient search by history, D125: the translation and the search). `assistant` (the assistant bubble, D128; set per role). An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68), so screens show an unknown value as it is.
  * @maxLength 64
  */
 export type AiFeature = string;

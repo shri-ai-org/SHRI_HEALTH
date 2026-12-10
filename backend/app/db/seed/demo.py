@@ -1,7 +1,8 @@
 """The demo layer (issue #85; demo 20 Nov): the starter layer plus a pharmacy and the main
-practice's connection to the simulated pharmacy, more payers, the consent requirements, and
-synthetic patients with their coverage, preferred pharmacy and appointments on the demo day, plus
-500 more synthetic patients without appointments (``population()``).
+practice's connections to the simulated pharmacy and lab, the lab and its tests, more payers,
+the consent requirements, and synthetic patients with their coverage, preferred pharmacy and
+appointments on the demo day, plus 500 more synthetic patients without appointments
+(``population()``).
 The same rules as the starter layer: synthetic only, fixed IDs, inserted only if missing, so a
 second run changes nothing; it runs as shri_migrator with the clinic set, so forced RLS checks
 every row.
@@ -41,6 +42,7 @@ from app.core.deps import CLINIC_A, FACILITY_A
 from app.db.models import MAPPERS, systems
 from app.db.seed import starter
 from app.db.seed.starter import PAYER, PRACTICE_PAYER, SCHEDULE, SITE, VISIT, _ensure, sid
+from app.modules.orders.order_repository import IMAGING_CATEGORY
 
 M = MAPPERS
 
@@ -55,6 +57,11 @@ P_EMAIL, P_RACE, P_ETHNICITY, P_EMPLOYER, P_PCP, C_PLAN, C_COPAY, BOOKING_SETTIN
 PAST_APPOINTMENT, PA_PATIENT, PA_PROVIDER, PA_LOCATION, PA_STEP, PA_ROOM, PA_FOLLOW_UP, \
     PA_REASON, A_REASON = range(53, 62)
 AI_FEATURE = 62
+#: The demo clinic's email connection (after demo data pack 2's 73-82).
+NOTIFICATION_ENDPOINT = 83
+#: The simulated lab (after the results seed's 63-65 and #479's 66-68 for the secure messages):
+#: its connection, the lab, its tests and their codes (n = test n * 10 + the code's number).
+LAB_ENDPOINT, LAB_PROVIDER, COMPENDIUM_TEST, COMPENDIUM_CODE = range(69, 73)
 
 #: The demo clinic's zone: its main office's (San Jose, America/Los_Angeles), from the starter.
 CLINIC_ZONE = ZoneInfo(starter.PRACTICES[0].facilities[0][3])
@@ -211,7 +218,7 @@ def _shown(n: int, given: str, family: str, born: dt.date, gender: str, payer: i
 #: insurance and no clinical history, by design. Every person, address, phone and employer is
 #: fictional; the birth dates give the ages Vimal asked for on the demo day.
 PATIENTS = (
-    DemoPatient(1, "Kaia401", "Lindgren118", dt.date(1990, 3, 14), "female", "+14085550142",
+    DemoPatient(1, "Hannah", "Price", dt.date(1990, 3, 14), "female", "+14085550142",
                 "42 Sample Avenue", 1, (dt.time(9, 0), "NEW", 3)),
     _shown(2, "Robert", "Miller", dt.date(1958, 7, 2), "male", 2, (dt.time(9, 40), "FU", 3),
            "M", WHITE, NOT_HISPANIC, "Hardware store sales associate (part time)",
@@ -289,21 +296,15 @@ SHOWN_PATIENTS = tuple(p for p in PATIENTS if p.emergency is not None)
 #: The rest of the practice's synthetic patients (Vimal's order, 10 Nov): enough for a realistic
 #: patient search and schedule, with no appointments, so the demo day above is unchanged. They
 #: come from a fixed seed, so every run makes the same people with the same IDs (n 1001 to
-#: 1500), and the names are obviously fictional, Synthea-style with digits (D112).
+#: 1500). Their names are the generated ones with the digits stripped, unique in the clinic
+#: (D112 as amended; app.db.seed.names).
 POPULATION_SIZE = 500
 POPULATION_FIRST = 1001
-_GIVEN = ("Avery", "Jordan", "Riley", "Morgan", "Casey", "Quinn", "Rowan", "Sage", "Emery",
-          "Harper", "Reese", "Dakota", "Skyler", "Finley", "Hayden", "Kendall", "Marlowe",
-          "Oakley", "Peyton", "Tatum")
-_FAMILY = ("Abernathy", "Brightwater", "Castellan", "Dunmore", "Elsworth", "Fairbanks",
-           "Greystone", "Halloway", "Ironwood", "Juniper", "Kingsley", "Lockridge", "Merriweather",
-           "Northcott", "Oakhurst", "Pemberton", "Quillfeather", "Ravensworth", "Stonebridge",
-           "Thistlewood")
 
 
 #: Home towns in Santa Clara County, California (real city names and ZIP codes; the streets are
 #: invented). The shown patients live in San Jose; the bulk patients take one by their number,
-#: so their names, drawn from the fixed seed, never change.
+#: so their homes, like their names, never change.
 PLACES = (("San Jose", "95112"), ("San Jose", "95125"), ("San Jose", "95126"),
           ("Santa Clara", "95050"), ("Sunnyvale", "94086"), ("Campbell", "95008"),
           ("Milpitas", "95035"), ("Cupertino", "95014"))
@@ -315,15 +316,29 @@ def home_place(n: int) -> tuple[str, str]:
 
 
 def population() -> tuple[DemoPatient, ...]:
-    """The 500 patients, the same on every run: a fixed seed, never the clock or chance."""
+    """The 500 patients, the same on every run: a fixed seed, never the clock or chance. The
+    random stream is drawn exactly as when the names carried digits, so birth dates, sex,
+    phones, streets and payers are unchanged; a name is its stems without the digits, or the
+    next name ``names.Rules`` allows when that one repeats or would confuse a demo screen."""
+    from app.db.seed import names
+
     rng = random.Random(20261120)  # noqa: S311 (the same people every run, not a secret)
+    rules = names.Rules(
+        named=[(p.given, p.family) for p in PATIENTS],
+        reserved=[*(f"{p.emergency.given} {p.emergency.family}" for p in PATIENTS if p.emergency),
+                  *(f"{given} {family}" for _, family, given, *_ in starter.PROVIDERS),
+                  *(name for _, _, _, name, _, _ in DEMO_USERS)])
     out = []
     for n in range(POPULATION_FIRST, POPULATION_FIRST + POPULATION_SIZE):
         gender = rng.choice(("female", "male"))
         born = dt.date(1940, 1, 1) + dt.timedelta(days=rng.randrange(80 * 365))
+        given_stem = rng.randrange(len(names.STEM_GIVEN))
+        rng.randrange(100, 1000)                 # the given name's digits, now dropped
+        family_stem = rng.randrange(len(names.STEM_FAMILY))
+        rng.randrange(10, 1000)                  # the family name's digits, now dropped
+        given, family = rules.take(n, given_stem, family_stem)
         out.append(DemoPatient(
-            n, f"{rng.choice(_GIVEN)}{rng.randrange(100, 1000)}",
-            f"{rng.choice(_FAMILY)}{rng.randrange(10, 1000)}", born, gender,
+            n, given, family, born, gender,
             f"+1408555{rng.randrange(100, 200):04d}",     # the fictional 555-01xx range
             f"{rng.randrange(1, 999)} Sample Avenue", rng.choice((1, 2, 3, None)), None))
     return tuple(out)
@@ -353,6 +368,60 @@ def _payers(db: Session) -> None:
             kind="clearinghouse", adapter="simulated-clearinghouse",
             name="Simulated payer (demo)", environment="test", baa_on_file=False,
             is_active=True)
+    # And the clinic's email (Thulasi on #85, 7506002006): without a `notification` connection
+    # enqueue() answers 503, so nothing can queue an email. The worker maps adapter `email`
+    # (integration/mail.py): the team's addresses through Brevo, any other to Mailpit, and with
+    # no mail route it sends nothing. No secret here: Brevo's key stays in OpenBao.
+    _ensure(db, "integration_endpoint", sid(NOTIFICATION_ENDPOINT, 1), tenant_id=CLINIC_A,
+            kind="notification", adapter="email",
+            name="Email: team via Brevo, others to Mailpit (demo)", environment="test",
+            baa_on_file=False, is_active=True)
+
+
+#: The simulated lab's orderable tests (n, the lab's test code, LOINC, specimen, panel). Each
+#: name and LOINC display is the results seed's (results.SHORT, results.LOINC: the codes NLM's
+#: LOINC data gives, checked there), so a new result reads like the seeded ones. The last is an
+#: imaging study: it also carries SNOMED CT 363679005 (Imaging), which is how the compendium
+#: marks one (it has no category column; contract_mapping.yaml, "Lab compendium").
+LAB_TESTS = ((1, "SIM-A1C", "4548-4", "Whole blood", False),
+             (2, "SIM-UACR", "9318-7", "Urine", False),
+             (3, "SIM-LIPID", "24331-1", "Serum or plasma", True),
+             (4, "SIM-BMP", "24321-2", "Serum or plasma", True),
+             (5, "SIM-CBC", "58410-2", "Whole blood", True),
+             (6, "SIM-CXR", "36643-5", None, False))
+IMAGING_TESTS = frozenset({6})
+
+
+def _simulated_lab(db: Session) -> None:
+    """The demo clinic's lab (Thulasi on #85): the connection a signed order is sent through,
+    Thulasi's simulated lab and imaging center (adapter ``simulated-lab``, which answers only
+    where SIMULATED_PARTNERS is on, never in production; no secret: it needs none), the lab with
+    the results seed's organization as its performer, and its tests. Setup data only: no
+    patient, order or result."""
+    from app.db.seed.results import LAB, LOINC, PERFORMERS, SHORT  # results imports this module
+    starter._set_clinic(db, CLINIC_A)
+    endpoint = _ensure(db, "integration_endpoint", sid(LAB_ENDPOINT, 1), tenant_id=CLINIC_A,
+                       kind="lab", adapter="simulated-lab", name="Simulated lab (demo)",
+                       environment="test", baa_on_file=False, is_active=True)
+    lab_name = dict(PERFORMERS)[LAB]
+    # As the results seed writes it (it skips one that exists), so a filed result names it.
+    _ensure(db, "organization", LAB, tenant_id=CLINIC_A, name=lab_name,
+            type_system=systems.ORGANIZATION_TYPE, type_code="prov")
+    lab = _ensure(db, "lab_provider", sid(LAB_PROVIDER, 1), tenant_id=CLINIC_A, code="SIM-LAB",
+                  name=lab_name, organization_id=LAB, connection_type="direct-hl7",
+                  integration_endpoint_id=endpoint.id, supports_electronic_orders=True,
+                  supports_electronic_results=True, is_active=True)
+    for n, code, loinc, specimen, panel in LAB_TESTS:
+        _ensure(db, "compendium_test", sid(COMPENDIUM_TEST, n), tenant_id=CLINIC_A,
+                lab_provider_id=lab.id, test_code=code, test_name=SHORT[loinc],
+                specimen_type=specimen, is_panel=panel, requires_fasting=False, is_active=True)
+        codes = [(systems.LOINC, loinc, LOINC[loinc])]
+        if n in IMAGING_TESTS:
+            codes.append((systems.SNOMED, *IMAGING_CATEGORY))
+        for k, (system, value, display) in enumerate(codes, start=1):
+            _ensure(db, "compendium_test_code", sid(COMPENDIUM_CODE, n * 10 + k),
+                    tenant_id=CLINIC_A, compendium_test_id=sid(COMPENDIUM_TEST, n),
+                    code_system=system, code=value, display=display)
 
 
 def _consent_requirements(db: Session) -> None:
@@ -362,14 +431,18 @@ def _consent_requirements(db: Session) -> None:
                 effective_date=dt.date(2026, 10, 1))
 
 
-def _patient(db: Session, p: DemoPatient) -> Any:
+def _patient(db: Session, p: DemoPatient, registered: dt.datetime | None = None) -> Any:
+    """``registered``: when the patient was registered, if not now (the history's patients: a
+    week before their first past visit)."""
     row = db.get(M["patient"], sid(PATIENT, p.n))
     if row is not None:
         return row
     mrn = db.execute(text("SELECT system, value FROM admin.next_mrn()")).one()
     pt = M["patient"](id=sid(PATIENT, p.n), tenant_id=CLINIC_A, gender=p.gender,
                       birth_date=p.birth_date, ext_birthsex="F" if p.gender == "female" else "M")
-    if p.history:                       # registered a week before the first past visit
+    if registered is not None:
+        pt.created_at = registered
+    elif p.history:                     # registered a week before the first past visit
         from app.db.seed.history import HISTORY  # history imports this module
         pt.created_at = HISTORY[p.n].visits[0].start - dt.timedelta(days=7)
     pt.identifier = [M["identifier"](id=sid(P_MRN, p.n), system=mrn.system, value=mrn.value,
@@ -447,11 +520,15 @@ def _coverage(db: Session, p: DemoPatient) -> None:
 #: names are #152's (infra/keycloak/reset-demo-users.sh): Keycloak's names are the source of
 #: truth, so a person has one name on every screen and in sign-in (D112).
 DEMO_USERS = (
-    (1, "demo.frontdesk", "bfb3e893-5380-4260-b1b9-420ee3a9e6e4", "Marlo512 Ferreira77", "FD",
+    (1, "demo.frontdesk", "bfb3e893-5380-4260-b1b9-420ee3a9e6e4", "Gloria Reyes", "FD",
      None),
-    (2, "demo.ma", "8474b553-c2bb-4a7b-a098-cc4bfdf5f4ac", "Tobias289 Lindqvist45", "MA", None),
-    (3, "demo.doctor", "490ef6d1-2e36-40ed-88eb-132538695ad9", "Rowan318 Halvorsen64", "MD", 3),
-    (4, "demo.admin", "9a805285-df36-4ce9-abcc-3844ab784dfa", "Sasha627 Brennan52", "ADM", None),
+    (2, "demo.ma", "8474b553-c2bb-4a7b-a098-cc4bfdf5f4ac", "Kevin Tran", "MA", None),
+    (3, "demo.doctor", "490ef6d1-2e36-40ed-88eb-132538695ad9", "Rachel Bennett", "MD", 3),
+    (4, "demo.admin", "9a805285-df36-4ce9-abcc-3844ab784dfa", "Laura Mitchell", "ADM", None),
+    # demo.rn and demo.app (Vimal, #85 7312486435; the Keycloak IDs are Thulasi's, #513). demo.app
+    # is the NP of its own practitioner (the starter's provider 4), so it can create drafts.
+    (5, "demo.rn", "d8a2e2bc-cd5f-4f30-9869-91c0089c4918", "Olivia Bradley", "RN", None),
+    (6, "demo.app", "06d3f1e1-3f3e-4c07-93a3-79c73a1579bf", "Maya Sullivan", "APP", 4),
 )
 #: The patient realm's demo account, and the demo patient whose chart it opens (the visit).
 DEMO_PATIENT_SUBJECT = "8e477695-3ea5-4082-8765-2b8edee9123c"
@@ -598,14 +675,28 @@ def _daily_schedules(db: Session, visits: dict[str, uuid.UUID]) -> None:
     db.flush()
 
 
-#: The demo's AI switches (FRS §3.4, D116): both features on for the demo clinic, so every reset
-#: has the AI on. The clinic switch (tenant.ai_enabled) defaults to true; the kill switch stays
-#: the admin's PUT /ai-settings, and every demo step still works with them off (D108).
+#: The demo's AI switches (FRS §3.4, D116; every feature on for the demo, Vimal's D130 ask on #85,
+#: 7516499175): each on for the demo clinic, so the admin's screen shows every switch on after a
+#: reset, not "never set". The per-role features (D125, migration 0035) store the clinical roles.
+#: The clinic switch (tenant.ai_enabled) defaults to true; the kill switch stays the admin's
+#: PUT /ai-settings, and every demo step still works with them off (D108).
+AI_FEATURES_ON = ("ambient-documentation", "chart-summary", "medication-assistance",
+                  "order-suggestion", "history-search", "assistant")
+CLINICAL_ROLES = ("MD", "APP", "RN", "MA")
+PER_ROLE = frozenset({"history-search", "assistant"})
+
+
 def _ai_features(db: Session) -> None:
+    """Adds a feature's row only when the clinic has none for it (`deploy.sh up` never changes a
+    switch the admin set, D118, and never meets the one-row-per-feature rule)."""
     starter._set_clinic(db, CLINIC_A)
-    for i, feature in enumerate(("ambient-documentation", "chart-summary"), start=1):
-        _ensure(db, "ai_feature_setting", sid(AI_FEATURE, i), tenant_id=CLINIC_A,
-                feature=feature, is_enabled=True)
+    have = set(db.execute(text("SELECT feature FROM admin.ai_feature_setting "
+                               "WHERE tenant_id = :t"), {"t": CLINIC_A}).scalars())
+    for i, feature in enumerate(AI_FEATURES_ON, start=1):
+        if feature not in have:
+            _ensure(db, "ai_feature_setting", sid(AI_FEATURE, i), tenant_id=CLINIC_A,
+                    feature=feature, is_enabled=True,
+                    roles=list(CLINICAL_ROLES) if feature in PER_ROLE else [])
 
 
 def load_demo(db: Session, now: dt.datetime | None = None) -> None:
@@ -613,6 +704,7 @@ def load_demo(db: Session, now: dt.datetime | None = None) -> None:
     reset's time; the clock when None) places today's visits."""
     starter.load_starter(db)                    # checks the environment first
     _payers(db)
+    _simulated_lab(db)
     _consent_requirements(db)
     visits = {code: sid(VISIT, i) for i, (code, *_) in enumerate(starter.VISIT_TYPES, start=1)}
     starts = _todays_starts(now)
