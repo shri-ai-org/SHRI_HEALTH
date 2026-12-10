@@ -9,7 +9,7 @@
  * and the sensitivities, with any allergy on the record beside its drug.
  */
 
-import { ChevronRight, FlaskConical, Microscope, OctagonAlert } from 'lucide-react'
+import { ChevronRight, Microscope, OctagonAlert } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
@@ -20,8 +20,8 @@ import { allergyFor, microFor, type MicroResult, type Susceptibility } from '@/d
 import { useClinical } from '@/store/clinical'
 
 import { useAiActive } from '../state/ai'
-import { EmptyState } from '../ui/EmptyState'
-import { Card, Chip, CountBubble, Diamond, Icon } from '../ui/primitives'
+import { Card, Chip, Diamond, Icon } from '../ui/primitives'
+import { CountBadge, RecordEmpty } from './recordUi'
 import { Segmented } from '../ui/Segmented'
 import { Sparkline } from '../ui/Sparkline'
 import { StatTile } from '../ui/StatTile'
@@ -77,7 +77,7 @@ function Results({ patient: p }: { patient: Patient }) {
         title={
           <span className="inline-flex items-center gap-[10px]">
             Test results
-            <CountBubble className="bg-sh-control">{all.length}</CountBubble>
+            <CountBadge n={all.length} tone="warn" />
           </span>
         }
         right={
@@ -95,14 +95,13 @@ function Results({ patient: p }: { patient: Patient }) {
         headerClassName="flex-wrap gap-y-[10px]"
       >
         {shown.length === 0 ? (
-          <EmptyState
-            icon={FlaskConical}
-            why={
+          <RecordEmpty>
+            {
               all.length === 0
                 ? `No results are on ${p.name}’s record yet. A sample sent from any order would appear here once reported.`
                 : 'Nothing in this group. Choose All to see every result.'
             }
-          />
+          </RecordEmpty>
         ) : (
           <ul aria-label="Test results" className="-mx-[8px] flex flex-col">
             {shown.map((r, i) => (
@@ -133,7 +132,7 @@ function Microbiology({ patient: p }: { patient: Patient }) {
       title={
         <span className="inline-flex items-center gap-[10px]">
           Microbiology
-          <CountBubble className="bg-sh-control">{micro.length}</CountBubble>
+          <CountBadge n={micro.length} tone="warn" />
         </span>
       }
     >
@@ -154,7 +153,7 @@ function MicroLine({ m, allergies, first }: { m: MicroResult; allergies: string[
         <span className="text-[14px] font-semibold text-sh-text">{m.test}</span>
         <Chip word={m.status} tone={m.status === 'Final' ? 'neu' : 'warn'} />
       </div>
-      <p className="mt-[4px] text-[12px] tabular-nums text-sh-text-3">
+      <p className="mt-[4px] text-[13px] tabular-nums text-sh-text-2">
         {m.specimen} · collected {formatDate(m.collectedAt)} {formatTime(m.collectedAt)} · reported {formatDate(m.reportedAt)} {formatTime(m.reportedAt)}
       </p>
       {m.gram && <p className="mt-[8px] text-[13px] text-sh-text-2">{m.gram}</p>}
@@ -172,7 +171,7 @@ function MicroLine({ m, allergies, first }: { m: MicroResult; allergies: string[
                 <span className="min-w-0 text-sh-text">
                   {x.drug}
                   {allergy && (
-                    <span className="ml-[6px] inline-flex items-center gap-[4px] text-[12px] font-medium text-sh-crit-fg">
+                    <span className="ml-[6px] inline-flex items-center gap-[4px] text-[13px] font-medium text-sh-crit-fg">
                       <Icon icon={OctagonAlert} size={12} />
                       {allergy} allergy on record
                     </span>
@@ -184,7 +183,7 @@ function MicroLine({ m, allergies, first }: { m: MicroResult; allergies: string[
           })}
         </ul>
       )}
-      {m.comment && <p className="mt-[8px] text-[12px] text-sh-text-3">{m.comment}</p>}
+      {m.comment && <p className="mt-[8px] text-[13px] text-sh-text-2">{m.comment}</p>}
     </li>
   )
 }
@@ -207,7 +206,7 @@ function ResultLine({ r, reviewed, first }: { r: ResultRow; reviewed: boolean; f
             <ClinicalFlag flag={r.flag} />
             {!reviewed && <Chip word="To review" tone="warn" />}
           </span>
-          <span className="mt-[4px] block text-[12px] tabular-nums text-sh-text-3">
+          <span className="mt-[4px] block text-[13px] tabular-nums text-sh-text-2">
             {formatDate(r.reportedAt)} {formatTime(r.reportedAt)} · range {r.refRange}
             {r.unit ? ` ${r.unit}` : ''}
             {r.priorValue && ` · before ${r.priorValue}`}
@@ -226,7 +225,7 @@ function ResultLine({ r, reviewed, first }: { r: ResultRow; reviewed: boolean; f
           ) : (
             <span className="text-[18px] font-semibold tabular-nums text-sh-text">
               {r.value}
-              {r.unit && <span className="ml-[4px] text-[12px] font-normal text-sh-text-3">{r.unit}</span>}
+              {r.unit && <span className="ml-[4px] text-[13px] font-normal text-sh-text-2">{r.unit}</span>}
             </span>
           )}
           <Icon icon={ChevronRight} size={16} className="text-sh-chev" />

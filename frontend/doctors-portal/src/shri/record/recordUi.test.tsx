@@ -3,6 +3,8 @@ import { ClipboardList } from 'lucide-react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { axeViolations } from '../../../../src/test/axe'
+import type { LabReport } from '../../../shri-health/results'
+import { LabReportCard } from './ApiResults'
 import { AllergyBlock, FlagChip, RECORD_TABLE, RecordEmpty, RecordRow, RecordRows, SectionCard, StatusChip } from './recordUi'
 
 afterEach(cleanup)
@@ -83,5 +85,23 @@ describe('record look', () => {
   it('has no axe violations', async () => {
     render(<Sample />)
     expect(await axeViolations()).toEqual([])
+  })
+})
+
+describe('test result report', () => {
+  const analyte = { id: 'a1', name: 'Hemoglobin A1c', value: '8.1', unit: '%', range: '4.0–5.6', flag: '↑ High', outside: true }
+  const report = { id: 'r1', name: 'Hemoglobin A1c', status: 'final', collectedAt: '2026-11-02T16:00:00Z', analytes: [analyte] } as unknown as LabReport
+
+  it('says a one-test name once, keeps it for screen readers, and shows the flag as a chip', async () => {
+    render(<LabReportCard report={report} />)
+    const header = screen.getByRole('rowheader', { name: 'Hemoglobin A1c' })
+    expect(header.className).toContain('sr-only')
+    expect(screen.getByText('High').className).toContain('sh-tone-warn')
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('keeps each test name visible when a report has several', () => {
+    render(<LabReportCard report={{ ...report, name: 'Lipid panel', analytes: [analyte, { ...analyte, id: 'a2', name: 'LDL cholesterol', flag: undefined }] } as LabReport} />)
+    expect(screen.getByRole('rowheader', { name: 'LDL cholesterol' }).className).toContain('font-semibold')
   })
 })

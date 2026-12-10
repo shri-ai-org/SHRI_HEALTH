@@ -23,10 +23,10 @@ const VALUE_TONE: Record<Tone, string> = {
 export function StatTile({ label, value, sub, tone = 'neu', className }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone; className?: string }) {
   return (
     <Card as="div" className={cn('min-h-[112px] justify-between', className)}>
-      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-2">{label}</p>
+      <p className="text-[13px] font-semibold text-sh-text-2">{label}</p>
       <div>
         <p className={cn('mt-[8px] text-[30px]/none font-semibold tabular-nums tracking-[-0.02em]', VALUE_TONE[tone])}>{value}</p>
-        {sub && <p className="mt-[6px] text-[13px] text-sh-text-3">{sub}</p>}
+        {sub && <p className="mt-[6px] text-[13px] text-sh-text-2">{sub}</p>}
       </div>
     </Card>
   )

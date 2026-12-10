@@ -7,7 +7,7 @@
  * next due. The detail lives on the tabs above.
  */
 
-import { Minus, TrendingDown, TrendingUp, TriangleAlert, Check, type LucideIcon } from 'lucide-react'
+import { Minus, TrendingDown, TrendingUp, TriangleAlert, Check, FileText, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { encounterForPatient } from '@/data/clinical'
@@ -21,7 +21,8 @@ import { STATUS_TONE, useProblemsFor } from '../logic/record'
 import { useAppointments } from '../logic/schedule'
 import { medicationsFor } from '../../../shri-health/medications'
 import { nextOf, pastNotesFor as notesOnServer } from '../../../shri-health/record'
-import { Card, PillTag, StatusPill } from '../ui/primitives'
+import { PillTag, StatusPill } from '../ui/primitives'
+import { SectionCard } from './recordUi'
 
 const VISIT_WORD = { IP: 'Inpatient', OP: 'Clinic', ED: 'ED', TELE: 'Teleconsult' } as const
 
@@ -65,15 +66,16 @@ export function PatientReportCard({ patient: p, className }: { patient: Patient;
       : 'No open visit'
 
   return (
-    <Card
-      titleSize="sm"
+    <SectionCard
+      icon={FileText}
+      tone="accent"
       title={
         <span className="inline-flex flex-wrap items-center gap-[10px]">
           Patient report
           {c && <StatusPill icon={STATUS_ICON[c.status]} word={c.status} tone={STATUS_TONE[c.status]} className="font-semibold" />}
         </span>
       }
-      right={c && <span className="text-[12px] tabular-nums text-sh-text-3">updated {formatDate(c.updatedAt)}</span>}
+      right={c && <span className="text-[13px] tabular-nums text-sh-text-2">updated {formatDate(c.updatedAt)}</span>}
       className={className}
     >
       {/* The lead — the story in two lines. */}
@@ -87,7 +89,7 @@ export function PatientReportCard({ patient: p, className }: { patient: Patient;
         </Fact>
         <Fact label="Problems" sub={problems.length > open.length ? `${problems.length - open.length} resolved` : undefined}>
           {open.length === 0 ? (REAL_API ? 'None open' : 'None coded yet') : open.slice(0, 3).map((x) => x.label).join(' · ')}
-          {open.length > 3 && <span className="text-sh-text-3"> · +{open.length - 3} more</span>}
+          {open.length > 3 && <span className="text-sh-text-2"> · +{open.length - 3} more</span>}
         </Fact>
         <Fact label="Allergies">
           {p.allergies.length === 0 ? (
@@ -95,7 +97,7 @@ export function PatientReportCard({ patient: p, className }: { patient: Patient;
           ) : (
             <span className="flex flex-wrap gap-[6px]">
               {p.allergies.map((a) => (
-                <PillTag key={a} tone="crit" size="xs" icon={TriangleAlert} className="font-semibold">
+                <PillTag key={a} tone="crit" size="sm" icon={TriangleAlert} className="text-[13px] font-semibold">
                   {a}
                 </PillTag>
               ))}
@@ -104,7 +106,7 @@ export function PatientReportCard({ patient: p, className }: { patient: Patient;
         </Fact>
         <Fact label="Prescriptions" sub={meds[0] && `since ${sinceDay(meds[0].since)} · ${meds[0].by}`}>
           {meds.length === 0 ? 'Nothing current' : meds.slice(0, 3).map((m) => [m.drug, m.dose, m.frequency].filter(Boolean).join(' ')).join(' · ')}
-          {meds.length > 3 && <span className="text-sh-text-3"> · +{meds.length - 3} more</span>}
+          {meds.length > 3 && <span className="text-sh-text-2"> · +{meds.length - 3} more</span>}
         </Fact>
         <Fact label="Last note" sub={note && `${formatDate(note.at)} ${formatTime(note.at)} · ${note.by} · ${note.setting}`}>
           {note ? `${note.kind} — ${note.assessment}` : 'Nothing written yet'}
@@ -116,7 +118,7 @@ export function PatientReportCard({ patient: p, className }: { patient: Patient;
                 {next.purpose} · {formatDate(next.at)} {formatTime(next.at)}
               </span>
               {next.status === 'Today' && (
-                <PillTag tone="pend" size="xs" className="font-semibold">
+                <PillTag tone="pend" size="sm" className="text-[13px] font-semibold">
                   Today
                 </PillTag>
               )}
@@ -126,7 +128,7 @@ export function PatientReportCard({ patient: p, className }: { patient: Patient;
           )}
         </Fact>
       </dl>
-    </Card>
+    </SectionCard>
   )
 }
 
@@ -134,9 +136,9 @@ export function PatientReportCard({ patient: p, className }: { patient: Patient;
 function Fact({ label, sub, children }: { label: string; sub?: ReactNode; children: ReactNode }) {
   return (
     <div className="min-w-0 rounded-[14px] bg-sh-inner px-[12px] py-[10px]">
-      <dt className="text-[11px] text-sh-text-3">{label}</dt>
+      <dt className="text-[13px] text-sh-text-2">{label}</dt>
       <dd className="sh-clamp-2 mt-[2px] text-[13px] font-medium text-sh-text">{children}</dd>
-      {sub && <dd className="mt-[2px] truncate text-[11px] tabular-nums text-sh-text-3">{sub}</dd>}
+      {sub && <dd className="mt-[2px] truncate text-[13px] tabular-nums text-sh-text-2">{sub}</dd>}
     </div>
   )
 }
