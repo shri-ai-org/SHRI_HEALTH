@@ -7,7 +7,7 @@ import type { AdministrativeGender, BirthSex, ConsentRequirement, ContactUse, Pa
 import {
   Alert,
   Button,
-  DateInput,
+  DateOfBirthInput,
   Field,
   fieldKey,
   isOverLimit,
@@ -231,7 +231,7 @@ export function RegisterPatientPage() {
           <Field label="First name" required error={errors.given}>{(p) => <TextInput {...p} autoComplete="off" value={form.given} onChange={set('given')} />}</Field>
           <Field label="Last name" required error={errors.family}>{(p) => <TextInput {...p} autoComplete="off" value={form.family} onChange={set('family')} />}</Field>
           <Field label="Preferred name" hint="If they go by another name" error={errors.preferredName}>{(p) => <TextInput {...p} autoComplete="off" value={form.preferredName} onChange={set('preferredName')} />}</Field>
-          <Field label="Date of birth" hint="MM/DD/YYYY" required error={errors.birthDate}>{(p) => <DateInput {...p} value={form.birthDate ?? ''} onValueChange={(v) => update({ birthDate: v })} />}</Field>
+          <Field label="Date of birth" hint="MM/DD/YYYY" required error={errors.birthDate}>{(p) => <DateOfBirthInput label="Date of birth" {...p} value={form.birthDate ?? ''} onValueChange={(v) => update({ birthDate: v })} />}</Field>
           <Field label="Legal sex" hint="As on ID and insurance" error={errors.gender}>
             {(p) => (
               <Select {...p} value={form.gender} onChange={(e) => update({ gender: e.target.value as AdministrativeGender | '' })}>

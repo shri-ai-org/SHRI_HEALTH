@@ -27,7 +27,7 @@ test('finds a patient by last name and date of birth, with their MRN', async ({ 
 
   await page.goto('/patients/search')
   await page.getByLabel('Last name').fill(family)
-  await page.getByLabel('Date of birth').fill(usDate(born))
+  await page.getByRole('textbox', { name: 'Date of birth' }).fill(usDate(born))
   await page.getByRole('button', { name: 'Search' }).click()
 
   const results = page.getByRole('table', { name: 'Search results: 1 patient' })
@@ -49,7 +49,7 @@ test('finds a patient by MRN alone', async ({ page, request }) => {
 test('says so when nobody matches', async ({ page }) => {
   await page.goto('/patients/search')
   await page.getByLabel('Last name').fill(surname())
-  await page.getByLabel('Date of birth').fill(usDate(birthDate()))
+  await page.getByRole('textbox', { name: 'Date of birth' }).fill(usDate(birthDate()))
   await page.getByRole('button', { name: 'Search' }).click()
 
   await expect(page.getByText('No patients found')).toBeVisible()
