@@ -278,7 +278,7 @@ Codes are permanent once released; new codes may be added; meanings never change
 | 409 | `possible-duplicate` | Registration matches existing patients; resend with `"duplicateCheck": "override"` and a reason to proceed | `candidateIds` (IDs only) |
 | 409 | `duplicate-order` | The same lab or imaging test is already active for the patient from the last 7 days; resend with `duplicateOverrideReason` to proceed | `errors` naming `/testId` |
 | 409 | `patient-mismatch` | An imported study's patient name, date of birth or patient ID is missing or doesn't match the chart; resend with `mismatchReason` to proceed (D132) | `mismatchedFields` (`name`, `birthDate`, `identifier`; never the values) |
-| 409 | `duplicate-study` | The image store already holds an imported study's Study Instance UID, on any chart or clinic, entered-in-error included: it never holds two imports under one UID (D132) | `imagingStudyId` only when it is a live study on the same chart |
+| 409 | `duplicate-study` | An imported study's original Study Instance UID is already on a chart in this clinic, not entered-in-error (D132; each import is stored under its own new UIDs, so the check never looks beyond the clinic) | `imagingStudyId` only when it is on the same chart at one of the user's facilities |
 | 409 | `patient-merged` | The patient was merged into another record | `mergedIntoId` |
 | 409 | `idempotency-request-in-progress` | Same key is still being processed (draft-07 §2.7) | — |
 | 409 | `feature-disabled` | AI feature switched off for this clinic or user | `feature` |

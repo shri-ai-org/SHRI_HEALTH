@@ -132,13 +132,17 @@ paths:
         birth and patient ID must match the chart''s name, date of birth and MRN; a field that is missing or different is
         a mismatch, and the request is refused with `409 patient-mismatch` naming the fields (never their values), unless
         it carries `mismatchReason`. The reason is stored with the study and written to the audit row. A study from another
-        facility usually carries that facility''s own patient ID, so it needs a reason. **Duplicates:** the image store never
-        holds two imports under one Study Instance UID, so a UID it already holds is refused with `409 duplicate-study`, whichever
-        chart or clinic it is on and even when that study is entered-in-error. **Then, in the background** (`202`, operation
-        kind `imaging.import`): every file is read, and each must be DICOM of the same study and patient as the first (otherwise
-        the operation fails with `business-rule-violation`, naming the file); the study is sent to the image store (STOW-RS)
-        and its `ImagingStudy` row is written with its Provenance, in one transaction. The operation''s result is the `imaging-study`.
-        If `reportId` is given, it must be one of this patient''s imaging reports.'
+        facility usually carries that facility''s own patient ID, so it needs a reason. **Duplicates are checked within the
+        clinic:** a study whose original Study Instance UID is already on a chart in this clinic, and not entered-in-error,
+        is refused with `409 duplicate-study`. **Each import is stored under its own UIDs:** the study, each series and each
+        instance get new UIDs in the image store (the same mapping in every file of the import, so references between them
+        still hold), and the row keeps the original Study Instance UID for the duplicate check. So two imports never share
+        a study in the image store, whatever their source or clinic, and nothing reveals what another clinic holds. **Then,
+        in the background** (`202`, operation kind `imaging.import`): every file is read, and each must be DICOM of the same
+        study and patient as the first (otherwise the operation fails with `business-rule-violation`, naming the file); the
+        study is sent to the image store (STOW-RS) and its `ImagingStudy` row is written with its Provenance, in one transaction.
+        The operation''s result is the `imaging-study`. If `reportId` is given, it must be one of this patient''s imaging
+        reports.'
       tags:
       - imaging
       x-owner: vimal
@@ -226,10 +230,10 @@ paths:
           $ref: ../components/responses/Conflict.yaml
           description: '409. `patient-mismatch` (the header''s patient name, date of birth or patient ID is missing or doesn''t
             match the chart; `mismatchedFields` names them, never their values; resend with `mismatchReason` and a new Idempotency-Key
-            to import anyway); `duplicate-study` (the image store already holds this Study Instance UID, an entered-in-error
-            study included; `imagingStudyId` names the existing study only when it is on this patient''s chart and not entered-in-error);
-            `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with
-            this Idempotency-Key is still running).'
+            to import anyway); `duplicate-study` (a study with this original Study Instance UID is already on a chart in this
+            clinic and not entered-in-error; `imagingStudyId` names it only when it is on this patient''s chart at one of
+            the user''s facilities); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).'
         '422':
           $ref: ../components/responses/UnprocessableContent.yaml
           description: '422. `validation-failed` (a body field or a parameter is invalid); `file-not-ready` (a file is not
@@ -373,9 +377,9 @@ paths:
       summary: Mark an imaging study entered in error
       description: 'Marks a study imported by mistake (the wrong patient, or the wrong study) entered-in-error with a reason,
         in one transaction with its Provenance (inventory #348; D14, D132). Nothing is deleted: the study stays in the image
-        store and its row is kept for audit, but it leaves the chart and the viewer answers `404` for it at once. Its Study
-        Instance UID still counts as a duplicate, so the image store never holds a second import under it; putting the study
-        on the right chart is a later step.'
+        store and its row is kept for audit, but it leaves the chart and the viewer answers `404` for it at once. Its original
+        Study Instance UID no longer counts as a duplicate, so the study can be imported again to the right chart (as a new
+        import, under new UIDs).'
       tags:
       - imaging
       x-owner: vimal
@@ -963,8 +967,9 @@ components:
           type: string
           pattern: ^[0-9.]{1,64}$
           maxLength: 64
-          description: The Study Instance UID (0020,000D), which the viewer asks for (`StudyInstanceUIDs`). A unique identifier
-            of the study, so it is never logged.
+          description: The Study Instance UID the image store holds this study under, given at import (D132; the original
+            is kept for duplicate checks only). The viewer asks for it (`StudyInstanceUIDs`). A unique identifier of the study,
+            so it is never logged.
           x-phi: identifier
         dicomwebRoot:
           type: string

@@ -33,7 +33,7 @@ export interface ImagingStudy {
   /** Whether the study is on the chart. */
   status: ImagingStudyStatus;
   /**
-     * The Study Instance UID (0020,000D), which the viewer asks for (`StudyInstanceUIDs`). A unique identifier of the study, so it is never logged.
+     * The Study Instance UID the image store holds this study under, given at import (D132; the original is kept for duplicate checks only). The viewer asks for it (`StudyInstanceUIDs`). A unique identifier of the study, so it is never logged.
      * @maxLength 64
      * @pattern ^[0-9.]{1,64}$
      */
