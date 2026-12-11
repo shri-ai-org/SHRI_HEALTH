@@ -677,6 +677,18 @@ def _name(p: Any) -> str:
     return " ".join([*(p.name.given or []), p.name.family]).strip()[:200]
 
 
+async def _try_again(db: AsyncSession, repo: AIRepository, limited: AppError) -> str:
+    """The hourly limit's line, with the time it opens again in the clinic's time zone (from
+    Retry-After); the limit itself is core's (role_features), so no number is written here."""
+    try:
+        wait = int((limited.headers or {}).get("Retry-After", ""))
+    except ValueError:
+        return "history search (the hourly limit is reached: try again later)"
+    at = datetime.now(ZoneInfo(await repo.clinic_time_zone(db))) + timedelta(seconds=wait)
+    return (f"history search (the hourly limit is reached: try again at "
+            f"{at.strftime('%I:%M %p').lstrip('0')})")
+
+
 def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(repository)],
                       ai_model: Annotated[ModelClient, Depends(model)]) -> assistant.HistoryReader:
     """History search in the bubble (D125, D128), with the search bar's own rules: the
@@ -695,9 +707,8 @@ def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(re
             return assistant.HistoryRead(unavailable=("history search (not for your role)",))
         try:
             await gate(request, user)
-        except FeatureRateLimited:
-            return assistant.HistoryRead(unavailable=(
-                "history search (30 an hour: try again later)",))
+        except FeatureRateLimited as limited:
+            return assistant.HistoryRead(unavailable=(await _try_again(db, repo, limited),))
         except Forbidden:
             return assistant.HistoryRead(unavailable=("history search (off for your role)",))
         try:
@@ -714,6 +725,9 @@ def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(re
         found = await repo.suggestion(db, translation)
         content = found.content if found is not None else {}
         filt, unmapped = dict(content.get("filter", {})), list(content.get("unmapped", []))
+        # A near miss is never searched without the clinician's yes (D125): the bubble says it.
+        unmapped += [{"term": f"{s['term']} (did you mean {s['didYouMean']}?)"[:200],
+                      "kind": s["kind"]} for s in content.get("suggestions", [])]
         criteria: dict[str, Any] = {"type": "criteria", "title": "Searched for", "filter": filt,
                                     "unmapped": unmapped[:10]}
         if not any(filt.get(k) for k in _CLINICAL):   # nothing searchable: say so, search nothing
