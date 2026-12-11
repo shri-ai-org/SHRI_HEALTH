@@ -1,8 +1,9 @@
 /**
  * SHRI_HEALTH: the one date-of-birth input for every app (bug 1; moved from the front office's
  * field, Vimal's review of 8 Dec). U.S. MM/DD/YYYY typed as digits only: the slashes fill in after
- * the month and the day, a pasted "04/12/1990" or "04121990" works, and anything but digits is
- * ignored. A calendar button opens a month grid (a bottom sheet on phones, through Modal). It is
+ * the month and the day, and anything but digits is ignored. A pasted "04/12/1990", "04121990" or
+ * ISO "1990-04-12" fills the field; other pasted text is refused and what is typed stays. Editing
+ * in the middle keeps the cursor beside the digit just typed or deleted (Vimal, after #616). A calendar button opens a month grid (a bottom sheet on phones, through Modal). It is
  * marked `data-no-scan`, so the front office's ID-card scanner listener leaves fast typing alone.
  *
  * `onChange` gets yyyy-mm-dd for a real date, '' when empty, and the text as typed while it is not
@@ -12,7 +13,7 @@
  */
 
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useEffect, useRef, useState, type InputHTMLAttributes, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type InputHTMLAttributes, type KeyboardEvent } from 'react'
 
 import { cn } from '../lib/cn'
 import { Button } from './Button'
@@ -36,6 +37,28 @@ export function maskDob(raw: string, deleting = false): string {
   out += digits.slice(2, 4)
   if (digits.length > 4 || (digits.length === 4 && keepSlash)) out += '/'
   return out + digits.slice(4)
+}
+
+/**
+ * Where the cursor goes in masked text: just after its `digits`-th digit, and past a slash that
+ * follows it when typing, so the next digit lands in the next part.
+ */
+export function caretAfterDigits(text: string, digits: number, pastSlash: boolean): number {
+  let pos = 0
+  for (let seen = 0; pos < text.length && seen < digits; pos++) if (/\d/.test(text[pos]!)) seen++
+  if (pastSlash && text[pos] === '/') pos++
+  return pos
+}
+
+/** A pasted whole date (ISO, MM/DD/YYYY or eight digits) as MM/DD/YYYY; null for anything else. */
+export function pastedDob(pasted: string): string | null {
+  const text = pasted.trim()
+  const two = (n: string) => n.padStart(2, '0')
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text)
+  if (m) return `${two(m[2]!)}/${two(m[3]!)}/${m[1]}`
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text)
+  if (m) return `${two(m[1]!)}/${two(m[2]!)}/${m[3]}`
+  return /^\d{8}$/.test(text) ? maskDob(text) : null
 }
 
 function iso(year: number, month: number, day: number): string {
@@ -103,16 +126,54 @@ export function DateOfBirthInput({ id, label, value, onChange, onValueChange, ma
   }
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  // Where the cursor goes after the next render; React's new value would otherwise put it at the end.
+  const caret = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (caret.current !== null && input.current === document.activeElement) input.current?.setSelectionRange(caret.current, caret.current)
+    caret.current = null
+  })
 
   function emit(next: string) {
     onChange?.(next)
     onValueChange?.(next === '' ? '' : ISO.test(next) ? next : null)
   }
 
-  function type(raw: string) {
-    const next = maskDob(raw, raw.length < text.length)
+  /** Mask `raw` and keep the cursor after the same number of digits as at `at` in `raw`. */
+  function apply(raw: string, at: number, deleting: boolean) {
+    const next = maskDob(raw, deleting)
     setText(next)
+    caret.current = caretAfterDigits(next, raw.slice(0, at).replace(/\D/g, '').length, !deleting)
     emit(dobValue(next))
+  }
+
+  function type(event: ChangeEvent<HTMLInputElement>) {
+    let raw = event.target.value
+    let at = event.target.selectionStart ?? raw.length
+    const deleting = raw.length < text.length
+    // Backspace or Delete took only a slash in the middle: take the digit beside it instead.
+    // A slash at the end still just goes, so backspace can go back over it.
+    if (deleting && at < raw.length && raw.replace(/\D/g, '') === text.replace(/\D/g, '')) {
+      const kind = (event.nativeEvent as InputEvent).inputType
+      if (kind === 'deleteContentBackward' && at > 0) {
+        at -= 1
+        raw = raw.slice(0, at) + raw.slice(at + 1)
+      } else if (kind === 'deleteContentForward') raw = raw.slice(0, at) + raw.slice(at + 1)
+    }
+    apply(raw, at, deleting)
+  }
+
+  function paste(event: ClipboardEvent<HTMLInputElement>) {
+    event.preventDefault()
+    const pasted = event.clipboardData.getData('text')
+    const whole = pastedDob(pasted)
+    if (whole) return apply(whole, whole.length, false)
+    // Part of a date (digits, maybe slashes) goes in at the cursor; anything else is refused.
+    if (!/^[\d/]+$/.test(pasted.trim())) return
+    const { selectionStart: start, selectionEnd: end } = event.currentTarget
+    const from = start ?? text.length
+    const raw = text.slice(0, from) + pasted.trim() + text.slice(end ?? from)
+    apply(raw, from + pasted.trim().length, false)
   }
 
   function pick(date: string) {
@@ -140,7 +201,9 @@ export function DateOfBirthInput({ id, label, value, onChange, onValueChange, ma
           data-no-scan=""
           placeholder="MM/DD/YYYY"
           maxLength={10}
-          onChange={(event) => type(event.target.value)}
+          ref={input}
+          onChange={type}
+          onPaste={paste}
           className={cn(inputClass, 'pr-14 tabular-nums sm:pr-12', className)}
         />
         <button
