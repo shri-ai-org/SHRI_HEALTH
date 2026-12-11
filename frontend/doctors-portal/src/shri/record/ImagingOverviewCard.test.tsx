@@ -7,7 +7,7 @@ import { axeViolations } from '../../../../src/test/axe'
 import { PATIENTS } from '@/data/kit'
 import type { ImagingReportRow, ReadList } from '../../../shri-health/results'
 import { useImaging } from '../state/imaging'
-import { ImagingOverviewCard } from './ImagingOverviewCard'
+import { ImagingOverviewCard, studyType } from './ImagingOverviewCard'
 
 // Synthetic report and an opaque test URL; no image file is added (D12).
 const IMAGE = { id: 'img-1', caption: 'Lumbar spine MRI, sagittal T2', label: 'Sagittal T2', contentType: 'image/png', sizeBytes: 1200 }
@@ -56,6 +56,26 @@ describe('ImagingOverviewCard', () => {
     expect(screen.getByText('MR lumbar spine without contrast').className).toContain('font-semibold')
     expect(screen.getByText('Illustrative image')).toBeTruthy()
     expect(await axeViolations()).toEqual([])
+  })
+
+  it('is the report viewer: the image button first, then the study, its type, who and when, and the impression', async () => {
+    renderCard()
+    expect(screen.getByRole('heading', { name: 'Report viewer' })).toBeTruthy()
+    const button = await screen.findByRole('button', { name: 'Open MR lumbar spine without contrast in the viewer' })
+    const study = screen.getByText('MR lumbar spine without contrast')
+    // The image comes before the study's name in reading order.
+    expect(button.compareDocumentPosition(study) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('MRI')).toBeTruthy()
+    expect(screen.getByText(/Dev Radiologist/).className).toContain('text-sh-text-2')
+    expect(screen.getByText('Degenerative disc disease at L4-L5.')).toBeTruthy()
+  })
+
+  it('reads the study type from the name only when it starts with one', () => {
+    expect(studyType('CT head without contrast')).toBe('CT')
+    expect(studyType('MR lumbar spine')).toBe('MRI')
+    expect(studyType('XR chest 2 views')).toBe('X-ray')
+    expect(studyType('Ultrasound abdomen')).toBe('Ultrasound')
+    expect(studyType('Lumbar spine study')).toBeUndefined()
   })
 
   it('says so in one line when there is no report', () => {

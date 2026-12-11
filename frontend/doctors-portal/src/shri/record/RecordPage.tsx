@@ -5,11 +5,10 @@
  * and the patient's report, with each part of the record one tab away.
  *
  * Banner → header → tabs → cards. Every card is on every record, in the same
- * place — row one 5:4:4 (viewer · vitals over AI insights · results), row two
- * 1:1 (trend · patient report) — so the page never reflows between patients:
- * a card with nothing to show keeps its size and header and says so. Below
- * `lg` everything stacks. The AI card sits under Vitals and takes the height
- * the row already has, scrolling inside, rather than stretching the row.
+ * place — row one 5:4:4 (report viewer · vitals · test results, tops aligned),
+ * then the chart at a glance, then AI insights · notes and trend · patient
+ * report, each row 1:1. One 16px gap between every card; each card is as tall
+ * as its content. Two columns from `sm`, one on a phone, the viewer first.
  */
 
 import { BedDouble, Clock, DoorOpen, Stethoscope, Video } from 'lucide-react'
@@ -113,26 +112,24 @@ function Hub({ patient: p }: { patient: Patient }) {
   const series = useTrendSeries(p)
   return (
     <>
-      {/* SHRI_HEALTH: with the API, the chart at a glance first (item 4, #85). */}
-      {REAL_API && <GlanceCard patient={p} />}
-      {/* The first screen: the scan, the vitals and the AI's flags, and how the results fall — none of them below the fold. */}
-      <div className="grid grid-cols-1 gap-[16px] lg:grid-cols-[5fr_4fr_4fr]">
-        {/* SHRI_HEALTH: with the API, the latest imaging report's impression as text (no images behind it). */}
+      {/* Row one, as in the mock: the report viewer, vitals and test results side by side, tops aligned and each
+          as tall as its content. Two columns on a tablet (vitals over results beside the viewer), one on a phone. */}
+      <div className="grid grid-cols-1 items-start gap-[16px] sm:grid-cols-2 lg:grid-cols-[5fr_4fr_4fr]">
+        {/* SHRI_HEALTH: with the API, the latest imaging report with its illustrative image. */}
         {REAL_API ? <ImagingOverviewCard patient={p} /> : <ReportCard patient={p} />}
-        <div className="flex min-w-0 flex-col gap-[16px]">
+        <div className="flex min-w-0 flex-col gap-[16px] lg:contents">
           <VitalsCard patient={p} />
-          {/* Beside the other two it takes the row's height without setting it, and scrolls inside; never below a readable 260px. */}
-          <div className="flex min-h-0 flex-col lg:h-0 lg:min-h-[260px] lg:grow">
-            <InsightsCard patient={p} className="min-h-0 flex-1" />
-          </div>
-        </div>
-        {/* Test results as tall as its content (capped, scrolling inside), and the patient's notes in the rest of the column. */}
-        <div className="flex min-w-0 flex-col gap-[16px]">
           {REAL_API ? <ApiResultsCard patient={p} className="lg:max-h-[340px]" /> : <ResultsCard patient={p} className="lg:max-h-[340px]" />}
-          <div className="flex min-h-0 flex-col lg:h-0 lg:min-h-[240px] lg:grow">
-            <NotesCard patient={p} className="min-h-0 flex-1" />
-          </div>
         </div>
+      </div>
+
+      {/* SHRI_HEALTH: with the API, the chart at a glance second (item 4, #85). */}
+      {REAL_API && <GlanceCard patient={p} />}
+
+      {/* The AI's readings and the patient's notes, as before, each as tall as its content. */}
+      <div className="grid grid-cols-1 items-start gap-[16px] lg:grid-cols-2">
+        <InsightsCard patient={p} className="lg:max-h-[420px]" />
+        <NotesCard patient={p} className="lg:max-h-[420px]" />
       </div>
 
       {/* Below: the one trend that matters, and the patient's report. */}

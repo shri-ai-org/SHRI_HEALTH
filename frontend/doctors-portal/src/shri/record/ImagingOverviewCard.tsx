@@ -29,6 +29,17 @@ import { RecordEmpty, SectionCard, StatusChip } from './recordUi'
 
 const when = (at?: string) => (at ? formatClinicDateTime(at) : 'date not recorded')
 
+/** The study type, read from the study's name when it starts with one (no field for it in the API); otherwise none. */
+const TYPES: [RegExp, string][] = [
+  [/^CT\b/i, 'CT'],
+  [/^(MRI?|MR)\b/i, 'MRI'],
+  [/^(XR|X-ray)\b/i, 'X-ray'],
+  [/^(US|Ultrasound)\b/i, 'Ultrasound'],
+]
+export function studyType(name: string): string | undefined {
+  return TYPES.find(([re]) => re.test(name.trim()))?.[1]
+}
+
 /** Crisp pixels for small illustrative images, never a colour change. */
 const CRISP = '[image-rendering:pixelated]'
 
@@ -70,7 +81,7 @@ export function ImagingOverviewCard({ patient: p, className }: { patient: Patien
 
   return (
     <SectionCard
-      title="Imaging"
+      title="Report viewer"
       icon={ScanLine}
       tone="accent"
       right={report ? <TextLink onClick={() => navigate(recordPath(p, 'reports'))}>See all</TextLink> : undefined}
@@ -81,31 +92,33 @@ export function ImagingOverviewCard({ patient: p, className }: { patient: Patien
       ) : !report ? (
         <RecordEmpty>No imaging reports yet.</RecordEmpty>
       ) : (
-        <div className="flex flex-col gap-[16px] sm:flex-row sm:items-start">
+        // The mock's report viewer: the image big on top, then the study, its type, who and when, and the impression.
+        <div className="flex flex-col gap-[12px]">
           {canView(report) ? (
-            <div className="shrink-0 sm:w-[180px]">
+            <div>
               {load.state === 'ready' ? (
                 <button
                   type="button"
                   onClick={() => setOpen(true)}
                   aria-label={`Open ${report.name} in the viewer`}
-                  className="flex aspect-[3/4] w-full min-w-[150px] items-center justify-center overflow-hidden rounded-[16px] bg-black outline-offset-2 transition-shadow duration-150 hover:shadow-[0_0_0_3px_var(--accent)] focus-visible:outline-2 focus-visible:outline-sh-accent"
+                  className="flex aspect-[3/4] max-h-[520px] w-full items-center justify-center overflow-hidden rounded-[16px] bg-black outline-offset-2 transition-shadow duration-150 hover:shadow-[0_0_0_3px_var(--accent)] focus-visible:outline-2 focus-visible:outline-sh-accent"
                 >
                   <img src={load.loaded[0]!.src} alt={load.loaded[0]!.image.caption ?? report.name} onError={onImageError} className={`h-full w-full object-contain ${CRISP}`} />
                 </button>
               ) : load.state === 'error' ? (
                 <p className="text-[13px] text-sh-text-2">The image couldn't be loaded.</p>
               ) : (
-                <Skeleton className="aspect-[3/4] w-full min-w-[150px] rounded-[16px]" />
+                <Skeleton className="aspect-[3/4] max-h-[520px] w-full rounded-[16px]" />
               )}
               <p className="mt-[8px] text-[13px] text-sh-text-2">
                 <span className="font-semibold text-sh-text">{ILLUSTRATIVE}</span>, not diagnostic
               </p>
             </div>
           ) : null}
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0">
             <p className="flex flex-wrap items-center gap-[8px]">
               <span className="text-[15px]/[1.3] font-semibold text-sh-text">{report.name}</span>
+              {studyType(report.name) && <StatusChip word={studyType(report.name)!} tone="neu" />}
               {report.status !== 'final' && <StatusChip word={report.status} tone={report.status === 'amended' || report.status === 'corrected' ? 'warn' : 'neu'} />}
             </p>
             <p className="mt-[2px] text-[13px] tabular-nums text-sh-text-2">
