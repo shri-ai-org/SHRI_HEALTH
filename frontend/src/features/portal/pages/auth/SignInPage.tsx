@@ -30,7 +30,7 @@ export function SignInPage({ reason, onDemoSignIn }: { reason?: SignedOutReason 
   return (
     <AuthLayout title="Sign in" intro="Welcome. Sign in to see your health information.">
       <div className="space-y-4">
-        {reason === 'expired' ? <Alert tone="info" title="You were signed out after 15 minutes without activity, to protect your information." /> : null}
+        {reason === 'expired' ? <Alert tone="info" title="For your privacy, you were signed out after a period of inactivity or at the end of your session." /> : null}
         {reason === 'ended' ? <Alert tone="info" title="Your session has ended. Please sign in again." /> : null}
         {reason === 'signed-out' ? <Alert tone="success" title="You have signed out." /> : null}
 

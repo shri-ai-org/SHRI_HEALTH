@@ -138,7 +138,7 @@ describe('IdleTimeoutWarning', () => {
     expect(onExpired).toHaveBeenCalledTimes(1)
   })
 
-  it('warns 60 seconds before idle logout (at 9 of 10 minutes, D129), counts down and expires', async () => {
+  it('warns 60 seconds before the idle expiry the server sets (D129), counts down and expires', async () => {
     vi.useFakeTimers()
     const start = Date.parse('2026-11-03T14:00:00Z')
     let clock = start
