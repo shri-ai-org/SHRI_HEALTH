@@ -101,14 +101,14 @@ export function ImagingOverviewCard({ patient: p, className }: { patient: Patien
                   type="button"
                   onClick={() => setOpen(true)}
                   aria-label={`Open ${report.name} in the viewer`}
-                  className="flex aspect-[3/4] max-h-[520px] w-full items-center justify-center overflow-hidden rounded-[16px] bg-black outline-offset-2 transition-shadow duration-150 hover:shadow-[0_0_0_3px_var(--accent)] focus-visible:outline-2 focus-visible:outline-sh-accent"
+                  className="flex h-[300px] w-full items-center justify-center overflow-hidden rounded-[16px] bg-black sm:h-[360px] outline-offset-2 transition-shadow duration-150 hover:shadow-[0_0_0_3px_var(--accent)] focus-visible:outline-2 focus-visible:outline-sh-accent"
                 >
                   <img src={load.loaded[0]!.src} alt={load.loaded[0]!.image.caption ?? report.name} onError={onImageError} className={`h-full w-full object-contain ${CRISP}`} />
                 </button>
               ) : load.state === 'error' ? (
                 <p className="text-[13px] text-sh-text-2">The image couldn't be loaded.</p>
               ) : (
-                <Skeleton className="aspect-[3/4] max-h-[520px] w-full rounded-[16px]" />
+                <Skeleton className="h-[300px] w-full rounded-[16px] sm:h-[360px]" />
               )}
               <p className="mt-[8px] text-[13px] text-sh-text-2">
                 <span className="font-semibold text-sh-text">{ILLUSTRATIVE}</span>, not diagnostic
