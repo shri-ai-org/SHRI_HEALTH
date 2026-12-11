@@ -33,6 +33,21 @@ async def test_a_fixed_window_then_the_wait() -> None:
     assert await store.hit("s", "k", 2, 60) is None  # a new window
 
 
+async def test_a_refused_hit_is_not_counted_and_peek_never_counts() -> None:
+    clock = Clock()
+    store = MemoryLimitStore(clock)
+    assert await store.peek("s", "k", 2, 60) is None
+    assert [await store.hit("s", "k", 2, 60) for _ in range(2)] == [None, None]
+    assert await store.peek("s", "k", 2, 60) == 60
+    for _ in range(5):
+        assert await store.hit("s", "k", 2, 60) == 60
+    clock.now += 30
+    assert await store.peek("s", "k", 2, 60) == 30
+    clock.now += 30
+    assert [await store.peek("s", "k", 2, 60) for _ in range(5)] == [None] * 5
+    assert [await store.hit("s", "k", 2, 60) for _ in range(2)] == [None, None]
+
+
 async def test_a_claim_is_single_use_except_for_its_own_retry() -> None:
     clock = Clock()
     store = MemoryLimitStore(clock)
@@ -131,6 +146,9 @@ class SpyStore:
 
     async def hit(self, scope: str, key: str, limit: int, window_s: int) -> int | None:
         self.hits.append((scope, key, limit, window_s))
+        return None
+
+    async def peek(self, scope: str, key: str, limit: int, window_s: int) -> int | None:
         return None
 
     async def claim_once(self, kind: str, key: str, owner: str | None,
