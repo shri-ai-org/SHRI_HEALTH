@@ -99,6 +99,12 @@ server {
         proxy_pass http://api:8000;
     }
 
+    # Every portal page load reads the session (GET only): no sign-in limit on it, or a few page
+    # loads a minute from one office IP answer 429. Sign-in, demo sign-in, refresh and logout keep it.
+    location = /api/v1/portal/auth/session {
+        proxy_pass http://api:8000;
+    }
+
     location ^~ /api/v1/portal/auth/ {
         limit_req zone=portal_sign_in burst=10 nodelay;
         error_page 429 = @rate_limited;
