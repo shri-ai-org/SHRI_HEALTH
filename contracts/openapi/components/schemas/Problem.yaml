@@ -91,6 +91,22 @@ properties:
     $ref: './Id.yaml'
     description: The file that is not ready, for `file-not-ready`.
     x-phi: internal-id
+  mismatchedFields:
+    description: >-
+      Which of the study's patient details are missing or don't match the chart, for `patient-mismatch` (D132): the
+      field names only, never their values.
+    type: array
+    minItems: 1
+    maxItems: 3
+    uniqueItems: true
+    items:
+      type: string
+      enum: [name, birthDate, identifier]
+    x-phi: none
+  imagingStudyId:
+    $ref: './Id.yaml'
+    description: The study already on this patient's chart, for `duplicate-study` (absent when it is on file elsewhere).
+    x-phi: internal-id
   maxBytes:
     description: The size limit, for `payload-too-large`.
     type: integer

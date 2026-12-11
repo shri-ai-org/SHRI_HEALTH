@@ -93,6 +93,9 @@ tags:
   description: Patient portal, under /portal (P1; D83-D89). The patient comes from the portal session, never the request;
     each operation keeps its owning module's x-owner.
   x-owner: vimal
+- name: imaging
+  description: Imaging studies (DICOM) on the chart, their import, and the DICOMweb proxy the viewer reads (D132).
+  x-owner: vimal
 paths:
   /auth/login:
     $ref: 'modules/platform.yaml#/paths/~1auth~1login'
@@ -336,6 +339,22 @@ paths:
     $ref: 'modules/orders.yaml#/paths/~1referrals'
   /referrals/{referralId}/status:
     $ref: 'modules/orders.yaml#/paths/~1referrals~1{referralId}~1status'
+  /patients/{patientId}/imaging-studies:
+    $ref: 'modules/imaging.yaml#/paths/~1patients~1{patientId}~1imaging-studies'
+  /patients/{patientId}/imaging-study-imports:
+    $ref: 'modules/imaging.yaml#/paths/~1patients~1{patientId}~1imaging-study-imports'
+  /imaging-studies/{imagingStudyId}:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}'
+  /imaging-studies/{imagingStudyId}/entered-in-error:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1entered-in-error'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies~1{studyInstanceUid}~1series'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/metadata:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies~1{studyInstanceUid}~1series~1{seriesInstanceUid}~1metadata'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/instances/{sopInstanceUid}/frames/{frameList}:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies~1{studyInstanceUid}~1series~1{seriesInstanceUid}~1instances~1{sopInstanceUid}~1frames~1{frameList}'
   /patients/{patientId}/allergies:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1allergies'
   /patients/{patientId}/allergies/{allergyId}:
@@ -717,6 +736,10 @@ components:
       $ref: 'components/examples/ProblemInvalidCursor.yaml'
     ProblemPatientMerged:
       $ref: 'components/examples/ProblemPatientMerged.yaml'
+    ProblemPatientMismatch:
+      $ref: 'components/examples/ProblemPatientMismatch.yaml'
+    ProblemDuplicateStudy:
+      $ref: 'components/examples/ProblemDuplicateStudy.yaml'
     ProblemBreakGlassRequired:
       $ref: 'components/examples/ProblemBreakGlassRequired.yaml'
     ProblemConflictPossibleDuplicate:

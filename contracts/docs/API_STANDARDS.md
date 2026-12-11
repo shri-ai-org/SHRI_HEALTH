@@ -45,10 +45,10 @@ Values used in more than one rule are defined once here.
 | Item | Rule | Example |
 |---|---|---|
 | Language | U.S. English in every identifier and description | `favorites`, `license` (VD-G9) |
-| Paths | Lowercase kebab-case, plural nouns, at most two levels of nesting below a top-level resource | `/patients/{patientId}/coverages/{coverageId}` (VG Step 1) |
+| Paths | Lowercase kebab-case, plural nouns, at most two levels of nesting below a top-level resource. **Exception:** the DICOMweb proxy under `/imaging-studies/{imagingStudyId}/dicomweb/` follows the DICOMweb path layout (DICOM PS3.18), which the viewer builds itself (D132) | `/patients/{patientId}/coverages/{coverageId}` (VG Step 1) |
 | Actions | `POST /<collection>/{id}/<verb>` in kebab-case | `POST /appointments/{appointmentId}/check-in` (VG Step 1) |
 | Search with PHI | `POST /<collection>/search` | `POST /patients/search` (VD-G2) |
-| Path parameters | camelCase, named after the resource: `{patientId}`, never bare `{id}` in the contract | **PROPOSED**: avoids ambiguity in nested paths and generated code |
+| Path parameters | camelCase, named after the resource: `{patientId}`, never bare `{id}` in the contract. Under `/dicomweb/` only: the DICOM UIDs `{studyInstanceUid}`, `{seriesInstanceUid}`, `{sopInstanceUid}` (pattern `^[0-9.]{1,64}$`) and `{frameList}` (D132) | **PROPOSED**: avoids ambiguity in nested paths and generated code |
 | JSON properties and query parameters | camelCase | `birthDate`, `nextCursor`. **Agreed (Minalini, M1)**: matches TypeScript and FHIR JSON; Pydantic aliases it on the Python side |
 | Timestamps | End in `At` | `createdAt`, `signedAt` |
 | Dates | End in `Date` | `birthDate`, `serviceDate` |
@@ -162,6 +162,7 @@ Code system URIs (FHIR canonical):
 | Errors | `application/problem+json` (RFC 9457) |
 | Event stream | `text/event-stream` |
 | File content | Never through `/api/v1`; through the file service (§15) |
+| DICOMweb proxy (D132) | `application/dicom+json` (QIDO-RS and metadata) and `multipart/related` (frames), only under `/imaging-studies/{imagingStudyId}/dicomweb/`; errors stay `application/problem+json`. The path below `/dicomweb/` and the query string are never logged |
 
 ### 7.2 Shape rules
 
@@ -276,6 +277,8 @@ Codes are permanent once released; new codes may be added; meanings never change
 | 409 | `booking-conflict` | Slot taken or overlaps another appointment | — |
 | 409 | `possible-duplicate` | Registration matches existing patients; resend with `"duplicateCheck": "override"` and a reason to proceed | `candidateIds` (IDs only) |
 | 409 | `duplicate-order` | The same lab or imaging test is already active for the patient from the last 7 days; resend with `duplicateOverrideReason` to proceed | `errors` naming `/testId` |
+| 409 | `patient-mismatch` | An imported study's patient name, date of birth or patient ID is missing or doesn't match the chart; resend with `mismatchReason` to proceed (D132) | `mismatchedFields` (`name`, `birthDate`, `identifier`; never the values) |
+| 409 | `duplicate-study` | An imported study's Study Instance UID is already on file (D132) | `imagingStudyId` when it is on the same chart |
 | 409 | `patient-merged` | The patient was merged into another record | `mergedIntoId` |
 | 409 | `idempotency-request-in-progress` | Same key is still being processed (draft-07 §2.7) | — |
 | 409 | `feature-disabled` | AI feature switched off for this clinic or user | `feature` |
@@ -359,7 +362,7 @@ Additional rules:
 | Response | `202 Accepted`, `Location: /api/v1/operations/{operationId}`, body = `Operation` |
 | Operation | `{ id, kind, status, createdAt, updatedAt, completedAt?, result?: { type, id }, error?: Problem }` |
 | `status` | `queued` → `running` → `succeeded` \| `failed` \| `cancelled` |
-| `kind` | `ai.transcription`, `ai.note-draft`, `ai.chart-summary`, `eligibility.check`, `encounter.after-visit-summary`, `export`, `ccda.import`, `ccda.export`, `onboarding.import`, `medication-history.fetch`, `file.scan`. The list grows with each batch; clients treat an unknown kind as generic long-running work (§6.5) |
+| `kind` | `ai.transcription`, `ai.note-draft`, `ai.chart-summary`, `eligibility.check`, `encounter.after-visit-summary`, `export`, `ccda.import`, `ccda.export`, `onboarding.import`, `medication-history.fetch`, `file.scan`, `imaging.import` (D132). The list grows with each batch; clients treat an unknown kind as generic long-running work (§6.5) |
 | Result | A reference only; the client GETs the result resource with its normal permission |
 | Polling | `GET /operations/{operationId}` with `Retry-After` while unfinished |
 | Push | Event `operation.completed` to the requesting user over Server-Sent Events (EVENTS.md) |
