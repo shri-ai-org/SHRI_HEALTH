@@ -92,7 +92,7 @@ export interface Problem {
      * @maxItems 3
      */
   mismatchedFields?: ProblemMismatchedFieldsItem[];
-  /** The study already on this patient's chart, for `duplicate-study` (absent when it is on file elsewhere). */
+  /** The study already on this patient's chart, for `duplicate-study`; absent when the UID is held for another chart or clinic, or by an entered-in-error study. */
   imagingStudyId?: Id;
   /**
      * The size limit, for `payload-too-large`.

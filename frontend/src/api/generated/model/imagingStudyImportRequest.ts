@@ -26,6 +26,8 @@ export interface ImagingStudyImportRequest {
      * @maxItems 2000
      */
   fileIds: Id[];
+  /** The facility the study is kept at: one of the user's. Required for a user who works at several facilities; otherwise their own. */
+  facilityId?: Id;
   /** The imaging report the study belongs to, if any; one of this patient's. */
   reportId?: Id;
   /**

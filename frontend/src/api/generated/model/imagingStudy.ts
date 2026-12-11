@@ -28,6 +28,8 @@ export interface ImagingStudy {
   id: Id;
   /** The patient. */
   patientId: Id;
+  /** The facility the study is kept at; only users who work there see it. */
+  facilityId: Id;
   /** Whether the study is on the chart. */
   status: ImagingStudyStatus;
   /**

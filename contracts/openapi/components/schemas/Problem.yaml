@@ -105,7 +105,9 @@ properties:
     x-phi: none
   imagingStudyId:
     $ref: './Id.yaml'
-    description: The study already on this patient's chart, for `duplicate-study` (absent when it is on file elsewhere).
+    description: >-
+      The study already on this patient's chart, for `duplicate-study`; absent when the UID is held for another chart or
+      clinic, or by an entered-in-error study.
     x-phi: internal-id
   maxBytes:
     description: The size limit, for `payload-too-large`.

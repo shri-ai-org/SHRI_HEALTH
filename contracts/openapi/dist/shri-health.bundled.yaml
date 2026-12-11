@@ -13753,7 +13753,7 @@ paths:
     get:
       operationId: listPatientImagingStudies
       summary: List a patient's imaging studies
-      description: 'A patient''s imaging studies (DICOM: X-ray, CT, MRI, ultrasound, mammography, photographs), newest first by study time, then by ID (inventory #346; D132). Each is a summary: open one with `getImagingStudy`, which starts the viewing. A study at one of the clinic''s facilities is listed only if the user works there; a study from outside (no facility) follows the chart check only. Entered-in-error studies are left out unless asked for, and are never shown in the viewer. `reportId` lists only the studies of one imaging report (the report''s "Open images").'
+      description: 'A patient''s imaging studies (DICOM: X-ray, CT, MRI, ultrasound, mammography, photographs), newest first by study time, then by ID (inventory #346; D132). Each is a summary: open one with `getImagingStudy`, which starts the viewing. Every study is kept at one of the clinic''s facilities, and only the studies at the user''s facilities are listed (SECURITY_MODEL §5.1). Entered-in-error studies are left out unless asked for, and are never shown in the viewer. `reportId` lists only the studies of one imaging report (the report''s "Open images").'
       tags:
         - imaging
       x-owner: vimal
@@ -13803,6 +13803,7 @@ paths:
                     items:
                       - id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
                         patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
                         status: available
                         modalities:
                           - CT
@@ -13813,6 +13814,7 @@ paths:
                         reportId: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d
                       - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
                         patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
                         status: available
                         modalities:
                           - MG
@@ -13852,7 +13854,7 @@ paths:
     post:
       operationId: createImagingStudyImport
       summary: Import an imaging study to a chart
-      description: 'Adds one DICOM study to the patient''s chart, from a lab or the patient''s previous facility (inventory #349; D132). **Before this call** the screen uploads each DICOM file through the file service with purpose `dicom-import`, which scans it with ClamAV in quarantine (API_STANDARDS §15, D105); only `clean` files the same user uploaded in this clinic are accepted (`422 file-not-ready` otherwise). **Checked now, before anything is stored:** the first file''s DICOM header names one study (Study Instance UID) and one patient. **Patient match:** the header''s patient name, date of birth and patient ID must match the chart''s name, date of birth and MRN; a field that is missing or different is a mismatch, and the request is refused with `409 patient-mismatch` naming the fields (never their values), unless it carries `mismatchReason`. The reason is stored with the study and written to the audit row. A study from another facility usually carries that facility''s own patient ID, so it needs a reason. **Duplicates:** a study whose Study Instance UID is already on file is refused with `409 duplicate-study`; a study marked entered-in-error doesn''t count. **Then, in the background** (`202`, operation kind `imaging.import`): every file is read, and each must be DICOM of the same study and patient as the first (otherwise the operation fails with `business-rule-violation`, naming the file); the study is sent to the image store (STOW-RS) and its `ImagingStudy` row is written with its Provenance, in one transaction. The operation''s result is the `imaging-study`. If `reportId` is given, it must be one of this patient''s imaging reports; the study''s facility is the report''s, and a study with no report has none.'
+      description: 'Adds one DICOM study to the patient''s chart, from a lab or the patient''s previous facility (inventory #349; D132). **Before this call** the screen uploads each DICOM file through the file service with purpose `dicom-import`, which scans it with ClamAV in quarantine (API_STANDARDS §15, D105); only `clean` files the same user uploaded in this clinic are accepted (`422 file-not-ready` otherwise). **Facility:** the study is kept at `facilityId`, which must be one of the user''s facilities; it may be left out only by a user who works at exactly one, whose facility it then is. A linked report must be at the same facility. **Checked now, before anything is stored:** the first file''s DICOM header names one study (Study Instance UID) and one patient. **Patient match:** the header''s patient name, date of birth and patient ID must match the chart''s name, date of birth and MRN; a field that is missing or different is a mismatch, and the request is refused with `409 patient-mismatch` naming the fields (never their values), unless it carries `mismatchReason`. The reason is stored with the study and written to the audit row. A study from another facility usually carries that facility''s own patient ID, so it needs a reason. **Duplicates:** the image store never holds two imports under one Study Instance UID, so a UID it already holds is refused with `409 duplicate-study`, whichever chart or clinic it is on and even when that study is entered-in-error. **Then, in the background** (`202`, operation kind `imaging.import`): every file is read, and each must be DICOM of the same study and patient as the first (otherwise the operation fails with `business-rule-violation`, naming the file); the study is sent to the image store (STOW-RS) and its `ImagingStudy` row is written with its Provenance, in one transaction. The operation''s result is the `imaging-study`. If `reportId` is given, it must be one of this patient''s imaging reports.'
       tags:
         - imaging
       x-owner: vimal
@@ -13883,6 +13885,7 @@ paths:
                   fileIds:
                     - 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
                     - 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                  facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
                   reportId: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d
               outsideStudy:
                 summary: An outside study, patient ID confirmed
@@ -13930,13 +13933,13 @@ paths:
           description: 403. `permission-denied` (the role lacks `imaging-studies:import`); `csrf-check-failed` (missing or wrong CSRF header or Origin); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
         '404':
           $ref: '#/components/responses/NotFound'
-          description: 404. `not-found` (no such patient in this clinic).
+          description: 404. `not-found` (no such patient in this clinic, or `facilityId` is not one of the user's facilities).
         '409':
           $ref: '#/components/responses/Conflict'
-          description: 409. `patient-mismatch` (the header's patient name, date of birth or patient ID is missing or doesn't match the chart; `mismatchedFields` names them, never their values; resend with `mismatchReason` and a new Idempotency-Key to import anyway); `duplicate-study` (this Study Instance UID is already on file; `imagingStudyId` names the existing study when it is on this patient's chart); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+          description: 409. `patient-mismatch` (the header's patient name, date of birth or patient ID is missing or doesn't match the chart; `mismatchedFields` names them, never their values; resend with `mismatchReason` and a new Idempotency-Key to import anyway); `duplicate-study` (the image store already holds this Study Instance UID, an entered-in-error study included; `imagingStudyId` names the existing study only when it is on this patient's chart and not entered-in-error); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-          description: '422. `validation-failed` (a body field or a parameter is invalid); `file-not-ready` (a file is not `clean`, has another purpose than `dicom-import`, was uploaded by someone else, or belongs to another clinic: `fileId` names it); `business-rule-violation` (the first file is not DICOM or has no Study Instance UID (`/fileIds/0`, `invalid-format`), or `reportId` is not one of this patient''s imaging reports (`/reportId`, `invalid-reference`)); `idempotency-key-reused` (the Idempotency-Key was used with a different body).'
+          description: '422. `validation-failed` (a body field or a parameter is invalid); `file-not-ready` (a file is not `clean`, has another purpose than `dicom-import`, was uploaded by someone else, or belongs to another clinic: `fileId` names it); `business-rule-violation` (the first file is not DICOM or has no Study Instance UID (`/fileIds/0`, `invalid-format`); `facilityId` is missing for a user who works at several facilities (`/facilityId`, `required`); `reportId` is not one of this patient''s imaging reports (`/reportId`, `invalid-reference`), or is at another facility (`/reportId`, `conflicting-fields`)); `idempotency-key-reused` (the Idempotency-Key was used with a different body).'
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -13992,6 +13995,7 @@ paths:
                   value:
                     id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
                     patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
                     status: available
                     studyInstanceUid: 2.25.329800735698586629295641978511506172918
                     dicomwebRoot: /api/v1/imaging-studies/3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f/dicomweb
@@ -14015,6 +14019,7 @@ paths:
                   value:
                     id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
                     patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
                     status: available
                     studyInstanceUid: 2.25.182739461029384756102938475610293847
                     dicomwebRoot: /api/v1/imaging-studies/4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a/dicomweb
@@ -14058,7 +14063,7 @@ paths:
     post:
       operationId: markImagingStudyEnteredInError
       summary: Mark an imaging study entered in error
-      description: 'Marks a study imported by mistake (the wrong patient, or the wrong study) entered-in-error with a reason, in one transaction with its Provenance (inventory #348; D14, D132). Nothing is deleted: the study stays in the image store and its row is kept for audit, but it leaves the chart, the viewer answers `404` for it at once, and its Study Instance UID no longer counts as a duplicate, so it can be imported again to the right chart.'
+      description: 'Marks a study imported by mistake (the wrong patient, or the wrong study) entered-in-error with a reason, in one transaction with its Provenance (inventory #348; D14, D132). Nothing is deleted: the study stays in the image store and its row is kept for audit, but it leaves the chart and the viewer answers `404` for it at once. Its Study Instance UID still counts as a duplicate, so the image store never holds a second import under it; putting the study on the right chart is a later step.'
       tags:
         - imaging
       x-owner: vimal
@@ -14107,6 +14112,7 @@ paths:
                   value:
                     id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
                     patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
                     status: entered-in-error
                     studyInstanceUid: 2.25.182739461029384756102938475610293847
                     modalities:
@@ -28946,7 +28952,7 @@ components:
           x-phi: none
         imagingStudyId:
           $ref: '#/components/schemas/Id'
-          description: The study already on this patient's chart, for `duplicate-study` (absent when it is on file elsewhere).
+          description: The study already on this patient's chart, for `duplicate-study`; absent when the UID is held for another chart or clinic, or by an entered-in-error study.
           x-phi: internal-id
         maxBytes:
           description: The size limit, for `payload-too-large`.
@@ -36959,6 +36965,7 @@ components:
       required:
         - id
         - patientId
+        - facilityId
         - status
         - modalities
         - seriesCount
@@ -36971,6 +36978,10 @@ components:
         patientId:
           $ref: '#/components/schemas/Id'
           description: The patient.
+          x-phi: internal-id
+        facilityId:
+          $ref: '#/components/schemas/Id'
+          description: The facility the study is kept at; only users who work there see it.
           x-phi: internal-id
         status:
           $ref: '#/components/schemas/ImagingStudyStatus'
@@ -37045,6 +37056,10 @@ components:
             $ref: '#/components/schemas/Id'
           description: The study's DICOM files (one instance each), from `POST /files/upload-url` with purpose `dicom-import`.
           x-phi: internal-id
+        facilityId:
+          $ref: '#/components/schemas/Id'
+          description: 'The facility the study is kept at: one of the user''s. Required for a user who works at several facilities; otherwise their own.'
+          x-phi: internal-id
         reportId:
           $ref: '#/components/schemas/Id'
           description: The imaging report the study belongs to, if any; one of this patient's.
@@ -37116,6 +37131,7 @@ components:
       required:
         - id
         - patientId
+        - facilityId
         - status
         - studyInstanceUid
         - modalities
@@ -37129,6 +37145,10 @@ components:
         patientId:
           $ref: '#/components/schemas/Id'
           description: The patient.
+          x-phi: internal-id
+        facilityId:
+          $ref: '#/components/schemas/Id'
+          description: The facility the study is kept at; only users who work there see it.
           x-phi: internal-id
         status:
           $ref: '#/components/schemas/ImagingStudyStatus'
