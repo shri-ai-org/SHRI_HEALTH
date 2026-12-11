@@ -385,8 +385,8 @@ HISTORY: dict[int, History] = {
                       "No new symptoms. Taking his medicines every day.",
                       "Heart regular, lungs clear, no edema.",
                       "Type 2 diabetes, stable. Hypertension, stable.",
-                      "Continue metformin, lisinopril and atorvastatin. HbA1c today. Revisit in "
-                      "6 months.",
+                      "Continue metformin, lisinopril and atorvastatin. HbA1c today. Diabetic "
+                      "eye exam referral. Revisit in 6 months.",
                       "Same medicines.",
                       (E11_9, I10)),
             PastVisit(dt.date(2024, 11, 19), "Annual diabetes review",
@@ -892,7 +892,7 @@ HISTORY: dict[int, History] = {
                       "Both knees: crepitus, mild medial joint-line tenderness, no effusion.",
                       "Bilateral knee osteoarthritis, stable. COPD, stable.",
                       "Influenza vaccine given. Physical therapy for the knees. Continue "
-                      "acetaminophen.",
+                      "acetaminophen. Low-dose CT chest for lung cancer screening.",
                       "Book knee physical therapy. Acetaminophen for knee pain.",
                       (M17_0, J44_9)),
         ),
