@@ -240,9 +240,9 @@ paths:
             `clean`, has another purpose than `dicom-import`, was uploaded by someone else, or belongs to another clinic:
             `fileId` names it); `business-rule-violation` (the first file is not DICOM or has no Study Instance UID (`/fileIds/0`,
             `invalid-format`); `facilityId` is missing for a user who works at several facilities (`/facilityId`, `required`);
-            `reportId` is not one of this patient''s imaging reports (`/reportId`, `invalid-reference`), or is at another
-            facility (`/reportId`, `conflicting-fields`)); `idempotency-key-reused` (the Idempotency-Key was used with a different
-            body).'
+            the files together exceed 4 GiB (`/fileIds`, `out-of-range`); `reportId` is not one of this patient''s imaging
+            reports (`/reportId`, `invalid-reference`), or is at another facility (`/reportId`, `conflicting-fields`)); `idempotency-key-reused`
+            (the Idempotency-Key was used with a different body).'
         '429':
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).
