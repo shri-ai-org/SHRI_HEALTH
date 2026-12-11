@@ -196,6 +196,7 @@ class FakeOrthanc:
     instances: list[dicom.Header] = field(default_factory=list)
     stored_files: list[bytes] = field(default_factory=list)
     down: bool = False
+    loses_one: bool = False  # files one stored instance somewhere else (the post-store check)
     requests: list[httpx.Request] = field(default_factory=list)
 
     def seed(self, study_uid: str, series_uid: str, sop_uid: str) -> None:
@@ -219,7 +220,11 @@ class FakeOrthanc:
             for part in request.content.split(f"--{boundary}".encode())[1:-1]:
                 data = part.split(b"\r\n\r\n", 1)[1][:-2]
                 self.stored_files.append(data)
-                self.instances.append(dicom.read_header(data))
+                header = dicom.read_header(data)
+                if self.loses_one:
+                    self.loses_one = False
+                    header = replace(header, study_instance_uid="2.25.1")
+                self.instances.append(header)
             return httpx.Response(200, json={"00081199": {"vr": "SQ", "Value": [{}]}})
         if path == "/dicom-web/studies":
             study = request.url.params.get("StudyInstanceUID", "")

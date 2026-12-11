@@ -7,7 +7,7 @@ from datetime import date, time
 import pytest
 
 from .. import dicom
-from .dicom_files import DEFLATED, IMPLICIT_LE, JPEG_BASELINE, Spec, build, uid
+from .dicom_files import DEFLATED, IMPLICIT_LE, JPEG_BASELINE, Spec, _text, build, uid
 
 STUDY, SERIES, SOP, OTHER_SOP = uid(1), uid(2), uid(3), uid(4)
 
@@ -102,3 +102,27 @@ def test_reidentify_leaves_a_uid_that_only_starts_like_another() -> None:
 def test_reidentify_needs_same_length_replacements() -> None:
     with pytest.raises(ValueError):
         dicom.reidentify(build(Spec(STUDY, SERIES, SOP)), {STUDY: "2.25.1"})
+
+
+def _with_dataset(*elements: bytes) -> bytes:
+    """A valid file's meta group followed by exactly these dataset elements."""
+    valid = build(Spec(STUDY, SERIES, SOP))
+    meta_end = valid.index(b"\x08\x00\x16\x00")  # the first dataset element, (0008,0016)
+    return valid[:meta_end] + b"".join(elements)
+
+
+def test_refuses_a_repeated_element() -> None:
+    """Two Study Instance UIDs: another reader might take the other one (parser differential)."""
+    data = _with_dataset(_text(0x0020000D, "UI", STUDY, True),
+                         _text(0x0020000D, "UI", uid(7), True))
+    with pytest.raises(dicom.NotDicom):
+        dicom.read_header(data)
+    with pytest.raises(dicom.NotDicom):
+        dicom.reidentify(data, {STUDY: dicom.new_uid(STUDY)})
+
+
+def test_refuses_elements_out_of_order() -> None:
+    data = _with_dataset(_text(0x0020000E, "UI", SERIES, True),
+                         _text(0x0020000D, "UI", STUDY, True))
+    with pytest.raises(dicom.NotDicom):
+        dicom.read_header(data)

@@ -14,6 +14,8 @@ It reads what the import needs and nothing else:
   a fresh ``2.25`` UID of the old one's length.
 
 The walker understands sequences and items of undefined length, and encapsulated pixel data.
+It refuses a file whose tags repeat or don't rise at any level, so the image store can never file
+an instance under a different study than the one read here (parser differential).
 In implicit VR files a sequence of defined length can't be told from other binary data without
 a data dictionary, so references nested in one are left as they are: harmless, since the image
 store keys studies, series and instances by the top-level UIDs, which are always replaced.
@@ -100,7 +102,10 @@ class _Walker:
 
     def dataset(self, pos: int, end: int, depth: int, explicit: bool, *,
                 item_ends: bool = False, meta_only: bool = False) -> int:
-        """Reads elements from ``pos`` to ``end``; returns where it stopped."""
+        """Reads elements from ``pos`` to ``end``; returns where it stopped. Tags must rise
+        strictly at each level (PS3.5 §7.1): a repeated or out-of-order tag is refused, so no
+        reader can see a different value for the same attribute than this one does."""
+        last = -1
         while pos < end:
             if pos + 8 > end:
                 raise NotDicom("truncated element")
@@ -113,6 +118,9 @@ class _Walker:
                 return pos + 8
             if tag in (ITEM, SEQUENCE_END):
                 raise NotDicom("unexpected item")
+            if tag <= last:
+                raise NotDicom("repeated or out-of-order element")
+            last = tag
             vr: str | None
             if explicit:
                 raw = self.data[pos + 4:pos + 6]

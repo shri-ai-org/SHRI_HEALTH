@@ -23,7 +23,7 @@ from app.core.operations import route_problems
 from app.core.routing import API_PREFIX
 from app.main import create_app
 
-from .. import dicom
+from .. import dicom, service
 from .dicom_files import Spec, build, uid
 from .fakes import ORTHANC_HOST, FakeRepository, World
 
@@ -430,4 +430,35 @@ def test_import_store_down_fails_the_operation(as_user: Client, world: World,
     world.orthanc.down = True
     body = _import(as_user, patient, fileIds=_study_files(world)).json()
     assert body["status"] == "failed" and body["error"]["code"] == "service-unavailable"
+    assert not fake_repo.inserted
+
+
+def test_import_sends_files_in_batches(as_user: Client, world: World, fake_repo: FakeRepository,
+                                       operations: list[Any], monkeypatch: pytest.MonkeyPatch
+                                       ) -> None:
+    monkeypatch.setattr(service, "BATCH_FILES", 1)
+    patient = world.patient()
+    assert _import(as_user, patient, fileIds=_study_files(world)).json()["status"] == "succeeded"
+    posts = [r for r in world.orthanc.requests if r.method == "POST"]
+    assert len(posts) == 2 and len(fake_repo.inserted) == 1
+
+
+def test_import_too_large_is_refused_before_anything_is_read(
+        as_user: Client, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "MAX_IMPORT_BYTES", 100)
+    patient = world.patient()
+    refused = _import(as_user, patient, fileIds=_study_files(world))
+    assert refused.status_code == 422
+    assert refused.json()["errors"][0] == {"in": "body", "pointer": "/fileIds",
+                                           "code": "out-of-range"}
+    assert not world.orthanc.requests
+
+
+def test_import_fails_if_the_store_files_an_instance_elsewhere(
+        as_user: Client, world: World, fake_repo: FakeRepository,
+        operations: list[Any]) -> None:
+    patient = world.patient()
+    world.orthanc.loses_one = True
+    body = _import(as_user, patient, fileIds=_study_files(world)).json()
+    assert body["status"] == "failed" and body["error"]["code"] == "business-rule-violation"
     assert not fake_repo.inserted

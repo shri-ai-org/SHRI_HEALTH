@@ -89,6 +89,12 @@ VIEWING = timedelta(hours=4)
 IMPORT_KIND = "imaging.import"
 RESULT_TYPE = "imaging-study"
 DICOM_IMPORT = "dicom-import"
+#: The most one import may hold, all files together (contract: 422 `/fileIds` `out-of-range`).
+MAX_IMPORT_BYTES = 4 * 1024 ** 3
+#: Re-identified files are sent to the store in batches of at most this many bytes, so an import
+#: never holds more than one batch (and one file) in memory.
+BATCH_BYTES = 64 * 1024 ** 2
+BATCH_FILES = 100
 MISMATCH_FIELDS = ("name", "birthDate", "identifier")
 
 
@@ -262,6 +268,8 @@ async def start_import(ctx: ImportContext, patient_id: UUID,
                 or record.created_by_user_id != user.id):
             raise _not_ready(file_id)
         records.append(record)
+    if sum(r.size_bytes for r in records) > MAX_IMPORT_BYTES:
+        raise business_rule("body", "/fileIds", "out-of-range")
     try:
         first = dicom.read_header(await ctx.files.read(records[0]))
     except dicom.NotDicom:
@@ -326,23 +334,32 @@ async def _import(ctx: ImportContext, patient_id: UUID, facility_id: UUID,
                            "A study, series or instance UID is too short to store under a new "
                            "one.") from None
 
-    async def rewritten() -> list[bytes]:
-        out = []
-        for n, record in enumerate(records):
-            try:
-                out.append(dicom.reidentify(await ctx.files.read(record), mapping))
-            except dicom.NotDicom:
-                raise ImportFailed("business-rule-violation",
-                                   f"fileIds/{n} is not a DICOM file this import can read."
-                                   ) from None
-        return out
-
-    await ctx.store.store(await rewritten())
+    batch: list[bytes] = []
+    size = 0
+    for n, record in enumerate(records):
+        try:
+            data = dicom.reidentify(await ctx.files.read(record), mapping)
+        except dicom.NotDicom:
+            raise ImportFailed("business-rule-violation",
+                               f"fileIds/{n} is not a DICOM file this import can read.") from None
+        if batch and (len(batch) >= BATCH_FILES or size + len(data) > BATCH_BYTES):
+            await ctx.store.store(batch)
+            batch, size = [], 0
+        batch.append(data)
+        size += len(data)
+    if batch:
+        await ctx.store.store(batch)
+    new_uid = mapping[first.study_instance_uid]
+    if await _stored_instances(ctx.store, new_uid) != len(records):
+        # The store filed something elsewhere, or not at all: nothing reaches the chart.
+        log.warning("The image store didn't file every instance of an import under its study")
+        raise ImportFailed("business-rule-violation",
+                           "The image store didn't file every instance under the new study.")
     time_zone = await ctx.repo.facility_time_zone(ctx.db, facility_id)
     modalities = tuple(sorted({h.modality for h in headers if h.modality}))[:20]
     new = NewStudy(
         id=uuid4(), patient_id=patient_id, facility_id=facility_id,
-        store_study_uid=mapping[first.study_instance_uid],
+        store_study_uid=new_uid,
         original_study_uid=first.study_instance_uid, modalities=modalities,
         description=first.description[:200] if first.description else None,
         started_at=_started_at(first, time_zone),
@@ -350,6 +367,22 @@ async def _import(ctx: ImportContext, patient_id: UUID, facility_id: UUID,
         instance_count=len(headers), report_id=body.report_id,
         mismatch_reason=body.mismatch_reason, source_file_ids=tuple(body.file_ids))
     return await ctx.repo.insert(ctx.db, new, ctx.user.id)
+
+
+async def _stored_instances(store: ImageStore, study_uid: str) -> int:
+    """How many instances the store holds under this study (QIDO, Number of Study Related
+    Instances, 0020,1208)."""
+    try:
+        found = await store.study(study_uid)
+    except NotFound:
+        return 0
+    if len(found) != 1:
+        return 0
+    values = (found[0].get("00201208") or {}).get("Value") or [0]
+    try:
+        return int(values[0])
+    except (TypeError, ValueError):
+        return 0
 
 
 # ------------------------------------------------------------------------ entered in error
