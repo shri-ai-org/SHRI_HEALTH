@@ -89,6 +89,9 @@ tags:
   - name: portal
     description: Patient portal, under /portal (P1; D83-D89). The patient comes from the portal session, never the request; each operation keeps its owning module's x-owner.
     x-owner: vimal
+  - name: imaging
+    description: Imaging studies (DICOM) on the chart, their import, and the DICOMweb proxy the viewer reads (D132).
+    x-owner: vimal
 paths:
   /auth/login:
     get:
@@ -13739,6 +13742,774 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
           description: 500. `internal-error` (unexpected error).
+  /patients/{patientId}/imaging-studies:
+    parameters:
+      - name: patientId
+        in: path
+        required: true
+        description: Patient ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      operationId: listPatientImagingStudies
+      summary: List a patient's imaging studies
+      description: 'A patient''s imaging studies (DICOM: X-ray, CT, MRI, ultrasound, mammography, photographs), newest first by study time, then by ID (inventory #346; D132). Each is a summary: open one with `getImagingStudy`, which starts the viewing. Every study is kept at one of the clinic''s facilities, and only the studies at the user''s facilities are listed (SECURITY_MODEL §5.1). Entered-in-error studies are left out unless asked for, and are never shown in the viewer. `reportId` lists only the studies of one imaging report (the report''s "Open images").'
+      tags:
+        - imaging
+      x-owner: vimal
+      x-permission: imaging-studies:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: patientId
+      x-storage: clinical
+      x-release: P0-stretch
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: reportId
+          in: query
+          required: false
+          description: Only the studies of this imaging report (`listImagingReports`).
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: includeEnteredInError
+          in: query
+          required: false
+          description: Include entered-in-error studies, marked. They never open in the viewer.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: One page of imaging studies.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImagingStudyList'
+              examples:
+                page:
+                  summary: A CT and a mammogram
+                  value:
+                    items:
+                      - id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+                        patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
+                        status: available
+                        modalities:
+                          - CT
+                        description: CT chest without contrast
+                        startedAt: '2026-11-20T16:10:00Z'
+                        seriesCount: 1
+                        instanceCount: 133
+                        reportId: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d
+                      - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                        patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
+                        status: available
+                        modalities:
+                          - MG
+                        description: Screening mammogram, both breasts
+                        startedAt: '2026-10-02T15:00:00Z'
+                        seriesCount: 4
+                        instanceCount: 4
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `invalid-cursor` (the cursor is expired or tampered with).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `imaging-studies:read`); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such patient in this clinic).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /patients/{patientId}/imaging-study-imports:
+    parameters:
+      - name: patientId
+        in: path
+        required: true
+        description: Patient ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      operationId: createImagingStudyImport
+      summary: Import an imaging study to a chart
+      description: 'Adds one DICOM study to the patient''s chart, from a lab or the patient''s previous facility (inventory #349; D132). **Before this call** the screen uploads each DICOM file through the file service with purpose `dicom-import`, which scans it with ClamAV in quarantine (API_STANDARDS §15, D105); only `clean` files the same user uploaded in this clinic are accepted (`422 file-not-ready` otherwise). **Facility:** the study is kept at `facilityId`, which must be one of the user''s facilities; it may be left out only by a user who works at exactly one, whose facility it then is. A linked report must be at the same facility. **Checked now, before anything is stored:** the first file''s DICOM header names one study (Study Instance UID) and one patient. **Patient match:** the header''s patient name, date of birth and patient ID must match the chart''s name, date of birth and MRN; a field that is missing or different is a mismatch, and the request is refused with `409 patient-mismatch` naming the fields (never their values), unless it carries `mismatchReason`. The reason is stored with the study and written to the audit row. A study from another facility usually carries that facility''s own patient ID, so it needs a reason. **Duplicates are checked within the clinic:** a study whose original Study Instance UID is already on a chart in this clinic, and not entered-in-error, is refused with `409 duplicate-study`. **Each import is stored under its own UIDs:** the study, each series and each instance get new UIDs in the image store (the same mapping in every file of the import, so references between them still hold), and the row keeps the original Study Instance UID for the duplicate check. So two imports never share a study in the image store, whatever their source or clinic, and nothing reveals what another clinic holds. **Then, in the background** (`202`, operation kind `imaging.import`): every file is read, and each must be DICOM of the same study and patient as the first (otherwise the operation fails with `business-rule-violation`, naming the file); the study is sent to the image store (STOW-RS) and its `ImagingStudy` row is written with its Provenance, in one transaction. The operation''s result is the `imaging-study`. If `reportId` is given, it must be one of this patient''s imaging reports.'
+      tags:
+        - imaging
+      x-owner: vimal
+      x-permission: imaging-studies:import
+      x-audit:
+        action: C
+        category: phi-write
+        patient: patientId
+      x-idempotency: supported
+      x-async: true
+      x-storage: clinical
+      x-release: P0-stretch
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImagingStudyImportRequest'
+            examples:
+              withReport:
+                summary: A CT for its imaging report
+                value:
+                  fileIds:
+                    - 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    - 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                  facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
+                  reportId: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d
+              outsideStudy:
+                summary: An outside study, patient ID confirmed
+                value:
+                  fileIds:
+                    - 7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d
+                  mismatchReason: Outside study from the patient's previous clinic; name and date of birth checked against the photo ID.
+      responses:
+        '202':
+          description: 202. Accepted; runs in the background. Poll `Location` after `Retry-After` seconds, or wait for `operation.completed` on the event stream (API_STANDARDS §13).
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              examples:
+                importing:
+                  summary: Import queued
+                  value:
+                    id: 8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e
+                    kind: imaging.import
+                    status: queued
+                    createdAt: '2026-12-14T14:31:00Z'
+                    updatedAt: '2026-12-14T14:31:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `imaging-studies:import`); `csrf-check-failed` (missing or wrong CSRF header or Origin); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such patient in this clinic, or `facilityId` is not one of the user's facilities).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `patient-mismatch` (the header's patient name, date of birth or patient ID is missing or doesn't match the chart; `mismatchedFields` names them, never their values; resend with `mismatchReason` and a new Idempotency-Key to import anyway); `duplicate-study` (a study with this original Study Instance UID is already on a chart in this clinic and not entered-in-error; `imagingStudyId` names it only when it is on this patient's chart at one of the user's facilities); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: '422. `validation-failed` (a body field or a parameter is invalid); `file-not-ready` (a file is not `clean`, has another purpose than `dicom-import`, was uploaded by someone else, or belongs to another clinic: `fileId` names it); `business-rule-violation` (the first file is not DICOM or has no Study Instance UID (`/fileIds/0`, `invalid-format`); `facilityId` is missing for a user who works at several facilities (`/facilityId`, `required`); the files together exceed 4 GiB (`/fileIds`, `out-of-range`); `reportId` is not one of this patient''s imaging reports (`/reportId`, `invalid-reference`), or is at another facility (`/reportId`, `conflicting-fields`)); `idempotency-key-reused` (the Idempotency-Key was used with a different body).'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+          description: 503. `service-unavailable` (the image store or the file service can't be reached right now).
+  /imaging-studies/{imagingStudyId}:
+    parameters:
+      - name: imagingStudyId
+        in: path
+        required: true
+        description: Imaging study ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      operationId: getImagingStudy
+      summary: Open an imaging study
+      description: 'One imaging study, and the start of a viewing (inventory #347; D132). **This is the audited read** (`phi-read`, naming the patient). It opens a **viewing** for this user and this study for 4 hours: the DICOMweb routes under `dicomwebRoot` answer only within it, so every look at the images has its audit row, while the viewer''s many metadata and frame requests are not audited one by one. The viewer calls this first each time it opens a study, and again when a viewing has ended. The chart check applies as for every chart read: a study at a facility the user doesn''t work at, another clinic''s study or an unknown ID is `404`; a restricted chart needs a break-glass grant or care-team membership (D37). An entered-in-error study is returned with its status and without `dicomwebRoot`, and opens no viewing.'
+      tags:
+        - imaging
+      x-owner: vimal
+      x-permission: imaging-studies:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: clinical
+      x-release: P0-stretch
+      responses:
+        '200':
+          description: The study, with where the viewer reads it.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImagingStudy'
+              examples:
+                ct:
+                  summary: A CT from an open archive (demo)
+                  value:
+                    id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
+                    status: available
+                    studyInstanceUid: 2.25.329800735698586629295641978511506172918
+                    dicomwebRoot: /api/v1/imaging-studies/3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f/dicomweb
+                    modalities:
+                      - CT
+                    description: CT chest without contrast
+                    startedAt: '2026-11-20T16:10:00Z'
+                    seriesCount: 1
+                    instanceCount: 133
+                    reportId: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d
+                    importedAt: '2026-12-14T09:00:00Z'
+                    attribution:
+                      text: 'LIDC-IDRI, The Cancer Imaging Archive (TCIA), CC BY 3.0. De-identified again: dates and identifiers removed.'
+                      license: CC BY 3.0
+                      licenseUrl: https://creativecommons.org/licenses/by/3.0/
+                      sourceUrl: https://www.cancerimagingarchive.net/collection/lidc-idri/
+                      citation: Armato III, S. G., et al. (2015). Data From LIDC-IDRI. The Cancer Imaging Archive.
+                      changes: Identifying DICOM attributes removed; pixel data unchanged.
+                imported:
+                  summary: An outside study imported with a confirmed mismatch
+                  value:
+                    id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
+                    status: available
+                    studyInstanceUid: 2.25.182739461029384756102938475610293847
+                    dicomwebRoot: /api/v1/imaging-studies/4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a/dicomweb
+                    modalities:
+                      - DX
+                    description: Knee, two views
+                    startedAt: '2026-08-14T18:20:00Z'
+                    seriesCount: 1
+                    instanceCount: 2
+                    importedAt: '2026-12-14T14:32:00Z'
+                    importedBy:
+                      id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      displayName: Dr. Lowe58
+                    mismatchReason: Outside study from the patient's previous clinic; name and date of birth checked against the photo ID.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `imaging-studies:read`); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such study in this clinic or the user's facilities).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /imaging-studies/{imagingStudyId}/entered-in-error:
+    parameters:
+      - name: imagingStudyId
+        in: path
+        required: true
+        description: Imaging study ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      operationId: markImagingStudyEnteredInError
+      summary: Mark an imaging study entered in error
+      description: 'Marks a study imported by mistake (the wrong patient, or the wrong study) entered-in-error with a reason, in one transaction with its Provenance (inventory #348; D14, D132). Nothing is deleted: the study stays in the image store and its row is kept for audit, but it leaves the chart and the viewer answers `404` for it at once. Its original Study Instance UID no longer counts as a duplicate, so the study can be imported again to the right chart (as a new import, under new UIDs).'
+      tags:
+        - imaging
+      x-owner: vimal
+      x-permission: imaging-studies:entered-in-error
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-storage: clinical
+      x-release: P0-stretch
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImagingStudyEnteredInErrorRequest'
+            examples:
+              wrongPatient:
+                summary: Wrong patient
+                value:
+                  reason: Imported to the wrong patient.
+      responses:
+        '200':
+          description: The study, now entered-in-error.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImagingStudy'
+              examples:
+                marked:
+                  summary: Marked
+                  value:
+                    id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    facilityId: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
+                    status: entered-in-error
+                    studyInstanceUid: 2.25.182739461029384756102938475610293847
+                    modalities:
+                      - DX
+                    description: Knee, two views
+                    startedAt: '2026-08-14T18:20:00Z'
+                    seriesCount: 1
+                    instanceCount: 2
+                    importedAt: '2026-12-14T14:32:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `imaging-studies:entered-in-error`); `csrf-check-failed` (missing or wrong CSRF header or Origin); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such study in this clinic or the user's facilities).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `invalid-state-transition` (already entered in error).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a body field or a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /imaging-studies/{imagingStudyId}/dicomweb/studies:
+    parameters:
+      - name: imagingStudyId
+        in: path
+        required: true
+        description: Imaging study ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      operationId: searchDicomwebStudies
+      summary: Find this study (DICOMweb QIDO-RS)
+      description: 'DICOMweb proxy for the viewer (inventory #350; D132; DICOM PS3.18 §10.6, Search Transaction, study level). Always answers with exactly this one study''s attributes, from the image store: it never searches. **Query parameters the viewer sends (for example `StudyInstanceUID`, `limit`, `includefield`) are ignored and never passed on.** Answers only within a viewing this user opened with `getImagingStudy` in the last 4 hours, for a study that is not entered-in-error; otherwise `404`, exactly as for an unknown study. The chart check runs on every request (a break-glass grant that has ended stops the viewing). **Not audited one by one:** the viewing''s audit row was written when it was opened. **Never logged:** nginx and the API log neither the path below `/dicomweb/` nor the query string on these routes (D13). The image store''s address never appears in a response.'
+      tags:
+        - imaging
+      x-owner: vimal
+      x-permission: imaging-studies:read
+      x-audit:
+        action: R
+        category: none
+      x-storage: files
+      x-release: P0-stretch
+      responses:
+        '200':
+          description: The study's attributes (DICOM JSON, PS3.18 Annex F), as an array of one.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/dicom+json:
+              schema:
+                $ref: '#/components/schemas/DicomJsonStudyList'
+              examples:
+                study:
+                  summary: One study
+                  value:
+                    - 0020000D:
+                        vr: UI
+                        Value:
+                          - 2.25.329800735698586629295641978511506172918
+                      '00080061':
+                        vr: CS
+                        Value:
+                          - CT
+                      '00201206':
+                        vr: IS
+                        Value:
+                          - 1
+                      '00201208':
+                        vr: IS
+                        Value:
+                          - 133
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `imaging-studies:read`); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such study in this clinic or the user's facilities, no open viewing, or the study is entered-in-error).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+          description: 503. `service-unavailable` (the image store can't be reached or didn't answer in time).
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series:
+    parameters:
+      - name: imagingStudyId
+        in: path
+        required: true
+        description: Imaging study ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: studyInstanceUid
+        in: path
+        required: true
+        description: The study's Study Instance UID (DICOM 0020,000D). Must be this imaging study's, otherwise `404`. Never logged.
+        schema:
+          type: string
+          pattern: ^[0-9.]{1,64}$
+          maxLength: 64
+    get:
+      operationId: searchDicomwebSeries
+      summary: List the study's series (DICOMweb QIDO-RS)
+      description: 'DICOMweb proxy for the viewer (inventory #351; D132; PS3.18 §10.6, Search Transaction, series level): every series of this study, with the attributes the viewer needs to lay them out. The study UID in the path must be the imaging study''s own (the row is the only link to the chart; a UID alone is never trusted). Query parameters are ignored and never passed on. Viewing, chart check, audit and logging rules as for `searchDicomwebStudies`.'
+      tags:
+        - imaging
+      x-owner: vimal
+      x-permission: imaging-studies:read
+      x-audit:
+        action: R
+        category: none
+      x-storage: files
+      x-release: P0-stretch
+      responses:
+        '200':
+          description: The study's series (DICOM JSON, PS3.18 Annex F).
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/dicom+json:
+              schema:
+                $ref: '#/components/schemas/DicomJsonSeriesList'
+              examples:
+                series:
+                  summary: One CT series
+                  value:
+                    - 0020000E:
+                        vr: UI
+                        Value:
+                          - 2.25.118273645501928374655019283746550192837
+                      '00080060':
+                        vr: CS
+                        Value:
+                          - CT
+                      '00200011':
+                        vr: IS
+                        Value:
+                          - 2
+                      '00201209':
+                        vr: IS
+                        Value:
+                          - 133
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `imaging-studies:read`); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such study in this clinic or the user's facilities, the UID is not this study's, no open viewing, or the study is entered-in-error).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+          description: 503. `service-unavailable` (the image store can't be reached or didn't answer in time).
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/metadata:
+    parameters:
+      - name: imagingStudyId
+        in: path
+        required: true
+        description: Imaging study ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: studyInstanceUid
+        in: path
+        required: true
+        description: The study's Study Instance UID (DICOM 0020,000D). Must be this imaging study's, otherwise `404`. Never logged.
+        schema:
+          type: string
+          pattern: ^[0-9.]{1,64}$
+          maxLength: 64
+      - name: seriesInstanceUid
+        in: path
+        required: true
+        description: A Series Instance UID (DICOM 0020,000E) of this study; another study's series is `404`. Never logged.
+        schema:
+          type: string
+          pattern: ^[0-9.]{1,64}$
+          maxLength: 64
+    get:
+      operationId: retrieveDicomwebSeriesMetadata
+      summary: Read a series' metadata (DICOMweb WADO-RS)
+      description: 'DICOMweb proxy for the viewer (inventory #352; D132; PS3.18 §10.4, Retrieve Transaction, metadata): the attributes of every instance in the series, without pixel data. **The image store''s address never leaves the API:** every `BulkDataURI` that points at a frame is rewritten to this proxy''s `frames` path under `dicomwebRoot`, and any other bulk-data reference is removed (the viewer reads pixel data through `frames`; bulk-data retrieval isn''t offered). Viewing, chart check, audit and logging rules as for `searchDicomwebStudies`.'
+      tags:
+        - imaging
+      x-owner: vimal
+      x-permission: imaging-studies:read
+      x-audit:
+        action: R
+        category: none
+      x-storage: files
+      x-release: P0-stretch
+      responses:
+        '200':
+          description: The series' instance metadata (DICOM JSON, PS3.18 Annex F).
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/dicom+json:
+              schema:
+                $ref: '#/components/schemas/DicomJsonInstanceList'
+              examples:
+                instance:
+                  summary: One CT image's attributes (shortened)
+                  value:
+                    - '00080016':
+                        vr: UI
+                        Value:
+                          - 1.2.840.10008.5.1.4.1.1.2
+                      '00080018':
+                        vr: UI
+                        Value:
+                          - 2.25.271828182845904523536028747135266249775
+                      '00280010':
+                        vr: US
+                        Value:
+                          - 512
+                      '00280011':
+                        vr: US
+                        Value:
+                          - 512
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `imaging-studies:read`); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such study in this clinic or the user's facilities, a UID is not this study's, no open viewing, or the study is entered-in-error).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+          description: 503. `service-unavailable` (the image store can't be reached or didn't answer in time).
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/instances/{sopInstanceUid}/frames/{frameList}:
+    parameters:
+      - name: imagingStudyId
+        in: path
+        required: true
+        description: Imaging study ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: studyInstanceUid
+        in: path
+        required: true
+        description: The study's Study Instance UID (DICOM 0020,000D). Must be this imaging study's, otherwise `404`. Never logged.
+        schema:
+          type: string
+          pattern: ^[0-9.]{1,64}$
+          maxLength: 64
+      - name: seriesInstanceUid
+        in: path
+        required: true
+        description: A Series Instance UID (DICOM 0020,000E) of this study; another study's series is `404`. Never logged.
+        schema:
+          type: string
+          pattern: ^[0-9.]{1,64}$
+          maxLength: 64
+      - name: sopInstanceUid
+        in: path
+        required: true
+        description: A SOP Instance UID (DICOM 0008,0018) of that series. Never logged.
+        schema:
+          type: string
+          pattern: ^[0-9.]{1,64}$
+          maxLength: 64
+      - name: frameList
+        in: path
+        required: true
+        description: One frame number or several, comma-separated, counted from 1 (PS3.18 §10.4.1.1.4), at most 100.
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,5}(,[1-9][0-9]{0,5}){0,99}$
+          maxLength: 700
+    get:
+      operationId: retrieveDicomwebFrames
+      summary: Read image frames (DICOMweb WADO-RS)
+      description: 'DICOMweb proxy for the viewer (inventory #353; D132; PS3.18 §10.4, Retrieve Transaction, frames): the pixel data of the frames asked for, streamed from the image store as it arrives, as `multipart/related` with one part per frame. The viewer''s `Accept` header (for example `multipart/related; type="application/octet-stream"; transfer-syntax=*`) is passed on; a media type the image store can''t produce is `406`. Viewing, chart check, audit and logging rules as for `searchDicomwebStudies`.'
+      tags:
+        - imaging
+      x-owner: vimal
+      x-permission: imaging-studies:read
+      x-audit:
+        action: R
+        category: none
+      x-storage: files
+      x-release: P0-stretch
+      responses:
+        '200':
+          description: The frames, one part each, in the order asked for.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            multipart/related:
+              schema:
+                type: string
+                format: binary
+                maxLength: 2147483648
+                description: 'The frames (PS3.18 §8.7.3.5): `Content-Type` gives the boundary, each part''s type and its transfer syntax.'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `imaging-studies:read`); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such study in this clinic or the user's facilities, a UID is not this study's, no such frame, no open viewing, or the study is entered-in-error).
+        '406':
+          description: 406. `not-acceptable` (the image store can't produce the media type or transfer syntax asked for in `Accept`).
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+          description: 503. `service-unavailable` (the image store can't be reached or didn't answer in time).
   /patients/{patientId}/allergies:
     parameters:
       - name: patientId
@@ -28046,6 +28817,7 @@ components:
         - onboarding.import
         - medication-history.fetch
         - file.scan
+        - imaging.import
     OperationStatus:
       title: OperationStatus
       description: Progress of an operation; `succeeded`, `failed` and `cancelled` are final (API_STANDARDS §13).
@@ -28165,6 +28937,23 @@ components:
           $ref: '#/components/schemas/Id'
           description: The file that is not ready, for `file-not-ready`.
           x-phi: internal-id
+        mismatchedFields:
+          description: 'Which of the study''s patient details are missing or don''t match the chart, for `patient-mismatch` (D132): the field names only, never their values.'
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+              - name
+              - birthDate
+              - identifier
+          x-phi: none
+        imagingStudyId:
+          $ref: '#/components/schemas/Id'
+          description: The study already on this patient's chart at one of the user's facilities, for `duplicate-study`; absent when it is on another chart or at another facility.
+          x-phi: internal-id
         maxBytes:
           description: The size limit, for `payload-too-large`.
           type: integer
@@ -28193,6 +28982,8 @@ components:
         - booking-conflict
         - possible-duplicate
         - duplicate-order
+        - patient-mismatch
+        - duplicate-study
         - patient-merged
         - idempotency-request-in-progress
         - feature-disabled
@@ -36162,6 +36953,315 @@ components:
           maxLength: 500
           description: What happened (for example the appointment date). Required to cancel.
           x-phi: clinical
+    ImagingStudyStatus:
+      description: '`available` (on the chart; opens in the viewer) or `entered-in-error` (imported by mistake; kept for audit, never shown in the viewer; D14). FHIR `ImagingStudy.status`.'
+      type: string
+      enum:
+        - available
+        - entered-in-error
+    ImagingStudySummary:
+      description: An imaging study in a list (FHIR `ImagingStudy`).
+      type: object
+      required:
+        - id
+        - patientId
+        - facilityId
+        - status
+        - modalities
+        - seriesCount
+        - instanceCount
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Imaging study ID.
+          x-phi: internal-id
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient.
+          x-phi: internal-id
+        facilityId:
+          $ref: '#/components/schemas/Id'
+          description: The facility the study is kept at; only users who work there see it.
+          x-phi: internal-id
+        status:
+          $ref: '#/components/schemas/ImagingStudyStatus'
+          description: Whether the study is on the chart.
+          x-phi: none
+        modalities:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            pattern: ^[A-Z0-9]{1,16}$
+            maxLength: 16
+          description: DICOM modality codes in the study (0008,0061), e.g. `CT`, `MR`, `US`, `DX`, `CR`, `MG`, `OP`.
+          x-phi: clinical
+        description:
+          type: string
+          maxLength: 200
+          description: The study's description (0008,1030), e.g. "CT chest without contrast". Absent when the study has none.
+          x-phi: clinical
+        startedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the study was performed (0008,0020 and 0008,0030). Absent when the header has no date (de-identified images).
+          x-phi: identifier
+        seriesCount:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 10000
+          description: Number of series.
+          x-phi: none
+        instanceCount:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 1000000
+          description: Number of images (instances).
+          x-phi: none
+        reportId:
+          $ref: '#/components/schemas/Id'
+          description: The imaging report it belongs to (`listImagingReports`), when linked.
+          x-phi: internal-id
+    ImagingStudyList:
+      description: A patient's imaging studies, newest first.
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ImagingStudySummary'
+          description: The items on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    ImagingStudyImportRequest:
+      description: 'Body to import one DICOM study (D132): the files already uploaded with purpose `dicom-import` and scanned clean, all of one study.'
+      type: object
+      additionalProperties: false
+      required:
+        - fileIds
+      properties:
+        fileIds:
+          type: array
+          minItems: 1
+          maxItems: 2000
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Id'
+          description: The study's DICOM files (one instance each), from `POST /files/upload-url` with purpose `dicom-import`.
+          x-phi: internal-id
+        facilityId:
+          $ref: '#/components/schemas/Id'
+          description: 'The facility the study is kept at: one of the user''s. Required for a user who works at several facilities; otherwise their own.'
+          x-phi: internal-id
+        reportId:
+          $ref: '#/components/schemas/Id'
+          description: The imaging report the study belongs to, if any; one of this patient's.
+          x-phi: internal-id
+        mismatchReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Why the study belongs to this patient although its header doesn't match the chart (`409 patient-mismatch`). Stored with the study and written to the audit row; never logged.
+          x-phi: clinical
+    ImagingStaffRef:
+      description: A staff member, for display.
+      type: object
+      required:
+        - id
+        - displayName
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: User ID.
+          x-phi: internal-id
+        displayName:
+          type: string
+          maxLength: 200
+          description: Name as shown on screens (staff, not patient data).
+          x-phi: none
+    ImagingAttribution:
+      description: 'The attribution an open-archive image needs wherever it is shown (D131): the collection, the license, the changes made and, for TCIA, the collection''s citation. Never about the patient.'
+      type: object
+      required:
+        - text
+        - license
+      properties:
+        text:
+          type: string
+          maxLength: 500
+          description: The line to show with the images.
+          x-phi: none
+        license:
+          type: string
+          maxLength: 100
+          description: The license, e.g. `CC BY 3.0`, `CC0 1.0`, `Public domain`.
+          x-phi: none
+        licenseUrl:
+          type: string
+          format: uri
+          maxLength: 500
+          description: The license's text.
+          x-phi: none
+        sourceUrl:
+          type: string
+          format: uri
+          maxLength: 500
+          description: The collection or file page the images come from.
+          x-phi: none
+        citation:
+          type: string
+          maxLength: 1000
+          description: The collection's citation, where its license asks for one (TCIA).
+          x-phi: none
+        changes:
+          type: string
+          maxLength: 500
+          description: What was changed, e.g. "Identifying DICOM attributes removed; pixel data unchanged."
+          x-phi: none
+    ImagingStudy:
+      description: An imaging study on the chart (FHIR `ImagingStudy`; D132), and where the viewer reads it. The images themselves are only ever read through `dicomwebRoot`.
+      type: object
+      required:
+        - id
+        - patientId
+        - facilityId
+        - status
+        - studyInstanceUid
+        - modalities
+        - seriesCount
+        - instanceCount
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Imaging study ID.
+          x-phi: internal-id
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient.
+          x-phi: internal-id
+        facilityId:
+          $ref: '#/components/schemas/Id'
+          description: The facility the study is kept at; only users who work there see it.
+          x-phi: internal-id
+        status:
+          $ref: '#/components/schemas/ImagingStudyStatus'
+          description: Whether the study is on the chart.
+          x-phi: none
+        studyInstanceUid:
+          type: string
+          pattern: ^[0-9.]{1,64}$
+          maxLength: 64
+          description: The Study Instance UID the image store holds this study under, given at import (D132; the original is kept for duplicate checks only). The viewer asks for it (`StudyInstanceUIDs`). A unique identifier of the study, so it is never logged.
+          x-phi: identifier
+        dicomwebRoot:
+          type: string
+          format: uri-reference
+          maxLength: 200
+          description: 'The DICOMweb root the viewer reads this study from: `/api/v1/imaging-studies/{imagingStudyId}/dicomweb`, for both QIDO-RS and WADO-RS. Absent for an entered-in-error study.'
+          x-phi: internal-id
+        modalities:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            pattern: ^[A-Z0-9]{1,16}$
+            maxLength: 16
+          description: DICOM modality codes in the study (0008,0061), e.g. `CT`, `MR`, `US`, `DX`, `CR`, `MG`, `OP`.
+          x-phi: clinical
+        description:
+          type: string
+          maxLength: 200
+          description: The study's description (0008,1030). Absent when the study has none.
+          x-phi: clinical
+        startedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the study was performed. Absent when the header has no date (de-identified images).
+          x-phi: identifier
+        seriesCount:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 10000
+          description: Number of series.
+          x-phi: none
+        instanceCount:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 1000000
+          description: Number of images (instances).
+          x-phi: none
+        reportId:
+          $ref: '#/components/schemas/Id'
+          description: The imaging report it belongs to, when linked.
+          x-phi: internal-id
+        importedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the study was added to the chart.
+          x-phi: none
+        importedBy:
+          $ref: '#/components/schemas/ImagingStaffRef'
+          description: Who imported it. Absent for studies the clinic's setup loaded (the demo seed).
+          x-phi: none
+        mismatchReason:
+          type: string
+          maxLength: 500
+          description: The reason given to import it although its header didn't match the chart (`patient-mismatch`). Shown with the study. Absent when the header matched.
+          x-phi: clinical
+        attribution:
+          $ref: '#/components/schemas/ImagingAttribution'
+          description: Where the images come from and under which license, shown wherever they are displayed (D131). Present for images from open archives (the demo).
+          x-phi: none
+    ImagingStudyEnteredInErrorRequest:
+      description: Body to mark an imaging study entered in error (D14). The reason is stored in the Provenance record, never in a log.
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Why the study is wrong, e.g. "Imported to the wrong patient." Required; shown in the audit trail.
+          x-phi: clinical
+    DicomJsonAttribute:
+      description: 'One DICOM attribute in the DICOM JSON model (PS3.18 Annex F.2.2): its value representation `vr` and its `Value` (an array), `PN` names as objects, or `InlineBinary`. Bulk data is never referenced to the image store (see `retrieveDicomwebSeriesMetadata`). The member names are fixed by the DICOM standard.'
+      type: object
+    DicomJsonDataset:
+      description: 'One DICOM dataset in the DICOM JSON model (PS3.18 Annex F): keyed by tag, eight uppercase hex digits (group and element), e.g. `0020000D`. Contains patient data.'
+      type: object
+      propertyNames:
+        pattern: ^[0-9A-F]{8}$
+        maxLength: 8
+      additionalProperties:
+        $ref: '#/components/schemas/DicomJsonAttribute'
+    DicomJsonStudyList:
+      description: The answer to `searchDicomwebStudies`, always this one study.
+      type: array
+      minItems: 1
+      maxItems: 1
+      items:
+        $ref: '#/components/schemas/DicomJsonDataset'
+    DicomJsonSeriesList:
+      description: The study's series, as `searchDicomwebSeries` returns them.
+      type: array
+      maxItems: 10000
+      items:
+        $ref: '#/components/schemas/DicomJsonDataset'
+    DicomJsonInstanceList:
+      description: The series' instance metadata, as `retrieveDicomwebSeriesMetadata` returns it.
+      type: array
+      maxItems: 100000
+      items:
+        $ref: '#/components/schemas/DicomJsonDataset'
     AllergyReaction:
       description: A reaction to the substance.
       type: object
@@ -44106,7 +45206,7 @@ components:
             idempotency-key-missing:
               $ref: '#/components/examples/ProblemIdempotencyKeyMissing'
     Conflict:
-      description: '409. Conflicts with the current state. Codes: `invalid-state-transition`, `record-locked`, `booking-conflict`, `possible-duplicate`, `duplicate-order`, `patient-merged`, `idempotency-request-in-progress`, `feature-disabled`, `consent-required`.'
+      description: '409. Conflicts with the current state. Codes: `invalid-state-transition`, `record-locked`, `booking-conflict`, `possible-duplicate`, `duplicate-order`, `patient-mismatch`, `duplicate-study`, `patient-merged`, `idempotency-request-in-progress`, `feature-disabled`, `consent-required`.'
       headers:
         X-Request-ID:
           $ref: '#/components/headers/XRequestId'
@@ -44131,6 +45231,10 @@ components:
               $ref: '#/components/examples/ProblemBookingConflict'
             patient-merged:
               $ref: '#/components/examples/ProblemPatientMerged'
+            patient-mismatch:
+              $ref: '#/components/examples/ProblemPatientMismatch'
+            duplicate-study:
+              $ref: '#/components/examples/ProblemDuplicateStudy'
             idempotency-request-in-progress:
               $ref: '#/components/examples/ProblemIdempotencyRequestInProgress'
     Forbidden:
@@ -44432,6 +45536,30 @@ components:
         code: patient-merged
         requestId: 0b7e4b0c-3f4e-4d3a-9d0e-0c1b5e2f9a11
         mergedIntoId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+    ProblemPatientMismatch:
+      summary: patient-mismatch
+      value:
+        type: tag:company-domain.invalid,2026:problem/patient-mismatch
+        title: Images name a different patient
+        status: 409
+        detail: The study's patient details don't match this chart. Check them, then confirm with a reason.
+        instance: /api/v1/patients/7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/imaging-study-imports
+        code: patient-mismatch
+        requestId: 0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e
+        mismatchedFields:
+          - name
+          - identifier
+    ProblemDuplicateStudy:
+      summary: duplicate-study
+      value:
+        type: tag:company-domain.invalid,2026:problem/duplicate-study
+        title: Study already on file
+        status: 409
+        detail: This imaging study is already on file.
+        instance: /api/v1/patients/7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/imaging-study-imports
+        code: duplicate-study
+        requestId: 1c2d3e4f-5a6b-4c7d-9e8f-0a1b2c3d4e5f
+        imagingStudyId: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
     ProblemBreakGlassRequired:
       summary: break-glass-required
       value:

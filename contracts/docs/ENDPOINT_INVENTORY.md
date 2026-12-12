@@ -230,6 +230,21 @@ This is the checklist for Stage 4: an endpoint is "done" when its contract exist
 | 114 | GET | `/ai-settings` | V | Ad | `ai-settings:read` | adm | – | | | §3.4 kill switch, §3.10 | B7 | **Written** 2026-11-02 (`getAiSettings`): the clinic switch and one switch per AI-01 and AI-02 feature (D68) |
 | 115 | PUT | `/ai-settings` | V | Ad | `ai-settings:update` | adm | – | ✓ | | §3.4 | B7 | **Written** 2026-11-02 (`replaceAiSettings`): features left out keep their setting; a `reason` to turn one off |
 
+## 6a. Imaging studies and the DICOM viewer — Vimal (D132)
+
+Written 2026-12-11 (`imaging.yaml`, tag `imaging`). OHIF v3 under `/clinician/viewer/` reads only these routes; Orthanc is internal only. Every study maps to its chart through an `ImagingStudy` row (Anand), never a UID alone. Permissions are core's (Thulasi): `imaging-studies:read` (MD, APP, RN, MA), `imaging-studies:import` (FD, MA, RN, MD, APP), `imaging-studies:entered-in-error` (MD, APP).
+
+| # | Method | Path | Owner | Store | Permission | Audit | Idem | IfM | 202 | FRS | B | Change |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 346 | GET | `/patients/{patientId}/imaging-studies` | V | Cl | `imaging-studies:read` | pr | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`listPatientImagingStudies`): summaries, newest first; `reportId` filter for a report's "Open images"; entered-in-error left out unless asked for; only studies at the user's facilities |
+| 347 | GET | `/imaging-studies/{imagingStudyId}` | V | Cl | `imaging-studies:read` | pr | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`getImagingStudy`): **the audited open**; starts a 4-hour viewing for this user and study; returns `dicomwebRoot`, the Study Instance UID, counts, `reportId` and the D131 attribution |
+| 348 | POST | `/imaging-studies/{imagingStudyId}/entered-in-error` | V | Cl | `imaging-studies:entered-in-error` | pw | – | | | D14 | D132 | **New** 2026-12-11 (`markImagingStudyEnteredInError`): reason required, Provenance; leaves the chart and the viewer at once; its original UID no longer counts as a duplicate, so it can be imported again to the right chart, under new UIDs |
+| 349 | POST | `/patients/{patientId}/imaging-study-imports` | V | F+Cl | `imaging-studies:import` | pw | S | | ✓ | FR-ORD-02 | D132 | **New** 2026-12-11 (`createImagingStudyImport`): files uploaded with purpose `dicom-import` and scanned clean (D105); kept at `facilityId`, one of the user's (theirs if they have one); `409 patient-mismatch` (name, date of birth or MRN) unless `mismatchReason`, `409 duplicate-study` within the clinic; each import stored under its own new UIDs; then STOW-RS to the image store and the `ImagingStudy` row in the background (operation kind `imaging.import`) |
+| 350 | GET | `/imaging-studies/{imagingStudyId}/dicomweb/studies` | V | F | `imaging-studies:read` | – (viewing) | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`searchDicomwebStudies`, QIDO-RS): always this one study; query parameters ignored; answers only within a viewing #347 opened; path below `/dicomweb/` and query string never logged |
+| 351 | GET | `/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series` | V | F | `imaging-studies:read` | – (viewing) | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`searchDicomwebSeries`, QIDO-RS): the UID must be the row's (`404` otherwise) |
+| 352 | GET | `/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/metadata` | V | F | `imaging-studies:read` | – (viewing) | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`retrieveDicomwebSeriesMetadata`, WADO-RS): frame `BulkDataURI`s rewritten to the proxy, other bulk-data references removed; no image-store address leaves the API |
+| 353 | GET | `/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/instances/{sopInstanceUid}/frames/{frameList}` | V | F | `imaging-studies:read` | – (viewing) | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`retrieveDicomwebFrames`, WADO-RS): `multipart/related`, streamed; `Accept` passed on, `406` when the store can't produce it |
+
 ## 7. Medications and prescriptions — Thulasi (signed off, issue #3)
 
 | # | Method | Path | Owner | Store | Permission | Audit | Idem | IfM | 202 | FRS | B | Change |

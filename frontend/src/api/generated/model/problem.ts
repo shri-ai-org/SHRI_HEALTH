@@ -17,6 +17,7 @@
 import type { FieldError } from './fieldError';
 import type { Id } from './id';
 import type { ProblemCode } from './problemCode';
+import type { ProblemMismatchedFieldsItem } from './problemMismatchedFieldsItem';
 
 /**
  * Problem Details (RFC 9457) with our extension members, returned as `application/problem+json` for every 4xx and 5xx response (API_STANDARDS §9, ADR-0003). `detail` never contains PHI or submitted values; `instance` is the request path only, never the query string.
@@ -85,6 +86,14 @@ export interface Problem {
   consentType?: string;
   /** The file that is not ready, for `file-not-ready`. */
   fileId?: Id;
+  /**
+     * Which of the study's patient details are missing or don't match the chart, for `patient-mismatch` (D132): the field names only, never their values.
+     * @minItems 1
+     * @maxItems 3
+     */
+  mismatchedFields?: ProblemMismatchedFieldsItem[];
+  /** The study already on this patient's chart at one of the user's facilities, for `duplicate-study`; absent when it is on another chart or at another facility. */
+  imagingStudyId?: Id;
   /**
      * The size limit, for `payload-too-large`.
      * @minimum 0
