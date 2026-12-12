@@ -781,8 +781,19 @@ host_nginx() {
     cat >"$dir/log-format.conf" <<'EOF'
 # Shri Health: the host's access log without query strings (deploy.sh host-nginx). Install once
 # at http level, /etc/nginx/conf.d/shri-log-format.conf; the same file for every Shri project.
-log_format shri_no_query '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" '
-                         '$status $body_bytes_sent "$http_referer" "$http_user_agent"';
+# D132, D13: the DICOMweb proxy's study, series and instance UIDs never reach the log (the path
+# ends at /dicomweb/...), nor does any page's query string through the Referer (the viewer's page
+# URL names studies). The capture names are prefixed: map captures are global variables.
+map $uri $shri_log_uri {
+    "~^(?<shri_log_keep>.*/dicomweb)/" "${shri_log_keep}/...";
+    default $uri;
+}
+map $http_referer $shri_log_referer {
+    "~^(?<shri_log_ref>[^?]*)" $shri_log_ref;
+    default "";
+}
+log_format shri_no_query '$remote_addr - $remote_user [$time_local] "$request_method $shri_log_uri $server_protocol" '
+                         '$status $body_bytes_sent "$shri_log_referer" "$http_user_agent"';
 EOF
     local proxy
     proxy="$(cat <<EOF
