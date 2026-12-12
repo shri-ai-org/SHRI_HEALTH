@@ -61,6 +61,9 @@ CATALOGUE: frozenset[str] = _expand(
     "encounter-audio:create", "transcriptions:read|create", "note-drafts:create",
     "chart-summaries:read|create", "ai-suggestions:decision", "ai-settings:read|update",
     "chart-questions:create",  # the AI bubble (#306-308); the front desk gets scheduling only
+    # Imaging studies (Vimal; D132): view in the DICOM viewer, import into a chart, and mark one
+    # imported by mistake entered-in-error (no DELETE, D14).
+    "imaging-studies:read|import|entered-in-error",
     # Medications (Thulasi)
     "medications:read|create|discontinue", "medication-reconciliations:create",
     "prescriptions:read|create|update|safety-check|sign-and-send|cancel|change|entered-in-error",
@@ -141,6 +144,10 @@ _DOCUMENTS = _expand("documents:read|create|update", "fax-inbox:read|file", "fax
 _INBOX = _expand("inbox:read|update|complete", "messages:create", "todo-notes:read|create|update")
 _COMMS = _expand("communication-preferences:read|update", "communications:read")
 _FILES = _expand("files:create|read")  # gap: not in the draft matrix
+# D132: MD, APP, RN and MA view imaging studies; FD, MA, RN, MD and APP import them (through
+# quarantine and the file scanner); MD and APP mark one entered-in-error.
+_IMAGING_READ = _expand("imaging-studies:read")
+_IMAGING_IMPORT = _expand("imaging-studies:import")
 _CLINICIAN_WRITE = _expand(
     "encounters:create|update|close", "diagnoses:create|remove", "notes:create|update|sign",
     "note-addenda:create", "after-visit-summaries:create", "problems:create|update",
@@ -159,8 +166,9 @@ _MD = frozenset().union(
     _CLINICIAN_WRITE,
     _ROOMING, _AI_CLINICAL,
     _CLINICAL_ENTERED_IN_ERROR, _MED_READ, _RX_DRAFT, _RX_PRESCRIBE, _ORDER_DRAFT, _ORDER_SIGN,
-    _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ,
+    _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _IMAGING_READ, _IMAGING_IMPORT,
     _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
+            "imaging-studies:entered-in-error",  # D132
             "encounters:entered-in-error", "codes:read", "favorites:read|update",
             "superbills:read", "ccda:import|export", "patients:break-glass",
             "operations-dashboard:read", "notes:cosign",
@@ -171,7 +179,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     # Front desk
     "FD": frozenset().union(
         _PATIENT_LOOKUP, _SCHEDULE_READ, _BOOKING_REFERENCE, _SCHEDULE_DESK, _DOCUMENTS,
-        _INBOX, _COMMS, _FILES,
+        _INBOX, _COMMS, _FILES, _IMAGING_IMPORT,  # D132: import only, never view
         # No duplicates:read (D64): duplicate review is in the admin portal; the front desk only
         # sees the 409 possible-duplicate warning when registering.
         _expand("patients:create|update", "coverages:read|create|update|entered-in-error",
@@ -187,7 +195,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "MA": frozenset().union(
         _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ,
         _ROOMING, _MED_READ,
-        _ORDER_READ, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ,
+        _ORDER_READ, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _IMAGING_READ,
+        _IMAGING_IMPORT,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 "codes:read", "medication-reconciliations:create", "medications:create",
                 "medication-history:fetch", "in-office-results:create", "patients:break-glass",
@@ -198,7 +207,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _ROOMING,
         _CLINICAL_ENTERED_IN_ERROR,
         _MED_READ, _MED_RECORD, _ORDER_DRAFT, _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES,
-        _AVS_READ,
+        _AVS_READ, _IMAGING_READ, _IMAGING_IMPORT,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 # Nursing notes only: the notes service refuses other note types for RN (T42).
                 "notes:create|update|sign", "note-addenda:create",

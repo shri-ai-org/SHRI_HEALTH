@@ -22,6 +22,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit, cookies, idempotency, permissions
+from app.core.access_log import loggable_path
 from app.core.config import Settings
 from app.core.db import Database
 from app.core.errors import Forbidden, NotFound, ServiceUnavailable, Unauthorized
@@ -142,7 +143,8 @@ def _require_was_checked(request: Request) -> None:
     in which an endpoint lists require() and tenant_db does not matter."""
     if getattr(request.state, _PERMISSION_CHECKED, None):
         return
-    log.error("tenant_db used without require() on %s %s", request.method, request.url.path)
+    log.error("tenant_db used without require() on %s %s", request.method,
+              loggable_path(request.url.path))
     if _settings(request).environment in ("development", "test"):
         # Loud in development and tests, so the missing check is fixed before it ships.
         raise RuntimeError("tenant_db needs Depends(require(...)) on the same endpoint")
