@@ -338,6 +338,13 @@ load_env() {
     chmod 600 "$SHRI_STATE_DIR/hook-secret-lab"
     SHRI_HOOK_SECRET_LAB="$(cat "$SHRI_STATE_DIR/hook-secret-lab")"
     export SHRI_HOOK_SECRET_LAB
+    # Orthanc's one user, the API (D132): made once, never printed; Orthanc and the API only.
+    if [ ! -s "$SHRI_STATE_DIR/orthanc-password" ]; then
+        (umask 077; secret >"$SHRI_STATE_DIR/orthanc-password")
+    fi
+    chmod 600 "$SHRI_STATE_DIR/orthanc-password"
+    ORTHANC_PASSWORD="$(cat "$SHRI_STATE_DIR/orthanc-password")"
+    export ORTHANC_PASSWORD
     if [ ! -s "$SHRI_STATE_DIR/openbao-worker-token" ]; then
         (umask 077; secret >"$SHRI_STATE_DIR/openbao-worker-token")
     fi

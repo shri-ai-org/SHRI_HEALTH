@@ -135,6 +135,30 @@ services:
     volumes:
       - clamav:/var/lib/clamav
 
+  orthanc:
+    # The DICOM store behind the imaging viewer (D132): the API's alone, reached only on the
+    # internal network as http://orthanc:8042 (DICOMweb under /dicom-web/); no published port,
+    # no nginx route, no DICOM port. GPL-3.0 with its AGPL-3.0 DICOMweb plugin: a separate
+    # program (D75), pinned by digest (allowed.json "images"). Its one configuration file is
+    # orthanc/orthanc.json. Opt-in: docker compose --profile imaging up, with ORTHANC_URL and
+    # ORTHANC_PASSWORD in infra/compose/.env (example.env); without them imaging answers 503.
+    profiles: ["imaging"]
+    image: orthancteam/orthanc:26.11.1@sha256:25738bcd515926ac8d33cacf09729a410a32c0a65d6cb8e61bd86fce81a4cd30
+    # Refuses to start without a password (an empty one would still let the user name in). Not
+    # a required variable here: compose checks those for every service, profile or not.
+    entrypoint: ["/bin/sh", "-c", "[ -n \"$$ORTHANC_PASSWORD\" ] || { echo 'ORTHANC_PASSWORD is not set' >&2; exit 1; }; exec /docker-entrypoint.sh /etc/orthanc-shri/orthanc.json"]
+    environment:
+      ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:-}
+    volumes:
+      - ./orthanc/orthanc.json:/etc/orthanc-shri/orthanc.json:ro
+      - orthanc:/var/lib/orthanc/db
+    healthcheck:
+      # Up when the REST API answers, and asks for a password (401): no credential needed here.
+      test: ["CMD", "python3", "-c", "import urllib.request as u, urllib.error as e\ntry: u.urlopen('http://127.0.0.1:8042/system', timeout=2)\nexcept e.HTTPError as x: raise SystemExit(x.code != 401)\nraise SystemExit(1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   api:
     build:
       context: ../../backend
@@ -195,6 +219,10 @@ services:
       FILE_STORE_CLEAN_BUCKET: shri-clean
       FILE_STORE_QUARANTINE_BUCKET: shri-quarantine
       CLAMD_ADDRESS: clamav:3310
+      # The imaging viewer's DICOM store (D132): all three, or none (503). See orthanc above.
+      ORTHANC_URL: ${ORTHANC_URL:-}
+      ORTHANC_USERNAME: ${ORTHANC_URL:+shri-api}
+      ORTHANC_PASSWORD: ${ORTHANC_URL:+${ORTHANC_PASSWORD:-}}
     volumes:
       - filestore:/var/lib/shri/files
     depends_on:
@@ -246,6 +274,7 @@ volumes:
   seaweedfs:
   clamav:
   filestore:
+  orthanc:
 
 networks:
   default:

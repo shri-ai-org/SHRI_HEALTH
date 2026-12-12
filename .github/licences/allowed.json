@@ -89,6 +89,13 @@
       "use": "Development: clamd for the upload scan (the file service talks to it over TCP; nothing is linked).",
       "source": "https://github.com/Cisco-Talos/clamav (COPYING.txt, GPL-2.0; the image has no licence label); image built 2026-08-03. 1.5.4 (2026-10-26) is too new for the 7-day rule"
     },
+    "orthancteam/orthanc": {
+      "licence": "GPL-3.0-or-later",
+      "version": "26.11.1",
+      "digest": "sha256:25738bcd515926ac8d33cacf09729a410a32c0a65d6cb8e61bd86fce81a4cd30",
+      "use": "The imaging viewer's DICOM store (D132): Orthanc with only its DICOMweb plugin loaded (AGPL-3.0-or-later), a separate program the API reaches over the internal network; nothing is linked.",
+      "source": "https://orthanc.uclouvain.be (Orthanc GPL-3.0-or-later; DICOMweb plugin AGPL-3.0-or-later; the image has no licence label); image published 2026-11-18"
+    },
     "axllent/mailpit": {
       "licence": "MIT",
       "version": "v1.33.1",
