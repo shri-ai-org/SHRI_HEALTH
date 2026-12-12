@@ -248,7 +248,7 @@ Run it by hand with `deploy.sh maintain /etc/shri/deploy.env`; see when it last 
 Orthanc (D132) holds the imaging studies that the viewer reads through the API's DICOMweb proxy. Browsers never reach it.
 - **Credentials:** the API's one Orthanc user is `shri-api`. `deploy.sh` makes its password once in the state dir (`orthanc-password`, mode 600) and gives it to Orthanc and the API only, as for the database roles and the lab hook secret. It's never printed. To rotate it, delete the file and run `up`.
 - **Configuration:** `infra/compose/orthanc/orthanc.json` is passed on the command line, so the image's `ORTHANC__*` variables and its default plugins are ignored. Only DICOMweb is loaded, under `/dicom-web/`. Authentication is on, the DICOM port, Lua and file-system writes are off, and patient names stay out of Orthanc's own log.
-- **Data and backups:** the `orthanc` volume, on the host's encrypted disk. On a demo host every study is synthetic and can be imported again, so none needs a separate backup. A backup of imported studies comes with Q25's recovery targets, before any real patient's images.
+- **Data and backups:** the `orthanc` volume, on the host's encrypted disk. On a demo host every study is a de-identified open-archive image (D131) that the seed loader can load again, so none needs a separate backup. A backup of imported studies comes with Q25's recovery targets, before any real patient's images.
 
 ## Mailpit (demo hosts only)
 

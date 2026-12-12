@@ -193,8 +193,9 @@ services:
         condition: service_completed_successfully
       clamav:
         condition: service_started
+      # Started, not healthy: nothing on the API waits for Orthanc; imaging answers 503 until it's up.
       orthanc:
-        condition: service_healthy
+        condition: service_started
 
   integration-worker:
     mem_limit: 512m
