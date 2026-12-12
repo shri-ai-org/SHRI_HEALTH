@@ -76,9 +76,10 @@ NO_APP_WRITE = {"fhir_resource_history"}
 RUNTIME = {"app_session", "event_log", "idempotency_record", "operation"}
 # Written once and never changed: no UPDATE.
 WRITE_ONCE = {"event_log"}
-#: Platform-wide tables no service role may read or write; only a SECURITY DEFINER function
-#: touches them. consumed_logout_token (D94, migration 0011): end_backchannel_sessions().
-NO_ROLE_ACCESS = {"consumed_logout_token"}
+#: Tables no service role may read or write; only a SECURITY DEFINER function touches them.
+#: consumed_logout_token (platform-wide; D94, migration 0011): end_backchannel_sessions().
+#: fhir_client (a clinic's; #554, migration 0041): lookup_fhir_client(), for shri_fhir_reader.
+NO_ROLE_ACCESS = {"consumed_logout_token", "fhir_client"}
 #: shri_app privileges that replace the defaults below. pre_registration (D96, A51): rows come
 #: only from admin.submit_pre_registration() (shri_public, migration 0009); the front desk
 #: reads the queue and records its decision, nothing else.
