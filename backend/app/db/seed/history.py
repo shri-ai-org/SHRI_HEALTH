@@ -398,19 +398,21 @@ HISTORY: dict[int, History] = {
                       "Weight gain after retirement.",
                       "Pneumococcal conjugate vaccine (PCV20) given. HbA1c, lipid panel, basic "
                       "metabolic panel, urine albumin/creatinine ratio and blood count today. "
-                      "Diet and activity reviewed. Revisit in 6 months, with HbA1c, basic "
-                      "metabolic panel and urine albumin/creatinine ratio that morning.",
+                      "Diet and activity reviewed. Kidney ultrasound (diabetes and "
+                      "hypertension). Revisit in 6 months, with HbA1c, basic metabolic panel and "
+                      "urine albumin/creatinine ratio that morning.",
                       "Same medicines. Walk most days.",
                       (E11_9, I10, E78_5), revisit_months=6),
             PastVisit(dt.date(2025, 6, 10), "Six-month diabetes check",
                       "Feels well. Snacking more since retiring. Taking his medicines every "
-                      "day.",
+                      "day. Right forefoot ache after long walks for a month; no numbness or "
+                      "sores.",
                       "Heart regular, lungs clear, no edema.",
                       "Type 2 diabetes. HbA1c 7.6%, slightly above goal: diet, recheck in 3 "
                       "months. Hypertension.",
-                      "Continue metformin, lisinopril and atorvastatin. Diet review. Revisit in "
-                      "3 months, with HbA1c, lipid panel, metabolic panel and blood count that "
-                      "morning.",
+                      "Continue metformin, lisinopril and atorvastatin. Diet review. Right foot "
+                      "X-ray. Revisit in 3 months, with HbA1c, lipid panel, metabolic panel and "
+                      "blood count that morning.",
                       "Cut down on snacks between meals. Same medicines.",
                       (E11_9, I10), revisit_months=3),
             PastVisit(dt.date(2025, 12, 9), "Diabetes and blood pressure follow-up",

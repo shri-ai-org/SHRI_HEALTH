@@ -119,6 +119,8 @@ LOINC = {
     "26360-8": "XR Knee - right AP W standing",
     "104212-6": "Views screening for diabetic retinopathy of Eyes",
     "79086-5": "CT Chest for screening WO contrast",
+    "37699-6": "XR Foot - right 3 Views",
+    "43774-9": "US Kidney - bilateral",
 }
 #: The clinical short name of each code, the CodeableConcept's `text`, which the screens show
 #: (Vimal's A6 on #85); the coding keeps the LOINC code and NLM's long name above as `display`.
@@ -180,6 +182,8 @@ SHORT = {
     "26360-8": "XR right knee, AP standing",
     "104212-6": "Retinal photos, retinopathy screening",
     "79086-5": "Low-dose CT chest, lung cancer screening",
+    "37699-6": "XR right foot, 3 views",
+    "43774-9": "US kidneys, bilateral",
 }
 
 
@@ -523,6 +527,22 @@ STUDIES: tuple[Study, ...] = (
                     "Findings: the lungs are clear. No emphysema evident. No pulmonary nodule. "
                     "No consolidation or pleural effusion."),
           impression="Lung-RADS 1: negative. Continue yearly screening."),
+    # Robert Miller's kidney ultrasound at his November 2024 review (Vimal's option (a), 12 Dec:
+    # his labs stay as they are, eGFR 78 to 86, so the metformin rule sees nothing) and his
+    # right foot X-ray for the forefoot ache in his June 2025 note.
+    Study(2, D(2024, 11, 19), "43774-9", (D(2024, 12, 3), T(10, 0)),
+          "Diabetes and hypertension: kidney imaging",
+          findings=("Technique: ultrasound of both kidneys.",
+                    "Findings: both kidneys are normal in size. Mildly increased cortical "
+                    "echogenicity relative to the liver. No hydronephrosis, stone or mass."),
+          impression="Mildly increased cortical echogenicity, nonspecific; kidney function "
+                     "normal."),
+    Study(2, D(2025, 6, 10), "37699-6", (D(2025, 6, 12), T(10, 0)),
+          "Right forefoot pain on walking; diabetes",
+          findings=("Technique: AP, oblique and lateral views of the right foot.",
+                    "Findings: normal alignment and mineralization. Joint spaces preserved. No "
+                    "fracture, erosion, periosteal reaction or Charcot changes."),
+          impression="Normal right foot."),
 )
 
 
