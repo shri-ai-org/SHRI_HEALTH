@@ -106,13 +106,14 @@ def test_the_lookup_runs_as_its_owner_for_shri_fhir_reader_only(admin_engine: En
             "'shri_fhir_reader' AND table_schema = 'admin'")).scalar_one() == 0
 
 
-def test_the_only_policy_is_the_migrators_live_client_read(admin_engine: Engine) -> None:
+def test_the_clinic_policy_and_the_migrators_live_client_read_only(admin_engine: Engine) -> None:
     with admin_engine.connect() as c:
         policies = c.execute(text(
             "SELECT policyname, cmd, roles::text[] FROM pg_policies WHERE schemaname = 'admin' "
-            "AND tablename = 'fhir_client'")).all()
+            "AND tablename = 'fhir_client' ORDER BY policyname")).all()
         assert [tuple(p) for p in policies] == [
-            ("migrator_fhir_client_lookup", "SELECT", ["shri_migrator"])]
+            ("migrator_fhir_client_lookup", "SELECT", ["shri_migrator"]),
+            ("tenant_isolation", "ALL", ["public"])]
         forced = c.execute(text("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class "
                                 "WHERE oid = 'admin.fhir_client'::regclass")).scalar_one()
         assert forced

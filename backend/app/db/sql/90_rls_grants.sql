@@ -632,6 +632,7 @@ CREATE POLICY tenant_isolation ON admin.fee_schedule_item USING (tenant_id = NUL
 
 ALTER TABLE admin.fhir_client ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.fhir_client FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.fhir_client USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
 GRANT SELECT ON clinical.fhir_resource_history TO shri_fhir_reader;
 GRANT SELECT ON clinical.fhir_resource_history TO shri_app;
@@ -1337,4 +1338,8 @@ GRANT SELECT, INSERT ON admin.work_item_event TO shri_app;
 ALTER TABLE admin.work_item_event ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.work_item_event FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.work_item_event USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+ALTER TABLE admin.work_item_reply ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.work_item_reply FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.work_item_reply USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
