@@ -7,7 +7,7 @@
  * earlier note opens to its four sections; closed, it is one line.
  */
 
-import { ChevronDown, ChevronRight, FileText, History, Mic, PenLine, Signature, Stethoscope } from 'lucide-react'
+import { ChevronDown, ChevronRight, Mic, PenLine, Signature, Stethoscope, NotebookPen } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
@@ -19,8 +19,8 @@ import { noteVersionsFor, pastNotesFor } from '../../../shri-health/record'
 import { useMayOpenPath } from '../app/landing'
 import { consultPath, noteActionLabel, useSessionNotesFor, useVoiceNotesFor } from '../logic/record'
 import { useShri } from '../state/store'
-import { EmptyState } from '../ui/EmptyState'
-import { Card, CountBubble, Icon, Pill, PillTag, RoundButton } from '../ui/primitives'
+import { Icon, Pill, PillTag, RoundButton } from '../ui/primitives'
+import { CountBadge, RecordEmpty, SectionCard } from './recordUi'
 
 import { RecordFrame } from './RecordFrame'
 import { VoiceNoteRow } from './VoiceNoteRow'
@@ -62,31 +62,30 @@ function Notes({ patient: p }: { patient: Patient }) {
 
   if (voice.length === 0 && session.length === 0 && past.length === 0) {
     return (
-      <Card titleSize="sm" title="Consultation notes">
-        <EmptyState
-          icon={FileText}
-          why={`Nothing has been written on ${p.name}’s record yet. A dictated note, or a consultation note once started, will appear here.`}
-          action={
+      <SectionCard icon={NotebookPen} tone="accent" title="Consultation notes">
+        <RecordEmpty action={
             canConsult && (
               <Pill variant="control" size="lg" icon={Stethoscope} onClick={() => navigate(consult)}>
                 {noteActionLabel(p)}
               </Pill>
             )
-          }
-        />
-      </Card>
+          }>
+          {`Nothing has been written on ${p.name}’s record yet. A dictated note, or a consultation note once started, will appear here.`}
+        </RecordEmpty>
+      </SectionCard>
     )
   }
 
   return (
     <>
       {voice.length > 0 && (
-        <Card
-          titleSize="sm"
+        <SectionCard
+          icon={NotebookPen}
+          tone="accent"
           title={
             <span className="inline-flex items-center gap-[10px]">
               Dictated
-              <CountBubble className={voice.some((n) => n.status === 'draft') ? 'bg-sh-pend-bg text-sh-pend-fg' : 'bg-sh-control'}>{voice.length}</CountBubble>
+              <CountBadge n={voice.length} tone={voice.some((n) => n.status === 'draft') ? 'pend' : 'accent'} />
             </span>
           }
         >
@@ -95,13 +94,14 @@ function Notes({ patient: p }: { patient: Patient }) {
               <VoiceNoteRow key={n.id} patient={p} note={n} first={i === 0} />
             ))}
           </ul>
-        </Card>
+        </SectionCard>
       )}
 
       {session.map(({ encounter, record }) => (
-        <Card
+        <SectionCard
           key={encounter.id}
-          titleSize="sm"
+          icon={NotebookPen}
+          tone="accent"
           title={
             <span className="inline-flex items-center gap-[10px]">
               This visit
@@ -121,21 +121,22 @@ function Notes({ patient: p }: { patient: Patient }) {
           <dl className="grid grid-cols-1 gap-[12px] sm:grid-cols-2">
             {SOAP.filter((s) => (record.text[s.key] ?? '').trim() !== '').map((s) => (
               <div key={s.key} className="min-w-0">
-                <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">{s.label}</dt>
+                <dt className="text-[13px] font-semibold text-sh-text-2">{s.label}</dt>
                 <dd className="mt-[4px] whitespace-pre-line text-[14px]/[1.5] text-sh-text-2">{record.text[s.key]}</dd>
               </div>
             ))}
           </dl>
-        </Card>
+        </SectionCard>
       ))}
 
       {past.length > 0 && (
-        <Card
-          titleSize="sm"
+        <SectionCard
+          icon={NotebookPen}
+          tone="accent"
           title={
             <span className="inline-flex items-center gap-[10px]">
               Earlier notes
-              <CountBubble className="bg-sh-control">{past.length}</CountBubble>
+              <CountBadge n={past.length} tone="accent" />
             </span>
           }
         >
@@ -144,7 +145,7 @@ function Notes({ patient: p }: { patient: Patient }) {
               <PastNoteRow key={n.id} note={n} first={i === 0} />
             ))}
           </ul>
-        </Card>
+        </SectionCard>
       )}
     </>
   )
@@ -160,14 +161,14 @@ function PastNoteRow({ note: n, first }: { note: PastNote; first: boolean }) {
         onClick={() => setOpen((v) => !v)}
         className="flex min-h-[44px] w-full items-start gap-[12px] rounded-[14px] px-[8px] py-[12px] text-left transition-colors duration-150 hover:bg-sh-hover"
       >
-        <Icon icon={open ? ChevronDown : ChevronRight} size={16} className="mt-[2px] shrink-0 text-sh-text-3" />
+        <Icon icon={open ? ChevronDown : ChevronRight} size={16} className="mt-[2px] shrink-0 text-sh-text-2" />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-[8px] gap-y-[2px]">
             <span className="text-[14px] font-semibold text-sh-text">{n.kind}</span>
-            <span className="text-[13px] text-sh-text-3">{n.setting}</span>
+            <span className="text-[13px] text-sh-text-2">{n.setting}</span>
           </span>
           {!open && <span className="mt-[2px] block truncate text-[13px] text-sh-text-2">{n.assessment}</span>}
-          <span className="mt-[2px] block text-[12px] tabular-nums text-sh-text-3">
+          <span className="mt-[2px] block text-[13px] tabular-nums text-sh-text-2">
             {formatDate(n.at)} {formatTime(n.at)} · {n.by}
           </span>
         </span>
@@ -176,7 +177,7 @@ function PastNoteRow({ note: n, first }: { note: PastNote; first: boolean }) {
         <dl className="grid grid-cols-1 gap-[12px] px-[16px] pb-[16px] sm:grid-cols-2 sm:pl-[44px]">
           {SOAP.map((s) => (
             <div key={s.key} className="min-w-0">
-              <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">{s.label}</dt>
+              <dt className="text-[13px] font-semibold text-sh-text-2">{s.label}</dt>
               <dd className="mt-[4px] text-[14px]/[1.5] text-sh-text-2">{n[s.key]}</dd>
             </div>
           ))}
@@ -198,11 +199,10 @@ function VersionHistory({ noteId }: { noteId: string }) {
         onClick={() => setShown((v) => !v)}
         className="inline-flex min-h-[44px] items-center gap-[6px] rounded-[10px] px-[8px] text-[13px] font-semibold text-sh-text-2 transition-colors duration-150 hover:bg-sh-hover"
       >
-        <Icon icon={History} size={14} className="text-sh-text-3" />
         Version history
       </button>
       {shown && (
-        <Suspense fallback={<p className="px-[8px] text-[13px] text-sh-text-3">Loading versions…</p>}>
+        <Suspense fallback={<p className="px-[8px] text-[13px] text-sh-text-2">Loading versions…</p>}>
           <VersionList noteId={noteId} />
         </Suspense>
       )}
@@ -212,15 +212,15 @@ function VersionHistory({ noteId }: { noteId: string }) {
 
 function VersionList({ noteId }: { noteId: string }) {
   const versions = noteVersionsFor(noteId)
-  if (!versions.ok) return <p className="px-[8px] text-[13px] text-sh-text-3">The version history could not be read.</p>
-  if (versions.rows.length === 0) return <p className="px-[8px] text-[13px] text-sh-text-3">No saved versions.</p>
+  if (!versions.ok) return <p className="px-[8px] text-[13px] text-sh-text-2">The version history could not be read.</p>
+  if (versions.rows.length === 0) return <p className="px-[8px] text-[13px] text-sh-text-2">No saved versions.</p>
   return (
     <ol aria-label="Saved versions, newest first" className="mt-[4px] flex flex-col">
       {versions.rows.map((v, i) => (
         <li key={v.version} className={`flex flex-wrap items-baseline gap-x-[8px] px-[8px] py-[6px] text-[13px] ${i === 0 ? '' : 'border-t border-sh-line'}`}>
           <span className="font-semibold tabular-nums text-sh-text">Version {v.version}</span>
           <span className="text-sh-text-2">{v.status}</span>
-          <span className="tabular-nums text-sh-text-3">
+          <span className="tabular-nums text-sh-text-2">
             {formatDate(v.at)} {formatTime(v.at)}
             {v.by ? ` · ${v.by}` : ''}
           </span>

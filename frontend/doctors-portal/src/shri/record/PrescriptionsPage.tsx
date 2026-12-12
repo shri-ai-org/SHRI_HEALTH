@@ -7,7 +7,7 @@
  * reason it stopped, which is what stops it being restarted by mistake.
  */
 
-import { History, Pill as PillIcon, Signature } from 'lucide-react'
+import { Pill as PillIcon, Signature } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { encounterForPatient } from '@/data/clinical'
@@ -20,8 +20,8 @@ import { useClinical } from '@/store/clinical'
 import { useMayOpenPath } from '../app/landing'
 import { cn } from '../lib/cn'
 import type { Tone } from '../mocks/types'
-import { EmptyState } from '../ui/EmptyState'
-import { Card, Chip, CountBubble, Icon, Pill } from '../ui/primitives'
+import { Icon, Pill } from '../ui/primitives'
+import { CountBadge, RecordEmpty, SectionCard, StatusChip } from './recordUi'
 
 import { RecordFrame } from './RecordFrame'
 import { medicationsFor } from '../../../shri-health/medications'
@@ -95,17 +95,18 @@ function Prescriptions({ patient: p }: { patient: Patient }) {
         </p>
       )}
 
-      <Card
-        titleSize="sm"
+      <SectionCard
+        icon={PillIcon}
+        tone="accent"
         title={
           <span className="inline-flex items-center gap-[10px]">
             Taking now
-            <CountBubble className={active.length > 0 ? 'bg-sh-pend-bg text-sh-pend-fg' : 'bg-sh-control'}>{active.length}</CountBubble>
+            <CountBadge n={active.length} tone={active.length > 0 ? 'pend' : 'accent'} />
           </span>
         }
       >
         {active.length === 0 ? (
-          <EmptyState icon={PillIcon} why={REAL_API ? 'No medications on this record yet.' : `Nothing is currently prescribed for ${p.name}.`} />
+          <RecordEmpty>{REAL_API ? 'No medications on this record yet.' : `Nothing is currently prescribed for ${p.name}.`}</RecordEmpty>
         ) : (
           <ul className="flex flex-col">
             {active.map((m, i) => (
@@ -114,56 +115,57 @@ function Prescriptions({ patient: p }: { patient: Patient }) {
                 className={cn('flex flex-wrap items-start justify-between gap-[8px] py-[10px]', i > 0 && 'border-t border-sh-line', i === 0 && 'pt-0')}
               >
                 <span className="min-w-0">
-                  <span className="text-[14px] font-semibold text-sh-text">
-                    {m.drug} <span className="font-normal">{m.dose}</span>
+                  <span className="block text-[15px] font-semibold text-sh-text">
+                    {m.drug} <span className="block text-[13px] font-normal text-sh-text-2">{m.dose}</span>
                   </span>
                   <span className="block text-[13px] text-sh-text-2">
                     {[m.route, m.frequency, m.duration].filter(Boolean).join(' · ')}
                   </span>
-                  {m.note && <span className="block text-[12px] text-sh-text-3">{m.note}</span>}
-                  {pharmacyLine(m) && <span className="block text-[12px] text-sh-text-3">{pharmacyLine(m)}</span>}
+                  {m.note && <span className="block text-[13px] text-sh-text-2">{m.note}</span>}
+                  {pharmacyLine(m) && <span className="block text-[13px] text-sh-text-2">{pharmacyLine(m)}</span>}
                 </span>
-                <span className="flex flex-wrap items-center gap-[8px] text-[12px] tabular-nums text-sh-text-3">
-                  {REAL_API && <Chip word={m.status} tone={STATUS_TONE[m.status]} />}
+                <span className="flex flex-wrap items-center gap-[8px] text-[13px] tabular-nums text-sh-text-2">
+                  {REAL_API && <StatusChip word={m.status} tone={STATUS_TONE[m.status]} />}
                   since {sinceDay(m.since)} · {m.by}
                 </span>
               </li>
             ))}
           </ul>
         )}
-      </Card>
+      </SectionCard>
 
-      <Card
-        titleSize="sm"
+      <SectionCard
+        icon={PillIcon}
+        tone="accent"
         title={
           <span className="inline-flex items-center gap-[10px]">
             Prescription history
-            <CountBubble className="bg-sh-control">{history.length}</CountBubble>
+            <CountBadge n={history.length} tone="accent" />
           </span>
         }
       >
         {history.length === 0 ? (
-          <EmptyState icon={History} why="No earlier prescriptions are on the record." />
+          <RecordEmpty>No earlier prescriptions are on the record.</RecordEmpty>
         ) : (
           <ol className="flex flex-col gap-[10px]">
             {history.map((r) => (
               <li key={r.id} className="rounded-[16px] bg-sh-inner px-[14px] py-[12px]">
                 <p className="flex flex-wrap items-center justify-between gap-[8px]">
                   <span className="text-[14px] font-semibold text-sh-text">{r.context}</span>
-                  <span className="text-[12px] tabular-nums text-sh-text-3">
+                  <span className="text-[13px] tabular-nums text-sh-text-2">
                     {REAL_API ? `${sinceText(r.at)} ${clinicTime(r.at)}` : `${formatDate(r.at)} ${formatTime(r.at)}`} · {r.by}
                   </span>
                 </p>
-                {pharmacyLine(r) && <p className="mt-[2px] text-[12px] text-sh-text-3">{pharmacyLine(r)}</p>}
-                <ul className="mt-[8px] flex flex-col gap-[6px]">
+                {pharmacyLine(r) && <p className="mt-[2px] text-[13px] text-sh-text-2">{pharmacyLine(r)}</p>}
+                <ul className="mt-[8px] flex flex-col gap-[10px]">
                   {r.items.map((it) => (
                     <li key={it.drug} className="flex flex-wrap items-start justify-between gap-[8px] text-[13px]">
-                      <span className={cn('min-w-0', it.status === 'Stopped' ? 'text-sh-text-3' : 'text-sh-text-2')}>
-                        <span className={cn('font-medium text-sh-text', it.status === 'Stopped' && 'text-sh-text-3 line-through')}>{it.drug}</span>{' '}
-                        {it.dose !== '—' && [it.dose, it.route, it.frequency].filter(Boolean).join(' · ')}
-                        {it.note && <span className="block text-[12px] text-sh-text-3">{it.note}</span>}
+                      <span className={cn('min-w-0', it.status === 'Stopped' ? 'text-sh-text-2' : 'text-sh-text-2')}>
+                        <span className={cn('block text-[14px] font-semibold text-sh-text', it.status === 'Stopped' && 'text-sh-text-2 line-through')}>{it.drug}</span>
+                        {it.dose !== '—' && <span className="block">{[it.dose, it.route, it.frequency].filter(Boolean).join(' · ')}</span>}
+                        {it.note && <span className="block text-[13px] text-sh-text-2">{it.note}</span>}
                       </span>
-                      <Chip word={it.status} tone={STATUS_TONE[it.status]} />
+                      <StatusChip word={it.status} tone={STATUS_TONE[it.status]} />
                     </li>
                   ))}
                 </ul>
@@ -171,7 +173,7 @@ function Prescriptions({ patient: p }: { patient: Patient }) {
             ))}
           </ol>
         )}
-      </Card>
+      </SectionCard>
     </>
   )
 }

@@ -8,7 +8,7 @@
  * cannot score says so, never as a number (§4.5).
  */
 
-import { Activity, ArrowDown, ArrowUp, CircleHelp, ClipboardList, CornerDownRight } from 'lucide-react'
+import { Activity, ArrowDown, ArrowUp, CircleHelp, ClipboardList, Eye, HeartPulse } from 'lucide-react'
 import { useParams } from 'react-router-dom'
 
 import { RISK_STRIPS, VITALS } from '@/data/clinical'
@@ -21,11 +21,11 @@ import { cn } from '../lib/cn'
 import { STATUS_TONE, useProblemsFor } from '../logic/record'
 import type { Tone } from '../mocks/types'
 import { useAiActive } from '../state/ai'
-import { EmptyState } from '../ui/EmptyState'
-import { Card, Chip, ConfidenceMark, CountBubble, Diamond, Icon, PillTag } from '../ui/primitives'
+import { Card, Chip, ConfidenceMark, Diamond, Icon, PillTag } from '../ui/primitives'
 
-import { ClinicalFlag, TextLink } from './bits'
+import { TextLink } from './bits'
 import { RecordFrame } from './RecordFrame'
+import { FlagChip, RecordEmpty, RecordRow, RecordRows, SectionCard, StatusChip } from './recordUi'
 import { usePatientProblems } from '../../../shri-health/history'
 
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
@@ -54,78 +54,59 @@ function Condition({ patient: p }: { patient: Patient }) {
   return (
     <div className="grid grid-cols-1 gap-[16px] lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
       <div className="flex min-w-0 flex-col gap-[16px]">
-        <Card titleSize="sm" title="How they are now" right={c && <Chip word={c.status} tone={STATUS_TONE[c.status]} />}>
+        <SectionCard title="How they are now" icon={HeartPulse} tone="accent" right={c && <StatusChip word={c.status} tone={STATUS_TONE[c.status]} />}>
           {c ? (
             <>
               <p className="text-[17px]/[1.3] font-semibold tracking-[-0.01em] text-sh-text">{c.headline}</p>
               <p className="mt-[6px] text-[14px]/[1.55] text-sh-text-2">{c.summary}</p>
-              <p className="mt-[8px] text-[12px] tabular-nums text-sh-text-3">
+              <p className="mt-[8px] text-[13px] tabular-nums text-sh-text-2">
                 Updated {formatDate(c.updatedAt)} {formatTime(c.updatedAt)} · {c.updatedBy}
               </p>
             </>
           ) : (
-            <p className="text-[14px] text-sh-text-2">No condition summary has been written for {p.name} yet.</p>
+            <RecordEmpty>{`No condition summary has been written for ${p.name} yet.`}</RecordEmpty>
           )}
-        </Card>
+        </SectionCard>
 
         {c && c.watch.length > 0 && (
-          <Card
-            titleSize="sm"
-            title={
-              <span className="inline-flex items-center gap-[10px]">
-                What to watch
-                <CountBubble className="bg-sh-control">{c.watch.length}</CountBubble>
-              </span>
-            }
-          >
-            <ol className="flex flex-col">
+          <SectionCard title="What to watch" icon={Eye} tone="accent" count={c.watch.length}>
+            <ol className="flex flex-col divide-y divide-sh-line">
               {c.watch.map((w, i) => (
-                <li key={w} className={cn('flex items-start gap-[12px] py-[10px]', i > 0 && 'border-t border-sh-line', i === 0 && 'pt-0')}>
+                <li key={w} className="flex items-start gap-[12px] py-[12px] first:pt-0 last:pb-0">
                   <span
                     className={cn(
-                      'inline-flex size-[24px] shrink-0 items-center justify-center rounded-full text-[12px] font-semibold tabular-nums',
+                      'inline-flex size-[24px] shrink-0 items-center justify-center rounded-full text-[13px] font-semibold tabular-nums',
                       i === 0 ? 'bg-sh-warn-bg text-sh-warn-fg' : 'bg-sh-inner text-sh-text-2',
                     )}
                     aria-hidden="true"
                   >
                     {i + 1}
                   </span>
-                  <span className="min-w-0 pt-[2px] text-[14px] text-sh-text-2">{w}</span>
+                  <span className="min-w-0 pt-[2px] text-[14px]/[1.45] font-medium text-sh-text">{w}</span>
                 </li>
               ))}
             </ol>
-          </Card>
+          </SectionCard>
         )}
 
-        <Card
-          titleSize="sm"
-          title={
-            <span className="inline-flex items-center gap-[10px]">
-              Problem list
-              <CountBubble className="bg-sh-control">{problems.length}</CountBubble>
-            </span>
-          }
-        >
+        <SectionCard title="Problem list" icon={ClipboardList} tone="accent" count={problems.length}>
           {denied ? (
-            <EmptyState icon={ClipboardList} why="Your role can't read the problem list." />
+            <RecordEmpty>Your role can't read the problem list.</RecordEmpty>
           ) : problems.length === 0 ? (
-            <EmptyState icon={ClipboardList} why="No problems are coded on this record yet." />
+            <RecordEmpty>No problems are coded on this record yet.</RecordEmpty>
           ) : (
-            <ul className="flex flex-col">
-              {problems.map((pr, i) => (
-                <li key={pr.id} className={cn('flex flex-wrap items-center justify-between gap-[8px] py-[10px]', i > 0 && 'border-t border-sh-line', i === 0 && 'pt-0')}>
-                  <span className="min-w-0">
-                    <span className="text-[14px] font-medium text-sh-text">{pr.label}</span>
-                    <span className="block text-[12px] tabular-nums text-sh-text-3">
-                      ICD-10 {pr.icd10} · since {pr.onset}
-                    </span>
-                  </span>
-                  <Chip word={pr.status} tone={pr.status === 'Open' ? 'pend' : 'neu'} />
-                </li>
+            <RecordRows>
+              {problems.map((pr) => (
+                <RecordRow
+                  key={pr.id}
+                  primary={pr.label}
+                  detail={`ICD-10 ${pr.icd10} · since ${pr.onset}`}
+                  right={<StatusChip word={pr.status} tone={pr.status === 'Open' ? 'pend' : 'neu'} />}
+                />
               ))}
-            </ul>
+            </RecordRows>
           )}
-        </Card>
+        </SectionCard>
       </div>
 
       <div className="flex min-w-0 flex-col gap-[16px]">
@@ -144,7 +125,6 @@ function Condition({ patient: p }: { patient: Patient }) {
             <ul className="mt-[12px] flex flex-col gap-[6px]">
               {c.ai.drivers.map((d) => (
                 <li key={d} className="flex items-start gap-[8px] text-[13px] text-sh-text-2">
-                  <Icon icon={CornerDownRight} size={13} className="mt-[3px] shrink-0 text-sh-text-3" />
                   {d}
                 </li>
               ))}
@@ -199,52 +179,53 @@ function Condition({ patient: p }: { patient: Patient }) {
             ) : (
               <>
                 <p className="text-[15px] font-semibold tabular-nums text-sh-text">
-                  {risk.score} <span className="font-normal text-sh-text-3">· {risk.trend}</span>
+                  {risk.score} <span className="font-normal text-sh-text-2">· {risk.trend}</span>
                 </p>
                 <ul className="mt-[8px] flex flex-col gap-[6px]">
                   {risk.drivers.map((d) => (
                     <li key={d.label} className="flex items-center gap-[8px] text-[13px] text-sh-text-2">
-                      <Icon icon={d.direction === 'up' ? ArrowUp : ArrowDown} size={13} className="shrink-0 text-sh-text-3" />
+                      <Icon icon={d.direction === 'up' ? ArrowUp : ArrowDown} size={13} className="shrink-0 text-sh-text-2" />
                       <span className="min-w-0 flex-1">{d.label}</span>
-                      <span className="tabular-nums text-sh-text-3">{Math.round(d.weight * 100)}%</span>
+                      <span className="tabular-nums text-sh-text-2">{Math.round(d.weight * 100)}%</span>
                     </li>
                   ))}
                 </ul>
               </>
             )}
-            <p className="mt-[8px] text-[12px] tabular-nums text-sh-text-3">
+            <p className="mt-[8px] text-[13px] tabular-nums text-sh-text-2">
               {risk.modelVersion} · {formatTime(risk.computedAt)}
             </p>
           </Card>
         )}
 
-        <Card
-          titleSize="sm"
+        <SectionCard
           title="Latest observations"
+          icon={Activity}
+          tone="accent"
           right={
             vitals[0] && (
-              <span className="text-[12px] tabular-nums text-sh-text-3">
+              <span className="text-[13px] tabular-nums text-sh-text-2">
                 {formatDate(vitals[0].at)} {formatTime(vitals[0].at)}
               </span>
             )
           }
         >
           {vitals.length === 0 ? (
-            <EmptyState icon={Activity} why="No observations have been charted for this patient in this record." />
+            <RecordEmpty>No observations have been charted for this patient in this record.</RecordEmpty>
           ) : (
-            <dl className="flex flex-col">
-              {vitals.map((v, i) => (
-                <div key={v.label} className={cn('flex flex-wrap items-center justify-between gap-[8px] py-[10px]', i > 0 && 'border-t border-sh-line', i === 0 && 'pt-0')}>
+            <dl className="flex flex-col divide-y divide-sh-line">
+              {vitals.map((v) => (
+                <div key={v.label} className="flex flex-wrap items-center justify-between gap-[8px] py-[12px] first:pt-0 last:pb-0">
                   <dt className="text-[14px] text-sh-text-2">{v.label}</dt>
-                  <dd className="flex items-center gap-[8px]">
-                    <span className="text-[14px] font-semibold tabular-nums text-sh-text">{v.value}</span>
-                    {v.flag !== 'Normal' && <ClinicalFlag flag={v.flag} />}
+                  <dd className="flex items-center gap-[10px]">
+                    <span className="text-[16px] font-bold tabular-nums text-sh-text">{v.value}</span>
+                    <FlagChip flag={v.flag} />
                   </dd>
                 </div>
               ))}
             </dl>
           )}
-        </Card>
+        </SectionCard>
       </div>
     </div>
   )

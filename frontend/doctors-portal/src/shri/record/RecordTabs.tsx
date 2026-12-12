@@ -48,7 +48,7 @@ export function RecordTabs({ patient: p, current }: { patient: Patient; current:
           >
             {SECTION_META[key].short}
             {count !== undefined && (
-              <CountBubble active={on} className={on ? undefined : 'bg-sh-control'}>
+              <CountBubble active={on} className={cn('h-[22px] min-w-[22px] text-[13px]', !on && 'bg-sh-control')}>
                 {count}
               </CountBubble>
             )}
