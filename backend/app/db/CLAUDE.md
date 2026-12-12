@@ -67,7 +67,11 @@ schema changes, never for serving a request.
 `shri_app`, `shri_integration` and `shri_fhir_reader` also have `USAGE` (never `CREATE`) on
 schema `public`, where the rule functions that every trigger calls live (migration 0003). The
 database image revokes all access to `public` from PUBLIC, so without it no write could fire
-its triggers.
+its triggers. `public.shri_qualified_table(text)` (0038) is the one rule function not left to
+PUBLIC: only `shri_app`, `shri_integration` and `shri_portal` (and its owner, `shri_migrator`)
+may execute it, exactly the roles that write a table whose touch or frozen-child trigger calls
+it. A grant of writes on such a table to another role needs `EXECUTE` too, in the same
+migration; `tests/test_search_path_pin.py` fails until the two sets match.
 
 Role **creation** happens outside this package: locally/CI via
 `infra/compose/postgres/initdb/10-service-roles.sh` (Thulasi); on RDS, by the master role plus
@@ -678,9 +682,11 @@ rerun, for a full-size table).
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
 - `python -m app.db.tools.server_check --patients 519` runs, as the master user, read-only, the
-  six database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
+  database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
-  bypassing row security or a superuser, and the patient count. Each prints PASS or FAIL, and the exit status is 1 if any fails. The URL is
+  bypassing row security or a superuser, only `shri_migrator` able to create in our four
+  schemas, every trigger and definer function pinned to `pg_catalog, pg_temp` (0038), and the
+  patient count. Each prints PASS or FAIL, and the exit status is 1 if any fails. The URL is
   `SERVER_CHECK_DATABASE_URL`, never printed. A laptop built with another pgvector fails that
   line by design.
 - `backup_db.sh [-U <user>] <database> <dir>`: `pg_dump -Fc` as the master user, checked with
@@ -807,6 +813,11 @@ fill, 87 days before the demo day), not a kind.
 - IDs are UUIDv4 everywhere (D29) — `uuidv7()` is not adopted; it exposes creation time.
 - Collation is C.UTF-8 in every environment (D33).
 - No DELETE on resource tables; corrections use `entered-in-error`.
+- Every trigger function and every `SECURITY DEFINER` function sets `search_path =
+  pg_catalog, pg_temp` and names every table, and every one of our functions, with its schema
+  (`public.shri_changed_columns`, `public.digest`); a table a trigger gets by bare name in its
+  arguments goes through `public.shri_qualified_table()` (migration 0038).
+  `tests/test_search_path_pin.py` and `server_check` fail otherwise, with no exceptions.
 - Schema changes only through a new Alembic revision; never edit `sql_0001/`/`sql_0002/`.
 - Regenerate `sql/*.sql` from the models (`python -m app.db.tools.gen_db_rules`) before writing
   a new migration's embedded SQL — never hand-edit the generated files.
