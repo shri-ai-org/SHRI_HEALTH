@@ -1242,7 +1242,7 @@ paths:
                 $ref: '#/components/schemas/HistorySearchTranslation'
               examples:
                 hba1c:
-                  summary: Two chips, nothing unmapped
+                  summary: Two chips, a misspelling read as HbA1c, nothing unmapped
                   value:
                     id: 6f7a8b9c-0d1e-4f2a-9b3c-5d6e7f8a9b0d
                     filter:
@@ -1259,6 +1259,12 @@ paths:
                         from: '2025-01-01'
                         to: '2025-12-31'
                     unmapped: []
+                    corrections:
+                    - term: HP a1c
+                      understoodAs: HbA1c
+                      kind: lab
+                      code: 4548-4
+                    suggestions: []
                     aiGenerated: true
                     generatedBy:
                       modelName: claude-sonnet-5-5
@@ -3666,6 +3672,81 @@ components:
           - other
           description: What it seemed to be.
           x-phi: none
+    HistorySearchCorrection:
+      description: A term read differently from how it was typed (a misspelling, an abbreviation or a lay word), so the criteria
+        chip can say what was understood (D125). Its criterion is in the filter.
+      type: object
+      required:
+      - term
+      - understoodAs
+      - kind
+      - code
+      properties:
+        term:
+          type: string
+          maxLength: 200
+          description: The term as typed.
+          x-phi: clinical
+        understoodAs:
+          type: string
+          maxLength: 200
+          description: What it was read as, a short clinical name (for example HbA1c).
+          x-phi: clinical
+        kind:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+          - condition
+          - medication
+          - lab
+          description: Which filter list its criterion is in.
+          x-phi: none
+        code:
+          type: string
+          maxLength: 32
+          description: The code of its criterion in the filter, from our code tables.
+          x-phi: none
+    HistorySearchSuggestion:
+      description: 'An uncertain match ("Did you mean HbA1c?"): not in the filter. The screen adds its criterion to the filter
+        only when the clinician says yes (D125: never a silent guess). Exactly one of condition, medication or lab is present,
+        as kind says.'
+      type: object
+      required:
+      - term
+      - didYouMean
+      - kind
+      properties:
+        term:
+          type: string
+          maxLength: 200
+          description: The term as typed.
+          x-phi: clinical
+        didYouMean:
+          type: string
+          maxLength: 200
+          description: The likely meaning, a short clinical name.
+          x-phi: clinical
+        kind:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+          - condition
+          - medication
+          - lab
+          description: Which filter list its criterion goes in.
+          x-phi: none
+        condition:
+          $ref: ./patients.yaml#/components/schemas/HistorySearchCondition
+          description: The criterion when kind is condition.
+          x-phi: clinical
+        medication:
+          $ref: ./patients.yaml#/components/schemas/HistorySearchMedication
+          description: The criterion when kind is medication.
+          x-phi: clinical
+        lab:
+          $ref: ./patients.yaml#/components/schemas/HistorySearchLab
+          description: The criterion when kind is lab.
+          x-phi: clinical
     HistorySearchTranslation:
       description: An AI translation of typed text into a history-search filter (D125). Readable by its requester only.
       type: object
@@ -3673,6 +3754,8 @@ components:
       - id
       - filter
       - unmapped
+      - corrections
+      - suggestions
       - aiGenerated
       - generatedBy
       - createdAt
@@ -3691,6 +3774,20 @@ components:
           items:
             $ref: '#/components/schemas/HistorySearchUnmapped'
           description: Terms that could not be mapped; empty when everything was.
+          x-phi: clinical
+        corrections:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchCorrection'
+          description: Terms read differently from how they were typed, each with what it was understood as; empty when none.
+          x-phi: clinical
+        suggestions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchSuggestion'
+          description: Uncertain matches for the clinician to confirm; not in the filter. Empty when none.
           x-phi: clinical
         aiGenerated:
           type: boolean
