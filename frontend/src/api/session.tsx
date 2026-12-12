@@ -102,7 +102,7 @@ function forgetAutoSignIn(): void {
   }
 }
 
-/** The idle warning shows this long before `idleExpiresAt` (9 of 10 minutes; D129). */
+/** The idle warning shows 60 seconds before the server's idle expiry (`idleExpiresAt`; D129). */
 const WARN_BEFORE_MS = 60_000
 
 export interface SessionProviderProps {
