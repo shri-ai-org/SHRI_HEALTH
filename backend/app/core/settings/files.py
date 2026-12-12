@@ -32,10 +32,10 @@ class FilesFields(BaseSettings):
     # clamd, for the upload scan: host:port, tcp://host:port or unix:///path. Unset: every scan
     # is refused (503), so no file is ever called clean unscanned.
     clamd_address: str | None = None
-    # Orthanc, the DICOM store behind the imaging viewer (D132): its DICOMweb base on the internal
-    # network only (e.g. http://orthanc:8042/dicom-web/), and the API's own Orthanc user. The
-    # password comes from OpenBao or the environment, never a file in the repository. Unset:
-    # every imaging route answers 503 service-unavailable.
+    # Orthanc, the DICOM store behind the imaging viewer (D132): its address on the internal
+    # network only (e.g. http://orthanc:8042; DICOMweb is under /dicom-web/), and the API's own
+    # Orthanc user. The password comes from OpenBao or the environment, never a file in the
+    # repository. Unset: every imaging route answers 503 service-unavailable.
     orthanc_url: str | None = None
     orthanc_username: str | None = None
     orthanc_password: SecretStr | None = None

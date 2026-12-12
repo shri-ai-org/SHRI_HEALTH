@@ -142,8 +142,8 @@ def test_imaging_is_off_without_orthanc_and_a_half_configured_one_stops_startup(
     """D132: no Orthanc, every imaging route answers 503; a partial one names what to set."""
     assert not Settings(environment="test").imaging_configured
     with pytest.raises(ValidationError, match="ORTHANC_USERNAME, ORTHANC_PASSWORD"):
-        Settings(environment="test", orthanc_url="http://orthanc:8042/dicom-web/")
+        Settings(environment="test", orthanc_url="http://orthanc:8042")
     password = uuid4().hex  # made at run time
-    full = Settings(environment="test", orthanc_url="http://orthanc:8042/dicom-web/",
+    full = Settings(environment="test", orthanc_url="http://orthanc:8042",
                     orthanc_username="shri-api", orthanc_password=SecretStr(password))
     assert full.imaging_configured and password not in repr(full)
