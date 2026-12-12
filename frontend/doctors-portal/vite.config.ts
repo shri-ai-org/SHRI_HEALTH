@@ -6,7 +6,6 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 import { realApiProxy, realApiSettings, sessionStub } from '../dev/realApi.ts'
-import { devImageStub } from '../dev/syntheticImage.ts'
 
 // ─── Build stamp ─────────────────────────────────────────────────────────────
 // Shown at the foot of the sidebar so anyone can tell which version they are
@@ -95,8 +94,6 @@ export default defineConfig(({ command }) => ({
     react(),
     tailwindcss(),
     ...(realApi?.stubSessions ? [sessionStub(realApi)] : []),
-    // DEV ONLY: a synthetic illustrative image for the listed file ids while the local file service answers 503.
-    ...(command === 'serve' && process.env.SHRI_DEV_IMAGE_FILES ? [devImageStub(process.env.SHRI_DEV_IMAGE_FILES.split(','))] : []),
     ...(realApi || (command === 'build' && realApiBuild) ? [fenceImportedScans()] : []),
   ],
   define: {
