@@ -66,7 +66,7 @@ export default defineConfig({
         test: {
           name: 'doctors-portal',
           environment: 'jsdom',
-          include: ['shri-health/**/*.test.ts', 'src/shri/logic/**/*.test.ts', 'src/shri/refills/**/*.test.tsx', 'src/shri/orders/**/*.test.tsx', 'src/shri/ui/VoiceField.test.tsx', 'src/shri/ui/CriteriaChips.test.tsx', 'src/shri/overlays/**/*.test.tsx', 'src/shri/assistant/**/*.test.tsx'],
+          include: ['shri-health/**/*.test.ts', 'src/shri/logic/**/*.test.ts', 'src/shri/refills/**/*.test.tsx', 'src/shri/orders/**/*.test.tsx', 'src/shri/ui/VoiceField.test.tsx', 'src/shri/ui/CriteriaChips.test.tsx', 'src/shri/ui/Worklist.test.tsx', 'src/shri/overlays/**/*.test.tsx', 'src/shri/assistant/**/*.test.tsx', 'src/shri/myday/**/*.test.tsx'],
           css: false,
         },
       },

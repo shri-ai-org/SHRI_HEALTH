@@ -6,7 +6,7 @@
  * own and fades at the bottom while there is more.
  */
 
-import { Ambulance, BedDouble, Check, ChevronRight, HeartPulse, RefreshCw, RotateCw, UserRound, Video, X, type LucideIcon } from 'lucide-react'
+import { Ambulance, BedDouble, Check, ChevronRight, HeartPulse, RefreshCw, UserRound, Video, X, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -153,7 +153,7 @@ export function PatientsToday({ className }: { className?: string }) {
             {rows.map((r) => (
               // A patient can have two visits in a day: the key is the patient and the visit's time.
               <li key={`${r.patientId}:${'due' in r && r.due instanceof Date ? r.due.getTime() : ''}`}>
-                <PatientRowItem row={r} showKind={!d.stroke && patientTab === 'opd'} />
+                <PatientRowItem row={r} />
               </li>
             ))}
           </ul>
@@ -182,18 +182,29 @@ function Tab({ active, icon, label, count, onClick }: { active: boolean; icon: L
   )
 }
 
-function PatientRowItem({ row, showKind }: { row: PatientListRow; showKind: boolean }) {
+/**
+ * Bug 6: every row here has a booked appointment, so "Booked" shows no chip, and the new-patient
+ * badge and follow-up icon are gone. Bug 7: a chip shows only its word; a room or place after
+ * " · " is a muted line below it that truncates, with the full text as its title.
+ */
+export function rowStatus(status: PatientListRow['status']): { word: string; detail?: string } | null {
+  if (!status || status.label === 'Booked') return null
+  const [word = status.label, ...rest] = status.label.split(' · ')
+  return rest.length ? { word, detail: rest.join(' · ') } : { word }
+}
+
+export function PatientRowItem({ row }: { row: PatientListRow }) {
   const p = rowPatient(row)
   const place = PLACE_KEY[row.place.label] ?? 'opd'
   const critical = row.status?.tone === 'critical'
-  const followUp = row.kind?.label === 'Follow-up'
+  const status = rowStatus(row.status)
   return (
     <Link
       to={P.record(p.id)}
       className={cn(
         'grid items-center gap-[12px] rounded-[14px] px-[6px] py-[7px] text-sh-text transition-colors duration-150 hover:bg-sh-hover',
         // The status column is sized to the widest pill ("Admission in progress" wraps to its icon and word).
-        showKind ? 'grid-cols-[44px_minmax(0,1fr)_40px_minmax(0,150px)_16px]' : 'grid-cols-[44px_minmax(0,1fr)_minmax(0,150px)_16px]',
+        'grid-cols-[44px_minmax(0,1fr)_minmax(0,150px)_16px]',
         row.done && 'opacity-55',
       )}
     >
@@ -215,24 +226,14 @@ function PatientRowItem({ row, showKind }: { row: PatientListRow; showKind: bool
         </span>
       </span>
 
-      {showKind && (
-        <span className="flex justify-center">
-          {row.kind &&
-            (followUp ? (
-              <span className="inline-flex size-[30px] items-center justify-center rounded-full bg-sh-control text-sh-text" title="Follow-up" aria-label="Follow-up" role="img">
-                <Icon icon={RotateCw} size={14} strokeWidth={2} />
-              </span>
-            ) : (
-              <span className="inline-flex h-[24px] items-center rounded-full bg-sh-primary px-[8px] text-[11px] font-semibold text-sh-on-primary" title={row.kind.label}>
-                New
-              </span>
-            ))}
-        </span>
-      )}
-
-      <span className="min-w-0">
-        {row.status && (
-          <StatusPill icon={iconFor(row.status.icon)} word={row.status.label} tone={MARK_TONE[row.status.tone]} className="max-w-full gap-[6px] px-[9px]" />
+      <span className="flex min-w-0 flex-col items-start gap-[2px]">
+        {row.status && status && (
+          <StatusPill icon={iconFor(row.status.icon)} word={status.word} tone={MARK_TONE[row.status.tone]} className="max-w-full gap-[6px] px-[9px]" />
+        )}
+        {status?.detail && (
+          <span className="block max-w-full truncate text-[12px]/[16px] text-sh-text-3" title={status.detail}>
+            {status.detail}
+          </span>
         )}
       </span>
 
