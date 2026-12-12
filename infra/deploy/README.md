@@ -42,6 +42,7 @@ This writes a settings file with a fresh random value for every secret, mode 600
 | `SHRI_HTTPS_PORT` | `443` | `9443` (any free port) |
 | `TLS_MODE` | `provided`, with `TLS_CERT_FILE` (full chain) and `TLS_KEY_FILE` | `self-signed` |
 | `SHRI_DEMO` | `true` for the demo, `false` otherwise | `true` |
+| `SHRI_SEED_IMAGES` | Demo hosts only (D131): the host folder (absolute path, e.g. `/etc/shri/seed-images`) holding the demo's real, de-identified medical images and their `manifest.json`, copied there by hand and never committed. Mounted read-only into the seed's runs only (`up` and `reset`; never the running API) as `/seed-images`, with `SEED_IMAGES_DIR=/seed-images`. The files must be readable by the API image's user (uid 10001): mode 0644 files in a 0755 folder; a 0700 parent such as `/etc/shri` keeps them private on the host. Empty: the seed's own default | empty |
 | `SHRI_DEMO_DAY` | **empty**: the demo patients are booked on the day the seed runs in the clinic's time zone, so the reset on 20 Nov after 13:30 IST gives the demo day. A date (`YYYY-MM-DD`) only to rehearse a particular day, then empty again; passed to the seed only when set | empty |
 | `SHRI_STATE_DIR` | outside the repository, e.g. `/etc/shri/shri-state` | the default is fine |
 

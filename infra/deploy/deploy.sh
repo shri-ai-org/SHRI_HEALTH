@@ -121,6 +121,11 @@ SHRI_EMAIL_FROM_ADDRESS=
 # set, or later rehearsals get an empty list. Only with SHRI_DEMO=true; passed to the seed only
 # when set.
 SHRI_DEMO_DAY=
+# Demo hosts only (D131): the host folder with the demo's medical images and their manifest.json,
+# copied there by hand, never through git (the repository is public). Mounted read-only into the
+# seed's runs only (never the running API) as /seed-images, with SEED_IMAGES_DIR pointing at it.
+# An absolute path, e.g. /etc/shri/seed-images; empty: the seed's own default.
+SHRI_SEED_IMAGES=
 # self-signed (a local hostname) or provided (TLS_CERT_FILE and TLS_KEY_FILE, the real certificate).
 TLS_MODE=self-signed
 TLS_CERT_FILE=
@@ -265,6 +270,16 @@ load_env() {
         DEMO_DAY_ARGS=(-e "SHRI_DEMO_DAY=$SHRI_DEMO_DAY")
     else
         DEMO_DAY_ARGS=()   # unset: the seed's own default, the day it runs
+    fi
+    SHRI_SEED_IMAGES="${SHRI_SEED_IMAGES:-}"
+    if [ -n "$SHRI_SEED_IMAGES" ]; then
+        # D131: real, de-identified images, kept outside the repository; demo hosts only.
+        [ "${SHRI_DEMO:-false}" = true ] || die "SHRI_SEED_IMAGES needs SHRI_DEMO=true (D131: demo images)"
+        [[ "$SHRI_SEED_IMAGES" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "SHRI_SEED_IMAGES is an absolute path"
+        [ -f "$SHRI_SEED_IMAGES/manifest.json" ] || die "SHRI_SEED_IMAGES has no manifest.json: $SHRI_SEED_IMAGES"
+        SEED_IMAGE_ARGS=(-v "$SHRI_SEED_IMAGES:/seed-images:ro" -e SEED_IMAGES_DIR=/seed-images)
+    else
+        SEED_IMAGE_ARGS=()  # unset: the seed's own default
     fi
     PROJECT="${SHRI_PROJECT:-shri-deploy}"
     [[ "$PROJECT" =~ ^shri-[a-z0-9-]+$ ]] || die "SHRI_PROJECT must start with shri- (lower case, digits, -)"
@@ -426,7 +441,7 @@ demo_reset() {
     # This host holds synthetic data only, and the demo never runs in production (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" --entrypoint python api -m app.db.seed demo
+        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
 }
 
 load_codes() {
@@ -478,7 +493,7 @@ reset() {
     # SEED_ALLOW_STAGING=1 (#159); this host is a demo host (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" --entrypoint python api -m app.db.seed reset
+        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
     load_codes
     say "Demo accounts (Keycloak, fixed IDs)"
     KC_URL="http://127.0.0.1:${SHRI_KC_ADMIN_PORT:-8081}/kc" KC_ADMIN="$KEYCLOAK_ADMIN" \
