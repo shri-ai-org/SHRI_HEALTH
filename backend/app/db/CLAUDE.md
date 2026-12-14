@@ -514,6 +514,23 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   insert and update, never delete; no other role has any privilege. `done_at` is set exactly
   while `done` (`ck_todo_note_done_has_time`); the owner and `created_at` never change; `version`
   is the ETag, bumped by the database (A41). The contract's `dueDate` is `due_date`.
+- **Imaging studies (D132, #629/#630, migration 0042, provisional number):**
+  `clinical.imaging_study`, a FHIR ImagingStudy (versioned, with its history) for a DICOM study
+  imported into Orthanc: the patient and the facility it was imported at, `status` (`available`,
+  then only `entered-in-error`, final), `store_study_instance_uid` (Orthanc's, unique
+  everywhere) and `original_study_instance_uid` (the files', unique per clinic among live
+  studies: a partial unique index), `modalities` (upper-case DICOM codes), `description`,
+  `started`, the series and instance counts, `diagnostic_report_id` (the same patient's imaging
+  report, a same-patient key), `imported_by_user_id`, `imported_at`, `mismatch_reason` and
+  `attribution` (D131). `clinical.imaging_study_source_file` links the uploaded files an import
+  read, insert-only. shri_app: SELECT and INSERT, and UPDATE of the status and version columns
+  only; never DELETE; shri_portal nothing (staff only); /fhir with 0006's restricted-chart
+  policy. `shri_imaging_study_guard` keeps every other column as the import wrote it. The
+  helpers are `app.db.imaging_studies`: `create_imaging_study(db, ImagingStudyIn)` (CREATE
+  Provenance; `DuplicateImagingStudy(existing_id)` for a live original UID, the contract's
+  `409 duplicate-study`; `InvalidInput` naming the field) and
+  `imaging_study_entered_in_error(db, id, reason, if_version=)` (NULLIFY Provenance). Neither
+  reads Orthanc or the files' bytes: the imaging service does, before calling.
 - **Online booking (A50 (3)):** `admin.online_booking_setting`, one per practice, `version` the
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.
   `admin.online_bookable_type` holds the visit types bookable at each facility; delete a row to
