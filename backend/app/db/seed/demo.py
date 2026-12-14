@@ -570,11 +570,13 @@ def _demo_users(db: Session) -> None:
 
 #: Online booking (A50 (3)) for the portal's booking rehearsal (Vimal on #85, 11 Nov): on, at
 #: least 24 hours' notice, up to 60 days ahead, cancel and reschedule up to 24 hours before, and
-#: the follow-up visit types bookable at the main office.
+#: the follow-up visit types bookable at the main office, and the new-patient visit, so the portal
+#: offers "New patient visit" too (Minalini's bug 5, #85 7610015916). NEW comes last, so the
+#: rows already seeded keep their IDs.
 MIN_NOTICE_MINUTES = 24 * 60
 BOOKING_WINDOW_DAYS = 60
 CUTOFF_HOURS = 24
-ONLINE_TYPES = ("FU", "TELE-FU")
+ONLINE_TYPES = ("FU", "TELE-FU", "NEW")
 
 
 def _online_booking(db: Session, visits: dict[str, uuid.UUID]) -> None:
