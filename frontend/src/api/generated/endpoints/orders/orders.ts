@@ -15,28 +15,47 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type {
+  ApplyOrderSetHeaders,
   BadRequestResponse,
+  CancelNurseCommunicationHeaders,
   CancelOrderHeaders,
+  CompleteNurseCommunicationHeaders,
   ConflictResponse,
+  CreateNurseCommunicationHeaders,
   CreateOrderHeaders,
   CreateReferralHeaders,
   ForbiddenResponse,
+  GetResultsComparisonParams,
   Id,
   ImagingReportList,
   InternalErrorResponse,
   LabResultList,
   ListImagingReportsParams,
   ListLabResultsParams,
+  ListOrderSetsParams,
   ListOrderableTestsParams,
   ListOrdersParams,
+  ListPatientNurseCommunicationsParams,
   ListReferralsParams,
+  MarkNurseCommunicationEnteredInErrorHeaders,
   MarkOrderEnteredInErrorHeaders,
   NotFoundResponse,
+  NurseCommunication,
+  NurseCommunicationCancel,
+  NurseCommunicationComplete,
+  NurseCommunicationCreate,
+  NurseCommunicationEnteredInError,
+  NurseCommunicationList,
   Order,
+  OrderBatch,
   OrderCancel,
   OrderCreate,
   OrderEnteredInError,
   OrderList,
+  OrderSet,
+  OrderSetApply,
+  OrderSetList,
+  OrderableList,
   OrderableTestList,
   PreconditionFailedResponse,
   PreconditionRequiredResponse,
@@ -44,6 +63,9 @@ import type {
   ReferralCreate,
   ReferralList,
   ReferralStatusUpdate,
+  ResultsComparison,
+  SearchOrderablesParams,
+  SignAndSendOrderBatchHeaders,
   SignAndSendOrderHeaders,
   TooManyRequestsResponse,
   UnauthorizedResponse,
@@ -1117,6 +1139,1101 @@ return apiFetch<updateReferralStatusResponse>(getUpdateReferralStatusUrl(referra
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(referralStatusUpdate)
+  }
+);}
+
+
+export type listOrderSetsResponse200 = {
+  data: OrderSetList
+  status: 200
+}
+
+export type listOrderSetsResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listOrderSetsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOrderSetsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listOrderSetsResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listOrderSetsResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listOrderSetsResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listOrderSetsResponseSuccess = (listOrderSetsResponse200) & {
+  headers: Headers;
+};
+export type listOrderSetsResponseError = (listOrderSetsResponse400 | listOrderSetsResponse401 | listOrderSetsResponse403 | listOrderSetsResponse404 | listOrderSetsResponse429 | listOrderSetsResponse500) & {
+  headers: Headers;
+};
+
+export type listOrderSetsResponse = (listOrderSetsResponseSuccess | listOrderSetsResponseError)
+
+export const getListOrderSetsUrl = (params?: ListOrderSetsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/order-sets?${stringifiedParams}` : `/order-sets`
+}
+
+/**
+ * The practice's active order sets (D135; #635 W2): reference data with no patient, seeded for now (editing them is P1). `q` matches a word of the name starting with it, ignoring case. Not audited (reference data); the query text is never logged.
+ * @summary List order sets
+ */
+export const listOrderSets = async (params?: ListOrderSetsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listOrderSetsResponse> => {
+
+  return apiFetch<listOrderSetsResponse>(getListOrderSetsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type getOrderSetResponse200 = {
+  data: OrderSet
+  status: 200
+}
+
+export type getOrderSetResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOrderSetResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getOrderSetResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getOrderSetResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getOrderSetResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getOrderSetResponseSuccess = (getOrderSetResponse200) & {
+  headers: Headers;
+};
+export type getOrderSetResponseError = (getOrderSetResponse401 | getOrderSetResponse403 | getOrderSetResponse404 | getOrderSetResponse429 | getOrderSetResponse500) & {
+  headers: Headers;
+};
+
+export type getOrderSetResponse = (getOrderSetResponseSuccess | getOrderSetResponseError)
+
+export const getGetOrderSetUrl = (orderSetId: Id,) => {
+
+
+
+
+  return `/order-sets/${orderSetId}`
+}
+
+/**
+ * One order set with its items (D135). Medications are never in an order set (D97, D110). Not audited (reference data).
+ * @summary Get an order set
+ */
+export const getOrderSet = async (orderSetId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getOrderSetResponse> => {
+
+  return apiFetch<getOrderSetResponse>(getGetOrderSetUrl(orderSetId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type applyOrderSetResponse201 = {
+  data: OrderBatch
+  status: 201
+}
+
+export type applyOrderSetResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type applyOrderSetResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type applyOrderSetResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type applyOrderSetResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type applyOrderSetResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type applyOrderSetResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type applyOrderSetResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type applyOrderSetResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type applyOrderSetResponseSuccess = (applyOrderSetResponse201) & {
+  headers: Headers;
+};
+export type applyOrderSetResponseError = (applyOrderSetResponse400 | applyOrderSetResponse401 | applyOrderSetResponse403 | applyOrderSetResponse404 | applyOrderSetResponse409 | applyOrderSetResponse422 | applyOrderSetResponse429 | applyOrderSetResponse500) & {
+  headers: Headers;
+};
+
+export type applyOrderSetResponse = (applyOrderSetResponseSuccess | applyOrderSetResponseError)
+
+export const getApplyOrderSetUrl = (orderSetId: Id,) => {
+
+
+
+
+  return `/order-sets/${orderSetId}/apply`
+}
+
+/**
+ * Creates the chosen items as ordinary **draft orders** in one transaction, all or none, grouped as an order batch (D135). The items left out are simply not sent ("untick"). Each draft follows `createOrder`'s rules: the 7-day duplicate check (an override needs a reason) and the D24 diagnosis rule; a nurse-communication item becomes a draft nurse communication of the batch. Signing is `signAndSendOrderBatch`. Audited as one create for the batch plus each order, naming the patient.
+ * @summary Apply an order set
+ */
+export const applyOrderSet = async (orderSetId: Id,
+    orderSetApply: OrderSetApply,
+    headers: ApplyOrderSetHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<applyOrderSetResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<applyOrderSetResponse>(getApplyOrderSetUrl(orderSetId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(orderSetApply)
+  }
+);}
+
+
+export type getOrderBatchResponse200 = {
+  data: OrderBatch
+  status: 200
+}
+
+export type getOrderBatchResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOrderBatchResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getOrderBatchResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getOrderBatchResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getOrderBatchResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getOrderBatchResponseSuccess = (getOrderBatchResponse200) & {
+  headers: Headers;
+};
+export type getOrderBatchResponseError = (getOrderBatchResponse401 | getOrderBatchResponse403 | getOrderBatchResponse404 | getOrderBatchResponse429 | getOrderBatchResponse500) & {
+  headers: Headers;
+};
+
+export type getOrderBatchResponse = (getOrderBatchResponseSuccess | getOrderBatchResponseError)
+
+export const getGetOrderBatchUrl = (orderBatchId: Id,) => {
+
+
+
+
+  return `/order-batches/${orderBatchId}`
+}
+
+/**
+ * A batch made by `applyOrderSet`, with its orders as `getOrder` returns them (D135).
+ * @summary Get an order batch
+ */
+export const getOrderBatch = async (orderBatchId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getOrderBatchResponse> => {
+
+  return apiFetch<getOrderBatchResponse>(getGetOrderBatchUrl(orderBatchId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type signAndSendOrderBatchResponse200 = {
+  data: OrderBatch
+  status: 200
+}
+
+export type signAndSendOrderBatchResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type signAndSendOrderBatchResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type signAndSendOrderBatchResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type signAndSendOrderBatchResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type signAndSendOrderBatchResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type signAndSendOrderBatchResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type signAndSendOrderBatchResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type signAndSendOrderBatchResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type signAndSendOrderBatchResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type signAndSendOrderBatchResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type signAndSendOrderBatchResponseSuccess = (signAndSendOrderBatchResponse200) & {
+  headers: Headers;
+};
+export type signAndSendOrderBatchResponseError = (signAndSendOrderBatchResponse400 | signAndSendOrderBatchResponse401 | signAndSendOrderBatchResponse403 | signAndSendOrderBatchResponse404 | signAndSendOrderBatchResponse409 | signAndSendOrderBatchResponse412 | signAndSendOrderBatchResponse422 | signAndSendOrderBatchResponse428 | signAndSendOrderBatchResponse429 | signAndSendOrderBatchResponse500) & {
+  headers: Headers;
+};
+
+export type signAndSendOrderBatchResponse = (signAndSendOrderBatchResponseSuccess | signAndSendOrderBatchResponseError)
+
+export const getSignAndSendOrderBatchUrl = (orderBatchId: Id,) => {
+
+
+
+
+  return `/order-batches/${orderBatchId}/sign-and-send`
+}
+
+/**
+ * **Sign once** (D135): signs and sends every draft order of the batch in one transaction, all or none, under `signAndSendOrder`'s rules. Each order gets its own Provenance (D8), each lab order queues its outbox message (D25), and each is audited as a signature naming the patient.
+ * @summary Sign and send an order batch
+ */
+export const signAndSendOrderBatch = async (orderBatchId: Id,
+    headers: SignAndSendOrderBatchHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<signAndSendOrderBatchResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<signAndSendOrderBatchResponse>(getSignAndSendOrderBatchUrl(orderBatchId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { ...headers, ...getHeaders(options?.headers) }
+
+  }
+);}
+
+
+export type searchOrderablesResponse200 = {
+  data: OrderableList
+  status: 200
+}
+
+export type searchOrderablesResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type searchOrderablesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type searchOrderablesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type searchOrderablesResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type searchOrderablesResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type searchOrderablesResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type searchOrderablesResponseSuccess = (searchOrderablesResponse200) & {
+  headers: Headers;
+};
+export type searchOrderablesResponseError = (searchOrderablesResponse400 | searchOrderablesResponse401 | searchOrderablesResponse403 | searchOrderablesResponse404 | searchOrderablesResponse429 | searchOrderablesResponse500) & {
+  headers: Headers;
+};
+
+export type searchOrderablesResponse = (searchOrderablesResponseSuccess | searchOrderablesResponseError)
+
+export const getSearchOrderablesUrl = (params: SearchOrderablesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/orderables?${stringifiedParams}` : `/orderables`
+}
+
+/**
+ * One search across lab and imaging tests, referral specialties, nurse-communication templates and order sets (#635 W2), ordered by kind, then name. `q` matches a word starting with it, or a code prefix, ignoring case, as `/lab-compendium` does. Reference data: not audited, and the query text is never logged.
+ * @summary Search everything orderable
+ */
+export const searchOrderables = async (params: SearchOrderablesParams, options?: Parameters<typeof apiFetch>[1]): Promise<searchOrderablesResponse> => {
+
+  return apiFetch<searchOrderablesResponse>(getSearchOrderablesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createNurseCommunicationResponse201 = {
+  data: NurseCommunication
+  status: 201
+}
+
+export type createNurseCommunicationResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createNurseCommunicationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createNurseCommunicationResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createNurseCommunicationResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type createNurseCommunicationResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type createNurseCommunicationResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type createNurseCommunicationResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createNurseCommunicationResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type createNurseCommunicationResponseSuccess = (createNurseCommunicationResponse201) & {
+  headers: Headers;
+};
+export type createNurseCommunicationResponseError = (createNurseCommunicationResponse400 | createNurseCommunicationResponse401 | createNurseCommunicationResponse403 | createNurseCommunicationResponse404 | createNurseCommunicationResponse409 | createNurseCommunicationResponse422 | createNurseCommunicationResponse429 | createNurseCommunicationResponse500) & {
+  headers: Headers;
+};
+
+export type createNurseCommunicationResponse = (createNurseCommunicationResponseSuccess | createNurseCommunicationResponseError)
+
+export const getCreateNurseCommunicationUrl = () => {
+
+
+
+
+  return `/nurse-communications`
+}
+
+/**
+ * A nurse communication is an order (D135): a FHIR `ServiceRequest` with category `nurse-communication`, linked to the patient and the visit, signed on create (Provenance, D8; no draft step). In the same transaction it makes one inbox item, kind `nurse-communication`, for the assignee (RN or MA, or one user who may complete it at the visit's facility, D77). `stat` sorts first and sets the urgent badge; notifications outside the app say only that a new item arrived (D81). The item is completed only by `completeNurseCommunication` (D77). The instruction is never logged.
+ * @summary Write a nurse communication
+ */
+export const createNurseCommunication = async (nurseCommunicationCreate: NurseCommunicationCreate,
+    headers: CreateNurseCommunicationHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<createNurseCommunicationResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<createNurseCommunicationResponse>(getCreateNurseCommunicationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(nurseCommunicationCreate)
+  }
+);}
+
+
+export type getNurseCommunicationResponse200 = {
+  data: NurseCommunication
+  status: 200
+}
+
+export type getNurseCommunicationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getNurseCommunicationResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getNurseCommunicationResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getNurseCommunicationResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getNurseCommunicationResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getNurseCommunicationResponseSuccess = (getNurseCommunicationResponse200) & {
+  headers: Headers;
+};
+export type getNurseCommunicationResponseError = (getNurseCommunicationResponse401 | getNurseCommunicationResponse403 | getNurseCommunicationResponse404 | getNurseCommunicationResponse429 | getNurseCommunicationResponse500) & {
+  headers: Headers;
+};
+
+export type getNurseCommunicationResponse = (getNurseCommunicationResponseSuccess | getNurseCommunicationResponseError)
+
+export const getGetNurseCommunicationUrl = (nurseCommunicationId: Id,) => {
+
+
+
+
+  return `/nurse-communications/${nurseCommunicationId}`
+}
+
+/**
+ * One nurse communication (D135). On a restricted chart, a user without a grant who isn't on the care team gets `403 break-glass-required` (D37); the queue shows such an item without the patient or the text (D77).
+ * @summary Get a nurse communication
+ */
+export const getNurseCommunication = async (nurseCommunicationId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getNurseCommunicationResponse> => {
+
+  return apiFetch<getNurseCommunicationResponse>(getGetNurseCommunicationUrl(nurseCommunicationId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listPatientNurseCommunicationsResponse200 = {
+  data: NurseCommunicationList
+  status: 200
+}
+
+export type listPatientNurseCommunicationsResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listPatientNurseCommunicationsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listPatientNurseCommunicationsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listPatientNurseCommunicationsResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listPatientNurseCommunicationsResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listPatientNurseCommunicationsResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listPatientNurseCommunicationsResponseSuccess = (listPatientNurseCommunicationsResponse200) & {
+  headers: Headers;
+};
+export type listPatientNurseCommunicationsResponseError = (listPatientNurseCommunicationsResponse400 | listPatientNurseCommunicationsResponse401 | listPatientNurseCommunicationsResponse403 | listPatientNurseCommunicationsResponse404 | listPatientNurseCommunicationsResponse429 | listPatientNurseCommunicationsResponse500) & {
+  headers: Headers;
+};
+
+export type listPatientNurseCommunicationsResponse = (listPatientNurseCommunicationsResponseSuccess | listPatientNurseCommunicationsResponseError)
+
+export const getListPatientNurseCommunicationsUrl = (patientId: Id,
+    params?: ListPatientNurseCommunicationsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/patients/${patientId}/nurse-communications?${stringifiedParams}` : `/patients/${patientId}/nurse-communications`
+}
+
+/**
+ * A patient's nurse communications, newest first (D135). The nurse and MA queue itself is the inbox (`GET /inbox` with kind `nurse-communication`).
+ * @summary List a patient's nurse communications
+ */
+export const listPatientNurseCommunications = async (patientId: Id,
+    params?: ListPatientNurseCommunicationsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listPatientNurseCommunicationsResponse> => {
+
+  return apiFetch<listPatientNurseCommunicationsResponse>(getListPatientNurseCommunicationsUrl(patientId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type completeNurseCommunicationResponse200 = {
+  data: NurseCommunication
+  status: 200
+}
+
+export type completeNurseCommunicationResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type completeNurseCommunicationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type completeNurseCommunicationResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type completeNurseCommunicationResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type completeNurseCommunicationResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type completeNurseCommunicationResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type completeNurseCommunicationResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type completeNurseCommunicationResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type completeNurseCommunicationResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type completeNurseCommunicationResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type completeNurseCommunicationResponseSuccess = (completeNurseCommunicationResponse200) & {
+  headers: Headers;
+};
+export type completeNurseCommunicationResponseError = (completeNurseCommunicationResponse400 | completeNurseCommunicationResponse401 | completeNurseCommunicationResponse403 | completeNurseCommunicationResponse404 | completeNurseCommunicationResponse409 | completeNurseCommunicationResponse412 | completeNurseCommunicationResponse422 | completeNurseCommunicationResponse428 | completeNurseCommunicationResponse429 | completeNurseCommunicationResponse500) & {
+  headers: Headers;
+};
+
+export type completeNurseCommunicationResponse = (completeNurseCommunicationResponseSuccess | completeNurseCommunicationResponseError)
+
+export const getCompleteNurseCommunicationUrl = (nurseCommunicationId: Id,) => {
+
+
+
+
+  return `/nurse-communications/${nurseCommunicationId}/complete`
+}
+
+/**
+ * Done, with the time and the user, and an optional note (D135). Completes its inbox item in the same transaction; the inbox's own complete refuses this kind (D77).
+ * @summary Mark a nurse communication done
+ */
+export const completeNurseCommunication = async (nurseCommunicationId: Id,
+    nurseCommunicationComplete: NurseCommunicationComplete,
+    headers: CompleteNurseCommunicationHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<completeNurseCommunicationResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<completeNurseCommunicationResponse>(getCompleteNurseCommunicationUrl(nurseCommunicationId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(nurseCommunicationComplete)
+  }
+);}
+
+
+export type cancelNurseCommunicationResponse200 = {
+  data: NurseCommunication
+  status: 200
+}
+
+export type cancelNurseCommunicationResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type cancelNurseCommunicationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type cancelNurseCommunicationResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type cancelNurseCommunicationResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type cancelNurseCommunicationResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type cancelNurseCommunicationResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type cancelNurseCommunicationResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type cancelNurseCommunicationResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type cancelNurseCommunicationResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type cancelNurseCommunicationResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type cancelNurseCommunicationResponseSuccess = (cancelNurseCommunicationResponse200) & {
+  headers: Headers;
+};
+export type cancelNurseCommunicationResponseError = (cancelNurseCommunicationResponse400 | cancelNurseCommunicationResponse401 | cancelNurseCommunicationResponse403 | cancelNurseCommunicationResponse404 | cancelNurseCommunicationResponse409 | cancelNurseCommunicationResponse412 | cancelNurseCommunicationResponse422 | cancelNurseCommunicationResponse428 | cancelNurseCommunicationResponse429 | cancelNurseCommunicationResponse500) & {
+  headers: Headers;
+};
+
+export type cancelNurseCommunicationResponse = (cancelNurseCommunicationResponseSuccess | cancelNurseCommunicationResponseError)
+
+export const getCancelNurseCommunicationUrl = (nurseCommunicationId: Id,) => {
+
+
+
+
+  return `/nurse-communications/${nurseCommunicationId}/cancel`
+}
+
+/**
+ * The ordering clinician withdraws it with a reason (status `revoked`), as `cancelOrder` does; its inbox item is cancelled in the same transaction. Nothing is deleted (D14).
+ * @summary Cancel a nurse communication
+ */
+export const cancelNurseCommunication = async (nurseCommunicationId: Id,
+    nurseCommunicationCancel: NurseCommunicationCancel,
+    headers: CancelNurseCommunicationHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<cancelNurseCommunicationResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<cancelNurseCommunicationResponse>(getCancelNurseCommunicationUrl(nurseCommunicationId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(nurseCommunicationCancel)
+  }
+);}
+
+
+export type markNurseCommunicationEnteredInErrorResponse200 = {
+  data: NurseCommunication
+  status: 200
+}
+
+export type markNurseCommunicationEnteredInErrorResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type markNurseCommunicationEnteredInErrorResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type markNurseCommunicationEnteredInErrorResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type markNurseCommunicationEnteredInErrorResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type markNurseCommunicationEnteredInErrorResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type markNurseCommunicationEnteredInErrorResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type markNurseCommunicationEnteredInErrorResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type markNurseCommunicationEnteredInErrorResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type markNurseCommunicationEnteredInErrorResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type markNurseCommunicationEnteredInErrorResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type markNurseCommunicationEnteredInErrorResponseSuccess = (markNurseCommunicationEnteredInErrorResponse200) & {
+  headers: Headers;
+};
+export type markNurseCommunicationEnteredInErrorResponseError = (markNurseCommunicationEnteredInErrorResponse400 | markNurseCommunicationEnteredInErrorResponse401 | markNurseCommunicationEnteredInErrorResponse403 | markNurseCommunicationEnteredInErrorResponse404 | markNurseCommunicationEnteredInErrorResponse409 | markNurseCommunicationEnteredInErrorResponse412 | markNurseCommunicationEnteredInErrorResponse422 | markNurseCommunicationEnteredInErrorResponse428 | markNurseCommunicationEnteredInErrorResponse429 | markNurseCommunicationEnteredInErrorResponse500) & {
+  headers: Headers;
+};
+
+export type markNurseCommunicationEnteredInErrorResponse = (markNurseCommunicationEnteredInErrorResponseSuccess | markNurseCommunicationEnteredInErrorResponseError)
+
+export const getMarkNurseCommunicationEnteredInErrorUrl = (nurseCommunicationId: Id,) => {
+
+
+
+
+  return `/nurse-communications/${nurseCommunicationId}/entered-in-error`
+}
+
+/**
+ * A nurse communication written by mistake (wrong patient) is marked entered-in-error with a reason and a Provenance; its inbox item is cancelled in the same transaction. Nothing is deleted (D14).
+ * @summary Mark a nurse communication entered in error
+ */
+export const markNurseCommunicationEnteredInError = async (nurseCommunicationId: Id,
+    nurseCommunicationEnteredInError: NurseCommunicationEnteredInError,
+    headers: MarkNurseCommunicationEnteredInErrorHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<markNurseCommunicationEnteredInErrorResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<markNurseCommunicationEnteredInErrorResponse>(getMarkNurseCommunicationEnteredInErrorUrl(nurseCommunicationId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(nurseCommunicationEnteredInError)
+  }
+);}
+
+
+export type getResultsComparisonResponse200 = {
+  data: ResultsComparison
+  status: 200
+}
+
+export type getResultsComparisonResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type getResultsComparisonResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getResultsComparisonResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getResultsComparisonResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getResultsComparisonResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getResultsComparisonResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getResultsComparisonResponseSuccess = (getResultsComparisonResponse200) & {
+  headers: Headers;
+};
+export type getResultsComparisonResponseError = (getResultsComparisonResponse400 | getResultsComparisonResponse401 | getResultsComparisonResponse403 | getResultsComparisonResponse404 | getResultsComparisonResponse429 | getResultsComparisonResponse500) & {
+  headers: Headers;
+};
+
+export type getResultsComparisonResponse = (getResultsComparisonResponseSuccess | getResultsComparisonResponseError)
+
+export const getGetResultsComparisonUrl = (patientId: Id,
+    params?: GetResultsComparisonParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/patients/${patientId}/results-comparison?${stringifiedParams}` : `/patients/${patientId}/results-comparison`
+}
+
+/**
+ * A ready-made grid for results review (#635 W5): groups (hematology, chemistry, other lab, imaging), one row per analyte or imaging study type, one column per collection date in the facility's time zone (D40), newest first. The grouping comes from each LOINC code's class, fixed in code with a test. The same visibility as the lab and imaging lists: final, amended, corrected and appended only (D24); restricted charts follow D37. Units are never converted (D69): a cell in another unit than its row says so. An imaging cell links to its report, and to its study when one is on file (D132). Audited as one chart read naming the reports read; values and impressions are never logged.
+ * @summary Compare results over time
+ */
+export const getResultsComparison = async (patientId: Id,
+    params?: GetResultsComparisonParams, options?: Parameters<typeof apiFetch>[1]): Promise<getResultsComparisonResponse> => {
+
+  return apiFetch<getResultsComparisonResponse>(getGetResultsComparisonUrl(patientId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 
