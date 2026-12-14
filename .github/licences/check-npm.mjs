@@ -28,8 +28,12 @@ function policyProblems() {
       if (!licence || !register.includes('licence exceptions register')) {
         problems.push(`${name}: an exception must name its line in the licence exceptions register`);
       }
+    } else if (kind === 'declared') {
+      if (!ALLOWED.has(licence) || !entry.version || !register.includes('LICENSE file')) {
+        problems.push(`${name}: a declared entry needs an allowed licence, the version and the LICENSE file it was read from`);
+      }
     } else {
-      problems.push(`${name}: kind must be font, data or exception`);
+      problems.push(`${name}: kind must be font, data, exception or declared`);
     }
   }
   return problems;
@@ -93,11 +97,14 @@ for (const [path, entry] of Object.entries(lock.packages)) {
   checked += 1;
   const name = path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
   const listed = policy.packages[`npm:${name}`];
-  const extra = new Set(listed?.licence ? [listed.licence] : []);
+  const declared = listed?.kind === 'declared';
+  const extra = new Set(listed?.licence && !declared ? [listed.licence] : []);
   let licence = licenceOf(entry);
   if (licence === undefined && existsSync(join(path, 'package.json'))) {
     licence = licenceOf(JSON.parse(readFileSync(join(path, 'package.json'), 'utf8')));
   }
+  // A declared licence stands in only where the metadata has none, and only for its version.
+  if (licence === undefined && declared && listed.version === entry.version) licence = listed.licence;
   if (licence === undefined || !allowedExpression(licence, extra)) {
     failures.push(`${name}@${entry.version}: ${licence ?? 'no licence found'}`);
   }

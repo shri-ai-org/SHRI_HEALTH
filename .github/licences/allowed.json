@@ -24,6 +24,7 @@
     "Apache Software License": "Apache-2.0",
     "BSD": "BSD-3-Clause",
     "BSD License": "BSD-3-Clause",
+    "3-Clause BSD License": "BSD-3-Clause",
     "BSD license": "BSD-3-Clause",
     "ISC License (ISCL)": "ISC",
     "MIT License": "MIT",
@@ -38,6 +39,24 @@
     "AGPL-3.0": "AGPL-3.0-only"
   },
   "packages": {
+    "pypi:batchgenerators": {
+      "kind": "declared",
+      "licence": "Apache-2.0",
+      "version": "0.25.6",
+      "register": "LICENSE file in the 0.25.6 wheel (licenses/LICENSE): Apache License 2.0; its metadata carries the whole text, not a name (shri-imaging-ai, D133)"
+    },
+    "pypi:blast-ct": {
+      "kind": "declared",
+      "licence": "Apache-2.0",
+      "version": "2.1.0",
+      "register": "LICENSE file in the 2.1.0 wheel (licenses/LICENSE.txt): Apache License 2.0; its metadata carries the whole text, not a name (shri-imaging-ai, D133)"
+    },
+    "pypi:dynamic-network-architectures": {
+      "kind": "declared",
+      "licence": "Apache-2.0",
+      "version": "0.4.4",
+      "register": "LICENSE file in the 0.4.4 wheel (licenses/LICENSE): Apache License 2.0; its metadata carries the whole text, not a name (shri-imaging-ai, D133)"
+    },
     "npm:@fontsource-variable/plus-jakarta-sans": {
       "kind": "font",
       "licence": "OFL-1.1",

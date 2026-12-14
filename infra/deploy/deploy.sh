@@ -126,6 +126,9 @@ SHRI_DEMO_DAY=
 # seed's runs only (never the running API) as /seed-images, with SEED_IMAGES_DIR pointing at it.
 # An absolute path, e.g. /etc/shri/seed-images; empty: the seed's own default.
 SHRI_SEED_IMAGES=
+# true: build and run shri-imaging-ai, the stroke CT models (D133, research use only): CPU only,
+# no network, a few GB of image. Only with SHRI_DEMO=true (demo and research cases only).
+SHRI_IMAGING_AI=false
 # self-signed (a local hostname) or provided (TLS_CERT_FILE and TLS_KEY_FILE, the real certificate).
 TLS_MODE=self-signed
 TLS_CERT_FILE=
@@ -242,6 +245,14 @@ load_env() {
         unset COMPOSE_PROFILES
         export SHRI_WEB_PASSWORD_HELP=off
     fi
+    # shri-imaging-ai (D133): research use only, so demo hosts only, and only when asked for.
+    case "${SHRI_IMAGING_AI:-false}" in
+        true) [ "${SHRI_DEMO:-false}" = true ] \
+                  || die "SHRI_IMAGING_AI=true needs SHRI_DEMO=true (D133: research use, demo cases only)"
+              export COMPOSE_PROFILES="$COMPOSE_PROFILES,imaging-ai" ;;
+        false) ;;
+        *) die "SHRI_IMAGING_AI is true or false" ;;
+    esac
     # The D126 dictation fields (browser speech recognition, until Q37): demo hosts only, built
     # "on" with SHRI_DEMO=true and "off" everywhere else. Set here, never in the settings file.
     if [ "${SHRI_DEMO:-false}" = true ]; then

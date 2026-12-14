@@ -23,7 +23,8 @@ TOKEN = re.compile(r"\(|\)|[^\s()]+")
 
 
 def policy_problems() -> list[str]:
-    """Every package entry is a D75 font or data use, or a registered exception (Vimal, #60)."""
+    """Every package entry is a D75 font or data use, a registered exception (Vimal, #60), or a
+    declared licence: an allowed one, read from the package's own LICENSE file for one version."""
     problems = []
     for name, entry in POLICY["packages"].items():
         kind, licence, register = entry.get("kind"), entry.get("licence"), entry.get("register", "")
@@ -33,8 +34,11 @@ def policy_problems() -> list[str]:
         elif kind == "exception":
             if not licence or "licence exceptions register" not in register:
                 problems.append(f"{name}: an exception must name its line in the licence exceptions register")
+        elif kind == "declared":
+            if licence not in ALLOWED or not entry.get("version") or "LICENSE file" not in register:
+                problems.append(f"{name}: a declared entry needs an allowed licence, the version and the LICENSE file it was read from")
         else:
-            problems.append(f"{name}: kind must be font, data or exception")
+            problems.append(f"{name}: kind must be font, data, exception or declared")
     return problems
 
 
@@ -110,9 +114,14 @@ def main() -> int:
             continue
         seen += 1
         entry = POLICY["packages"].get(f"pypi:{name}")
-        extra = frozenset([entry["licence"]]) if entry and entry.get("licence") else frozenset()
+        declared = entry is not None and entry.get("kind") == "declared"
+        extra = frozenset([entry["licence"]]) if entry and entry.get("licence") and not declared else frozenset()
         meta = {key: dist.metadata.get_all(key) or [] for key in dist.metadata.keys()}
         licence = licence_of(meta)
+        # A declared licence stands in only where the metadata has none we can read (the whole
+        # licence text instead of a name), and only for the version it was read from.
+        if licence is None and declared and entry.get("version") == dist.version:
+            licence = entry["licence"]
         if licence is None or not allowed_expression(licence, extra):
             failures.append(f"{name}=={dist.version}: {licence or 'no licence found'}")
     for failure in failures:
