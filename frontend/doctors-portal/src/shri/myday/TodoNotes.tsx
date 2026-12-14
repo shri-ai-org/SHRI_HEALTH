@@ -106,6 +106,13 @@ function ServerTodoNotes({ className }: { className?: string }) {
   const [adding, setAdding] = useState(false)
   const [said, setSaid] = useState('')
   const addSlot = useRef<HTMLSpanElement>(null)
+  const refocus = useRef(false)
+  // Back to + once the row is gone, so keyboard users keep their place.
+  useEffect(() => {
+    if (adding || !refocus.current) return
+    refocus.current = false
+    addSlot.current?.querySelector('button')?.focus()
+  }, [adding])
   if (state.kind === 'forbidden') return null
   const notes = state.kind === 'ok' ? state.notes : []
   const open = notes.filter((n) => !n.done)
@@ -113,9 +120,8 @@ function ServerTodoNotes({ className }: { className?: string }) {
   const canTick = hasPermission('todo-notes:update')
 
   function closeAdd() {
+    refocus.current = true
     setAdding(false)
-    // Back to + once the row is gone, so keyboard users keep their place.
-    requestAnimationFrame(() => addSlot.current?.querySelector('button')?.focus())
   }
 
   async function toggle(n: TodoNote) {

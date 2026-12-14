@@ -129,6 +129,7 @@ describe('Adding and ticking to-do notes (VITE_FEATURE_TODO_NOTES=on)', () => {
     fireEvent.change(box(), { target: { value: 'Not this one' } })
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })))
     expect(screen.queryByRole('textbox', { name: 'New to-do' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add to-do' }))
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add to-do' })))
     await act(async () => fireEvent.keyDown(box(), { key: 'Escape' }))
     expect(screen.queryByRole('textbox', { name: 'New to-do' })).toBeNull()
