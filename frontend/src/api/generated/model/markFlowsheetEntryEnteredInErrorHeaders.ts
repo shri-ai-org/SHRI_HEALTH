@@ -15,8 +15,14 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type { IdempotencyKeyParameter } from './idempotencyKeyParameter';
+import type { IfMatchParameter } from './ifMatchParameter';
 
 export type MarkFlowsheetEntryEnteredInErrorHeaders = {
+/**
+ * The `ETag` of the version being edited. Required on every PATCH and PUT and on the listed actions. Missing gives `428 precondition-required`; a mismatch gives `412 precondition-failed` (API_STANDARDS §11, ADR-0008).
+ * @maxLength 128
+ */
+'If-Match': IfMatchParameter;
 /**
  * Required: a client-generated UUID, one per user action, reused on retry. Sent bare or quoted. Same key and body replays the stored response; same key, different body gives `422 idempotency-key-reused`; same key still running gives `409 idempotency-request-in-progress`; missing gives `400 idempotency-key-missing` (API_STANDARDS §10, ADR-0007).
  * @maxLength 38

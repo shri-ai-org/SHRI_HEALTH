@@ -12057,7 +12057,7 @@ paths:
       x-release: P0
       operationId: recordFlowsheetEntry
       summary: Record a flowsheet entry
-      description: 'Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and optionally its items, as Observations in one transaction. The total must equal the items'' sum when items are given, and stay in range (NIHSS 0–42, GCS 3–15).'
+      description: 'Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and optionally its items, as Observations in one transaction. The total must equal the items'' sum when items are given, and stay in range (NIHSS 0–42, GCS 3–15). **Allowed while the encounter is `arrived`, `triaged` or `in-progress`**, as for vital signs, and `effectiveAt` must fall within the encounter''s period (not before it started, not in the future).'
       x-permission: vitals:create
       x-audit:
         action: C
@@ -12090,6 +12090,8 @@ paths:
           headers:
             Location:
               $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
             X-Request-ID:
               $ref: '#/components/headers/XRequestId'
             Cache-Control:
@@ -12134,10 +12136,10 @@ paths:
           description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
         '409':
           $ref: '#/components/responses/Conflict'
-          description: 409. `invalid-state-transition` (the encounter is entered in error); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+          description: '409. `invalid-state-transition` (not allowed in the encounter''s state: only `arrived`, `triaged` or `in-progress`, DATA_OWNERSHIP §5.2; the problem carries `currentState`); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (a total out of range, or not the items' sum; field code `out-of-range`); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (a total out of range, or not the items' sum; or an `effectiveAt` outside the encounter's period; field code `out-of-range`); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -12160,17 +12162,19 @@ paths:
       x-release: P0
       operationId: markFlowsheetEntryEnteredInError
       summary: Mark a flowsheet entry entered in error
-      description: A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted (D14, D24).
+      description: A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted (D14, D24). Record the right score as a new entry. **RN only for their own entries**, as for vital signs. Takes `If-Match`.
       x-permission: vitals:entered-in-error
       x-audit:
         action: E
         category: phi-write
         patient: result
       x-idempotency: required
+      x-concurrency: if-match-required
       security:
         - sessionCookie: []
           csrfHeader: []
       parameters:
+        - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -12187,6 +12191,8 @@ paths:
         '200':
           description: The entry, entered in error.
           headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
             X-Request-ID:
               $ref: '#/components/headers/XRequestId'
             Cache-Control:
@@ -12225,16 +12231,22 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: 403. `permission-denied` (the role lacks `vitals:entered-in-error`); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `vitals:entered-in-error`, or an RN marking another user's entry); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '404':
           $ref: '#/components/responses/NotFound'
           description: 404. `not-found` (no such entry in this clinic).
         '409':
           $ref: '#/components/responses/Conflict'
           description: 409. `invalid-state-transition` (already entered in error); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+          description: 412. `precondition-failed` (it changed since it was read).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (no reason, or too long); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+          description: 428. `precondition-required` (no If-Match header).
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).

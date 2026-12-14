@@ -3236,7 +3236,7 @@ export const getRecordFlowsheetEntryUrl = (encounterId: Id,) => {
 }
 
 /**
- * Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and optionally its items, as Observations in one transaction. The total must equal the items' sum when items are given, and stay in range (NIHSS 0–42, GCS 3–15).
+ * Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and optionally its items, as Observations in one transaction. The total must equal the items' sum when items are given, and stay in range (NIHSS 0–42, GCS 3–15). **Allowed while the encounter is `arrived`, `triaged` or `in-progress`**, as for vital signs, and `effectiveAt` must fall within the encounter's period (not before it started, not in the future).
  * @summary Record a flowsheet entry
  */
 export const recordFlowsheetEntry = async (encounterId: Id,
@@ -3297,9 +3297,19 @@ export type markFlowsheetEntryEnteredInErrorResponse409 = {
   status: 409
 }
 
+export type markFlowsheetEntryEnteredInErrorResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
 export type markFlowsheetEntryEnteredInErrorResponse422 = {
   data: UnprocessableContentResponse
   status: 422
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
 }
 
 export type markFlowsheetEntryEnteredInErrorResponse429 = {
@@ -3315,7 +3325,7 @@ export type markFlowsheetEntryEnteredInErrorResponse500 = {
 export type markFlowsheetEntryEnteredInErrorResponseSuccess = (markFlowsheetEntryEnteredInErrorResponse200) & {
   headers: Headers;
 };
-export type markFlowsheetEntryEnteredInErrorResponseError = (markFlowsheetEntryEnteredInErrorResponse400 | markFlowsheetEntryEnteredInErrorResponse401 | markFlowsheetEntryEnteredInErrorResponse403 | markFlowsheetEntryEnteredInErrorResponse404 | markFlowsheetEntryEnteredInErrorResponse409 | markFlowsheetEntryEnteredInErrorResponse422 | markFlowsheetEntryEnteredInErrorResponse429 | markFlowsheetEntryEnteredInErrorResponse500) & {
+export type markFlowsheetEntryEnteredInErrorResponseError = (markFlowsheetEntryEnteredInErrorResponse400 | markFlowsheetEntryEnteredInErrorResponse401 | markFlowsheetEntryEnteredInErrorResponse403 | markFlowsheetEntryEnteredInErrorResponse404 | markFlowsheetEntryEnteredInErrorResponse409 | markFlowsheetEntryEnteredInErrorResponse412 | markFlowsheetEntryEnteredInErrorResponse422 | markFlowsheetEntryEnteredInErrorResponse428 | markFlowsheetEntryEnteredInErrorResponse429 | markFlowsheetEntryEnteredInErrorResponse500) & {
   headers: Headers;
 };
 
@@ -3330,7 +3340,7 @@ export const getMarkFlowsheetEntryEnteredInErrorUrl = (entryId: Id,) => {
 }
 
 /**
- * A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted (D14, D24).
+ * A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted (D14, D24). Record the right score as a new entry. **RN only for their own entries**, as for vital signs. Takes `If-Match`.
  * @summary Mark a flowsheet entry entered in error
  */
 export const markFlowsheetEntryEnteredInError = async (entryId: Id,
