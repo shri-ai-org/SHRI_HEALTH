@@ -12,6 +12,17 @@
    "path": "/api/v1/pre-registrations/{preRegistrationId}/accept",
    "permission": "pre-registrations:accept"
   },
+  "acknowledgeImagingAnalysis": {
+   "audit": {
+    "action": "E",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/imaging-analyses/{imagingAnalysisId}/acknowledge",
+   "permission": "imaging-analyses:create"
+  },
   "addAllergy": {
    "audit": {
     "action": "C",
@@ -488,6 +499,17 @@
    "method": "POST",
    "path": "/api/v1/ai/history-search-translations",
    "permission": "patients:history-search"
+  },
+  "createImagingAnalysis": {
+   "audit": {
+    "action": "C",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/imaging-analyses",
+   "permission": "imaging-analyses:create"
   },
   "createLabAccount": {
    "audit": {
@@ -1035,6 +1057,17 @@
    "method": "GET",
    "path": "/api/v1/ai/history-search-translations/{translationId}",
    "permission": "patients:history-search"
+  },
+  "getImagingAnalysis": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/imaging-analyses/{imagingAnalysisId}",
+   "permission": "imaging-analyses:read"
   },
   "getInboxItem": {
    "audit": {
@@ -1690,6 +1723,17 @@
    "method": "GET",
    "path": "/api/v1/fee-schedules",
    "permission": "practice-setup:read"
+  },
+  "listImagingAnalyses": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/imaging-analyses",
+   "permission": "imaging-analyses:read"
   },
   "listImagingReports": {
    "audit": {

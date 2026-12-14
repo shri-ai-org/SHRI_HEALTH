@@ -16,6 +16,7 @@
  */
 
 export * from './acceptPreRegistrationHeaders';
+export * from './acknowledgeImagingAnalysisHeaders';
 export * from './addAllergyHeaders';
 export * from './addCoverageHeaders';
 export * from './addEncounterDiagnosisHeaders';
@@ -214,6 +215,7 @@ export * from './createEncounterHeaders';
 export * from './createFacilityHeaders';
 export * from './createFeeScheduleHeaders';
 export * from './createHistorySearchTranslationHeaders';
+export * from './createImagingAnalysisHeaders';
 export * from './createLabAccountHeaders';
 export * from './createLocationHeaders';
 export * from './createMessageHeaders';
@@ -360,6 +362,14 @@ export * from './id';
 export * from './idempotencyKeyOptionalParameter';
 export * from './idempotencyKeyParameter';
 export * from './ifMatchParameter';
+export * from './imagingAnalysis';
+export * from './imagingAnalysisCreate';
+export * from './imagingAnalysisFindings';
+export * from './imagingAnalysisKind';
+export * from './imagingAnalysisList';
+export * from './imagingAnalysisModel';
+export * from './imagingAnalysisResearchUseNotice';
+export * from './imagingAnalysisStatus';
 export * from './imagingReport';
 export * from './imagingReportImage';
 export * from './imagingReportImageContentType';
@@ -435,6 +445,7 @@ export * from './listEnvelopeItemsItem';
 export * from './listFacilitysParams';
 export * from './listFamilyHistoryParams';
 export * from './listFeeSchedulesParams';
+export * from './listImagingAnalysesParams';
 export * from './listImagingReportsParams';
 export * from './listInboxItemsParams';
 export * from './listInboxItemsPriorityItem';
