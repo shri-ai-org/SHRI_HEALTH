@@ -37,10 +37,13 @@ import { WORK_IN_PROGRESS_ROUTES } from './logic/workInProgress'
 import { forceState, useForcedState } from './state/ai'
 import { useShri } from './state/store'
 import { ErrorFrame } from './ui/states'
+import { labOrdersOn } from '../../shri-health/labOrders'
 import { refillRequestsOn } from '../../shri-health/refills'
 
 /** Development only: the Copilot preview (dev/CopilotPreview.tsx), with VITE_COPILOT_PREVIEW=on; a production build drops it. */
 const CopilotPreview = import.meta.env.DEV && import.meta.env.VITE_COPILOT_PREVIEW === 'on' ? lazy(() => import('./dev/CopilotPreview')) : null
+/** Development only: the history-search preview (dev/HistorySearchPreview.tsx), with VITE_HISTORY_SEARCH_PREVIEW=on; a production build drops it. */
+const HistorySearchPreview = import.meta.env.DEV && import.meta.env.VITE_HISTORY_SEARCH_PREVIEW === 'on' ? lazy(() => import('./dev/HistorySearchPreview')) : null
 
 /** Screens whose old address now makes one hop to a new one. */
 const MOVED = new Set(['S-06-01', 'S-06-11'])
@@ -52,10 +55,12 @@ const MOVED = new Set(['S-06-01', 'S-06-11'])
  * cohorts, session templates, blocks and referrals. The rail already leaves them out (NavRail).
  */
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
+/** A visit's lab orders (S-09-03) and a new lab order (S-09-01), with VITE_FEATURE_LAB_ORDERS=on; their addresses leave the work-in-progress list. */
+const LAB_ORDER_SCREENS = REAL_API && labOrdersOn() ? ['S-09-01', 'S-09-03'] : []
 const NO_SERVICE_PREFIXES = ['S-08-', 'S-09-', 'S-13-', 'S-15-', 'S-16-', 'S-18-', 'S-27-']
 const NO_SERVICE = new Set(['S-28-09', 'S-06-09', 'S-05-04', 'S-05-05', 'S-05-06', 'S-05-10'])
 /** Screens under a hidden prefix that the API serves: the study viewer, for a report's illustrative images (#386). */
-const WITH_SERVICE = new Set(['S-15-04'])
+const WITH_SERVICE = new Set(['S-15-04', ...LAB_ORDER_SCREENS])
 /** False for a screen that would show sample data with the API. */
 function routedWithApi(id: string): boolean {
   if (WITH_SERVICE.has(id)) return true
@@ -160,6 +165,7 @@ export default function ShriApp() {
               {/* The patient portal's stand-in, for demonstrations: outside the doctor's shell. */}
               {REAL_API ? null : <Route path="/demo/patient" element={<PatientDemoPage />} />}
               {CopilotPreview ? <Route path="/dev/copilot-preview" element={<Suspense fallback={null}><CopilotPreview /></Suspense>} /> : null}
+              {HistorySearchPreview ? <Route path="/dev/history-search-preview" element={<Suspense fallback={null}><HistorySearchPreview /></Suspense>} /> : null}
               <Route element={<AppShell />}>
                 <Route index element={<Home />} />
                 <Route path="/patient/:id" element={<Screen spec={RECORD} element={<RecordPage />} />} />
@@ -168,7 +174,7 @@ export default function ShriApp() {
                 ))}
                 {/* SHRI_HEALTH: orders and referrals come after the demo (Thulasi): with the API their
                     menu items and old addresses open "Work in progress", never Not found or sample data. */}
-                {REAL_API ? WORK_IN_PROGRESS_ROUTES.map(([path, feature]) => <Route key={path} path={path} element={<WorkInProgressPage feature={feature} />} />) : null}
+                {REAL_API ? WORK_IN_PROGRESS_ROUTES.filter(([path]) => !(LAB_ORDER_SCREENS.length > 0 && path.startsWith('/encounter/'))).map(([path, feature]) => <Route key={path} path={path} element={<WorkInProgressPage feature={feature} />} />) : null}
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Route>

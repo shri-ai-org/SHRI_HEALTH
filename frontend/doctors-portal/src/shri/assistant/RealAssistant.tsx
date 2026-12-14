@@ -20,12 +20,13 @@ import { useLocation, useNavigate } from 'react-router-dom'
 
 import type { ChartQuestionIntent, ChartQuestionPageType } from '../../../../src/api/generated/model'
 import { routeForAiSource } from '../../../shri-health/aiSources'
-import { askCopilot, copilotSuggestions, type CopilotOutcome, type Suggestion } from '../../../shri-health/copilot'
+import { askAssistant, askCopilot, copilotSuggestions, DASHBOARD_STARTERS, type AssistantOutcome, type CopilotOutcome } from '../../../shri-health/copilot'
 import { maybeEncounter } from '../../../shri-health/encounter'
 import { signedInUser } from '../../../shri-health/opd'
 import { Icon, RoundButton } from '../ui/primitives'
 import { VoiceField } from '../ui/VoiceField'
 
+import { AnswerBlocks } from './AnswerBlocks'
 import { CopilotAnswer } from './CopilotAnswer'
 
 export interface ChartContext {
@@ -50,8 +51,10 @@ interface Turn {
   patientId: string
   encounterId?: string
   q: string
-  intent?: ChartQuestionIntent
-  outcome?: CopilotOutcome
+  intent?: string
+  /** Patient mode asks the chart (#491); dashboard mode, with no chart open, asks the assistant (#508). */
+  mode: 'patient' | 'dashboard'
+  outcome?: CopilotOutcome | AssistantOutcome
 }
 
 /** What the clinic's AI switches are called on the admin screen. */
@@ -106,7 +109,7 @@ class AssistantBoundary extends Component<{ children: ReactNode }, { failed: boo
         <button
           type="button"
           onClick={() => this.setState({ failed: false })}
-          className="inline-flex min-h-[36px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
+          className="inline-flex min-h-[44px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
         >
           <Icon icon={RotateCcw} size={13} />
           Try again
@@ -130,17 +133,18 @@ interface ConversationProps {
   /** The data layer; tests pass their own. */
   ask?: typeof askCopilot
   suggest?: typeof copilotSuggestions
+  askDashboard?: typeof askAssistant
   /** The development preview names its own patient, visit and role instead of the address and sign-in. */
   context?: ChartContext
   prescriber?: boolean
 }
 
-function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copilotSuggestions, context, prescriber: asPrescriber }: ConversationProps) {
+function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copilotSuggestions, context, prescriber: asPrescriber, askDashboard = askAssistant }: ConversationProps) {
   const fromAddress = useChartContext()
   const ctx = context ?? fromAddress
   const navigate = useNavigate()
   const [turns, setTurns] = useState<Turn[]>([])
-  const [starters, setStarters] = useState<Suggestion[]>([])
+  const [starters, setStarters] = useState<{ question: string; intent: string }[]>([])
   const [text, setText] = useState('')
   const latest = useRef<HTMLLIElement>(null)
   const answerRef = useRef<HTMLDivElement>(null)
@@ -150,8 +154,14 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
   /** A role whose AI is switched off (403 permission-denied) loses the AI part for this session. */
   const switchedOff = turns.some((t) => t.outcome?.kind === 'switched-off')
 
+  const dashboard = !ctx.patientId
   useEffect(() => {
     let live = true
+    // On a dashboard the starters are the dashboard's own questions.
+    if (dashboard) {
+      setStarters(DASHBOARD_STARTERS)
+      return
+    }
     suggest(ctx.pageType)
       .then((qs) => live && setStarters(qs.slice(0, 4)))
       // Without suggestions the composer still works; a refusal shows on the question asked.
@@ -159,7 +169,7 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
     return () => {
       live = false
     }
-  }, [ctx.pageType, suggest])
+  }, [ctx.pageType, suggest, dashboard])
 
   // The conversation belongs to one patient: opening another chart starts a new one.
   useEffect(() => {
@@ -175,15 +185,24 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
     if (focusTurn !== null) answerRef.current?.focus({ preventScroll: false })
   }, [focusTurn])
 
-  function ask(q: string, intent?: ChartQuestionIntent) {
+  function ask(q: string, intent?: string) {
     const question = q.trim()
-    if (question.length < 3 || !ctx.patientId) return
+    if (question.length < 3) return
     const id = Date.now()
     const patientId = ctx.patientId
     const encounterId = ctx.encounterId
-    setTurns((t) => [...t, { id, patientId, encounterId, q: question, intent }])
     setText('')
-    void askApi({ question, intent, pageType: ctx.pageType, patientId, encounterId }).then((outcome) => {
+    if (!patientId) {
+      // Dashboard mode (D128): no chart open; the answer is typed blocks from the caller's own records.
+      setTurns((t) => [...t, { id, patientId: '', q: question, intent, mode: 'dashboard' }])
+      void askDashboard({ question, intent }).then((outcome) => {
+        setTurns((t) => t.map((x) => (x.id === id ? { ...x, outcome } : x)))
+        setFocusTurn(id)
+      })
+      return
+    }
+    setTurns((t) => [...t, { id, patientId, encounterId, q: question, intent, mode: 'patient' }])
+    void askApi({ question, intent: intent as ChartQuestionIntent | undefined, pageType: ctx.pageType, patientId, encounterId }).then((outcome) => {
       // An answer is kept only on its own turn, and only when it is about that turn's patient.
       if (outcome.kind === 'ok' && outcome.answer.patientId !== patientId) return
       setTurns((t) => t.map((x) => (x.id === id ? { ...x, outcome } : x)))
@@ -199,9 +218,6 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
     navigate(routeForAiSource(patientId, src))
   }
 
-  if (!ctx.patientId) {
-    return <p className="px-[18px] py-[12px] text-[14px] text-sh-text-2">Open a patient&rsquo;s record or visit to ask about their chart.</p>
-  }
   if (switchedOff) {
     return (
       <p role="status" className="px-[18px] py-[12px] text-[14px] text-sh-text-2">
@@ -212,11 +228,11 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
 
   return (
     <>
-      <div className="sh-scrollbar min-h-0 flex-1 overflow-y-auto px-[18px] pb-[12px]">
+      <div className="sh-scrollbar min-h-0 flex-1 overflow-y-auto px-[18px] pt-[18px] pb-[12px]">
         {turns.length === 0 && starters.length > 0 && (
           <section aria-labelledby="assistant-suggested" className="flex flex-col gap-[8px]">
-            <h3 id="assistant-suggested" className="mb-[2px] text-[12px] text-sh-text-3">
-              Suggested · answers link to the chart
+            <h3 id="assistant-suggested" className="text-[12px] text-sh-text-3">
+              Suggested questions
             </h3>
             {starters.map((s) => (
               <button
@@ -234,12 +250,12 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
         {/* The log is a wrapper, so the list keeps its list semantics (axe: a list item must sit in a list). */}
         <div role="log" aria-live="polite" aria-label="Conversation">
         <ol aria-label="Questions and answers" className="flex flex-col gap-[12px]">
-          {turns.filter((t) => t.patientId === ctx.patientId).map((t, i, shown) => (
+          {turns.filter((t) => t.patientId === (ctx.patientId ?? '')).map((t, i, shown) => (
             <li key={t.id} ref={i === shown.length - 1 ? latest : undefined} className="flex scroll-mt-[8px] flex-col gap-[8px]">
               <div className="ml-auto max-w-[88%] rounded-[18px] rounded-br-[6px] bg-sh-primary px-[14px] py-[9px] text-[14px]/[1.4] text-sh-on-primary">{t.q}</div>
               {!t.outcome && (
                 <p role="status" className="text-[13px] text-sh-text-3">
-                  Looking in the chart…
+                  {dashboard ? 'Looking it up…' : 'Looking in the chart…'}
                 </p>
               )}
               {t.outcome && t.outcome.kind !== 'ok' && (
@@ -255,7 +271,7 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
                         setTurns((all) => all.filter((x) => x.id !== t.id))
                         ask(t.q, t.intent)
                       }}
-                      className="inline-flex min-h-[36px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
+                      className="inline-flex min-h-[44px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
                     >
                       <Icon icon={RotateCcw} size={13} />
                       Try again
@@ -263,7 +279,10 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
                   )}
                 </div>
               )}
-              {t.outcome?.kind === 'ok' && (
+              {t.outcome?.kind === 'ok' && 'blocks' in t.outcome.answer && (
+                <AnswerBlocks answer={t.outcome.answer} prescriber={prescriber} focusRef={t.id === focusTurn ? answerRef : undefined} />
+              )}
+              {t.outcome?.kind === 'ok' && 'statements' in t.outcome.answer && (
                 <CopilotAnswer
                   answer={t.outcome.answer}
                   prescriber={prescriber}
@@ -280,14 +299,14 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
           <button
             type="button"
             onClick={() => setTurns([])}
-            className="mt-[12px] inline-flex min-h-[36px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
+            className="mt-[12px] inline-flex min-h-[44px] items-center gap-[6px] rounded-full px-[8px] text-[13px] font-medium text-sh-ai transition-colors duration-150 hover:bg-sh-hover"
           >
             <Icon icon={RotateCcw} size={13} />
             New question
           </button>
         )}
       </div>
-      {/* The question box is the shared VoiceField (its mic shows with the clinic's AI on); Enter asks, Shift+Enter is a new line. */}
+      {/* The question box is the shared VoiceField (its mic follows the D126 dictation flag); Enter asks, Shift+Enter is a new line. */}
       <form
         onSubmit={submit}
         onKeyDown={(e) => {
@@ -303,6 +322,8 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
           label="Ask the assistant"
           rows={2}
           tidy={false}
+          // D126: the mic follows the dictation flag (demo and development only, until Q37), stops when focus leaves, and types at the cursor.
+          mic="flag"
           value={text}
           onChange={(v) => setText(v)}
           placeholder={turns.length > 0 ? 'Ask a follow-up…' : 'Ask about this chart…'}

@@ -516,6 +516,8 @@ export * from './medicationListStatus';
 export * from './medicationRuleAlert';
 export * from './medicationRuleAlertList';
 export * from './medicationRuleAlertSeverity';
+export * from './medicationRuleEvaluation';
+export * from './medicationRuleInput';
 export * from './medicationSource';
 export * from './mePracticeSettings';
 export * from './mePracticeSettingsRegistration';

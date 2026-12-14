@@ -25,7 +25,7 @@ export interface IdleTimeoutWarningProps {
    * counts; SECURITY_MODEL §2.1). Defaults to `true`.
    */
   idleWarningConfirmed?: boolean
-  /** Warning shows this long before `idleExpiresAt`: 2 minutes, i.e. at 13 of 15 minutes (SECURITY_MODEL §2.1). */
+  /** Warning shows this long before `idleExpiresAt`: 60 seconds, i.e. at 9 of 10 minutes (D129). */
   warnBeforeMs?: number
   /** Notice before the absolute limit, so people can save their work. */
   absoluteNoticeBeforeMs?: number
@@ -44,7 +44,7 @@ export function IdleTimeoutWarning({
   onSignOut,
   onExpired,
   idleWarningConfirmed = true,
-  warnBeforeMs = 2 * 60_000,
+  warnBeforeMs = 60_000,
   absoluteNoticeBeforeMs = 15 * 60_000,
   now = Date.now,
 }: IdleTimeoutWarningProps) {
@@ -118,11 +118,11 @@ export function IdleTimeoutWarning({
         }
       >
         <p>
-          For patient privacy, you&apos;ll be signed out in{' '}
+          You&apos;ll be signed out in{' '}
           <strong className="text-ink tabular-nums" aria-live="off">
-            {clock(idleLeft)}
-          </strong>{' '}
-          because there has been no activity.
+            {seconds(idleLeft)}
+          </strong>
+          . For patient privacy, we sign you out after a period without activity.
         </p>
         {refreshFailed ? (
           <div className="mt-3">
@@ -136,9 +136,9 @@ export function IdleTimeoutWarning({
   )
 }
 
-function clock(ms: number): string {
+function seconds(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000))
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+  return total === 1 ? '1 second' : `${total} seconds`
 }
 
 function minutesText(ms: number): string {

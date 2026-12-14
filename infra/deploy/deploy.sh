@@ -121,6 +121,11 @@ SHRI_EMAIL_FROM_ADDRESS=
 # set, or later rehearsals get an empty list. Only with SHRI_DEMO=true; passed to the seed only
 # when set.
 SHRI_DEMO_DAY=
+# Demo hosts only (D131): the host folder with the demo's medical images and their manifest.json,
+# copied there by hand, never through git (the repository is public). Mounted read-only into the
+# seed's runs only (never the running API) as /seed-images, with SEED_IMAGES_DIR pointing at it.
+# An absolute path, e.g. /etc/shri/seed-images; empty: the seed's own default.
+SHRI_SEED_IMAGES=
 # self-signed (a local hostname) or provided (TLS_CERT_FILE and TLS_KEY_FILE, the real certificate).
 TLS_MODE=self-signed
 TLS_CERT_FILE=
@@ -237,6 +242,24 @@ load_env() {
         unset COMPOSE_PROFILES
         export SHRI_WEB_PASSWORD_HELP=off
     fi
+    # The D126 dictation fields (browser speech recognition, until Q37): demo hosts only, built
+    # "on" with SHRI_DEMO=true and "off" everywhere else. Set here, never in the settings file.
+    if [ "${SHRI_DEMO:-false}" = true ]; then
+        export SHRI_WEB_DICTATION_FIELDS=on
+    else
+        export SHRI_WEB_DICTATION_FIELDS=off
+    fi
+    # The demo's screen flags (lab orders, the portal's refill requests, history search in the
+    # search bar, the server's to-do notes, Administration > AI features, "Prepare today's note"
+    # on the consultation): built "on" only with SHRI_DEMO=true (D130), "off" everywhere else.
+    # Set here, never in the settings file.
+    if [ "${SHRI_DEMO:-false}" = true ]; then
+        export SHRI_WEB_LAB_ORDERS=on SHRI_WEB_REFILL_REQUESTS=on SHRI_WEB_HISTORY_SEARCH=on \
+               SHRI_WEB_TODO_NOTES=on SHRI_WEB_ADMIN_AI_SETTINGS=on SHRI_WEB_PREPARE_NOTE=on
+    else
+        export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
+               SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off
+    fi
     SHRI_MAILPIT_UI_PORT="${SHRI_MAILPIT_UI_PORT:-8025}"
     [[ "$SHRI_MAILPIT_UI_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || die "SHRI_MAILPIT_UI_PORT is a port number"
     SHRI_DEMO_DAY="${SHRI_DEMO_DAY:-}"
@@ -247,6 +270,16 @@ load_env() {
         DEMO_DAY_ARGS=(-e "SHRI_DEMO_DAY=$SHRI_DEMO_DAY")
     else
         DEMO_DAY_ARGS=()   # unset: the seed's own default, the day it runs
+    fi
+    SHRI_SEED_IMAGES="${SHRI_SEED_IMAGES:-}"
+    if [ -n "$SHRI_SEED_IMAGES" ]; then
+        # D131: real, de-identified images, kept outside the repository; demo hosts only.
+        [ "${SHRI_DEMO:-false}" = true ] || die "SHRI_SEED_IMAGES needs SHRI_DEMO=true (D131: demo images)"
+        [[ "$SHRI_SEED_IMAGES" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "SHRI_SEED_IMAGES is an absolute path"
+        [ -f "$SHRI_SEED_IMAGES/manifest.json" ] || die "SHRI_SEED_IMAGES has no manifest.json: $SHRI_SEED_IMAGES"
+        SEED_IMAGE_ARGS=(-v "$SHRI_SEED_IMAGES:/seed-images:ro" -e SEED_IMAGES_DIR=/seed-images)
+    else
+        SEED_IMAGE_ARGS=()  # unset: the seed's own default
     fi
     PROJECT="${SHRI_PROJECT:-shri-deploy}"
     [[ "$PROJECT" =~ ^shri-[a-z0-9-]+$ ]] || die "SHRI_PROJECT must start with shri- (lower case, digits, -)"
@@ -408,13 +441,15 @@ demo_reset() {
     # This host holds synthetic data only, and the demo never runs in production (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" --entrypoint python api -m app.db.seed demo
+        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
 }
 
 load_codes() {
     # Diagnosis and drug search need the code releases: Anand's loader fetches the pinned
     # ICD-10-CM and RxNorm releases (SHA-256-checked, public with no licence, D75) and loads them
-    # as shri_migrator. The downloads are kept in a volume, so a host fetches each release once;
+    # as shri_migrator. The downloads are kept in a volume, so a host fetches each release once.
+    # LOINC (licensed, never downloaded) loads too when its zip has been copied into the volume
+    # once (Loinc_2.83.zip, checked by MD5 and SHA-256);
     # the API image runs as uid 10001, so the volume is handed to it first (the only root step).
     # It runs as the code-loader service: the API has no internet (egress/nginx.conf).
     say "Diagnosis and drug codes (python -m app.db.terminology all, as shri_migrator)"
@@ -458,7 +493,7 @@ reset() {
     # SEED_ALLOW_STAGING=1 (#159); this host is a demo host (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" --entrypoint python api -m app.db.seed reset
+        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
     load_codes
     say "Demo accounts (Keycloak, fixed IDs)"
     KC_URL="http://127.0.0.1:${SHRI_KC_ADMIN_PORT:-8081}/kc" KC_ADMIN="$KEYCLOAK_ADMIN" \
@@ -953,7 +988,39 @@ up() {
     check
 }
 
-[ $# -eq 2 ] || die "usage: deploy.sh {init-env|up|check|reset|down|host-nginx|maintain|maintenance-timer} SETTINGS_FILE"
+restore_check() {
+    # A restore drill without touching the live database: the newest dump of $POSTGRES_DB (or
+    # the one given) into a throwaway database, Anand's restore_db.sh, his server_check against
+    # it, then the throwaway database is dropped, whatever happened. Read-only for the live data.
+    local dump="${1:-}" dir="${SHRI_BACKUP_DIR:-$SHRI_STATE_DIR/backups}"
+    local target="shri_restore_check_$(date +%s)" rc=0
+    if [ -z "$dump" ]; then
+        dump="$(ls -1t "$dir/$POSTGRES_DB"-*.dump 2>/dev/null | head -n 1 || true)"
+    fi
+    [ -n "$dump" ] && [ -s "$dump" ] \
+        || die "no backup to check (looked in $dir); make one with backend/app/db/tools/backup_db.sh"
+    say "Restore check: $(basename "$dump") into the throwaway database $target"
+    PGPASSWORD="$POSTGRES_PASSWORD" RESTORE_CONFIRM="$target" \
+        PSQL="$DC exec -T -e PGPASSWORD postgres psql" \
+        PG_RESTORE="$DC exec -T -e PGPASSWORD postgres pg_restore" \
+        bash "$REPO/backend/app/db/tools/restore_db.sh" -U "$POSTGRES_USER" "$dump" "$target" || rc=$?
+    if [ "$rc" = 0 ]; then
+        SERVER_CHECK_DATABASE_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${target}" \
+            $DC run --rm --no-deps -T -e SERVER_CHECK_DATABASE_URL --entrypoint python api \
+            -m app.db.tools.server_check ${SERVER_CHECK_PATIENTS:+--patients "$SERVER_CHECK_PATIENTS"} || rc=$?
+    fi
+    $DC exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -q -h 127.0.0.1 -U "$POSTGRES_USER" -d postgres -c "DROP DATABASE IF EXISTS \"$1\" WITH (FORCE)"' _ "$target" \
+        || die "could not drop the throwaway database $target: drop it by hand"
+    [ "$rc" = 0 ] || die "restore check FAILED (exit $rc): the backup doesn't restore cleanly"
+    say "Restore check passed: $(basename "$dump") restores and passes server_check ($target dropped)"
+}
+
+USAGE="usage: deploy.sh {init-env|up|check|reset|down|host-nginx|maintain|maintenance-timer} SETTINGS_FILE, or deploy.sh restore-check SETTINGS_FILE [DUMP]"
+if [ "${1:-}" = restore-check ]; then
+    [ $# -eq 2 ] || [ $# -eq 3 ] || die "$USAGE"
+    load_env "$2"; restore_check "${3:-}"; exit 0
+fi
+[ $# -eq 2 ] || die "$USAGE"
 case "$1" in
     init-env) init_env "$2" ;;
     up) load_env "$2"; up ;;
@@ -963,5 +1030,5 @@ case "$1" in
     host-nginx) load_env "$2"; host_nginx ;;
     maintain) load_env "$2"; maintain ;;
     maintenance-timer) load_env "$2"; maintenance_timer ;;
-    *) die "usage: deploy.sh {init-env|up|check|reset|down|host-nginx|maintain|maintenance-timer} SETTINGS_FILE" ;;
+    *) die "$USAGE" ;;
 esac

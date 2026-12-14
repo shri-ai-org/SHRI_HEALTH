@@ -24,8 +24,22 @@ import {
   updatePatient as apiUpdatePatient,
 } from '../../src/api/generated/endpoints/patients/patients'
 import type { Patient as ApiPatient, PatientCreate, PatientPatch, PatientSearchRequestCriteria, PatientSummary } from '../../src/api/generated/model'
-import { etagOf } from '../../src/api/client'
-import { newIdempotencyKey } from './client'
+import { ApiError, etagOf } from '../../src/api/client'
+import { newIdempotencyKey, problemMessage } from './client'
+
+/**
+ * Why a details edit wasn't saved, in words the desk can act on (Vimal's review, 8 Dec): a 412 means
+ * someone else changed the record first, so the desk reloads to see it; 403 is a restricted chart;
+ * 404 a record that is gone. Anything else keeps the API's own message.
+ */
+export function detailsSaveProblem(err: unknown): { text: string; reload: boolean } {
+  if (err instanceof ApiError) {
+    if (err.status === 412) return { text: 'Someone else changed this patient’s details while you were editing. Reload to see the latest, then make your change again.', reload: true }
+    if (err.status === 403) return { text: 'Restricted chart: ask the care team to change these details.', reload: false }
+    if (err.status === 404) return { text: 'This patient record wasn’t found. It may have been merged or marked as entered in error; search for the patient again.', reload: false }
+  }
+  return { text: problemMessage(err), reload: false }
+}
 import { setState } from '../src/domain/store'
 import { formatMobile } from '../src/utils/phone'
 import type { Patient, Sex } from '../src/types/patient'
@@ -115,16 +129,38 @@ function reconcile(incoming: Patient[], full: boolean): void {
 
 export type SearchPlan = { criteria: PatientSearchRequestCriteria } | { needMore: string }
 
+/** A date of birth typed in the search box: M/D/YYYY, MM-DD-YYYY or MMDDYYYY, as yyyy-mm-dd. */
+function typedBirthDate(word: string, today: string): string | undefined {
+  const m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(word) ?? /^(\d{2})(\d{2})(\d{4})$/.exec(word)
+  if (!m) return undefined
+  const [month, day, year] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  const d = new Date(Date.UTC(year, month - 1, day))
+  if (year < 1900 || d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return undefined
+  const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  return iso <= today ? iso : undefined
+}
+
 /**
  * What the app bar's one search box asks the API. A full 10-digit phone is an exact phone search;
  * anything else is what was typed (`query`, D117), from the first letter: every word matches the
- * start of a first, last, preferred or previous name, or of the MRN.
+ * start of a first, last, preferred or previous name, or of the MRN. A date of birth typed with a
+ * name narrows that name to the date (bug 4); it goes in the request body, never a URL (D13). A
+ * date of birth on its own is not a search the API allows (API_STANDARDS §14.3), so it asks for a
+ * name too.
  */
-export function planSearch(query: string): SearchPlan {
+export function planSearch(query: string, today: string = new Date().toISOString().slice(0, 10)): SearchPlan {
   const q = query.trim()
   if (!q) return { needMore: 'Type a name, an MRN or a 10-digit mobile.' }
   const digits = q.replace(/\D/g, '')
   if (digits.length >= 10 && /^[+\d\s()-]+$/.test(q)) return { criteria: { phone: toE164(digits) } }
+  const words = q.split(/\s+/)
+  const at = words.findIndex((word) => typedBirthDate(word, today) !== undefined)
+  if (at >= 0) {
+    const birthDate = typedBirthDate(words[at]!, today)!
+    const rest = words.filter((_, i) => i !== at).join(' ')
+    if (!rest) return { needMore: 'Add the last name to search by date of birth, for example Thompson 04/12/1988.' }
+    return { criteria: { query: rest, birthDate } }
+  }
   return { criteria: { query: q } }
 }
 

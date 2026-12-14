@@ -44,7 +44,7 @@ from app.db.models import MAPPERS, systems
 from app.db.seed.demo import CLINIC_ZONE, PAST_APPOINTMENT, PATIENT, PATIENTS
 from app.db.seed.history import DOCTOR, DOCTOR_USER, HISTORY, _as_user, _exists
 from app.db.seed.images import ManifestMismatch, SeedFiles, SeedImage, manifest, seed_files
-from app.db.seed.starter import sid
+from app.db.seed.starter import ORG, sid
 from app.modules.files.storage import store_generated
 
 M = MAPPERS
@@ -53,6 +53,8 @@ LAB_ORDER, LAB_REPORT, RESULT_ORG = range(63, 66)
 LAB, RADIOLOGY = sid(RESULT_ORG, 1), sid(RESULT_ORG, 2)
 PERFORMERS = ((LAB, "Example Reference Laboratory (synthetic)"),
               (RADIOLOGY, "Example Radiology Group (synthetic)"))
+#: The demo practice itself (the starter's organization 1), which does point-of-care tests.
+PRACTICE = sid(ORG, 1)
 
 #: Every LOINC code used, with its name as NLM's LOINC data gives it (checked 13 Nov 2026).
 LOINC = {
@@ -222,6 +224,13 @@ class Study:
     values: tuple[tuple[str, str], ...] = ()
     findings: tuple[str, ...] = ()
     impression: str | None = None
+    #: A point-of-care test at the visit (Robert Miller's HbA1c in March and September 2026):
+    #: done by the practice itself and reported at once, a result like any lab's.
+    point_of_care: bool = False
+    #: Drawn on the morning of a later visit (``EARLY``), on the order of the visit before, and
+    #: reported within half an hour: a result that visit's signed note quotes is reported before
+    #: the note is signed (Robert Miller's June 2025, December 2025, June and September 2026).
+    before_visit: bool = False
 
     @property
     def category(self) -> str:
@@ -263,39 +272,53 @@ def _spiro(fev1: str, fvc: str, ratio: str, predicted: str, fev1_post: str, rati
 
 D, T = dt.date, dt.time
 MORNING = T(10, 0)   # the visit starts at 09:30; blood is drawn after the visit
+POC = T(9, 50)       # a point-of-care test, as soon as the order is signed
+EARLY = T(8, 0)      # drawn before a visit, on the order of the visit before
+#: A point-of-care test's order says so; its report has the lab's code and short name, and the
+#: practice as its performer.
+POC_REASON = "Type 2 diabetes: point-of-care test at the visit"
 #: The order is signed this long after the visit starts; nothing is collected before it.
 SIGNED_AFTER = dt.timedelta(minutes=20)
-#: The studies, by patient. Robert Miller's A1c, LDL and potassium match his signed notes (A1c
-#: 7.9, 7.2, 7.1%; March's 7.4% was point-of-care at the visit; LDL 92 before and 66 after the
-#: June atorvastatin increase); James Wilson's peak flows match his (410, 500, 530 L/min);
-#: Patricia Davis's studies match hers (the mammogram on 7 April, the bone density scan on 9
-#: July, lowest T-score -1.8 at the left hip).
+#: The studies, by patient. Robert Miller's A1c, LDL and potassium match his signed notes (eight
+#: HbA1c values from November 2023: six lab results and two point-of-care tests at the visit,
+#: 7.4% in March and 7.1% in September 2026; LDL 92 before and 81 after the June atorvastatin
+#: increase; eGFR by the race-free CKD-EPI 2021 equation at his age on the day); James Wilson's
+#: peak flows match his (410, 500, 530 L/min); Patricia Davis's studies match hers (the
+#: mammogram on 7 April, the bone density scan on 9 July, lowest T-score -1.8 at the left hip).
 STUDIES: tuple[Study, ...] = (
     # ------------------------------------------------- 2 Robert Miller, 68: diabetes, BP, lipids
-    Study(2, D(2025, 12, 9), "4548-4", (D(2025, 12, 9), MORNING), "Type 2 diabetes",
-          (("4548-4", "7.9"),)),
-    Study(2, D(2025, 12, 9), "24331-1", (D(2025, 12, 9), MORNING), "Hyperlipidemia",
-          _lipids("182", "42", "108", "160")),
-    Study(2, D(2025, 12, 9), "24323-8", (D(2025, 12, 9), MORNING), "Diabetes and hypertension",
+    # December 2025's draw is on the morning of the visit, ordered in June (the 3-month recheck
+    # he missed), so the note's "HbA1c 7.9% (lab)" is reported before it is signed.
+    Study(2, D(2025, 6, 10), "4548-4", (D(2025, 12, 9), EARLY), "Type 2 diabetes",
+          (("4548-4", "7.9"),), before_visit=True),
+    Study(2, D(2025, 6, 10), "24331-1", (D(2025, 12, 9), EARLY), "Hyperlipidemia",
+          _lipids("182", "42", "108", "160"), before_visit=True),
+    Study(2, D(2025, 6, 10), "24323-8", (D(2025, 12, 9), EARLY), "Diabetes and hypertension",
           _cmp("148", "18", "1.02", "139", "4.4", "102", "25", "9.4", "7.0", "4.2", "0.6", "72",
-               "24", "22", "80")),
-    Study(2, D(2025, 12, 9), "9318-7", (D(2025, 12, 9), MORNING), "Diabetes: kidney screen",
-          (("9318-7", "18"),)),
+               "24", "22", "81"), before_visit=True),
+    # The urine ACR this slot held is gone (his last is June 2025); its ID is the CBC's.
+    Study(2, D(2025, 6, 10), "58410-2", (D(2025, 12, 9), EARLY),
+          "Yearly blood count on metformin", _cbc("6.9", "4.8", "14.3", "42.8", "89", "225"),
+          before_visit=True),
     Study(2, D(2026, 3, 10), "24321-2", (D(2026, 3, 24), T(8, 30)),
           "Potassium and creatinine after the lisinopril increase",
           _bmp("136", "19", "1.05", "140", "4.6", "103", "25", "9.5", "78")),
-    Study(2, D(2026, 6, 16), "4548-4", (D(2026, 6, 16), MORNING), "Type 2 diabetes",
-          (("4548-4", "7.2"),)),
-    Study(2, D(2026, 6, 16), "24331-1", (D(2026, 6, 16), MORNING), "Hyperlipidemia",
-          _lipids("168", "44", "92", "158")),
-    Study(2, D(2026, 9, 15), "4548-4", (D(2026, 9, 15), MORNING), "Type 2 diabetes",
-          (("4548-4", "7.1"),)),
-    Study(2, D(2026, 9, 15), "24331-1", (D(2026, 9, 15), MORNING),
-          "Hyperlipidemia on atorvastatin 40 mg", _lipids("138", "45", "66", "135")),
-    Study(2, D(2026, 9, 15), "24321-2", (D(2026, 9, 15), MORNING), "Diabetes and hypertension",
-          _bmp("128", "17", "1.03", "140", "4.5", "102", "26", "9.4", "79")),
-    Study(2, D(2026, 9, 15), "9318-7", (D(2026, 9, 15), MORNING), "Diabetes: kidney screen",
-          (("9318-7", "16"),)),
+    # June and September 2026's draws are on the visit's morning, ordered at the visit before.
+    Study(2, D(2026, 3, 10), "4548-4", (D(2026, 6, 16), EARLY), "Type 2 diabetes",
+          (("4548-4", "7.2"),), before_visit=True),
+    Study(2, D(2026, 3, 10), "24331-1", (D(2026, 6, 16), EARLY), "Hyperlipidemia",
+          _lipids("168", "44", "92", "158"), before_visit=True),
+    # September's HbA1c is the point-of-care test at the visit, no longer a lab study.
+    Study(2, D(2026, 9, 15), "4548-4", (D(2026, 9, 15), POC), POC_REASON,
+          (("4548-4", "7.1"),), point_of_care=True),
+    Study(2, D(2026, 6, 16), "24331-1", (D(2026, 9, 15), EARLY),
+          "Hyperlipidemia on atorvastatin 40 mg", _lipids("153", "45", "81", "135"),
+          before_visit=True),
+    Study(2, D(2026, 6, 16), "24321-2", (D(2026, 9, 15), EARLY), "Diabetes and hypertension",
+          _bmp("128", "17", "1.03", "140", "4.5", "102", "26", "9.4", "79"), before_visit=True),
+    # The urine ACR this slot held is gone; its ID is March's point-of-care HbA1c.
+    Study(2, D(2026, 3, 10), "4548-4", (D(2026, 3, 10), POC), POC_REASON,
+          (("4548-4", "7.4"),), point_of_care=True),
     # ------------------------------------------------ 3 Linda Thompson, 57: chronic back pain
     Study(3, D(2025, 11, 18), "24323-8", (D(2025, 11, 18), MORNING),
           "Before regular naproxen",
@@ -443,6 +466,38 @@ STUDIES: tuple[Study, ...] = (
           (("62292-8", "36"),)),
     Study(3, D(2026, 9, 29), "62292-8", (D(2026, 9, 29), MORNING), "Bone health screen",
           (("62292-8", "33"),)),
+    # ----- 2 Robert Miller: his 2023 to 2025 visits (1 Dec), appended to keep the IDs. HbA1c
+    # drifts up on metformin 500 mg twice daily; eGFR (CKD-EPI 2021) stays above 80 and the urine
+    # ACR under 30; a blood count each year on metformin. June 2025's ACR is his last.
+    Study(2, D(2023, 11, 14), "4548-4", (D(2023, 11, 14), MORNING), "Type 2 diabetes",
+          (("4548-4", "6.8"),)),
+    Study(2, D(2023, 11, 14), "24331-1", (D(2023, 11, 14), MORNING), "Hyperlipidemia",
+          _lipids("172", "44", "98", "150")),
+    Study(2, D(2023, 11, 14), "24321-2", (D(2023, 11, 14), MORNING), "Diabetes and hypertension",
+          _bmp("124", "16", "0.98", "140", "4.3", "102", "26", "9.5", "86")),
+    Study(2, D(2023, 11, 14), "9318-7", (D(2023, 11, 14), MORNING), "Diabetes: kidney screen",
+          (("9318-7", "12"),)),
+    Study(2, D(2023, 11, 14), "58410-2", (D(2023, 11, 14), MORNING),
+          "Yearly blood count on metformin", _cbc("6.8", "4.9", "14.6", "43.5", "89", "232")),
+    Study(2, D(2024, 5, 21), "4548-4", (D(2024, 5, 21), MORNING), "Type 2 diabetes",
+          (("4548-4", "7.0"),)),
+    Study(2, D(2024, 11, 19), "4548-4", (D(2024, 11, 19), MORNING), "Type 2 diabetes",
+          (("4548-4", "7.4"),)),
+    Study(2, D(2024, 11, 19), "24331-1", (D(2024, 11, 19), MORNING), "Hyperlipidemia",
+          _lipids("180", "43", "104", "165")),
+    Study(2, D(2024, 11, 19), "24321-2", (D(2024, 11, 19), MORNING), "Diabetes and hypertension",
+          _bmp("138", "17", "1.00", "139", "4.4", "103", "25", "9.4", "83")),
+    Study(2, D(2024, 11, 19), "9318-7", (D(2024, 11, 19), MORNING), "Diabetes: kidney screen",
+          (("9318-7", "15"),)),
+    Study(2, D(2024, 11, 19), "58410-2", (D(2024, 11, 19), MORNING),
+          "Yearly blood count on metformin", _cbc("7.0", "4.8", "14.4", "43.0", "90", "228")),
+    # June 2025's draw is on the visit's morning, ordered in November 2024: the note quotes it.
+    Study(2, D(2024, 11, 19), "4548-4", (D(2025, 6, 10), EARLY), "Type 2 diabetes",
+          (("4548-4", "7.6"),), before_visit=True),
+    Study(2, D(2024, 11, 19), "24321-2", (D(2025, 6, 10), EARLY), "Diabetes and hypertension",
+          _bmp("146", "18", "1.01", "140", "4.5", "102", "26", "9.3", "82"), before_visit=True),
+    Study(2, D(2024, 11, 19), "9318-7", (D(2025, 6, 10), EARLY), "Diabetes: kidney screen",
+          (("9318-7", "17"),), before_visit=True),
 )
 
 
@@ -451,8 +506,14 @@ def performed(s: Study) -> dt.datetime:
 
 
 def issued(s: Study) -> dt.datetime:
-    """Reported four hours after collection, six after an imaging study."""
+    """Reported four hours after collection, six after an imaging study, and ten minutes after
+    a point-of-care test."""
+    if s.point_of_care:
+        return performed(s) + dt.timedelta(minutes=10)
+    if s.before_visit:
+        return performed(s) + dt.timedelta(minutes=30)
     return performed(s) + dt.timedelta(hours=6 if s.category == "RAD" else 4)
+
 
 
 def _sex(n: int) -> str:
@@ -482,6 +543,23 @@ async def _visit(db: AsyncSession, n: int, day: dt.date) -> uuid.UUID:
         "AND status <> 'entered-in-error'"),
         {"a": sid(PAST_APPOINTMENT, n * 10 + i)})).scalar_one()
     return found
+
+
+async def _current_visit(db: AsyncSession, n: int, day: dt.date) -> uuid.UUID | None:
+    """``_visit``, or None when that booking is missing or on another day (within a day: the
+    times moved with the clinic, #329). A database seeded before the visits it numbers changed
+    (Robert Miller's 2023 to 2025 visits, 1 Dec) keeps its old history until a reset, and gets
+    none of the new studies, on the wrong visit or any."""
+    i = next(i for i, v in enumerate(HISTORY[n].visits, start=1) if v.day == day)
+    found = (await db.execute(text(
+        "SELECT e.id, a.start FROM clinical.encounter e "
+        "JOIN clinical.appointment a ON a.id = e.appointment_id "
+        "WHERE e.appointment_id = :a AND e.status <> 'entered-in-error'"),
+        {"a": sid(PAST_APPOINTMENT, n * 10 + i)})).one_or_none()
+    if found is None or abs((found.start.astimezone(CLINIC_ZONE).date() - day).days) > 1:
+        return None
+    encounter: uuid.UUID = found.id
+    return encounter
 
 
 async def _images(db: AsyncSession, files: SeedFiles, s: Study,
@@ -526,7 +604,9 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
             if await _exists(db, "SELECT 1 FROM clinical.diagnostic_report WHERE id = :r",
                              r=sid(LAB_REPORT, k)):
                 continue
-            encounter = await _visit(db, s.patient, s.ordered_at)
+            encounter = await _current_visit(db, s.patient, s.ordered_at)
+            if encounter is None:        # a database seeded before this visit: reset needed
+                continue
             order_start = next(v.start for v in HISTORY[s.patient].visits
                                if v.day == s.ordered_at)
             await store.record_order(db, fs.OrderIn(
@@ -540,8 +620,9 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
             await store.record_report(db, fs.ReportIn(
                 id=sid(LAB_REPORT, k), patient_id=sid(PATIENT, s.patient),
                 encounter_id=encounter, order_id=sid(LAB_ORDER, k), category=s.category,
-                code=loinc(s.code), effective=performed(s),
-                issued=issued(s), performer_organization_id=RADIOLOGY if s.findings else LAB,
+                code=loinc(s.code), effective=performed(s), issued=issued(s),
+                performer_organization_id=(RADIOLOGY if s.findings else PRACTICE
+                                           if s.point_of_care else LAB),
                 results=results, conclusion=s.impression,
                 images=await _images(db, files, s, listed)))
             written.add(s.patient)

@@ -5,9 +5,13 @@
 // whose AI is switched off (403 permission-denied) is not a restricted chart (403
 // break-glass-required). Generated client only; no sample answers.
 import { ApiError, newIdempotencyKey } from '../../src/api/client'
-import { createChartQuestion, getChartAnswer, listSuggestedQuestions } from '../../src/api/generated/endpoints/ai/ai'
+import { createAssistantQuestion, createChartQuestion, getAssistantAnswer, getChartAnswer, listSuggestedQuestions } from '../../src/api/generated/endpoints/ai/ai'
 import { getOperation } from '../../src/api/generated/endpoints/platform/platform'
 import type {
+  AnswerBlock,
+  AnswerLink,
+  AssistantAnswer,
+  AssistantIntent,
   ChartAnswer,
   ChartAnswerStatement,
   ChartQuestionIntent,
@@ -131,17 +135,84 @@ export function seriesFromLabTrend(t: LabTrend): LabSeries {
 }
 
 /** How a suggested draft is shown: with Confirm, as text only, or not at all. */
-export type ActionView = 'confirm' | 'read-only' | 'hidden'
+export type ActionView = 'confirm' | 'read-only' | 'needs-visit' | 'hidden'
 
 /**
  * Confirm only for MD and APP and only when the server says `canCreateDraft`, and only where the
  * draft's own screen exists: a follow-up opens the visit's follow-up page pre-filled (it needs the
- * visit, D98; without one it isn't shown). Orders and referrals have no screen yet, so they are text.
+ * visit, D98; without one it isn't shown). With VITE_FEATURE_LAB_ORDERS an order becomes a draft on
+ * the open visit; with no visit open it says so. Referrals have no screen yet, so they are text.
  */
-export function actionView(a: SuggestedAction, opts: { prescriber: boolean; encounterId?: string }): ActionView {
+export function actionView(a: SuggestedAction, opts: { prescriber: boolean; encounterId?: string; labOrders?: boolean }): ActionView {
   if (a.kind === 'follow-up') {
     if (!opts.encounterId) return 'hidden'
     return a.canCreateDraft && opts.prescriber && a.followUpWeeks !== undefined ? 'confirm' : 'read-only'
   }
+  if (a.kind === 'order' && opts.labOrders && a.canCreateDraft && opts.prescriber && a.orderableTestId) {
+    return opts.encounterId ? 'confirm' : 'needs-visit'
+  }
   return 'read-only'
+}
+
+/* ------------------------------------------------ dashboard mode (D128; #508) */
+
+/** What asking in dashboard mode came to: an answer of typed blocks, or the same refusals as patient mode. */
+export type AssistantOutcome = { kind: 'ok'; answer: AssistantAnswer } | Exclude<CopilotOutcome, { kind: 'ok' }>
+
+/** The dashboard's starters (no chart open), one per dashboard intent. */
+export const DASHBOARD_STARTERS: { question: string; intent: AssistantIntent }[] = [
+  { question: 'Summarize my day', intent: 'summarize-my-day' },
+  { question: 'What’s pending for me?', intent: 'pending-for-me' },
+  { question: 'My consultations this month', intent: 'consultations' },
+]
+
+/** One dashboard question (no patient); the question goes only in the request body (D13). */
+export async function askAssistant(q: { question: string; intent?: AssistantIntent }, wait: (ms: number) => Promise<unknown> = pause): Promise<AssistantOutcome> {
+  try {
+    const res = await createAssistantQuestion({ question: q.question, ...(q.intent ? { intent: q.intent } : {}) }, { 'Idempotency-Key': newIdempotencyKey() })
+    let op = res.data as Operation
+    for (let i = 0; i < POLL_LIMIT && (op.status === 'queued' || op.status === 'running'); i++) {
+      await wait(POLL_MS)
+      op = (await getOperation(op.id)).data as Operation
+    }
+    if (op.status === 'queued' || op.status === 'running') return { kind: 'timeout' }
+    if (op.status !== 'succeeded' || !op.result) return { kind: 'unavailable' }
+    return { kind: 'ok', answer: (await getAssistantAnswer(op.result.id)).data as AssistantAnswer }
+  } catch (err) {
+    return copilotOutcome(err)
+  }
+}
+
+/** Where a block's link opens, by its record type; only opaque IDs go in the address (D13). Others have no screen here. */
+export function routeForAnswerLink(link: AnswerLink): string | null {
+  const id = encodeURIComponent(link.resourceId)
+  if (link.resourceType === 'Patient') return `/patient/${id}`
+  if (link.resourceType === 'Encounter') return `/encounter/${id}`
+  return null
+}
+
+/** The blocks shown as they are: text only when cited (D127), kinds this screen draws, and none that is empty. */
+export function shownBlocks(answer: AssistantAnswer): AnswerBlock[] {
+  return answer.blocks.filter((b) => {
+    switch (b.type) {
+      case 'text':
+        return Boolean(b.text?.trim()) && (b.sources?.length ?? 0) > 0
+      case 'table':
+        return (b.columns?.length ?? 0) > 0 && (b.rows?.length ?? 0) > 0
+      case 'list':
+        return (b.items?.length ?? 0) > 0
+      case 'patients':
+        return (b.patients?.length ?? 0) > 0
+      case 'trend':
+        return Boolean(b.labTrend)
+      case 'actions':
+        return (b.actions?.length ?? 0) > 0
+      case 'criteria':
+        // A history search: what was understood, and what couldn't be searched (Vimal on #85, 8 Dec).
+        return Boolean(b.filter) || (b.unmapped?.length ?? 0) > 0
+      default:
+        // A kind this screen doesn't know is skipped (the contract says so).
+        return false
+    }
+  })
 }

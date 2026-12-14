@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { API_BASE, onUnauthenticated, setCsrfSessionPath, setCsrfToken } from '../../api/client'
 import type { PortalSession } from '../../api/generated/model'
+import { useActivityKeepAlive } from '../../api/activityKeepAlive'
 import { IdleTimeoutWarning, Spinner } from '../../design-system'
 import { PortalApiContext, type PortalApi } from './api/portalApi'
 import { demoSignInOn, pathEnabled, REAL_API } from './features'
@@ -73,6 +74,9 @@ const ROUTES: Route[] = [
 ]
 
 const SIGNED_OUT_PATHS = ['/sign-in', '/set-up-account', '/invite']
+
+/** The idle warning shows 60 seconds before the idle limit: at 9 of 10 minutes (D129), as for staff. */
+const IDLE_WARN_BEFORE_MS = 60_000
 
 // Nobody signed in: the portal goes straight to the patient realm's sign-in form, as the staff
 // apps do (#304, same rule). A guard against a redirect loop: the tab counts its trips to the form
@@ -276,6 +280,8 @@ function Gate({ api }: { api: PortalApi }) {
   }, [api, signedIn, signOut])
 
   const session = state.kind === 'signed-in' ? state.session : null
+  // Activity keeps the session alive, at most one refresh a minute (D129).
+  useActivityKeepAlive({ idleExpiresAt: session?.idleExpiresAt ?? null, warnBeforeMs: IDLE_WARN_BEFORE_MS, refresh })
   const sessionApi = useMemo<SessionApi | null>(() => (session ? { session, signOut, refresh } : null), [session, signOut, refresh])
 
   // "Forgot password?" (#85; demo servers only, VITE_FEATURE_PASSWORD_HELP): public pages that need
@@ -336,6 +342,7 @@ function Gate({ api }: { api: PortalApi }) {
         expiresAt={state.session.expiresAt}
         // The dialog shows its own busy and error state; a failed refresh lets the patient retry.
         onStaySignedIn={refresh}
+        warnBeforeMs={IDLE_WARN_BEFORE_MS}
         onSignOut={() => signOut('signed-out')}
         onExpired={() => void expired()}
       />
