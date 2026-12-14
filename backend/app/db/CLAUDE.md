@@ -369,9 +369,10 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   clean scan; a receipt, after-visit summary or imaging file, made by the server, is clean from
   the start. An `imaging` file (0023) is an image on one of the demo seed's imaging reports (D131:
   real, de-identified images from open archives, never in the repository), its bytes checked
-  against the manifest in `SEED_IMAGES_DIR` (`seed/images.py`); it is never scanned, so no upload may name
-  that purpose, and it is attached through `diagnostic_report_presented_form` and read with
-  `results:read`.
+  against the manifest in `SEED_IMAGES_DIR` (`seed/images.py`: at most 512 KiB each, the orders
+  API's limit; an optional `studyDate` picks one of a patient's reports with the same code); it
+  is never scanned, so no upload may name that purpose, and it is attached through
+  `diagnostic_report_presented_form` and read with `results:read`.
   `wrapped_data_key` is the file's data key as core wraps it, kept only once the file is
   clean, and every clean file has one: its stored bytes are AES-256-GCM ciphertext
   (`app.modules.files.crypto`), and `size_bytes` and `sha256` are the plaintext's. An upload's row is written `pending-upload` in bucket `quarantine` with the declared
@@ -678,7 +679,7 @@ rerun, for a full-size table).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 519` runs, as the master user, read-only, the
+- `python -m app.db.tools.server_check --patients 520` runs, as the master user, read-only, the
   six database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, and the patient count. Each prints PASS or FAIL, and the exit status is 1 if any fails. The URL is
@@ -790,6 +791,11 @@ stays, as the test's only allowed overlap.
 | 81 | `WORK_ITEM` (cohort) | demo.doctor's seeded inbox item (unsigned note, result to review) | demo data pack 2 |
 | 82 | `RX_FILL` (cohort) | Robert Miller's metformin fill (RxFill) | demo data pack 2 |
 | 83 | `NOTIFICATION_ENDPOINT` (demo) | the demo clinic's email connection (notification, test) | #592 |
+
+The stroke patients (`seed/stroke.py`, #635; n 20, its visits 201 to 209) reuse the demo layer's
+patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
+(orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
+the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind.
 
 66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
 to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and their past visits
