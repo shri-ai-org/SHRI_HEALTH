@@ -45,6 +45,10 @@ import type {
   EncounterPatch,
   Favorites,
   FavoritesUpdate,
+  FlowsheetEntry,
+  FlowsheetEntryCreate,
+  FlowsheetEntryEnteredInError,
+  FlowsheetEntryList,
   FollowUpDecline,
   FollowUpRequest,
   FollowUpRequestPut,
@@ -54,9 +58,12 @@ import type {
   InternalErrorResponse,
   ListCosignRulesParams,
   ListEncounterNotesParams,
+  ListFlowsheetEntriesParams,
   ListNoteVersionsParams,
   ListPatientEncountersParams,
+  ListPatientNotesParams,
   ListPatientVitalsParams,
+  MarkFlowsheetEntryEnteredInErrorHeaders,
   MarkVitalEnteredInErrorBody,
   NotFoundResponse,
   Note,
@@ -66,8 +73,10 @@ import type {
   NotePatch,
   NoteVersionList,
   Operation,
+  PatientNoteList,
   PreconditionFailedResponse,
   PreconditionRequiredResponse,
+  RecordFlowsheetEntryHeaders,
   RecordVitalsHeaders,
   ReplaceMyFavoritesHeaders,
   SearchCodesParams,
@@ -3006,6 +3015,348 @@ return apiFetch<updateCosignRuleResponse>(getUpdateCosignRuleUrl(cosignRuleId),
     method: 'PATCH',
     headers: { 'Content-Type': 'application/merge-patch+json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(cosignRulePatch)
+  }
+);}
+
+
+export type listPatientNotesResponse200 = {
+  data: PatientNoteList
+  status: 200
+}
+
+export type listPatientNotesResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listPatientNotesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listPatientNotesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listPatientNotesResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listPatientNotesResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listPatientNotesResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listPatientNotesResponseSuccess = (listPatientNotesResponse200) & {
+  headers: Headers;
+};
+export type listPatientNotesResponseError = (listPatientNotesResponse400 | listPatientNotesResponse401 | listPatientNotesResponse403 | listPatientNotesResponse404 | listPatientNotesResponse429 | listPatientNotesResponse500) & {
+  headers: Headers;
+};
+
+export type listPatientNotesResponse = (listPatientNotesResponseSuccess | listPatientNotesResponseError)
+
+export const getListPatientNotesUrl = (patientId: Id,
+    params?: ListPatientNotesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/patients/${patientId}/notes?${stringifiedParams}` : `/patients/${patientId}/notes`
+}
+
+/**
+ * All of a patient's notes, newest first, without their text (#635 W4): the previous-notes list of the visit workspace. Filter by kind (progress, history and physical, procedure, discharge, nursing, or outside records), author or visit. An outside record is labelled with the organization it came from, and opens as its document. BIL sees signed notes only (SECURITY_MODEL §4.3). A restricted chart needs a break-glass grant or care-team membership (D37).
+ * @summary List a patient's notes
+ */
+export const listPatientNotes = async (patientId: Id,
+    params?: ListPatientNotesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listPatientNotesResponse> => {
+
+  return apiFetch<listPatientNotesResponse>(getListPatientNotesUrl(patientId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listFlowsheetEntriesResponse200 = {
+  data: FlowsheetEntryList
+  status: 200
+}
+
+export type listFlowsheetEntriesResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listFlowsheetEntriesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listFlowsheetEntriesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listFlowsheetEntriesResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listFlowsheetEntriesResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listFlowsheetEntriesResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listFlowsheetEntriesResponseSuccess = (listFlowsheetEntriesResponse200) & {
+  headers: Headers;
+};
+export type listFlowsheetEntriesResponseError = (listFlowsheetEntriesResponse400 | listFlowsheetEntriesResponse401 | listFlowsheetEntriesResponse403 | listFlowsheetEntriesResponse404 | listFlowsheetEntriesResponse429 | listFlowsheetEntriesResponse500) & {
+  headers: Headers;
+};
+
+export type listFlowsheetEntriesResponse = (listFlowsheetEntriesResponseSuccess | listFlowsheetEntriesResponseError)
+
+export const getListFlowsheetEntriesUrl = (patientId: Id,
+    params: ListFlowsheetEntriesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/patients/${patientId}/flowsheet-entries?${stringifiedParams}` : `/patients/${patientId}/flowsheet-entries`
+}
+
+/**
+ * A patient's NIHSS or GCS scores over time, newest first, for the trend view (#635 W8). Stored as Observations (LOINC: NIHSS total 72089-6; GCS total 9269-2 with eye 9267-6, verbal 9270-0 and motor 9268-4). Entered-in-error entries are left out (D24). A restricted chart needs a break-glass grant or care-team membership (D37).
+ * @summary List a flowsheet's entries
+ */
+export const listFlowsheetEntries = async (patientId: Id,
+    params: ListFlowsheetEntriesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listFlowsheetEntriesResponse> => {
+
+  return apiFetch<listFlowsheetEntriesResponse>(getListFlowsheetEntriesUrl(patientId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type recordFlowsheetEntryResponse201 = {
+  data: FlowsheetEntry
+  status: 201
+}
+
+export type recordFlowsheetEntryResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type recordFlowsheetEntryResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type recordFlowsheetEntryResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type recordFlowsheetEntryResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type recordFlowsheetEntryResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type recordFlowsheetEntryResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type recordFlowsheetEntryResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type recordFlowsheetEntryResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type recordFlowsheetEntryResponseSuccess = (recordFlowsheetEntryResponse201) & {
+  headers: Headers;
+};
+export type recordFlowsheetEntryResponseError = (recordFlowsheetEntryResponse400 | recordFlowsheetEntryResponse401 | recordFlowsheetEntryResponse403 | recordFlowsheetEntryResponse404 | recordFlowsheetEntryResponse409 | recordFlowsheetEntryResponse422 | recordFlowsheetEntryResponse429 | recordFlowsheetEntryResponse500) & {
+  headers: Headers;
+};
+
+export type recordFlowsheetEntryResponse = (recordFlowsheetEntryResponseSuccess | recordFlowsheetEntryResponseError)
+
+export const getRecordFlowsheetEntryUrl = (encounterId: Id,) => {
+
+
+
+
+  return `/encounters/${encounterId}/flowsheet-entries`
+}
+
+/**
+ * Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and optionally its items, as Observations in one transaction. The total must equal the items' sum when items are given, and stay in range (NIHSS 0–42, GCS 3–15).
+ * @summary Record a flowsheet entry
+ */
+export const recordFlowsheetEntry = async (encounterId: Id,
+    flowsheetEntryCreate: FlowsheetEntryCreate,
+    headers: RecordFlowsheetEntryHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<recordFlowsheetEntryResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<recordFlowsheetEntryResponse>(getRecordFlowsheetEntryUrl(encounterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(flowsheetEntryCreate)
+  }
+);}
+
+
+export type markFlowsheetEntryEnteredInErrorResponse200 = {
+  data: FlowsheetEntry
+  status: 200
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type markFlowsheetEntryEnteredInErrorResponseSuccess = (markFlowsheetEntryEnteredInErrorResponse200) & {
+  headers: Headers;
+};
+export type markFlowsheetEntryEnteredInErrorResponseError = (markFlowsheetEntryEnteredInErrorResponse400 | markFlowsheetEntryEnteredInErrorResponse401 | markFlowsheetEntryEnteredInErrorResponse403 | markFlowsheetEntryEnteredInErrorResponse404 | markFlowsheetEntryEnteredInErrorResponse409 | markFlowsheetEntryEnteredInErrorResponse422 | markFlowsheetEntryEnteredInErrorResponse429 | markFlowsheetEntryEnteredInErrorResponse500) & {
+  headers: Headers;
+};
+
+export type markFlowsheetEntryEnteredInErrorResponse = (markFlowsheetEntryEnteredInErrorResponseSuccess | markFlowsheetEntryEnteredInErrorResponseError)
+
+export const getMarkFlowsheetEntryEnteredInErrorUrl = (entryId: Id,) => {
+
+
+
+
+  return `/flowsheet-entries/${entryId}/entered-in-error`
+}
+
+/**
+ * A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted (D14, D24).
+ * @summary Mark a flowsheet entry entered in error
+ */
+export const markFlowsheetEntryEnteredInError = async (entryId: Id,
+    flowsheetEntryEnteredInError: FlowsheetEntryEnteredInError,
+    headers: MarkFlowsheetEntryEnteredInErrorHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<markFlowsheetEntryEnteredInErrorResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<markFlowsheetEntryEnteredInErrorResponse>(getMarkFlowsheetEntryEnteredInErrorUrl(entryId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(flowsheetEntryEnteredInError)
   }
 );}
 
