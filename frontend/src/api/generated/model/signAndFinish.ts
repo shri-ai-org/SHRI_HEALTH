@@ -25,6 +25,6 @@ export interface SignAndFinish {
   noteId: Id;
   /** Send the note's patient instructions to the patient portal (D86). */
   releaseInstructions?: boolean;
-  /** Book the revisit in the same transaction (D136). */
+  /** Book the revisit in the same transaction (D136; needs `follow-ups:book` and the attending clinician). */
   followUp?: FollowUpBooking;
 }

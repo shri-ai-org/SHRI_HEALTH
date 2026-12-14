@@ -18,7 +18,7 @@ import type { Id } from './id';
 import type { Timestamp } from './timestamp';
 
 /**
- * The revisit the clinician books for their own visit (D136).
+ * The revisit the clinician books for their own visit (D136): always with the visit's provider, at the visit's facility; any other booking goes through the front desk (`POST /appointments`, D67).
  */
 export interface FollowUpBooking {
   /** When, in UTC (shown in the facility's time zone, D40). */
@@ -31,10 +31,6 @@ export interface FollowUpBooking {
   durationMinutes?: number;
   /** Visit type; default the follow-up request's, else the visit's. */
   appointmentTypeId?: Id;
-  /** With whom; default the visit's provider. */
-  providerId?: Id;
-  /** Where; default the visit's facility. */
-  facilityId?: Id;
   /**
      * Why, for the schedule.
      * @maxLength 500

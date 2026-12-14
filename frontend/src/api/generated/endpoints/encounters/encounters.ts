@@ -888,7 +888,7 @@ export const getBookFollowUpUrl = (encounterId: Id,) => {
 }
 
 /**
- * The clinician books the revisit of their own visit inline (D136, amending D67 and D98): MD and APP only, and only when they are the visit's attending clinician. Booking follows the same rules as `POST /appointments` (the provider's schedule and blocks, conflicts, the facility's time zone, D40); provider and facility default to the visit's. In the same transaction the visit's follow-up request becomes `booked` with `bookedAppointmentId`; if there was none, one is created from the booking. Everything else on the calendar stays with the front desk and ADM (D67).
+ * The clinician books the revisit of their own visit inline (D136, amending D67 and D98): MD and APP only, and only when they are the visit's attending clinician. Booking follows the same rules as `POST /appointments` (the provider's schedule and blocks, conflicts, the facility's time zone, D40), and is always with the visit's provider at the visit's facility: no other provider's calendar can be booked here. In the same transaction the visit's follow-up request becomes `booked` with `bookedAppointmentId`; if there was none, one is created from the booking. Everything else on the calendar stays with the front desk and ADM (D67).
  * @summary Book the follow-up of my visit
  */
 export const bookFollowUp = async (encounterId: Id,
@@ -1217,7 +1217,7 @@ export const getSignAndFinishEncounterUrl = (encounterId: Id,) => {
 }
 
 /**
- * The visit's last action (#635 W17), in **one transaction**: signs the draft note under `signNote`'s rules (D8: locked, Provenance, version kept), releases its patient instructions to the patient portal (D86: immediately, unless a clinician hold applies, D90), books the follow-up when `followUp` is given (D136: the same rules as `bookFollowUp`), and finishes the encounter under its close rules. If anything refuses, nothing changes and the `409` names every refusal in `errors` (D73). The response names the next waiting patient of the clinician's day, for the waiting list to highlight. Check-out stays with the front desk (D98).
+ * The visit's last action (#635 W17), in **one transaction**: signs the draft note under `signNote`'s rules (D8: locked, Provenance, version kept), releases its patient instructions to the patient portal (D86: immediately, unless a clinician hold applies, D90), books the follow-up when `followUp` is given (D136: the same rules as `bookFollowUp`: it then also needs `follow-ups:book` and the caller must be the visit's attending clinician), and finishes the encounter under its close rules. If anything refuses, nothing changes and the `409` names every refusal in `errors` (D73). The response names the next waiting patient of the clinician's day, for the waiting list to highlight. Check-out stays with the front desk (D98).
  * @summary Sign and finish the visit
  */
 export const signAndFinishEncounter = async (encounterId: Id,

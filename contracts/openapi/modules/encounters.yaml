@@ -3698,7 +3698,7 @@ paths:
     post:
       operationId: signAndFinishEncounter
       summary: Sign and finish the visit
-      description: "The visit's last action (#635 W17), in **one transaction**: signs the draft note under `signNote`'s rules (D8: locked, Provenance, version kept), releases its patient instructions to the patient portal (D86: immediately, unless a clinician hold applies, D90), books the follow-up when `followUp` is given (D136: the same rules as `bookFollowUp`), and finishes the encounter under its close rules. If anything refuses, nothing changes and the `409` names every refusal in `errors` (D73). The response names the next waiting patient of the clinician's day, for the waiting list to highlight. Check-out stays with the front desk (D98)."
+      description: "The visit's last action (#635 W17), in **one transaction**: signs the draft note under `signNote`'s rules (D8: locked, Provenance, version kept), releases its patient instructions to the patient portal (D86: immediately, unless a clinician hold applies, D90), books the follow-up when `followUp` is given (D136: the same rules as `bookFollowUp`: it then also needs `follow-ups:book` and the caller must be the visit's attending clinician), and finishes the encounter under its close rules. If anything refuses, nothing changes and the `409` names every refusal in `errors` (D73). The response names the next waiting patient of the clinician's day, for the waiting list to highlight. Check-out stays with the front desk (D98)."
       tags:
       - encounters
       x-owner: vimal
@@ -3887,8 +3887,9 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         "403":
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `notes:sign`, or isn't the note's author); `break-glass-required`
-            (a restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `notes:sign`, or isn't the note's author; with `followUp`,
+            the role lacks `follow-ups:book` or the user isn't the visit's attending clinician); `break-glass-required` (a
+            restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         "404":
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
@@ -3923,7 +3924,7 @@ paths:
     post:
       operationId: bookFollowUp
       summary: Book the follow-up of my visit
-      description: "The clinician books the revisit of their own visit inline (D136, amending D67 and D98): MD and APP only, and only when they are the visit's attending clinician. Booking follows the same rules as `POST /appointments` (the provider's schedule and blocks, conflicts, the facility's time zone, D40); provider and facility default to the visit's. In the same transaction the visit's follow-up request becomes `booked` with `bookedAppointmentId`; if there was none, one is created from the booking. Everything else on the calendar stays with the front desk and ADM (D67)."
+      description: "The clinician books the revisit of their own visit inline (D136, amending D67 and D98): MD and APP only, and only when they are the visit's attending clinician. Booking follows the same rules as `POST /appointments` (the provider's schedule and blocks, conflicts, the facility's time zone, D40), and is always with the visit's provider at the visit's facility: no other provider's calendar can be booked here. In the same transaction the visit's follow-up request becomes `booked` with `bookedAppointmentId`; if there was none, one is created from the booking. Everything else on the calendar stays with the front desk and ADM (D67)."
       tags:
       - encounters
       x-owner: vimal
@@ -4031,8 +4032,8 @@ paths:
         "422":
           $ref: ../components/responses/UnprocessableContent.yaml
           description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (a time outside the provider's
-            schedule, or a provider, facility or visit type that isn't bookable; field code `invalid-reference` or `out-of-range`);
-            `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+            schedule, or a visit type that isn't bookable there; field code `invalid-reference` or `out-of-range`); `idempotency-key-reused`
+            (the Idempotency-Key was used with a different body).
         "429":
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).
@@ -5937,7 +5938,7 @@ components:
           description: The items, blocking ones first.
           x-phi: none
     FollowUpBooking:
-      description: The revisit the clinician books for their own visit (D136).
+      description: "The revisit the clinician books for their own visit (D136): always with the visit's provider, at the visit's facility; any other booking goes through the front desk (`POST /appointments`, D67)."
       type: object
       additionalProperties: false
       required:
@@ -5957,14 +5958,6 @@ components:
         appointmentTypeId:
           $ref: ../components/schemas/Id.yaml
           description: Visit type; default the follow-up request's, else the visit's.
-          x-phi: internal-id
-        providerId:
-          $ref: ../components/schemas/Id.yaml
-          description: With whom; default the visit's provider.
-          x-phi: internal-id
-        facilityId:
-          $ref: ../components/schemas/Id.yaml
-          description: Where; default the visit's facility.
           x-phi: internal-id
         reasonForVisit:
           type: string
@@ -6004,7 +5997,7 @@ components:
           x-phi: none
         followUp:
           $ref: "#/components/schemas/FollowUpBooking"
-          description: Book the revisit in the same transaction (D136).
+          description: Book the revisit in the same transaction (D136; needs `follow-ups:book` and the attending clinician).
           x-phi: clinical
     SignAndFinishResult:
       description: The finished visit (#635 W17).
