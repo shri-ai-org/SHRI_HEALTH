@@ -58,6 +58,9 @@ services:
       SHRI_WEB_POST_LOGOUT_URI: ${SHRI_PUBLIC_URL}/
       SHRI_PORTAL_REDIRECT_URI: ${SHRI_PUBLIC_URL}/api/v1/portal/auth/callback
       SHRI_PORTAL_POST_LOGOUT_URI: ${SHRI_PUBLIC_URL}/portal/
+      # The staff sign-in page's "Forgot password?" link (themes/shri, D123): on with the page
+      # itself (VITE_FEATURE_PASSWORD_HELP, demo servers only; deploy.sh).
+      SHRI_PASSWORD_HELP: ${SHRI_WEB_PASSWORD_HELP:-off}
     restart: unless-stopped
     depends_on:
       keycloak-db:
@@ -115,6 +118,10 @@ services:
         BUILD_VERSION: ${SHRI_BUILD_VERSION:-dev}
         BUILD_COMMIT: ${SHRI_RELEASE}
     environment:
+      # Sign-out after 30 minutes without activity, staff and patients (D129, amended 10 Dec);
+      # Keycloak's SSO idle is 30 + 5 minutes (infra/keycloak). Core's defaults are 30 as well.
+      SESSION_IDLE_MINUTES: "30"
+      PORTAL_IDLE_MINUTES: "30"
       ENVIRONMENT: ${SHRI_ENVIRONMENT:-staging}
       FORWARDED_ALLOW_IPS: ${SHRI_NET_B:-172.31.251}.10  # Nginx's address on backend
       # A demo server's AI is on: a feature never set counts as on, after every reset too; the
@@ -149,6 +156,8 @@ services:
       PORTAL_ORIGIN: ${SHRI_PUBLIC_URL}
       HOOK_SECRET_CLEARINGHOUSE: ${HOOK_SECRET_CLEARINGHOUSE:?}
       HOOK_SECRET_ERX: ${HOOK_SECRET_ERX:?}
+      # The lab's callback (/hooks/lab): made once by deploy.sh in the state dir (mode 600).
+      HOOK_SECRET_LAB: ${SHRI_HOOK_SECRET_LAB:?run through deploy.sh}
       # The file service uses the object store only when these are set (files/s3.py, until it
       # reads core's settings); outside development and test it refuses the folder (503).
       SHRI_S3_ENDPOINT: http://seaweedfs:8333
@@ -188,11 +197,13 @@ services:
       EMAIL_TEAM_ALLOWLIST: ${SHRI_WORKER_EMAIL_TEAM_ALLOWLIST:-}
       EMAIL_FROM_ADDRESS: ${SHRI_WORKER_EMAIL_FROM_ADDRESS:-}
       MAILPIT_SMTP_HOST: ${SHRI_WORKER_MAILPIT_SMTP_HOST:-}
-      # The simulated payer and pharmacy (D95): demo hosts only; settings refuse it in production.
+      # The simulated payer, pharmacy and lab (D95): demo hosts only; settings refuse it in production.
       SIMULATED_PARTNERS: ${SHRI_DEMO:-false}
       SIMULATED_PARTNER_CALLBACK_URL: http://api:8000
       HOOK_SECRET_CLEARINGHOUSE: ${HOOK_SECRET_CLEARINGHOUSE:?}
       HOOK_SECRET_ERX: ${HOOK_SECRET_ERX:?}
+      # The lab's callback (/hooks/lab): made once by deploy.sh in the state dir (mode 600).
+      HOOK_SECRET_LAB: ${SHRI_HOOK_SECRET_LAB:?run through deploy.sh}
     restart: unless-stopped
     depends_on: !override
       postgres:
@@ -228,6 +239,19 @@ services:
         # The screens' password help (reset by email): "on" only with SHRI_DEMO=true (deploy.sh),
         # where Keycloak's mail goes to Mailpit; "off" everywhere else.
         VITE_FEATURE_PASSWORD_HELP: ${SHRI_WEB_PASSWORD_HELP:-off}
+        # The D126 dictation fields (browser speech recognition, until Q37): "on" only with
+        # SHRI_DEMO=true (deploy.sh), "off" everywhere else.
+        VITE_FEATURE_DICTATION_FIELDS: ${SHRI_WEB_DICTATION_FIELDS:-off}
+        # Lab orders (doctors' portal) and refill requests (patient portal): "on" only with
+        # SHRI_DEMO=true (deploy.sh), "off" everywhere else.
+        VITE_FEATURE_LAB_ORDERS: ${SHRI_WEB_LAB_ORDERS:-off}
+        VITE_FEATURE_REFILL_REQUESTS: ${SHRI_WEB_REFILL_REQUESTS:-off}
+        VITE_FEATURE_HISTORY_SEARCH: ${SHRI_WEB_HISTORY_SEARCH:-off}
+        VITE_FEATURE_TODO_NOTES: ${SHRI_WEB_TODO_NOTES:-off}
+        VITE_FEATURE_ADMIN_AI_SETTINGS: ${SHRI_WEB_ADMIN_AI_SETTINGS:-off}
+        # "Prepare today's note" on the consultation (#583's includeChartHistory; D130): "on" only
+        # with SHRI_DEMO=true (deploy.sh), "off" everywhere else.
+        VITE_FEATURE_PREPARE_NOTE: ${SHRI_WEB_PREPARE_NOTE:-off}
     # SHRI_BIND is 127.0.0.1 behind a shared host's Nginx (deploy.sh sets it from SHRI_PUBLIC_URL),
     # so only that host reaches us; 0.0.0.0 on a host of our own.
     ports: !override
@@ -303,13 +327,22 @@ volumes:
 
 networks:
   # SHRI_NET_A: another /24 for the default network where this one is taken (a shared host).
+  # Docker gives containers their addresses from ip_range (.128 to .254) only, so the fixed ones
+  # below it (Nginx's .10 on both networks) are never taken by a container that started first:
+  # with Mailpit on both networks (#460) one did, and Nginx failed with "Address already in use".
+  # The gateway stays .1, which the shared-host mode trusts (SHRI_REAL_IP). Compose recreates an
+  # existing network whose settings changed, so a host already set up needs nothing by hand.
   default:
     ipam:
       config: !override
         - subnet: ${SHRI_NET_A:-172.31.250}.0/24
+          ip_range: ${SHRI_NET_A:-172.31.250}.128/25
+          gateway: ${SHRI_NET_A:-172.31.250}.1
   # Internal: no route to the internet. The API and the worker are on it alone.
   backend:
     internal: true
     ipam:
       config:
         - subnet: ${SHRI_NET_B:-172.31.251}.0/24
+          ip_range: ${SHRI_NET_B:-172.31.251}.128/25
+          gateway: ${SHRI_NET_B:-172.31.251}.1

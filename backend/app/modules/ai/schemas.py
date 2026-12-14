@@ -189,7 +189,9 @@ class Out(BaseModel):
 Decision = Literal["pending", "accepted", "edited", "rejected"]
 Confidence = Literal["low", "medium", "high"]
 SourceStatus = Literal["sourced", "no-source", "conflicting"]
-FeatureName = Literal["ambient-documentation", "chart-summary"]
+FeatureName = Literal["ambient-documentation", "chart-summary", "medication-assistance",
+                      "order-suggestion", "history-search", "assistant"]
+RoleCode = Annotated[str, StringConstraints(max_length=4, pattern=r"^[A-Z]{2,4}$")]
 
 
 class NoteDraftCreate(Closed):
@@ -197,6 +199,8 @@ class NoteDraftCreate(Closed):
     encounter_id: UUID | None = None
     dictation: Annotated[str, StringConstraints(min_length=1, max_length=20000)] | None = None
     template_id: UUID
+    #: "Prepare today's note" (D127, #519): the patient's chart as context only.
+    include_chart_history: bool = False
 
 
 class AiSuggestionDecision(Closed):
@@ -272,6 +276,7 @@ class AiFeatureSetting(Out):
     enabled: bool
     reason: str | None = None
     updated_at: datetime | None = None
+    roles: list[str] | None = None      # only for a feature set per role (D125, D128)
 
 
 class AiSettings(Out):
@@ -283,6 +288,7 @@ class AiFeatureSettingUpdate(Closed):
     feature: FeatureName
     enabled: bool
     reason: Annotated[str, StringConstraints(min_length=1, max_length=500)] | None = None
+    roles: Annotated[list[RoleCode], Field(min_length=1, max_length=12)] | None = None
 
 
 class AiSettingsUpdate(Closed):
@@ -332,16 +338,56 @@ class ChartSummary(Out):
 PageType = Literal["consultation", "prescribing", "check-out", "chart", "front-desk"]
 
 
+#: The Clinical Copilot's questions (D127; contract ChartQuestionIntent).
+ChartQuestionIntent = Literal["free-text", "history-summary", "lab-trend", "medication-concerns",
+                              "care-gaps", "investigations", "follow-up-plan"]
+LabCode = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,7}-[0-9]$", max_length=10)]
+
+
 class ChartQuestionCreate(Closed):
     question: Annotated[str, StringConstraints(min_length=1, max_length=1000)]
     page_type: PageType
     patient_id: UUID
     encounter_id: UUID | None = None
+    intent: ChartQuestionIntent = "free-text"
+    lab_code: LabCode | None = None
 
 
 class ChartAnswerStatement(Out):
     sequence: int
     text: str
+    sources: list[AiSourceLink]
+    rule_id: str | None = None
+
+
+class LabTrendPoint(Out):
+    observation_id: UUID
+    effective_at: datetime
+    value: str
+    unit: str
+    interpretation: str | None = None
+    reference_range: str | None = None
+    report_id: UUID | None = None
+
+
+class LabTrend(Out):
+    """The series the Copilot's chart draws: read from the observations, never from the model."""
+    lab_code: str
+    display: str
+    points: list[LabTrendPoint]
+
+
+class SuggestedAction(Out):
+    """ai.yaml SuggestedAction: a draft the clinician may confirm (D127); nothing is created
+    until they send it through the action's own endpoint."""
+    sequence: int
+    kind: str
+    text: str
+    rule_id: str | None = None
+    orderable_test_id: UUID | None = None
+    referral_specialty: str | None = None
+    follow_up_weeks: int | None = None
+    can_create_draft: bool
     sources: list[AiSourceLink]
 
 
@@ -353,14 +399,51 @@ class ChartAnswer(Out):
     question: str
     statements: list[ChartAnswerStatement]
     insufficient_evidence: bool
+    intent: str | None = None
+    lab_trend: LabTrend | None = None
+    suggested_actions: list[SuggestedAction] | None = None
     ai_generated: Literal[True] = True
     generated_by: AiGeneratedBy
     created_at: datetime
 
 
+class AssistantQuestionCreate(Closed):
+    """ai.yaml AssistantQuestionCreate (D128). The question is never logged."""
+    question: Annotated[str, StringConstraints(min_length=1, max_length=1000)]
+    intent: Annotated[str, StringConstraints(max_length=32)] | None = None
+    patient_id: UUID | None = None
+    encounter_id: UUID | None = None
+    lab_code: Annotated[str, StringConstraints(max_length=10,
+                                               pattern=r"^[0-9]{1,7}-[0-9]$")] | None = None
+    date_from: Date | None = None
+    date_to: Date | None = None
+
+
+class AssistantAnswer(Out):
+    """ai.yaml AssistantAnswer: typed blocks, already in the contract's field names."""
+    id: UUID
+    mode: Literal["dashboard", "patient"]
+    intent: str
+    patient_id: UUID | None = None
+    encounter_id: UUID | None = None
+    question: str
+    blocks: list[dict[str, Any]]
+    unavailable: list[str]
+    insufficient_evidence: bool
+    ai_generated: Literal[True] = True
+    generated_by: AiGeneratedBy
+    created_at: datetime
+
+
+class SuggestedQuestion(Out):
+    question: str
+    intent: str
+
+
 class SuggestedQuestionList(Out):
     page_type: PageType
     questions: list[str]
+    suggestions: list[SuggestedQuestion] = []
 
 
 # ----------------------------------------------------------- morning brief, differential (D116)
@@ -383,6 +466,31 @@ class MorningBrief(Out):
     id: UUID
     date: Date
     appointments: list[MorningBriefItem]
+    ai_generated: Literal[True] = True
+    generated_by: AiGeneratedBy
+    created_at: datetime
+
+
+# ---------------------------------------------------- history-search translation (D125)
+UnmappedKind = Literal["condition", "medication", "lab", "other"]
+
+
+class HistorySearchTranslationCreate(Closed):
+    """What the clinician typed; used for one translation only, never logged or stored."""
+    text: Annotated[str, StringConstraints(min_length=3, max_length=300)]
+
+
+class HistorySearchUnmapped(Out):
+    term: str
+    kind: UnmappedKind
+
+
+class HistorySearchTranslation(Out):
+    id: UUID
+    #: The contract's HistorySearchFilter, already in its camelCase shape (every code from our
+    #: code tables; history_translation.map_terms).
+    filter: dict[str, Any]
+    unmapped: list[HistorySearchUnmapped]
     ai_generated: Literal[True] = True
     generated_by: AiGeneratedBy
     created_at: datetime

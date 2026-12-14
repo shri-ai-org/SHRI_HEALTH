@@ -24,6 +24,9 @@ class BaseFields(BaseSettings):
     fhir_database_url: SecretStr | None = None  # shri_fhir_reader: read-only /fhir API
     reporting_database_url: SecretStr | None = None  # shri_reporting: read-only reports
     migration_database_url: SecretStr | None = None  # shri_migrator: migrations only, never the API
+    # shri_maintenance: the scheduled purges only (app.core.maintenance and the files purge;
+    # an asyncpg URL). It may only EXECUTE the purge functions and sees no table (D23).
+    maintenance_database_url: SecretStr | None = None
     db_pool_size: int = 5
 
     # Problem Details `type` = this prefix + code (API_STANDARDS §9.1). Same placeholder as the

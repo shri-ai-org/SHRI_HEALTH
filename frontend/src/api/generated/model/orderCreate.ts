@@ -40,6 +40,8 @@ export interface OrderCreate {
      * @maxLength 500
      */
   noteToPerformer?: string;
+  /** The Copilot answer whose suggested action this draft confirms (D127), kept on the draft as its provenance. Only MD and APP may send it; anyone else gets `403 permission-denied`. The answer must be the caller's own and about the same patient, otherwise `422 validation-failed`. */
+  aiChartAnswerId?: Id;
   /**
      * Why the same test is ordered again within 7 days, after a `409 duplicate-order`. Audited.
      * @minLength 3

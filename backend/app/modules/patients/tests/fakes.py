@@ -21,6 +21,7 @@ from datetime import UTC, date, datetime
 from typing import Any, cast
 from uuid import UUID
 
+from app.core.access import ChartAccess
 from app.core.deps import CurrentUser
 from app.core.errors import Forbidden, NotFound
 
@@ -103,6 +104,7 @@ class World:
     related: dict[UUID, dict[UUID, _Related]] = field(default_factory=dict)
     counters: dict[UUID, itertools.count[int]] = field(default_factory=dict)
     grants: set[tuple[UUID, UUID]] = field(default_factory=set)  # (user, patient)
+    care_team: set[tuple[UUID, UUID]] = field(default_factory=set)  # (user, patient), D37
     audited: list[list[UUID]] = field(default_factory=list)  # each call of audit_patients
     details: list[tuple[str, str | None]] = field(default_factory=list)  # audit_detail calls
     coverages: dict[UUID, dict[UUID, _Coverage]] = field(default_factory=dict)
@@ -396,6 +398,22 @@ def fake_chart_check(world: World) -> Any:
         if patient.labels & {"R", "V"} and (user.id, patient_id) not in world.grants:
             raise Forbidden(code="break-glass-required")
     return check
+
+
+def fake_chart_view(world: World) -> Any:
+    """Core's chart_access: how the user may open the chart, refusing nothing."""
+    async def view(db: Any, user: CurrentUser, patient_id: UUID) -> ChartAccess:
+        patient = world.clinic(db).get(patient_id)
+        if patient is None:
+            return ChartAccess.NOT_FOUND
+        if not patient.labels & {"R", "V"}:
+            return ChartAccess.OPEN
+        if (user.id, patient_id) in world.care_team:
+            return ChartAccess.CARE_TEAM
+        if (user.id, patient_id) in world.grants:
+            return ChartAccess.BREAK_GLASS
+        return ChartAccess.BLOCKED
+    return view
 
 
 def recording_audit(world: World) -> Any:

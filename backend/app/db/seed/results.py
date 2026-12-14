@@ -11,18 +11,20 @@ who already has their first report, so a second run changes nothing and every re
   and an ``H`` or ``L`` flag outside it.
 - **Imaging reports:** a ``DiagnosticReport`` (category ``RAD``) with the impression in
   ``conclusion`` and the technique and findings as narrative ``Observation`` rows (LOINC 18782-3,
-  ``value_string``). A report listed in ``images/manifest.json`` also carries its illustrative
-  image (``seed/images.py``): stored encrypted through the file service, purpose ``imaging``,
+  ``value_string``). A report listed in the image folder's manifest (``SEED_IMAGES_DIR``,
+  ``seed/images.py``) also carries its images, at most three, each titled with its caption and
+  attribution: stored encrypted through the file service, purpose ``imaging``,
   and attached as the report's ``presentedForm``, in the report's transaction. The others stay
   text only. No ImagingStudy, no link, no placeholder.
 - **Codes:** every LOINC code below was checked against NLM's LOINC data (the Clinical Table
-  Search Service, 13 Nov 2026). The two order categories are US Core's SNOMED CT codes, which
-  can't be checked here (Q8).
+  Search Service, 13 Nov 2026; the D131 studies' codes on 11 Dec). The two order categories are
+  US Core's SNOMED CT codes, which can't be checked here (Q8).
 
 Synthetic data only: invented values that fit each patient's problems, medicines, vitals and
 signed notes; nothing from real or de-identified records or any dataset under a data-use
-agreement. The one exception is the illustrative images: real, de-identified people's images
-under CC0, with the source recorded (issue #386; the D12 amendment is Vimal's). David Nguyen's
+agreement. The one exception is the images (D131, amending D12): real, de-identified images from
+open public archives, attached to these fictional charts, with each source, licence and
+attribution in Vimal's manifest; the reports' text matches them (Vimal, 7617216886). David Nguyen's
 chart is restricted, so his results and reports are too (D22, D37).
 """
 from __future__ import annotations
@@ -44,17 +46,20 @@ from app.db.models import MAPPERS, systems
 from app.db.seed.demo import CLINIC_ZONE, PAST_APPOINTMENT, PATIENT, PATIENTS
 from app.db.seed.history import DOCTOR, DOCTOR_USER, HISTORY, _as_user, _exists
 from app.db.seed.images import ManifestMismatch, SeedFiles, SeedImage, manifest, seed_files
-from app.db.seed.starter import sid
+from app.db.seed.starter import ORG, sid
 from app.modules.files.storage import store_generated
 
 M = MAPPERS
 #: Kinds of fixed ID (app/db/CLAUDE.md's table): an order, its report, and the two performers.
 LAB_ORDER, LAB_REPORT, RESULT_ORG = range(63, 66)
-LAB, RADIOLOGY = sid(RESULT_ORG, 1), sid(RESULT_ORG, 2)
+LAB, RADIOLOGY, EYE_PRACTICE = sid(RESULT_ORG, 1), sid(RESULT_ORG, 2), sid(RESULT_ORG, 3)
 PERFORMERS = ((LAB, "Example Reference Laboratory (synthetic)"),
-              (RADIOLOGY, "Example Radiology Group (synthetic)"))
+              (RADIOLOGY, "Example Radiology Group (synthetic)"),
+              (EYE_PRACTICE, "Example Eye Associates (synthetic)"))
+#: The demo practice itself (the starter's organization 1), which does point-of-care tests.
+PRACTICE = sid(ORG, 1)
 
-#: Every LOINC code used, with its name as NLM's LOINC data gives it (checked 13 Nov 2026).
+#: Every LOINC code used, with its name as NLM's LOINC data gives it (checked 13 Nov, 11 Dec 2026).
 LOINC = {
     "4548-4": "Hemoglobin A1c/Hemoglobin.total in Blood",
     "24331-1": "Lipid 1996 panel - Serum or Plasma",
@@ -111,7 +116,11 @@ LOINC = {
     "30657-1": "MR Brain WO contrast",
     "26346-7": "MG Breast - bilateral Diagnostic",
     "38268-9": "DXA Skeletal system Views for bone density",
-    "36310-1": "XR Knee - bilateral 3 Views",
+    "26360-8": "XR Knee - right AP W standing",
+    "104212-6": "Views screening for diabetic retinopathy of Eyes",
+    "79086-5": "CT Chest for screening WO contrast",
+    "37699-6": "XR Foot - right 3 Views",
+    "43774-9": "US Kidney - bilateral",
 }
 #: The clinical short name of each code, the CodeableConcept's `text`, which the screens show
 #: (Vimal's A6 on #85); the coding keeps the LOINC code and NLM's long name above as `display`.
@@ -170,7 +179,11 @@ SHORT = {
     "30657-1": "MR brain without contrast",
     "26346-7": "Mammogram, bilateral, diagnostic",
     "38268-9": "DXA bone density",
-    "36310-1": "XR knees, bilateral, 3 views",
+    "26360-8": "XR right knee, AP standing",
+    "104212-6": "Retinal photos, retinopathy screening",
+    "79086-5": "Low-dose CT chest, lung cancer screening",
+    "37699-6": "XR right foot, 3 views",
+    "43774-9": "US kidneys, bilateral",
 }
 
 
@@ -222,6 +235,15 @@ class Study:
     values: tuple[tuple[str, str], ...] = ()
     findings: tuple[str, ...] = ()
     impression: str | None = None
+    #: A point-of-care test at the visit (Robert Miller's HbA1c in March and September 2026):
+    #: done by the practice itself and reported at once, a result like any lab's.
+    point_of_care: bool = False
+    #: Drawn on the morning of a later visit (``EARLY``), on the order of the visit before, and
+    #: reported within half an hour: a result that visit's signed note quotes is reported before
+    #: the note is signed (Robert Miller's June 2025, December 2025, June and September 2026).
+    before_visit: bool = False
+    #: Done outside the radiology group (Robert Miller's retinal photographs, at an eye practice).
+    performer: uuid.UUID | None = None
 
     @property
     def category(self) -> str:
@@ -263,39 +285,53 @@ def _spiro(fev1: str, fvc: str, ratio: str, predicted: str, fev1_post: str, rati
 
 D, T = dt.date, dt.time
 MORNING = T(10, 0)   # the visit starts at 09:30; blood is drawn after the visit
+POC = T(9, 50)       # a point-of-care test, as soon as the order is signed
+EARLY = T(8, 0)      # drawn before a visit, on the order of the visit before
+#: A point-of-care test's order says so; its report has the lab's code and short name, and the
+#: practice as its performer.
+POC_REASON = "Type 2 diabetes: point-of-care test at the visit"
 #: The order is signed this long after the visit starts; nothing is collected before it.
 SIGNED_AFTER = dt.timedelta(minutes=20)
-#: The studies, by patient. Robert Miller's A1c, LDL and potassium match his signed notes (A1c
-#: 7.9, 7.2, 7.1%; March's 7.4% was point-of-care at the visit; LDL 92 before and 66 after the
-#: June atorvastatin increase); James Wilson's peak flows match his (410, 500, 530 L/min);
-#: Patricia Davis's studies match hers (the mammogram on 7 April, the bone density scan on 9
-#: July, lowest T-score -1.8 at the left hip).
+#: The studies, by patient. Robert Miller's A1c, LDL and potassium match his signed notes (eight
+#: HbA1c values from November 2023: six lab results and two point-of-care tests at the visit,
+#: 7.4% in March and 7.1% in September 2026; LDL 92 before and 81 after the June atorvastatin
+#: increase; eGFR by the race-free CKD-EPI 2021 equation at his age on the day); James Wilson's
+#: peak flows match his (410, 500, 530 L/min); Patricia Davis's studies match hers (the
+#: mammogram on 7 April, the bone density scan on 9 July, lowest T-score -1.8 at the left hip).
 STUDIES: tuple[Study, ...] = (
     # ------------------------------------------------- 2 Robert Miller, 68: diabetes, BP, lipids
-    Study(2, D(2025, 12, 9), "4548-4", (D(2025, 12, 9), MORNING), "Type 2 diabetes",
-          (("4548-4", "7.9"),)),
-    Study(2, D(2025, 12, 9), "24331-1", (D(2025, 12, 9), MORNING), "Hyperlipidemia",
-          _lipids("182", "42", "108", "160")),
-    Study(2, D(2025, 12, 9), "24323-8", (D(2025, 12, 9), MORNING), "Diabetes and hypertension",
+    # December 2025's draw is on the morning of the visit, ordered in June (the 3-month recheck
+    # he missed), so the note's "HbA1c 7.9% (lab)" is reported before it is signed.
+    Study(2, D(2025, 6, 10), "4548-4", (D(2025, 12, 9), EARLY), "Type 2 diabetes",
+          (("4548-4", "7.9"),), before_visit=True),
+    Study(2, D(2025, 6, 10), "24331-1", (D(2025, 12, 9), EARLY), "Hyperlipidemia",
+          _lipids("182", "42", "108", "160"), before_visit=True),
+    Study(2, D(2025, 6, 10), "24323-8", (D(2025, 12, 9), EARLY), "Diabetes and hypertension",
           _cmp("148", "18", "1.02", "139", "4.4", "102", "25", "9.4", "7.0", "4.2", "0.6", "72",
-               "24", "22", "80")),
-    Study(2, D(2025, 12, 9), "9318-7", (D(2025, 12, 9), MORNING), "Diabetes: kidney screen",
-          (("9318-7", "18"),)),
+               "24", "22", "81"), before_visit=True),
+    # The urine ACR this slot held is gone (his last is June 2025); its ID is the CBC's.
+    Study(2, D(2025, 6, 10), "58410-2", (D(2025, 12, 9), EARLY),
+          "Yearly blood count on metformin", _cbc("6.9", "4.8", "14.3", "42.8", "89", "225"),
+          before_visit=True),
     Study(2, D(2026, 3, 10), "24321-2", (D(2026, 3, 24), T(8, 30)),
           "Potassium and creatinine after the lisinopril increase",
           _bmp("136", "19", "1.05", "140", "4.6", "103", "25", "9.5", "78")),
-    Study(2, D(2026, 6, 16), "4548-4", (D(2026, 6, 16), MORNING), "Type 2 diabetes",
-          (("4548-4", "7.2"),)),
-    Study(2, D(2026, 6, 16), "24331-1", (D(2026, 6, 16), MORNING), "Hyperlipidemia",
-          _lipids("168", "44", "92", "158")),
-    Study(2, D(2026, 9, 15), "4548-4", (D(2026, 9, 15), MORNING), "Type 2 diabetes",
-          (("4548-4", "7.1"),)),
-    Study(2, D(2026, 9, 15), "24331-1", (D(2026, 9, 15), MORNING),
-          "Hyperlipidemia on atorvastatin 40 mg", _lipids("138", "45", "66", "135")),
-    Study(2, D(2026, 9, 15), "24321-2", (D(2026, 9, 15), MORNING), "Diabetes and hypertension",
-          _bmp("128", "17", "1.03", "140", "4.5", "102", "26", "9.4", "79")),
-    Study(2, D(2026, 9, 15), "9318-7", (D(2026, 9, 15), MORNING), "Diabetes: kidney screen",
-          (("9318-7", "16"),)),
+    # June and September 2026's draws are on the visit's morning, ordered at the visit before.
+    Study(2, D(2026, 3, 10), "4548-4", (D(2026, 6, 16), EARLY), "Type 2 diabetes",
+          (("4548-4", "7.2"),), before_visit=True),
+    Study(2, D(2026, 3, 10), "24331-1", (D(2026, 6, 16), EARLY), "Hyperlipidemia",
+          _lipids("168", "44", "92", "158"), before_visit=True),
+    # September's HbA1c is the point-of-care test at the visit, no longer a lab study.
+    Study(2, D(2026, 9, 15), "4548-4", (D(2026, 9, 15), POC), POC_REASON,
+          (("4548-4", "7.1"),), point_of_care=True),
+    Study(2, D(2026, 6, 16), "24331-1", (D(2026, 9, 15), EARLY),
+          "Hyperlipidemia on atorvastatin 40 mg", _lipids("153", "45", "81", "135"),
+          before_visit=True),
+    Study(2, D(2026, 6, 16), "24321-2", (D(2026, 9, 15), EARLY), "Diabetes and hypertension",
+          _bmp("128", "17", "1.03", "140", "4.5", "102", "26", "9.4", "79"), before_visit=True),
+    # The urine ACR this slot held is gone; its ID is March's point-of-care HbA1c.
+    Study(2, D(2026, 3, 10), "4548-4", (D(2026, 3, 10), POC), POC_REASON,
+          (("4548-4", "7.4"),), point_of_care=True),
     # ------------------------------------------------ 3 Linda Thompson, 57: chronic back pain
     Study(3, D(2025, 11, 18), "24323-8", (D(2025, 11, 18), MORNING),
           "Before regular naproxen",
@@ -353,13 +389,11 @@ STUDIES: tuple[Study, ...] = (
     Study(5, D(2026, 1, 13), "26346-7", (D(2026, 4, 7), T(9, 0)),
           "Personal history of left breast cancer: yearly surveillance",
           findings=("Technique: bilateral diagnostic mammogram, craniocaudal and mediolateral "
-                    "oblique views, with digital breast tomosynthesis.",
-                    "Findings: scattered areas of fibroglandular density. Post-lumpectomy "
-                    "architectural distortion and surgical clips in the upper outer left "
-                    "breast, unchanged from the prior study. No suspicious mass, "
-                    "calcifications or new distortion in either breast."),
-          impression="Benign post-treatment changes in the left breast. BI-RADS 2: benign. "
-                     "Yearly mammogram."),
+                    "oblique views; the left CC and MLO views are shown.",
+                    "Findings: scattered areas of fibroglandular density. Scattered "
+                    "benign-appearing punctate calcifications. No mass, suspicious "
+                    "calcifications or architectural distortion in either breast."),
+          impression="Benign findings. BI-RADS 2: benign. Yearly mammogram."),
     Study(5, D(2026, 4, 21), "38268-9", (D(2026, 7, 9), T(9, 0)),
           "Bone density on an aromatase inhibitor (anastrozole)",
           findings=("Technique: DXA of the lumbar spine (L1-L4) and both hips.",
@@ -397,19 +431,18 @@ STUDIES: tuple[Study, ...] = (
     Study(7, D(2025, 11, 25), "81459-0", (D(2025, 11, 25), T(10, 30)), "COPD",
           _spiro("1.18", "2.12", "56", "57", "1.24", "57")),
     Study(7, D(2025, 11, 25), "36643-5", (D(2025, 11, 25), T(14, 0)), "COPD",
-          findings=("Technique: PA and lateral views of the chest.",
+          findings=("Technique: AP and lateral views of the chest.",
                     "Findings: hyperinflated lungs with flattened hemidiaphragms and an "
                     "increased retrosternal air space. No consolidation, effusion or "
-                    "pneumothorax. Normal heart size."),
+                    "pneumothorax. Normal heart size. ECG electrodes overlie the chest."),
           impression="Hyperinflation in keeping with COPD. No acute cardiopulmonary disease."),
-    Study(7, D(2026, 2, 17), "36310-1", (D(2026, 2, 19), T(10, 0)),
-          "Bilateral knee pain, primary osteoarthritis",
-          findings=("Technique: AP standing, lateral and sunrise views of both knees.",
-                    "Findings: moderate narrowing of the medial tibiofemoral joint space in "
-                    "both knees, worse on the right, with marginal osteophytes and "
-                    "subchondral sclerosis. Mild patellofemoral narrowing. No fracture or "
-                    "effusion."),
-          impression="Moderate bilateral knee osteoarthritis, medial compartment predominant."),
+    Study(7, D(2026, 2, 17), "26360-8", (D(2026, 2, 19), T(10, 0)),
+          "Knee pain, worse on the right; primary osteoarthritis",
+          findings=("Technique: one AP weight-bearing view of the right knee.",
+                    "Findings: mild narrowing of the medial tibiofemoral joint space with "
+                    "small marginal osteophytes. Normal alignment and mineralization. No "
+                    "fracture or effusion."),
+          impression="Mild degenerative change of the right knee, medial compartment."),
     Study(7, D(2026, 9, 8), "81459-0", (D(2026, 9, 8), T(10, 30)), "COPD",
           _spiro("1.15", "2.08", "55", "56", "1.21", "57")),
     # ------------- 3 Linda Thompson: series for the graphs (16 Nov), appended to keep the IDs
@@ -443,6 +476,73 @@ STUDIES: tuple[Study, ...] = (
           (("62292-8", "36"),)),
     Study(3, D(2026, 9, 29), "62292-8", (D(2026, 9, 29), MORNING), "Bone health screen",
           (("62292-8", "33"),)),
+    # ----- 2 Robert Miller: his 2023 to 2025 visits (1 Dec), appended to keep the IDs. HbA1c
+    # drifts up on metformin 500 mg twice daily; eGFR (CKD-EPI 2021) stays above 80 and the urine
+    # ACR under 30; a blood count each year on metformin. June 2025's ACR is his last.
+    Study(2, D(2023, 11, 14), "4548-4", (D(2023, 11, 14), MORNING), "Type 2 diabetes",
+          (("4548-4", "6.8"),)),
+    Study(2, D(2023, 11, 14), "24331-1", (D(2023, 11, 14), MORNING), "Hyperlipidemia",
+          _lipids("172", "44", "98", "150")),
+    Study(2, D(2023, 11, 14), "24321-2", (D(2023, 11, 14), MORNING), "Diabetes and hypertension",
+          _bmp("124", "16", "0.98", "140", "4.3", "102", "26", "9.5", "86")),
+    Study(2, D(2023, 11, 14), "9318-7", (D(2023, 11, 14), MORNING), "Diabetes: kidney screen",
+          (("9318-7", "12"),)),
+    Study(2, D(2023, 11, 14), "58410-2", (D(2023, 11, 14), MORNING),
+          "Yearly blood count on metformin", _cbc("6.8", "4.9", "14.6", "43.5", "89", "232")),
+    Study(2, D(2024, 5, 21), "4548-4", (D(2024, 5, 21), MORNING), "Type 2 diabetes",
+          (("4548-4", "7.0"),)),
+    Study(2, D(2024, 11, 19), "4548-4", (D(2024, 11, 19), MORNING), "Type 2 diabetes",
+          (("4548-4", "7.4"),)),
+    Study(2, D(2024, 11, 19), "24331-1", (D(2024, 11, 19), MORNING), "Hyperlipidemia",
+          _lipids("180", "43", "104", "165")),
+    Study(2, D(2024, 11, 19), "24321-2", (D(2024, 11, 19), MORNING), "Diabetes and hypertension",
+          _bmp("138", "17", "1.00", "139", "4.4", "103", "25", "9.4", "83")),
+    Study(2, D(2024, 11, 19), "9318-7", (D(2024, 11, 19), MORNING), "Diabetes: kidney screen",
+          (("9318-7", "15"),)),
+    Study(2, D(2024, 11, 19), "58410-2", (D(2024, 11, 19), MORNING),
+          "Yearly blood count on metformin", _cbc("7.0", "4.8", "14.4", "43.0", "90", "228")),
+    # June 2025's draw is on the visit's morning, ordered in November 2024: the note quotes it.
+    Study(2, D(2024, 11, 19), "4548-4", (D(2025, 6, 10), EARLY), "Type 2 diabetes",
+          (("4548-4", "7.6"),), before_visit=True),
+    Study(2, D(2024, 11, 19), "24321-2", (D(2025, 6, 10), EARLY), "Diabetes and hypertension",
+          _bmp("146", "18", "1.01", "140", "4.5", "102", "26", "9.3", "82"), before_visit=True),
+    Study(2, D(2024, 11, 19), "9318-7", (D(2025, 6, 10), EARLY), "Diabetes: kidney screen",
+          (("9318-7", "17"),), before_visit=True),
+    # ----- D131 (11 Dec), appended to keep the IDs: the reports that go with the real images.
+    # Robert Miller's diabetic eye exam at the outside eye practice on 24 Sep 2024, as his
+    # November 2024 note and his problem list say; the eye-exam care gap stays open (it reads
+    # procedures, and the photographs are more than a year old).
+    Study(2, D(2024, 5, 21), "104212-6", (D(2024, 9, 24), T(10, 0)),
+          "Type 2 diabetes: yearly diabetic eye exam",
+          findings=("Technique: color fundus photographs of both eyes, after dilation.",
+                    "Findings: normal optic discs, maculae and vessels in both eyes. No "
+                    "microaneurysms, hemorrhages or exudates."),
+          impression="No diabetic retinopathy in either eye.", performer=EYE_PRACTICE),
+    # Maria Gonzalez, 72, quit in 2012 after about 40 pack-years: in the USPSTF 2021
+    # population (50 to 80, 20 pack-years, quit within 15 years), ordered at her September visit.
+    Study(7, D(2026, 9, 8), "79086-5", (D(2026, 9, 22), T(11, 0)),
+          "Lung cancer screening: 40 pack-years, quit 2012",
+          findings=("Technique: low-dose CT of the chest without contrast; upper, mid and "
+                    "lower chest images shown.",
+                    "Findings: the lungs are clear. No emphysema evident. No pulmonary nodule. "
+                    "No consolidation or pleural effusion."),
+          impression="Lung-RADS 1: negative. Continue yearly screening."),
+    # Robert Miller's kidney ultrasound at his November 2024 review (Vimal's option (a), 12 Dec:
+    # his labs stay as they are, eGFR 78 to 86, so the metformin rule sees nothing) and his
+    # right foot X-ray for the forefoot ache in his June 2025 note.
+    Study(2, D(2024, 11, 19), "43774-9", (D(2024, 12, 3), T(10, 0)),
+          "Diabetes and hypertension: kidney imaging",
+          findings=("Technique: ultrasound of both kidneys.",
+                    "Findings: both kidneys are normal in size. Mildly increased cortical "
+                    "echogenicity relative to the liver. No hydronephrosis, stone or mass."),
+          impression="Mildly increased cortical echogenicity, nonspecific; kidney function "
+                     "normal."),
+    Study(2, D(2025, 6, 10), "37699-6", (D(2025, 6, 12), T(10, 0)),
+          "Right forefoot pain on walking; diabetes",
+          findings=("Technique: AP, oblique and lateral views of the right foot.",
+                    "Findings: normal alignment and mineralization. Joint spaces preserved. No "
+                    "fracture, erosion, periosteal reaction or Charcot changes."),
+          impression="Normal right foot."),
 )
 
 
@@ -451,8 +551,14 @@ def performed(s: Study) -> dt.datetime:
 
 
 def issued(s: Study) -> dt.datetime:
-    """Reported four hours after collection, six after an imaging study."""
+    """Reported four hours after collection, six after an imaging study, and ten minutes after
+    a point-of-care test."""
+    if s.point_of_care:
+        return performed(s) + dt.timedelta(minutes=10)
+    if s.before_visit:
+        return performed(s) + dt.timedelta(minutes=30)
     return performed(s) + dt.timedelta(hours=6 if s.category == "RAD" else 4)
+
 
 
 def _sex(n: int) -> str:
@@ -484,6 +590,23 @@ async def _visit(db: AsyncSession, n: int, day: dt.date) -> uuid.UUID:
     return found
 
 
+async def _current_visit(db: AsyncSession, n: int, day: dt.date) -> uuid.UUID | None:
+    """``_visit``, or None when that booking is missing or on another day (within a day: the
+    times moved with the clinic, #329). A database seeded before the visits it numbers changed
+    (Robert Miller's 2023 to 2025 visits, 1 Dec) keeps its old history until a reset, and gets
+    none of the new studies, on the wrong visit or any."""
+    i = next(i for i, v in enumerate(HISTORY[n].visits, start=1) if v.day == day)
+    found = (await db.execute(text(
+        "SELECT e.id, a.start FROM clinical.encounter e "
+        "JOIN clinical.appointment a ON a.id = e.appointment_id "
+        "WHERE e.appointment_id = :a AND e.status <> 'entered-in-error'"),
+        {"a": sid(PAST_APPOINTMENT, n * 10 + i)})).one_or_none()
+    if found is None or abs((found.start.astimezone(CLINIC_ZONE).date() - day).days) > 1:
+        return None
+    encounter: uuid.UUID = found.id
+    return encounter
+
+
 async def _images(db: AsyncSession, files: SeedFiles, s: Study,
                   listed: tuple[SeedImage, ...]) -> tuple[fs.ImageIn, ...]:
     """The study's images from the manifest, each stored encrypted through the file service in
@@ -495,7 +618,7 @@ async def _images(db: AsyncSession, files: SeedFiles, s: Study,
             continue
         file_id = await store_generated(db, files.store, files.crypto, purpose="imaging",
                                         data=image.data, content_type=image.content_type)
-        stored.append(fs.ImageIn(file_id, image.content_type, image.caption))
+        stored.append(fs.ImageIn(file_id, image.content_type, image.title))
     return tuple(stored)
 
 
@@ -526,7 +649,9 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
             if await _exists(db, "SELECT 1 FROM clinical.diagnostic_report WHERE id = :r",
                              r=sid(LAB_REPORT, k)):
                 continue
-            encounter = await _visit(db, s.patient, s.ordered_at)
+            encounter = await _current_visit(db, s.patient, s.ordered_at)
+            if encounter is None:        # a database seeded before this visit: reset needed
+                continue
             order_start = next(v.start for v in HISTORY[s.patient].visits
                                if v.day == s.ordered_at)
             await store.record_order(db, fs.OrderIn(
@@ -540,8 +665,9 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
             await store.record_report(db, fs.ReportIn(
                 id=sid(LAB_REPORT, k), patient_id=sid(PATIENT, s.patient),
                 encounter_id=encounter, order_id=sid(LAB_ORDER, k), category=s.category,
-                code=loinc(s.code), effective=performed(s),
-                issued=issued(s), performer_organization_id=RADIOLOGY if s.findings else LAB,
+                code=loinc(s.code), effective=performed(s), issued=issued(s),
+                performer_organization_id=(s.performer or RADIOLOGY if s.findings else PRACTICE
+                                           if s.point_of_care else LAB),
                 results=results, conclusion=s.impression,
                 images=await _images(db, files, s, listed)))
             written.add(s.patient)

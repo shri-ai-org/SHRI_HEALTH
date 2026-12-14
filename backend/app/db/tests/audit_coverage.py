@@ -42,6 +42,10 @@ OWNED_WRITES = {
                            "test_a_message_and_a_reply_are_audited_with_the_patient_and_no_text",
     "replyToPortalMessageThread": "app/modules/portal_records/tests/test_portal_messages_live.py::"
                                   "test_a_message_and_a_reply_are_audited_with_the_patient_and_no_text",
+    "createTodoNote": "app/modules/inbox/tests/test_todo_notes_live.py::"
+                      "test_add_change_and_tick_off_audited",
+    "updateTodoNote": "app/modules/inbox/tests/test_todo_notes_live.py::"
+                      "test_add_change_and_tick_off_audited",
 }
 
 

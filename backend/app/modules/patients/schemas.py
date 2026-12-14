@@ -525,7 +525,10 @@ class PreRegistrationIdentityCheck(Out):
 class PreRegistration(Out):
     id: UUID
     status: PreRegistrationStatus
-    details: PreRegistrationDetails
+    #: Left out for a restricted chart the user may not open; ``patient`` instead (§5.2).
+    details: PreRegistrationDetails | None = None
+    restricted: bool = False
+    patient: PatientSummary | None = None
     entry_source: Literal["patient-reported"] = "patient-reported"
     submitted_at: datetime
     decided_at: datetime | None = None
@@ -552,3 +555,61 @@ class PreRegistrationAccept(Closed):
 class PreRegistrationReject(Closed):
     reason_code: RejectionReason
     reason_text: Annotated[str, _text(500)] | None = None
+
+
+# ------------------------------------------------------------ search by history (D125, #525)
+Icd10Code = Annotated[str, _text(8, pattern=r"^[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$")]
+RxCui = Annotated[str, _text(10, pattern=r"^[0-9]{1,10}$")]
+LoincCode = Annotated[str, _text(10, pattern=r"^[0-9]{1,7}-[0-9]$")]
+DecimalText = Annotated[str, _text(17, pattern=r"^-?[0-9]{1,9}(\.[0-9]{1,6})?$")]
+Comparator = Literal["gt", "ge", "lt", "le", "eq"]
+
+
+class HistorySearchCondition(Closed):
+    code: Icd10Code
+    display: Annotated[str, _text(200)] | None = None
+    include_descendants: bool = True
+
+
+class HistorySearchMedication(Closed):
+    code: RxCui
+    display: Annotated[str, _text(200)] | None = None
+    active_only: bool = False
+
+
+class HistorySearchLab(Closed):
+    code: LoincCode
+    display: Annotated[str, _text(200)] | None = None
+    comparator: Comparator | None = None
+    value: DecimalText | None = None
+    unit: Annotated[str, _text(32)] | None = None
+    date_from: date | None = Field(default=None, alias="from")
+    date_to: date | None = Field(default=None, alias="to")
+    latest_only: bool = False
+
+
+class HistorySearchFilter(Closed):
+    conditions: Annotated[list[HistorySearchCondition], Field(max_length=10)] = []
+    medications: Annotated[list[HistorySearchMedication], Field(max_length=10)] = []
+    labs: Annotated[list[HistorySearchLab], Field(max_length=10)] = []
+    visit_reasons: Annotated[list[Annotated[str, _text(100, min_length=2)]],
+                             Field(max_length=5)] = []
+    visit_reasons_from: date | None = None
+    visit_reasons_to: date | None = None
+    #: Age in whole years on the clinic's date and the chart's legal sex (#577, Anand's #584):
+    #: they narrow the items above and never stand alone (check_filter).
+    age_from: Annotated[int, Field(ge=0, le=130)] | None = None
+    age_to: Annotated[int, Field(ge=0, le=130)] | None = None
+    gender: Gender | None = None
+
+
+class HistorySearchRequest(Closed):
+    filter: HistorySearchFilter
+    limit: Annotated[int, Field(ge=1, le=50)] = 50
+    cursor: Annotated[str, _text(512, pattern=r"^[A-Za-z0-9_-]+$")] | None = None
+
+
+class HistorySearchResult(Out):
+    items: list[PatientSummary]
+    count: int
+    next_cursor: str | None = None

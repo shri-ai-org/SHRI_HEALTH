@@ -56,7 +56,7 @@ from . import budget
 from .config import features_on_by_default
 from .model_client import ModelClient, ModelError, ModelReply
 from .output import DROP, SchemaError, check_schema, prune
-from .prompts import NOT_DISCUSSED, NOTE_DRAFT_V2
+from .prompts import NOT_DISCUSSED, NOTE_DRAFT_V2, system_message
 from .repository import AIRepository, RequestRecord, SuggestionRecord
 from .schemas import (
     NOTE_DRAFT_PROMPT,
@@ -141,8 +141,7 @@ def render(prompt: PromptRef, request: NoteDraftRequest) -> list[dict[str, str]]
     patient = f"Patient: {request.patient_context}.\n" if request.patient_context else ""
     chart = f"Chart (background only):\n{request.chart}\n" if request.chart else ""
     visit = "Dictation" if request.dictated else "Transcript"
-    return [{"role": "system",
-             "content": Template(prompt.template).safe_substitute(sections=sections)},
+    return [system_message(Template(prompt.template).safe_substitute(sections=sections)),
             {"role": "user", "content": f"{patient}{chart}{visit}:\n{request.transcript}"}]
 
 

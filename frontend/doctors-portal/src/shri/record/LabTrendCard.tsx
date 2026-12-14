@@ -78,7 +78,8 @@ export function LabTrendCard({ reports }: { reports: LabReport[] }) {
   )
 }
 
-function TrendPanel({ s }: { s: LabSeries }) {
+/** One test over time: the latest value, its range line and the graph (also the Copilot's trend block). */
+export function TrendPanel({ s }: { s: LabSeries }) {
   const latest = s.readings[s.readings.length - 1]
   return (
     <section className="rounded-[16px] bg-sh-inner px-[14px] pb-[10px] pt-[12px]" aria-label={s.name}>

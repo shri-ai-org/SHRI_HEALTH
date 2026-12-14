@@ -525,6 +525,13 @@ def test_a_restricted_chart_needs_break_glass(
     assert granted.status_code == 202 and granted.json()["status"] == "succeeded"
 
 
+def _batch_features(settings: dict[str, Any]) -> dict[str, Any]:
+    """The settings without the per-role features (history-search, assistant), which are listed
+    once the database has them (migration 0035, #514; test_ai_settings_roles_live.py)."""
+    return settings | {"features": [f for f in settings["features"]
+                                    if f["feature"] not in ("history-search", "assistant")]}
+
+
 def test_on_a_demo_server_the_settings_show_never_set_features_on(
         client: Client, practice: Practice, monkeypatch: pytest.MonkeyPatch) -> None:
     """D118: with SHRI_AI_ON_BY_DEFAULT=true a feature never set reads as on; switching it off
@@ -534,24 +541,30 @@ def test_on_a_demo_server_the_settings_show_never_set_features_on(
     path = f"{API}/ai-settings"
     first = client("adm").get(path)
     assert first.status_code == 200
-    assert first.json() == {"clinicEnabled": True, "features": [
+    assert _batch_features(first.json()) == {"clinicEnabled": True, "features": [
         {"feature": "ambient-documentation", "enabled": True},
-        {"feature": "chart-summary", "enabled": True}]}
+        {"feature": "chart-summary", "enabled": True},
+        {"feature": "medication-assistance", "enabled": True},
+        {"feature": "order-suggestion", "enabled": True}]}
     off = client("adm").put(path, json={"clinicEnabled": True, "features": [
         {"feature": "chart-summary", "enabled": False, "reason": "Paused for the rehearsal."}]},
         headers={"If-Match": first.headers["ETag"]})
     assert off.status_code == 200, off.text
-    features = {f["feature"]: f["enabled"] for f in client("adm").get(path).json()["features"]}
-    assert features == {"ambient-documentation": True, "chart-summary": False}
+    features = {f["feature"]: f["enabled"] for f in
+                _batch_features(client("adm").get(path).json())["features"]}
+    assert features == {"ambient-documentation": True, "chart-summary": False,
+                        "medication-assistance": True, "order-suggestion": True}
 
 
 def test_ai_settings_read_replace_and_their_guards(client: Client, practice: Practice) -> None:
     path = f"{API}/ai-settings"
     first = client("adm").get(path)
     assert first.status_code == 200
-    assert first.json() == {"clinicEnabled": True, "features": [
+    assert _batch_features(first.json()) == {"clinicEnabled": True, "features": [
         {"feature": "ambient-documentation", "enabled": False},
-        {"feature": "chart-summary", "enabled": False}]}       # never set: off, no reason
+        {"feature": "chart-summary", "enabled": False},
+        {"feature": "medication-assistance", "enabled": False},
+        {"feature": "order-suggestion", "enabled": False}]}     # never set: off, no reason
     tag = first.headers["ETag"]
     # Permission: clinicians neither read nor change the switches.
     assert client("md").get(path).status_code == 403
@@ -590,8 +603,9 @@ def test_ai_settings_read_replace_and_their_guards(client: Client, practice: Pra
         headers={"If-Match": saved.headers["ETag"]})
     assert on.status_code == 200
     assert on.json()["clinicEnabled"] is False
-    assert [(f["feature"], f["enabled"]) for f in on.json()["features"]] == [
-        ("ambient-documentation", True), ("chart-summary", False)]
+    assert [(f["feature"], f["enabled"]) for f in _batch_features(on.json())["features"]] == [
+        ("ambient-documentation", True), ("chart-summary", False),
+        ("medication-assistance", False), ("order-suggestion", False)]
     assert client("adm").get(path).headers["ETag"] == on.headers["ETag"]
     # The old ETag no longer matches: a second admin tab gets 412.
     assert client("adm").put(path, json=body,
