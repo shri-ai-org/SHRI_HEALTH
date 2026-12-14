@@ -27,7 +27,10 @@ Frozen SQL in sql_0042/:
   03_rls_grants.sql   generated (rls_sql, fhir_visibility_sql)
   04_functions.sql    hand-written: shri_imaging_study_guard
   05_triggers.sql     generated (GUARDS, INSERT_ONLY)
-  90_downgrade.sql    shri_resource_table without ImagingStudy
+  06_fhir_visibility.sql  generated (fhir_visibility_rules, fhir_lookup_denied_sql): the /fhir
+                      restricted-chart policies on version history and provenance, and
+                      audit.record_fhir_lookup_denied, with ImagingStudy (as 0006)
+  90_downgrade.sql    shri_resource_table, those two policies and the function without it
 
 Number: 0042 on 0039, provisional (#511 is 0040, #636 0041): numbers follow merge order, so
 it is re-parented at merge time.
@@ -49,7 +52,7 @@ depends_on = None
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql_0042")
 FILES = ["01_tables.sql", "02_versioning.sql", "03_rls_grants.sql", "04_functions.sql",
-         "05_triggers.sql"]
+         "05_triggers.sql", "06_fhir_visibility.sql"]
 
 
 def upgrade() -> None:
