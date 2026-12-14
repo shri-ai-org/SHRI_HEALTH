@@ -1922,7 +1922,7 @@ export const getCompleteNurseCommunicationUrl = (nurseCommunicationId: Id,) => {
 }
 
 /**
- * Done, with the time and the user, and an optional note (D135). Completes its inbox item in the same transaction; the inbox's own complete refuses this kind (D77).
+ * Done, with the time and the user, and an optional note (D135). **Only its assignee may complete it:** the assigned user, or a user who holds the assigned role at the item's facility, the same rule as completing an inbox item (D77); anyone else gets `403 permission-denied`. Completes its inbox item in the same transaction; the inbox's own complete refuses this kind (D77).
  * @summary Mark a nurse communication done
  */
 export const completeNurseCommunication = async (nurseCommunicationId: Id,
@@ -2130,7 +2130,7 @@ export const getMarkNurseCommunicationEnteredInErrorUrl = (nurseCommunicationId:
 }
 
 /**
- * A nurse communication written by mistake (wrong patient) is marked entered-in-error with a reason and a Provenance; its inbox item is cancelled in the same transaction. Nothing is deleted (D14).
+ * A nurse communication written by mistake (wrong patient) is marked entered-in-error with a reason and a Provenance; its inbox item is cancelled in the same transaction. **Only the ordering clinician may do it**, as for cancel; anyone else gets `403 permission-denied`. It is allowed whether the item is active, completed or cancelled. Nothing is deleted (D14).
  * @summary Mark a nurse communication entered in error
  */
 export const markNurseCommunicationEnteredInError = async (nurseCommunicationId: Id,

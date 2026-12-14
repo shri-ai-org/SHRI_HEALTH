@@ -14575,7 +14575,7 @@ paths:
     post:
       operationId: completeNurseCommunication
       summary: Mark a nurse communication done
-      description: Done, with the time and the user, and an optional note (D135). Completes its inbox item in the same transaction; the inbox's own complete refuses this kind (D77).
+      description: Done, with the time and the user, and an optional note (D135). **Only its assignee may complete it:** the assigned user, or a user who holds the assigned role at the item's facility, the same rule as completing an inbox item (D77); anyone else gets `403 permission-denied`. Completes its inbox item in the same transaction; the inbox's own complete refuses this kind (D77).
       tags:
         - orders
       x-owner: thulasi
@@ -14657,7 +14657,7 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: 403. `permission-denied` (the role lacks `nurse-communications:complete`); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+          description: '403. `permission-denied` (the role lacks `nurse-communications:complete`, or the user isn''t its assignee: neither the assigned user nor holding the assigned role at the item''s facility); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).'
         '404':
           $ref: '#/components/responses/NotFound'
           description: 404. `not-found` (no such nurse communication in this clinic).
@@ -14805,7 +14805,7 @@ paths:
     post:
       operationId: markNurseCommunicationEnteredInError
       summary: Mark a nurse communication entered in error
-      description: A nurse communication written by mistake (wrong patient) is marked entered-in-error with a reason and a Provenance; its inbox item is cancelled in the same transaction. Nothing is deleted (D14).
+      description: A nurse communication written by mistake (wrong patient) is marked entered-in-error with a reason and a Provenance; its inbox item is cancelled in the same transaction. **Only the ordering clinician may do it**, as for cancel; anyone else gets `403 permission-denied`. It is allowed whether the item is active, completed or cancelled. Nothing is deleted (D14).
       tags:
         - orders
       x-owner: thulasi
@@ -14882,7 +14882,7 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: 403. `permission-denied` (the role lacks `orders:entered-in-error`); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `orders:entered-in-error`, or the user isn't the ordering clinician); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '404':
           $ref: '#/components/responses/NotFound'
           description: 404. `not-found` (no such nurse communication in this clinic).
