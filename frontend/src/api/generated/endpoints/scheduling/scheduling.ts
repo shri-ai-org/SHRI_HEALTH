@@ -31,6 +31,7 @@ import type {
   CheckInResult,
   CheckOutAppointmentHeaders,
   ConflictResponse,
+  EndVideoVisitHeaders,
   ForbiddenResponse,
   GetStatusBoardParams,
   Id,
@@ -48,7 +49,9 @@ import type {
   RecordVisitStatusHeaders,
   RescheduleAppointmentHeaders,
   RescheduleRequest,
+  ServiceUnavailableResponse,
   SlotList,
+  StartVideoVisitHeaders,
   StatusBoardList,
   StatusChangeRequest,
   TooManyRequestsResponse,
@@ -56,7 +59,9 @@ import type {
   UndoCheckInHeaders,
   UndoCheckInRequest,
   UnprocessableContentResponse,
-  UpdateAppointmentHeaders
+  UpdateAppointmentHeaders,
+  VideoVisit,
+  VideoVisitJoin
 } from '../../model';
 
 import { apiFetch } from '../../../client';
@@ -1524,6 +1529,323 @@ return apiFetch<undoCheckInResponse>(getUndoCheckInUrl(appointmentId),
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(undoCheckInRequest)
+  }
+);}
+
+
+export type startVideoVisitResponse200 = {
+  data: VideoVisit
+  status: 200
+}
+
+export type startVideoVisitResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type startVideoVisitResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type startVideoVisitResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type startVideoVisitResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type startVideoVisitResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type startVideoVisitResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type startVideoVisitResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type startVideoVisitResponseSuccess = (startVideoVisitResponse200) & {
+  headers: Headers;
+};
+export type startVideoVisitResponseError = (startVideoVisitResponse401 | startVideoVisitResponse403 | startVideoVisitResponse404 | startVideoVisitResponse409 | startVideoVisitResponse429 | startVideoVisitResponse500 | startVideoVisitResponse503) & {
+  headers: Headers;
+};
+
+export type startVideoVisitResponse = (startVideoVisitResponseSuccess | startVideoVisitResponseError)
+
+export const getStartVideoVisitUrl = (appointmentId: Id,) => {
+
+
+
+
+  return `/appointments/${appointmentId}/video-visit`
+}
+
+/**
+ * Starts the video visit of a telehealth appointment (D134; #635 W1): one whose appointment type is `telehealth`. If the appointment isn't checked in yet, it checks the patient in through the encounter service in the same transaction (D16; encounter class `VR`). **The patient's recorded telehealth consent is required:** without it, `409 consent-required` (`consentType` `telehealth`) and nothing changes. The room is random (128 bits, unrelated to our IDs), its lobby is on, only the clinician admits, and nothing is recorded. `startConsultation` (W17) calls the same service. Starting a visit that is already started returns it unchanged. Without the video configuration, `503`.
+ * @summary Start the video visit
+ */
+export const startVideoVisit = async (appointmentId: Id,
+    headers?: StartVideoVisitHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<startVideoVisitResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<startVideoVisitResponse>(getStartVideoVisitUrl(appointmentId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { ...headers, ...getHeaders(options?.headers) }
+
+  }
+);}
+
+
+export type getVideoVisitResponse200 = {
+  data: VideoVisit
+  status: 200
+}
+
+export type getVideoVisitResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getVideoVisitResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getVideoVisitResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getVideoVisitResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getVideoVisitResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getVideoVisitResponseSuccess = (getVideoVisitResponse200) & {
+  headers: Headers;
+};
+export type getVideoVisitResponseError = (getVideoVisitResponse401 | getVideoVisitResponse403 | getVideoVisitResponse404 | getVideoVisitResponse429 | getVideoVisitResponse500) & {
+  headers: Headers;
+};
+
+export type getVideoVisitResponse = (getVideoVisitResponseSuccess | getVideoVisitResponseError)
+
+export const getGetVideoVisitUrl = (appointmentId: Id,) => {
+
+
+
+
+  return `/appointments/${appointmentId}/video-visit`
+}
+
+/**
+ * The appointment's video visit, if one was started (D134). The room name is never returned here, only in a join answer.
+ * @summary Get the video visit
+ */
+export const getVideoVisit = async (appointmentId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getVideoVisitResponse> => {
+
+  return apiFetch<getVideoVisitResponse>(getGetVideoVisitUrl(appointmentId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type joinVideoVisitResponse200 = {
+  data: VideoVisitJoin
+  status: 200
+}
+
+export type joinVideoVisitResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type joinVideoVisitResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type joinVideoVisitResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type joinVideoVisitResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type joinVideoVisitResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type joinVideoVisitResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type joinVideoVisitResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type joinVideoVisitResponseSuccess = (joinVideoVisitResponse200) & {
+  headers: Headers;
+};
+export type joinVideoVisitResponseError = (joinVideoVisitResponse401 | joinVideoVisitResponse403 | joinVideoVisitResponse404 | joinVideoVisitResponse409 | joinVideoVisitResponse429 | joinVideoVisitResponse500 | joinVideoVisitResponse503) & {
+  headers: Headers;
+};
+
+export type joinVideoVisitResponse = (joinVideoVisitResponseSuccess | joinVideoVisitResponseError)
+
+export const getJoinVideoVisitUrl = (videoVisitId: Id,) => {
+
+
+
+
+  return `/video-visits/${videoVisitId}/join`
+}
+
+/**
+ * A join answer for staff (D134): the video host, the room and a **token valid for that room only, for 2 minutes**. The screen passes the token to the video client in the page, never in a URL; it is never logged, and never in an event or audit row. The clinician who started the visit joins as `moderator`, other staff as `participant`. Every token issued is audited as a chart read. At most 10 joins a minute per user.
+ * @summary Join a video visit
+ */
+export const joinVideoVisit = async (videoVisitId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<joinVideoVisitResponse> => {
+
+  return apiFetch<joinVideoVisitResponse>(getJoinVideoVisitUrl(videoVisitId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+export type endVideoVisitResponse200 = {
+  data: VideoVisit
+  status: 200
+}
+
+export type endVideoVisitResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type endVideoVisitResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type endVideoVisitResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type endVideoVisitResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type endVideoVisitResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type endVideoVisitResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type endVideoVisitResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type endVideoVisitResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type endVideoVisitResponseSuccess = (endVideoVisitResponse200) & {
+  headers: Headers;
+};
+export type endVideoVisitResponseError = (endVideoVisitResponse401 | endVideoVisitResponse403 | endVideoVisitResponse404 | endVideoVisitResponse409 | endVideoVisitResponse412 | endVideoVisitResponse428 | endVideoVisitResponse429 | endVideoVisitResponse500) & {
+  headers: Headers;
+};
+
+export type endVideoVisitResponse = (endVideoVisitResponseSuccess | endVideoVisitResponseError)
+
+export const getEndVideoVisitUrl = (videoVisitId: Id,) => {
+
+
+
+
+  return `/video-visits/${videoVisitId}/end`
+}
+
+/**
+ * Ends the visit and closes the room for everyone (D134). The encounter goes on as any visit: Sign & finish closes it (W17).
+ * @summary End a video visit
+ */
+export const endVideoVisit = async (videoVisitId: Id,
+    headers: EndVideoVisitHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<endVideoVisitResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<endVideoVisitResponse>(getEndVideoVisitUrl(videoVisitId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { ...headers, ...getHeaders(options?.headers) }
+
   }
 );}
 

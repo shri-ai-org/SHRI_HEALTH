@@ -242,6 +242,12 @@ paths:
     $ref: 'modules/scheduling.yaml#/paths/~1appointments~1{appointmentId}~1reschedule'
   /appointments/{appointmentId}/undo-check-in:
     $ref: 'modules/scheduling.yaml#/paths/~1appointments~1{appointmentId}~1undo-check-in'
+  /appointments/{appointmentId}/video-visit:
+    $ref: 'modules/scheduling.yaml#/paths/~1appointments~1{appointmentId}~1video-visit'
+  /video-visits/{videoVisitId}/join:
+    $ref: 'modules/scheduling.yaml#/paths/~1video-visits~1{videoVisitId}~1join'
+  /video-visits/{videoVisitId}/end:
+    $ref: 'modules/scheduling.yaml#/paths/~1video-visits~1{videoVisitId}~1end'
   /eligibility-checks:
     $ref: 'modules/eligibility.yaml#/paths/~1eligibility-checks'
   /eligibility-checks/{eligibilityCheckId}:
@@ -526,6 +532,8 @@ paths:
     $ref: 'modules/portal.yaml#/paths/~1portal~1me~1appointments~1{appointmentId}~1cancel'
   /portal/me/appointments/{appointmentId}/reschedule:
     $ref: 'modules/portal.yaml#/paths/~1portal~1me~1appointments~1{appointmentId}~1reschedule'
+  /portal/me/appointments/{appointmentId}/video-visit/join:
+    $ref: 'modules/portal.yaml#/paths/~1portal~1me~1appointments~1{appointmentId}~1video-visit~1join'
   /portal/booking/facilities:
     $ref: 'modules/portal.yaml#/paths/~1portal~1booking~1facilities'
   /portal/booking/appointment-types:
