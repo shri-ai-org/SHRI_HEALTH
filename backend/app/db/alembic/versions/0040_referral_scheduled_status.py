@@ -15,8 +15,8 @@ The downgrade refuses while any row of the three tables holds ``scheduled``, the
 nine values.
 
 Revision ID: 0040
-Revises: 0037 (renumbered from 0036; #463 0038 and #474 0039 are on 0037 too: each later
-merge takes the one before as its parent)
+Revises: 0039 (#474's; renumbered from 0036, re-parented from 0037 on 14 Dec. #463's 0038 is
+still open and takes the one before it as its parent when it merges)
 Create Date: 2026-12-01
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0040"
-down_revision = "0037"
+down_revision = "0039"
 branch_labels = None
 depends_on = None
 

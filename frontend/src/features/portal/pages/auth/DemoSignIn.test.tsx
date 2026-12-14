@@ -28,7 +28,7 @@ function renderPage(api: Partial<PortalApi>, onDemoSignIn = vi.fn()) {
 
 async function fill(user: ReturnType<typeof userEvent.setup>, mobile: string, birth: string) {
   if (mobile) await user.type(screen.getByLabelText(/Mobile number/), mobile)
-  if (birth) await user.type(screen.getByLabelText(/Date of birth/), birth)
+  if (birth) await user.type(screen.getByRole('textbox', { name: /Date of birth/ }), birth)
   await user.click(screen.getByRole('button', { name: 'Sign in with my mobile number' }))
 }
 

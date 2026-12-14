@@ -39,20 +39,20 @@ describe('registration steps', () => {
     expect((screen.getByLabelText('Provider') as HTMLSelectElement).value).toBe('')
   })
 
-  it('offers Skip only on the all-optional pages, never on Consent Forms', async () => {
+  it('offers Skip only on the all-optional pages, never on Basic Information or Consent Forms', async () => {
     const { user } = await open()
     const withSkip: string[] = []
     for (const [index, title] of PAGES.entries()) {
       if (skip()) withSkip.push(title)
       if (index < PAGES.length - 1) await next(user)
     }
-    expect(withSkip).toEqual(PAGES.slice(3, 9))
+    expect(withSkip).toEqual(PAGES.slice(1, 9))
     // The last page reached is Consent Forms, and it has no Skip.
     expect(screen.getAllByText('Consent Forms').length).toBeGreaterThan(0)
     expect(skip()).toBeNull()
   })
 
-  it('Skip clears the page and moves to the next one', async () => {
+  it('Skip clears the page and jumps over the optional pages to Consent Forms', async () => {
     const { user, container } = await open()
     for (let i = 0; i < 3; i++) await next(user)
     const info = () => container.querySelector<HTMLTextAreaElement>('#reg-medicationInfo')!
@@ -60,7 +60,17 @@ describe('registration steps', () => {
     expect(info().value).toBe('Synthetic note')
     await user.click(skip()!)
     expect(container.querySelector('#reg-medicationInfo')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Previous' }))
+    expect(screen.getByText('Financial Policy')).toBeTruthy()
+    expect(skip()).toBeNull()
+    // Back through the skipped pages to the one that was cleared.
+    for (let i = 0; i < 6; i++) await user.click(screen.getByRole('button', { name: 'Previous' }))
     expect(info().value).toBe('')
+  })
+
+  it('Skip from the first optional page also lands on Consent Forms', async () => {
+    const { user } = await open()
+    await next(user)
+    await user.click(skip()!)
+    expect(screen.getByText('Financial Policy')).toBeTruthy()
   })
 })

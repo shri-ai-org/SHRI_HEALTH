@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { todayIso } from '../../shri-health/registration'
+import { DateOfBirthField } from '../components/ui/DateOfBirthField'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CheckCircle2, UserRoundPlus, Stethoscope, Building2, CalendarCheck, ShieldCheck } from 'lucide-react'
@@ -222,14 +224,7 @@ export function RegisterDoctorPage() {
                     ))}
                   </div>
                 </Field>
-                <Field label="Date of birth">
-                  <input
-                    type="date"
-                    value={form.dateOfBirth}
-                    onChange={(e) => update('dateOfBirth', e.target.value)}
-                    className={inputClass}
-                  />
-                </Field>
+                <DateOfBirthField id="doctor-dob" label="Date of birth" value={form.dateOfBirth} onChange={(value) => update('dateOfBirth', value)} max={todayIso()} />
                 <Field label="Mobile number" required>
                   <MobileInput
                     value={form.mobile}

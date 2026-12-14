@@ -90,7 +90,7 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | **Patricia Davis** | Breast cancer on anastrozole; 8 lab reports, a mammogram and a bone density scan |
 | **David Nguyen** | Migraine; **restricted chart** (break-glass to open, D37); 3 lab reports, a brain MRI |
 | **Maria Gonzalez** | COPD and knee osteoarthritis; 2 lab reports, a chest X-ray and knee X-rays; a portal account |
-| Emily Carter, Daniel Brooks, Sofia Ramirez, Michael Chen, Aisha Johnson | Registration and insurance only, no clinical history, by design |
+| Emily Carter, Daniel Brooks, Sofia Ramirez, Michael Chen, Aisha Johnson | Registration and insurance only, no clinical history, by design. Emily, Daniel and Sofia have a new-patient visit today with Maya Sullivan, NP (demo.app), after demo.doctor's seven |
 
 ## Demo data pack 2: the history-search patients (`seed/cohort.py`)
 
