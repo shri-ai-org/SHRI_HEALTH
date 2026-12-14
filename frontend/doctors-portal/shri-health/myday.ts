@@ -27,7 +27,7 @@ export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1
 const REFRESH_MS = 30_000
 
 // Reads when the screen opens, again on every live event (a booking, a check-in, a status change;
-// onLiveChange) and every 30 s as the fallback. A re-read keeps the last value on screen, with no
+// onLiveChange) and every 30 s as the fallback while the tab is visible. A re-read keeps the last value on screen, with no
 // flash back to loading, and a failed re-read keeps it too; only a failed first read shows failed.
 function useLoaded<T>(key: string, load: (facilityId: string, providerId: string) => Promise<T>): Loaded<T> {
   const [state, setState] = useState<{ key: string; loaded: Loaded<T> }>({ key, loaded: { status: 'loading' } })
@@ -45,13 +45,27 @@ function useLoaded<T>(key: string, load: (facilityId: string, providerId: string
           settle({ status: 'done', value: await load(facility.id, providerId) })
         })
         .catch(() => settle({ status: 'failed' }))
-    void read()
-    const stop = onLiveChange(() => void read())
-    const timer = setInterval(() => void read(), REFRESH_MS)
+    // One read at a time: a request during a read is covered by that read (anything later, by the
+    // next event or the 30 s fallback). While the tab is hidden, live events and the fallback rest;
+    // showing the tab again reads once.
+    let reading = false
+    const refresh = () => {
+      if (!current || document.hidden || reading) return
+      reading = true
+      void read().finally(() => {
+        reading = false
+      })
+    }
+    refresh()
+    const stop = onLiveChange(refresh)
+    const timer = setInterval(refresh, REFRESH_MS)
+    const onVisible = () => refresh()
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       current = false
       stop()
       clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
     }
     // `load` is a fresh closure every render; the key names what it reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
