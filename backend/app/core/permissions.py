@@ -171,7 +171,7 @@ _MD = frozenset().union(
     _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
             "nurse-communications:create",  # D135
             "follow-ups:book",  # D136: only their own visit's revisit (the scheduling service)
-            "imaging-analyses:read|create",  # D133: run and acknowledge; per-clinic switch (D125)
+            "imaging-analyses:read|create",  # D133; the per-role imaging-analysis switch (D125)
             "encounters:entered-in-error", "codes:read", "favorites:read|update",
             "superbills:read", "ccda:import|export", "patients:break-glass",
             "operations-dashboard:read", "notes:cosign",
