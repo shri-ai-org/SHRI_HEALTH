@@ -3513,7 +3513,7 @@ export const getListPatientNotesUrl = (patientId: Id,
 }
 
 /**
- * All of a patient's notes, newest first, without their text (#635 W4): the previous-notes list of the visit workspace. Filter by kind (progress, history and physical, procedure, discharge, nursing, or outside records), author or visit. An outside record is labelled with the organization it came from, and opens as its document. BIL sees signed notes only (SECURITY_MODEL §4.3). A restricted chart needs a break-glass grant or care-team membership (D37).
+ * The patient's notes at the user's facilities, newest first, without their text (#635 W4): the previous-notes list of the visit workspace. Filter by kind (progress, history and physical, procedure, discharge, nursing, or outside records), author, visit or status. Notes entered in error are listed only when `status` asks for them. An outside record is a clinical document received by import, fax, scan or upload; it is labelled with the organization it came from, and opens as its document. BIL sees signed notes only, and no outside records (SECURITY_MODEL §4.3, D71). A restricted chart needs a break-glass grant or care-team membership (D37).
  * @summary List a patient's notes
  */
 export const listPatientNotes = async (patientId: Id,

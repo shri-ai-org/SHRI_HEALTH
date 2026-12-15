@@ -13144,7 +13144,7 @@ paths:
       x-release: P0
       operationId: listPatientNotes
       summary: List a patient's notes
-      description: 'All of a patient''s notes, newest first, without their text (#635 W4): the previous-notes list of the visit workspace. Filter by kind (progress, history and physical, procedure, discharge, nursing, or outside records), author or visit. An outside record is labelled with the organization it came from, and opens as its document. BIL sees signed notes only (SECURITY_MODEL §4.3). A restricted chart needs a break-glass grant or care-team membership (D37).'
+      description: 'The patient''s notes at the user''s facilities, newest first, without their text (#635 W4): the previous-notes list of the visit workspace. Filter by kind (progress, history and physical, procedure, discharge, nursing, or outside records), author, visit or status. Notes entered in error are listed only when `status` asks for them. An outside record is a clinical document received by import, fax, scan or upload; it is labelled with the organization it came from, and opens as its document. BIL sees signed notes only, and no outside records (SECURITY_MODEL §4.3, D71). A restricted chart needs a break-glass grant or care-team membership (D37).'
       x-permission: notes:read
       x-audit:
         action: R
@@ -13164,7 +13164,7 @@ paths:
         - name: authorId
           in: query
           required: false
-          description: Only notes by this author (user ID).
+          description: Only notes by this author (practitioner ID, as in `author.id`).
           schema:
             $ref: '#/components/schemas/Id'
         - name: encounterId
@@ -13219,6 +13219,22 @@ paths:
                         kind: progress
                         source:
                           type: internal
+                      - id: 7f8a9b0c-1d2e-4f3a-8b4c-5d6e7f8a9b0c
+                        noteType:
+                          codings:
+                            - system: http://loinc.org
+                              code: 18842-5
+                              display: Discharge summary
+                        title: Discharge summary
+                        status: final
+                        cosignStatus: not-required
+                        aiAssisted: false
+                        updatedAt: '2026-10-12T17:00:00Z'
+                        kind: outside
+                        source:
+                          type: outside
+                          name: Example Valley Hospital
+                          documentId: 7f8a9b0c-1d2e-4f3a-8b4c-5d6e7f8a9b0c
         '400':
           $ref: '#/components/responses/BadRequest'
           description: 400. `invalid-cursor` (the cursor is malformed or expired).
@@ -39955,28 +39971,71 @@ components:
           description: The outside record's document, which it opens as.
           x-phi: internal-id
     PatientNote:
-      description: A note in the patient's previous-notes list, without its text (#635 W4).
-      allOf:
-        - $ref: '#/components/schemas/NoteSummary'
-        - type: object
-          required:
-            - kind
-            - source
-          properties:
-            encounterId:
-              $ref: '#/components/schemas/Id'
-              description: Its visit; absent for an outside record.
-              x-phi: internal-id
-            encounterDate:
-              $ref: '#/components/schemas/Date'
-              description: The visit's date in the facility's time zone (D40).
-              x-phi: clinical
-            kind:
-              $ref: '#/components/schemas/NoteKind'
-              x-phi: none
-            source:
-              $ref: '#/components/schemas/NoteSource'
-              x-phi: none
+      description: A note in the patient's previous-notes list, without its text (#635 W4). An outside record is always `final`, `not-required` and not AI-assisted; its author is given only when it names a clinician we know.
+      type: object
+      required:
+        - id
+        - noteType
+        - title
+        - status
+        - cosignStatus
+        - aiAssisted
+        - updatedAt
+        - source
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Note ID; for an outside record, its document's ID.
+          x-phi: internal-id
+        noteType:
+          $ref: '#/components/schemas/CodeableConcept'
+          description: Note type, LOINC (e.g. 11506-3 progress note, 34746-8 nurse note).
+          x-phi: clinical
+        title:
+          type: string
+          maxLength: 300
+          description: Title.
+          x-phi: clinical
+        status:
+          $ref: '#/components/schemas/NoteStatus'
+          description: Draft, signed, amended or entered in error.
+          x-phi: none
+        cosignStatus:
+          $ref: '#/components/schemas/CosignStatus'
+          description: Co-signature state.
+          x-phi: none
+        author:
+          $ref: '#/components/schemas/ClinicianRef'
+          description: Author. Absent for an outside record that names no clinician.
+          x-phi: none
+        aiAssisted:
+          type: boolean
+          description: True when any section came from an AI draft (D70).
+          x-phi: none
+        signedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it was signed. Absent for a draft and for an outside record.
+          x-phi: none
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: Last change; for an outside record, the document's own date.
+          x-phi: none
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: Its visit; absent for an outside record.
+          x-phi: internal-id
+        encounterDate:
+          $ref: '#/components/schemas/Date'
+          description: The visit's date in the facility's time zone (D40).
+          x-phi: clinical
+        kind:
+          $ref: '#/components/schemas/NoteKind'
+          description: The note's kind. Absent for another type of note, which is listed only without a kind filter.
+          x-phi: none
+        source:
+          $ref: '#/components/schemas/NoteSource'
+          description: Where the note comes from.
+          x-phi: none
     PatientNoteList:
       description: One page of a patient's notes, newest first.
       type: object
