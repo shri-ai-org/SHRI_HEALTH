@@ -96,7 +96,8 @@ async def test_the_email_has_only_the_clinic_and_the_link(storage: FakeStorage) 
 
 async def test_the_email_states_the_invitations_own_last_day(storage: FakeStorage) -> None:
     built = await invite.build_portal_invitation(None, {"invitationId": str(uuid4())})  # type: ignore[arg-type]
-    assert "open this link by December 21, 2026:" in built["text"]
+    # 22 Dec 10:05 UTC: the last day that still works at its end at UTC-11 is 20 Dec.
+    assert "open this link by December 20, 2026:" in built["text"]
     assert "7 days" not in built["text"]  # a retried send never promises a fresh week
 
 
