@@ -20,4 +20,5 @@ PENDING: frozenset[str] = frozenset({
 
 
 def test_orders_operations_are_built_or_pending() -> None:
-    assert progress_problems(MODULE, READS | ORDERS | REFERRALS | COMPARISON, PENDING) == []
+    assert progress_problems(MODULE, READS | ORDERS | REFERRALS | COMPARISON | PENDING,
+                             PENDING) == []
