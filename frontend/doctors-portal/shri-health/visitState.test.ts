@@ -17,14 +17,14 @@ describe('visit states and shortcuts', () => {
   it('has one main action per state, in order', () => {
     expect(mainAction('waiting', ALL)?.label).toBe('Start consultation')
     expect(mainAction('in-consultation', ALL)?.label).toBe('Wrap up')
-    expect(mainAction('wrap-up', ALL)?.label).toBe('Sign & finish')
+    expect(mainAction('wrapping-up', ALL)?.label).toBe('Sign & finish')
     expect(mainAction('done', ALL)?.label).toBe('Next patient')
     expect(nextState('waiting')).toBe('in-consultation')
     expect(nextState('done')).toBe('done')
   })
   it('hides the actions a role may not take', () => {
     expect(mainAction('waiting', { start: false, document: false })).toBeNull()
-    expect(mainAction('wrap-up', { start: true, document: false })).toBeNull()
+    expect(mainAction('wrapping-up', { start: true, document: false })).toBeNull()
   })
   it('maps the shortcuts, by physical key, avoiding browser defaults', () => {
     expect(shortcutFor(key({ altKey: true, code: 'KeyS' }))).toBe('start')

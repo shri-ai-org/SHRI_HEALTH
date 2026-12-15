@@ -2,14 +2,15 @@
 // spec 7691606971 and decisions 7693863660). Waiting → [Start consultation] → In consultation →
 // [Wrap up] → Wrap up → [Sign & finish] → Done → [Next patient]. Until #639's backend is on main,
 // Start consultation sets "with provider" (recordVisitStatus) and Sign & finish signs the note
-// (signNote); the caller passes those actions in.
+// (signNote); the caller passes those actions in. The state names match the contract's VisitState
+// (#639): waiting, in-consultation, wrapping-up, done.
 
-export type VisitState = 'waiting' | 'in-consultation' | 'wrap-up' | 'done'
+export type VisitState = 'waiting' | 'in-consultation' | 'wrapping-up' | 'done'
 
 export const VISIT_STATES: readonly { state: VisitState; label: string }[] = [
   { state: 'waiting', label: 'Waiting' },
   { state: 'in-consultation', label: 'In consultation' },
-  { state: 'wrap-up', label: 'Wrap up' },
+  { state: 'wrapping-up', label: 'Wrap up' },
   { state: 'done', label: 'Done' },
 ]
 
@@ -25,7 +26,7 @@ export interface MainAction {
 const MAIN: Record<VisitState, MainAction> = {
   waiting: { action: 'start', label: 'Start consultation', keys: 'Alt+S' },
   'in-consultation': { action: 'wrap-up', label: 'Wrap up', keys: 'Alt+W' },
-  'wrap-up': { action: 'sign', label: 'Sign & finish', keys: 'Ctrl+Enter' },
+  'wrapping-up': { action: 'sign', label: 'Sign & finish', keys: 'Ctrl+Enter' },
   done: { action: 'next', label: 'Next patient', keys: '' },
 }
 
