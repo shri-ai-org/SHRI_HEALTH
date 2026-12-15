@@ -62,6 +62,7 @@ CATALOGUE: frozenset[str] = _expand(
     "encounter-audio:create", "transcriptions:read|create", "note-drafts:create",
     "chart-summaries:read|create", "ai-suggestions:decision", "ai-settings:read|update",
     "chart-questions:create",  # the AI bubble (#306-308); the front desk gets scheduling only
+    "imaging-analyses:read|create",  # stroke CT analyses, research use only (D133, #647)
     # Medications (Thulasi)
     "medications:read|create|discontinue", "medication-reconciliations:create",
     "prescriptions:read|create|update|safety-check|sign-and-send|cancel|change|entered-in-error",
@@ -170,6 +171,7 @@ _MD = frozenset().union(
     _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
             "nurse-communications:create",  # D135
             "follow-ups:book",  # D136: only their own visit's revisit (the scheduling service)
+            "imaging-analyses:read|create",  # D133: run and acknowledge; per-clinic switch (D125)
             "encounters:entered-in-error", "codes:read", "favorites:read|update",
             "superbills:read", "ccda:import|export", "patients:break-glass",
             "operations-dashboard:read", "notes:cosign",
@@ -212,6 +214,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
                 # Nursing notes only: the notes service refuses other note types for RN (T42).
                 "notes:create|update|sign", "note-addenda:create",
                 "note-templates:read|create-personal",
+                "imaging-analyses:read",  # D133: reads results; never runs or acknowledges
                 "codes:read", "favorites:read|update",
                 "ccda:import|export", "patients:break-glass", "operations-dashboard:read",
                 "chart-questions:create"),

@@ -231,6 +231,8 @@ NEW_IN_D135_D136 = {
     "nurse-communications:read": {"MD", "APP", "RN", "MA"},
     "nurse-communications:complete": {"MD", "APP", "RN", "MA"},
     "follow-ups:book": {"MD", "APP"},
+    "imaging-analyses:create": {"MD", "APP"},  # D133: run and acknowledge the notice
+    "imaging-analyses:read": {"MD", "APP", "RN"},  # D133: RN reads only
 }
 
 
