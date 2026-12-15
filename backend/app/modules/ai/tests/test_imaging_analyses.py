@@ -80,6 +80,12 @@ class Table:
     async def get(self, db: Any, analysis_id: UUID, *, lock: bool = False) -> ia.Analysis | None:
         return self.rows.get(analysis_id)
 
+    async def for_study(self, db: Any, study_id: UUID, *, limit: int, offset: int
+                        ) -> list[ia.Analysis]:
+        found = sorted((r for r in self.rows.values() if r.study_id == study_id),
+                       key=lambda r: r.requested_at, reverse=True)
+        return found[offset:offset + limit]
+
     async def precomputed(self, db: Any, study_id: UUID, kind: Kind) -> JobResult | None:
         return self.ahead.get((study_id, kind))
 
@@ -105,6 +111,7 @@ class Table:
 
     async def acknowledge(self, db: Any, analysis_id: UUID, user_id: UUID) -> ia.Analysis:
         self.rows[analysis_id] = replace(self.rows[analysis_id], acknowledged_by_id=user_id,
+                                         acknowledged_by_name="Dr. Test",
                                          acknowledged_at=datetime.now(UTC))
         return self.rows[analysis_id]
 
@@ -174,7 +181,7 @@ class World:
 
     def get(self, analysis_id: UUID, user: CurrentUser = USER) -> ia.Analysis:
         return asyncio.run(ia.get(self.db, self.parts(), user,  # type: ignore[arg-type]
-                                  analysis_id))
+                                  analysis_id, self.named.append))
 
     def only(self) -> ia.Analysis:
         (row,) = self.table.rows.values()

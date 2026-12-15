@@ -14,7 +14,8 @@ whoever looks first stores it, so a restart of the API loses nothing. A failed, 
 malformed job is a failed analysis with a plain reason, never "no bleed".
 
 **Waiting for:** Anand's analysis table and helpers (``AnalysisRepository`` is what they must do)
-and a way to collect without a reader (asked of Thulasi on #85). No routes until they exist.
+and a way to collect without a reader (asked of Thulasi on #85). The routes (imaging_routes.py)
+are not mounted until then.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from app.core.long_running import Operation, create_operation, finish_operation,
 from ..imaging import dicom
 from ..imaging.orthanc import ImageStore
 from ..imaging.repository import StudyRow
+from ..patients.service import decode_cursor, page
 from . import imaging_series
 from .imaging_jobs import FAILED, BadResult, ImagingJobs, JobResult, JobsUnavailable, Kind
 
@@ -43,7 +45,7 @@ log = logging.getLogger(__name__)
 
 OPERATION_KIND = "ai.imaging-analysis"
 RESULT_TYPE = "imaging-analysis"
-NOTICE = "Research use only, not for diagnosis."
+NOTICE: Literal["Research use only, not for diagnosis."] = "Research use only, not for diagnosis."
 INTERRUPTED = "The analysis was interrupted. Please run it again."
 #: A row is committed a moment before its job is shown to the runner; only after this long does a
 #: missing job mean that it was lost.
@@ -78,6 +80,11 @@ class Analysis:
 class AnalysisRepository(Protocol):
     async def get(self, db: AsyncSession, analysis_id: UUID, *, lock: bool = False
                   ) -> Analysis | None: ...
+
+    async def for_study(self, db: AsyncSession, study_id: UUID, *, limit: int, offset: int
+                        ) -> list[Analysis]:
+        """Newest first."""
+        ...
 
     async def precomputed(self, db: AsyncSession, study_id: UUID, kind: Kind
                           ) -> JobResult | None:
@@ -239,19 +246,32 @@ async def _is_ours(store: ImageStore, analysis: Analysis, series_uid: str, overl
 
 
 # ------------------------------------------------------------------------- reading, acknowledging
-async def get(db: AsyncSession, parts: Parts, user: CurrentUser, analysis_id: UUID) -> Analysis:
+async def get(db: AsyncSession, parts: Parts, user: CurrentUser, analysis_id: UUID,
+              name_patient: Callable[[UUID], None]) -> Analysis:
     found = await parts.analyses.get(db, analysis_id)
     if found is None or found.facility_id not in user.facility_ids:
         raise NotFound()
     await parts.check(db, user, found.patient_id)  # D37, as for any read of the chart
+    name_patient(found.patient_id)
     return await collect(db, parts, found)
+
+
+async def list_for_study(db: AsyncSession, parts: Parts, user: CurrentUser, study_id: UUID, *,
+                         limit: int, cursor: str | None, name_patient: Callable[[UUID], None]
+                         ) -> tuple[list[Analysis], str | None]:
+    """A study's analyses, newest first, each brought up to date first."""
+    offset = decode_cursor(cursor)
+    study = await parts.study_of(db, user, study_id)
+    name_patient(study.patient_id)
+    found, next_cursor = page(await parts.analyses.for_study(db, study.id, limit=limit + 1,
+                                                             offset=offset), limit, offset)
+    return [await collect(db, parts, a) for a in found], next_cursor
 
 
 async def acknowledge(db: AsyncSession, parts: Parts, user: CurrentUser, analysis_id: UUID,
                       name_patient: Callable[[UUID], None]) -> Analysis:
     """The clinician has read the research-use notice. A second time changes nothing."""
-    found = await get(db, parts, user, analysis_id)
-    name_patient(found.patient_id)
+    found = await get(db, parts, user, analysis_id, name_patient)
     if found.acknowledged_at is not None:
         return found
     done = await parts.analyses.acknowledge(db, analysis_id, user.id)
