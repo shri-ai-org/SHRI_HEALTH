@@ -92,9 +92,11 @@ def _state(current: str) -> Conflict:
 
 
 def _visit_state(status: str, started: bool) -> ws.VisitState:
+    """``in-consultation`` only once a clinician started it (``with-provider``, MD and APP): a
+    nurse's note also moves the encounter to ``in-progress``, but the patient is still waiting."""
     if status in OVER:
         return "done"
-    return "in-consultation" if started or status == "in-progress" else "waiting"
+    return "in-consultation" if started else "waiting"
 
 
 async def _steps(db: AsyncSession, parts: Parts, head: EncounterHead) -> VisitSteps:
