@@ -41,6 +41,8 @@ DEFAULT_FRAMES_ACCEPT = 'multipart/related; type="application/octet-stream"; tra
 ACCEPT_PATTERN = re.compile(
     r'^multipart/related(\s*;\s*[A-Za-z-]+=("[ -~]{1,120}"|[!-~]{1,120}))*$')
 MAX_ACCEPT = 500
+#: The largest single file the server reads for itself (a CT slice is about half a megabyte).
+MAX_INSTANCE_BYTES = 128 * 1024 * 1024
 STOW_BATCH_FILES = 100
 STOW_BATCH_BYTES = 64 * 1024 * 1024
 RETRY_AFTER_SECONDS = "5"
@@ -199,20 +201,27 @@ class HttpImageStore:
 
     async def instance(self, study_uid: str, series_uid: str, sop_uid: str) -> bytes:
         """One whole DICOM file (WADO-RS), for the server's own use (stroke CT analysis, #635
-        W7); the viewer's proxy never serves it."""
+        W7); the viewer's proxy never serves it. At most ``MAX_INSTANCE_BYTES``, counted as it
+        arrives."""
+        url = self._url("studies", study_uid, "series", series_uid, "instances", sop_uid)
+        body = bytearray()
         try:
-            response = await self._client.get(
-                self._url("studies", study_uid, "series", series_uid, "instances", sop_uid),
-                headers={"Accept": 'multipart/related; type="application/dicom"'})
+            async with self._client.stream("GET", url, headers={
+                    "Accept": 'multipart/related; type="application/dicom"'}) as response:
+                if response.status_code == 404:
+                    raise NotFound()
+                if response.status_code != 200:
+                    log.warning("Image store answered %s (instance)", response.status_code)
+                    raise _unavailable()
+                async for chunk in response.aiter_bytes():
+                    body += chunk
+                    if len(body) > MAX_INSTANCE_BYTES:
+                        log.warning("Image store sent an instance over the size limit")
+                        raise _unavailable()
         except httpx.HTTPError:
             log.warning("Image store unreachable (instance)")
             raise _unavailable() from None
-        if response.status_code == 404:
-            raise NotFound()
-        if response.status_code != 200:
-            log.warning("Image store answered %s (instance)", response.status_code)
-            raise _unavailable()
-        data = _only_part(response.headers.get("content-type", ""), response.content)
+        data = _only_part(response.headers.get("content-type", ""), bytes(body))
         if data is None:
             log.warning("Image store sent an instance in an unexpected shape")
             raise _unavailable()

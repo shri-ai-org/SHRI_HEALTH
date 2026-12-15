@@ -231,3 +231,11 @@ def test_one_instance_is_read_out_of_its_multipart_answer() -> None:
             _instance(wrong)
     with pytest.raises(NotFound):
         _instance(httpx.Response(404))
+
+
+def test_an_instance_over_the_limit_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(orthanc, "MAX_INSTANCE_BYTES", 100)
+    kind = {"content-type": 'multipart/related; type="application/dicom"; boundary=mark'}
+    with pytest.raises(ServiceUnavailable):
+        _instance(httpx.Response(200, content=b"--mark\r\n\r\n" + b"x" * 200 + b"\r\n--mark--",
+                                 headers=kind))

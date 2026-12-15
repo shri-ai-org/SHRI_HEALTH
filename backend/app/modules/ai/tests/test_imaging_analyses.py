@@ -24,8 +24,10 @@ from app.modules.ai import imaging_analyses as ia
 from app.modules.ai import imaging_series
 from app.modules.ai.imaging_jobs import ImagingJobs, JobResult, Kind
 from app.modules.imaging.repository import StudyRow
+from app.modules.imaging.tests.dicom_files import Spec, build
 
 CLINIC, FACILITY, STUDY_UID = uuid4(), uuid4(), "2.25.100"
+OUTLINE = Spec(study=STUDY_UID, series="2.25.901", sop="2.25.902", modality="SEG")
 USER = CurrentUser(id=uuid4(), organization_id=CLINIC, roles=frozenset({"MD"}),
                    facility_ids=frozenset({FACILITY}))
 READY = JobResult(succeeded=True, failure_reason=None, model_name="TotalSegmentator cerebral_bleed",
@@ -60,7 +62,7 @@ class Store:
     async def instance(self, study_uid: str, series_uid: str, sop_uid: str) -> bytes:
         if self.down:
             raise ServiceUnavailable()
-        return f"{series_uid}/{sop_uid}".encode()
+        return build(Spec(study=study_uid, series=series_uid, sop=sop_uid))
 
     async def store(self, instances: Sequence[bytes]) -> None:
         if self.down:
@@ -84,7 +86,8 @@ class Table:
     async def insert(self, db: Any, analysis_id: UUID, study: StudyRow, kind: Kind,
                      operation_id: UUID, user_id: UUID) -> ia.Analysis:
         self.rows[analysis_id] = ia.Analysis(
-            id=analysis_id, study_id=study.id, patient_id=study.patient_id,
+            id=analysis_id, study_id=study.id, study_uid=study.store_study_uid,
+            patient_id=study.patient_id,
             facility_id=study.facility_id, kind=kind, status="queued", precomputed=False,
             requested_at=datetime.now(UTC), requested_by_id=user_id,
             requested_by_name="Dr. Test", operation_id=operation_id)
@@ -206,11 +209,11 @@ def test_a_run_from_the_request_to_its_result(world: World) -> None:
     os.rename(job, world.root / "work" / str(row.id))
     assert world.get(row.id).status == "running"
     world.runner_finishes(row.id, {"status": "done", "volumeMl": 12.5,
-                                   "segSeriesInstanceUid": "2.25.901"}, seg=b"DICM")
+                                   "segSeriesInstanceUid": "2.25.901"}, seg=build(OUTLINE))
     done = world.get(row.id)
     assert done.status == "succeeded" and not done.precomputed and done.result is not None
     assert done.result.volumes == {"bleed_volume_ml": 12.5}
-    assert done.result.overlay_series_uid == "2.25.901" and world.store.stored == [b"DICM"]
+    assert done.result.overlay_series_uid == "2.25.901" and world.store.stored == [build(OUTLINE)]
     ended = world.operations[operation.id]
     assert (ended.status, ended.result_type, ended.result_id) == (
         "succeeded", "imaging-analysis", row.id)
@@ -287,12 +290,36 @@ def test_the_image_store_going_down(world: World) -> None:
     world.table.rows.clear()
     world.run()
     world.runner_finishes(world.only().id, {"status": "done", "volumeMl": 3,
-                                            "segSeriesInstanceUid": "2.25.901"}, seg=b"DICM")
+                                            "segSeriesInstanceUid": "2.25.901"}, seg=build(OUTLINE))
     world.store.down = True  # the outline can't be stored: the volume stands, without it
     row = world.get(world.only().id)
     assert row.status == "succeeded" and row.result is not None
     assert row.result.volumes == {"bleed_volume_ml": 3.0}
     assert row.result.overlay_series_uid is None
+
+
+@pytest.mark.parametrize("wrong", [
+    replace(OUTLINE, study="2.25.555"), replace(OUTLINE, series="2.25.556"),
+    replace(OUTLINE, modality="CT"), replace(OUTLINE, patient_id="ANOTHER-1"), None])
+def test_an_outline_that_is_not_this_studys_never_reaches_the_store(
+        world: World, wrong: Spec | None) -> None:
+    world.run()
+    world.runner_finishes(world.only().id, {"status": "done", "volumeMl": 3,
+                                            "segSeriesInstanceUid": "2.25.901"},
+                          seg=build(wrong) if wrong else b"not DICOM")
+    row = world.get(world.only().id)
+    assert row.status == "succeeded" and row.result is not None
+    assert row.result.volumes == {"bleed_volume_ml": 3.0}
+    assert row.result.overlay_series_uid is None and world.store.stored == []
+
+
+def test_an_outline_never_replaces_a_series(world: World) -> None:
+    world.run()
+    world.store.series_of["2.25.901"] = SCAN
+    world.runner_finishes(world.only().id, {"status": "done", "volumeMl": 3,
+                                            "segSeriesInstanceUid": "2.25.901"},
+                          seg=build(OUTLINE))
+    assert world.get(world.only().id).status == "succeeded" and world.store.stored == []
 
 
 def test_an_operation_that_ended_first_keeps_the_result(world: World) -> None:

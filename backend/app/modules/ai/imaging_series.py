@@ -61,3 +61,16 @@ async def choose(store: ImageStore, study_uid: str, kind: Kind) -> Series | None
         if best is None or len(instances) > len(best.instance_uids):
             best = Series(uid, tuple(_text(d, SOP_UID) for d in instances))
     return best
+
+
+def uids(series: list[dict[str, Any]]) -> list[str]:
+    return [uid for s in series if (uid := _text(s, SERIES_UID))]
+
+
+async def any_instance(store: ImageStore, study_uid: str) -> bytes | None:
+    """One of the study's own files, for its patient details."""
+    for uid in uids(await store.series(study_uid)):
+        for dataset in await store.series_metadata(study_uid, uid):
+            if sop_uid := _text(dataset, SOP_UID):
+                return await store.instance(study_uid, uid, sop_uid)
+    return None

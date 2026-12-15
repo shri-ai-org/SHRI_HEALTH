@@ -33,6 +33,7 @@ from app.core.deps import CurrentUser
 from app.core.errors import Conflict, NotFound, ServiceUnavailable
 from app.core.long_running import Operation, create_operation, finish_operation, problem_body
 
+from ..imaging import dicom
 from ..imaging.orthanc import ImageStore
 from ..imaging.repository import StudyRow
 from . import imaging_series
@@ -56,6 +57,7 @@ class Analysis:
     """One row of Anand's table, as the contract's ImagingAnalysis needs it."""
     id: UUID
     study_id: UUID
+    study_uid: str  # the study's UID in the image store, never shown
     patient_id: UUID
     facility_id: UUID
     kind: Kind
@@ -199,7 +201,8 @@ async def collect(db: AsyncSession, parts: Parts, analysis: Analysis) -> Analysi
 
 async def _result(jobs: ImagingJobs, store: ImageStore, analysis: Analysis) -> JobResult:
     """The job's result, with its overlay in the image store for the viewer. An overlay that
-    can't be stored is left out: the volume stands, and the viewer shows no outline."""
+    isn't this study's, or can't be stored, is left out: the volume stands, and the viewer shows
+    no outline."""
     try:
         found = await asyncio.to_thread(jobs.result, analysis.id, analysis.kind)
     except BadResult:
@@ -209,12 +212,30 @@ async def _result(jobs: ImagingJobs, store: ImageStore, analysis: Analysis) -> J
         return found
     try:
         overlay = await asyncio.to_thread(jobs.overlay, analysis.id)
-        if overlay is not None:
+        if overlay is not None and await _is_ours(store, analysis, found.overlay_series_uid,
+                                                  overlay):
             await store.store([overlay])
             return found
-    except (BadResult, OSError, ServiceUnavailable):
+    except (BadResult, OSError, NotFound, ServiceUnavailable, dicom.NotDicom):
         log.warning("A stroke CT overlay could not be stored")
     return replace(found, overlay_series_uid=None)
+
+
+async def _is_ours(store: ImageStore, analysis: Analysis, series_uid: str, overlay: bytes) -> bool:
+    """The container's file is checked before it reaches the store every clinic's images share: a
+    segmentation, in a series the study doesn't have yet (so it replaces nothing), of this study
+    and with the same patient details as the study's own images."""
+    said = dicom.read_header(overlay)
+    if (said.modality, said.study_instance_uid, said.series_instance_uid) != (
+            "SEG", analysis.study_uid, series_uid) or not said.sop_instance_uid:
+        return False
+    for uid in imaging_series.uids(await store.series(analysis.study_uid)):
+        if uid == series_uid:
+            return False
+    source = await imaging_series.any_instance(store, analysis.study_uid)
+    own = dicom.read_header(source) if source is not None else None
+    return own is not None and (own.patient_id, own.patient_name, own.birth_date) == (
+        said.patient_id, said.patient_name, said.birth_date)
 
 
 # ------------------------------------------------------------------------- reading, acknowledging
