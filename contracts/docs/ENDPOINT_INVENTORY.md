@@ -97,6 +97,10 @@ This is the checklist for Stage 4: an endpoint is "done" when its contract exist
 | 374 | POST | `/video-visits/{videoVisitId}/join` | T | Cl | `video-visits:join` (new; MD, APP, RN, MA) | pr | – | | | §3.8 | #635 | **New** (W1): a 2-minute room token for staff, never in a URL; x-owner Thulasi |
 | 375 | POST | `/video-visits/{videoVisitId}/end` | T | Cl | `video-visits:start` | pw | O | ✓ | | §3.8 | #635 | **New** (W1): end the call for everyone; x-owner Thulasi |
 | 376 | POST | `/portal/me/appointments/{appointmentId}/video-visit/join` | T | Cl | `portal-video-visits:join` (new; PAT) | pr (patient session) | – | | | §3.8 | #635 | **New** (W1, D84): the patient joins their own video visit; x-owner Thulasi |
+| 377 | GET | `/patients/{patientId}/notes` | V | Cl | `notes:read` | pr | – | | | FR-ENC-01 | #635 | **New** (W4): all of a patient's notes with filters by kind, author and visit; outside records labelled with their source |
+| 378 | GET | `/patients/{patientId}/flowsheet-entries` | V | Cl | `vitals:read` | pr | – | | | FR-ENC-01 | #635 | **New** (W8): NIHSS or GCS scores over time |
+| 379 | POST | `/encounters/{encounterId}/flowsheet-entries` | V | Cl | `vitals:create` | pw | R | | | FR-ENC-01 | #635 | **New** (W8): one NIHSS or GCS assessment |
+| 380 | POST | `/flowsheet-entries/{entryId}/entered-in-error` | V | Cl | `vitals:entered-in-error` | pw | R | | | FR-ENC-01 | #635 | **New** (W8): a wrong entry (D14) |
 | 381 | POST | `/ai/imaging-analyses` | V | Cl | `imaging-analyses:create` (new; MD, APP) | ai | O | | ✓ | — | #635 | **New** (W7, D133): stroke CT analysis (bleed or perfusion), research use only, queued in the `shri-imaging-ai` container |
 | 382 | GET | `/ai/imaging-analyses` | V | Cl | `imaging-analyses:read` (new; MD, APP, RN) | pr | – | | | — | #635 | **New** (W7): a study's analyses |
 | 383 | GET | `/ai/imaging-analyses/{imagingAnalysisId}` | V | Cl | `imaging-analyses:read` | pr | – | | | — | #635 | **New** (W7): one analysis with provenance, findings, overlay and the research-use notice |

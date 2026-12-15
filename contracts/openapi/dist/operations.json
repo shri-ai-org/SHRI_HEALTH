@@ -1878,6 +1878,17 @@
    "path": "/api/v1/fee-schedules",
    "permission": "practice-setup:read"
   },
+  "listFlowsheetEntries": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/flowsheet-entries",
+   "permission": "vitals:read"
+  },
   "listImagingAnalyses": {
    "audit": {
     "action": "R",
@@ -2089,6 +2100,17 @@
    "method": "GET",
    "path": "/api/v1/patient-merges",
    "permission": "patient-merges:read"
+  },
+  "listPatientNotes": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/notes",
+   "permission": "notes:read"
   },
   "listPatientNurseCommunications": {
    "audit": {
@@ -2518,6 +2540,17 @@
    "path": "/api/v1/patients/{patientId}/family-history/{familyHistoryId}/entered-in-error",
    "permission": "family-history:entered-in-error"
   },
+  "markFlowsheetEntryEnteredInError": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/flowsheet-entries/{entryId}/entered-in-error",
+   "permission": "vitals:entered-in-error"
+  },
   "markNoteEnteredInError": {
    "audit": {
     "action": "E",
@@ -2682,6 +2715,17 @@
    "method": "POST",
    "path": "/api/v1/patients/{patientId}/consents",
    "permission": "consents:create"
+  },
+  "recordFlowsheetEntry": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/flowsheet-entries",
+   "permission": "vitals:create"
   },
   "recordMedication": {
    "audit": {

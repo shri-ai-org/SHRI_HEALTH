@@ -13125,6 +13125,465 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
           description: 500. `internal-error` (unexpected error).
+  /patients/{patientId}/notes:
+    parameters:
+      - name: patientId
+        in: path
+        required: true
+        description: Patient ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      tags:
+        - encounters
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P0
+      operationId: listPatientNotes
+      summary: List a patient's notes
+      description: 'The patient''s notes at the user''s facilities, newest first, without their text (#635 W4): the previous-notes list of the visit workspace. Filter by kind (progress, history and physical, procedure, discharge, nursing, or outside records), author, visit or status. Notes entered in error are listed only when `status` asks for them. An outside record is a clinical document received by import, fax, scan or upload; it is labelled with the organization it came from, and opens as its document. BIL sees signed notes only, and no outside records (SECURITY_MODEL §4.3, D71). A restricted chart needs a break-glass grant or care-team membership (D37).'
+      x-permission: notes:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: patientId
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: kind
+          in: query
+          required: false
+          description: Only this kind.
+          schema:
+            $ref: '#/components/schemas/NoteKind'
+        - name: authorId
+          in: query
+          required: false
+          description: Only notes by this author (practitioner ID, as in `author.id`).
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: encounterId
+          in: query
+          required: false
+          description: Only this visit's notes.
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: status
+          in: query
+          required: false
+          description: Only notes with this status.
+          schema:
+            $ref: '#/components/schemas/NoteStatus'
+      responses:
+        '200':
+          description: One page of notes.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientNoteList'
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    items:
+                      - id: 6e7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a9b
+                        noteType:
+                          codings:
+                            - system: http://loinc.org
+                              code: 11506-3
+                              display: Progress note
+                        title: Progress note
+                        status: preliminary
+                        cosignStatus: not-required
+                        author:
+                          id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                          displayName: Dr. Lowe58
+                        aiAssisted: false
+                        updatedAt: '2026-11-03T15:24:00Z'
+                        encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                        encounterDate: '2026-12-10'
+                        kind: progress
+                        source:
+                          type: internal
+                      - id: 7f8a9b0c-1d2e-4f3a-8b4c-5d6e7f8a9b0c
+                        noteType:
+                          codings:
+                            - system: http://loinc.org
+                              code: 18842-5
+                              display: Discharge summary
+                        title: Discharge summary
+                        status: final
+                        cosignStatus: not-required
+                        aiAssisted: false
+                        updatedAt: '2026-10-12T17:00:00Z'
+                        kind: outside
+                        source:
+                          type: outside
+                          name: Example Valley Hospital
+                          documentId: 7f8a9b0c-1d2e-4f3a-8b4c-5d6e7f8a9b0c
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `invalid-cursor` (the cursor is malformed or expired).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `notes:read`); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such patient in this clinic).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /patients/{patientId}/flowsheet-entries:
+    parameters:
+      - name: patientId
+        in: path
+        required: true
+        description: Patient ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      tags:
+        - encounters
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P0
+      operationId: listFlowsheetEntries
+      summary: List a flowsheet's entries
+      description: 'A patient''s NIHSS or GCS scores over time at the user''s facilities, newest first, for the trend view (#635 W8). Stored as Observations (LOINC: NIHSS total 72089-6; GCS total 9269-2; the items'' codes are in `FlowsheetItem`). Entered-in-error entries are left out (D24). A restricted chart needs a break-glass grant or care-team membership (D37).'
+      x-permission: vitals:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: patientId
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: flowsheet
+          in: query
+          required: true
+          description: Which flowsheet.
+          schema:
+            $ref: '#/components/schemas/FlowsheetKind'
+        - name: from
+          in: query
+          required: false
+          description: Only entries at or after this time.
+          schema:
+            $ref: '#/components/schemas/Timestamp'
+      responses:
+        '200':
+          description: One page of entries.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlowsheetEntryList'
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    items:
+                      - id: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                        patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                        flowsheet: nihss
+                        effectiveAt: '2026-12-18T17:20:00Z'
+                        total: 4
+                        items:
+                          - code: 70184-7
+                            display: Level of consciousness
+                            value: 0
+                          - code: 70189-6
+                            display: Facial palsy
+                            value: 1
+                          - code: 70190-4
+                            display: Motor left arm
+                            value: 2
+                          - code: 70195-3
+                            display: Dysarthria
+                            value: 1
+                        recordedBy:
+                          id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                          displayName: Dr. Rachel Bennett
+                        status: final
+                        version: '"1"'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `invalid-cursor` (the cursor is malformed or expired); `malformed-request` (no `flowsheet`).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `vitals:read`); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such patient in this clinic).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /encounters/{encounterId}/flowsheet-entries:
+    parameters:
+      - name: encounterId
+        in: path
+        required: true
+        description: Encounter ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      tags:
+        - encounters
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P0
+      operationId: recordFlowsheetEntry
+      summary: Record a flowsheet entry
+      description: 'Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and optionally its items, as Observations in one transaction. The total must equal the items'' sum when items are given, and stay in range (NIHSS 0–42, GCS 3–15). **Allowed while the encounter is `arrived`, `triaged` or `in-progress`**, as for vital signs, and `effectiveAt` must fall within the encounter''s period (not before it started, not in the future).'
+      x-permission: vitals:create
+      x-audit:
+        action: C
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-events:
+        - encounter.updated
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlowsheetEntryCreate'
+            examples:
+              example:
+                summary: NIHSS 4
+                value:
+                  flowsheet: nihss
+                  effectiveAt: '2026-12-18T17:20:00Z'
+                  total: 4
+      responses:
+        '201':
+          description: The entry.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlowsheetEntry'
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    flowsheet: nihss
+                    effectiveAt: '2026-12-18T17:20:00Z'
+                    total: 4
+                    items:
+                      - code: 70184-7
+                        display: Level of consciousness
+                        value: 0
+                      - code: 70189-6
+                        display: Facial palsy
+                        value: 1
+                      - code: 70190-4
+                        display: Motor left arm
+                        value: 2
+                      - code: 70195-3
+                        display: Dysarthria
+                        value: 1
+                    recordedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    status: final
+                    version: '"1"'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key header).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `vitals:create`); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: '409. `invalid-state-transition` (not allowed in the encounter''s state: only `arrived`, `triaged` or `in-progress`, DATA_OWNERSHIP §5.2; the problem carries `currentState`); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: '422. `validation-failed` (a body field is invalid); `business-rule-violation` (a total or an item out of range, a total that isn''t the items'' sum, or an `effectiveAt` outside the encounter''s period: field code `out-of-range`; an item of the other flowsheet: `not-allowed-value`; an item given twice: `conflicting-fields`; a GCS item missing: `required`); `idempotency-key-reused` (the Idempotency-Key was used with a different body).'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /flowsheet-entries/{entryId}/entered-in-error:
+    parameters:
+      - name: entryId
+        in: path
+        required: true
+        description: Flowsheet entry ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      tags:
+        - encounters
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P0
+      operationId: markFlowsheetEntryEnteredInError
+      summary: Mark a flowsheet entry entered in error
+      description: A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted (D14, D24). Record the right score as a new entry. **RN only for their own entries**, as for vital signs. Takes `If-Match`.
+      x-permission: vitals:entered-in-error
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-concurrency: if-match-required
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlowsheetEntryEnteredInError'
+            examples:
+              example:
+                summary: Wrong patient
+                value:
+                  reason: Recorded on the wrong patient.
+      responses:
+        '200':
+          description: The entry, entered in error.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlowsheetEntry'
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    flowsheet: nihss
+                    effectiveAt: '2026-12-18T17:20:00Z'
+                    total: 4
+                    items:
+                      - code: 70184-7
+                        display: Level of consciousness
+                        value: 0
+                      - code: 70189-6
+                        display: Facial palsy
+                        value: 1
+                      - code: 70190-4
+                        display: Motor left arm
+                        value: 2
+                      - code: 70195-3
+                        display: Dysarthria
+                        value: 1
+                    recordedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    status: entered-in-error
+                    version: '"2"'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key header).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `vitals:entered-in-error`, or an RN marking another user's entry); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such entry in this clinic).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `invalid-state-transition` (already entered in error); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+          description: 412. `precondition-failed` (it changed since it was read).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (no reason, or too long); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+          description: 428. `precondition-required` (no If-Match header).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
   /patients/{patientId}/timeline:
     parameters:
       - name: patientId
@@ -32906,6 +33365,7 @@ components:
             - research
             - information-sharing
             - financial
+            - procedure
           description: What the consent is for. `ambient-recording` is the recording consent AI-01 needs.
           x-phi: clinical
         decision:
@@ -33202,6 +33662,7 @@ components:
             - research
             - information-sharing
             - financial
+            - procedure
           description: What the consent is for. `ambient-recording` is the recording consent AI-01 needs.
           x-phi: clinical
         decision:
@@ -34114,6 +34575,7 @@ components:
             - research
             - information-sharing
             - financial
+            - procedure
           description: What the consent is for. `ambient-recording` is the recording consent AI-01 needs.
           x-phi: clinical
         decision:
@@ -37469,6 +37931,62 @@ components:
           $ref: '#/components/schemas/ClinicianRef'
           description: The co-signer.
           x-phi: none
+    ProcedureDetails:
+      description: Structured parts of a procedure note (#635 W9). Doses are typed, never dictated (D126).
+      type: object
+      additionalProperties: false
+      properties:
+        asaClass:
+          type: string
+          enum:
+            - I
+            - II
+            - III
+            - IV
+            - V
+            - VI
+            - IE
+            - IIE
+            - IIIE
+            - IVE
+            - VE
+          description: 'ASA physical status (E: emergency).'
+          x-phi: clinical
+        sedation:
+          type: string
+          enum:
+            - none
+            - minimal
+            - moderate
+            - deep
+            - general
+          description: Level of sedation.
+          x-phi: clinical
+        medicationsGiven:
+          type: array
+          maxItems: 30
+          description: Medicines given during the procedure.
+          x-phi: clinical
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - name
+            properties:
+              name:
+                type: string
+                maxLength: 200
+                description: The medicine.
+                x-phi: clinical
+              doseText:
+                type: string
+                maxLength: 100
+                description: Dose and route, as typed.
+                x-phi: clinical
+        consentId:
+          $ref: '#/components/schemas/Id'
+          description: The signed procedure consent.
+          x-phi: internal-id
     Note:
       description: 'A clinical note: a FHIR Composition (D8; DATA_OWNERSHIP §5.3). A draft (`preliminary`) is edited with `If-Match`; signing locks it and writes its Provenance in the same transaction; every version is kept (#82). The signed note row is the legal record.'
       type: object
@@ -37574,6 +38092,10 @@ components:
           $ref: '#/components/schemas/Timestamp'
           description: Last change.
           x-phi: none
+        procedureDetails:
+          $ref: '#/components/schemas/ProcedureDetails'
+          description: Procedure notes only (#635 W9).
+          x-phi: clinical
     VisitWorkspace:
       description: One visit's workspace (#635 W17). Parts the role may not read are left out and named in `unavailable`.
       type: object
@@ -38152,6 +38674,10 @@ components:
             $ref: '#/components/schemas/NoteSectionText'
           description: Changed sections, by `id`.
           x-phi: clinical
+        procedureDetails:
+          $ref: '#/components/schemas/ProcedureDetails'
+          description: Procedure notes only (#635 W9).
+          x-phi: clinical
     AddendumCreate:
       description: 'Body to add an addendum to a signed note (inventory #80).'
       type: object
@@ -38650,6 +39176,277 @@ components:
             - type: 'null'
           description: Last day. Set it to end the rule. Send `null` to clear it.
           x-phi: none
+    NoteKind:
+      description: 'A note''s kind for the previous-notes filter (#635 W4): progress 11506-3, history and physical 34117-2, procedure 28570-0, discharge 18842-5, nursing 34746-8, or a record from outside.'
+      type: string
+      enum:
+        - progress
+        - history-and-physical
+        - procedure
+        - discharge
+        - nursing
+        - outside
+    NoteSource:
+      description: Where a note comes from (#635 W4).
+      type: object
+      additionalProperties: false
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          enum:
+            - internal
+            - outside
+          description: '`internal` (written here) or `outside` (received from another organization).'
+          x-phi: none
+        name:
+          type: string
+          maxLength: 200
+          description: The sending organization, for an outside record.
+          x-phi: none
+        documentId:
+          $ref: '#/components/schemas/Id'
+          description: The outside record's document, which it opens as.
+          x-phi: internal-id
+    PatientNote:
+      description: A note in the patient's previous-notes list, without its text (#635 W4). An outside record is always `final`, `not-required` and not AI-assisted; its author is given only when it names a clinician we know.
+      type: object
+      required:
+        - id
+        - noteType
+        - title
+        - status
+        - cosignStatus
+        - aiAssisted
+        - updatedAt
+        - source
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Note ID; for an outside record, its document's ID.
+          x-phi: internal-id
+        noteType:
+          $ref: '#/components/schemas/CodeableConcept'
+          description: Note type, LOINC (e.g. 11506-3 progress note, 34746-8 nurse note).
+          x-phi: clinical
+        title:
+          type: string
+          maxLength: 300
+          description: Title.
+          x-phi: clinical
+        status:
+          $ref: '#/components/schemas/NoteStatus'
+          description: Draft, signed, amended or entered in error.
+          x-phi: none
+        cosignStatus:
+          $ref: '#/components/schemas/CosignStatus'
+          description: Co-signature state.
+          x-phi: none
+        author:
+          $ref: '#/components/schemas/ClinicianRef'
+          description: Author. Absent for an outside record that names no clinician.
+          x-phi: none
+        aiAssisted:
+          type: boolean
+          description: True when any section came from an AI draft (D70).
+          x-phi: none
+        signedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it was signed. Absent for a draft and for an outside record.
+          x-phi: none
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: Last change; for an outside record, the document's own date.
+          x-phi: none
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: Its visit; absent for an outside record.
+          x-phi: internal-id
+        encounterDate:
+          $ref: '#/components/schemas/Date'
+          description: The visit's date in the facility's time zone (D40).
+          x-phi: clinical
+        kind:
+          $ref: '#/components/schemas/NoteKind'
+          description: The note's kind. Absent for another type of note, which is listed only without a kind filter.
+          x-phi: none
+        source:
+          $ref: '#/components/schemas/NoteSource'
+          description: Where the note comes from.
+          x-phi: none
+    PatientNoteList:
+      description: One page of a patient's notes, newest first.
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PatientNote'
+          description: The items on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    FlowsheetKind:
+      description: 'A flowsheet (#635 W8): the NIH Stroke Scale or the Glasgow Coma Scale.'
+      type: string
+      enum:
+        - nihss
+        - gcs
+    FlowsheetItem:
+      description: 'One scored item of an assessment. NIHSS items (LOINC, highest score): 70184-7 level of consciousness (3), 70185-4 LOC questions (2), 70186-2 LOC commands (2), 70187-0 best gaze (2), 70188-8 visual (3), 70189-6 facial palsy (3), 70190-4 motor left arm (4), 70967-5 motor right arm (4), 70191-2 motor left leg (4), 70968-3 motor right leg (4), 70192-0 limb ataxia (2), 70193-8 sensory (2), 70194-6 best language (3), 70195-3 dysarthria (2), 70196-1 extinction and inattention (2). GCS items (lowest to highest): 9267-6 eye (1–4), 9270-0 verbal (1–5), 9268-4 motor (1–6).'
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - value
+      properties:
+        code:
+          type: string
+          maxLength: 20
+          description: The item's LOINC code.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 120
+          description: The item's name. The server sets it; a name in a request is ignored.
+          x-phi: none
+        value:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 6
+          description: Its score.
+          x-phi: clinical
+    FlowsheetEntry:
+      description: A recorded NIHSS or GCS assessment (#635 W8).
+      type: object
+      required:
+        - id
+        - patientId
+        - encounterId
+        - flowsheet
+        - effectiveAt
+        - total
+        - recordedBy
+        - status
+        - version
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Entry ID.
+          x-phi: internal-id
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: Patient ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: The visit.
+          x-phi: internal-id
+        flowsheet:
+          $ref: '#/components/schemas/FlowsheetKind'
+          x-phi: none
+        effectiveAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it was assessed.
+          x-phi: clinical
+        total:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 42
+          description: The total.
+          x-phi: clinical
+        items:
+          type: array
+          maxItems: 15
+          items:
+            $ref: '#/components/schemas/FlowsheetItem'
+          description: The items, when recorded.
+          x-phi: clinical
+        recordedBy:
+          $ref: '#/components/schemas/StaffRef'
+          description: Who recorded it.
+          x-phi: none
+        status:
+          type: string
+          enum:
+            - final
+            - entered-in-error
+          description: Its status.
+          x-phi: none
+        version:
+          type: string
+          pattern: ^"[^"]{1,126}"$
+          maxLength: 128
+          description: Opaque version of the entry (its `ETag`). Send it unchanged as `If-Match` to mark it entered in error, so a list needs no read of each entry.
+          x-phi: none
+    FlowsheetEntryList:
+      description: One page of flowsheet entries, newest first.
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/FlowsheetEntry'
+          description: The items on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    FlowsheetEntryCreate:
+      description: One NIHSS or GCS assessment (#635 W8).
+      type: object
+      additionalProperties: false
+      required:
+        - flowsheet
+        - effectiveAt
+        - total
+      properties:
+        flowsheet:
+          $ref: '#/components/schemas/FlowsheetKind'
+          x-phi: none
+        effectiveAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it was assessed.
+          x-phi: clinical
+        total:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 42
+          description: The total (NIHSS 0–42, GCS 3–15).
+          x-phi: clinical
+        items:
+          type: array
+          maxItems: 15
+          items:
+            $ref: '#/components/schemas/FlowsheetItem'
+          description: Optional items, each at most once; their sum must equal the total. An NIHSS item left out counts as 0 (an untestable item is left out). GCS takes all three items or none.
+          x-phi: clinical
+    FlowsheetEntryEnteredInError:
+      description: Marking a flowsheet entry entered in error.
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          description: Why.
+          x-phi: clinical
+          minLength: 3
     TimelineEntryType:
       description: 'Kind of record on the timeline. An extensible enum (API_STANDARDS §6.5): later batches add kinds, so screens show an unknown kind as a generic record. `medication`, `result` and `document` appear once their batches exist.'
       type: string
