@@ -2272,7 +2272,7 @@ export const getCreateImagingAnalysisUrl = () => {
 }
 
 /**
- * "Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`); nothing is written to the chart, a note or an order. The models run only in the separate `shri-imaging-ai` container (CPU, one job at a time); the job is queued and `Location` points to its operation. On the demo host a case that takes over 10 minutes uses a result computed ahead of time (`precomputed`), and the screen shows "queued" meanwhile. Every run is audited (`ai`). Without the container, `503`.
+ * "Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`); nothing is written to the chart, a note or an order. The models run only in the separate `shri-imaging-ai` container (CPU, one job at a time); the job is queued and `Location` points to its operation. On the demo host a case that takes over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is in place, and the screen then labels it "Precomputed result (demo)", never as a live run. Every run is audited (`ai`). Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the screens hide the action and the results from it. Without the container, or without its model for the `kind` asked for, `503`.
  * @summary Run a stroke CT analysis
  */
 export const createImagingAnalysis = async (imagingAnalysisCreate: ImagingAnalysisCreate,
@@ -2362,7 +2362,7 @@ export const getListImagingAnalysesUrl = (params: ListImagingAnalysesParams,) =>
 }
 
 /**
- * The stroke CT analyses of one imaging study, newest first (D133). Each carries the research-use notice.
+ * The stroke CT analyses of one imaging study, newest first (D133). Not shown to a role `imaging-analysis` is switched off for (D125). Each carries the research-use notice.
  * @summary List a study's analyses
  */
 export const listImagingAnalyses = async (params: ListImagingAnalysesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listImagingAnalysesResponse> => {
@@ -2425,7 +2425,7 @@ export const getGetImagingAnalysisUrl = (imagingAnalysisId: Id,) => {
 }
 
 /**
- * One stroke CT analysis with its provenance (model, version, license, runtime), its findings, the viewer overlay and the research-use notice (D133).
+ * One stroke CT analysis with its provenance (model, version, license, runtime), its findings, the viewer overlay and the research-use notice (D133). Not shown to a role `imaging-analysis` is switched off for (D125).
  * @summary Get a stroke CT analysis
  */
 export const getImagingAnalysis = async (imagingAnalysisId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getImagingAnalysisResponse> => {

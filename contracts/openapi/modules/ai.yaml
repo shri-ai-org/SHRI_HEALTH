@@ -2557,8 +2557,11 @@ paths:
         use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`);
         nothing is written to the chart, a note or an order. The models run only in the separate `shri-imaging-ai` container
         (CPU, one job at a time); the job is queued and `Location` points to its operation. On the demo host a case that takes
-        over 10 minutes uses a result computed ahead of time (`precomputed`), and the screen shows "queued" meanwhile. Every
-        run is audited (`ai`). Without the container, `503`.'
+        over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is
+        in place, and the screen then labels it "Precomputed result (demo)", never as a live run. Every run is audited (`ai`).
+        Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied`
+        and the screens hide the action and the results from it. Without the container, or without its model for the `kind`
+        asked for, `503`.'
       x-permission: imaging-analyses:create
       x-audit:
         action: C
@@ -2621,9 +2624,9 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         "403":
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `imaging-analyses:create`); `break-glass-required` (a restricted
-            chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header
-            or Origin).
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:create`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         "404":
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such imaging study in this clinic or the user's facilities).
@@ -2644,7 +2647,8 @@ paths:
           description: 500. `internal-error` (unexpected error).
         "503":
           $ref: ../components/responses/ServiceUnavailable.yaml
-          description: 503. `service-unavailable` (the imaging analysis container isn't configured on this server).
+          description: 503. `service-unavailable` (the imaging analysis container isn't configured on this server, or has
+            no model for this `kind` yet).
     get:
       tags: *a1
       x-owner: vimal
@@ -2652,7 +2656,8 @@ paths:
       x-release: P1
       operationId: listImagingAnalyses
       summary: List a study's analyses
-      description: The stroke CT analyses of one imaging study, newest first (D133). Each carries the research-use notice.
+      description: The stroke CT analyses of one imaging study, newest first (D133). Not shown to a role `imaging-analysis`
+        is switched off for (D125). Each carries the research-use notice.
       x-permission: imaging-analyses:read
       x-audit:
         action: R
@@ -2715,8 +2720,9 @@ paths:
         "401": *a2
         "403":
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `imaging-analyses:read`); `break-glass-required` (a restricted
-            chart, without a break-glass grant or care-team membership, D37).
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:read`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37).
         "404":
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such imaging study in this clinic or the user's facilities).
@@ -2739,7 +2745,7 @@ paths:
       operationId: getImagingAnalysis
       summary: Get a stroke CT analysis
       description: One stroke CT analysis with its provenance (model, version, license, runtime), its findings, the viewer
-        overlay and the research-use notice (D133).
+        overlay and the research-use notice (D133). Not shown to a role `imaging-analysis` is switched off for (D125).
       x-permission: imaging-analyses:read
       x-audit:
         action: R
@@ -2793,8 +2799,9 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         "403":
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `imaging-analyses:read`); `break-glass-required` (a restricted
-            chart, without a break-glass grant or care-team membership, D37).
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:read`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37).
         "404":
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such analysis in this clinic or the user's facilities).
@@ -2881,9 +2888,9 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         "403":
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `imaging-analyses:create`); `break-glass-required` (a restricted
-            chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header
-            or Origin).
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:create`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         "404":
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such analysis in this clinic or the user's facilities).
@@ -2920,8 +2927,8 @@ components:
         draft), `chart-summary` (AI-02 and the Copilot), `medication-assistance` (the Copilot''s medication explanations,
         D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). `history-search` (patient
         search by history, D125: the translation and the search). `assistant` (the assistant bubble, D128; set per role).
-        An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68), so screens show an unknown value
-        as it is.'
+        `imaging-analysis` (stroke CT analysis, research use only, D133; set per role). An extensible enum (API_STANDARDS
+        §6.5): the P1 batches add their features (D68), so screens show an unknown value as it is.'
       type: string
       maxLength: 64
       x-extensible-enum:
@@ -2931,6 +2938,7 @@ components:
       - order-suggestion
       - history-search
       - assistant
+      - imaging-analysis
     AiConfidence:
       description: 'The qualitative confidence band every AI output carries (FRS §3.4; D70): `high`, `medium` or `low`. Never
         a number.'
@@ -3628,6 +3636,7 @@ components:
           - order-suggestion
           - history-search
           - assistant
+          - imaging-analysis
           description: The feature.
           x-phi: none
         enabled:
@@ -3649,9 +3658,9 @@ components:
             type: string
             pattern: ^[A-Z]{2,4}$
             maxLength: 4
-          description: The roles to turn the feature on for (D125, D128). For `history-search` and `assistant`; when absent
-            the current roles are kept. At least one role (to turn the feature off for everyone, set `enabled` to false, with
-            a reason). A role left out is off for it; the server enforces it on every request.
+          description: The roles to turn the feature on for (D125, D128). For `history-search`, `assistant` and `imaging-analysis`;
+            when absent the current roles are kept. At least one role (to turn the feature off for everyone, set `enabled`
+            to false, with a reason). A role left out is off for it; the server enforces it on every request.
           x-phi: none
     AiSettingsUpdate:
       description: 'Body to change the AI settings (inventory #115). Features left out keep their setting.'
@@ -4958,7 +4967,8 @@ components:
           x-phi: none
         precomputed:
           type: boolean
-          description: True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133).
+          description: True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). The screen
+            labels it "Precomputed result (demo)".
           x-phi: none
         requestedAt:
           $ref: ../components/schemas/Timestamp.yaml
