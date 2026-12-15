@@ -153,3 +153,25 @@ def test_links_and_oversized_files_are_refused(jobs: ij.ImagingJobs, root: Path)
     finish(root, big, {**DONE, "note": "x" * ij.MAX_RESULT_BYTES})
     with pytest.raises(ij.BadResult):
         jobs.result(big, "bleed")
+
+
+def test_a_folder_swapped_for_a_link_is_refused(jobs: ij.ImagingJobs, root: Path,
+                                                tmp_path_factory: pytest.TempPathFactory) -> None:
+    """The runner's side of the volume can't send a read, a write or a removal elsewhere."""
+    job, outside = uuid4(), tmp_path_factory.mktemp("outside")
+    (outside / "result.json").write_text(json.dumps({"jobId": str(job), **DONE}))
+    (outside / "seg.dcm").write_bytes(b"elsewhere")
+    (root / "out" / str(job)).symlink_to(outside, target_is_directory=True)
+    assert jobs.status(job) == "missing"
+    with pytest.raises(ij.BadResult):
+        jobs.result(job, "bleed")
+    with pytest.raises(OSError):
+        jobs.overlay(job)
+    jobs.clear(job)
+    assert (outside / "result.json").is_file()
+
+    (root / "in").rmdir()
+    (root / "in").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ij.JobsUnavailable):
+        jobs.submit(job, "bleed", [b"x"])
+    assert sorted(p.name for p in outside.iterdir()) == ["result.json", "seg.dcm"]

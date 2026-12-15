@@ -9,9 +9,11 @@ and deletes the job's images itself.
 behind it, means "not configured": the API answers ``503``. The runner says which models it has in
 ``ready.json``; until it does, only the bleed models are assumed.
 
-What the runner writes is checked, not trusted: sizes are limited, links are never followed, and
-only known fields with the right types are read. Nothing here logs a job's content. All of it is
-blocking file work, so callers run it in a thread.
+What the runner writes is checked, not trusted: sizes are limited, only known fields with the
+right types are read, and links are never followed. Every folder below the volume is opened from
+the one above it (``_folder``), so a folder swapped for a link is refused, for reading and for
+writing. Nothing here logs a job's content. All of it is blocking file work, so callers run it in
+a thread.
 """
 
 from __future__ import annotations
@@ -22,7 +24,8 @@ import os
 import re
 import shutil
 import stat
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -53,6 +56,7 @@ FAILED = "The analysis did not finish."
 
 MAX_RESULT_BYTES = 64 * 1024
 MAX_OVERLAY_BYTES = 256 * 1024 * 1024
+_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _UID = re.compile(r"^[0-2](\.(0|[1-9][0-9]*))+$")
 
 
@@ -87,18 +91,35 @@ class ImagingJobs:
     def __init__(self, root: Path) -> None:
         self._root = root
 
+    @contextmanager
+    def _folder(self, *names: str) -> Iterator[int]:
+        """A folder of the volume, opened step by step from its root, never through a link."""
+        handle = os.open(self._root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for name in names:
+                inner = os.open(name, _FOLDER, dir_fd=handle)
+                os.close(handle)
+                handle = inner
+            yield handle
+        finally:
+            os.close(handle)
+
     # ------------------------------------------------------------------------------- writing
     def require(self, kind: Kind) -> None:
         """Refuses when the runner isn't there (it makes ``in/`` when it starts) or lacks the
         kind's model."""
-        if not (self._root / "in").is_dir():
-            raise JobsUnavailable("the imaging container is not running")
+        try:
+            with self._folder("in"):
+                pass
+        except OSError as absent:
+            raise JobsUnavailable("the imaging container is not running") from absent
         if MODEL_FOR[kind] not in self._models():
             raise JobsUnavailable(f"no model for {kind}")
 
     def _models(self) -> set[str]:
         try:
-            said = json.loads(_read(self._root / "ready.json", MAX_RESULT_BYTES))
+            with self._folder() as root:
+                said = json.loads(_read(root, "ready.json", MAX_RESULT_BYTES))
         except (OSError, ValueError, BadResult):
             return {"cerebral_bleed", "blast_ct"}
         models = said.get("models") if isinstance(said, dict) else None
@@ -111,40 +132,48 @@ class ImagingJobs:
         self.require(kind)
         if self.status(job_id) != "missing":
             return
-        staging, ready = self._root / "in" / f".{job_id}", self._root / "in" / str(job_id)
-        shutil.rmtree(staging, ignore_errors=True)  # a half-written job from a stopped request
-        try:
-            (staging / "series").mkdir(parents=True)
-            count = 0
-            for count, data in enumerate(slices, start=1):
-                (staging / "series" / f"{count:06d}.dcm").write_bytes(data)
-            if not count:
-                raise ValueError("a job needs at least one slice")
-            job: dict[str, Any] = {"jobId": str(job_id), "model": MODEL_FOR[kind]}
-            if scan_interval_seconds is not None:
-                job["scanIntervalSeconds"] = scan_interval_seconds
-            (staging / "job.json").write_text(json.dumps(job), encoding="utf-8")
-            os.rename(staging, ready)
-        except BaseException:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise
+        job: dict[str, Any] = {"jobId": str(job_id), "model": MODEL_FOR[kind]}
+        if scan_interval_seconds is not None:
+            job["scanIntervalSeconds"] = scan_interval_seconds
+        hidden = f".{job_id}"
+        with self._folder("in") as inbox:
+            shutil.rmtree(hidden, ignore_errors=True, dir_fd=inbox)  # from a stopped request
+            try:
+                os.mkdir(hidden, dir_fd=inbox)
+                with self._folder("in", hidden) as staging:
+                    os.mkdir("series", dir_fd=staging)
+                    count = 0
+                    with self._folder("in", hidden, "series") as series:
+                        for count, data in enumerate(slices, start=1):
+                            _write(series, f"{count:06d}.dcm", data)
+                    if not count:
+                        raise ValueError("a job needs at least one slice")
+                    _write(staging, "job.json", json.dumps(job).encode())
+                os.rename(hidden, str(job_id), src_dir_fd=inbox, dst_dir_fd=inbox)
+            except BaseException:
+                shutil.rmtree(hidden, ignore_errors=True, dir_fd=inbox)
+                raise
 
     # ------------------------------------------------------------------------------- reading
     def status(self, job_id: UUID) -> Literal["missing", "queued", "running", "finished"]:
         """Where the job stands. The runner moves it from in/ to work/ to out/, so the places are
         looked at in that order and a job between two looks is still found."""
-        name = str(job_id)
-        for folder, state in (("in", "queued"), ("work", "running"), ("out", "finished")):
-            if (self._root / folder / name).is_dir():
-                return state  # type: ignore[return-value]
+        places: tuple[tuple[str, Literal["queued", "running", "finished"]], ...] = (
+            ("in", "queued"), ("work", "running"), ("out", "finished"))
+        for folder, state in places:
+            try:
+                with self._folder(folder, str(job_id)):
+                    return state
+            except OSError:
+                continue
         return "missing"
 
     def result(self, job_id: UUID, kind: Kind) -> JobResult:
         """The finished job's result. A failure stays a failure, and so does a result that
         breaks the interface: neither is ever shown as "no bleed"."""
         try:
-            said = json.loads(_read(self._root / "out" / str(job_id) / "result.json",
-                                    MAX_RESULT_BYTES))
+            with self._folder("out", str(job_id)) as out:
+                said = json.loads(_read(out, "result.json", MAX_RESULT_BYTES))
         except (OSError, ValueError) as unreadable:
             raise BadResult("result.json can't be read") from unreadable
         if not isinstance(said, dict) or said.get("jobId") != str(job_id):
@@ -168,22 +197,32 @@ class ImagingJobs:
     def overlay(self, job_id: UUID) -> bytes | None:
         """The DICOM segmentation for the viewer, when the runner made one."""
         try:
-            return _read(self._root / "out" / str(job_id) / "seg.dcm", MAX_OVERLAY_BYTES)
+            with self._folder("out", str(job_id)) as out:
+                return _read(out, "seg.dcm", MAX_OVERLAY_BYTES)
         except FileNotFoundError:
             return None
 
     def clear(self, job_id: UUID) -> None:
         """Removes a finished job once its result is stored."""
-        shutil.rmtree(self._root / "out" / str(job_id), ignore_errors=True)
+        with self._folder("out") as out:
+            shutil.rmtree(str(job_id), ignore_errors=True, dir_fd=out)
 
 
-def _read(path: Path, limit: int) -> bytes:
-    """A regular file of at most ``limit`` bytes, never through a link."""
-    handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+def _write(folder: int, name: str, data: bytes) -> None:
+    """A new file in an open folder; it never replaces or follows anything already there."""
+    handle = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
+                     dir_fd=folder)
+    with os.fdopen(handle, "wb") as f:
+        f.write(data)
+
+
+def _read(folder: int, name: str, limit: int) -> bytes:
+    """A regular file of at most ``limit`` bytes in an open folder, never through a link."""
+    handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     with os.fdopen(handle, "rb") as f:
         about = os.fstat(f.fileno())
         if not stat.S_ISREG(about.st_mode) or about.st_size > limit:
-            raise BadResult(f"{path.name} is not a file of a usable size")
+            raise BadResult(f"{name} is not a file of a usable size")
         return f.read(limit)
 
 
