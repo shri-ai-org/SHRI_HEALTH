@@ -36,9 +36,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import access as core_access
 from app.core import audit as core_audit
 from app.core.deps import CurrentUser, require, tenant_db
+from app.core.errors import ValidationFailed, field_error
 
 from . import (
     ai_answer,
+    comparison,
     order_service,
     partner_bridge,  # noqa: F401  (registers the lab builder and send hooks with core)
     referral_service,
@@ -118,6 +120,30 @@ async def list_imaging_reports(
     items, next_cursor = await service.imaging_reports(db, repo, check, user, patient_id,
                                                        limit=limit, cursor=cursor)
     return schemas.ImagingReportList(items=items, next_cursor=next_cursor)
+
+
+def comparison_repository() -> comparison.ComparisonRepository:
+    return comparison.SqlComparisonRepository()
+
+
+@router.get("/patients/{patientId}/results-comparison", operation_id="getResultsComparison",
+            response_model=schemas.ResultsComparison, response_model_exclude_none=True)
+async def get_results_comparison(
+    user: Annotated[CurrentUser, Depends(require("results:read"))],
+    patient_id: PatientId, db: DB, check: Check,
+    grid: Annotated[comparison.ComparisonRepository, Depends(comparison_repository)],
+    groups: Annotated[str | None, Query(max_length=60,
+                                        pattern=r"^[a-z-]+(,[a-z-]+){0,3}$")] = None,
+    columns: Annotated[int, Query(ge=1, le=12)] = 6, before: Cursor = None,
+) -> schemas.ResultsComparison:
+    chosen = None
+    if groups is not None:
+        names = groups.split(",")
+        if len(set(names)) != len(names) or not set(names) <= set(comparison.GROUPS):
+            raise ValidationFailed(errors=[field_error("query", "/groups", "not-allowed-value")])
+        chosen = [g for g in comparison.GROUPS if g in names]
+    return await service.results_comparison(db, grid, check, user, patient_id, groups=chosen,
+                                            columns=columns, before=before)
 
 
 # --------------------------------------------------------------------------- the compendium

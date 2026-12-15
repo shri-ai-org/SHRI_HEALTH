@@ -3,13 +3,13 @@ reads of results and reports, the compendium, and orders. Request bodies the con
 (`additionalProperties: false`) forbid unknown fields."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field, StringConstraints
 
-from ..encounters.schemas import ClinicianRef, Closed, CodeableConcept, Out, Quantity
+from ..encounters.schemas import ClinicianRef, Closed, CodeableConcept, Coding, Out, Quantity
 
 ReportStatus = Literal["final", "amended", "corrected", "appended"]
 ObservationStatus = Literal["final", "amended", "corrected"]
@@ -188,3 +188,48 @@ class ReferralCreate(Closed):
 class ReferralStatusUpdate(Closed):
     status: Literal["scheduled", "completed", "cancelled"]
     note: Note | None = None
+
+
+# ------------------------------------------------------------------ results comparison (W5)
+ResultGroupKind = Literal["hematology", "chemistry", "other-lab", "imaging"]
+
+
+class ResultColumn(Out):
+    key: Annotated[str, Field(max_length=40)]
+    collected_on: date
+    collected_at: datetime
+
+
+class ResultCell(Out):
+    column_key: Annotated[str, Field(max_length=40)]
+    report_id: UUID
+    observation_id: UUID | None = None
+    value: Quantity | None = None
+    value_text: Annotated[str, Field(max_length=200)] | None = None
+    interpretation: Interpretation | None = None
+    status: ReportStatus | None = None
+    unit_differs: bool | None = None
+    more_on_day: Annotated[int, Field(ge=1, le=50)] | None = None
+    impression: Annotated[str, Field(max_length=200)] | None = None
+    imaging_study_id: UUID | None = None
+    image_count: Annotated[int, Field(ge=0, le=3)] | None = None
+
+
+class ResultRow(Out):
+    code: Coding
+    unit: Annotated[str, Field(max_length=40)] | None = None
+    reference_range: ReferenceRange | None = None
+    cells: Annotated[list[ResultCell], Field(max_length=12)]
+
+
+class ResultGroup(Out):
+    group: ResultGroupKind
+    label: Annotated[str, Field(max_length=60)]
+    rows: Annotated[list[ResultRow], Field(max_length=500)]
+
+
+class ResultsComparison(Out):
+    patient_id: UUID
+    columns: Annotated[list[ResultColumn], Field(max_length=12)]
+    groups: Annotated[list[ResultGroup], Field(max_length=4)]
+    next_columns: str | None = None
