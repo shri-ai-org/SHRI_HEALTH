@@ -21,6 +21,8 @@ enum:
   - booking-conflict
   - possible-duplicate
   - duplicate-order
+  - patient-mismatch
+  - duplicate-study
   - patient-merged
   - idempotency-request-in-progress
   - feature-disabled

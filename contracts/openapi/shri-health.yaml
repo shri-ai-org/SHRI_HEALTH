@@ -93,6 +93,9 @@ tags:
   description: Patient portal, under /portal (P1; D83-D89). The patient comes from the portal session, never the request;
     each operation keeps its owning module's x-owner.
   x-owner: vimal
+- name: imaging
+  description: Imaging studies (DICOM) on the chart, their import, and the DICOMweb proxy the viewer reads (D132).
+  x-owner: vimal
 paths:
   /auth/login:
     $ref: 'modules/platform.yaml#/paths/~1auth~1login'
@@ -322,6 +325,14 @@ paths:
     $ref: 'modules/encounters.yaml#/paths/~1cosign-rules'
   /cosign-rules/{cosignRuleId}:
     $ref: 'modules/encounters.yaml#/paths/~1cosign-rules~1{cosignRuleId}'
+  /patients/{patientId}/notes:
+    $ref: 'modules/encounters.yaml#/paths/~1patients~1{patientId}~1notes'
+  /patients/{patientId}/flowsheet-entries:
+    $ref: 'modules/encounters.yaml#/paths/~1patients~1{patientId}~1flowsheet-entries'
+  /encounters/{encounterId}/flowsheet-entries:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1flowsheet-entries'
+  /flowsheet-entries/{entryId}/entered-in-error:
+    $ref: 'modules/encounters.yaml#/paths/~1flowsheet-entries~1{entryId}~1entered-in-error'
   /patients/{patientId}/timeline:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1timeline'
   /patients/{patientId}/care-gaps:
@@ -378,6 +389,22 @@ paths:
     $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}~1entered-in-error'
   /patients/{patientId}/results-comparison:
     $ref: 'modules/orders.yaml#/paths/~1patients~1{patientId}~1results-comparison'
+  /patients/{patientId}/imaging-studies:
+    $ref: 'modules/imaging.yaml#/paths/~1patients~1{patientId}~1imaging-studies'
+  /patients/{patientId}/imaging-study-imports:
+    $ref: 'modules/imaging.yaml#/paths/~1patients~1{patientId}~1imaging-study-imports'
+  /imaging-studies/{imagingStudyId}:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}'
+  /imaging-studies/{imagingStudyId}/entered-in-error:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1entered-in-error'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies~1{studyInstanceUid}~1series'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/metadata:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies~1{studyInstanceUid}~1series~1{seriesInstanceUid}~1metadata'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/instances/{sopInstanceUid}/frames/{frameList}:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies~1{studyInstanceUid}~1series~1{seriesInstanceUid}~1instances~1{sopInstanceUid}~1frames~1{frameList}'
   /patients/{patientId}/allergies:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1allergies'
   /patients/{patientId}/allergies/{allergyId}:
@@ -767,6 +794,10 @@ components:
       $ref: 'components/examples/ProblemInvalidCursor.yaml'
     ProblemPatientMerged:
       $ref: 'components/examples/ProblemPatientMerged.yaml'
+    ProblemPatientMismatch:
+      $ref: 'components/examples/ProblemPatientMismatch.yaml'
+    ProblemDuplicateStudy:
+      $ref: 'components/examples/ProblemDuplicateStudy.yaml'
     ProblemBreakGlassRequired:
       $ref: 'components/examples/ProblemBreakGlassRequired.yaml'
     ProblemConflictPossibleDuplicate:

@@ -555,6 +555,17 @@
    "path": "/api/v1/ai/imaging-analyses",
    "permission": "imaging-analyses:create"
   },
+  "createImagingStudyImport": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "patientId"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/patients/{patientId}/imaging-study-imports",
+   "permission": "imaging-studies:import"
+  },
   "createLabAccount": {
    "audit": {
     "action": "C",
@@ -1134,6 +1145,17 @@
    "method": "GET",
    "path": "/api/v1/ai/imaging-analyses/{imagingAnalysisId}",
    "permission": "imaging-analyses:read"
+  },
+  "getImagingStudy": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}",
+   "permission": "imaging-studies:read"
   },
   "getInboxItem": {
    "audit": {
@@ -1878,6 +1900,17 @@
    "path": "/api/v1/fee-schedules",
    "permission": "practice-setup:read"
   },
+  "listFlowsheetEntries": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/flowsheet-entries",
+   "permission": "vitals:read"
+  },
   "listImagingAnalyses": {
    "audit": {
     "action": "R",
@@ -2079,6 +2112,17 @@
    "path": "/api/v1/patients/{patientId}/identifiers",
    "permission": "patients:read"
   },
+  "listPatientImagingStudies": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/imaging-studies",
+   "permission": "imaging-studies:read"
+  },
   "listPatientMerges": {
    "audit": {
     "action": "R",
@@ -2089,6 +2133,17 @@
    "method": "GET",
    "path": "/api/v1/patient-merges",
    "permission": "patient-merges:read"
+  },
+  "listPatientNotes": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/notes",
+   "permission": "notes:read"
   },
   "listPatientNurseCommunications": {
    "audit": {
@@ -2518,6 +2573,28 @@
    "path": "/api/v1/patients/{patientId}/family-history/{familyHistoryId}/entered-in-error",
    "permission": "family-history:entered-in-error"
   },
+  "markFlowsheetEntryEnteredInError": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/flowsheet-entries/{entryId}/entered-in-error",
+   "permission": "vitals:entered-in-error"
+  },
+  "markImagingStudyEnteredInError": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}/entered-in-error",
+   "permission": "imaging-studies:entered-in-error"
+  },
   "markNoteEnteredInError": {
    "audit": {
     "action": "E",
@@ -2682,6 +2759,17 @@
    "method": "POST",
    "path": "/api/v1/patients/{patientId}/consents",
    "permission": "consents:create"
+  },
+  "recordFlowsheetEntry": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/flowsheet-entries",
+   "permission": "vitals:create"
   },
   "recordMedication": {
    "audit": {
@@ -2914,6 +3002,26 @@
    "path": "/api/v1/patients/{patientId}/restrict",
    "permission": "patients:restrict"
   },
+  "retrieveDicomwebFrames": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/instances/{sopInstanceUid}/frames/{frameList}",
+   "permission": "imaging-studies:read"
+  },
+  "retrieveDicomwebSeriesMetadata": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/metadata",
+   "permission": "imaging-studies:read"
+  },
   "revokePortalInvitation": {
    "audit": {
     "action": "E",
@@ -2945,6 +3053,26 @@
    "method": "GET",
    "path": "/api/v1/codes",
    "permission": "codes:read"
+  },
+  "searchDicomwebSeries": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series",
+   "permission": "imaging-studies:read"
+  },
+  "searchDicomwebStudies": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}/dicomweb/studies",
+   "permission": "imaging-studies:read"
   },
   "searchOrderables": {
    "audit": {
