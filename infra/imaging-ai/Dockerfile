@@ -16,7 +16,8 @@ RUN python -I /tmp/licences/check_python.py && rm -r /tmp/licences
 
 WORKDIR /opt/imaging-ai
 COPY infra/imaging-ai/weights.json infra/imaging-ai/fetch_weights.py ./
-RUN python -I fetch_weights.py weights.json /opt/weights && chmod -R a=rX /opt/weights
+RUN python -I fetch_weights.py weights.json /opt/weights \
+    && touch /opt/weights/pypet/utils/__init__.py && chmod -R a=rX /opt/weights
 
 COPY infra/imaging-ai/runner.py ./
 COPY infra/imaging-ai/tests ./tests
@@ -27,7 +28,8 @@ RUN python -I -m unittest discover -s tests && rm -r tests \
 # The weights are read-only in the image; TotalSegmentator's own config goes to the tmpfs.
 ENV TOTALSEG_WEIGHTS_PATH=/opt/weights/totalseg TOTALSEG_HOME_DIR=/tmp/totalseg \
     BLAST_CT_CACHE_DIR=/opt/weights/blast_ct HOME=/tmp MPLCONFIGDIR=/tmp/mpl \
-    OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 IMAGING_AI_JOBS_DIR=/jobs
+    OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 IMAGING_AI_JOBS_DIR=/jobs \
+    PYPET_DIR=/opt/weights/pypet IMAGING_AI_RESEARCH_DEMO=false
 # /jobs is owned by uid 10001, the API's user too, so the shared volume takes that owner.
 USER 10001
 ENTRYPOINT ["python", "-I", "/opt/imaging-ai/runner.py"]

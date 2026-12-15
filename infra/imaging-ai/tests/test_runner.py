@@ -152,6 +152,35 @@ class JobLoop(unittest.TestCase):
         self.assertEqual(self.result(job_id)["status"], "done")
         self.assertEqual(list((self.root / "work").iterdir()), [])
 
+    def test_perfusion_is_rejected_unrun_off_a_demo_server(self) -> None:
+        job_id = self.add_job(model="perfusion")
+        with mock.patch.object(runner, "child_command", side_effect=AssertionError("ran a model")), \
+                mock.patch.dict("os.environ", {"IMAGING_AI_RESEARCH_DEMO": "false"}):
+            self.assertEqual(runner.run_one(self.root, job_id), "rejected")
+        self.assertEqual(self.result(job_id)["error"], "perfusion-not-enabled")
+
+    def test_perfusion_on_a_demo_server_reports_core_and_at_risk_volumes(self) -> None:
+        ok = FAKE_OK.replace('{"volumeMl": 12.5, "studyInstanceUid": "1.2.3"}',
+                             '{"coreVolumeMl": 14.0, "atRiskVolumeMl": 61.5}')
+        half = FAKE_OK.replace('{"volumeMl": 12.5, "studyInstanceUid": "1.2.3"}', '{"coreVolumeMl": 14.0}')
+        done, failed = self.add_job(model="perfusion"), self.add_job(model="perfusion")
+        with mock.patch.dict("os.environ", {"IMAGING_AI_RESEARCH_DEMO": "true"}):
+            with mock.patch.object(runner, "child_command", fake(ok)):
+                self.assertEqual(runner.run_one(self.root, done), "done")
+            with mock.patch.object(runner, "child_command", fake(half)):
+                self.assertEqual(runner.run_one(self.root, failed), "failed")
+        result = self.result(done)
+        self.assertEqual((result["coreVolumeMl"], result["atRiskVolumeMl"]), (14.0, 61.5))
+        self.assertEqual(result["package"], "PyPeT")
+        self.assertIn("Commons Clause", result["licence"])
+
+    def test_a_bad_scan_interval_is_rejected(self) -> None:
+        for value in (0, 11, "1.4", True):
+            job_id = str(uuid.uuid4())
+            self.add_job(job_id=job_id, body={"jobId": job_id, "model": "perfusion", "scanIntervalSeconds": value})
+            with mock.patch.object(runner, "child_command", side_effect=AssertionError("ran a model")):
+                self.assertEqual(runner.run_one(self.root, job_id), "rejected")
+
 
 try:  # the image has these; a plain Python without them skips the DICOM tests
     import highdicom  # noqa: F401
@@ -209,6 +238,80 @@ class DicomSegmentation(unittest.TestCase):
             frames = runner.mask_frames(sources, bleed, affine)
             self.assertEqual(int(frames.sum()), 1)
             self.assertTrue(frames[1][5, 2])  # slice z=1, row j=5, column i=2
+
+
+
+def synthetic_ctp(folder: Path, positions: int = 3, times: int = 12, size: int = 6) -> None:
+    """A tiny synthetic CT perfusion series (no real person): each pixel's value is 100 * t + z,
+    so the order can be checked; files shuffled on disk, times 1.5 s apart, no temporal index."""
+    study, series, frame = generate_uid(), generate_uid(), generate_uid()
+    order = [(z, t) for t in range(times) for z in range(positions)]
+    for n, (z, t) in enumerate(sorted(order, key=lambda zt: (zt[0] * 7 + zt[1] * 5) % 11)):
+        ds = pydicom.Dataset()
+        ds.file_meta = FileMetaDataset()
+        ds.file_meta.MediaStorageSOPClassUID = CTImageStorage
+        ds.file_meta.MediaStorageSOPInstanceUID = generate_uid()
+        ds.file_meta.TransferSyntaxUID = ExplicitVRLittleEndian
+        ds.SOPClassUID, ds.SOPInstanceUID = CTImageStorage, ds.file_meta.MediaStorageSOPInstanceUID
+        ds.Modality, ds.PatientName, ds.PatientID = "CT", "Synthetic^Perfusion", "SYN-0002"
+        ds.StudyInstanceUID, ds.SeriesInstanceUID, ds.FrameOfReferenceUID = study, series, frame
+        ds.InstanceNumber = n + 1
+        seconds = 36000 + 1.5 * t
+        ds.AcquisitionTime = f"{int(seconds // 3600):02d}{int(seconds % 3600 // 60):02d}{seconds % 60:09.6f}"
+        ds.Rows = ds.Columns = size
+        ds.PixelSpacing, ds.SliceThickness = [0.5, 0.5], 5.0
+        ds.ImageOrientationPatient = [1, 0, 0, 0, 1, 0]
+        ds.ImagePositionPatient = [0.0, 0.0, 5.0 * z]
+        ds.RescaleSlope, ds.RescaleIntercept = 1, -1000
+        ds.SamplesPerPixel, ds.PhotometricInterpretation = 1, "MONOCHROME2"
+        ds.BitsAllocated, ds.BitsStored, ds.HighBit, ds.PixelRepresentation = 16, 16, 15, 0
+        ds.PixelData = numpy.full((size, size), 1000 + 100 * t + z, dtype=numpy.uint16).tobytes()
+        ds.save_as(folder / f"{n:03d}.dcm", enforce_file_format=True)
+
+
+@unittest.skipIf(pydicom is None, "needs the image's pydicom and numpy")
+class Perfusion(unittest.TestCase):
+    def test_the_series_is_read_in_time_and_slice_order_with_its_interval(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            synthetic_ctp(Path(tmp))
+            volume, spacing, interval, _ = runner.read_perfusion_series(Path(tmp), None)
+            self.assertEqual(volume.shape, (12, 3, 6, 6))
+            self.assertAlmostEqual(interval, 1.5, places=3)
+            self.assertEqual(spacing, (0.5, 0.5, 5.0))
+            self.assertEqual(float(volume[4, 2, 0, 0]), 100 * 4 + 2)  # HU after the rescale
+            _, _, given, _ = runner.read_perfusion_series(Path(tmp), 2.0)
+            self.assertEqual(given, 2.0)
+
+    def test_too_few_time_points_is_not_a_perfusion_series(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            synthetic_ctp(Path(tmp), times=5)
+            with self.assertRaises(ValueError):
+                runner.read_perfusion_series(Path(tmp), None)
+
+    def test_core_and_at_risk_volumes_follow_the_thresholds(self) -> None:
+        mask = numpy.ones((1, 20, 20), dtype=numpy.uint8)
+        cbf = numpy.full(mask.shape, 50.0)
+        tmax = numpy.full(mask.shape, 2.0)
+        tmax[0, :5, :] = 8.0           # 100 voxels at risk
+        cbf[0, :2, :] = 10.0           # 40 of them under 30% of 50: core
+        cbf[0, 10, :] = 5.0            # low flow but normally timed: not core
+        labels, core, at_risk = runner.perfusion_volumes(cbf, tmax, mask, 0.5)
+        self.assertEqual((core, at_risk), (20.0, 50.0))
+        self.assertEqual((int((labels == 1).sum()), int((labels == 2).sum())), (40, 60))
+
+    def test_the_large_dimensions_are_reduced_to_pypet_limits(self) -> None:
+        self.assertEqual(runner.spatial_size(512, 512), (250, 250))
+        self.assertEqual(len(runner.pick(320, 25)), 25)
+        self.assertEqual(len(runner.pick(20, 25)), 20)
+
+
+@unittest.skipIf(not Path("/opt/weights/pypet/utils/__init__.py").is_file(), "needs the image's PyPeT")
+class PyPeTInImage(unittest.TestCase):
+    def test_pypet_loads_with_our_settings_and_no_plotting(self) -> None:
+        steps = runner.load_pypet(1.5)
+        self.assertEqual(sorted(steps), ["aif", "ctc", "load", "maps", "mask", "ttp"])
+        self.assertNotIn("viewers", sys.modules)
+        self.assertTrue(Path("/opt/weights/pypet/LICENSE.md").is_file())
 
 
 if __name__ == "__main__":

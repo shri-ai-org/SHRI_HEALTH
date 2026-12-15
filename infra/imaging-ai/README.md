@@ -10,7 +10,7 @@ This is a separate container that runs the stroke CT bleed models: **TotalSegmen
   - TotalSegmentator `v2.0.0-weights`: task 150 (bleed) and task 298 (the 6 mm model that crops the brain first);
   - BLAST-CT's 15 models and its templates, at the commit blast-ct 2.1.0 pins.
 - **User:** it runs as uid 10001, the API's user.
-- **PyPeT (perfusion, the D75 amendment):** not in this image yet; it comes in a follow-up, which reports `coreVolumeMl` and `atRiskVolumeMl` (#647). Until then the API refuses `perfusion`.
+- **PyPeT (CT perfusion, the D75 exception):** six processing modules and the licence from commit `1e8938c2`, fetched by sha256 like the weights, with its licence kept beside them in `/opt/weights/pypet`. Its plotting code isn't fetched. Its one extra package, antspyx 0.6.1 (Apache-2.0, motion correction), is in the lock; with it come numpy 2.4.6 and scipy 1.15.3. **It runs only on a demo server:** the runner rejects a perfusion job unrun (`perfusion-not-enabled`) unless `IMAGING_AI_RESEARCH_DEMO=true`, which only deploy.sh sets, and only with `SHRI_DEMO=true`. It's removed before any pilot (D75 exception).
 
 ## How it runs
 Compose service `imaging-ai`. Locally: `docker compose --profile imaging-ai up imaging-ai`. On a demo host, deploy.sh switches it on with `SHRI_IMAGING_AI=true`, and only when `SHRI_DEMO=true`.
@@ -23,10 +23,11 @@ Compose service `imaging-ai`. Locally: `docker compose --profile imaging-ai up i
 ## The job interface (runner.py)
 Jobs and results are files on the `imaging-ai-jobs` volume, at `/jobs` here.
 
-1. **The AI service writes a job** under a hidden name, `in/.<jobId>/`: a `job.json` (`{"jobId", "model"}`) and a `series/` folder with one DICOM file per slice. It then renames the folder to `in/<jobId>/`.
+1. **The AI service writes a job** under a hidden name, `in/.<jobId>/`: a `job.json` (`{"jobId", "model"}`, and for `perfusion` an optional `scanIntervalSeconds`, 0.2 to 10) and a `series/` folder with one DICOM file per slice. For `perfusion`, the folder holds every slice at every time point (at least 10). Without `scanIntervalSeconds`, the interval comes from the slices' acquisition times. It then renames the folder to `in/<jobId>/`.
 2. **The runner takes it** into `work/`, runs the model in a child process and publishes `out/<jobId>/`:
    - `result.json`, always, and written last;
    - `mask.nii.gz`, when `status` is `done`: the bleed only, 0 or 1, so it always matches `volumeMl` (BLAST-CT's oedema label is left out);
+   - for `perfusion`, `mask.nii.gz` labels 1 = core and 2 = at risk outside the core, on PyPeT's reduced grid (no `seg.dcm` yet);
    - `seg.dcm`, when `status` is `done` and a bleed was found: the same mask as a binary DICOM Segmentation of the input series (highdicom), labelled research use only. The AI service stores it in Orthanc for the viewer overlay (`overlaySeriesUid` in #647).
 3. **The runner deletes the job's images.**
 
@@ -34,7 +35,7 @@ Jobs and results are files on the `imaging-ai-jobs` volume, at `/jobs` here.
 
 `result.json` holds:
 - `status`: `done`, `failed`, `timeout`, `rejected` or `interrupted`, and an `error` code when it isn't `done`;
-- `volumeMl`;
+- `volumeMl` for the bleed models; for `perfusion`, `coreVolumeMl` and `atRiskVolumeMl` (#647). **At risk** is Tmax > 6 s. **Core** is the part of that region where CBF is below 30% of the median CBF of the normally perfused brain. Both are computed on PyPeT's maps before its own normalisation. They're research figures, not RAPID's;
 - `model`, `package`, `modelVersion`, `weights`, `licence`, `researchUseOnly`, `runtimeSeconds`;
 - the input's `studyInstanceUid` and `seriesInstanceUid`;
 - `segSeriesInstanceUid`, when there is a `seg.dcm`.

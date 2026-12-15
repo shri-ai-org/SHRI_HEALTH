@@ -2,10 +2,13 @@
 
 The container has no network. It shares one volume with the API, mounted at /jobs:
 
-    /jobs/in/<jobId>/job.json      {"jobId": "<the same UUID>", "model": "cerebral_bleed" | "blast_ct"}
-    /jobs/in/<jobId>/series/       the head CT series, one DICOM file per slice
+    /jobs/in/<jobId>/job.json      {"jobId": "<the same UUID>", "model": "cerebral_bleed" | "blast_ct"
+                                    | "perfusion", optional "scanIntervalSeconds" for perfusion}
+    /jobs/in/<jobId>/series/       the head CT series, one DICOM file per slice (for perfusion: the
+                                   CT perfusion series, every slice at every time point)
     /jobs/out/<jobId>/result.json  written last; its presence means the job is finished
-    /jobs/out/<jobId>/mask.nii.gz  the bleed mask (bleed labels only, 0/1), when status is "done"
+    /jobs/out/<jobId>/mask.nii.gz  the bleed mask (bleed labels only, 0/1), when status is "done";
+                                   for perfusion, 1 = core and 2 = at risk outside the core
     /jobs/out/<jobId>/seg.dcm      the same mask as a DICOM Segmentation of the input series, when
                                    status is "done" and a bleed was found; result.json names its
                                    segSeriesInstanceUid (the API stores it in Orthanc)
@@ -16,6 +19,9 @@ the runner never sees half a job. The runner takes one job at a time: it moves t
 hidden name and renames it into /jobs/out, then deletes the job's images. `status` is one of
 done, failed, timeout, rejected or interrupted (the runner stopped mid-job). A result is published
 once: a job ID already in /jobs/out keeps its first result, and a broken job never stops the queue.
+
+Perfusion runs PyPeT (CT perfusion maps) under the D75 exception: only on a demo server, where the
+deploy kit sets IMAGING_AI_RESEARCH_DEMO=true; anywhere else a perfusion job is rejected unrun.
 
 Nothing about a job's content is logged: only its ID, model, status and runtime. The model's own
 output is discarded, and failures are reported as fixed codes, never as exception text.
@@ -39,8 +45,19 @@ MODELS: dict[str, dict[str, str]] = json.loads((HERE / "weights.json").read_text
 JOB_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MAX_JOB_FILE = 4096
 # What the model's child process may report, with its type; anything else in measure.json is dropped.
-MEASURE_KEYS: dict[str, tuple[type, ...]] = {"volumeMl": (int, float), "studyInstanceUid": (str,),
+MEASURE_KEYS: dict[str, tuple[type, ...]] = {"volumeMl": (int, float), "coreVolumeMl": (int, float),
+                                              "atRiskVolumeMl": (int, float), "studyInstanceUid": (str,),
                                               "seriesInstanceUid": (str,), "segSeriesInstanceUid": (str,)}
+# The volumes each model must report (#647): the bleed models one, perfusion two.
+REQUIRED_VOLUMES = {"cerebral_bleed": ("volumeMl",), "blast_ct": ("volumeMl",),
+                    "perfusion": ("coreVolumeMl", "atRiskVolumeMl")}
+# Perfusion (PyPeT on the CT perfusion maps): at risk where Tmax > 6 s; core where, inside that
+# region, CBF is below 30% of the median CBF of the normally perfused brain (Tmax <= 6 s).
+TMAX_AT_RISK_S = 6.0
+CORE_RELATIVE_CBF = 0.30
+# PyPeT's own size limits (load_and_preprocess.downsample_image); the series is reduced to them
+# while it is read, so a large perfusion study fits in memory.
+PERFUSION_LIMITS = {"t": 100, "z": 25, "y": 250, "x": 250}
 OUTPUT_FILES = ("mask.nii.gz", "seg.dcm")
 POLL_SECONDS = 2.0
 # Labels that count as bleed: TotalSegmentator cerebral_bleed has one (intracranial haemorrhage);
@@ -72,8 +89,12 @@ def next_job(root: Path) -> str | None:
     return min(ready, key=lambda p: p.stat().st_mtime).name if ready else None
 
 
-def read_job(work: Path, job_id: str) -> str | None:
-    """The job's model, or None when job.json is missing, too big or doesn't match its folder."""
+def research_demo() -> bool:
+    return os.environ.get("IMAGING_AI_RESEARCH_DEMO", "false") == "true"
+
+
+def load_job(work: Path, job_id: str) -> dict[str, Any] | None:
+    """job.json, or None when it is missing, too big, malformed or doesn't match its folder."""
     path = work / "job.json"
     try:
         if path.stat().st_size > MAX_JOB_FILE:
@@ -85,10 +106,20 @@ def read_job(work: Path, job_id: str) -> str | None:
         return None
     if not (work / "series").is_dir():
         return None
-    return str(job["model"])
+    interval = job.get("scanIntervalSeconds")
+    if interval is not None and (isinstance(interval, bool) or not isinstance(interval, (int, float))
+                                 or not 0.2 <= interval <= 10.0):
+        return None
+    return job
 
 
-def read_measure(path: Path) -> dict[str, Any] | None:
+def read_job(work: Path, job_id: str) -> str | None:
+    """The job's model, or None when job.json is missing, too big or doesn't match its folder."""
+    job = load_job(work, job_id)
+    return None if job is None else str(job["model"])
+
+
+def read_measure(path: Path, model: str = "cerebral_bleed") -> dict[str, Any] | None:
     """The child's measurements, or None when measure.json is missing, too big or malformed."""
     try:
         if path.stat().st_size > MAX_JOB_FILE:
@@ -98,9 +129,10 @@ def read_measure(path: Path) -> dict[str, Any] | None:
         return None
     if not isinstance(data, dict):
         return None
-    volume = data.get("volumeMl")
-    if isinstance(volume, bool) or not isinstance(volume, (int, float)) or volume < 0:
-        return None
+    for key in REQUIRED_VOLUMES[model]:
+        volume = data.get(key)
+        if isinstance(volume, bool) or not isinstance(volume, (int, float)) or volume < 0:
+            return None
     return {k: v for k, v in data.items() if k in MEASURE_KEYS and not isinstance(v, bool)
             and isinstance(v, MEASURE_KEYS[k])}
 
@@ -143,13 +175,15 @@ def run_one(root: Path, job_id: str) -> str:
     files: dict[str, Path] = {}
     if model is None:
         result["status"], result["error"] = "rejected", "bad-job"
+    elif model == "perfusion" and not research_demo():
+        result["status"], result["error"] = "rejected", "perfusion-not-enabled"
     else:
         try:
             done = subprocess.run(child_command(model, work), timeout=timeout_seconds(),
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, check=False)
             output = work / "output"
-            measure = read_measure(output / "measure.json") if done.returncode == 0 else None
+            measure = read_measure(output / "measure.json", model) if done.returncode == 0 else None
             if measure is not None and (output / "mask.nii.gz").is_file():
                 result.update(measure)
                 result["status"] = "done"
@@ -204,6 +238,9 @@ def serve() -> None:
 
 
 def segment(model: str, work: Path) -> None:
+    if model == "perfusion":
+        perfusion(work)
+        return
     import nibabel  # noqa: PLC0415  (heavy imports only in the child)
     import numpy
     import pydicom
@@ -309,6 +346,159 @@ def write_seg(series: Path, bleed: Any, affine: Any, model: str, path: Path) -> 
     )
     seg.save_as(str(path))
     return str(seg.SeriesInstanceUID)
+
+
+
+# ---------------------------------------------------------------------------- perfusion (child)
+
+
+def pick(size: int, limit: int) -> Any:
+    """PyPeT's index choice: evenly spaced indices when a dimension is over its limit."""
+    import numpy  # noqa: PLC0415
+
+    return numpy.arange(size) if size <= limit else numpy.linspace(0, size - 1, limit, dtype=int)
+
+
+def spatial_size(x_size: int, y_size: int) -> tuple[int, int]:
+    """PyPeT's in-plane limit, keeping the aspect ratio."""
+    if x_size <= PERFUSION_LIMITS["x"] and y_size <= PERFUSION_LIMITS["y"]:
+        return x_size, y_size
+    scale = min(PERFUSION_LIMITS["x"] / x_size, PERFUSION_LIMITS["y"] / y_size)
+    return int(x_size * scale), int(y_size * scale)
+
+
+def acquisition_seconds(d: Any) -> float | None:
+    raw = str(d.get("AcquisitionTime", "") or d.get("ContentTime", "")).strip()
+    if len(raw) < 6 or not raw[:6].isdigit():
+        return None
+    return int(raw[:2]) * 3600 + int(raw[2:4]) * 60 + float(raw[4:] or 0)
+
+
+def read_perfusion_series(series: Path, interval: float | None) -> tuple[Any, tuple[float, ...], float, Any]:
+    """The CT perfusion series as a (t, z, y, x) float32 array in HU, reduced to PyPeT's limits
+    while it is read; with the reduced voxel spacing (x, y, z) in mm, the time between frames and
+    the first slice's header. Each slice position must have every time point."""
+    import numpy  # noqa: PLC0415
+    import pydicom
+
+    headers = [(p, pydicom.dcmread(p, stop_before_pixels=True)) for p in sorted(series.iterdir()) if p.is_file()]
+    headers = [(p, d) for p, d in headers if "ImagePositionPatient" in d and "ImageOrientationPatient" in d]
+    if not headers:
+        raise ValueError("no-slices")
+    orient = numpy.array(headers[0][1].ImageOrientationPatient, dtype=float)
+    normal = numpy.cross(orient[:3], orient[3:])
+    by_position: dict[float, list[tuple[Any, Any]]] = {}
+    for p, d in headers:
+        z = round(float(numpy.dot(normal, numpy.array(d.ImagePositionPatient, dtype=float))), 2)
+        by_position.setdefault(z, []).append((p, d))
+    positions = sorted(by_position)
+    frames = {len(v) for v in by_position.values()}
+    if len(frames) != 1 or min(frames) < 10:
+        raise ValueError("not-a-perfusion-series")
+    n_t = frames.pop()
+
+    def order(item: tuple[Any, Any]) -> tuple[float, int]:
+        d = item[1]
+        t = d.get("TemporalPositionIdentifier")
+        return (float(t) if t is not None else (acquisition_seconds(d) or 0.0), int(d.get("InstanceNumber", 0)))
+
+    for z in positions:
+        by_position[z].sort(key=order)
+    if interval is None:
+        times = [acquisition_seconds(d) for _, d in by_position[positions[0]]]
+        if any(t is None for t in times):
+            raise ValueError("no-scan-interval")
+        steps = numpy.diff(numpy.array(times, dtype=float))
+        interval = float(numpy.median(steps)) if len(steps) else 0.0
+        if not 0.2 <= interval <= 10.0:
+            raise ValueError("no-scan-interval")
+    first = headers[0][1]
+    rows, cols = int(first.Rows), int(first.Columns)
+    new_x, new_y = spatial_size(cols, rows)
+    t_idx, z_idx = pick(n_t, PERFUSION_LIMITS["t"]), pick(len(positions), PERFUSION_LIMITS["z"])
+    y_idx, x_idx = pick(rows, new_y), pick(cols, new_x)
+    volume = numpy.zeros((len(t_idx), len(z_idx), len(y_idx), len(x_idx)), dtype=numpy.float32)
+    for zi, z in enumerate(z_idx):
+        for ti, t in enumerate(t_idx):
+            d = pydicom.dcmread(by_position[positions[z]][t][0])
+            pixels = d.pixel_array.astype(numpy.float32) * float(d.get("RescaleSlope", 1)) + float(d.get("RescaleIntercept", 0))
+            volume[ti, zi] = pixels[numpy.ix_(y_idx, x_idx)]
+    d_row, d_col = (float(v) for v in first.PixelSpacing)
+    gap = (positions[-1] - positions[0]) / (len(positions) - 1) if len(positions) > 1 else float(first.get("SliceThickness", 1))
+
+    def step(spacing: float, size: int, kept: int) -> float:
+        return spacing * (size - 1) / (kept - 1) if kept > 1 else spacing
+
+    spacing = (step(d_col, cols, len(x_idx)), step(d_row, rows, len(y_idx)), step(abs(gap), len(positions), len(z_idx)))
+    t_step = interval * (n_t - 1) / (len(t_idx) - 1) if len(t_idx) > 1 else interval
+    return volume, spacing, t_step, first
+
+
+def perfusion_volumes(cbf: Any, tmax: Any, mask: Any, voxel_ml: float) -> tuple[Any, float, float]:
+    """The label map (1 core, 2 at risk outside the core) and the two volumes in mL."""
+    import numpy  # noqa: PLC0415
+
+    brain = (mask > 0) & (cbf >= 0) & (tmax >= 0) & numpy.isfinite(cbf) & numpy.isfinite(tmax)
+    at_risk = brain & (tmax > TMAX_AT_RISK_S)
+    normal = brain & ~at_risk
+    if int(normal.sum()) < 100:
+        raise ValueError("no-normal-tissue")
+    core = at_risk & (cbf < CORE_RELATIVE_CBF * float(numpy.median(cbf[normal])))
+    labels = numpy.where(core, 1, numpy.where(at_risk, 2, 0)).astype(numpy.uint8)
+    return labels, round(float(core.sum()) * voxel_ml, 2), round(float(at_risk.sum()) * voxel_ml, 2)
+
+
+def load_pypet(interval: float) -> dict[str, Any]:
+    """PyPeT's processing modules, with its settings module replaced by ours (CT perfusion, no plots)."""
+    import types  # noqa: PLC0415
+
+    settings = types.ModuleType("config")
+    settings.__dict__.update(DATASET_PATH="", IMAGE_TYPE="ctp", SCAN_INTERVAL=interval, ECHO_TIME=0.03,
+                             DEBUG=False, GENERATE_PERFUSION_MAPS=True, SHOW_COMPARISONS=False,
+                             CALCULATE_METRICS=False, PROJECTION="max")
+    sys.modules["config"] = settings
+    sys.path.insert(0, os.environ.get("PYPET_DIR", "/opt/weights/pypet"))
+    from utils import determine_aif, generate_mask, generate_perfusion_maps, load_and_preprocess  # noqa: PLC0415
+
+    load_and_preprocess.SCAN_INTERVAL = interval
+    return {"load": load_and_preprocess.load_and_preprocess_raw_perf, "mask": generate_mask.generate_mask_ctp,
+            "ctc": generate_perfusion_maps.extract_ctc, "ttp": generate_perfusion_maps.generate_ttp,
+            "aif": determine_aif.determine_aif, "maps": generate_perfusion_maps.generate_perfusion_maps}
+
+
+def perfusion(work: Path) -> None:
+    import SimpleITK as sitk  # noqa: PLC0415
+    import numpy
+
+    job = json.loads((work / "job.json").read_text(encoding="utf-8"))
+    series, out = work / "series", work / "output"
+    out.mkdir()
+    volume, spacing, interval, header = read_perfusion_series(series, job.get("scanIntervalSeconds"))
+    ctp = out / "ctp.nii.gz"
+    image = sitk.GetImageFromArray(volume)
+    image.SetSpacing((*spacing, interval))
+    sitk.WriteImage(image, str(ctp))
+    del volume, image
+    pypet = load_pypet(interval)
+    frames, time_index = pypet["load"](str(ctp))
+    mask, _ = pypet["mask"](frames[0], str(ctp))
+    ctc, s0_index, _ = pypet["ctc"](frames, mask)
+    ttp = pypet["ttp"](ctc, time_index, s0_index, mask)
+    aif, _ = pypet["aif"](ctc, time_index, mask, ttp)
+    if aif is None:
+        raise ValueError("no-arterial-input")
+    _mtt, _cbv, cbf, tmax = pypet["maps"](ctc, time_index, mask, aif)
+    labels, core_ml, at_risk_ml = perfusion_volumes(numpy.asarray(cbf), numpy.asarray(tmax), numpy.asarray(mask),
+                                                    float(numpy.prod(spacing)) / 1000.0)
+    seg = sitk.GetImageFromArray(labels)
+    seg.SetSpacing(spacing)
+    sitk.WriteImage(seg, str(out / "mask.nii.gz"))
+    ctp.unlink(missing_ok=True)
+    (out / "brain_mask.nii.gz").unlink(missing_ok=True)
+    measure = {"coreVolumeMl": core_ml, "atRiskVolumeMl": at_risk_ml,
+               "studyInstanceUid": str(header.get("StudyInstanceUID", "")),
+               "seriesInstanceUid": str(header.get("SeriesInstanceUID", ""))}
+    (out / "measure.json").write_text(json.dumps(measure), encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -258,8 +258,10 @@ load_env() {
               [ "${SHRI_IMAGING_AI_TIMEOUT_S:-600}" -ge 60 ] && [ "${SHRI_IMAGING_AI_TIMEOUT_S:-600}" -le 7200 ] \
                   || die "SHRI_IMAGING_AI_TIMEOUT_S is 60 to 7200 seconds"
               export IMAGING_AI_TIMEOUT_S="${SHRI_IMAGING_AI_TIMEOUT_S:-600}"
+              # PyPeT perfusion (D75 exception): demo servers only, which this branch already is.
+              export IMAGING_AI_RESEARCH_DEMO=true
               export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}imaging-ai" ;;
-        false) ;;
+        false) export IMAGING_AI_RESEARCH_DEMO=false ;;
         *) die "SHRI_IMAGING_AI is true or false" ;;
     esac
     # The D126 dictation fields (browser speech recognition, until Q37): demo hosts only, built

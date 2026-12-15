@@ -127,6 +127,7 @@ services:
     restart: unless-stopped
     environment:
       IMAGING_AI_TIMEOUT_S: ${IMAGING_AI_TIMEOUT_S:-600}
+      IMAGING_AI_RESEARCH_DEMO: ${IMAGING_AI_RESEARCH_DEMO:-false}
 
   api:
     mem_limit: 1g
