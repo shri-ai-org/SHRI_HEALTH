@@ -10,7 +10,8 @@
   wording (D81: no clinical information). The last day comes from the invitation's own expiry,
   which runs from issue, so a retried send never promises more time than is left. It is the
   expiry less 11 hours (the furthest U.S. time zone, UTC-11), then a day, so the link still works
-  at the end of that day in every U.S. time zone. The link puts the token in the URL fragment (`#t=`), never a query string (D13).
+  at the end of that day in every U.S. time zone. The link puts the token in the URL fragment
+  (`#t=`), never a query string (D13).
 - **Never logged:** the token, the link or the address.
 """
 
