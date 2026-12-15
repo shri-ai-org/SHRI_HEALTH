@@ -1,22 +1,33 @@
 /**
  * W17 (#635): the clinician visit workspace, everything for one visit on one screen. Slice 1 is the
- * shell: the patient banner and three columns (chart, visit, assist). Three columns from 1440px;
- * below 1440 the assist column opens as a drawer, and below 1024 the chart column does too. Each
- * column shows the shared "Work in progress" message until its slice lands. Who sees which column
- * is shri-health/visitWorkspace.ts (Vimal's decisions on #635); a hidden part is never an error.
+ * shell, on the portal's ScreenFrame (patient banner, offline strip, header and the sticky action
+ * bar where Wrap up and Sign & finish will go) with three columns: chart, visit and assist. Three
+ * columns from 1440px; below 1440 the assist column opens as a drawer, and below 1024 the chart
+ * column does too. Each column shows the shared "Work in progress" message until its slice lands.
+ * Who sees which column is shri-health/visitWorkspace.ts (Vimal's decisions on #635); a hidden part
+ * is never an error.
  */
 
+import { AnimatePresence, motion } from 'framer-motion'
 import { BookOpen, FileText, Sparkles, X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 
 import { maybeEncounter } from '../../../shri-health/encounter'
 import { patientByAnyId } from '../../../shri-health/kit'
 import { currentWorkspaceAccess } from '../../../shri-health/visitWorkspace'
 
+import { ScreenFrame } from '../app/ScreenFrame'
 import { WorkInProgressPanel } from '../app/WorkInProgressPage'
-import { PatientBanner } from '../record/PatientBanner'
+import { cn } from '../lib/cn'
+import { useDrawerFrame } from '../ui/frames'
+import { useFocusTrap } from '../ui/hooks'
+import { useModalLayer } from '../ui/layers'
 import { Card, Icon } from '../ui/primitives'
+import { Scrim } from '../ui/Scrim'
+
+/** The consultation's screen in the registry: the workspace is where that visit now happens. */
+const SCREEN_ID = 'S-06-03'
 
 const WHY = {
   chart: 'Vitals, problems, medications, allergies, results, imaging and previous notes will appear here.',
@@ -47,23 +58,26 @@ export function VisitWorkspacePage() {
     </Column>
   )
 
-  // Without the visit column (MA) the chart is the whole screen, at every width.
+  // Without the visit column (RN and MA: the Waiting state and the chart) the chart is the whole
+  // screen, at every width.
   if (!access.visit)
     return (
-      <div className="flex flex-col gap-[16px] pb-[8px]" data-visit-workspace="">
-        <PatientBanner patient={patient} />
-        {chart}
-      </div>
+      <ScreenFrame screenId={SCREEN_ID} patient={patient} heading="Visit">
+        <div data-visit-workspace="">{chart}</div>
+      </ScreenFrame>
     )
 
+  const drawerButtons = (
+    <div className="flex flex-wrap gap-[8px] min-[1440px]:hidden">
+      <DrawerButton label="Chart" icon={BookOpen} className="min-[1024px]:hidden" onClick={() => setDrawer('chart')} />
+      {access.assist && <DrawerButton label="Assist" icon={Sparkles} onClick={() => setDrawer('assist')} />}
+    </div>
+  )
+
   return (
-    <div className="flex flex-col gap-[16px] pb-[8px]" data-visit-workspace="">
-      <PatientBanner patient={patient} />
-      <div className="flex flex-wrap gap-[8px] min-[1440px]:hidden">
-        <DrawerButton label="Chart" icon={BookOpen} className="min-[1024px]:hidden" onClick={() => setDrawer('chart')} />
-        {access.assist && <DrawerButton label="Assist" icon={Sparkles} onClick={() => setDrawer('assist')} />}
-      </div>
+    <ScreenFrame screenId={SCREEN_ID} patient={patient} heading="Visit" actions={drawerButtons}>
       <div
+        data-visit-workspace=""
         className={
           access.assist
             ? 'grid grid-cols-1 gap-[16px] min-[1024px]:grid-cols-[280px_minmax(0,1fr)] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_320px]'
@@ -76,12 +90,14 @@ export function VisitWorkspacePage() {
         </Column>
         {access.assist && <div className="hidden min-w-0 min-[1440px]:block">{assist}</div>}
       </div>
-      {drawer && (
-        <Drawer label={drawer === 'chart' ? 'Chart' : 'Assist'} onClose={() => setDrawer(null)}>
-          {drawer === 'chart' ? chart : assist}
-        </Drawer>
-      )}
-    </div>
+      <AnimatePresence>
+        {drawer && (
+          <Drawer key={drawer} label={drawer === 'chart' ? 'Chart' : 'Assist'} onClose={() => setDrawer(null)}>
+            {drawer === 'chart' ? chart : assist}
+          </Drawer>
+        )}
+      </AnimatePresence>
+    </ScreenFrame>
   )
 }
 
@@ -115,35 +131,47 @@ function DrawerButton({ label, icon, className, onClick }: { label: string; icon
   )
 }
 
-/** A side drawer for a column the width can't hold: Esc or Close shuts it, focus goes in and back. */
+/** A column the width can't hold, as the portal's other drawers are: its drawer frame (a bottom
+ *  sheet on a phone), a focus trap that keeps Tab inside and gives the focus back on close, its
+ *  place in the layer stack, and Esc or Close to shut it. */
 function Drawer({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
-  const panel = useRef<HTMLDivElement>(null)
+  const frame = useDrawerFrame(360)
+  const ref = useFocusTrap<HTMLElement>(true)
+  useModalLayer(ref, true)
+
+  // While it is open this drawer owns Esc.
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null
-    panel.current?.focus()
-    return () => opener?.focus()
-  }, [])
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      onClose()
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [onClose])
+
   return (
-    <div className="fixed inset-0 z-40">
-      <button type="button" aria-hidden="true" tabIndex={-1} className="absolute inset-0 bg-sh-scrim" onClick={onClose} />
-      <div
-        ref={panel}
+    <>
+      <Scrim onClick={onClose} className="z-55" />
+      <motion.aside
+        ref={ref}
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        tabIndex={-1}
-        onKeyDown={(ev) => {
-          if (ev.key === 'Escape') onClose()
-        }}
-        className="absolute inset-y-0 right-0 flex w-[min(360px,calc(100vw-32px))] flex-col gap-[12px] overflow-y-auto bg-sh-surface p-[16px] shadow-xl"
+        variants={frame.variants}
+        initial="hidden"
+        animate="shown"
+        exit="exit"
+        style={frame.style}
+        className={cn('z-56 flex flex-col gap-[12px] overflow-y-auto bg-sh-surface p-[16px] text-sh-text', frame.className)}
       >
         <button type="button" onClick={onClose} className="inline-flex min-h-[44px] items-center gap-[6px] self-end rounded-full px-[12px] text-[14px] font-semibold text-sh-text-2 hover:text-sh-text">
           <Icon icon={X} size={16} />
           Close {label.toLowerCase()}
         </button>
         {children}
-      </div>
-    </div>
+      </motion.aside>
+    </>
   )
 }
 

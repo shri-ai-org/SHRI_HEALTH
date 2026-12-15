@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createElement } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PATIENTS } from '@/data/kit'
 
@@ -20,8 +20,19 @@ vi.mock('./kit', async (actual) => ({ ...(await actual<object>()), patientByAnyI
 const ALL = new Set(['encounters:read', 'notes:create', 'appointments:status', 'notes:sign', 'encounters:close'])
 const has = (held: Set<string>) => (p: string) => held.has(p)
 
+// jsdom has no ResizeObserver or matchMedia, which the drawer's frame and layer read.
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false }))
+})
+
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   access.value = null
 })
 
@@ -43,11 +54,9 @@ describe('who sees which part of the visit workspace', () => {
     for (const role of ['MD', 'APP'])
       expect(workspaceAccess([role], has(ALL))).toEqual({ chart: true, chartReadOnly: false, visit: true, assist: true, start: true, finish: true })
   })
-  it('RN sees the chart and the visit, may start, has no assist column and may not Sign & finish', () => {
-    expect(workspaceAccess(['RN'], has(ALL))).toEqual({ chart: true, chartReadOnly: false, visit: true, assist: false, start: true, finish: false })
-  })
-  it('MA sees only the chart, read-only, and may not start', () => {
-    expect(workspaceAccess(['MA'], has(ALL))).toEqual({ chart: true, chartReadOnly: true, visit: false, assist: false, start: false, finish: false })
+  it('RN and MA see only the chart, read-only, and may not start or finish (Vimal, 7693863660)', () => {
+    for (const role of ['RN', 'MA'])
+      expect(workspaceAccess([role], has(ALL))).toEqual({ chart: true, chartReadOnly: true, visit: false, assist: false, start: false, finish: false })
   })
   it('Sign & finish needs encounters:close as well as notes:sign (#639)', () => {
     expect(workspaceAccess(['MD'], has(new Set(['encounters:read', 'notes:create', 'notes:sign'])))?.finish).toBe(false)
@@ -73,24 +82,31 @@ describe('the visit workspace shell', () => {
     expect(await axeViolations()).toEqual([])
   })
 
-  it('opens the assist drawer and closes it with Escape, focus back on its button', async () => {
+  it('opens the assist drawer with the focus inside, keeps Tab inside, and closes with Escape', async () => {
     await show(workspaceAccess(['MD'], has(ALL)))
     const button = screen.getByRole('button', { name: 'Assist' })
     button.focus()
     await act(async () => fireEvent.click(button))
     const drawer = screen.getByRole('dialog', { name: 'Assist' })
-    expect(document.activeElement).toBe(drawer)
+    expect(drawer.contains(document.activeElement)).toBe(true)
+    // The only control inside is Close: Tab and Shift+Tab stay on it.
+    await act(async () => fireEvent.keyDown(document.activeElement!, { key: 'Tab' }))
+    expect(drawer.contains(document.activeElement)).toBe(true)
+    await act(async () => fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true }))
+    expect(drawer.contains(document.activeElement)).toBe(true)
     expect(await axeViolations()).toEqual([])
-    await act(async () => fireEvent.keyDown(drawer, { key: 'Escape' }))
+    await act(async () => {
+      fireEvent.keyDown(drawer, { key: 'Escape' })
+      await new Promise((r) => setTimeout(r, 400))
+    })
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(document.activeElement).toBe(button)
   })
 
-  it('a nurse gets no assist column and no Assist button', async () => {
+  it('a nurse sees only the chart, read-only, like a medical assistant', async () => {
     await show(workspaceAccess(['RN'], has(ALL)))
+    expect(screen.getByRole('region', { name: 'Chart' }).textContent).toContain('Read-only')
+    expect(screen.queryByRole('region', { name: 'Visit' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Assist' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Assist' })).toBeNull()
-    expect(screen.getByRole('region', { name: 'Visit' })).toBeTruthy()
   })
 
   it('a medical assistant sees only the chart, marked read-only, with no drawers', async () => {

@@ -1,8 +1,9 @@
 // SHRI_HEALTH: the clinician visit workspace (W17, #635): everything for one visit on one screen.
 // Behind VITE_FEATURE_VISIT_WORKSPACE (off by default). Who sees which column follows Vimal's
-// decisions on #635 (7693863660): MD and APP the whole workspace; RN starts a consultation and
-// documents; MA sees the Waiting state and the chart read-only. A part a role may not read is
-// hidden, never an error. The server checks every action regardless.
+// decisions on #635 (7693863660, as amended): MD and APP the whole workspace, including Start
+// consultation; RN and MA see the Waiting state and the chart read-only, and room and call in the
+// patient where they do today. A part a role may not read is hidden, never an error. The server
+// checks every action regardless.
 import { hasPermission, signedInUser } from './opd'
 
 /** The workspace is off unless the build sets VITE_FEATURE_VISIT_WORKSPACE=on. */
@@ -18,7 +19,7 @@ export interface WorkspaceAccess {
   visit: boolean
   /** The assist column (copilot, to-do, care gaps, stroke flowsheet). */
   assist: boolean
-  /** May press Start consultation. */
+  /** May press Start consultation: it sets "with provider", so MD and APP only. */
   start: boolean
   /** May press Sign & finish: it also closes the visit, so it needs encounters:close (#639), which
    *  only MD and APP hold. */
@@ -34,14 +35,15 @@ export function workspaceAccess(roles: readonly string[], has: (permission: stri
   const nurse = roles.includes('RN')
   const assistant = roles.includes('MA')
   if (!prescriber && !nurse && !assistant) return null
-  const documents = (prescriber || nurse) && has('notes:create')
+  // Only MD and APP work in the visit itself (the note, the orders, Start consultation).
+  const documents = prescriber && has('notes:create')
   return {
     ...NONE,
     chart: true,
     chartReadOnly: !documents,
     visit: documents,
     assist: prescriber,
-    start: (prescriber || nurse) && has('appointments:status'),
+    start: prescriber && has('appointments:status'),
     finish: prescriber && has('notes:sign') && has('encounters:close'),
   }
 }
