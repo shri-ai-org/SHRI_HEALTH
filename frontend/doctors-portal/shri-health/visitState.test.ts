@@ -8,7 +8,7 @@ import { mainAction, nextState, shortcutFor, type VisitAction } from './visitSta
 
 // W17 slice 2 (#635): the visit-state bar, its one main action per state and its shortcuts
 // (Vimal's decisions, 7693863660). The actions are stand-ins; nothing is sent. Synthetic only (D12).
-const ALL = { start: true, document: true }
+const ALL = { start: true, document: true, finish: true }
 const key = (k: Partial<KeyboardEvent>) => ({ key: '', code: '', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...k })
 
 afterEach(() => cleanup())
@@ -23,8 +23,11 @@ describe('visit states and shortcuts', () => {
     expect(nextState('done')).toBe('done')
   })
   it('hides the actions a role may not take', () => {
-    expect(mainAction('waiting', { start: false, document: false })).toBeNull()
-    expect(mainAction('wrapping-up', { start: true, document: false })).toBeNull()
+    expect(mainAction('waiting', { start: false, document: false, finish: false })).toBeNull()
+    expect(mainAction('in-consultation', { start: true, document: false, finish: false })).toBeNull()
+    // RN documents and wraps up but may not Sign & finish: it needs encounters:close (#639).
+    expect(mainAction('in-consultation', { start: true, document: true, finish: false })?.label).toBe('Wrap up')
+    expect(mainAction('wrapping-up', { start: true, document: true, finish: false })).toBeNull()
   })
   it('maps the shortcuts, by physical key, avoiding browser defaults', () => {
     expect(shortcutFor(key({ altKey: true, code: 'KeyS' }))).toBe('start')
@@ -41,11 +44,36 @@ describe('visit states and shortcuts', () => {
 })
 
 describe('the visit-state bar', () => {
-  async function show(onAction: (a: VisitAction) => Promise<boolean>, allowed = ALL, onShortcut?: (a: VisitAction) => void) {
+  async function show(
+    onAction: (a: VisitAction) => Promise<boolean>,
+    allowed = ALL,
+    onShortcut?: (a: VisitAction) => void,
+    extra: { initial?: 'waiting' | 'wrapping-up'; unavailable?: string; blockers?: string[] } = {},
+  ) {
     await act(async () => {
-      render(createElement(VisitStateBar, { initial: 'waiting', allowed, onAction, onShortcut }))
+      render(createElement(VisitStateBar, { initial: extra.initial ?? 'waiting', allowed, onAction, onShortcut, unavailable: extra.unavailable, blockers: extra.blockers }))
     })
   }
+
+  it('says why Start consultation is unavailable instead of showing it (telehealth not checked in, #639)', async () => {
+    const onAction = vi.fn(async (_action: VisitAction) => true)
+    await show(onAction, ALL, undefined, { unavailable: 'This video visit starts once the patient has checked in.' })
+    expect(screen.queryByRole('button', { name: 'Start consultation' })).toBeNull()
+    expect(screen.getByText('This video visit starts once the patient has checked in.')).toBeTruthy()
+    await act(async () => fireEvent.keyDown(window, { altKey: true, code: 'KeyS' }))
+    expect(onAction).not.toHaveBeenCalled()
+  })
+
+  it('lists what blocks Sign & finish (another clinician’s open draft, #639) and won’t sign meanwhile', async () => {
+    const onAction = vi.fn(async (_action: VisitAction) => true)
+    await show(onAction, ALL, undefined, { initial: 'wrapping-up', blockers: ['Dr. Rivera has an unsigned draft note on this visit.'] })
+    const sign = screen.getByRole('button', { name: 'Sign & finish' }) as HTMLButtonElement
+    expect(sign.disabled).toBe(true)
+    expect(screen.getByRole('list', { name: 'Before you can sign' }).textContent).toContain('unsigned draft note')
+    await act(async () => fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true }))
+    expect(onAction).not.toHaveBeenCalled()
+    expect(await axeViolations()).toEqual([])
+  })
 
   it('walks Start consultation → Wrap up → Sign & finish → Next patient', async () => {
     const onAction = vi.fn(async (_action: VisitAction) => true)
@@ -84,7 +112,7 @@ describe('the visit-state bar', () => {
   })
 
   it('shows no main button to a role that can’t take it (MA while waiting)', async () => {
-    await show(async () => true, { start: false, document: false })
+    await show(async () => true, { start: false, document: false, finish: false })
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByRole('list', { name: 'Visit progress' })).toBeTruthy()
   })

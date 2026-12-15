@@ -34,13 +34,16 @@ const MAIN: Record<VisitState, MainAction> = {
 export interface VisitAllowed {
   start: boolean
   document: boolean
+  /** Sign & finish also closes the visit, so it needs encounters:close (#639): MD and APP only. */
+  finish: boolean
 }
 
 /** The one main action for this state, or null when the user's role can't take it. */
 export function mainAction(state: VisitState, allowed: VisitAllowed): MainAction | null {
   const main = MAIN[state]
   if (main.action === 'start' && !allowed.start) return null
-  if ((main.action === 'wrap-up' || main.action === 'sign') && !allowed.document) return null
+  if (main.action === 'wrap-up' && !allowed.document) return null
+  if (main.action === 'sign' && !allowed.finish) return null
   return main
 }
 

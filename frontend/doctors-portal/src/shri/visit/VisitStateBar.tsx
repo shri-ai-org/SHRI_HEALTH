@@ -18,16 +18,24 @@ export interface VisitStateBarProps {
   onAction: (action: VisitAction) => Promise<boolean>
   /** Shortcuts the bar doesn't own (fold a column, close a panel, prepare the note). */
   onShortcut?: (action: VisitAction) => void
+  /** Why the main action can't be taken now (for example a telehealth visit that isn't checked in
+   *  yet can't be started here, #639): the bar says so instead of showing the button. */
+  unavailable?: string
+  /** What still blocks Sign & finish, from the wrap-up checklist (for example another clinician's
+   *  open draft, `other-draft-open`, #639). While any is listed, Sign & finish can't be pressed. */
+  blockers?: readonly string[]
 }
 
-export function VisitStateBar({ initial, allowed, onAction, onShortcut }: VisitStateBarProps) {
+export function VisitStateBar({ initial, allowed, onAction, onShortcut, unavailable, blockers = [] }: VisitStateBarProps) {
   const [state, setState] = useState<VisitState>(initial)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState('')
-  const main = mainAction(state, allowed)
+  const action = mainAction(state, allowed)
+  const main = unavailable ? null : action
+  const blocked = main?.action === 'sign' && blockers.length > 0
 
   async function run() {
-    if (!main || busy) return
+    if (!main || busy || blocked) return
     setBusy(true)
     const ok = await onAction(main.action)
     setBusy(false)
@@ -67,17 +75,26 @@ export function VisitStateBar({ initial, allowed, onAction, onShortcut }: VisitS
           </li>
         ))}
       </ol>
+      {action && unavailable && <p className="ml-auto text-[14px] text-sh-text-2">{unavailable}</p>}
       {main && (
         <button
           type="button"
           onClick={() => void run()}
-          disabled={busy}
+          disabled={busy || blocked}
+          aria-describedby={blocked ? 'visit-blockers' : undefined}
           aria-keyshortcuts={main.keys ? main.keys.replace('Ctrl+Enter', 'Control+Enter Meta+Enter') : undefined}
           title={main.keys ? `${main.label} (${main.keys})` : main.label}
           className="ml-auto inline-flex min-h-[44px] items-center rounded-full bg-sh-accent px-[18px] text-[14px] font-semibold text-sh-accent-ink disabled:opacity-60"
         >
           {busy ? 'Working…' : main.label}
         </button>
+      )}
+      {blocked && (
+        <ul id="visit-blockers" aria-label="Before you can sign" className="w-full list-disc pl-[20px] text-[14px] text-sh-text-2">
+          {blockers.map((b) => (
+            <li key={b}>{b}</li>
+          ))}
+        </ul>
       )}
       <p aria-live="polite" className="sr-only">
         {said}
