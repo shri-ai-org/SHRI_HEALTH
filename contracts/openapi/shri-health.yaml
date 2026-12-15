@@ -446,6 +446,12 @@ paths:
     $ref: 'modules/ai.yaml#/paths/~1ai~1suggestions~1{suggestionId}~1decision'
   /ai-settings:
     $ref: 'modules/ai.yaml#/paths/~1ai-settings'
+  /ai/imaging-analyses:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1imaging-analyses'
+  /ai/imaging-analyses/{imagingAnalysisId}:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1imaging-analyses~1{imagingAnalysisId}'
+  /ai/imaging-analyses/{imagingAnalysisId}/acknowledge:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1imaging-analyses~1{imagingAnalysisId}~1acknowledge'
   /facilities:
     $ref: 'modules/practice-setup.yaml#/paths/~1facilities'
   /facilities/{facilityId}:
