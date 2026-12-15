@@ -49,4 +49,10 @@ export interface FlowsheetEntry {
   recordedBy: StaffRef;
   /** Its status. */
   status: FlowsheetEntryStatus;
+  /**
+     * Opaque version of the entry (its `ETag`). Send it unchanged as `If-Match` to mark it entered in error, so a list needs no read of each entry.
+     * @maxLength 128
+     * @pattern ^"[^"]{1,126}"$
+     */
+  version: string;
 }
