@@ -99,6 +99,8 @@ data: {"specversion":"1.0","id":"4d6f…","type":"appointment.checked-in",…}
 | `appointment.cancelled` | appointment | `reasonCode` | Vimal | Minalini, status board | Internal + browser |
 | `appointment.checked-in` | appointment | `encounterId`, `status` | Vimal | Status board, clinician lists | Browser (within 1 s, VG Step 3) |
 | `appointment.status-changed` | appointment | `visitStatus` | Vimal | Status board, dashboard | Browser |
+| `appointment.called-in` | appointment | `encounterId`, `locationId`, `providerId` | Vimal | Front desk and MA screens (the patient is called in, with the room; #635 W17) | Browser |
+| `encounter.consultation-started` | encounter | `startedAt` | Vimal | Clinician lists, status board (#635 W17) | Browser |
 | `appointment.checked-out` | appointment | — | Vimal | Status board, Anand (copay reconciliation) | Internal + browser |
 | `eligibility.completed` | eligibility-check | `appointmentId`, `coverageStatus` | Vimal (eligibility) | Front-desk screens | Browser |
 | `encounter.opened` | encounter | `patientId` | Vimal (encounters) | Clinician lists | Browser |

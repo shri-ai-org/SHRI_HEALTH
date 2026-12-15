@@ -165,6 +165,17 @@
    "path": "/api/v1/appointments",
    "permission": "appointments:create"
   },
+  "bookFollowUp": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/follow-up/book",
+   "permission": "follow-ups:book"
+  },
   "bookPortalAppointment": {
    "audit": {
     "action": "C",
@@ -1568,6 +1579,17 @@
    "path": "/api/v1/ai/visit-summaries/{visitSummaryId}",
    "permission": "chart-summaries:read"
   },
+  "getVisitWorkspace": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/encounters/{encounterId}/workspace",
+   "permission": "encounters:read"
+  },
   "listAllergies": {
    "audit": {
     "action": "R",
@@ -2889,6 +2911,17 @@
    "path": "/api/v1/patients/{patientId}/preferred-pharmacy",
    "permission": "patients:update"
   },
+  "signAndFinishEncounter": {
+   "audit": {
+    "action": "E",
+    "category": "sign",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/sign-and-finish",
+   "permission": "notes:sign"
+  },
   "signAndSendOrder": {
    "audit": {
     "action": "E",
@@ -2955,6 +2988,17 @@
    "method": "POST",
    "path": "/api/v1/portal/auth/logout",
    "permission": "authenticated"
+  },
+  "startConsultation": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/start-consultation",
+   "permission": "appointments:status"
   },
   "startLogin": {
    "audit": {
@@ -3291,6 +3335,17 @@
    "idempotency": null,
    "method": "POST",
    "path": "/api/v1/encounters/{encounterId}/follow-up/withdraw",
+   "permission": "encounters:update"
+  },
+  "wrapUpEncounter": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/wrap-up",
    "permission": "encounters:update"
   }
  },

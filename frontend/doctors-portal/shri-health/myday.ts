@@ -8,7 +8,7 @@ import { getStatusBoard, listAppointments, listSlots } from '../../src/api/gener
 import type { AppointmentSummary, Slot, StatusBoardItem } from '../../src/api/generated/model'
 
 import { clinicDate, clinicNow } from './format'
-import { signedInUser, userFacility } from './opd'
+import { onLiveChange, signedInUser, userFacility } from './opd'
 
 export type Loaded<T> = { status: 'loading' } | { status: 'not-a-provider' } | { status: 'failed' } | { status: 'done'; value: T }
 
@@ -24,20 +24,48 @@ export interface ProviderDay {
 /** YYYY-MM-DD of a clinic-time Date. */
 export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
+const REFRESH_MS = 30_000
+
+// Reads when the screen opens, again on every live event (a booking, a check-in, a status change;
+// onLiveChange) and every 30 s as the fallback while the tab is visible. A re-read keeps the last value on screen, with no
+// flash back to loading, and a failed re-read keeps it too; only a failed first read shows failed.
 function useLoaded<T>(key: string, load: (facilityId: string, providerId: string) => Promise<T>): Loaded<T> {
   const [state, setState] = useState<{ key: string; loaded: Loaded<T> }>({ key, loaded: { status: 'loading' } })
   useEffect(() => {
     let current = true
-    const settle = (loaded: Loaded<T>) => current && setState({ key, loaded })
-    userFacility()
-      .then(async (facility) => {
-        const providerId = signedInUser()?.practitionerId
-        if (!facility || !providerId) return settle({ status: 'not-a-provider' })
-        settle({ status: 'done', value: await load(facility.id, providerId) })
+    const settle = (loaded: Loaded<T>) => {
+      if (!current) return
+      setState((prev) => (loaded.status === 'failed' && prev.key === key && prev.loaded.status === 'done' ? prev : { key, loaded }))
+    }
+    const read = () =>
+      userFacility()
+        .then(async (facility) => {
+          const providerId = signedInUser()?.practitionerId
+          if (!facility || !providerId) return settle({ status: 'not-a-provider' })
+          settle({ status: 'done', value: await load(facility.id, providerId) })
+        })
+        .catch(() => settle({ status: 'failed' }))
+    // One read at a time: a request during a read is covered by that read (anything later, by the
+    // next event or the 30 s fallback). While the tab is hidden, live events and the fallback rest;
+    // showing the tab again reads once.
+    let reading = false
+    const refresh = () => {
+      if (!current || document.hidden || reading) return
+      reading = true
+      void read().finally(() => {
+        reading = false
       })
-      .catch(() => settle({ status: 'failed' }))
+    }
+    refresh()
+    const stop = onLiveChange(refresh)
+    const timer = setInterval(refresh, REFRESH_MS)
+    const onVisible = () => refresh()
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       current = false
+      stop()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
     }
     // `load` is a fresh closure every render; the key names what it reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
