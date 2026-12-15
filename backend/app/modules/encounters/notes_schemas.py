@@ -5,7 +5,7 @@ and the shared shapes are in schemas.py."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -99,6 +99,39 @@ class CosignDecision(Closed):
 
 class NoteList(Out):
     items: list[NoteSummary]
+    next_cursor: str | None = None
+
+
+NoteKind = Literal["progress", "history-and-physical", "procedure", "discharge", "nursing",
+                   "outside"]
+
+
+class NoteSource(Out):
+    type: Literal["internal", "outside"]
+    name: str | None = None
+    document_id: UUID | None = None
+
+
+class PatientNote(Out):
+    """A row of the previous-notes list (#635 W4). ``id`` is the document's for an outside record,
+    whose author is given only when it names a practitioner we know."""
+    id: UUID
+    note_type: CodeableConcept
+    title: str
+    status: NoteStatus
+    cosign_status: CosignStatus
+    author: ClinicianRef | None = None
+    ai_assisted: bool
+    signed_at: datetime | None = None
+    updated_at: datetime
+    encounter_id: UUID | None = None
+    encounter_date: date | None = None
+    kind: NoteKind | None = None
+    source: NoteSource
+
+
+class PatientNoteList(Out):
+    items: list[PatientNote]
     next_cursor: str | None = None
 
 
