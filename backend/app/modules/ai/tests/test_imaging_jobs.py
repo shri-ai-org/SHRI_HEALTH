@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -42,36 +41,40 @@ def finish(root: Path, job: UUID, result: Any, **files: bytes) -> None:
     (out / "result.json").write_text(json.dumps(body))
 
 
+def submit(jobs: ij.ImagingJobs, job: UUID, kind: ij.Kind, *slices: bytes,
+           interval: float | None = None) -> None:
+    with jobs.job(job, kind, scan_interval_seconds=interval) as add:
+        for data in slices:
+            add(data)
+
+
 def test_a_job_is_written_whole_then_shown(jobs: ij.ImagingJobs, root: Path) -> None:
     job = uuid4()
-
-    def slices() -> Iterator[bytes]:
-        yield b"first"
-        assert not (root / "in" / str(job)).exists()  # the runner can't see half a job
-        yield b"second"
-
     assert jobs.status(job) == "missing"
-    jobs.submit(job, "bleed", slices())
+    with jobs.job(job, "bleed") as add:
+        add(b"first")
+        assert not (root / "in" / str(job)).exists()  # the runner can't see half a job
+        assert jobs.status(job) == "missing"
+        add(b"second")
     folder = root / "in" / str(job)
     assert json.loads((folder / "job.json").read_text()) == {
         "jobId": str(job), "model": "cerebral_bleed"}
     assert [p.read_bytes() for p in sorted((folder / "series").iterdir())] == [b"first", b"second"]
     assert jobs.status(job) == "queued"
-    jobs.submit(job, "bleed", [b"again"])  # asked twice: the first stays
+    with pytest.raises(OSError):  # asked twice: the first stays
+        submit(jobs, job, "bleed", b"again")
     assert len(list((folder / "series").iterdir())) == 2
+    assert [p.name for p in (root / "in").iterdir()] == [str(job)]
     os.rename(folder, root / "work" / str(job))
     assert jobs.status(job) == "running"
 
 
 def test_a_job_that_breaks_half_way_leaves_nothing(jobs: ij.ImagingJobs, root: Path) -> None:
-    def slices() -> Iterator[bytes]:
-        yield b"first"
+    with pytest.raises(RuntimeError), jobs.job(uuid4(), "bleed") as add:
+        add(b"first")
         raise RuntimeError("the image store stopped")
-
-    with pytest.raises(RuntimeError):
-        jobs.submit(uuid4(), "bleed", slices())
     with pytest.raises(ValueError, match="at least one slice"):
-        jobs.submit(uuid4(), "bleed", [])
+        submit(jobs, uuid4(), "bleed")
     assert list((root / "in").iterdir()) == []
 
 
@@ -79,9 +82,9 @@ def test_only_what_the_runner_can_run(jobs: ij.ImagingJobs, root: Path, tmp_path
                                       monkeypatch: pytest.MonkeyPatch) -> None:
     jobs.require("bleed")
     with pytest.raises(ij.JobsUnavailable):
-        jobs.submit(uuid4(), "perfusion", [b"x"])
+        submit(jobs, uuid4(), "perfusion", b"x")
     (root / "ready.json").write_text(json.dumps({"models": ["perfusion"]}))
-    jobs.submit(uuid4(), "perfusion", [b"x"], scan_interval_seconds=1.5)
+    submit(jobs, uuid4(), "perfusion", b"x", interval=1.5)
     with pytest.raises(ij.JobsUnavailable):
         jobs.require("bleed")
     with pytest.raises(ij.JobsUnavailable):
@@ -173,5 +176,5 @@ def test_a_folder_swapped_for_a_link_is_refused(jobs: ij.ImagingJobs, root: Path
     (root / "in").rmdir()
     (root / "in").symlink_to(outside, target_is_directory=True)
     with pytest.raises(ij.JobsUnavailable):
-        jobs.submit(job, "bleed", [b"x"])
+        submit(jobs, job, "bleed", b"x")
     assert sorted(p.name for p in outside.iterdir()) == ["result.json", "seg.dcm"]

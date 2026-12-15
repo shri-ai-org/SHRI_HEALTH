@@ -81,6 +81,8 @@ class ImageStore(Protocol):
     async def frames(self, study_uid: str, series_uid: str, sop_uid: str, frame_list: str,
                      accept: str) -> FrameStream: ...
 
+    async def instance(self, study_uid: str, series_uid: str, sop_uid: str) -> bytes: ...
+
     async def store(self, instances: Sequence[bytes]) -> None: ...
 
     @property
@@ -195,6 +197,27 @@ class HttpImageStore:
 
         return FrameStream(content_type=content_type, body=body())
 
+    async def instance(self, study_uid: str, series_uid: str, sop_uid: str) -> bytes:
+        """One whole DICOM file (WADO-RS), for the server's own use (stroke CT analysis, #635
+        W7); the viewer's proxy never serves it."""
+        try:
+            response = await self._client.get(
+                self._url("studies", study_uid, "series", series_uid, "instances", sop_uid),
+                headers={"Accept": 'multipart/related; type="application/dicom"'})
+        except httpx.HTTPError:
+            log.warning("Image store unreachable (instance)")
+            raise _unavailable() from None
+        if response.status_code == 404:
+            raise NotFound()
+        if response.status_code != 200:
+            log.warning("Image store answered %s (instance)", response.status_code)
+            raise _unavailable()
+        data = _only_part(response.headers.get("content-type", ""), response.content)
+        if data is None:
+            log.warning("Image store sent an instance in an unexpected shape")
+            raise _unavailable()
+        return data
+
     async def store(self, instances: Sequence[bytes]) -> None:
         """STOW-RS in batches; any failed instance fails the whole call (the caller's operation
         fails and nothing is written to the chart)."""
@@ -285,3 +308,20 @@ def assert_no_store_address(datasets: list[dict[str, Any]], host: str) -> bytes:
         log.error("An image-store address was left in a DICOMweb answer; nothing was sent")
         raise InternalError()
     return body
+
+
+_BOUNDARY = re.compile(r'boundary="?([^";,\s]{1,200})"?', re.I)
+
+
+def _only_part(content_type: str, body: bytes) -> bytes | None:
+    """The single part of a multipart/related answer, or None when it isn't exactly one."""
+    found = _BOUNDARY.search(content_type)
+    if found is None or not content_type.lower().startswith("multipart/related"):
+        return None
+    mark = b"--" + found[1].encode()
+    start, end = body.find(mark), body.rfind(b"\r\n" + mark + b"--")
+    headers_end = body.find(b"\r\n\r\n", start)
+    if start < 0 or headers_end < 0 or end < headers_end + 4:
+        return None
+    part = body[headers_end + 4:end]
+    return None if b"\r\n" + mark + b"\r\n" in part else part

@@ -24,7 +24,7 @@ import os
 import re
 import shutil
 import stat
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -125,13 +125,13 @@ class ImagingJobs:
         models = said.get("models") if isinstance(said, dict) else None
         return {m for m in models if isinstance(m, str)} if isinstance(models, list) else set()
 
-    def submit(self, job_id: UUID, kind: Kind, slices: Iterable[bytes], *,
-               scan_interval_seconds: float | None = None) -> None:
-        """Writes the job whole, then shows it to the runner. A job that fails half-way leaves
-        nothing behind; one that is already there is left as it is."""
+    @contextmanager
+    def job(self, job_id: UUID, kind: Kind, *, scan_interval_seconds: float | None = None
+            ) -> Iterator[Callable[[bytes], None]]:
+        """A new job: the caller adds the series' DICOM files one at a time, so a large series is
+        never held in memory, and the runner sees the job only when the block ends. One that
+        fails half-way leaves nothing behind."""
         self.require(kind)
-        if self.status(job_id) != "missing":
-            return
         job: dict[str, Any] = {"jobId": str(job_id), "model": MODEL_FOR[kind]}
         if scan_interval_seconds is not None:
             job["scanIntervalSeconds"] = scan_interval_seconds
@@ -144,8 +144,12 @@ class ImagingJobs:
                     os.mkdir("series", dir_fd=staging)
                     count = 0
                     with self._folder("in", hidden, "series") as series:
-                        for count, data in enumerate(slices, start=1):
+                        def add(data: bytes) -> None:
+                            nonlocal count
+                            count += 1
                             _write(series, f"{count:06d}.dcm", data)
+
+                        yield add
                     if not count:
                         raise ValueError("a job needs at least one slice")
                     _write(staging, "job.json", json.dumps(job).encode())
@@ -156,10 +160,11 @@ class ImagingJobs:
 
     # ------------------------------------------------------------------------------- reading
     def status(self, job_id: UUID) -> Literal["missing", "queued", "running", "finished"]:
-        """Where the job stands. The runner moves it from in/ to work/ to out/, so the places are
-        looked at in that order and a job between two looks is still found."""
+        """Where the job stands. A published result wins, even while the runner is still clearing
+        work/. Then the places are looked at in the order the runner moves a job (in/, work/,
+        out/), so one that moves between two looks is still found."""
         places: tuple[tuple[str, Literal["queued", "running", "finished"]], ...] = (
-            ("in", "queued"), ("work", "running"), ("out", "finished"))
+            ("out", "finished"), ("in", "queued"), ("work", "running"), ("out", "finished"))
         for folder, state in places:
             try:
                 with self._folder(folder, str(job_id)):
