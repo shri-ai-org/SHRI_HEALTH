@@ -10,9 +10,18 @@ takes both its permission and the feature's gate:
 - **The switch:** the clinic's setting decides which roles may use the feature. A user none of
   whose roles is switched on gets the same `403 permission-denied` as a missing permission, and
   the refusal is audited (`access-denied`, category `security`) like one.
-- **The limit:** a feature with an hourly limit counts each allowed use per user; past it the
-  answer is `429 rate-limited` with `Retry-After`. Counted in the shared limit store
+- **The limit:** a feature with an hourly limit allows so many uses per user an hour; past it
+  the answer is `429 rate-limited` with `Retry-After`. Counted in the shared limit store
   (core/shared_limits.py): this process's memory, or Postgres with SHARED_LIMITS=postgres.
+  **What counts (D125, amended 11 Dec):** a history search counts when it succeeds
+  (`searchPatientsByHistory`, counted after the endpoint returns its page); the translation
+  never counts; refused (403, 429) and failed requests never count. Those operations only check
+  that the hour still has room. **Later pages still count** until the page cursor is bound to
+  its search (core's signed cursors, T22): today a cursor is not tied to a search, so an
+  uncounted later page could stand in for a new one. Any other use of a limited
+  feature (the assistant's history search) counts at the gate, as before. The limit is 300 an
+  hour on a demo server (`SHRI_DEMO=true`, never in production), where the team shares the
+  demo logins; 30 everywhere else.
 
 **Where the switches come from:** `StoredSwitches`, registered at startup, reads the clinic's
 row in `admin.ai_feature_setting` (Anand's migration 0035; saved by the admin's AI settings,
@@ -30,7 +39,7 @@ from collections.abc import Callable, Coroutine
 from typing import Any, Protocol
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from sqlalchemy import text
 
 from app.core import audit
@@ -54,6 +63,13 @@ FEATURE_DEFAULTS: dict[str, frozenset[str]] = {
 
 #: Uses per user per hour, for the features that have a limit (D125: 30 history searches).
 HOURLY_LIMITS: dict[str, int] = {"history-search": 30}
+#: The same on a demo server (SHRI_DEMO=true outside production; D125 amended 11 Dec).
+DEMO_HOURLY_LIMITS: dict[str, int] = {"history-search": 300}
+
+#: Operations that count once per successful request, after the endpoint returns.
+COUNTED_ON_SUCCESS: frozenset[str] = frozenset({"searchPatientsByHistory"})
+#: Operations that only check the hour still has room and never count.
+NEVER_COUNTED: frozenset[str] = frozenset({"createHistorySearchTranslation"})
 
 
 class RoleSwitches(Protocol):
@@ -94,6 +110,7 @@ class FeatureRateLimited(AppError):
 
 _switches: RoleSwitches = DefaultSwitches()
 _limits: LimitStore = MemoryLimitStore()
+_demo_limits = False
 
 
 def set_switches(switches: RoleSwitches) -> None:
@@ -103,8 +120,19 @@ def set_switches(switches: RoleSwitches) -> None:
 
 
 def reset_limits() -> None:
-    """Forgets every count (tests)."""
+    """Forgets every count and goes back to the non-demo limits (tests)."""
+    global _demo_limits
+    _demo_limits = False
     set_limit_store(MemoryLimitStore())
+
+
+def hourly_limit(feature: str) -> int:
+    """The feature's uses per user per hour here (KeyError: the feature has no limit)."""
+    return (DEMO_HOURLY_LIMITS if _demo_limits else HOURLY_LIMITS)[feature]
+
+
+def _operation(request: Request) -> str | None:
+    return getattr(request.scope.get("route"), "operation_id", None)
 
 
 def set_limit_store(store: LimitStore) -> None:
@@ -123,13 +151,22 @@ def require_feature(feature: str) -> Callable[..., Coroutine[Any, Any, CurrentUs
     if feature not in FEATURE_DEFAULTS:
         raise ValueError(f"Unknown feature {feature!r}: add it to FEATURE_DEFAULTS")
 
-    async def check(request: Request, user: CurrentUser = Depends(current_user)) -> CurrentUser:
+    async def check(request: Request, user: CurrentUser = Depends(current_user),
+                    after: BackgroundTasks = None) -> CurrentUser:  # type: ignore[assignment]
+        """`after` is FastAPI's: its tasks run only once the endpoint has returned its answer,
+        never after an error. Called directly (the assistant), there is none."""
         if not user.roles & await allowed_roles(user.organization_id, feature):
             await audit.record_denial(request, user, f"the {feature} feature for this role")
             raise Forbidden(f"The {feature} feature is off for your role")
         if feature in HOURLY_LIMITS:
-            wait = await _limits.hit(f"feature:{feature}", str(user.id),
-                                     HOURLY_LIMITS[feature], HOUR)
+            scope, key, limit = f"feature:{feature}", str(user.id), hourly_limit(feature)
+            operation = _operation(request)
+            if operation in COUNTED_ON_SUCCESS or operation in NEVER_COUNTED:
+                wait = await _limits.peek(scope, key, limit, HOUR)
+                if wait is None and after is not None and operation in COUNTED_ON_SUCCESS:
+                    after.add_task(_limits.hit, scope, key, limit, HOUR)
+            else:
+                wait = await _limits.hit(scope, key, limit, HOUR)
             if wait is not None:
                 raise FeatureRateLimited(f"Too many {feature} requests; try again later",
                                          headers={"Retry-After": str(wait)})
@@ -142,5 +179,7 @@ def require_feature(feature: str) -> Callable[..., Coroutine[Any, Any, CurrentUs
 def register(app: FastAPI, settings: Settings) -> None:
     """The clinic's saved switches, after the database: StoredSwitches with one, else the
     defaults (an app without a database answers 503 on any endpoint that needs it)."""
+    global _demo_limits
     db = getattr(app.state, "db", None)
     set_switches(StoredSwitches(db) if db is not None else DefaultSwitches())
+    _demo_limits = settings.shri_demo and settings.environment != "production"
