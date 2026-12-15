@@ -126,6 +126,8 @@ TAGS: dict[str, str] = {
     "consent_requirement": P0,
     "note_template": P0,
     "note_template_section": P0,
+    "order_batch": P0,
+    "order_batch_order": P0,
     "order_set": P0,
     "order_set_item": P0,
     "prescription_favorite": P0,
