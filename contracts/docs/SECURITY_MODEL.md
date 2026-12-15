@@ -179,7 +179,7 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | `appointments:check-out`, `follow-ups:decline` (D98, T50: check-out at the desk; the clinician withdraws a follow-up instead, D67) | ✓ | – | – | – | – | – | ✓ | – | – | – |
 | `follow-ups:book` (D136: the clinician books the follow-up of **their own visit** only; being the visit's clinician is a rule inside the service; every other booking stays with FD and ADM, D67) ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
 | `after-visit-summaries:read` (D98, T50: print the latest summary without creating one) | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | – | – | – |
-| `appointments:status` (roomed, with provider, checked out; **Start consultation**, `startConsultation`, is MD and APP only, a rule inside the service, while RN and MA room and call in the patient; Vimal, 14 Dec) ‡ | ✓ (checked out) | ✓ (roomed) | ✓ | ✓ | ✓ | – | – | – | – | – |
+| `appointments:status` (roomed, with provider, checked out; **with provider is MD and APP only**, through `startConsultation` or the status step, a rule inside the service, while RN and MA room the patient; Vimal, 15 Dec, #655) ‡ | ✓ (checked out) | ✓ (roomed) | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `timeline:read`, `encounters:read`, `notes:read`, `vitals:read`, history `:read` ‡ | – | ✓ | ✓ | ✓ | ✓ | R (signed notes, diagnoses) | – | R (investigations) | – | – |
 | `vitals:create`, `allergies:create\|update` ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
 | ‡ `encounters:create\|update\|close`, `diagnoses:*`, `notes:create\|update\|sign`, `note-addenda:create`, `after-visit-summaries:create`, other history writes | – | – | R (`notes:create\|update\|sign`, `note-addenda:create` for nursing notes; T42) | ✓ | ✓ | – | – | – | – | – |
@@ -241,7 +241,7 @@ Notes on the matrix:
 - 2026-10-26 (T42; batch 2 plan Q2–Q4, D73): RN signs and writes addenda for nursing notes only; the notes service refuses other note types for RN (DATA_OWNERSHIP §5.3). `note-templates:read` lets clinicians pick a practice or personal template (the D49 pattern); practice templates are still written under `practice-setup:create|update`. A personal template is created with `note-templates:create-personal`; the server sets the owner, and only the owner edits it.
 - 2026-11-02 (D110): prescriptions are MD and APP only in the MVP. RN keeps medication reconciliation, recording a medication and fetching medication history, but no longer drafts, updates, safety-checks or marks a prescription entered-in-error. Pending the clinical advisors (Q21).
 - 2026-11-02 (T50, D98): `appointments:check-out` and `follow-ups:decline` (FD, ADM) and `after-visit-summaries:read` (FD, MA, RN, MD, APP, ADM) join the matrix, with core.
-- 2026-12-15 (Vimal; #635 W2, W3, W7, W17): `follow-ups:book` (D136), `order-sets:read`, `nurse-communications:*` (D135) and `imaging-analyses:*` (D133) join the matrix, with core. Start consultation is MD and APP only. ‡ rows wait for the clinical advisors (Q21).
+- 2026-12-15 (Vimal; #635 W2, W3, W7, W17): `follow-ups:book` (D136), `order-sets:read`, `nurse-communications:*` (D135) and `imaging-analyses:*` (D133) join the matrix, with core. "With provider" is MD and APP only (#655). ‡ rows wait for the clinical advisors (Q21).
 
 ### 4.4 Matrix gaps filled in core — gap, pending clinical advisors
 
