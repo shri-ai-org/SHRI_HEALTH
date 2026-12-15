@@ -25,7 +25,9 @@ describe('visit states and shortcuts', () => {
   it('hides the actions a role may not take', () => {
     expect(mainAction('waiting', { start: false, document: false, finish: false })).toBeNull()
     expect(mainAction('in-consultation', { start: true, document: false, finish: false })).toBeNull()
-    // RN documents and wraps up but may not Sign & finish: it needs encounters:close (#639).
+    // RN and MA get none of these (Vimal, 7693863660 as amended). A role that may document but
+    // lacks encounters:close can wrap up but not Sign & finish (#639).
+    expect(mainAction('in-consultation', { start: false, document: false, finish: false })).toBeNull()
     expect(mainAction('in-consultation', { start: true, document: true, finish: false })?.label).toBe('Wrap up')
     expect(mainAction('wrapping-up', { start: true, document: true, finish: false })).toBeNull()
   })
