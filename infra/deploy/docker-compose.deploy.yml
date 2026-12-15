@@ -107,6 +107,18 @@ services:
     networks: [default, backend]  # the API reaches it on backend (egress below)
     restart: unless-stopped
 
+  orthanc:
+    # The imaging viewer's DICOM store (D132), on every deploy: backend only, so no route to the
+    # internet and none from it; no published port, no nginx route, no DICOM port. Its studies
+    # live in their own volume on the host's encrypted disk. Its DICOMweb plugin keeps a chunked
+    # WADO response in memory, hence the limit's headroom.
+    profiles: !reset []
+    mem_limit: 1g
+    networks: !override [backend]
+    environment:
+      ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:?run through deploy.sh}
+    restart: unless-stopped
+
   api:
     mem_limit: 1g
     # No route to the internet: backend only. Its one way out is the egress proxy below, and only
@@ -165,6 +177,10 @@ services:
       SHRI_S3_SECRET_ACCESS_KEY: ${FILE_STORE_SECRET_ACCESS_KEY:?}
       SHRI_S3_BUCKET_CLEAN: shri-clean
       SHRI_S3_BUCKET_QUARANTINE: shri-quarantine
+      # The imaging viewer's DICOM store (D132); the password made once by deploy.sh.
+      ORTHANC_URL: http://orthanc:8042
+      ORTHANC_USERNAME: shri-api
+      ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:?run through deploy.sh}
     restart: unless-stopped
     depends_on: !override
       postgres:
@@ -176,6 +192,9 @@ services:
       seaweedfs-init:
         condition: service_completed_successfully
       clamav:
+        condition: service_started
+      # Started, not healthy: nothing on the API waits for Orthanc; imaging answers 503 until it's up.
+      orthanc:
         condition: service_started
 
   integration-worker:
@@ -324,6 +343,7 @@ services:
 
 volumes:
   openbao:
+  orthanc:
 
 networks:
   # SHRI_NET_A: another /24 for the default network where this one is taken (a shared host).

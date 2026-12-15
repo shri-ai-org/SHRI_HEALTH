@@ -9,6 +9,7 @@ x-extensible-enum:
   - ai.transcription
   - ai.note-draft
   - ai.chart-summary
+  - ai.imaging-analysis
   - eligibility.check
   - encounter.after-visit-summary
   - export

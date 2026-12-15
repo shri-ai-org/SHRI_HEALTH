@@ -8,6 +8,7 @@
  * Appointments); allergies and vitals have no tab of their own. Every time is the clinic's (D40).
  */
 
+import { Activity, CalendarCheck, FlaskConical, Pill, Stethoscope, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -17,7 +18,8 @@ import { formatClinicDateTime, formatDate } from '../../../shri-health/format'
 import { cn } from '../lib/cn'
 import { GLANCE_KEYS, isRestricted, loadGlance, loadRow, type Glance, type GlanceKey, type Listed } from '../logic/glance'
 import { recordPath, type RecordSection } from '../logic/record'
-import { Card, Skeleton } from '../ui/primitives'
+import { Skeleton } from '../ui/primitives'
+import { AllergyBlock, IconTile, RecordEmpty, toneInsetBar, type RecordTone } from './recordUi'
 
 const TITLE: Record<GlanceKey, string> = {
   problems: 'Active problems',
@@ -31,6 +33,18 @@ const TITLE: Record<GlanceKey, string> = {
 const TAB: Partial<Record<GlanceKey, RecordSection>> = { problems: 'condition', medications: 'prescriptions', labs: 'results', lastVisit: 'appointments' }
 
 const NONE = 'None recorded'
+
+/** Each tile's look: a 4px bar and a tinted icon tile (recordUi). Colour means something: crit for
+ *  allergies (on the critical fill, the block the eye finds first), warn for abnormal labs, the
+ *  accent for the rest. */
+const LOOK: Record<GlanceKey, { icon: LucideIcon; tone: RecordTone; fill?: string }> = {
+  problems: { icon: Stethoscope, tone: 'accent' },
+  medications: { icon: Pill, tone: 'accent' },
+  allergies: { icon: TriangleAlert, tone: 'crit', fill: 'bg-sh-crit-bg' },
+  vitals: { icon: Activity, tone: 'accent' },
+  labs: { icon: FlaskConical, tone: 'warn' },
+  lastVisit: { icon: CalendarCheck, tone: 'accent' },
+}
 
 export function GlanceCard({ patient: p }: { patient: Patient }) {
   const [glance, setGlance] = useState<Glance | null>(null)
@@ -61,20 +75,28 @@ export function GlanceCard({ patient: p }: { patient: Patient }) {
   }
 
   return (
-    <Card titleSize="sm" title="At a glance" aria-label="At a glance" aria-busy={glance === null}>
-      <dl className="grid grid-cols-1 gap-x-[20px] md:grid-cols-2 xl:grid-cols-3">
+    <section aria-labelledby="glance-title" aria-busy={glance === null}>
+      <h2 id="glance-title" className="sr-only">
+        At a glance
+      </h2>
+      <dl className="grid grid-cols-1 items-start gap-[16px] md:grid-cols-2 lg:grid-cols-3">
         {GLANCE_KEYS.map((key) => (
-          <div key={key} className="min-w-0 border-t border-sh-line py-[12px]">
-            <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">
+          <div
+            key={key}
+            data-glance={key}
+            className={cn('min-w-0 rounded-[20px] py-[14px] pl-[20px] pr-[16px]', toneInsetBar(LOOK[key].tone), LOOK[key].fill ?? 'bg-sh-card')}
+          >
+            <dt className="flex items-center gap-[10px] text-[15px]/[1.3] font-semibold text-sh-text">
+              <IconTile icon={LOOK[key].icon} tone={key === 'allergies' ? 'crit' : LOOK[key].tone} size={32} />
               {TAB[key] ? (
-                <Link to={recordPath(p, TAB[key]!)} className="rounded-[4px] underline decoration-sh-line-strong underline-offset-[3px] hover:text-sh-text hover:decoration-current">
+                <Link to={recordPath(p, TAB[key]!)} className="rounded-[4px] underline decoration-sh-line-strong underline-offset-[3px] hover:decoration-current">
                   {TITLE[key]}
                 </Link>
               ) : (
                 TITLE[key]
               )}
             </dt>
-            <dd className="mt-[6px] text-[13px]/[1.45] text-sh-text">
+            <dd className="mt-[10px] text-[13px]/[1.45] text-sh-text">
               {glance === null ? (
                 <span className="flex flex-col gap-[6px]">
                   <Skeleton className="h-[14px] w-4/5" />
@@ -99,26 +121,28 @@ export function GlanceCard({ patient: p }: { patient: Patient }) {
           </div>
         ))}
       </dl>
-    </Card>
+    </section>
   )
 }
 
-function Muted({ children }: { children: ReactNode }) {
-  return <span className="text-sh-text-3">{children}</span>
-}
-
-function ListedLines<T>({ list, line }: { list: Listed<T>; line: (item: T) => ReactNode }) {
-  if (list.items.length === 0) return <Muted>{NONE}</Muted>
+function ListedLines<T>({ list, line, gap = 'gap-[6px]' }: { list: Listed<T>; line: (item: T) => ReactNode; gap?: string }) {
+  if (list.items.length === 0) return <RecordEmpty>{NONE}</RecordEmpty>
   return (
-    <ul className="flex flex-col gap-[2px]">
+    <ul className={cn('flex flex-col', gap)}>
       {list.items.map((item, i) => (
-        <li key={i} className="line-clamp-2">
+        <li key={i} className="min-w-0">
           {line(item)}
         </li>
       ))}
-      {list.more > 0 && <li className="text-sh-text-3">and {list.more} more</li>}
+      {list.more > 0 && <li className="text-sh-text-2">and {list.more} more</li>}
     </ul>
   )
+}
+
+/** "120/80 mmHg" → the number bold, the unit muted; display only. */
+function splitUnit(value: string): [string, string] {
+  const i = value.indexOf(' ')
+  return i < 0 ? [value, ''] : [value.slice(0, i), value.slice(i + 1).trim()]
 }
 
 function RowValue({ glance, k }: { glance: Glance; k: GlanceKey }) {
@@ -127,7 +151,19 @@ function RowValue({ glance, k }: { glance: Glance; k: GlanceKey }) {
   switch (k) {
     case 'problems': {
       const d = glance.problems.status === 'ok' ? glance.problems.data : null
-      return d && <ListedLines list={d} line={(name) => name} />
+      return (
+        d && (
+          <ListedLines
+            list={d}
+            line={(name) => (
+              <span className="flex items-baseline gap-[8px]">
+                <span className="size-[8px] shrink-0 translate-y-[-1px] rounded-full bg-sh-accent" aria-hidden="true" />
+                <span className="line-clamp-2 text-[14px] font-semibold">{name}</span>
+              </span>
+            )}
+          />
+        )
+      )
     }
     case 'medications': {
       const d = glance.medications.status === 'ok' ? glance.medications.data : null
@@ -135,10 +171,11 @@ function RowValue({ glance, k }: { glance: Glance; k: GlanceKey }) {
         d && (
           <ListedLines
             list={d}
+            gap="gap-[10px]"
             line={(m) => (
               <>
-                <span className="font-medium">{m.name}</span>
-                {m.directions && <span className="text-sh-text-2"> · {m.directions}</span>}
+                <strong className="block text-[14px] font-semibold text-sh-text [overflow-wrap:anywhere]">{m.name}</strong>
+                {m.directions && <span className="mt-[2px] line-clamp-2 block text-sh-text-2">{m.directions}</span>}
               </>
             )}
           />
@@ -148,46 +185,51 @@ function RowValue({ glance, k }: { glance: Glance; k: GlanceKey }) {
     case 'allergies': {
       const d = glance.allergies.status === 'ok' ? glance.allergies.data : null
       if (!d) return null
-      if (d.kind === 'none-known') return <span>No known allergies</span>
-      if (d.kind === 'not-recorded') return <Muted>Not recorded</Muted>
+      if (d.kind === 'none-known') return <span className="text-[14px] font-semibold">No known allergies</span>
+      if (d.kind === 'not-recorded') return <RecordEmpty>Not recorded</RecordEmpty>
       return (
-        <ul className="flex flex-col gap-[2px]">
-          {d.items.map((a, i) => (
-            <li key={i} className="truncate">
-              <span className="font-medium">{a.substance}</span>
-              {a.reaction && <span className="text-sh-text-2"> · {a.reaction}</span>}
-            </li>
-          ))}
-        </ul>
+        <AllergyBlock items={d.items} />
       )
     }
     case 'vitals': {
       const d = glance.vitals.status === 'ok' ? glance.vitals.data : null
-      if (!d) return <Muted>{NONE}</Muted>
+      if (!d) return <RecordEmpty>{NONE}</RecordEmpty>
       return (
         <>
-          <p className="flex flex-wrap gap-x-[12px] gap-y-[2px] tabular-nums">
-            {d.readings.map((r) => (
-              <span key={r.label}>
-                <span className="text-sh-text-3">{r.label}</span> {r.value}
-              </span>
-            ))}
+          <p className="flex flex-wrap gap-x-[16px] gap-y-[6px] tabular-nums">
+            {d.readings.map((r) => {
+              const [n, unit] = splitUnit(r.value)
+              return (
+                <span key={r.label} className="flex flex-col">
+                  <span className="text-[13px] text-sh-text-2">{r.label}</span>
+                  <span>
+                    <span className="text-[18px]/[1.2] font-bold text-sh-text">{n}</span>
+                    {unit && <span className="text-[13px] text-sh-text-2"> {unit}</span>}
+                  </span>
+                </span>
+              )
+            })}
           </p>
-          <p className="mt-[2px] text-[12px] text-sh-text-3">{formatClinicDateTime(d.at)}</p>
+          <p className="mt-[8px] text-[13px] text-sh-text-2">{formatClinicDateTime(d.at)}</p>
         </>
       )
     }
     case 'labs': {
       const d = glance.labs.status === 'ok' ? glance.labs.data : null
       if (!d) return null
-      if (d.length === 0) return <Muted>{NONE}</Muted>
+      if (d.length === 0) return <RecordEmpty>{NONE}</RecordEmpty>
       return (
-        <ul className="flex flex-col gap-[2px]">
+        <ul className="flex flex-col gap-[8px]">
           {d.map((l, i) => (
-            <li key={i} className="truncate tabular-nums">
-              <span className="font-medium">{l.test}</span> {l.value}
-              {l.unit && ` ${l.unit}`} · <span className={cn('font-semibold', l.flag.startsWith('Critical') ? 'text-sh-crit-fg' : 'text-sh-warn-fg')}>{l.flag}</span>
-              <span className="text-sh-text-3"> · {formatDate(l.at)}</span>
+            <li key={i} className="min-w-0 tabular-nums">
+              <span className="block truncate">
+                <span className="font-semibold">{l.test}</span> <span className="text-[14px] font-bold">{l.value}</span>
+                {l.unit && <span className="text-sh-text-2"> {l.unit}</span>}
+              </span>
+              <span className="block text-[13px] text-sh-text-2">
+                <span className={cn('font-semibold', l.flag.startsWith('Critical') ? 'text-sh-crit-fg' : 'text-sh-warn-fg')}>{l.flag}</span>
+                <span className="text-sh-text-2"> · {formatDate(l.at)}</span>
+              </span>
             </li>
           ))}
         </ul>
@@ -195,14 +237,14 @@ function RowValue({ glance, k }: { glance: Glance; k: GlanceKey }) {
     }
     case 'lastVisit': {
       const d = glance.lastVisit.status === 'ok' ? glance.lastVisit.data : null
-      if (!d) return <Muted>{NONE}</Muted>
+      if (!d) return <RecordEmpty>{NONE}</RecordEmpty>
       return (
         <>
           <p>
-            <span className="font-medium">{formatDate(d.at)}</span>
+            <span className="text-[14px] font-bold">{formatDate(d.at)}</span>
             {d.type && <span className="text-sh-text-2"> · {d.type}</span>}
           </p>
-          {d.clinician && <p className="text-[12px] text-sh-text-3">{d.clinician}</p>}
+          {d.clinician && <p className="mt-[2px] text-[13px] text-sh-text-2">{d.clinician}</p>}
         </>
       )
     }

@@ -139,7 +139,7 @@ describe('problems', () => {
   })
   it('names the switch, gives the hourly limit, and retries only what a retry can fix', () => {
     expect(historyProblemText({ kind: 'switched-off', feature: 'history-search' })).toContain('“History search”')
-    expect(historyProblemText({ kind: 'rate-limited' })).toContain('30 history searches an hour')
+    expect(historyProblemText({ kind: 'rate-limited' })).toContain('hourly limit for history searches. Try again later.')
     expect(canRetry({ kind: 'timeout' })).toBe(true)
     expect(canRetry({ kind: 'rate-limited' })).toBe(false)
     expect(canRetry({ kind: 'invalid' })).toBe(false)

@@ -13,6 +13,7 @@ The development stack (`infra/compose/docker-compose.yml`) with the overlay `doc
 | Keycloak | Production mode (`start`), its own `keycloak` database and role; the admin console only on `127.0.0.1:SHRI_KC_ADMIN_PORT` |
 | OpenBao | A real server (integrated storage), sealed at every start; `deploy.sh` unseals it and sets up Transit |
 | PostgreSQL, SeaweedFS, ClamAV | As in development; no port published |
+| Orthanc (the imaging viewer's DICOM store, D132) | On the internal `backend` network only: no published port, no Nginx route, no DICOM port, no internet. It reads only `infra/compose/orthanc/orthanc.json`, which loads the DICOMweb plugin and nothing else. Only the API uses it, as `shri-api`, with a password that `deploy.sh` makes once in the state dir (`orthanc-password`, mode 600). Its studies live in the `orthanc` volume on the host's encrypted disk. See [The DICOM store](#the-dicom-store-orthanc) |
 | Egress proxy | **The API and the worker have no route to the internet** (the internal `backend` network). Their one way out is this Nginx stream proxy (`egress/nginx.conf`), and only to `api.anthropic.com` over HTTPS: it passes the connection on by its TLS name without decrypting it, so the API checks Anthropic's real certificate; any other name is refused. Its log shows each connection (time, name, bytes), never content. A real partner is added to its list when chosen. The code load (`deploy.sh reset`) runs as the `code-loader` service, which has internet |
 | Simulated payer and pharmacy | Only with `SHRI_DEMO=true`; refused when `SHRI_ENVIRONMENT=production` (by `deploy.sh` and by the API's settings) |
 | Mailpit (the demo mail catcher) | Only with `SHRI_DEMO=true`; never in production. Catches Keycloak's mail (password reset) and shows it in a web UI; nothing is ever delivered. See [Mailpit](#mailpit-demo-hosts-only) |
@@ -42,6 +43,7 @@ This writes a settings file with a fresh random value for every secret, mode 600
 | `SHRI_HTTPS_PORT` | `443` | `9443` (any free port) |
 | `TLS_MODE` | `provided`, with `TLS_CERT_FILE` (full chain) and `TLS_KEY_FILE` | `self-signed` |
 | `SHRI_DEMO` | `true` for the demo, `false` otherwise | `true` |
+| `SHRI_SEED_IMAGES` | Demo hosts only (D131): the host folder (absolute path, e.g. `/etc/shri/seed-images`) holding the demo's real, de-identified medical images and their `manifest.json`, copied there by hand and never committed. Mounted read-only into the seed's runs only (`up` and `reset`; never the running API) as `/seed-images`, with `SEED_IMAGES_DIR=/seed-images`. The files must be readable by the API image's user (uid 10001): mode 0644 files in a 0755 folder; a 0700 parent such as `/etc/shri` keeps them private on the host. Empty: the seed's own default | empty |
 | `SHRI_DEMO_DAY` | **empty**: the demo patients are booked on the day the seed runs in the clinic's time zone, so the reset on 20 Nov after 13:30 IST gives the demo day. A date (`YYYY-MM-DD`) only to rehearse a particular day, then empty again; passed to the seed only when set | empty |
 | `SHRI_STATE_DIR` | outside the repository, e.g. `/etc/shri/shri-state` | the default is fine |
 
@@ -240,6 +242,13 @@ Run it by hand with `deploy.sh maintain /etc/shri/deploy.env`; see when it last 
 ## The upload scanner
 
 `deploy.sh check` (and so every `up`) asks clamd, from the API's container and on the API's own `CLAMD_ADDRESS`, for `PING` and `VERSION`. It fails unless clamd answers `PONG` and names a signature database. Without a scanner no upload can become clean. clamd loads its signatures for a minute or two after a start, so the check waits up to 3 minutes.
+
+## The DICOM store (Orthanc)
+
+Orthanc (D132) holds the imaging studies that the viewer reads through the API's DICOMweb proxy. Browsers never reach it.
+- **Credentials:** the API's one Orthanc user is `shri-api`. `deploy.sh` makes its password once in the state dir (`orthanc-password`, mode 600) and gives it to Orthanc and the API only, as for the database roles and the lab hook secret. It's never printed. To rotate it, delete the file and run `up`.
+- **Configuration:** `infra/compose/orthanc/orthanc.json` is passed on the command line, so the image's `ORTHANC__*` variables and its default plugins are ignored. Only DICOMweb is loaded, under `/dicom-web/`. Authentication is on, the DICOM port, Lua and file-system writes are off, and patient names stay out of Orthanc's own log.
+- **Data and backups:** the `orthanc` volume, on the host's encrypted disk. On a demo host every study is a de-identified open-archive image (D131) that the seed loader can load again, so none needs a separate backup. A backup of imported studies comes with Q25's recovery targets, before any real patient's images.
 
 ## Mailpit (demo hosts only)
 

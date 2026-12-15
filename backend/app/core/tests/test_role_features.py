@@ -3,6 +3,7 @@ switch, a role switched off answers 403 permission-denied, the hourly per-user l
 with Retry-After, and counts are per user. No database: the stand-in switch store and a
 signed-in user put in place directly."""
 
+import asyncio
 from collections.abc import Iterator
 from uuid import UUID, uuid4
 
@@ -11,8 +12,9 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from app.core import role_features
+from app.core.config import Settings
 from app.core.deps import CurrentUser, current_user
-from app.core.errors import install_error_handlers
+from app.core.errors import AppError, install_error_handlers
 from app.core.permissions import ROLE_PERMISSIONS
 from app.core.role_features import DefaultSwitches, require_feature, set_switches
 
@@ -94,6 +96,67 @@ def test_a_refused_role_uses_none_of_the_limit() -> None:
     for _ in range(40):
         _app({"FD"}, user).get("/search")
     assert _app({"MD"}, user).get("/search").status_code == 200
+
+
+def _history_app(user_id: UUID, fail: bool = False) -> TestClient:
+    """The two counted-differently operations of history search (D125 amended 11 Dec)."""
+    app = FastAPI()
+    install_error_handlers(app)
+    app.state.db = None
+    gate = Depends(require_feature("history-search"))
+
+    @app.post("/search", operation_id="searchPatientsByHistory", dependencies=[gate])
+    async def search() -> dict[str, str]:
+        if fail:
+            raise AppError("The search failed")
+        return {"ok": "yes"}
+
+    @app.post("/translate", operation_id="createHistorySearchTranslation", dependencies=[gate])
+    async def translate() -> dict[str, str]:
+        return {"ok": "yes"}
+
+    user = CurrentUser(id=user_id, organization_id=CLINIC, roles=frozenset({"MD"}),
+                       facility_ids=frozenset(), display_name="Kaia401 Lindgren118")
+    app.dependency_overrides[current_user] = lambda: user
+    return TestClient(app)
+
+
+def test_a_history_search_counts_when_it_succeeds_and_a_translation_never() -> None:
+    client = _history_app(uuid4())
+    for _ in range(30):
+        assert client.post("/translate", json={"text": "x"}).status_code == 200
+        assert client.post("/translate", json={"text": "x"}).status_code == 200
+        assert client.post("/search", json={"filter": {}}).status_code == 200
+    refused = client.post("/search", json={"filter": {}})
+    assert refused.status_code == 429
+    assert 1 <= int(refused.headers["Retry-After"]) <= 3600
+    assert client.post("/translate", json={"text": "x"}).status_code == 429
+
+
+def test_failed_and_refused_searches_never_count() -> None:
+    user = uuid4()
+    failing = _history_app(user, fail=True)
+    for _ in range(40):
+        assert failing.post("/search", json={"filter": {}}).status_code == 500
+    client = _history_app(user)
+    for _ in range(30):
+        assert client.post("/search", json={"filter": {}}).status_code == 200
+    for _ in range(10):
+        assert client.post("/search", json={"filter": {}}).status_code == 429
+    assert asyncio.run(role_features._limits.peek(
+        "feature:history-search", str(user), 31, role_features.HOUR)) is None
+
+
+def test_a_demo_server_allows_300_an_hour_and_production_never() -> None:
+    app = FastAPI()
+    app.state.db = None
+    role_features.register(app, Settings(environment="development", shri_demo=True))
+    assert role_features.hourly_limit("history-search") == 300
+    role_features.register(app, Settings(environment="development", shri_demo=False))
+    assert role_features.hourly_limit("history-search") == 30
+    role_features.register(app, Settings.model_construct(environment="production",
+                                                          shri_demo=True))
+    assert role_features.hourly_limit("history-search") == 30
 
 
 def test_an_unknown_feature_fails_at_import_time() -> None:
