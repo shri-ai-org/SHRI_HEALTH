@@ -73,6 +73,7 @@ class IssuedEmailInvitation:
 class InvitationEmail:
     to: str
     clinic_name: str
+    expires_at: datetime  # the invitation's own expiry (from issue): the email states it
 
 
 # --------------------------------------------------------------------------- the token
@@ -143,7 +144,7 @@ _INSERT = text(
     "sent_to_masked, issued_by_user_id, expires_at, created_by_user_id, updated_by_user_id) "
     "VALUES (:id, :tenant, :patient, :hash, :sent_hash, :sent_masked, :user, "
     "now() + make_interval(hours => :hours), :user, :user) RETURNING created_at, expires_at")
-_PREPARE = text("SELECT email, clinic_name "
+_PREPARE = text("SELECT email, clinic_name, expires_at "
                 "FROM admin.prepare_portal_invitation_email(:id, :token_hash)")
 _SENT_TO = text("SELECT sent_to_hash FROM admin.portal_invitation WHERE id = :id")
 
@@ -175,7 +176,8 @@ class SqlInvitationStorage:
                             ) -> InvitationEmail | None:
         row = (await db.execute(_PREPARE, {"id": invitation_id, "token_hash": token_hash})
                ).one_or_none()
-        return InvitationEmail(str(row.email), str(row.clinic_name)) if row else None
+        return (InvitationEmail(str(row.email), str(row.clinic_name), row.expires_at)
+                if row else None)
 
     async def sent_to_hash(self, db: AsyncSession, invitation_id: UUID) -> str | None:
         found = (await db.execute(_SENT_TO, {"id": invitation_id})).scalar_one_or_none()
@@ -191,7 +193,9 @@ async def issue_email_invitation(db: AsyncSession, settings: Settings, patient_i
     queued in this transaction, so it goes out only if the invitation commits."""
     from app.integration.api import enqueue  # the outbox (D25)
 
-    if settings.portal_invitation_secret is None:  # contract: 503, not set up on this server
+    # Contract: 503 when not set up. The email flow needs the portal's address for the link (the
+    # worker drops the email without it); the invitation-code secret is the code flow's only.
+    if not settings.portal_invite_base_url:
         raise ServiceUnavailable("Portal invitations are not set up on this server")
     store = storage or SqlInvitationStorage()
     tenant_id = db.info.get(TENANT_ID_INFO_KEY)

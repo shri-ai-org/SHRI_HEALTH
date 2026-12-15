@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import UTC, datetime, time, timedelta
 from email.message import EmailMessage
 from typing import Any
 from uuid import UUID, uuid4
@@ -28,6 +29,7 @@ TEAM = "team.member@example.org"
 PATIENT = "kaia401.lindgren118@example.com"
 CLINIC = "Sunrise Family Clinic"
 BASE = "https://portal.example.test/dep/portal"
+EXPIRES = datetime(2026, 12, 22, 10, 5, tzinfo=UTC)  # 7 days after a 15 Dec issue
 
 
 class FakeStorage:
@@ -38,7 +40,7 @@ class FakeStorage:
     async def prepare_email(self, db: Any, invitation_id: UUID, token_hash: str
                             ) -> pi.InvitationEmail | None:
         self.hashes.append((invitation_id, token_hash))
-        return None if self.closed else pi.InvitationEmail(self.to, CLINIC)
+        return None if self.closed else pi.InvitationEmail(self.to, CLINIC, EXPIRES)
 
 
 @pytest.fixture
@@ -90,6 +92,20 @@ async def test_the_email_has_only_the_clinic_and_the_link(storage: FakeStorage) 
     words = built["text"].lower()
     for clinical in ("diagnos", "result", "appointment", "medication", "lindgren", "kaia"):
         assert clinical not in words  # D81: nothing about the patient but the address
+
+
+async def test_the_email_states_the_invitations_own_last_day(storage: FakeStorage) -> None:
+    built = await invite.build_portal_invitation(None, {"invitationId": str(uuid4())})  # type: ignore[arg-type]
+    assert "open this link by December 21, 2026:" in built["text"]
+    assert "7 days" not in built["text"]  # a retried send never promises a fresh week
+
+
+def test_the_last_day_still_works_at_its_end_in_every_us_time_zone() -> None:
+    for expires in (EXPIRES, datetime(2026, 12, 22, 9, 0, tzinfo=UTC),
+                    datetime(2026, 12, 22, 23, 59, tzinfo=UTC)):
+        day = invite.last_day(expires)
+        end_in_samoa = datetime.combine(day + timedelta(days=1), time(), UTC) + timedelta(hours=11)
+        assert end_in_samoa <= expires, expires
 
 
 async def test_each_send_makes_a_new_token(storage: FakeStorage) -> None:

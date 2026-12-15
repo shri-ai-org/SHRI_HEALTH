@@ -69,7 +69,8 @@ def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
 
 def _settings(**overrides: Any) -> Settings:
     values: dict[str, Any] = {"environment": "test",
-                              "portal_invitation_secret": SecretStr("s" * 40)}
+                              "portal_invitation_secret": SecretStr("s" * 40),
+                              "portal_invite_base_url": "https://portal.example.test"}
     values.update(overrides)
     return Settings(**values)
 
@@ -119,9 +120,17 @@ async def test_invitations_are_limited_per_chart_per_day(queued: list[tuple[Any,
     assert len(queued) == 1
 
 
-async def test_without_the_invitation_secret_it_is_503(queued: list[tuple[Any, ...]]) -> None:
+async def test_without_the_portal_address_it_is_503_and_nothing_is_queued(
+        queued: list[tuple[Any, ...]]) -> None:
     with pytest.raises(ServiceUnavailable):
-        await _issue(FakeStorage(), portal_invitation_secret=None)
+        await _issue(FakeStorage(), portal_invite_base_url="")
+    assert queued == []
+
+
+async def test_the_email_flow_needs_no_invitation_code_secret(
+        queued: list[tuple[Any, ...]]) -> None:
+    await _issue(FakeStorage(), portal_invitation_secret=None)
+    assert len(queued) == 1
 
 
 def test_the_token_is_256_bits_in_the_contracts_shape_and_only_its_hash_is_kept() -> None:
