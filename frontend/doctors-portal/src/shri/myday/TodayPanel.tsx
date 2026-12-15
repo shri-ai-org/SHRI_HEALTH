@@ -251,7 +251,11 @@ function visitWords(i: StatusBoardItem): string {
 function ApiToday({ className }: { className?: string }) {
   const navigate = useNavigate()
   const todayIso = isoOf(clinicNow())
-  const [iso, setIso] = useState(todayIso)
+  // null while the doctor is on today, so the panel follows the clinic's day when it turns over
+  // (the day re-reads every 30 s, which re-renders it); a picked other day stays put.
+  const [picked, setPicked] = useState<string | null>(null)
+  const iso = picked ?? todayIso
+  const setIso = (next: string) => setPicked(next === todayIso ? null : next)
   const day = useProviderDay(iso)
   const date = dateOf(iso)
   const isToday = iso === todayIso

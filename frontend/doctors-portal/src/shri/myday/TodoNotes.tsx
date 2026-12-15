@@ -5,8 +5,8 @@
  * as the old build's did. Open notes first, newest first.
  *
  * With VITE_FEATURE_TODO_NOTES=on the panel reads the user's own notes from the API instead
- * (shri-health/todoNotes.ts, D128): read-only for now, open notes soonest due first, no Delete
- * (the contract has none). A 403 hides the panel.
+ * (shri-health/todoNotes.ts, D128): open notes soonest due first, + to add one (with the D126 mic),
+ * a tick to mark one done, no Delete (the contract has none). A 403 hides the panel.
  */
 
 import { Check, Mic, Plus, Trash2 } from 'lucide-react'
@@ -16,11 +16,14 @@ import { formatDateTime, formatTime } from '@/data/format'
 import { UNATTACHED, useClinical, type VoiceNote } from '@/store/clinical'
 import { useUI } from '@/store/ui'
 
-import { dueText, todoNotesOn, updatedText, useTodoNotes } from '../../../shri-health/todoNotes'
+import type { TodoNote } from '../../../../src/api/generated/model'
+import { hasPermission } from '../../../shri-health/opd'
+import { addTodoNote, dueText, setTodoNoteDone, todoNotesOn, updatedText, useTodoNotes } from '../../../shri-health/todoNotes'
 
 import { cn } from '../lib/cn'
 import { useShri } from '../state/store'
 import { Card, Icon, PillTag, RoundButton } from '../ui/primitives'
+import { VoiceField } from '../ui/VoiceField'
 
 import { useMyDay } from './useMyDay'
 
@@ -95,11 +98,38 @@ function LocalTodoNotes({ className }: { className?: string }) {
   )
 }
 
-/** The user's own notes from the API: read-only, open notes, soonest due first. */
+/** The user's own notes from the API: open notes soonest due first, done ones below. + adds one
+ *  (typed, or dictated with the D126 mic); the tick marks it done. A role without the
+ *  permission sees no + and no tick. */
 function ServerTodoNotes({ className }: { className?: string }) {
-  const { state, reload } = useTodoNotes()
+  const { state, reload, put } = useTodoNotes()
+  const [adding, setAdding] = useState(false)
+  const [said, setSaid] = useState('')
+  const addSlot = useRef<HTMLSpanElement>(null)
+  const refocus = useRef(false)
+  // Back to + once the row is gone, so keyboard users keep their place.
+  useEffect(() => {
+    if (adding || !refocus.current) return
+    refocus.current = false
+    addSlot.current?.querySelector('button')?.focus()
+  }, [adding])
   if (state.kind === 'forbidden') return null
   const notes = state.kind === 'ok' ? state.notes : []
+  const open = notes.filter((n) => !n.done)
+  const canAdd = state.kind === 'ok' && hasPermission('todo-notes:create')
+  const canTick = hasPermission('todo-notes:update')
+
+  function closeAdd() {
+    refocus.current = true
+    setAdding(false)
+  }
+
+  async function toggle(n: TodoNote) {
+    const saved = await setTodoNoteDone(n, !n.done)
+    if (!saved) return setSaid('Couldn’t change the to-do. Try again.')
+    put(saved)
+    setSaid(saved.done ? 'Marked done.' : 'Marked not done.')
+  }
 
   let body: ReactNode
   if (state.kind === 'loading')
@@ -117,13 +147,20 @@ function ServerTodoNotes({ className }: { className?: string }) {
         </button>
       </div>
     )
-  else if (notes.length === 0) body = <p className="text-[14px] text-sh-text-2">No open to-do notes.</p>
+  else if (notes.length === 0)
+    body = adding ? null : <p className="text-[14px] text-sh-text-2">{canAdd ? 'No open to-do notes. Use + to add one.' : 'No open to-do notes.'}</p>
   else
     body = (
       <>
         <ul aria-label="To-do notes" className="sh-scrollbar -mx-[4px] flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto px-[4px]">
           {notes.map((n) => (
-            <TodoRow key={n.id} body={n.text} done={false} stamp={[dueText(n), updatedText(n)].filter(Boolean).join(' · ')} />
+            <TodoRow
+              key={n.id}
+              body={n.text}
+              done={n.done}
+              stamp={[dueText(n), updatedText(n)].filter(Boolean).join(' · ')}
+              onToggle={canTick ? () => void toggle(n) : undefined}
+            />
           ))}
         </ul>
         {state.kind === 'ok' && state.more && <p className="mt-[8px] text-[12px] text-sh-text-3">Showing your first 50 open notes.</p>}
@@ -136,14 +173,121 @@ function ServerTodoNotes({ className }: { className?: string }) {
         <h2 id="sh-todo-title" className="text-[19px]/[1.2] font-medium tracking-[-0.012em] text-sh-text">
           To-do
         </h2>
-        {notes.length > 0 && (
+        {open.length > 0 && (
           <span className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-sh-control px-[7px] text-[12px] font-semibold tabular-nums text-sh-text">
-            {notes.length}
+            {open.length}
           </span>
         )}
+        <span ref={addSlot} className="ml-auto">
+          {canAdd && !adding && (
+            <RoundButton
+              icon={Plus}
+              size={40}
+              variant="primary"
+              label="Add to-do"
+              strokeWidth={2.2}
+              onClick={() => {
+                setSaid('')
+                setAdding(true)
+              }}
+            />
+          )}
+        </span>
       </header>
+      {adding && (
+        <AddTodoRow
+          onCancel={closeAdd}
+          onSaved={(note) => {
+            put(note)
+            setSaid('To-do added.')
+            closeAdd()
+          }}
+          onFailed={() => setSaid('Couldn’t save the to-do. Try again.')}
+        />
+      )}
       {body}
+      <p aria-live="polite" className="sr-only">
+        {said}
+      </p>
     </Card>
+  )
+}
+
+/** The inline add row: the words (typed, or dictated with the D126 mic beside the box), Save and
+ *  Cancel. Enter saves, Escape cancels; empty words are not saved. No audio is kept. */
+function AddTodoRow({ onCancel, onSaved, onFailed }: { onCancel: () => void; onSaved: (note: TodoNote) => void; onFailed: () => void }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [empty, setEmpty] = useState(false)
+
+  async function save() {
+    if (busy) return
+    if (!text.trim()) return setEmpty(true)
+    setBusy(true)
+    const saved = await addTodoNote(text)
+    setBusy(false)
+    if (saved) onSaved(saved)
+    else onFailed()
+  }
+
+  return (
+    <form
+      aria-label="Add a to-do"
+      className="mb-[10px] flex flex-wrap items-center gap-[8px] rounded-[14px] bg-sh-inner p-[8px]"
+      onSubmit={(ev) => {
+        ev.preventDefault()
+        void save()
+      }}
+      onKeyDown={(ev) => {
+        if (ev.key === 'Escape') {
+          ev.preventDefault()
+          onCancel()
+        }
+      }}
+    >
+      <VoiceField
+        id="sh-todo-new"
+        label="To-do"
+        mic="flag"
+        singleLine
+        className="min-w-0 flex-1 basis-[220px]"
+        value={text}
+        onChange={(v) => {
+          setText(v)
+          setEmpty(false)
+        }}
+        box={
+          <input
+            id="sh-todo-new"
+            aria-label="New to-do"
+            aria-invalid={empty || undefined}
+            aria-describedby={empty ? 'sh-todo-new-empty' : undefined}
+            autoFocus
+            maxLength={500}
+            value={text}
+            onChange={(ev) => {
+              setText(ev.target.value)
+              setEmpty(false)
+            }}
+            placeholder="What do you need to do?"
+            className="h-[44px] w-full min-w-0 rounded-[12px] bg-sh-card px-[12px] text-[14px] text-sh-text placeholder:text-sh-text-3"
+          />
+        }
+      />
+      <div className="flex items-center gap-[6px]">
+        <button type="submit" disabled={busy} className="inline-flex min-h-[44px] items-center rounded-full bg-sh-accent px-[16px] text-[14px] font-semibold text-sh-accent-ink disabled:opacity-60">
+          {busy ? 'Saving…' : 'Save'}
+        </button>
+        <button type="button" onClick={onCancel} className="inline-flex min-h-[44px] items-center rounded-full px-[12px] text-[14px] font-semibold text-sh-text-2 hover:text-sh-text">
+          Cancel
+        </button>
+      </div>
+      {empty && (
+        <p id="sh-todo-new-empty" role="alert" className="w-full text-[13px] text-sh-text-2">
+          Type or dictate the to-do first.
+        </p>
+      )}
+    </form>
   )
 }
 

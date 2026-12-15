@@ -135,7 +135,7 @@ describe('sign-in', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
     // A 401 can mean a disabled account or a session ended elsewhere, so the message names no cause.
     expect(screen.getByText('Your session has ended. Please sign in again.')).toBeInTheDocument()
-    expect(screen.queryByText(/15 minutes without activity/)).toBeNull()
+    expect(screen.queryByText(/signed out after a period of inactivity/)).toBeNull()
   })
 })
 

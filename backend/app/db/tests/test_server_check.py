@@ -1,6 +1,8 @@
 """The server-day database checks against the test database, as the master user."""
 from __future__ import annotations
 
+import datetime as dt
+
 import pytest
 from sqlalchemy import Engine, text
 
@@ -69,6 +71,15 @@ def test_it_needs_the_url(monkeypatch: pytest.MonkeyPatch) -> None:
     assert sc.main([]) == 2
 
 
+IMAGES = "real images on the history patients' reports (D131; patient:count)"
+
+
+def test_the_image_line_expects_the_demo_manifests_counts() -> None:
+    [line] = [c for c in sc.demo_checks(dt.date(2026, 12, 15)) if c.name == IMAGES]
+    assert line.expected == "2:6 3:1 4:2 5:2 6:1 7:6" and "SHRI_SEED_IMAGES" in line.fix
+    assert not line.passes("2:0 3:1 4:1 5:0 6:0 7:0")      # the synthetic test folder's
+
+
 def test_the_demo_checks_pass_on_the_seed_and_name_what_is_missing(
         admin_engine: Engine, migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     """After the demo seed, its history, its results, Linda's extras and demo data pack 2,
@@ -80,7 +91,8 @@ def test_the_demo_checks_pass_on_the_seed_and_name_what_is_missing(
     seed_all(migrator_engine, monkeypatch)      # every layer, demo data pack 2 included
     with admin_engine.connect() as conn:
         failed = {c.name for c, v in sc.run(conn, sc.demo_checks(demo.DEMO_DAY)) if not c.passes(v)}
-        assert failed <= {"ICD-10-CM codes loaded", "RxNorm codes loaded"}, failed
+        # The test image folder holds two synthetic images, not the demo server's 18 (D131).
+        assert failed <= {"ICD-10-CM codes loaded", "RxNorm codes loaded", IMAGES}, failed
         conn.rollback()
         conn.execute(text("UPDATE admin.ai_feature_setting SET is_enabled = false, "
                           "reason = 'rehearsal (synthetic)' WHERE feature = 'chart-summary' "
