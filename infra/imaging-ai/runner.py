@@ -3,9 +3,12 @@
 The container has no network. It shares one volume with the API, mounted at /jobs:
 
     /jobs/in/<jobId>/job.json      {"jobId": "<the same UUID>", "model": "cerebral_bleed" | "blast_ct"
-                                    | "perfusion", optional "scanIntervalSeconds" for perfusion}
+                                    | "perfusion", optional "scanIntervalSeconds" for perfusion,
+                                    optional "crop": false for cerebral_bleed}
     /jobs/in/<jobId>/series/       the head CT series, one DICOM file per slice (for perfusion: the
                                    CT perfusion series, every slice at every time point)
+    /jobs/ready.json               {"models": [...]}: what this runner can run, written at start
+                                   (perfusion only where it's enabled) and removed at stop
     /jobs/out/<jobId>/result.json  written last; its presence means the job is finished
     /jobs/out/<jobId>/mask.nii.gz  the bleed mask (bleed labels only, 0/1), when status is "done";
                                    for perfusion, 1 = core and 2 = at risk outside the core
@@ -19,6 +22,11 @@ the runner never sees half a job. The runner takes one job at a time: it moves t
 hidden name and renames it into /jobs/out, then deletes the job's images. `status` is one of
 done, failed, timeout, rejected or interrupted (the runner stopped mid-job). A result is published
 once: a job ID already in /jobs/out keeps its first result, and a broken job never stops the queue.
+
+**"crop": false** (cerebral_bleed only) skips TotalSegmentator's first step, which finds the brain
+and crops to it. That step expects a skull, so on skull-stripped public cases it cuts part of the
+bleed off; without it the run is about four times slower, so it's for the results computed ahead
+of time (D133 rule 5, "Precomputed"). result.json records "crop" for every cerebral_bleed job.
 
 Perfusion runs PyPeT (CT perfusion maps) under the D75 exception: only on a demo server, where the
 deploy kit sets IMAGING_AI_RESEARCH_DEMO=true; anywhere else a perfusion job is rejected unrun.
@@ -34,6 +42,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -75,9 +84,10 @@ def timeout_seconds() -> int:
     return int(os.environ.get("IMAGING_AI_TIMEOUT_S", "600"))
 
 
-def child_command(model: str, work: Path) -> list[str]:
+def child_command(model: str, work: Path, crop: bool = True) -> list[str]:
     """The model runs in its own process, so a time-out or a crash frees all its memory."""
-    return [sys.executable, "-I", str(Path(__file__).resolve()), "--segment", model, str(work)]
+    return [sys.executable, "-I", str(Path(__file__).resolve()), "--segment", model, str(work),
+            *(() if crop else ("--no-crop",))]
 
 
 # ---------------------------------------------------------------------------- the job loop
@@ -109,6 +119,9 @@ def load_job(work: Path, job_id: str) -> dict[str, Any] | None:
     interval = job.get("scanIntervalSeconds")
     if interval is not None and (isinstance(interval, bool) or not isinstance(interval, (int, float))
                                  or not 0.2 <= interval <= 10.0):
+        return None
+    crop = job.get("crop")
+    if crop is not None and (not isinstance(crop, bool) or job["model"] != "cerebral_bleed"):
         return None
     return job
 
@@ -170,8 +183,12 @@ def run_one(root: Path, job_id: str) -> str:
     except OSError:
         return "gone"
     started = time.monotonic()
-    model = read_job(work, job_id)
+    job = load_job(work, job_id)
+    model = None if job is None else str(job["model"])
+    crop = job is None or job.get("crop") is not False
     result: dict[str, Any] = {"jobId": job_id, **provenance(model)}
+    if model == "cerebral_bleed":
+        result["crop"] = crop
     files: dict[str, Path] = {}
     if model is None:
         result["status"], result["error"] = "rejected", "bad-job"
@@ -179,7 +196,7 @@ def run_one(root: Path, job_id: str) -> str:
         result["status"], result["error"] = "rejected", "perfusion-not-enabled"
     else:
         try:
-            done = subprocess.run(child_command(model, work), timeout=timeout_seconds(),
+            done = subprocess.run(child_command(model, work, crop), timeout=timeout_seconds(),
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, check=False)
             output = work / "output"
@@ -216,12 +233,32 @@ def recover(root: Path) -> None:
         shutil.rmtree(work, ignore_errors=True)
 
 
+def runnable_models() -> list[str]:
+    """The models this runner runs here: perfusion only where it's enabled (D75 exception)."""
+    return sorted(m for m in MODELS if m != "perfusion" or research_demo())
+
+
+def write_ready(root: Path) -> None:
+    """/jobs/ready.json, so the API answers 503 for a model the runner can't run here."""
+    hidden = root / ".ready.json"
+    hidden.write_text(json.dumps({"models": runnable_models()}), encoding="utf-8")
+    os.replace(hidden, root / "ready.json")
+
+
+def stop(root: Path) -> None:
+    """At stop (SIGTERM from docker stop) the API stops sending jobs: ready.json goes first."""
+    (root / "ready.json").unlink(missing_ok=True)
+    raise SystemExit(0)
+
+
 def serve() -> None:
     root = jobs_root()
     for name in ("in", "work", "out"):
         (root / name).mkdir(exist_ok=True)
     recover(root)
-    log.info("ready; models=%s", ",".join(sorted(MODELS)))
+    signal.signal(signal.SIGTERM, lambda *_: stop(root))
+    write_ready(root)
+    log.info("ready; models=%s", ",".join(runnable_models()))
     while True:
         job_id = next_job(root)
         if job_id is None:
@@ -237,7 +274,18 @@ def serve() -> None:
 # ---------------------------------------------------------------------------- the model (child)
 
 
-def segment(model: str, work: Path) -> None:
+def without_crop(api: Any) -> None:
+    """TotalSegmentator's cerebral_bleed task crops to the brain first (its task config's "crop");
+    with "crop": false the config is read without it, so the whole image is outlined."""
+    read_config = api.get_task_config
+
+    def no_crop(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {**read_config(*args, **kwargs), "crop": None}
+
+    api.get_task_config = no_crop
+
+
+def segment(model: str, work: Path, crop: bool = True) -> None:
     if model == "perfusion":
         perfusion(work)
         return
@@ -253,9 +301,11 @@ def segment(model: str, work: Path) -> None:
     out.mkdir()
     mask = out / "mask.nii.gz"
     if model == "cerebral_bleed":
-        from totalsegmentator.python_api import totalsegmentator  # noqa: PLC0415
+        import totalsegmentator.python_api as api  # noqa: PLC0415
 
-        totalsegmentator(str(series), str(mask), ml=True, task="cerebral_bleed", device="cpu",
+        if not crop:
+            without_crop(api)
+        api.totalsegmentator(str(series), str(mask), ml=True, task="cerebral_bleed", device="cpu",
                          quiet=True, nr_thr_resamp=1, nr_thr_saving=1)
     else:
         import dicom2nifti  # noqa: PLC0415
@@ -503,9 +553,10 @@ def perfusion(work: Path) -> None:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    if len(sys.argv) == 4 and sys.argv[1] == "--segment" and sys.argv[2] in MODELS:
-        segment(sys.argv[2], Path(sys.argv[3]))
+    if len(sys.argv) in (4, 5) and sys.argv[1] == "--segment" and sys.argv[2] in MODELS \
+            and sys.argv[4:] in ([], ["--no-crop"]):
+        segment(sys.argv[2], Path(sys.argv[3]), crop=sys.argv[4:] != ["--no-crop"])
     elif len(sys.argv) == 1:
         serve()
     else:
-        raise SystemExit("usage: runner.py  |  runner.py --segment <model> <work-dir>")
+        raise SystemExit("usage: runner.py  |  runner.py --segment <model> <work-dir> [--no-crop]")

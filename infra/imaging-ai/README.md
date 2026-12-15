@@ -21,9 +21,11 @@ Compose service `imaging-ai`. Locally: `docker compose --profile imaging-ai up i
 - **One job at a time,** each stopped after 10 minutes by default. D133 then has the demo use a result computed ahead of time. Computing those runs in this same container with a longer limit: `IMAGING_AI_TIMEOUT_S` in the container (600 in compose), set by deploy.sh from `SHRI_IMAGING_AI_TIMEOUT_S` (60 to 7200 seconds) on a demo host, then back to 600.
 
 ## The job interface (runner.py)
-Jobs and results are files on the `imaging-ai-jobs` volume, at `/jobs` here.
+Jobs and results are files on the `imaging-ai-jobs` volume, at `/jobs` here and at `/var/lib/shri/imaging-ai-jobs` in the API (both uid 10001), whose `SHRI_IMAGING_AI_JOBS_DIR` names it. deploy.sh sets that only with `SHRI_IMAGING_AI=true`; empty means not configured (`503`).
 
-1. **The AI service writes a job** under a hidden name, `in/.<jobId>/`: a `job.json` (`{"jobId", "model"}`, and for `perfusion` an optional `scanIntervalSeconds`, 0.2 to 10) and a `series/` folder with one DICOM file per slice. For `perfusion`, the folder holds every slice at every time point (at least 10). Without `scanIntervalSeconds`, the interval comes from the slices' acquisition times. It then renames the folder to `in/<jobId>/`.
+**What the runner can run:** at start it writes `ready.json`, `{"models": [...]}`, listing `perfusion` only where it's enabled, and removes it when stopped. No `ready.json`, or a model not in it, means `503` for that `kind` (#647).
+
+1. **The AI service writes a job** under a hidden name, `in/.<jobId>/`: a `job.json` (`{"jobId", "model"}`, for `perfusion` an optional `scanIntervalSeconds`, 0.2 to 10, and for `cerebral_bleed` an optional `"crop": false`) and a `series/` folder with one DICOM file per slice. For `perfusion`, the folder holds every slice at every time point (at least 10). Without `scanIntervalSeconds`, the interval comes from the slices' acquisition times. It then renames the folder to `in/<jobId>/`.
 2. **The runner takes it** into `work/`, runs the model in a child process and publishes `out/<jobId>/`:
    - `result.json`, always, and written last;
    - `mask.nii.gz`, when `status` is `done`: the bleed only, 0 or 1, so it always matches `volumeMl` (BLAST-CT's oedema label is left out);
@@ -31,19 +33,20 @@ Jobs and results are files on the `imaging-ai-jobs` volume, at `/jobs` here.
    - `seg.dcm`, when `status` is `done` and a bleed was found: the same mask as a binary DICOM Segmentation of the input series (highdicom), labelled research use only. The AI service stores it in Orthanc for the viewer overlay (`overlaySeriesUid` in #647).
 3. **The runner deletes the job's images.**
 
+**`"crop": false`** skips TotalSegmentator's first step, which finds the brain and crops to it. That step expects a skull, so on skull-stripped public cases it cuts part of the bleed off (Vimal's run on #642: 10.3 mL with the crop, 37.6 mL without, against an expert's 37.7 mL). Without the crop a run takes about four times as long, past the 10-minute limit, so it's for the results computed ahead of time (D133 rule 5, labelled "Precomputed"), with a longer `SHRI_IMAGING_AI_TIMEOUT_S`.
+
 **Each result is published once.** A job ID already in `out/` keeps its first result. That covers a restart after publishing and a repeated job ID. A malformed `measure.json`, or any other broken job, fails that job and never stops the queue.
 
 `result.json` holds:
 - `status`: `done`, `failed`, `timeout`, `rejected` or `interrupted`, and an `error` code when it isn't `done`;
 - `volumeMl` for the bleed models; for `perfusion`, `coreVolumeMl` and `atRiskVolumeMl` (#647). **At risk** is Tmax > 6 s. **Core** is the part of that region where CBF is below 30% of the median CBF of the normally perfused brain. Both are computed on PyPeT's maps before its own normalisation. They're research figures, not RAPID's;
-- `model`, `package`, `modelVersion`, `weights`, `licence`, `researchUseOnly`, `runtimeSeconds`;
+- `model`, `package`, `modelVersion`, `weights`, `licence` (a short identifier, at most 60 characters: `Apache-2.0`, or `LicenseRef-PyPeT` for PyPeT, whose full licence is in the image beside its code and in the D75 record), `researchUseOnly`, `runtimeSeconds`;
+- `crop` for `cerebral_bleed`: `true`, or `false` when the job asked for it;
 - the input's `studyInstanceUid` and `seriesInstanceUid`;
 - `segSeriesInstanceUid`, when there is a `seg.dcm`.
 
 The runner logs only the job ID, the model, the status and the runtime. The model's own output is discarded.
 
-**Still to add:**
-- **The API's mount** of the volume. Mount it at `/var/lib/shri/imaging-ai-jobs`, owned by uid 10001 in the API image, together with the AI service that writes the jobs (Vimal).
 
 ## Checks
 ```bash

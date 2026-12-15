@@ -256,8 +256,13 @@ services:
       ORTHANC_URL: ${ORTHANC_URL:-}
       ORTHANC_USERNAME: ${ORTHANC_URL:+shri-api}
       ORTHANC_PASSWORD: ${ORTHANC_URL:+${ORTHANC_PASSWORD:-}}
+      # The stroke CT job folder it shares with imaging-ai (D133). Empty means not configured
+      # (503); set SHRI_IMAGING_AI_JOBS_DIR=/var/lib/shri/imaging-ai-jobs in .env when running
+      # the imaging-ai profile. The runner's ready.json says which models it runs.
+      SHRI_IMAGING_AI_JOBS_DIR: ${SHRI_IMAGING_AI_JOBS_DIR:-}
     volumes:
       - filestore:/var/lib/shri/files
+      - imaging-ai-jobs:/var/lib/shri/imaging-ai-jobs
     depends_on:
       postgres:
         condition: service_healthy

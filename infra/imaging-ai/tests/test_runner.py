@@ -27,7 +27,7 @@ FAKE_CRASH = "raise SystemExit(3)"
 
 
 def fake(script: str):
-    return lambda model, work: [sys.executable, "-I", "-c", script, model, str(work)]
+    return lambda model, work, crop=True: [sys.executable, "-I", "-c", script, model, str(work)]
 
 
 class JobLoop(unittest.TestCase):
@@ -172,7 +172,8 @@ class JobLoop(unittest.TestCase):
         result = self.result(done)
         self.assertEqual((result["coreVolumeMl"], result["atRiskVolumeMl"]), (14.0, 61.5))
         self.assertEqual(result["package"], "PyPeT")
-        self.assertIn("Commons Clause", result["licence"])
+        self.assertEqual(result["licence"], "LicenseRef-PyPeT")  # #647's model.license: 60 at most
+        self.assertNotIn("crop", result)
 
     def test_a_bad_scan_interval_is_rejected(self) -> None:
         for value in (0, 11, "1.4", True):
@@ -180,6 +181,59 @@ class JobLoop(unittest.TestCase):
             self.add_job(job_id=job_id, body={"jobId": job_id, "model": "perfusion", "scanIntervalSeconds": value})
             with mock.patch.object(runner, "child_command", side_effect=AssertionError("ran a model")):
                 self.assertEqual(runner.run_one(self.root, job_id), "rejected")
+
+    def test_crop_false_runs_without_the_crop_and_says_so(self) -> None:
+        plain = self.add_job()
+        job_id = str(uuid.uuid4())
+        self.add_job(job_id=job_id, body={"jobId": job_id, "model": "cerebral_bleed", "crop": False})
+        seen: list[bool] = []
+
+        def command(model, work, crop=True):
+            seen.append(crop)
+            return fake(FAKE_OK)(model, work)
+
+        with mock.patch.object(runner, "child_command", command):
+            self.assertEqual(runner.run_one(self.root, plain), "done")
+            self.assertEqual(runner.run_one(self.root, job_id), "done")
+        self.assertEqual(seen, [True, False])
+        self.assertIs(self.result(plain)["crop"], True)
+        self.assertIs(self.result(job_id)["crop"], False)
+
+    def test_crop_is_a_boolean_for_cerebral_bleed_only(self) -> None:
+        for model, value in (("cerebral_bleed", "false"), ("cerebral_bleed", 0), ("blast_ct", False)):
+            job_id = str(uuid.uuid4())
+            self.add_job(job_id=job_id, body={"jobId": job_id, "model": model, "crop": value})
+            with mock.patch.object(runner, "child_command", side_effect=AssertionError("ran a model")):
+                self.assertEqual(runner.run_one(self.root, job_id), "rejected")
+
+    def test_the_child_is_told_to_skip_the_crop(self) -> None:
+        self.assertEqual(runner.child_command("cerebral_bleed", self.root)[-1], str(self.root))
+        self.assertEqual(runner.child_command("cerebral_bleed", self.root, crop=False)[-1], "--no-crop")
+
+    def test_without_crop_reads_the_task_config_without_its_crop(self) -> None:
+        class Api:
+            @staticmethod
+            def get_task_config(task, **kwargs):
+                return {"crop": ["brain"], "model": "3d_fullres", "task": task}
+
+        api = Api()
+        runner.without_crop(api)
+        self.assertEqual(api.get_task_config("cerebral_bleed", quiet=True),
+                         {"crop": None, "model": "3d_fullres", "task": "cerebral_bleed"})
+
+    def test_ready_json_lists_what_runs_here(self) -> None:
+        for demo, models in (("false", ["blast_ct", "cerebral_bleed"]),
+                             ("true", ["blast_ct", "cerebral_bleed", "perfusion"])):
+            with mock.patch.dict("os.environ", {"IMAGING_AI_RESEARCH_DEMO": demo}):
+                runner.write_ready(self.root)
+            self.assertEqual(json.loads((self.root / "ready.json").read_text()), {"models": models})
+            self.assertFalse((self.root / ".ready.json").exists())
+
+    def test_stopping_removes_ready_json_first(self) -> None:
+        runner.write_ready(self.root)
+        with self.assertRaises(SystemExit):
+            runner.stop(self.root)
+        self.assertFalse((self.root / "ready.json").exists())
 
 
 try:  # the image has these; a plain Python without them skips the DICOM tests

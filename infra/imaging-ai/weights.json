@@ -17,7 +17,7 @@
       "package": "PyPeT",
       "version": "1e8938c2088a",
       "weights": "none (deconvolution, no trained model)",
-      "licence": "Modified MIT for non-commercial use, with the Commons Clause (D75 exception: research container, demo servers only)"
+      "licence": "LicenseRef-PyPeT"
     }
   },
   "files": [

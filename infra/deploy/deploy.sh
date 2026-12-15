@@ -260,8 +260,9 @@ load_env() {
               export IMAGING_AI_TIMEOUT_S="${SHRI_IMAGING_AI_TIMEOUT_S:-600}"
               # PyPeT perfusion (D75 exception): demo servers only, which this branch already is.
               export IMAGING_AI_RESEARCH_DEMO=true
+              export SHRI_IMAGING_AI_JOBS_DIR=/var/lib/shri/imaging-ai-jobs
               export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}imaging-ai" ;;
-        false) export IMAGING_AI_RESEARCH_DEMO=false ;;
+        false) export IMAGING_AI_RESEARCH_DEMO=false SHRI_IMAGING_AI_JOBS_DIR= ;;
         *) die "SHRI_IMAGING_AI is true or false" ;;
     esac
     # The D126 dictation fields (browser speech recognition, until Q37): demo hosts only, built
