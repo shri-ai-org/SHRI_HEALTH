@@ -14,20 +14,47 @@
  *
  * OpenAPI spec version: 1.0.0-draft.1
  */
+import type { ClinicianRef } from './clinicianRef';
+import type { CodeableConcept } from './codeableConcept';
+import type { CosignStatus } from './cosignStatus';
 import type { Date } from './date';
 import type { Id } from './id';
 import type { NoteKind } from './noteKind';
 import type { NoteSource } from './noteSource';
-import type { NoteSummary } from './noteSummary';
+import type { NoteStatus } from './noteStatus';
+import type { Timestamp } from './timestamp';
 
 /**
- * A note in the patient's previous-notes list, without its text (#635 W4).
+ * A note in the patient's previous-notes list, without its text (#635 W4). An outside record is always `final`, `not-required` and not AI-assisted; its author is given only when it names a clinician we know.
  */
-export type PatientNote = NoteSummary & {
+export interface PatientNote {
+  /** Note ID; for an outside record, its document's ID. */
+  id: Id;
+  /** Note type, LOINC (e.g. 11506-3 progress note, 34746-8 nurse note). */
+  noteType: CodeableConcept;
+  /**
+     * Title.
+     * @maxLength 300
+     */
+  title: string;
+  /** Draft, signed, amended or entered in error. */
+  status: NoteStatus;
+  /** Co-signature state. */
+  cosignStatus: CosignStatus;
+  /** Author. Absent for an outside record that names no clinician. */
+  author?: ClinicianRef;
+  /** True when any section came from an AI draft (D70). */
+  aiAssisted: boolean;
+  /** When it was signed. Absent for a draft and for an outside record. */
+  signedAt?: Timestamp;
+  /** Last change; for an outside record, the document's own date. */
+  updatedAt: Timestamp;
   /** Its visit; absent for an outside record. */
   encounterId?: Id;
   /** The visit's date in the facility's time zone (D40). */
   encounterDate?: Date;
-  kind: NoteKind;
+  /** The note's kind. Absent for another type of note, which is listed only without a kind filter. */
+  kind?: NoteKind;
+  /** Where the note comes from. */
   source: NoteSource;
-};
+}

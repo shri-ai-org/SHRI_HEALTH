@@ -38,7 +38,7 @@ cursor?: CursorParameter;
  */
 kind?: NoteKind;
 /**
- * Only notes by this author (user ID).
+ * Only notes by this author (practitioner ID, as in `author.id`).
  */
 authorId?: Id;
 /**
