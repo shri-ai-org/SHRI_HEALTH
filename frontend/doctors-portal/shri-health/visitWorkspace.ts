@@ -20,9 +20,12 @@ export interface WorkspaceAccess {
   assist: boolean
   /** May press Start consultation. */
   start: boolean
+  /** May press Sign & finish: it also closes the visit, so it needs encounters:close (#639), which
+   *  only MD and APP hold. */
+  finish: boolean
 }
 
-const NONE: WorkspaceAccess = { chart: false, chartReadOnly: true, visit: false, assist: false, start: false }
+const NONE: WorkspaceAccess = { chart: false, chartReadOnly: true, visit: false, assist: false, start: false, finish: false }
 
 /** What a user with these roles and permissions sees; null when the workspace isn't theirs at all. */
 export function workspaceAccess(roles: readonly string[], has: (permission: string) => boolean): WorkspaceAccess | null {
@@ -39,6 +42,7 @@ export function workspaceAccess(roles: readonly string[], has: (permission: stri
     visit: documents,
     assist: prescriber,
     start: (prescriber || nurse) && has('appointments:status'),
+    finish: prescriber && has('notes:sign') && has('encounters:close'),
   }
 }
 

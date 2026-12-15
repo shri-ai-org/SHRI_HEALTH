@@ -17,7 +17,7 @@ vi.mock('./visitWorkspace', async (actual) => ({ ...(await actual<object>()), cu
 vi.mock('./encounter', () => ({ maybeEncounter: (id: string) => (id ? { id, patientId: 'sample' } : undefined) }))
 vi.mock('./kit', async (actual) => ({ ...(await actual<object>()), patientByAnyId: () => PATIENTS[0] }))
 
-const ALL = new Set(['encounters:read', 'notes:create', 'appointments:status'])
+const ALL = new Set(['encounters:read', 'notes:create', 'appointments:status', 'notes:sign', 'encounters:close'])
 const has = (held: Set<string>) => (p: string) => held.has(p)
 
 afterEach(() => {
@@ -41,13 +41,16 @@ async function show(a: WorkspaceAccess | null) {
 describe('who sees which part of the visit workspace', () => {
   it('MD and APP see the whole workspace and may start the consultation', () => {
     for (const role of ['MD', 'APP'])
-      expect(workspaceAccess([role], has(ALL))).toEqual({ chart: true, chartReadOnly: false, visit: true, assist: true, start: true })
+      expect(workspaceAccess([role], has(ALL))).toEqual({ chart: true, chartReadOnly: false, visit: true, assist: true, start: true, finish: true })
   })
-  it('RN sees the chart and the visit, may start, and has no assist column', () => {
-    expect(workspaceAccess(['RN'], has(ALL))).toEqual({ chart: true, chartReadOnly: false, visit: true, assist: false, start: true })
+  it('RN sees the chart and the visit, may start, has no assist column and may not Sign & finish', () => {
+    expect(workspaceAccess(['RN'], has(ALL))).toEqual({ chart: true, chartReadOnly: false, visit: true, assist: false, start: true, finish: false })
   })
   it('MA sees only the chart, read-only, and may not start', () => {
-    expect(workspaceAccess(['MA'], has(ALL))).toEqual({ chart: true, chartReadOnly: true, visit: false, assist: false, start: false })
+    expect(workspaceAccess(['MA'], has(ALL))).toEqual({ chart: true, chartReadOnly: true, visit: false, assist: false, start: false, finish: false })
+  })
+  it('Sign & finish needs encounters:close as well as notes:sign (#639)', () => {
+    expect(workspaceAccess(['MD'], has(new Set(['encounters:read', 'notes:create', 'notes:sign'])))?.finish).toBe(false)
   })
   it('other roles, or no encounters:read, get no workspace', () => {
     expect(workspaceAccess(['FD'], has(ALL))).toBeNull()
