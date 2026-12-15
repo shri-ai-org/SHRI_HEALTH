@@ -89,7 +89,8 @@ import type {
   SubmitPreRegistrationHeaders,
   TooManyRequestsResponse,
   UnauthorizedResponse,
-  UnprocessableContentResponse
+  UnprocessableContentResponse,
+  VideoVisitJoin
 } from '../../model';
 
 import { apiFetch } from '../../../client';
@@ -1365,6 +1366,79 @@ return apiFetch<reschedulePortalAppointmentResponse>(getReschedulePortalAppointm
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(portalRescheduleRequest)
+  }
+);}
+
+
+export type joinMyVideoVisitResponse200 = {
+  data: VideoVisitJoin
+  status: 200
+}
+
+export type joinMyVideoVisitResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type joinMyVideoVisitResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type joinMyVideoVisitResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type joinMyVideoVisitResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type joinMyVideoVisitResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type joinMyVideoVisitResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type joinMyVideoVisitResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type joinMyVideoVisitResponseSuccess = (joinMyVideoVisitResponse200) & {
+  headers: Headers;
+};
+export type joinMyVideoVisitResponseError = (joinMyVideoVisitResponse401 | joinMyVideoVisitResponse403 | joinMyVideoVisitResponse404 | joinMyVideoVisitResponse409 | joinMyVideoVisitResponse429 | joinMyVideoVisitResponse500 | joinMyVideoVisitResponse503) & {
+  headers: Headers;
+};
+
+export type joinMyVideoVisitResponse = (joinMyVideoVisitResponseSuccess | joinMyVideoVisitResponseError)
+
+export const getJoinMyVideoVisitUrl = (appointmentId: Id,) => {
+
+
+
+
+  return `/portal/me/appointments/${appointmentId}/video-visit/join`
+}
+
+/**
+ * The patient joins their own video visit from the portal (D134, D84): the appointment must be the session patient's, otherwise `404`. Until the clinician has started the visit, `409` (the portal shows "waiting for your clinician"). The token is valid for that room only, for 2 minutes, never in a URL and never logged; the patient is shown in the call only as "Patient". Audited as a chart read with the patient as actor. At most 10 joins a minute.
+ * @summary Join my video visit
+ */
+export const joinMyVideoVisit = async (appointmentId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<joinMyVideoVisitResponse> => {
+
+  return apiFetch<joinMyVideoVisitResponse>(getJoinMyVideoVisitUrl(appointmentId),
+  {
+    ...options,
+    method: 'POST'
+
+
   }
 );}
 
