@@ -346,6 +346,32 @@ paths:
     $ref: 'modules/orders.yaml#/paths/~1referrals'
   /referrals/{referralId}/status:
     $ref: 'modules/orders.yaml#/paths/~1referrals~1{referralId}~1status'
+  /order-sets:
+    $ref: 'modules/orders.yaml#/paths/~1order-sets'
+  /order-sets/{orderSetId}:
+    $ref: 'modules/orders.yaml#/paths/~1order-sets~1{orderSetId}'
+  /order-sets/{orderSetId}/apply:
+    $ref: 'modules/orders.yaml#/paths/~1order-sets~1{orderSetId}~1apply'
+  /order-batches/{orderBatchId}:
+    $ref: 'modules/orders.yaml#/paths/~1order-batches~1{orderBatchId}'
+  /order-batches/{orderBatchId}/sign-and-send:
+    $ref: 'modules/orders.yaml#/paths/~1order-batches~1{orderBatchId}~1sign-and-send'
+  /orderables:
+    $ref: 'modules/orders.yaml#/paths/~1orderables'
+  /nurse-communications:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications'
+  /nurse-communications/{nurseCommunicationId}:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}'
+  /patients/{patientId}/nurse-communications:
+    $ref: 'modules/orders.yaml#/paths/~1patients~1{patientId}~1nurse-communications'
+  /nurse-communications/{nurseCommunicationId}/complete:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}~1complete'
+  /nurse-communications/{nurseCommunicationId}/cancel:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}~1cancel'
+  /nurse-communications/{nurseCommunicationId}/entered-in-error:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}~1entered-in-error'
+  /patients/{patientId}/results-comparison:
+    $ref: 'modules/orders.yaml#/paths/~1patients~1{patientId}~1results-comparison'
   /patients/{patientId}/allergies:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1allergies'
   /patients/{patientId}/allergies/{allergyId}:
