@@ -189,9 +189,12 @@ export function Worklist<T>({
             )}
           </span>
           {status.length > 0 && (
-            <span className="order-3 flex shrink-0 flex-col items-end gap-[6px] sm:order-none">
+            // Bug 7: the status column may shrink, so a long chip or place never runs under the row's button.
+            <span className="order-3 flex min-w-0 max-w-[240px] flex-col items-end gap-[6px] sm:order-none">
               {status.map((c) => (
-                <span key={c.key}>{c.cell(row)}</span>
+                <span key={c.key} className="flex min-w-0 max-w-full flex-col items-end gap-[2px]">
+                  {c.cell(row)}
+                </span>
               ))}
             </span>
           )}

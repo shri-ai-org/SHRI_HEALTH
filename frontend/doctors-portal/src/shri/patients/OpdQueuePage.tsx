@@ -105,9 +105,17 @@ export function OpdQueuePage() {
       case 'Waiting':
         if (REAL_API && visitStep(r)?.roomed)
           return (
-            <PillTag tone="warn" size="sm" icon={DoorOpen}>
-              {roomedLabel(r)}, {since(r)} in room
-            </PillTag>
+            <>
+              <PillTag tone="warn" size="sm" icon={DoorOpen}>
+                Roomed, {since(r)} in room
+              </PillTag>
+              {/* Bug 7: the room is a muted line that truncates, with the full name as its title. */}
+              {visitStep(r)?.roomName && (
+                <span className="block max-w-full truncate text-[12px]/[16px] text-sh-text-3" title={visitStep(r)?.roomName}>
+                  {visitStep(r)?.roomName}
+                </span>
+              )}
+            </>
           )
         return (
           <PillTag tone="warn" size="sm" icon={Clock}>
