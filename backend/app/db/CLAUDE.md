@@ -531,6 +531,21 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   `409 duplicate-study`; `InvalidInput` naming the field) and
   `imaging_study_entered_in_error(db, id, reason, if_version=)` (NULLIFY Provenance). Neither
   reads Orthanc or the files' bytes: the imaging service does, before calling.
+- **Stroke CT analyses (D133, #647 W7, migration 0044, provisional number):**
+  `admin.imaging_analysis`, one `bleed` or `perfusion` analysis of an imaging study (0042) and
+  that study's patient (a same-patient key). The contract's `requestedAt` is `created_at` and
+  `requestedBy` `requested_by_user_id`; `model` is `model_name`, `model_version` and
+  `model_license`; `findings` are `bleed_volume_ml` (bleed) or `core_volume_ml` and
+  `at_risk_volume_ml` (perfusion), only once `succeeded`; `failureReason` is `failure_reason`,
+  only once `failed`; `completedAt` is set exactly when finished. The `researchUseNotice` is the
+  contract's fixed text, not stored. Status moves forward only (queued, running, succeeded or
+  failed); a finished analysis keeps its result, and `acknowledged_at` and
+  `acknowledged_by_user_id` are recorded once, on a result (`shri_imaging_analysis_guard`). The
+  study, patient, kind and requester never change. shri_app: SELECT, INSERT, and UPDATE of the
+  status, result and acknowledgement columns; never DELETE; no other role. The 202's operation
+  names the analysis (`operation.result_type`, `result_id`), not the other way round, so the
+  7-day operation purge never touches it. `imaging-analysis` is an AI feature (its switch, per
+  role, D125).
 - **Online booking (A50 (3)):** `admin.online_booking_setting`, one per practice, `version` the
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.
   `admin.online_bookable_type` holds the visit types bookable at each facility; delete a row to

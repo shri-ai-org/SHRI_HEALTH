@@ -960,6 +960,19 @@ class AIFeature(StrEnum):
     INSURANCE_CARD_OCR = "insurance-card-ocr"
     HISTORY_SEARCH = "history-search"                 # D125 (the translation and the search)
     ASSISTANT = "assistant"                           # D128 (the assistant bubble, the Copilot)
+    IMAGING_ANALYSIS = "imaging-analysis"             # D133 (stroke CT analysis, #647 W7)
+
+
+class ImagingAnalysisKind(StrEnum):    # what a stroke CT analysis computes (D133, #647 W7)
+    BLEED = "bleed"
+    PERFUSION = "perfusion"
+
+
+class ImagingAnalysisStatus(StrEnum):  # where its job stands; the last two are final
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
 
 
 class AIRequestStatus(StrEnum):

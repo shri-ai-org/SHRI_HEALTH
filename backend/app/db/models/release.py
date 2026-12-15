@@ -41,6 +41,7 @@ TAGS: dict[str, str] = {
     "ai_suggestion_evidence": P0,
     "ai_suggestion_unknown": P0,
     "audio_recording": P0,
+    "imaging_analysis": P1,
     "knowledge_chunk": P1,
     "knowledge_source": P1,
     "knowledge_source_role": P1,

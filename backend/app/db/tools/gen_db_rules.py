@@ -110,6 +110,14 @@ APP_PRIVS = {
     "imaging_study": ["SELECT", "INSERT", "UPDATE (status, meta_last_updated, updated_at, "
                       "updated_by_user_id)"],
     "imaging_study_source_file": ["SELECT", "INSERT"],
+    # Migration 0044 (D133, #647 W7): the API queues an analysis and records the clinician's
+    # acknowledgement; the imaging job records the run and its result. What was asked for never
+    # changes (GUARDS), and nothing is deleted.
+    "imaging_analysis": ["SELECT", "INSERT", "UPDATE (status, precomputed, "
+                         "completed_at, model_name, model_version, model_license, "
+                         "runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml, "
+                         "overlay_series_uid, failure_reason, acknowledged_at, "
+                         "acknowledged_by_user_id, updated_at, updated_by_user_id)"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -246,6 +254,12 @@ GUARDS = {
     # Migration 0042 (D132): available -> entered-in-error, once; nothing else of a study
     # changes after its import.
     "imaging_study": [("guard", "BEFORE UPDATE", "shri_imaging_study_guard()")],
+    # Migration 0044 (D133): an analysis keeps its study, patient, kind and requester; it moves
+    # queued, running, then succeeded or failed, and a finished one changes only to record its
+    # acknowledgement, once.
+    "imaging_analysis": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('imaging_study_id', "
+                          "'patient_id', 'kind', 'requested_by_user_id', 'created_at')"),
+                         ("guard", "BEFORE UPDATE", "shri_imaging_analysis_guard()")],
 }
 DEFERRED = {
     "composition": ("signed", "shri_composition_signed_check()"),

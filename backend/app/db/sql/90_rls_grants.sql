@@ -655,6 +655,11 @@ ALTER TABLE clinical.identifier ENABLE ROW LEVEL SECURITY;
 ALTER TABLE clinical.identifier FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON clinical.identifier USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT, INSERT, UPDATE (status, precomputed, completed_at, model_name, model_version, model_license, runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml, overlay_series_uid, failure_reason, acknowledged_at, acknowledged_by_user_id, updated_at, updated_by_user_id) ON admin.imaging_analysis TO shri_app;
+ALTER TABLE admin.imaging_analysis ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.imaging_analysis FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.imaging_analysis USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
 GRANT SELECT ON clinical.imaging_study TO shri_fhir_reader;
 GRANT SELECT, INSERT, UPDATE (status, meta_last_updated, updated_at, updated_by_user_id) ON clinical.imaging_study TO shri_app;
 ALTER TABLE clinical.imaging_study ENABLE ROW LEVEL SECURITY;
