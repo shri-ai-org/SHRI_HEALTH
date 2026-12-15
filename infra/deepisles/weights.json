@@ -1,0 +1,49 @@
+{
+ "_comment": "DeepISLES's SEALS model (D137), Apache-2.0: the five final nnU-Net checkpoints and their plans, from Zenodo 14026715 (doi:10.5281/zenodo.14026715). The files were taken on 15 Dec 2026 from the weights layer of the authors' image isleschallenge/deepisles:1.1 (sha256:b2a427df2fcbfde9edd7c465243093869631c7874c622676a7ebec6d557350c2), because Zenodo was slow, and each one's CRC-32 equals the one in Zenodo's archive. The SHA-256 values were computed here then; they're checked at build time and before every run.",
+ "files": {
+  "nnUNet/3d_fullres/Task012_Ischemic_Stroke_TM_Fullset/nnUNetTrainerV2_DDP__nnUNetPlansv2.1/fold_0/model_final_checkpoint.model": {
+   "bytes": 249822073,
+   "sha256": "81bcee0216b39b5afc4432261d921dfea6d960c000a9c437c0f66cef791baaaf"
+  },
+  "nnUNet/3d_fullres/Task012_Ischemic_Stroke_TM_Fullset/nnUNetTrainerV2_DDP__nnUNetPlansv2.1/fold_0/model_final_checkpoint.model.pkl": {
+   "bytes": 64903,
+   "sha256": "2667fe44fc0de4eca0c120cbd85f0d842c07c9cd4477ee7e3f99c802b770a6a7"
+  },
+  "nnUNet/3d_fullres/Task012_Ischemic_Stroke_TM_Fullset/nnUNetTrainerV2_DDP__nnUNetPlansv2.1/fold_1/model_final_checkpoint.model": {
+   "bytes": 249822009,
+   "sha256": "28bfc211d31bc6cf7f2f07118b5f4a921e361f3ae38d9f3a0a1d6ed3527fbdac"
+  },
+  "nnUNet/3d_fullres/Task012_Ischemic_Stroke_TM_Fullset/nnUNetTrainerV2_DDP__nnUNetPlansv2.1/fold_1/model_final_checkpoint.model.pkl": {
+   "bytes": 64903,
+   "sha256": "fd29cdcbf3392816609e0c5e505309c8f64b178daf63608147a0eba516371659"
+  },
+  "nnUNet/3d_fullres/Task012_Ischemic_Stroke_TM_Fullset/nnUNetTrainerV2_DDP__nnUNetPlansv2.1/fold_2/model_final_checkpoint.model": {
+   "bytes": 249822073,
+   "sha256": "8bd39cdee48a5b6b6dabdcc455bff729ce70c0e1cb5d9470a31f7cf46aa13657"
+  },
+  "nnUNet/3d_fullres/Task012_Ischemic_Stroke_TM_Fullset/nnUNetTrainerV2_DDP__nnUNetPlansv2.1/fold_2/model_final_checkpoint.model.pkl": {
+   "bytes": 64903,
+   "sha256": "37a8609d87152189cc5222b3de4b9e3b545ca6d8cf5d4280c896a628acb602da"
+  },
+  "nnUNet/3d_fullres/Task012_Ischemic_Stroke_TM_Fullset/nnUNetTrainerV2_DDP__nnUNetPlansv2.1/fold_3/model_final_checkpoint.model": {
+   "bytes": 249821945,
+   "sha256": "a19c55af5d40c2166edaa343dc350d5ad83f8bbaa5b6375476b40fef99357784"
+  },
+  "nnUNet/3d_fullres/Task012_Ischemic_Stroke_TM_Fullset/nnUNetTrainerV2_DDP__nnUNetPlansv2.1/fold_3/model_final_checkpoint.model.pkl": {
+   "bytes": 64903,
+   "sha256": "45164c74bc43c8816dc44ea0d1c0358ca4a7d9a8d204c2efe3804f2505135ea5"
+  },
+  "nnUNet/3d_fullres/Task012_Ischemic_Stroke_TM_Fullset/nnUNetTrainerV2_DDP__nnUNetPlansv2.1/fold_4/model_final_checkpoint.model": {
+   "bytes": 249821945,
+   "sha256": "41d50ef3243acf79956e16bfd157da19419449e12e17430bdf3fc7feb01f487a"
+  },
+  "nnUNet/3d_fullres/Task012_Ischemic_Stroke_TM_Fullset/nnUNetTrainerV2_DDP__nnUNetPlansv2.1/fold_4/model_final_checkpoint.model.pkl": {
+   "bytes": 64903,
+   "sha256": "b8880f959a7f8c227427cbebeeb2652892a9c2e7631856e7b0a1da4d866e4655"
+  },
+  "nnUNet/3d_fullres/Task012_Ischemic_Stroke_TM_Fullset/nnUNetTrainerV2_DDP__nnUNetPlansv2.1/plans.pkl": {
+   "bytes": 82515,
+   "sha256": "abe452f3422fd78803304d2e7de16c2e5cfbd3d27b3198fd34c730c05bdd2e9c"
+  }
+ }
+}
