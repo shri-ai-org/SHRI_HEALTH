@@ -435,6 +435,7 @@ class OrderFulfillmentStatus(StrEnum):  # FR-ORD-01 lab workflow (extension on S
     NOT_SENT = "not-sent"
     TRANSMITTED = "transmitted"
     ACKNOWLEDGED = "acknowledged"
+    SCHEDULED = "scheduled"  # a referral the receiving service has booked (#501, 0040)
     SPECIMEN_COLLECTED = "specimen-collected"
     IN_PROCESS = "in-process"
     PARTIAL_RESULT = "partial-result"
@@ -629,6 +630,7 @@ class WorkItemType(StrEnum):            # FR-ENC-05 clinician inbox + front-offi
     ELIGIBILITY = "eligibility"
     CLAIM_REJECTION = "claim-rejection"
     ROOMING = "rooming"
+    PATIENT_MESSAGE = "patient-message"   # a portal thread (#398; D77); its text is in replies
 
 
 # =========================================================================== admin: orders

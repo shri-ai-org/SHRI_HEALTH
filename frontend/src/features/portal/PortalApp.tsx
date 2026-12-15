@@ -75,7 +75,7 @@ const ROUTES: Route[] = [
 
 const SIGNED_OUT_PATHS = ['/sign-in', '/set-up-account', '/invite']
 
-/** The idle warning shows 60 seconds before the idle limit: at 9 of 10 minutes (D129), as for staff. */
+/** The idle warning shows 60 seconds before the server's idle expiry (`idleExpiresAt`; D129), as for staff. */
 const IDLE_WARN_BEFORE_MS = 60_000
 
 // Nobody signed in: the portal goes straight to the patient realm's sign-in form, as the staff

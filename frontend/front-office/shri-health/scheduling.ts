@@ -202,9 +202,21 @@ export function loadClinic(): Promise<void> {
 
 // Live updates: the event stream (GET /events/stream, streamEvents), one per tab, opened the first
 // time today's bookings are read with SHRI_API=real. A check-in, a visit-status change or an
-// encounter-status change reads today's bookings again; the screens' 15 s refresh stays as the
-// fallback. Events carry IDs and statuses only (core/events.py), and nothing from them is shown.
-const LIVE_TYPES = ['appointment.checked-in', 'appointment.status-changed', 'encounter.status-changed', 'stream.reset']
+// encounter-status change, a booking, cancellation, reschedule or check-out, or a new or changed
+// patient reads today's bookings again; the screens' 15 s refresh stays as the fallback. Events
+// carry IDs and statuses only (core/events.py), and nothing from them is shown.
+export const LIVE_TYPES = [
+  'appointment.checked-in',
+  'appointment.status-changed',
+  'encounter.status-changed',
+  'appointment.booked',
+  'appointment.cancelled',
+  'appointment.rescheduled',
+  'appointment.checked-out',
+  'patient.created',
+  'patient.updated',
+  'stream.reset',
+]
 let liveSource: EventSource | null = null
 
 function listenLive(): void {
@@ -218,6 +230,9 @@ function listenLive(): void {
 export async function loadAppointments(from: string, days: number): Promise<Appointment[]> {
   listenLive()
   const { facility } = await loadBookable()
+  // The clinic's day turns over while a tab stays open: today follows the clinic's clock, so the
+  // dashboard's lists move to the new day instead of filtering its bookings out.
+  if (REAL_API && getState().today !== todayKey()) setState((state) => ({ ...state, today: todayKey() }))
   const items: AppointmentSummary[] = []
   let cursor: string | undefined
   do {
