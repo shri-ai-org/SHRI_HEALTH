@@ -1591,7 +1591,7 @@ export const getStartVideoVisitUrl = (appointmentId: Id,) => {
 }
 
 /**
- * Starts the video visit of a telehealth appointment (D134; #635 W1): one whose appointment type is `telehealth`. If the appointment isn't checked in yet, it checks the patient in through the encounter service in the same transaction (D16; encounter class `VR`). **The patient's recorded telehealth consent is required:** without it, `409 consent-required` (`consentType` `telehealth`) and nothing changes. The room is random (128 bits, unrelated to our IDs), its lobby is on, only the clinician admits, and nothing is recorded. `startConsultation` (W17) calls the same service. Starting a visit that is already started returns it unchanged. Without the video configuration, `503`.
+ * Starts the video visit of a telehealth appointment (D134; #635 W1): one whose appointment type is `telehealth`. If the appointment isn't checked in yet, it checks the patient in through the encounter service in the same transaction (D16; encounter class `VR`). It also starts the consultation (`with-provider`, as `startConsultation` does), so one click does all three in one transaction (D134); `encounterId` opens the visit workspace. **The patient's recorded telehealth consent is required:** without it, `409 consent-required` (`consentType` `telehealth`) and nothing changes. The room is random (128 bits, unrelated to our IDs), its lobby is on, only the clinician admits, and nothing is recorded. On a visit that is already checked in, `startConsultation` (W17) calls the same service. Starting a visit that is already started returns it unchanged. Without the video configuration, `503`.
  * @summary Start the video visit
  */
 export const startVideoVisit = async (appointmentId: Id,
