@@ -18,7 +18,7 @@ Compose service `imaging-ai`. Locally: `docker compose --profile imaging-ai up i
 - **No network:** `network_mode: none`.
 - **Limits:** 2 CPUs at low priority (`cpu_shares: 256`), 6 GiB of memory and no swap above it, 256 processes.
 - **Locked down:** read-only root, a 2 GiB `/tmp`, every capability dropped, `no-new-privileges`.
-- **One job at a time,** each stopped after 10 minutes by default. D133 then has the demo use a result computed ahead of time. Computing those runs in this same container with a longer limit: `IMAGING_AI_TIMEOUT_S` in compose, `SHRI_IMAGING_AI_TIMEOUT_S` (60 to 7200 seconds) on a demo host, then back to 600.
+- **One job at a time,** each stopped after 10 minutes by default. D133 then has the demo use a result computed ahead of time. Computing those runs in this same container with a longer limit: `IMAGING_AI_TIMEOUT_S` in the container (600 in compose), set by deploy.sh from `SHRI_IMAGING_AI_TIMEOUT_S` (60 to 7200 seconds) on a demo host, then back to 600.
 
 ## The job interface (runner.py)
 Jobs and results are files on the `imaging-ai-jobs` volume, at `/jobs` here.

@@ -125,6 +125,8 @@ services:
     # dep's 4 vCPUs: half the cores at low priority, 6 GiB and no swap, one job at a time.
     image: shri-health/imaging-ai:${SHRI_RELEASE:?run through deploy.sh}
     restart: unless-stopped
+    environment:
+      IMAGING_AI_TIMEOUT_S: ${IMAGING_AI_TIMEOUT_S:-600}
 
   api:
     mem_limit: 1g
