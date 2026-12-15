@@ -56,7 +56,7 @@ schema changes, never for serving a request.
 | Role | Use | Access |
 |---|---|---|
 | `shri_app` | the API | `clinical` + `admin` read/write per table (see `tools/gen_db_rules.py`'s classification); `audit.audit_event` select+insert, never update or delete (0004), `audit.break_glass_access` select+insert; inbox replies only through `EXECUTE` on `admin.inbox_reply` and `admin.inbox_replies`, with no privilege on `work_item_reply` (`gen_db_rules.DEFINER_ONLY`, 0039) |
-| `shri_fhir_reader` | `/fhir` (read-only, machine-token access) | `clinical` schema, `SELECT` only; `audit.audit_event` `INSERT` only (migration 0003) |
+| `shri_fhir_reader` | `/fhir` (read-only, machine-token access) | `clinical` schema, `SELECT` only; `audit.audit_event` `INSERT` only (migration 0003); `USAGE` on `admin` and `EXECUTE` on `admin.lookup_fhir_client(token_hash)` only, no admin table (0041, #554) |
 | `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Since #498 (migration 0036), also `SELECT` on `admin.compendium_test`, `admin.lab_provider` and `clinical.annotation`, for the LabOrder it builds at send time; on `clinical.annotation` the RESTRICTIVE policy `integration_order_notes_only` limits it to the notes on orders (`service_request_id IS NOT NULL`), and every table keeps its clinic's `tenant_isolation`. Replies are filed as `shri_app`, by the inbound handlers |
 | `shri_reporting` | approved reports | nothing yet — no reporting views exist; grants come when they do |
 | `shri_migrator` | migrations only, and the development and test seed (`app.db.seed`; on staging only with `SEED_ALLOW_STAGING=1`, the synthetic-only test server, #187); never production onboarding, which needs its own design | owns all three schemas |
@@ -519,6 +519,15 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.
   `admin.online_bookable_type` holds the visit types bookable at each facility; delete a row to
   stop offering one.
+- **/fhir machine clients (#554, migration 0041, provisional number):** `admin.fhir_client`, a
+  clinic's outside system: `name`, `token_hash` (SHA-256 hex of the bearer token, unique; the
+  token is never stored), `scopes` (at least one), optional `expires_at` and `revoked_at`;
+  `last_used_at` isn't written yet. No service role has a privilege on it. Core's token check
+  calls `SELECT * FROM admin.lookup_fhir_client(:token_hash)` as `shri_fhir_reader`, with no
+  clinic set: `(client_id, tenant_id, scopes)` for a client neither revoked nor expired, or no
+  row (the same 401). The clinic comes only from that row (D21). Revoking sets `revoked_at`;
+  nothing is deleted. Issuing a client is an operator step as `shri_migrator` until its route
+  and contract exist.
 - **Staff sign-in's lookup (migration 0016):** at the login callback core knows only the
   Keycloak subject, so it calls `SELECT * FROM admin.lookup_staff_user(:sub)` as `shri_app`,
   with no clinic set. It returns `(user_id, tenant_id, is_active)`, at most one row, or none;

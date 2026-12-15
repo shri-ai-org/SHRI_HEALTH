@@ -23,9 +23,21 @@ export { nextToCall, opdCounts, type OpdRow } from '../src/shri/logic/opd'
 const REFRESH_MS = 30_000
 
 // Live updates: the event stream (GET /events/stream, streamEvents), one per tab, shared by every
-// listener. A check-in, a visit-status change or an encounter-status change reloads; the timer stays
-// as the fallback. Events carry IDs and statuses only (core/events.py), and nothing from them is shown.
-const LIVE_TYPES = ['appointment.checked-in', 'appointment.status-changed', 'encounter.status-changed', 'stream.reset']
+// listener. A check-in, a visit-status change, an encounter-status change, a booking, cancellation,
+// reschedule or check-out, or a new or changed patient reloads; the timer stays as the fallback.
+// Events carry IDs and statuses only (core/events.py), and nothing from them is shown.
+export const LIVE_TYPES = [
+  'appointment.checked-in',
+  'appointment.status-changed',
+  'encounter.status-changed',
+  'appointment.booked',
+  'appointment.cancelled',
+  'appointment.rescheduled',
+  'appointment.checked-out',
+  'patient.created',
+  'patient.updated',
+  'stream.reset',
+]
 const liveListeners = new Set<() => void>()
 let liveSource: EventSource | null = null
 
