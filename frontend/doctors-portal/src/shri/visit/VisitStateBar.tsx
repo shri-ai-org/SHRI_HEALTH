@@ -34,11 +34,21 @@ export function VisitStateBar({ initial, allowed, onAction, onShortcut, unavaila
   const main = unavailable ? null : action
   const blocked = main?.action === 'sign' && blockers.length > 0
 
+  // The visit's state follows the server: a visit moved on from another screen shows its new state.
+  useEffect(() => setState(initial), [initial])
+
   async function run() {
     if (!main || busy || blocked) return
     setBusy(true)
-    const ok = await onAction(main.action)
-    setBusy(false)
+    let ok = false
+    try {
+      ok = await onAction(main.action)
+    } catch {
+      ok = false
+    } finally {
+      // A failed or thrown call always frees the button.
+      setBusy(false)
+    }
     if (!ok) return setSaid(`${main.label} didn’t go through. Try again.`)
     const next = nextState(state)
     setState(next)

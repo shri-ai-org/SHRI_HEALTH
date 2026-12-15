@@ -93,6 +93,28 @@ describe('the visit-state bar', () => {
     expect(await axeViolations()).toEqual([])
   })
 
+  it('frees the button and keeps the state when the action throws', async () => {
+    await show(async () => {
+      throw new Error('network')
+    })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start consultation' })))
+    const button = screen.getByRole('button', { name: 'Start consultation' }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    expect(screen.getByRole('list', { name: 'Visit progress' }).querySelector('[aria-current="step"]')!.textContent).toBe('Waiting')
+    expect(screen.getByText('Start consultation didn’t go through. Try again.')).toBeTruthy()
+  })
+
+  it('follows the server when the visit moves on from another screen', async () => {
+    const onAction = vi.fn(async (_action: VisitAction) => true)
+    let rerender!: (ui: ReturnType<typeof createElement>) => void
+    await act(async () => {
+      ;({ rerender } = render(createElement(VisitStateBar, { initial: 'waiting', allowed: ALL, onAction })))
+    })
+    await act(async () => rerender(createElement(VisitStateBar, { initial: 'in-consultation', allowed: ALL, onAction })))
+    expect(screen.getByRole('list', { name: 'Visit progress' }).querySelector('[aria-current="step"]')!.textContent).toBe('In consultation')
+    expect(screen.getByRole('button', { name: 'Wrap up' })).toBeTruthy()
+  })
+
   it('keeps the state and says so when the action fails', async () => {
     await show(async () => false)
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start consultation' })))
