@@ -28,11 +28,11 @@ Frozen SQL in sql_0041/:
                       grant
   03_lookup.sql       hand-written: the migrator policy, the function and its grants
 
-Number: 0041 on 0039 (#474's), provisional. 0038 (#463) and 0040 (#511) are open; numbers follow
-merge order, so this is renumbered and re-parented at merge time (Anand, 11 Dec).
+Number: 0041 on 0040 (#511's, merged 15 Dec): numbers follow merge order (Anand, 11 Dec). 0038
+(#463) is still open and is renumbered when it merges.
 
 Revision ID: 0041
-Revises: 0039
+Revises: 0040
 Create Date: 2026-12-12
 """
 from __future__ import annotations
@@ -42,7 +42,7 @@ import pathlib
 from alembic import op
 
 revision = "0041"
-down_revision = "0039"
+down_revision = "0040"
 branch_labels = None
 depends_on = None
 

@@ -7,7 +7,6 @@ import asyncio
 import datetime as dt
 import json
 import re
-import shutil
 from collections import Counter
 from decimal import Decimal
 from pathlib import Path
@@ -23,6 +22,7 @@ from app.db import fhir_store as fs
 from app.db.models import systems
 from app.db.seed import demo, history, images, results
 from app.db.seed.starter import sid
+from app.db.tests import seed_images
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
 from app.db.tests.test_seed import migrator_engine
 from app.db.tests.test_seed_history import _as_migrator
@@ -265,7 +265,7 @@ def test_the_seed_writes_every_study_once_and_hides_the_restricted_chart_on_fhir
             "WHERE id::text LIKE '5eed0040-%' GROUP BY 1")).tuples().all())
         c.execute(text("RESET ROLE"))
     assert sid(demo.PATIENT, 6) not in seen               # David Nguyen: restricted (D22)
-    assert seen[sid(demo.PATIENT, 2)] == expected[(2, "LAB")]
+    assert seen[sid(demo.PATIENT, 2)] == expected[(2, "LAB")] + expected[(2, "RAD")]
 
 
 def test_every_code_has_a_short_name_for_the_screen_and_keeps_its_loinc_name() -> None:
@@ -344,36 +344,57 @@ def test_a_rerun_over_past_visits_at_other_times_writes_nothing(
 
 
 # ================================================================== the illustrative images
-def test_the_manifest_pins_each_image_to_an_imaging_report_with_its_source() -> None:
-    listed = images.manifest()
+def test_the_manifest_pins_each_image_to_an_imaging_report_with_its_attribution() -> None:
+    listed = images.manifest()                           # SEED_IMAGES_DIR: the synthetic folder
     assert {(i.patient, i.study_loinc) for i in listed} == {(4, "36643-5"), (3, "30679-5")}
-    for i in listed:                                     # James's chest X-ray, Linda's MRI
+    for i in listed:
         study = next(s for s in S if (s.patient, s.code) == (i.patient, i.study_loinc))
-        assert study.category == "RAD" and i.content_type == "image/jpeg"
-        assert len(i.data) == i.size_bytes <= 150 * 1024
-    raw = json.loads((images.FOLDER / "manifest.json").read_text(encoding="utf-8"))
-    for entry in raw["images"]:
-        source = entry["source"]
-        assert entry["label"] == "Illustrative image" and source["licence"] == "CC0-1.0"
-        assert source["url"].startswith("https://commons.wikimedia.org/wiki/File:")
-        assert (images.FOLDER / source["licenceText"]).is_file() and entry["checks"]
-    assert sorted(p.name for p in images.FOLDER.iterdir()) == sorted(
-        [e["file"] for e in raw["images"]] + ["CC0-1.0.txt", "manifest.json"])
+        assert study.category == "RAD" and i.content_type == "image/png"
+        assert i.title == f"{i.caption}. {seed_images.ATTRIBUTION}"
+        assert len(i.data) == i.size_bytes and len(i.title) <= images.TITLE_MAX
 
 
-def test_a_changed_or_missing_image_stops_the_seed(tmp_path: Path) -> None:
-    for f in images.FOLDER.iterdir():
-        shutil.copy(f, tmp_path / f.name)
-    assert len(images.manifest(tmp_path)) == 2
-    first = json.loads((tmp_path / "manifest.json").read_text())["images"][0]["file"]
-    data = bytearray((tmp_path / first).read_bytes())
-    data[-3] ^= 0xFF                                     # one byte changed, same size
-    (tmp_path / first).write_bytes(bytes(data))
+def test_no_folder_no_images_and_none_in_the_repository(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(images.FOLDER_VARIABLE)
+    assert images.manifest() == ()                       # reports stay text only
+    seed = Path(images.__file__).parent
+    assert not [p for p in seed.rglob("*") if p.suffix.lower() in
+                {".jpg", ".jpeg", ".png", ".dcm", ".gif", ".webp"}]   # D131
+
+
+def _edit(folder: Path, change: Any) -> None:
+    raw = json.loads((folder / "manifest.json").read_text())
+    change(raw["images"])
+    (folder / "manifest.json").write_text(json.dumps(raw))
+
+
+def test_a_changed_missing_or_unshowable_image_stops_the_seed(tmp_path: Path) -> None:
+    folder = seed_images.write_folder(tmp_path / "a")
+    assert len(images.manifest(folder)) == 2
+    first = json.loads((folder / "manifest.json").read_text())["images"][0]["file"]
+    data = bytearray((folder / first).read_bytes())
+    data[-13] ^= 0xFF                                    # one byte changed, same size
+    (folder / first).write_bytes(bytes(data))
     with pytest.raises(images.ManifestMismatch, match="not the file the manifest pins"):
-        images.manifest(tmp_path)
-    (tmp_path / first).unlink()
+        images.manifest(folder)
+    (folder / first).unlink()
     with pytest.raises(images.ManifestMismatch, match="missing"):
-        images.manifest(tmp_path)
+        images.manifest(folder)
+    refusals: list[tuple[Any, str]] = [
+        (lambda e: e[0].update(file="../manifest.json"), "not a path"),
+        (lambda e: e[0].update(attribution=" "), "caption and attribution"),
+        (lambda e: e[0].update(attribution="x" * images.TITLE_MAX), "caption and attribution"),
+        (lambda e: e[0].update(contentType="application/dicom"), "media type"),
+        (lambda e: e.extend([e[0]] * images.PER_REPORT), "more than 3 images"),
+    ]
+    for n, (change, message) in enumerate(refusals):
+        folder = seed_images.write_folder(tmp_path / f"b{n}")
+        _edit(folder, change)
+        with pytest.raises(images.ManifestMismatch, match=message):
+            images.manifest(folder)
+    with pytest.raises(images.ManifestMismatch, match="no manifest.json"):
+        images.manifest(tmp_path / "empty")
 
 
 def test_the_seed_refuses_to_run_without_a_file_store_or_a_key_service(
@@ -407,8 +428,9 @@ def test_the_images_are_stored_encrypted_on_their_reports_once_and_hidden_on_fhi
         rows = c.execute(query).all()
     by_file = {i.sha256: i for i in images.manifest()}
     assert [(r.subject_patient_id, r.code_code, r.title) for r in rows] == [
-        (sid(demo.PATIENT, 3), "30679-5", "Lumbar spine MRI, sagittal T2"),
-        (sid(demo.PATIENT, 4), "36643-5", "Chest X-ray, PA view")]
+        (sid(demo.PATIENT, 3), "30679-5",
+         f"Lumbar spine MRI, sagittal T2. {seed_images.ATTRIBUTION}"),
+        (sid(demo.PATIENT, 4), "36643-5", f"Chest X-ray, PA view. {seed_images.ATTRIBUTION}")]
     for r in rows:
         image = by_file[r.sha256]                        # the plaintext's hash and size
         assert (r.purpose, r.state, r.scan_status, r.bucket) == (
@@ -450,12 +472,10 @@ def test_a_changed_image_writes_no_result_at_all(
         tmp_path: Path) -> None:
     monkeypatch.setenv("ENVIRONMENT", "test")
     monkeypatch.setattr(demo, "POPULATION_SIZE", 5)
-    for f in images.FOLDER.iterdir():
-        shutil.copy(f, tmp_path / f.name)
-    first = json.loads((tmp_path / "manifest.json").read_text())["images"][0]["file"]
-    (tmp_path / first).write_bytes((tmp_path / first).read_bytes() + b"\0")
-    monkeypatch.setattr(images, "FOLDER", tmp_path)
-    monkeypatch.setattr(results, "manifest", lambda: images.manifest(tmp_path))
+    folder = seed_images.write_folder(tmp_path)
+    first = json.loads((folder / "manifest.json").read_text())["images"][0]["file"]
+    (folder / first).write_bytes((folder / first).read_bytes() + b"\0")
+    monkeypatch.setenv(images.FOLDER_VARIABLE, str(folder))
     with Session(migrator_engine) as db, db.begin():
         demo.load_demo(db)
     def counts() -> tuple[int, int]:

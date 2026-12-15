@@ -77,13 +77,14 @@ export function HistoryPanel({ text, onClose, onPicked, onForbidden }: { text: s
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined])
   const live = useRef(true)
 
-  const fail = useCallback(
-    (problem: HistoryProblem, retry: () => void) => {
-      if (problem.kind === 'forbidden') onForbidden()
-      else setPhase({ kind: 'problem', problem, retry: canRetry(problem) ? retry : null })
-    },
-    [onForbidden],
-  )
+  // The parent passes a new onForbidden on every render; a ref keeps `fail` and `translate` stable,
+  // so a re-render of the search box never sends the question again (#85 7615232685).
+  const forbidden = useRef(onForbidden)
+  forbidden.current = onForbidden
+  const fail = useCallback((problem: HistoryProblem, retry: () => void) => {
+    if (problem.kind === 'forbidden') forbidden.current()
+    else setPhase({ kind: 'problem', problem, retry: canRetry(problem) ? retry : null })
+  }, [])
 
   const translate = useCallback(async () => {
     setPhase({ kind: 'translating' })
@@ -95,13 +96,17 @@ export function HistoryPanel({ text, onClose, onPicked, onForbidden }: { text: s
     setPhase({ kind: 'review' })
   }, [data, text, fail])
 
+  // The question is read once per text: the panel opens on a click or Enter with the text, and only
+  // a new text reads it again. Nothing retries by itself; "Try again" is the doctor's click.
+  const latestTranslate = useRef(translate)
+  latestTranslate.current = translate
   useEffect(() => {
     live.current = true
-    void translate()
+    void latestTranslate.current()
     return () => {
       live.current = false
     }
-  }, [translate])
+  }, [text])
 
   const search = async (pages: (string | undefined)[]) => {
     setPhase({ kind: 'searching' })

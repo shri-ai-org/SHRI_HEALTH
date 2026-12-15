@@ -367,8 +367,9 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   `FilePurpose`, and `state` its file state: `pending-upload` → `quarantined` → `clean` or
   `rejected`. Only a clean file is attached or downloaded. An uploaded file is clean only after a
   clean scan; a receipt, after-visit summary or imaging file, made by the server, is clean from
-  the start. An `imaging` file (0023) is a report's illustrative image from the demo seed, its
-  bytes checked against `seed/images/manifest.json`; it is never scanned, so no upload may name
+  the start. An `imaging` file (0023) is an image on one of the demo seed's imaging reports (D131:
+  real, de-identified images from open archives, never in the repository), its bytes checked
+  against the manifest in `SEED_IMAGES_DIR` (`seed/images.py`); it is never scanned, so no upload may name
   that purpose, and it is attached through `diagnostic_report_presented_form` and read with
   `results:read`.
   `wrapped_data_key` is the file's data key as core wraps it, kept only once the file is
