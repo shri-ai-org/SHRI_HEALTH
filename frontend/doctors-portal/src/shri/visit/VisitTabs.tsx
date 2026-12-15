@@ -87,10 +87,9 @@ export function VisitTabs({ available, panels, initial }: VisitTabsProps) {
   )
 }
 
-/** The tabs a role may use: MD and APP all four; RN the note and the plan (it documents, it
- *  doesn't prescribe or order); anyone else none. */
+/** The tabs a role may use: MD and APP all four; anyone else none. RN and MA see the Waiting state
+ *  and the chart only (Vimal, 7693863660 as amended), so they get no visit tabs. */
 export function visitTabsFor(roles: readonly string[]): VisitTabKey[] {
   if (roles.some((r) => r === 'MD' || r === 'APP')) return ['note', 'orders', 'rx', 'plan']
-  if (roles.includes('RN')) return ['note', 'plan']
   return []
 }

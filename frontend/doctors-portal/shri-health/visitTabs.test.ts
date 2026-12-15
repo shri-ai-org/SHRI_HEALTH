@@ -52,12 +52,12 @@ describe('the visit tabs', () => {
 
   it('leaves out the tabs a role may not use', async () => {
     expect(visitTabsFor(['APP'])).toEqual(['note', 'orders', 'rx', 'plan'])
-    expect(visitTabsFor(['RN'])).toEqual(['note', 'plan'])
+    expect(visitTabsFor(['RN'])).toEqual([])
     expect(visitTabsFor(['MA'])).toEqual([])
-    await show(visitTabsFor(['RN']))
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Note', 'Plan'])
-    cleanup()
-    await show(visitTabsFor(['MA']))
-    expect(screen.queryByRole('tablist')).toBeNull()
+    for (const role of ['RN', 'MA']) {
+      await show(visitTabsFor([role]))
+      expect(screen.queryByRole('tablist')).toBeNull()
+      cleanup()
+    }
   })
 })
