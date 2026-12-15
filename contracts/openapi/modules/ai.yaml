@@ -2558,10 +2558,10 @@ paths:
         nothing is written to the chart, a note or an order. The models run only in the separate `shri-imaging-ai` container
         (CPU, one job at a time); the job is queued and `Location` points to its operation. On the demo host a case that takes
         over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is
-        in place, and the screen then labels it "Precomputed result (demo)", never as a live run. Every run is audited (`ai`).
-        Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied`
-        and the screens hide the action and the results from it. Without the container, or without its model for the `kind`
-        asked for, `503`.'
+        in place, and the screen then labels it "Precomputed", never as a live run. Every run is audited (`ai`). Governed
+        by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the
+        screens hide the action and the results from it. Without the container, or without its model for the `kind` asked
+        for, `503`.'
       x-permission: imaging-analyses:create
       x-audit:
         action: C
@@ -4968,7 +4968,7 @@ components:
         precomputed:
           type: boolean
           description: True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). The screen
-            labels it "Precomputed result (demo)".
+            labels it "Precomputed".
           x-phi: none
         requestedAt:
           $ref: ../components/schemas/Timestamp.yaml

@@ -36,7 +36,7 @@ export interface ImagingAnalysis {
   kind: ImagingAnalysisKind;
   /** Where the job stands. */
   status: ImagingAnalysisStatus;
-  /** True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). The screen labels it "Precomputed result (demo)". */
+  /** True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). The screen labels it "Precomputed". */
   precomputed: boolean;
   /** When it was asked for. */
   requestedAt: Timestamp;
