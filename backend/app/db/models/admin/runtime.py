@@ -43,7 +43,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import (
@@ -95,6 +95,31 @@ class AppSession(Base, AdminMixin):
     idle_expires_at: Mapped[datetime] = mapped_column(nullable=False)
     expires_at: Mapped[datetime] = mapped_column(nullable=False)
     revoked_at: Mapped[datetime | None]
+
+
+class FhirClient(Base, AdminMixin):
+    """An outside system allowed to read one clinic's data on the read-only /fhir API (D21, D22;
+    Thulasi's #554, the shape from #85 7432430607). Its bearer token is stored only as a SHA-256
+    hash; the token is handed over once and never kept. ``scopes`` are the SMART-style scopes
+    the facade checks. No service role reads or writes the table: /fhir resolves a token with
+    ``admin.lookup_fhir_client(token_hash)`` (SECURITY DEFINER, EXECUTE for shri_fhir_reader
+    only), which returns a client only while it is neither revoked nor expired, and the clinic
+    comes from that row, never from the request (D21). Revoking sets ``revoked_at``; nothing is
+    deleted. ``last_used_at`` is for a later admin screen and isn't written yet."""
+    __tablename__ = "fhir_client"
+    __table_args__ = (
+        UniqueConstraint("token_hash"),
+        CheckConstraint(f"token_hash {SHA256_HEX}", name="token_hash_format"),
+        CheckConstraint("length(trim(name)) >= 1", name="name_given"),
+        CheckConstraint("cardinality(scopes) >= 1 AND array_position(scopes, NULL) IS NULL",
+                        name="scopes_given"),
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    scopes: Mapped[list[str]] = mapped_column(ARRAY(String(100)), nullable=False)
+    expires_at: Mapped[datetime | None]
+    revoked_at: Mapped[datetime | None]
+    last_used_at: Mapped[datetime | None]
 
 
 class IdempotencyRecord(Base, AdminMixin):
