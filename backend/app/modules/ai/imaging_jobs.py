@@ -7,7 +7,7 @@ and deletes the job's images itself.
 
 ``SHRI_IMAGING_AI_JOBS_DIR`` is the volume in the API's container. Not set, or without a runner
 behind it, means "not configured": the API answers ``503``. The runner says which models it has in
-``ready.json``; until it does, only the bleed models are assumed.
+``ready.json``, which it writes when it starts and removes when it stops.
 
 What the runner writes is checked, not trusted: sizes are limited, only known fields with the
 right types are read, and links are never followed. Every folder below the volume is opened from
@@ -106,13 +106,12 @@ class ImagingJobs:
 
     # ------------------------------------------------------------------------------- writing
     def require(self, kind: Kind) -> None:
-        """Refuses when the runner isn't there (it makes ``in/`` when it starts) or lacks the
-        kind's model."""
+        """Refuses when the runner isn't there or lacks the kind's model."""
         try:
             with self._folder("in"):
                 pass
         except OSError as absent:
-            raise JobsUnavailable("the imaging container is not running") from absent
+            raise JobsUnavailable("the imaging container has never run") from absent
         if MODEL_FOR[kind] not in self._models():
             raise JobsUnavailable(f"no model for {kind}")
 
@@ -121,20 +120,23 @@ class ImagingJobs:
             with self._folder() as root:
                 said = json.loads(_read(root, "ready.json", MAX_RESULT_BYTES))
         except (OSError, ValueError, BadResult):
-            return {"cerebral_bleed", "blast_ct"}
+            return set()  # it isn't running
         models = said.get("models") if isinstance(said, dict) else None
         return {m for m in models if isinstance(m, str)} if isinstance(models, list) else set()
 
     @contextmanager
-    def job(self, job_id: UUID, kind: Kind, *, scan_interval_seconds: float | None = None
-            ) -> Iterator[Callable[[bytes], None]]:
+    def job(self, job_id: UUID, kind: Kind, *, scan_interval_seconds: float | None = None,
+            crop: bool = True) -> Iterator[Callable[[bytes], None]]:
         """A new job: the caller adds the series' DICOM files one at a time, so a large series is
         never held in memory, and the runner sees the job only when the block ends. One that
-        fails half-way leaves nothing behind."""
+        fails half-way leaves nothing behind. ``crop=False`` (bleed only) skips the model's own
+        brain crop, which needs a skull to find the brain."""
         self.require(kind)
         job: dict[str, Any] = {"jobId": str(job_id), "model": MODEL_FOR[kind]}
         if scan_interval_seconds is not None:
             job["scanIntervalSeconds"] = scan_interval_seconds
+        if not crop and kind == "bleed":
+            job["crop"] = False
         hidden = f".{job_id}"
         with self._folder("in") as inbox:
             shutil.rmtree(hidden, ignore_errors=True, dir_fd=inbox)  # from a stopped request

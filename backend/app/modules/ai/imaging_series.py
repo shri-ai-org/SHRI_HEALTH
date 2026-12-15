@@ -14,6 +14,7 @@ from .imaging_jobs import Kind
 #: DICOM tags (group and element), as DICOM JSON names them.
 MODALITY, BODY_PART, SERIES_UID, SOP_UID = "00080060", "00180015", "0020000E", "00080018"
 SERIES_TEXT, STUDY_TEXT, POSITION, IMAGE_TYPE = "0008103E", "00081030", "00200032", "00080008"
+DEIDENTIFIED_BY = "00120063"
 HEAD = ("head", "brain", "skull", "stroke", "crane")
 #: A head CT has at least this many slices; fewer is a scout or a single image.
 MIN_SLICES = 10
@@ -26,6 +27,9 @@ MAX_INSTANCES = 20_000
 class Series:
     uid: str
     instance_uids: tuple[str, ...]
+    #: The header says the skull was removed (a public, de-identified scan): the bleed model's own
+    #: brain crop can't find such a head and cuts part of the bleed off.
+    skull_removed: bool = False
 
 
 def _text(dataset: dict[str, Any], tag: str) -> str:
@@ -59,7 +63,8 @@ async def choose(store: ImageStore, study_uid: str, kind: Kind) -> Series | None
         if (_times(instances) >= MIN_TIMES) != (kind == "perfusion") or _times(instances) == 0:
             continue
         if best is None or len(instances) > len(best.instance_uids):
-            best = Series(uid, tuple(_text(d, SOP_UID) for d in instances))
+            best = Series(uid, tuple(_text(d, SOP_UID) for d in instances),
+                          "skull removed" in _text(instances[0], DEIDENTIFIED_BY).lower())
     return best
 
 

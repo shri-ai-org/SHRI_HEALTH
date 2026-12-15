@@ -156,7 +156,7 @@ async def create(db: AsyncSession, parts: Parts, user: CurrentUser, study_id: UU
     operation = await create_operation(db, OPERATION_KIND)
     row = await parts.analyses.insert(db, uuid4(), study, kind, operation.id, user.id)
     try:
-        with parts.jobs.job(row.id, kind) as add:
+        with parts.jobs.job(row.id, kind, crop=not series.skull_removed) as add:
             for sop_uid in series.instance_uids:
                 data = await parts.store.instance(study.store_study_uid, series.uid, sop_uid)
                 await asyncio.to_thread(add, data)

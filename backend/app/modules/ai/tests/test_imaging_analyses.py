@@ -127,6 +127,7 @@ class World:
     def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         for name in ("in", "work", "out"):
             (root / name).mkdir()
+        (root / "ready.json").write_text(json.dumps({"models": ["cerebral_bleed"]}))
         self.root, self.db, self.table, self.store = root, Session(), Table(), Store()
         self.study = StudyRow(
             id=uuid4(), patient_id=uuid4(), facility_id=FACILITY, status="available",
@@ -226,6 +227,15 @@ def test_a_run_from_the_request_to_its_result(world: World) -> None:
         "succeeded", "imaging-analysis", row.id)
     assert not (world.root / "out" / str(row.id)).exists()
     assert world.get(row.id) == done  # stored once
+
+
+@pytest.mark.parametrize(("said", "cropped"), [
+    ("Public data set, CC BY 4.0; skull removed; new header", False), ("Basic profile", True)])
+def test_the_crop_is_skipped_only_without_a_skull(world: World, said: str, cropped: bool) -> None:
+    world.store.series_of = {"2.25.1": [{**d, "00120063": {"Value": [said]}} for d in SCAN]}
+    world.run()
+    job = json.loads((world.root / "in" / str(world.only().id) / "job.json").read_text())
+    assert ("crop" not in job) is cropped
 
 
 def test_a_result_computed_ahead_of_time_says_so(world: World) -> None:

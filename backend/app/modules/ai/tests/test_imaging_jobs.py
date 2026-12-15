@@ -24,6 +24,7 @@ DONE: dict[str, Any] = {
 def root(tmp_path: Path) -> Path:
     for name in ("in", "work", "out"):
         (tmp_path / name).mkdir()
+    (tmp_path / "ready.json").write_text(json.dumps({"models": ["cerebral_bleed", "blast_ct"]}))
     return tmp_path
 
 
@@ -69,6 +70,14 @@ def test_a_job_is_written_whole_then_shown(jobs: ij.ImagingJobs, root: Path) -> 
     assert jobs.status(job) == "running"
 
 
+def test_a_scan_without_its_skull_is_not_cropped(jobs: ij.ImagingJobs, root: Path) -> None:
+    job = uuid4()
+    with jobs.job(job, "bleed", crop=False) as add:
+        add(b"slice")
+    said = json.loads((root / "in" / str(job) / "job.json").read_text())
+    assert said == {"jobId": str(job), "model": "cerebral_bleed", "crop": False}
+
+
 def test_a_job_that_breaks_half_way_leaves_nothing(jobs: ij.ImagingJobs, root: Path) -> None:
     with pytest.raises(RuntimeError), jobs.job(uuid4(), "bleed") as add:
         add(b"first")
@@ -85,6 +94,13 @@ def test_only_what_the_runner_can_run(jobs: ij.ImagingJobs, root: Path, tmp_path
         submit(jobs, uuid4(), "perfusion", b"x")
     (root / "ready.json").write_text(json.dumps({"models": ["perfusion"]}))
     submit(jobs, uuid4(), "perfusion", b"x", interval=1.5)
+    with pytest.raises(ij.JobsUnavailable):
+        jobs.require("bleed")
+    for gone in ("", "{", "[]", '{"models": "cerebral_bleed"}'):
+        (root / "ready.json").write_text(gone)
+        with pytest.raises(ij.JobsUnavailable):
+            jobs.require("bleed")
+    (root / "ready.json").unlink()  # the runner stopped
     with pytest.raises(ij.JobsUnavailable):
         jobs.require("bleed")
     with pytest.raises(ij.JobsUnavailable):
