@@ -37,7 +37,7 @@
 
 ## Install (our own CPU image)
 
-D133 rule 2 is followed here too: no model is installed on a server by hand. The image is built from a reviewed pull request, with a hashed lock, the 7-day rule and the D75 licence check.
+D137 applies (D133's rules): no model is installed on a server by hand. The image is built from a reviewed pull request, with a hashed lock, the 7-day rule and the D75 licence check.
 
 1. **Get the source** at the pinned commit:
    ```bash

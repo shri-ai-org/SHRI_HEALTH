@@ -44,7 +44,7 @@ Each model is a separate program, started through a shell and joined by files. T
 ## Fit with our system
 
 - **Same pattern as W7:** a separate container with no network, one job at a time, a memory cap, files in and files out, a banner and provenance. The job interface in #642 could carry it as another model.
-- **Not covered by a decision yet.** D133 is about CT. Running an MRI model on a server needs D133's rules extended to it first (Vimal).
+- **The decision:** D137 (proposed in #649) puts this model under D133's rules. It must be merged before the model runs on a server.
 - **Not in the same image as W7:** Python 3.8 and PyTorch 1.11 clash with that image's versions.
 - **Speed on CPU is unknown.** Up to 30 networks run per case, so expect the full ensemble to be well over the 10-minute rule. SEALS alone is the realistic first demo. Both are measured in the demo.
 - **Where the demo case comes from matters:** ISLES'22 is its training data. Accuracy can only be judged on other data with expert outlines.
@@ -64,11 +64,11 @@ The author answered issues in September 2025 and said a newer Python version is 
 | 7 | A CPU image and a smoke test on the bundled example case | medium | 8, 9 |
 | 8 | A newer Python and PyTorch | large; the three models must be re-checked against the published results | 8 |
 
-**Suggested first step:** items 1 to 3. They're small, easy to review, and matter to every user. Findings 1 and 2 together affect results, so they should be reported first. **Nothing is sent upstream without Vimal's OK**, because it's public and in the company's name.
+**First step, done 15 Dec with Vimal's OK:** findings 1 and 2 are reported upstream (`UPSTREAM_REPORTS.md`). Next would be pull requests for items 1 to 3: they're small, easy to review, and matter to every user. **Nothing more is sent upstream without Vimal's OK**, because it's public and in the company's name.
 
 ## Open points
 
-1. Vimal: extend D133's rules to this MRI model, as a recorded decision.
-2. Vimal: OK to report findings 1 and 2 upstream.
+1. D137 merged.
+2. Upstream's answer to the two reports.
 3. The first run: whether SEALS's checkpoints load without a GPU, and the runtime and peak memory of each model.
 4. The full D75 licence check of every package, when the image is built.
