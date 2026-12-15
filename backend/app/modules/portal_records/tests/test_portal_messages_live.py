@@ -14,7 +14,13 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
-from app.core.deps import DEV_PATIENT_CLINIC_HEADER, DEV_PATIENT_HEADER, DEV_USER_HEADER
+from app.core.deps import (
+    DEV_PATIENT_CLINIC_HEADER,
+    DEV_PATIENT_HEADER,
+    DEV_USER_HEADER,
+    PortalPatient,
+    portal_session,
+)
 from app.db.tests.audit_coverage import audit_problems, phi_in
 from app.db.tests.audit_coverage import audit_rows as request_rows
 from app.db.tests.conftest import TEST_DATABASE_URL, sync_url
@@ -192,6 +198,29 @@ def test_only_a_patient_session_reaches_the_messages(portal_app: Any,
     assert portal_app.get(API, headers=staff).status_code == 401
     assert _owner("SELECT count(*) FROM admin.work_item WHERE tenant_id = :t "
                   "AND item_type = 'patient-message'", t=chart.practice.clinic)[0][0] == 0
+
+
+def test_a_portal_session_without_the_patient_role_is_refused_on_every_route(
+        portal_app: Any, portal_chart: PortalChart) -> None:
+    """403 permission-denied. A PAT session always holds portal-messages:create (PAT has one
+    fixed permission set, permissions.PATIENT_PERMISSIONS), so a patient without it can't
+    exist; the refusal that can happen is a portal session without the PAT role, made here."""
+    chart = portal_chart
+    thread = _start(portal_app, chart).json()["id"]
+    app = portal_app.app
+    app.dependency_overrides[portal_session] = lambda: PortalPatient(
+        patient_id=chart.a, organization_id=chart.practice.clinic, roles=frozenset({"FD"}))
+    try:
+        for refused in (portal_app.get(API),
+                        portal_app.get(f"{API}/{thread}"),
+                        portal_app.post(API, json={"subject": SUBJECT, "body": BODY},
+                                        headers=_key()),
+                        portal_app.post(f"{API}/{thread}/replies", json={"body": "Not sent"},
+                                        headers=_key())):
+            assert (refused.status_code, refused.json()["code"]) == (403, "permission-denied")
+    finally:
+        app.dependency_overrides.pop(portal_session, None)
+    assert len(portal_app.get(API, headers=_me(chart)).json()["items"]) == 1
 
 
 def test_a_message_and_a_reply_are_audited_with_the_patient_and_no_text(
