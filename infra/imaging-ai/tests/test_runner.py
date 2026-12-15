@@ -109,6 +109,107 @@ class JobLoop(unittest.TestCase):
             runner.run_one(self.root, job_id)
         self.assertEqual(sorted(p.name for p in (self.root / "out").iterdir()), [job_id])
 
+    def test_a_malformed_measure_json_fails_the_job_and_the_queue_goes_on(self) -> None:
+        bad = FAKE_OK.replace('json.dumps({"volumeMl": 12.5, "studyInstanceUid": "1.2.3"})', '"{not json"')
+        first, second = self.add_job(), self.add_job()
+        with mock.patch.object(runner, "child_command", fake(bad)):
+            self.assertEqual(runner.run_one(self.root, first), "failed")
+        with mock.patch.object(runner, "child_command", fake(FAKE_OK)):
+            self.assertEqual(runner.run_one(self.root, second), "done")
+        self.assertEqual(self.result(first)["error"], "model-failed")
+
+    def test_only_known_measurements_of_the_right_type_are_published(self) -> None:
+        extra = FAKE_OK.replace('"studyInstanceUid": "1.2.3"}', '"studyInstanceUid": 7, "note": "x"}')
+        job_id = self.add_job()
+        with mock.patch.object(runner, "child_command", fake(extra)):
+            runner.run_one(self.root, job_id)
+        result = self.result(job_id)
+        self.assertNotIn("note", result)
+        self.assertNotIn("studyInstanceUid", result)
+        for volume in ("-1", "true", '"12"'):
+            (self.root / "m.json").write_text(f'{{"volumeMl": {volume}}}')
+            self.assertIsNone(runner.read_measure(self.root / "m.json"))
+
+    def test_a_restart_after_publishing_keeps_the_result_and_the_queue_runs(self) -> None:
+        job_id, later = self.add_job(), self.add_job()
+        with mock.patch.object(runner, "child_command", fake(FAKE_OK)):
+            runner.run_one(self.root, job_id)
+        (self.root / "work" / job_id).mkdir()  # the runner stopped before removing it
+        for _ in range(2):  # and again on the next restart
+            runner.recover(self.root)
+        self.assertEqual(self.result(job_id)["status"], "done")
+        self.assertEqual(list((self.root / "work").iterdir()), [])
+        with mock.patch.object(runner, "child_command", fake(FAKE_OK)):
+            self.assertEqual(runner.run_one(self.root, later), "done")
+
+    def test_a_repeated_job_id_keeps_its_first_result(self) -> None:
+        job_id = self.add_job()
+        with mock.patch.object(runner, "child_command", fake(FAKE_OK)):
+            runner.run_one(self.root, job_id)
+        self.add_job(job_id=job_id)
+        with mock.patch.object(runner, "child_command", fake(FAKE_CRASH)):
+            runner.run_one(self.root, job_id)
+        self.assertEqual(self.result(job_id)["status"], "done")
+        self.assertEqual(list((self.root / "work").iterdir()), [])
+
+
+try:  # the image has these; a plain Python without them skips the DICOM tests
+    import highdicom  # noqa: F401
+    import numpy
+    import pydicom
+    from pydicom.dataset import FileMetaDataset
+    from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian, generate_uid
+except ImportError:  # pragma: no cover
+    pydicom = None
+
+
+def synthetic_ct(folder: Path, slices: int = 4, size: int = 8) -> None:
+    """A tiny synthetic CT series (no real person): 1 mm pixels, axial, slices shuffled on disk."""
+    study, series, frame = generate_uid(), generate_uid(), generate_uid()
+    for k in (2, 0, 3, 1)[:slices] if slices == 4 else range(slices):
+        ds = pydicom.Dataset()
+        ds.file_meta = FileMetaDataset()
+        ds.file_meta.MediaStorageSOPClassUID = CTImageStorage
+        ds.file_meta.MediaStorageSOPInstanceUID = generate_uid()
+        ds.file_meta.TransferSyntaxUID = ExplicitVRLittleEndian
+        ds.SOPClassUID, ds.SOPInstanceUID = CTImageStorage, ds.file_meta.MediaStorageSOPInstanceUID
+        ds.Modality, ds.PatientName, ds.PatientID = "CT", "Synthetic^Test", "SYN-0001"
+        ds.PatientBirthDate, ds.PatientSex = "19500101", "O"
+        ds.StudyInstanceUID, ds.SeriesInstanceUID, ds.FrameOfReferenceUID = study, series, frame
+        ds.StudyDate, ds.StudyTime, ds.StudyID, ds.AccessionNumber = "20261201", "120000", "1", "SYN1"
+        ds.ReferringPhysicianName, ds.SeriesNumber, ds.InstanceNumber = "", 1, k + 1
+        ds.Manufacturer = "synthetic"
+        ds.Rows = ds.Columns = size
+        ds.PixelSpacing, ds.SliceThickness = [1.0, 1.0], 1.0
+        ds.ImageOrientationPatient = [1, 0, 0, 0, 1, 0]
+        ds.ImagePositionPatient = [0.0, 0.0, float(k)]
+        ds.SamplesPerPixel, ds.PhotometricInterpretation = 1, "MONOCHROME2"
+        ds.BitsAllocated, ds.BitsStored, ds.HighBit, ds.PixelRepresentation = 16, 16, 15, 0
+        ds.PixelData = numpy.zeros((size, size), dtype=numpy.uint16).tobytes()
+        ds.save_as(folder / f"{k}.dcm", enforce_file_format=True)
+
+
+@unittest.skipIf(pydicom is None, "needs the image's highdicom, pydicom and numpy")
+class DicomSegmentation(unittest.TestCase):
+    def test_the_seg_outlines_the_same_voxel_on_the_right_slice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            series = Path(tmp) / "series"
+            series.mkdir()
+            synthetic_ct(series)
+            bleed = numpy.zeros((8, 8, 4), dtype=bool)
+            bleed[2, 5, 1] = True  # NIfTI voxel (i=2, j=5, k=1)
+            affine = numpy.diag([-1.0, -1.0, 1.0, 1.0])  # voxel -> RAS; DICOM LPS is (i, j, k)
+            uid = runner.write_seg(series, bleed, affine, "cerebral_bleed", Path(tmp) / "seg.dcm")
+            seg = pydicom.dcmread(Path(tmp) / "seg.dcm")
+            self.assertEqual(seg.SeriesInstanceUID, uid)
+            self.assertEqual(seg.Modality, "SEG")
+            self.assertIn("research use only", seg.SegmentSequence[0].SegmentLabel)
+            sources = sorted((pydicom.dcmread(p) for p in series.iterdir()),
+                             key=lambda d: d.ImagePositionPatient[2])
+            frames = runner.mask_frames(sources, bleed, affine)
+            self.assertEqual(int(frames.sum()), 1)
+            self.assertTrue(frames[1][5, 2])  # slice z=1, row j=5, column i=2
+
 
 if __name__ == "__main__":
     unittest.main()

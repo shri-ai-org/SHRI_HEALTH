@@ -10,7 +10,7 @@ This is a separate container that runs the stroke CT bleed models: **TotalSegmen
   - TotalSegmentator `v2.0.0-weights`: task 150 (bleed) and task 298 (the 6 mm model that crops the brain first);
   - BLAST-CT's 15 models and its templates, at the commit blast-ct 2.1.0 pins.
 - **User:** it runs as uid 10001, the API's user.
-- **PyPeT (perfusion, the D75 amendment):** not in this image yet; it comes in a follow-up.
+- **PyPeT (perfusion, the D75 amendment):** not in this image yet; it comes in a follow-up, which reports `coreVolumeMl` and `atRiskVolumeMl` (#647). Until then the API refuses `perfusion`.
 
 ## How it runs
 Compose service `imaging-ai`. Locally: `docker compose --profile imaging-ai up imaging-ai`. On a demo host, deploy.sh switches it on with `SHRI_IMAGING_AI=true`, and only when `SHRI_DEMO=true`.
@@ -18,7 +18,7 @@ Compose service `imaging-ai`. Locally: `docker compose --profile imaging-ai up i
 - **No network:** `network_mode: none`.
 - **Limits:** 2 CPUs at low priority (`cpu_shares: 256`), 6 GiB of memory and no swap above it, 256 processes.
 - **Locked down:** read-only root, a 2 GiB `/tmp`, every capability dropped, `no-new-privileges`.
-- **One job at a time,** each stopped after 10 minutes (`IMAGING_AI_TIMEOUT_S`). D133 then has the demo use a result computed ahead of time.
+- **One job at a time,** each stopped after 10 minutes by default. D133 then has the demo use a result computed ahead of time. Computing those runs in this same container with a longer limit: `IMAGING_AI_TIMEOUT_S` in compose, `SHRI_IMAGING_AI_TIMEOUT_S` (60 to 7200 seconds) on a demo host, then back to 600.
 
 ## The job interface (runner.py)
 Jobs and results are files on the `imaging-ai-jobs` volume, at `/jobs` here.
@@ -26,20 +26,23 @@ Jobs and results are files on the `imaging-ai-jobs` volume, at `/jobs` here.
 1. **The AI service writes a job** under a hidden name, `in/.<jobId>/`: a `job.json` (`{"jobId", "model"}`) and a `series/` folder with one DICOM file per slice. It then renames the folder to `in/<jobId>/`.
 2. **The runner takes it** into `work/`, runs the model in a child process and publishes `out/<jobId>/`:
    - `result.json`, always, and written last;
-   - `mask.nii.gz`, when `status` is `done`.
+   - `mask.nii.gz`, when `status` is `done`: the bleed only, 0 or 1, so it always matches `volumeMl` (BLAST-CT's oedema label is left out);
+   - `seg.dcm`, when `status` is `done` and a bleed was found: the same mask as a binary DICOM Segmentation of the input series (highdicom), labelled research use only. The AI service stores it in Orthanc for the viewer overlay (`overlaySeriesUid` in #647).
 3. **The runner deletes the job's images.**
+
+**Each result is published once.** A job ID already in `out/` keeps its first result. That covers a restart after publishing and a repeated job ID. A malformed `measure.json`, or any other broken job, fails that job and never stops the queue.
 
 `result.json` holds:
 - `status`: `done`, `failed`, `timeout`, `rejected` or `interrupted`, and an `error` code when it isn't `done`;
 - `volumeMl`;
 - `model`, `package`, `modelVersion`, `weights`, `licence`, `researchUseOnly`, `runtimeSeconds`;
-- the input's `studyInstanceUid` and `seriesInstanceUid`.
+- the input's `studyInstanceUid` and `seriesInstanceUid`;
+- `segSeriesInstanceUid`, when there is a `seg.dcm`.
 
 The runner logs only the job ID, the model, the status and the runtime. The model's own output is discarded.
 
 **Still to add:**
 - **The API's mount** of the volume. Mount it at `/var/lib/shri/imaging-ai-jobs`, owned by uid 10001 in the API image, together with the AI service that writes the jobs (Vimal).
-- **The DICOM SEG** for the viewer overlay, once its format is agreed (Vimal, Minalini).
 
 ## Checks
 ```bash

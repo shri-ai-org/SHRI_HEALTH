@@ -164,13 +164,16 @@ services:
     # BLAST-CT on CPU, built here from infra/imaging-ai (hashed lock, CPU-only torch, weights
     # checked by sha256 at build time). No network at all: jobs arrive and results leave as files
     # on the imaging-ai-jobs volume it shares with the API (infra/imaging-ai/runner.py). One job
-    # at a time, at most 10 minutes each. Opt-in, and a large image:
+    # at a time, 10 minutes each unless IMAGING_AI_TIMEOUT_S says otherwise (the results computed
+    # ahead of time, D133 rule 5, need longer). Opt-in, and a large image:
     # docker compose --profile imaging-ai up imaging-ai
     profiles: ["imaging-ai"]
     build:
       context: ../..
       dockerfile: infra/imaging-ai/Dockerfile
     image: shri-health/imaging-ai:dev
+    environment:
+      IMAGING_AI_TIMEOUT_S: ${IMAGING_AI_TIMEOUT_S:-600}
     network_mode: none
     read_only: true
     tmpfs:
