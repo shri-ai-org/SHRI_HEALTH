@@ -7643,6 +7643,314 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
           description: 500. `internal-error` (unexpected error).
+  /appointments/{appointmentId}/video-visit:
+    parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        description: Appointment ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      tags:
+        - scheduling
+      x-owner: thulasi
+      x-storage: clinical
+      x-release: P0
+      operationId: startVideoVisit
+      summary: Start the video visit
+      description: 'Starts the video visit of a telehealth appointment (D134; #635 W1): one whose appointment type is `telehealth`. If the appointment isn''t checked in yet, it checks the patient in through the encounter service in the same transaction (D16; encounter class `VR`). It also starts the consultation (`with-provider`, as `startConsultation` does), so one click does all three in one transaction (D134); `encounterId` opens the visit workspace. **The patient''s recorded telehealth consent is required:** without it, `409 consent-required` (`consentType` `telehealth`) and nothing changes. The room is random (128 bits, unrelated to our IDs), its lobby is on, only the clinician admits, and nothing is recorded. On a visit that is already checked in, `startConsultation` (W17) calls the same service. Starting a visit that is already started returns it unchanged. Without the video configuration, `503`.'
+      x-permission: video-visits:start
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-idempotency: supported
+      x-events:
+        - appointment.checked-in
+        - appointment.status-changed
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        '200':
+          description: The video visit.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoVisit'
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e
+                    appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                    encounterId: 2f3a4b5c-6d7e-4f8a-8b9c-0d1e2f3a4b5c
+                    status: waiting
+                    startedAt: '2027-12-18T17:00:00Z'
+                    startedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `video-visits:start`); `break-glass-required` (a restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such appointment in this clinic or the user's facilities).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `invalid-state-transition` (not a telehealth appointment, cancelled, checked out, or its video visit already ended); `consent-required` (no recorded telehealth consent; `consentType` `telehealth`); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+          description: 503. `service-unavailable` (video visits aren't configured on this server).
+    get:
+      tags:
+        - scheduling
+      x-owner: thulasi
+      x-storage: clinical
+      x-release: P0
+      operationId: getVideoVisit
+      summary: Get the video visit
+      description: The appointment's video visit, if one was started (D134). The room name is never returned here, only in a join answer.
+      x-permission: appointments:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The video visit.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoVisit'
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e
+                    appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                    encounterId: 2f3a4b5c-6d7e-4f8a-8b9c-0d1e2f3a4b5c
+                    status: waiting
+                    startedAt: '2027-12-18T17:00:00Z'
+                    startedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `appointments:read`); `break-glass-required` (a restricted chart, D37).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such appointment, or no video visit started for it).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /video-visits/{videoVisitId}/join:
+    parameters:
+      - name: videoVisitId
+        in: path
+        required: true
+        description: Video visit ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      tags:
+        - scheduling
+      x-owner: thulasi
+      x-storage: clinical
+      x-release: P0
+      operationId: joinVideoVisit
+      summary: Join a video visit
+      description: 'A join answer for staff (D134): the video host, the room and a **token valid for that room only, for 2 minutes**. The screen passes the token to the video client in the page, never in a URL; it is never logged, and never in an event or audit row. The clinician who started the visit joins as `moderator`, other staff as `participant`. Every token issued is audited as a chart read. At most 10 joins a minute per user.'
+      x-permission: video-visits:join
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: 'The join answer. `Cache-Control: no-store`.'
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              description: 'Always `no-store`: the join answer is never cached.'
+              schema:
+                type: string
+                enum:
+                  - no-store
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoVisitJoin'
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    domain: video.example.test
+                    roomName: room-example
+                    token: example-token
+                    expiresAt: '2027-12-18T17:02:00Z'
+                    role: moderator
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `video-visits:join`); `break-glass-required` (a restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such video visit in this clinic or the user's facilities).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `invalid-state-transition` (the visit has ended).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (more than 10 joins a minute).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+          description: 503. `service-unavailable` (video visits aren't configured on this server).
+  /video-visits/{videoVisitId}/end:
+    parameters:
+      - name: videoVisitId
+        in: path
+        required: true
+        description: Video visit ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      tags:
+        - scheduling
+      x-owner: thulasi
+      x-storage: clinical
+      x-release: P0
+      operationId: endVideoVisit
+      summary: End a video visit
+      description: 'Ends the visit and closes the room for everyone (D134). The encounter goes on as any visit: Sign & finish closes it (W17).'
+      x-permission: video-visits:start
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-idempotency: supported
+      x-concurrency: if-match-required
+      x-events:
+        - appointment.status-changed
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        '200':
+          description: The video visit, ended.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoVisit'
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e
+                    appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                    encounterId: 2f3a4b5c-6d7e-4f8a-8b9c-0d1e2f3a4b5c
+                    status: ended
+                    startedAt: '2027-12-18T17:00:00Z'
+                    startedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    endedAt: '2027-12-18T17:25:00Z'
+                    endedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `video-visits:start`); `break-glass-required` (a restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such video visit in this clinic or the user's facilities).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `invalid-state-transition` (already ended); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+          description: 412. `precondition-failed` (it changed since it was read).
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+          description: 428. `precondition-required` (no If-Match header).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
   /eligibility-checks:
     post:
       operationId: runEligibilityCheck
@@ -28052,6 +28360,82 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
           description: 500. `internal-error` (unexpected error).
+  /portal/me/appointments/{appointmentId}/video-visit/join:
+    parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        description: Appointment ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      operationId: joinMyVideoVisit
+      summary: Join my video visit
+      description: 'The patient joins their own video visit from the portal (D134, D84): the appointment must be the session patient''s, otherwise `404`. Until the clinician has started the visit, `409` (the portal shows "waiting for your clinician"). The token is valid for that room only, for 2 minutes, never in a URL and never logged; the patient is shown in the call only as "Patient". Audited as a chart read with the patient as actor. At most 10 joins a minute.'
+      tags:
+        - portal
+      x-owner: thulasi
+      x-permission: portal-video-visits:join
+      x-audit:
+        action: R
+        category: phi-read
+        patient: session
+        actor: patient
+      x-storage: clinical
+      x-release: P1
+      security:
+        - portalSessionCookie: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: 'The join answer, as a participant. `Cache-Control: no-store`.'
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              description: 'Always `no-store`: the join answer is never cached.'
+              schema:
+                type: string
+                enum:
+                  - no-store
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoVisitJoin'
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    domain: video.example.test
+                    roomName: room-example
+                    token: example-token
+                    expiresAt: '2027-12-18T17:02:00Z'
+                    role: participant
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid portal session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the session lacks `portal-video-visits:join`); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such appointment of the session patient, or not a telehealth appointment).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `invalid-state-transition` (the clinician hasn't started the visit yet, or it has ended).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (more than 10 joins a minute).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+          description: 503. `service-unavailable` (video visits aren't configured on this server).
   /portal/booking/facilities:
     get:
       operationId: listPortalBookingFacilities
@@ -34350,6 +34734,10 @@ components:
           maxLength: 120
           description: Name.
           x-phi: none
+        telehealth:
+          type: boolean
+          description: A telehealth (video) visit type (D134), as the practice's appointment type says.
+          x-phi: none
     VisitStatus:
       description: 'Visit step on the status board (FRS FR-SCH-02; `visit_flow_event.step`): `arrived`, `checked-in`, `roomed`, `with-provider`, `checked-out`.'
       type: string
@@ -35191,6 +35579,95 @@ components:
           maxLength: 500
           description: Why the check-in is undone, e.g. checked in the wrong patient. Recorded on the encounter's entered-in-error Provenance. May name people, so it is treated as patient data.
           x-phi: identifier
+    VideoVisitStatus:
+      description: A video visit's state (D134).
+      type: string
+      enum:
+        - waiting
+        - in-progress
+        - ended
+    VideoVisit:
+      description: The video visit of a telehealth appointment (D134). The room name is never here.
+      type: object
+      required:
+        - id
+        - appointmentId
+        - encounterId
+        - status
+        - startedAt
+        - startedBy
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Video visit ID.
+          x-phi: internal-id
+        appointmentId:
+          $ref: '#/components/schemas/Id'
+          description: The appointment.
+          x-phi: internal-id
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: The visit's encounter.
+          x-phi: internal-id
+        status:
+          $ref: '#/components/schemas/VideoVisitStatus'
+          x-phi: none
+        startedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the clinician started it.
+          x-phi: clinical
+        startedBy:
+          $ref: '#/components/schemas/StaffRef'
+          description: Who started it.
+          x-phi: none
+        patientJoinedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the patient first joined.
+          x-phi: clinical
+        endedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it ended.
+          x-phi: clinical
+        endedBy:
+          $ref: '#/components/schemas/StaffRef'
+          description: Who ended it.
+          x-phi: none
+    VideoVisitJoin:
+      description: What the video client needs to join one room (D134). Never cached, never logged.
+      type: object
+      required:
+        - domain
+        - roomName
+        - token
+        - expiresAt
+        - role
+      properties:
+        domain:
+          type: string
+          maxLength: 253
+          description: The video host.
+          x-phi: none
+        roomName:
+          type: string
+          maxLength: 64
+          description: 'The random room: never a patient''s name or any of our IDs.'
+          x-phi: none
+        token:
+          type: string
+          maxLength: 4096
+          description: Valid for this room only, for 2 minutes. Never logged and never in a URL.
+          x-phi: none
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the token expires.
+          x-phi: none
+        role:
+          type: string
+          enum:
+            - moderator
+            - participant
+          description: '`moderator` for the clinician who started the visit; `participant` otherwise.'
+          x-phi: none
     EligibilityCheckCreate:
       description: Body to run a check now.
       type: object
