@@ -4179,7 +4179,7 @@ paths:
       x-release: P0
       operationId: listFlowsheetEntries
       summary: List a flowsheet's entries
-      description: "A patient's NIHSS or GCS scores over time, newest first, for the trend view (#635 W8). Stored as Observations (LOINC: NIHSS total 72089-6; GCS total 9269-2 with eye 9267-6, verbal 9270-0 and motor 9268-4). Entered-in-error entries are left out (D24). A restricted chart needs a break-glass grant or care-team membership (D37)."
+      description: "A patient's NIHSS or GCS scores over time at the user's facilities, newest first, for the trend view (#635 W8). Stored as Observations (LOINC: NIHSS total 72089-6; GCS total 9269-2; the items' codes are in `FlowsheetItem`). Entered-in-error entries are left out (D24). A restricted chart needs a break-glass grant or care-team membership (D37)."
       x-permission: vitals:read
       x-audit:
         action: R
@@ -4233,10 +4233,20 @@ paths:
                       - code: 70184-7
                         display: Level of consciousness
                         value: 0
+                      - code: 70189-6
+                        display: Facial palsy
+                        value: 1
+                      - code: 70190-4
+                        display: Motor left arm
+                        value: 2
+                      - code: 70195-3
+                        display: Dysarthria
+                        value: 1
                       recordedBy:
                         id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
                         displayName: Dr. Rachel Bennett
                       status: final
+                      version: '"1"'
         "400":
           $ref: ../components/responses/BadRequest.yaml
           description: 400. `invalid-cursor` (the cursor is malformed or expired); `malformed-request` (no `flowsheet`).
@@ -4333,10 +4343,20 @@ paths:
                     - code: 70184-7
                       display: Level of consciousness
                       value: 0
+                    - code: 70189-6
+                      display: Facial palsy
+                      value: 1
+                    - code: 70190-4
+                      display: Motor left arm
+                      value: 2
+                    - code: 70195-3
+                      display: Dysarthria
+                      value: 1
                     recordedBy:
                       id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
                       displayName: Dr. Rachel Bennett
                     status: final
+                    version: '"1"'
         "400":
           $ref: ../components/responses/BadRequest.yaml
           description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
@@ -4357,9 +4377,7 @@ paths:
           description: "409. `invalid-state-transition` (not allowed in the encounter's state: only `arrived`, `triaged` or `in-progress`, DATA_OWNERSHIP §5.2; the problem carries `currentState`); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running)."
         "422":
           $ref: ../components/responses/UnprocessableContent.yaml
-          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (a total out of range,
-            or not the items' sum; or an `effectiveAt` outside the encounter's period; field code `out-of-range`); `idempotency-key-reused`
-            (the Idempotency-Key was used with a different body).
+          description: "422. `validation-failed` (a body field is invalid); `business-rule-violation` (a total or an item out of range, a total that isn't the items' sum, or an `effectiveAt` outside the encounter's period: field code `out-of-range`; an item of the other flowsheet: `not-allowed-value`; an item given twice: `conflicting-fields`; a GCS item missing: `required`); `idempotency-key-reused` (the Idempotency-Key was used with a different body)."
         "429":
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).
@@ -4440,10 +4458,20 @@ paths:
                     - code: 70184-7
                       display: Level of consciousness
                       value: 0
+                    - code: 70189-6
+                      display: Facial palsy
+                      value: 1
+                    - code: 70190-4
+                      display: Motor left arm
+                      value: 2
+                    - code: 70195-3
+                      display: Dysarthria
+                      value: 1
                     recordedBy:
                       id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
                       displayName: Dr. Rachel Bennett
                     status: entered-in-error
+                    version: '"2"'
         "400":
           $ref: ../components/responses/BadRequest.yaml
           description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
@@ -6597,7 +6625,7 @@ components:
       - nihss
       - gcs
     FlowsheetItem:
-      description: One scored item of an assessment.
+      description: "One scored item of an assessment. NIHSS items (LOINC, highest score): 70184-7 level of consciousness (3), 70185-4 LOC questions (2), 70186-2 LOC commands (2), 70187-0 best gaze (2), 70188-8 visual (3), 70189-6 facial palsy (3), 70190-4 motor left arm (4), 70967-5 motor right arm (4), 70191-2 motor left leg (4), 70968-3 motor right leg (4), 70192-0 limb ataxia (2), 70193-8 sensory (2), 70194-6 best language (3), 70195-3 dysarthria (2), 70196-1 extinction and inattention (2). GCS items (lowest to highest): 9267-6 eye (1–4), 9270-0 verbal (1–5), 9268-4 motor (1–6)."
       type: object
       additionalProperties: false
       required:
@@ -6612,7 +6640,7 @@ components:
         display:
           type: string
           maxLength: 120
-          description: The item's name.
+          description: The item's name. The server sets it; a name in a request is ignored.
           x-phi: none
         value:
           type: integer
@@ -6649,7 +6677,8 @@ components:
           maxItems: 15
           items:
             $ref: "#/components/schemas/FlowsheetItem"
-          description: Optional items; their sum must equal the total.
+          description: Optional items, each at most once; their sum must equal the total. An NIHSS item left out counts as
+            0 (an untestable item is left out). GCS takes all three items or none.
           x-phi: clinical
     FlowsheetEntry:
       description: A recorded NIHSS or GCS assessment (#635 W8).
@@ -6663,6 +6692,7 @@ components:
       - total
       - recordedBy
       - status
+      - version
       properties:
         id:
           $ref: ../components/schemas/Id.yaml
@@ -6707,6 +6737,13 @@ components:
           - final
           - entered-in-error
           description: Its status.
+          x-phi: none
+        version:
+          type: string
+          pattern: ^"[^"]{1,126}"$
+          maxLength: 128
+          description: Opaque version of the entry (its `ETag`). Send it unchanged as `If-Match` to mark it entered in error,
+            so a list needs no read of each entry.
           x-phi: none
     FlowsheetEntryList:
       description: One page of flowsheet entries, newest first.

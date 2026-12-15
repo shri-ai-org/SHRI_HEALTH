@@ -3590,7 +3590,7 @@ export const getListFlowsheetEntriesUrl = (patientId: Id,
 }
 
 /**
- * A patient's NIHSS or GCS scores over time, newest first, for the trend view (#635 W8). Stored as Observations (LOINC: NIHSS total 72089-6; GCS total 9269-2 with eye 9267-6, verbal 9270-0 and motor 9268-4). Entered-in-error entries are left out (D24). A restricted chart needs a break-glass grant or care-team membership (D37).
+ * A patient's NIHSS or GCS scores over time at the user's facilities, newest first, for the trend view (#635 W8). Stored as Observations (LOINC: NIHSS total 72089-6; GCS total 9269-2; the items' codes are in `FlowsheetItem`). Entered-in-error entries are left out (D24). A restricted chart needs a break-glass grant or care-team membership (D37).
  * @summary List a flowsheet's entries
  */
 export const listFlowsheetEntries = async (patientId: Id,

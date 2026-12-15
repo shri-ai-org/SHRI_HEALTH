@@ -16,7 +16,7 @@
  */
 
 /**
- * One scored item of an assessment.
+ * One scored item of an assessment. NIHSS items (LOINC, highest score): 70184-7 level of consciousness (3), 70185-4 LOC questions (2), 70186-2 LOC commands (2), 70187-0 best gaze (2), 70188-8 visual (3), 70189-6 facial palsy (3), 70190-4 motor left arm (4), 70967-5 motor right arm (4), 70191-2 motor left leg (4), 70968-3 motor right leg (4), 70192-0 limb ataxia (2), 70193-8 sensory (2), 70194-6 best language (3), 70195-3 dysarthria (2), 70196-1 extinction and inattention (2). GCS items (lowest to highest): 9267-6 eye (1–4), 9270-0 verbal (1–5), 9268-4 motor (1–6).
  */
 export interface FlowsheetItem {
   /**
@@ -25,7 +25,7 @@ export interface FlowsheetItem {
      */
   code: string;
   /**
-     * The item's name.
+     * The item's name. The server sets it; a name in a request is ignored.
      * @maxLength 120
      */
   display?: string;
