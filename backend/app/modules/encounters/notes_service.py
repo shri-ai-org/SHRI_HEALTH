@@ -76,7 +76,8 @@ from .service import (
 CLOSED = ("finished", "cancelled", "entered-in-error")
 #: The note types the free-text title defaults to, when the type gives no display.
 NOTE_TYPE_NAMES = {"11506-3": "Progress note", "34746-8": "Nurse note",
-                   "34748-4": "Telephone encounter note", "34117-2": "History and physical note"}
+                   "34748-4": "Telephone encounter note", "34117-2": "History and physical note",
+                   "18748-4": "Radiology report"}
 
 
 @dataclass(frozen=True)

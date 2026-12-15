@@ -326,7 +326,10 @@ paths:
         `includeChartHistory` (D127, "prepare today''s note") the model also gets the patient''s chart as context for today''s
         draft, each source read through its own module''s service with the caller''s permissions, facility scope and restricted-chart
         check, never more than the caller may read; today''s content still comes only from the transcript or dictation, and
-        it then also needs `chart-summary` on.'
+        it then also needs `chart-summary` on. **A radiology report** (a template of note type LOINC 18748-4, #635 W13) is
+        drafted from the clinician''s dictated reading with stricter rules: only dictated findings, with their numbers and
+        sides as said, and an impression that adds nothing to them. A number or side that wasn''t dictated makes its section
+        `low`, and the rationale names it.'
       tags:
       - ai
       x-owner: vimal
