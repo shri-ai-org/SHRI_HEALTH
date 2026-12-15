@@ -285,6 +285,22 @@ def without_crop(api: Any) -> None:
     api.get_task_config = no_crop
 
 
+#: BLAST-CT's patches per batch on a CPU. It sets 32 itself (5.1 GB, near the 6 GB limit); 4 gives
+#: the same outline in 1.2 GB in the same time (Vimal's run on #642).
+BLAST_CT_CPU_BATCH = 4
+
+
+def smaller_batches(tool: Any, batch: int = BLAST_CT_CPU_BATCH) -> None:
+    """console_tool() overrides its config's batch size on a CPU, so the loader is wrapped."""
+    make_loader = tool.get_test_loader
+
+    def loader(config: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        config["test"]["batch_size"] = batch
+        return make_loader(config, *args, **kwargs)
+
+    tool.get_test_loader = loader
+
+
 def segment(model: str, work: Path, crop: bool = True) -> None:
     if model == "perfusion":
         perfusion(work)
@@ -309,12 +325,14 @@ def segment(model: str, work: Path, crop: bool = True) -> None:
                          quiet=True, nr_thr_resamp=1, nr_thr_saving=1)
     else:
         import dicom2nifti  # noqa: PLC0415
-        from blast_ct.console_tool import console_tool  # noqa: PLC0415
+        import blast_ct.console_tool as tool  # noqa: PLC0415
+
+        smaller_batches(tool)
 
         image = out / "input.nii.gz"
         dicom2nifti.dicom_series_to_nifti(str(series), str(image), reorient_nifti=True)
         sys.argv = ["blast-ct", "--input", str(image), "--output", str(mask), "--device", "cpu"]
-        console_tool()
+        tool.console_tool()
         image.unlink(missing_ok=True)
     raw = nibabel.load(str(mask))
     bleed = numpy.isin(numpy.asarray(raw.dataobj), BLEED_LABELS[model])

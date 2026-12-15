@@ -8,7 +8,7 @@ This is a separate container that runs the stroke CT bleed models: **TotalSegmen
 - **Build checks:** the D75 licence check (`.github/licences/check_python.py`) runs at build time, and so do the runner's tests.
 - **Weights:** listed in `weights.json`, downloaded at build time and checked against each file's sha256 (`fetch_weights.py`). That's about 530 MB:
   - TotalSegmentator `v2.0.0-weights`: task 150 (bleed) and task 298 (the 6 mm model that crops the brain first);
-  - BLAST-CT's 15 models and its templates, at the commit blast-ct 2.1.0 pins.
+  - BLAST-CT's 15 models and its templates, at the commit blast-ct 2.1.0 pins. On a CPU the runner has it read 4 patches at a time instead of its own 32 (1.2 GB instead of 5.1 GB, the same outline and time; Vimal's run on #642), runs one model (no `--ensemble`), and the container has 2 GB of shared memory for its data loader.
 - **User:** it runs as uid 10001, the API's user.
 - **PyPeT (CT perfusion, the D75 exception):** six processing modules and the licence from commit `1e8938c2`, fetched by sha256 like the weights, with its licence kept beside them in `/opt/weights/pypet`. Its plotting code isn't fetched. Its one extra package, antspyx 0.6.1 (Apache-2.0, motion correction), is in the lock; with it come numpy 2.4.6 and scipy 1.15.3. **It runs only on a demo server:** the runner rejects a perfusion job unrun (`perfusion-not-enabled`) unless `IMAGING_AI_RESEARCH_DEMO=true`, which only deploy.sh sets, and only with `SHRI_DEMO=true`. It's removed before any pilot (D75 exception).
 

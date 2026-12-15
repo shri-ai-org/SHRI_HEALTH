@@ -183,6 +183,9 @@ services:
       - /tmp:size=2g,mode=1777
     volumes:
       - imaging-ai-jobs:/jobs
+    # BLAST-CT's data loader needs shared memory; Docker's default 64 MB stops it (Vimal, #642).
+    # Counted within mem_limit.
+    shm_size: 2g
     cpus: 2.0
     cpu_shares: 256
     mem_limit: 6g

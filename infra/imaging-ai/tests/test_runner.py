@@ -221,6 +221,21 @@ class JobLoop(unittest.TestCase):
         self.assertEqual(api.get_task_config("cerebral_bleed", quiet=True),
                          {"crop": None, "model": "3d_fullres", "task": "cerebral_bleed"})
 
+    def test_blast_ct_reads_4_patches_at_a_time(self) -> None:
+        seen: list[int] = []
+
+        class Tool:
+            @staticmethod
+            def get_test_loader(config, model, csv, use_cuda):
+                seen.append(config["test"]["batch_size"])
+                return "loader"
+
+        tool = Tool()
+        runner.smaller_batches(tool)
+        self.assertEqual(tool.get_test_loader({"test": {"batch_size": 32}}, "m", "t.csv", use_cuda=False),
+                         "loader")
+        self.assertEqual(seen, [4])
+
     def test_ready_json_lists_what_runs_here(self) -> None:
         for demo, models in (("false", ["blast_ct", "cerebral_bleed"]),
                              ("true", ["blast_ct", "cerebral_bleed", "perfusion"])):
