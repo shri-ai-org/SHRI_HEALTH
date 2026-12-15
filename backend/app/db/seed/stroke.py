@@ -1,7 +1,7 @@
 """The stroke patients for the #635 demo (Anand's plan, ~/shri-notes/stroke-seed-plan.md): a
 chart with a hemorrhage history and a stroke history, for the doctor-patient walkthrough (the
 stroke CT analysis W7, the flowsheet W8 and the visit workspace W17). This first part is Gerald
-Whitaker (n 20); Leonard Haskins and Lorraine Harrington follow in their own PR.
+Whitaker (n 20), Leonard Haskins (n 21) and Lorraine Harrington (n 22).
 
 **All clinical content here is synthetic demo data** (D12, D112; Anand, 14 Dec): a story that
 fits its codes, medicines, results and notes, written from public sources only (NINDS, CDC,
@@ -53,6 +53,7 @@ from app.db.seed.cohort import (
     AFTER,
     COHORT_ORDER,
     COHORT_REPORT,
+    POC,
     RESULT_ACK,
     CohortPatient,
     Lab,
@@ -63,7 +64,16 @@ from app.db.seed.cohort import (
     egfr_2021,
 )
 from app.db.seed.demo import CLINIC_ZONE, P_PHARMACY, PAST_APPOINTMENT, PATIENT, PHARMACY_ID
-from app.db.seed.history import DOCTOR, DOCTOR_USER, DR_GREENE, _as_user, _exists, icd, rx
+from app.db.seed.history import (
+    DOCTOR,
+    DOCTOR_USER,
+    DR_GREENE,
+    EX_SMOKER,
+    _as_user,
+    _exists,
+    icd,
+    rx,
+)
 from app.db.seed.images import ManifestMismatch, SeedFiles, SeedImage, manifest, seed_files
 from app.db.seed.results import RADIOLOGY, RESULT_ORG
 from app.db.seed.starter import sid
@@ -91,6 +101,29 @@ I61_0 = icd("I61.0", "Nontraumatic intracerebral hemorrhage in hemisphere, subco
 I69_151 = icd("I69.151", "Hemiplegia and hemiparesis following nontraumatic intracerebral "
                          "hemorrhage affecting right dominant side")
 I69_122 = icd("I69.122", "Dysarthria following nontraumatic intracerebral hemorrhage")
+I48_91 = icd("I48.91", "Unspecified atrial fibrillation")
+Z79_01 = icd("Z79.01", "Long term (current) use of anticoagulants")
+Z91_81 = icd("Z91.81", "History of falling")
+I63_411 = icd("I63.411", "Cerebral infarction due to embolism of right middle cerebral artery")
+I69_354 = icd("I69.354", "Hemiplegia and hemiparesis following cerebral infarction affecting "
+                         "left non-dominant side")
+R79_1 = icd("R79.1", "Abnormal coagulation profile")
+R51_9 = icd("R51.9", "Headache, unspecified")
+W19 = icd("W19.XXXA", "Unspecified fall, initial encounter")
+S06_5X0D = icd("S06.5X0D", "Traumatic subdural hemorrhage without loss of consciousness, "
+                           "subsequent encounter")
+D68_32 = icd("D68.32", "Hemorrhagic disorder due to extrinsic circulating anticoagulants")
+T45_515D = icd("T45.515D", "Adverse effect of anticoagulants, subsequent encounter")
+I60_2 = icd("I60.2", "Nontraumatic subarachnoid hemorrhage from anterior communicating artery")
+I67_848 = icd("I67.848", "Other cerebrovascular vasospasm and vasoconstriction")
+I63_89 = icd("I63.89", "Other cerebral infarction")
+I69_014 = icd("I69.014", "Frontal lobe and executive function deficit following nontraumatic "
+                         "subarachnoid hemorrhage")
+I69_341 = icd("I69.341", "Monoplegia of lower limb following cerebral infarction affecting "
+                         "right dominant side")
+F32_A = icd("F32.A", "Depression, unspecified")
+F17_210 = icd("F17.210", "Nicotine dependence, cigarettes, uncomplicated")
+Z87_891 = icd("Z87.891", "Personal history of nicotine dependence")
 #: RxNorm SCD products (RxNorm 2 Nov 2026), with their ingredients for the history search.
 AMLODIPINE_5 = rx("197361", "amlodipine 5 MG Oral Tablet")                  # ingredient 17767
 AMLODIPINE_10 = rx("308135", "amlodipine 10 MG Oral Tablet")                # 17767
@@ -98,7 +131,17 @@ LISINOPRIL_20 = rx("314077", "lisinopril 20 MG Oral Tablet")                # 29
 ATORVASTATIN_20 = rx("617310", "atorvastatin 20 MG Oral Tablet")            # 83367
 ATORVASTATIN_40 = rx("617311", "atorvastatin 40 MG Oral Tablet")            # 83367
 ASPIRIN_81 = rx("308416", "aspirin 81 MG Delayed Release Oral Tablet")      # 1191
-CT_HEAD, CTA_HEAD_NECK, MR_BRAIN = "30799-1", "37498-3", "30657-1"
+WARFARIN_5 = rx("855332", "warfarin sodium 5 MG Oral Tablet")              # 11289
+APIXABAN_5 = rx("1364445", "apixaban 5 MG Oral Tablet")                     # 1364430
+METOPROLOL_ER_50 = rx("866436", "24 HR metoprolol succinate 50 MG Extended Release Oral "
+                                "Tablet")                                   # 6918
+LISINOPRIL_10 = rx("314076", "lisinopril 10 MG Oral Tablet")                # 29046
+NIMODIPINE_30 = rx("198037", "nimodipine 30 MG Oral Capsule")               # 7426
+SERTRALINE_50 = rx("312941", "sertraline 50 MG Oral Tablet")                # 36437
+VARENICLINE_1 = rx("636676", "varenicline 1 MG Oral Tablet")                # 591622
+ACETAMINOPHEN_500 = rx("198440", "acetaminophen 500 MG Oral Tablet")        # 161
+CT_HEAD, CTA_HEAD_NECK, MR_BRAIN, MRA_HEAD = "30799-1", "37498-3", "30657-1", "36881-1"
+INR = "6301-6"
 
 
 @dataclass(frozen=True)
@@ -125,8 +168,8 @@ class StrokePatient:
     scans: tuple[Scan, ...]
 
 
-BORN = {20: D(1953, 4, 22)}
-FEMALE: set[int] = set()
+BORN = {20: D(1953, 4, 22), 21: D(1946, 11, 5), 22: D(1966, 9, 12)}
+FEMALE = {22}
 
 
 def _bmp(n: int, day: dt.date, glucose: str, bun: str, creatinine: str, potassium: str
@@ -139,6 +182,11 @@ def _bmp(n: int, day: dt.date, glucose: str, bun: str, creatinine: str, potassiu
             ("98979-8", str(egfr)))
 
 
+def _inr(inr: str, pt: str) -> tuple[tuple[str, str], ...]:
+    """A point-of-care prothrombin time and INR (a fingerstick at the visit)."""
+    return (("5902-2", pt), (INR, inr))
+
+
 def _cbc(wbc: str, rbc: str, hemoglobin: str, hematocrit: str, mcv: str, platelets: str
          ) -> tuple[tuple[str, str], ...]:
     return (("6690-2", wbc), ("789-8", rbc), ("718-7", hemoglobin), ("4544-3", hematocrit),
@@ -146,8 +194,9 @@ def _cbc(wbc: str, rbc: str, hemoglobin: str, hematocrit: str, mcv: str, platele
 
 
 def patients(anchor: dt.date | None = None) -> tuple[StrokePatient, ...]:
-    """The stroke patients. ``anchor`` (the demo day when None) places the last visit."""
-    del anchor                                  # the visits' relative days count from it later
+    """The stroke patients. ``anchor`` (the demo day when None) places the last visit and the
+    age its kidney function is computed at."""
+    a = anchor or cohort.demo_day()
 
     # --------------------------------------------------------------- 20 Gerald Whitaker, 73
     visits = (
@@ -349,7 +398,345 @@ def patients(anchor: dt.date | None = None) -> tuple[StrokePatient, ...]:
              "Chronic left putaminal hemorrhage and an old left lacunar infarct, with deep "
              "microbleeds and moderate small-vessel disease. Nothing new."),
     )
-    return (StrokePatient(gerald, gerald_scans),)
+    return (StrokePatient(gerald, gerald_scans), _leonard(a), _lorraine(a))
+
+
+def _leonard(a: dt.date) -> StrokePatient:
+    """21 Leonard Haskins, 80: atrial fibrillation on warfarin; a right MCA embolic stroke in
+    May 2023 at an INR of 1.6 (missed doses); a traumatic left subdural hemorrhage after a
+    fall in February 2025 at a high INR; warfarin stopped and apixaban started 9 weeks later."""
+    visits = (
+        Visit(D(2022, 11, 15), "Atrial fibrillation and warfarin check",
+              "No palpitations or bleeding. Takes warfarin 5 mg every evening; misses a dose "
+              "now and then. Metoprolol and lisinopril every morning.",
+              "Irregular pulse, rate 78. Blood pressure 138/80. Point-of-care INR 2.4.",
+              "Atrial fibrillation on warfarin, INR in range. Hypertension.",
+              "Same warfarin dose. INR every 4 weeks at the anticoagulation clinic. Pill box "
+              "and phone reminder for the evening dose. Revisit in 6 months.",
+              "Take warfarin at the same time every evening. Call us about any bleeding.",
+              (I48_91, Z79_01, I10), ("138/80", 78, "154", "98.2", 16), revisit_months=6),
+        Visit(D(2023, 5, 30), "Hospital follow-up after a stroke",
+              "Outside records reviewed: the discharge summary of "
+              f"{HOSPITAL_NAME} (14 to 22 May 2023). Sudden left arm weakness and left-sided "
+              "neglect on 14 May; INR 1.6 on arrival after missed doses. CT, CT angiography "
+              "and MRI there: a right middle cerebral artery embolic infarct; clot removed by "
+              "thrombectomy. Left arm still weak; the neglect has resolved.",
+              "Irregular pulse, rate 82. Blood pressure 134/78. Left arm 4/5, grip weaker. "
+              "Point-of-care INR 2.3.",
+              "Embolic stroke, right MCA, from atrial fibrillation while under-anticoagulated. "
+              "Atrial fibrillation on warfarin.",
+              "Warfarin continues; INR every 2 weeks for 3 months. Atorvastatin 40 mg started. "
+              "Outpatient physical and occupational therapy. Lipid panel and blood count "
+              "after the visit. Revisit in 3 months.",
+              "Never skip warfarin. Take atorvastatin 40 mg at bedtime. Call 911 for any new "
+              "weakness, numbness, trouble speaking or seeing.",
+              (I63_411, I48_91, Z79_01), ("134/78", 82, "152", "98.4", 16)),
+        Visit(D(2024, 3, 12), "Stroke and warfarin follow-up",
+              "Therapy finished in January. Uses a walker outdoors. No missed doses since the "
+              "stroke.",
+              "Irregular pulse, rate 76. Blood pressure 132/78. Left arm 4+/5. Point-of-care "
+              "INR 2.8. LDL 96 mg/dL (May 2023) on atorvastatin.",
+              "Left-sided weakness after the embolic stroke, improving. Atrial fibrillation on "
+              "warfarin, INR in range.",
+              "Same medicines. Balance exercises at home. Revisit in 8 months.",
+              "Same medicines. Use the walker outdoors.",
+              (I69_354, I48_91, Z79_01), ("132/78", 76, "153", "98.3", 16), revisit_months=8),
+        Visit(D(2024, 11, 26), "Warfarin check",
+              "Took a course of an antibiotic from urgent care last month. No bleeding.",
+              "Irregular pulse, rate 80. Blood pressure 136/80. Point-of-care INR 3.1.",
+              "INR above range, likely from the antibiotic course. Atrial fibrillation.",
+              "No dose change; recheck in 2 months. Asked to tell us about any new medicine. "
+              "Discussed a direct oral anticoagulant instead of warfarin; he prefers to stay "
+              "on warfarin for now (cost).",
+              "Tell us before starting any new medicine, including antibiotics.",
+              (I48_91, Z79_01, R79_1), ("136/80", 80, "152", "98.4", 16), revisit_months=2),
+        Visit(D(2025, 1, 27), "Warfarin check, easy bruising",
+              "Bruises on both forearms this month. No falls, no black stools.",
+              "Irregular pulse, rate 84. Blood pressure 138/82. Several small forearm "
+              "bruises. Point-of-care INR 3.6.",
+              "Supratherapeutic INR on warfarin, with bruising. Atrial fibrillation.",
+              "Hold tonight's warfarin dose, then reduce the weekly dose by 10%. INR in 1 week "
+              "at the anticoagulation clinic. Fall precautions reviewed.",
+              "Skip warfarin tonight, then take the new dose on the card. Call us about any "
+              "fall, headache or bleeding.",
+              (R79_1, I48_91, Z79_01), ("138/82", 84, "151", "98.2", 16)),
+        Visit(D(2025, 2, 3), "Headache since a fall three days ago",
+              "Tripped on a rug on 31 January and hit the left side of his head. Headache "
+              "every day since, worse this morning. On warfarin.",
+              "Blood pressure 148/86. Alert and oriented; no new weakness beyond the old "
+              "left arm weakness. Bruise over the left temple.",
+              "Head injury on an anticoagulant with a worsening headache: bleeding must be "
+              "excluded today.",
+              "Head CT without contrast ordered for his arrival at the emergency department of "
+              f"{HOSPITAL_NAME}; his daughter drives him there now. Warfarin held.",
+              "Go to the emergency department now. Do not take warfarin tonight.",
+              (R51_9, W19, Z79_01), ("148/86", 88, "150", "98.4", 16)),
+        Visit(D(2025, 2, 18), "Hospital follow-up after a subdural hemorrhage",
+              "Outside records reviewed: the discharge summary of "
+              f"{HOSPITAL_NAME} (3 to 7 February 2025). INR 3.4 on arrival; warfarin reversed; "
+              "a left convexity subdural hematoma of 8 mm without midline shift, stable on the "
+              "repeat CT, no surgery. Headache gone. Warfarin not restarted.",
+              "Irregular pulse, rate 78. Blood pressure 132/78. No new deficits. Left temple "
+              "bruise fading.",
+              "Traumatic subdural hemorrhage on warfarin, resolving. Atrial fibrillation now "
+              "without anticoagulation.",
+              "Warfarin stopped for good. The neurology team will advise on restarting an "
+              "anticoagulant after 4 to 8 weeks. Blood count and kidney function after the "
+              "visit. Home safety check and physical therapy for balance. Revisit in 7 weeks.",
+              "Do not take warfarin. Remove loose rugs. Call 911 for a sudden headache, "
+              "weakness or confusion.",
+              (S06_5X0D, D68_32, T45_515D, I48_91), ("132/78", 78, "149", "98.3", 16)),
+        Visit(D(2025, 4, 8), "Anticoagulation decision after the subdural hemorrhage",
+              "Neurology letter reviewed: the follow-up CT on 1 April showed the subdural "
+              "fully resolved; they advise restarting anticoagulation now with a direct oral "
+              "anticoagulant. Walking with a walker; no falls since February.",
+              "Irregular pulse, rate 76. Blood pressure 130/76. Weight 68 kg. Creatinine "
+              "1.20 mg/dL (February 2025).",
+              "Atrial fibrillation with a prior embolic stroke: anticoagulation restarted "
+              "after the subdural hemorrhage. History of falls.",
+              "Apixaban 5 mg twice daily started: the FDA label's dose reduction needs two of "
+              "age 80 or older, weight 60 kg or less and a creatinine at or above 1.5 mg/dL, and "
+              "he has none yet. No aspirin or other antiplatelet with it. Left atrial appendage "
+              "closure discussed; he declines for now. Lipid panel after the visit. Revisit in "
+              "3 months.",
+              "Take apixaban 5 mg every morning and evening. Do not take aspirin or ibuprofen. "
+              "Call us about any fall or bleeding.",
+              (I48_91, I69_354, Z91_81), ("130/76", 76, "150", "98.2", 16)),
+        Visit(-42, "Atrial fibrillation and stroke follow-up",
+              "Turned 80 last month. No falls or bleeding. Takes apixaban twice a day.",
+              "Irregular pulse, rate 74. Blood pressure 128/74. Weight 66 kg. LDL 68 mg/dL "
+              "(April 2025). Creatinine 1.20 mg/dL (February 2025).",
+              "Atrial fibrillation on apixaban. Left-sided weakness after the stroke, stable. "
+              "Hypertension controlled.",
+              "Apixaban dose reviewed against the FDA label: age 80 is now one of the three "
+              "dose-reduction criteria; weight 66 kg and creatinine are not, so 5 mg twice "
+              "daily continues. Kidney function and blood count after the visit. Revisit in "
+              "3 months.",
+              "Same medicines. Keep using the walker outdoors.",
+              (I48_91, I69_354, I10), ("128/74", 74, "146", "98.4", 16), revisit_months=3),
+    )
+    chart = CohortPatient(
+        cohort._person(21, "Leonard", "Haskins", BORN[21], "male", 2, "W", demo.WHITE,
+                       demo.NOT_HISPANIC, "Retired postal carrier", "Transportation and "
+                       "warehousing", "Example Postal Service (synthetic, retired)"),
+        Decimal("69"), visits,
+        (Lab(0, 0, INR, POC, "Warfarin monitoring", _inr("2.4", "27.1")),
+         Lab(1, 1, "24331-1", AFTER, "After the embolic stroke: lipids",
+             results._lipids("172", "42", "96", "170")),
+         Lab(1, 1, "58410-2", AFTER, "After the stroke, on warfarin",
+             _cbc("6.8", "4.5", "13.6", "41", "92", "182")),
+         Lab(1, 1, INR, POC, "Warfarin monitoring after the stroke", _inr("2.3", "26.0")),
+         Lab(2, 2, INR, POC, "Warfarin monitoring", _inr("2.8", "31.5")),
+         Lab(3, 3, INR, POC, "Warfarin monitoring", _inr("3.1", "34.8")),
+         Lab(4, 4, INR, POC, "Warfarin monitoring, bruising", _inr("3.6", "40.2")),
+         Lab(6, 6, "58410-2", AFTER, "After the subdural hemorrhage",
+             _cbc("7.4", "4.0", "11.9", "36", "93", "176")),
+         Lab(6, 6, "24321-2", AFTER, "Kidney function before choosing an anticoagulant",
+             _bmp(21, D(2025, 2, 18), "101", "22", "1.20", "4.6")),
+         Lab(7, 7, "24331-1", AFTER, "Lipids on atorvastatin 40 mg",
+             results._lipids("140", "44", "68", "140")),
+         Lab(8, 8, "24321-2", AFTER, "Kidney function on apixaban",
+             _bmp(21, a - dt.timedelta(days=42), "99", "24", "1.30", "4.7")),
+         Lab(8, 8, "58410-2", AFTER, "Blood count on apixaban",
+             _cbc("7.0", "4.3", "13.0", "39", "92", "190"))),
+        problems=(
+            Problem(I10, "2017", "On lisinopril 10 mg."),
+            Problem(I48_91, "2020", "On apixaban 5 mg twice daily since April 2025 (warfarin "
+                                    "2020 to February 2025)."),
+            Problem(Z79_01, "2020", "Apixaban since April 2025."),
+            Problem(I69_354, "2023-05", "After a right MCA embolic stroke, 14 May 2023.",
+                    at=1),
+            Problem(Z91_81, "2025-01", "A fall on 31 January 2025, then a subdural "
+                                       "hemorrhage on warfarin.", at=5)),
+        medications=(
+            ListMedication(LISINOPRIL_10, "10 mg (1 tablet) by mouth once daily",
+                           D(2017, 4, 4), DR_GREENE, "For hypertension."),
+            ListMedication(WARFARIN_5, "5 mg by mouth every evening, dose by INR",
+                           D(2020, 3, 10), DR_GREENE, "For atrial fibrillation.",
+                           ended=D(2025, 2, 3),
+                           stop_reason="subdural hemorrhage after a fall, INR 3.4; not to be "
+                                       "restarted."),
+            ListMedication(METOPROLOL_ER_50, "50 mg (1 tablet) by mouth once daily",
+                           D(2020, 3, 10), DR_GREENE, "Rate control for atrial fibrillation."),
+            ListMedication(ATORVASTATIN_40, "40 mg (1 tablet) by mouth at bedtime",
+                           D(2023, 5, 30), DR_GREENE, "After the embolic stroke."),
+            ListMedication(APIXABAN_5, "5 mg (1 tablet) by mouth twice daily",
+                           D(2025, 4, 8), DR_GREENE,
+                           "For atrial fibrillation after the subdural hemorrhage; full dose "
+                           "per the FDA label's criteria.")),
+        booking=(49, "Atrial fibrillation and stroke follow-up"))
+    scans = (
+        Scan(5, CT_HEAD, (D(2025, 2, 3), T(11, 20)), dt.timedelta(minutes=30),
+             "Headache 3 days after a fall, on warfarin",
+             ("Technique: axial images of the head without contrast.",
+              "Findings: an acute crescent-shaped hyperdense collection over the left "
+              "frontoparietal convexity, 8 mm thick, without midline shift or herniation. An "
+              "old right MCA-territory infarct. No other hemorrhage."),
+             "Acute left convexity subdural hematoma, 8 mm, without midline shift. Old right "
+             "MCA infarct.", HOSPITAL),
+        Scan(5, CT_HEAD, (D(2025, 2, 4), T(11, 0)), dt.timedelta(hours=2),
+             "Repeat head CT, 24 hours after reversal of warfarin",
+             ("Technique: axial images of the head without contrast.",
+              "Findings: the left convexity subdural hematoma is unchanged in size, 8 mm, "
+              "slightly less dense. No midline shift. No new hemorrhage."),
+             "Stable left subdural hematoma, no expansion.", HOSPITAL),
+    )
+    return StrokePatient(chart, scans)
+
+
+def _lorraine(a: dt.date) -> StrokePatient:
+    """22 Lorraine Harrington, 60: an aneurysmal subarachnoid hemorrhage in June 2021 (an
+    anterior communicating artery aneurysm, coiled), with vasospasm and a left frontal infarct;
+    executive-function problems and mild right leg weakness; depression; smoking, a relapse and
+    quitting with varenicline. No antithrombotic and no statin."""
+    visits = (
+        Visit(D(2021, 7, 27), "Hospital follow-up after a brain hemorrhage",
+              "Outside records reviewed: the discharge summary of "
+              f"{HOSPITAL_NAME} (20 June to 16 July 2021). A sudden worst-ever headache and "
+              "collapse on 20 June; CT showed subarachnoid blood in the basal cisterns, and CT "
+              "angiography a 6 mm anterior communicating artery aneurysm, coiled the same day. "
+              "Vasospasm on day 7 with a small left frontal infarct on MRI. Nimodipine for 21 "
+              "days, finished in hospital. Slower to plan and organize; right leg weaker.",
+              "Blood pressure 142/90. Mild right leg weakness 4/5; slow on a trail-making "
+              "task. Smokes 10 cigarettes a day, down from 20.",
+              "Aneurysmal subarachnoid hemorrhage, coiled, with vasospasm and a left frontal "
+              "infarct. Hypertension. Cigarette smoking.",
+              "Amlodipine 5 mg started. Acetaminophen for headache, no NSAIDs. No aspirin: none "
+              "is needed for this infarct, which came from vasospasm. Stop-smoking support "
+              "offered. Outpatient rehabilitation. Kidney function and blood count after the "
+              "visit. Revisit in 3 months.",
+              "Take amlodipine every morning. Use acetaminophen for headaches, not ibuprofen. "
+              "Call 911 for a sudden severe headache.",
+              (I60_2, I67_848, I63_89, I10), ("142/90", 80, "158", "98.4", 16)),
+        Visit(D(2021, 10, 26), "Brain hemorrhage follow-up",
+              "Back at work part time. Forgets steps at work; uses lists. Has not smoked "
+              "since discharge.",
+              "Blood pressure 130/82. Right leg 4+/5.",
+              "Executive-function problems and right leg weakness after the subarachnoid "
+              "hemorrhage. Hypertension controlled.",
+              "Continue amlodipine 5 mg. Occupational therapy for planning strategies. "
+              "Follow-up MR angiography of the coil at one year. Revisit in 8 months.",
+              "Same medicine. Keep using lists and a calendar.",
+              (I69_014, I69_341, I10), ("130/82", 76, "156", "98.3", 16), revisit_months=8),
+        Visit(D(2022, 6, 14), "One-year follow-up after the coiled aneurysm",
+              "Working full time again. No headaches. Still not smoking.",
+              "Blood pressure 128/80. Right leg normal strength.",
+              "Executive-function problems after the subarachnoid hemorrhage, improving. "
+              "Hypertension controlled.",
+              "MR angiography of the head without contrast to check the coil. Revisit in 9 "
+              "months.",
+              "Same medicine. The imaging center will call you.",
+              (I69_014, I10), ("128/80", 74, "154", "98.2", 16), revisit_months=9),
+        Visit(D(2023, 3, 21), "Follow-up; started smoking again",
+              "Started smoking again in January, about 8 cigarettes a day, during a hard time "
+              "at work. MR angiography last June showed the coil stable.",
+              "Blood pressure 134/84. Normal exam.",
+              "Cigarette smoking again, nicotine dependence. Executive-function problems after "
+              "the subarachnoid hemorrhage, stable.",
+              "Smoking raises the risk of a new aneurysm or regrowth: advised to quit; she "
+              "isn't ready. Quitline information given. Revisit in 11 months.",
+              "Call the quitline when you are ready; we can help with medicine.",
+              (F17_210, I69_014), ("134/84", 78, "155", "98.4", 16), revisit_months=11),
+        Visit(D(2024, 2, 13), "Low mood and follow-up",
+              "Low mood for 3 months, poor sleep, less interest in things. No thoughts of "
+              "self-harm. Still smoking.",
+              "Blood pressure 132/84. Depression questionnaire score in the moderate range.",
+              "Depression. Cigarette smoking. Executive-function problems after the "
+              "subarachnoid hemorrhage. Hypertension.",
+              "Sertraline 50 mg started; counseling referral. MR angiography of the coil "
+              "again. Lipid panel and HbA1c after the visit. Revisit in 6 weeks by phone, "
+              "then in a year.",
+              "Take sertraline every morning; it takes a few weeks to help. Call us at once "
+              "if you have thoughts of harming yourself.",
+              (F32_A, F17_210, I69_014, I10), ("132/84", 80, "157", "98.3", 16),
+              revisit_months=12),
+        Visit(D(2025, 3, 18), "Ready to quit smoking",
+              "Mood much better on sertraline. Wants to quit smoking now. MR angiography last "
+              "February: coil stable. LDL 128 mg/dL (February 2024), untreated.",
+              "Blood pressure 128/80. Normal exam.",
+              "Nicotine dependence, ready to quit. Depression improving. LDL 128 mg/dL with no "
+              "statin indication from the hemorrhage alone.",
+              "Varenicline for 12 weeks, starting with the usual week of dose increases. Quit "
+              "date in one week. Revisit in 3 months.",
+              "Take varenicline after food with a full glass of water. Call us about mood "
+              "changes.",
+              (F17_210, F32_A, I10), ("128/80", 76, "158", "98.2", 16)),
+        Visit(D(2025, 6, 24), "Stop-smoking follow-up",
+              "Has not smoked for 3 months. Finished varenicline last week. Mood steady.",
+              "Blood pressure 126/78. Normal exam.",
+              "Former smoker, quit in March 2025. Depression in remission on sertraline.",
+              "Varenicline course finished. Continue sertraline 50 mg and amlodipine 5 mg. "
+              "Revisit in 4 months.",
+              "Same medicines. Call us if you feel the urge to smoke again.",
+              (Z87_891, F32_A), ("126/78", 74, "160", "98.4", 16), revisit_months=4),
+        Visit(-63, "Follow-up; coil imaging due",
+              "Still not smoking. No headaches. Working full time.",
+              "Blood pressure 124/78. Normal exam.",
+              "Executive-function problems after the subarachnoid hemorrhage, stable. "
+              "Hypertension controlled. Depression in remission.",
+              "MR angiography of the coil due (2 years since the last); booked for next month "
+              "with a revisit after it. Same medicines. Kidney function after the visit.",
+              "Same medicines. The imaging center will call you.",
+              (I69_014, I10, F32_A), ("124/78", 72, "159", "98.3", 16)),
+    )
+    chart = CohortPatient(
+        cohort._person(22, "Lorraine", "Harrington", BORN[22], "female", 1, "D", demo.WHITE,
+                       demo.NOT_HISPANIC, "Office manager", "Professional, scientific and "
+                       "technical services", "Example Engineering Group (synthetic)"),
+        Decimal("65"), visits,
+        (Lab(0, 0, "24321-2", AFTER, "After the subarachnoid hemorrhage",
+             _bmp(22, D(2021, 7, 27), "94", "14", "0.78", "4.1")),
+         Lab(0, 0, "58410-2", AFTER, "After the subarachnoid hemorrhage",
+             _cbc("6.9", "4.4", "13.2", "40", "90", "248")),
+         Lab(4, 4, "24331-1", AFTER, "Cardiovascular risk",
+             results._lipids("214", "52", "128", "170")),
+         Lab(4, 4, "4548-4", AFTER, "Diabetes screen", (("4548-4", "5.5"),)),
+         Lab(7, 7, "24321-2", AFTER, "Hypertension on amlodipine",
+             _bmp(22, a - dt.timedelta(days=63), "92", "13", "0.80", "4.2"))),
+        problems=(
+            Problem(I10, "2021", "On amlodipine 5 mg since July 2021."),
+            Problem(I69_014, "2021-06", "After an aneurysmal subarachnoid hemorrhage, 20 June "
+                                        "2021 (anterior communicating artery, coiled)."),
+            Problem(I69_341, "2021-06", "After a left frontal infarct from vasospasm, June "
+                                        "2021."),
+            Problem(F32_A, "2024-02", "On sertraline 50 mg since February 2024.", at=4),
+            Problem(F17_210, "2023-01", "Smoked again from January 2023.", at=3,
+                    abatement="2025-03"),
+            Problem(Z87_891, "2025-03", "Quit in March 2025 with varenicline.", at=6)),
+        medications=(
+            ListMedication(NIMODIPINE_30, "60 mg (2 capsules) by mouth every 4 hours for 21 "
+                           "days", D(2021, 6, 20), f"{HOSPITAL_NAME}",
+                           "After the aneurysmal subarachnoid hemorrhage (FDA label).",
+                           ended=D(2021, 7, 11), stop_reason="21-day course completed."),
+            ListMedication(AMLODIPINE_5, "5 mg (1 tablet) by mouth once daily",
+                           D(2021, 7, 27), DR_GREENE, "For hypertension."),
+            ListMedication(ACETAMINOPHEN_500, "500 to 1,000 mg by mouth every 6 hours as "
+                           "needed for headache, at most 3,000 mg a day", D(2021, 7, 27),
+                           DR_GREENE, "Headache; no NSAIDs."),
+            ListMedication(SERTRALINE_50, "50 mg (1 tablet) by mouth once daily",
+                           D(2024, 2, 13), DR_GREENE, "For depression."),
+            ListMedication(VARENICLINE_1, "1 mg (1 tablet) by mouth twice daily after the "
+                           "first week", D(2025, 3, 18), DR_GREENE, "To quit smoking.",
+                           ended=D(2025, 6, 17), stop_reason="12-week course completed.")),
+        booking=(30, "Coil follow-up after MR angiography"),
+        smoking=EX_SMOKER)
+    scans = (
+        Scan(2, MRA_HEAD, (D(2022, 6, 28), T(8, 0)), dt.timedelta(hours=6),
+             "One year after coiling of an anterior communicating artery aneurysm",
+             ("Technique: time-of-flight MR angiography of the head without contrast.",
+              "Findings: coils at the anterior communicating artery with no flow in the "
+              "aneurysm sac and no neck remnant. No new aneurysm. The parent arteries are "
+              "patent."),
+             "Stable, completely occluded anterior communicating artery aneurysm. No new "
+             "aneurysm."),
+        Scan(4, MRA_HEAD, (D(2024, 2, 27), T(8, 0)), dt.timedelta(hours=6),
+             "Follow-up of the coiled aneurysm; smoking",
+             ("Technique: time-of-flight MR angiography of the head without contrast.",
+              "Findings: the coiled aneurysm remains occluded without recanalization. No new "
+              "aneurysm. An old small left frontal infarct is seen on the localizer images."),
+             "Stable coiled aneurysm without recanalization; no new aneurysm."),
+    )
+    return StrokePatient(chart, scans)
 
 
 PATIENTS = tuple(p.chart.person for p in patients())
@@ -431,7 +818,8 @@ async def _labs(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime,
         await store.record_report(db, fs.ReportIn(
             id=sid(COHORT_REPORT, k), patient_id=sid(PATIENT, n), encounter_id=encounter,
             order_id=sid(COHORT_ORDER, k), category="LAB", code=results.loinc(lab.code),
-            effective=collected, issued=issued, performer_organization_id=results.LAB,
+            effective=collected, issued=issued,
+            performer_organization_id=results.PRACTICE if lab.how == POC else results.LAB,
             results=tuple(_result(n, c, v) for c, v in lab.values)))
         written += 1
     return written
