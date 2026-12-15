@@ -9,10 +9,11 @@ same rules are in check-npm.mjs (keep the two in step).
     python .github/licences/check_python.py
 """
 
+import hashlib
 import json
 import re
 import sys
-from importlib.metadata import distributions
+from importlib.metadata import Distribution, distributions
 from pathlib import Path
 
 POLICY = json.loads((Path(__file__).parent / "allowed.json").read_text(encoding="utf-8"))
@@ -20,11 +21,14 @@ ALLOWED = set(POLICY["allowed"])
 FONTS_AND_DATA = set(POLICY["fonts_and_data"]["licences"])
 ALIASES = POLICY["aliases"]
 TOKEN = re.compile(r"\(|\)|[^\s()]+")
+SAFE_PATH = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def policy_problems() -> list[str]:
     """Every package entry is a D75 font or data use, a registered exception (Vimal, #60), or a
-    declared licence: an allowed one, read from the package's own LICENSE file for one version."""
+    declared licence: an allowed one, read from the package's own LICENSE file for one version,
+    pinned by that file's path in the distribution and its SHA-256 (Vimal, #642)."""
     problems = []
     for name, entry in POLICY["packages"].items():
         kind, licence, register = entry.get("kind"), entry.get("licence"), entry.get("register", "")
@@ -37,6 +41,10 @@ def policy_problems() -> list[str]:
         elif kind == "declared":
             if licence not in ALLOWED or not entry.get("version") or "LICENSE file" not in register:
                 problems.append(f"{name}: a declared entry needs an allowed licence, the version and the LICENSE file it was read from")
+            path, digest = entry.get("licenseFile", ""), entry.get("sha256", "")
+            unsafe = not SAFE_PATH.fullmatch(path) or ".." in path.split("/")
+            if unsafe or not SHA256.fullmatch(digest):
+                problems.append(f"{name}: a declared entry needs the LICENSE file's path and SHA-256")
         else:
             problems.append(f"{name}: kind must be font, data, exception or declared")
     return problems
@@ -105,6 +113,16 @@ def licence_of(meta: dict[str, list[str]]) -> str | None:
     return None
 
 
+def declared_file_matches(dist: Distribution, entry: dict[str, str]) -> bool:
+    """The installed LICENSE file the declared licence was read from is there and unchanged."""
+    wanted = f".dist-info/{entry.get('licenseFile', '')}"
+    for file in dist.files or []:
+        if str(file).endswith(wanted):
+            data = Path(str(dist.locate_file(file))).read_bytes()
+            return hashlib.sha256(data).hexdigest() == entry.get("sha256")
+    return False
+
+
 def main() -> int:
     failures = policy_problems()
     seen = 0
@@ -121,6 +139,9 @@ def main() -> int:
         # A declared licence stands in only where the metadata has none we can read (the whole
         # licence text instead of a name), and only for the version it was read from.
         if licence is None and declared and entry.get("version") == dist.version:
+            if not declared_file_matches(dist, entry):
+                failures.append(f"{name}=={dist.version}: declared LICENSE file missing or changed")
+                continue
             licence = entry["licence"]
         if licence is None or not allowed_expression(licence, extra):
             failures.append(f"{name}=={dist.version}: {licence or 'no licence found'}")

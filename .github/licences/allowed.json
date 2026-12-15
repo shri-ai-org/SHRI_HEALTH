@@ -43,18 +43,24 @@
       "kind": "declared",
       "licence": "Apache-2.0",
       "version": "0.25.6",
+      "licenseFile": "licenses/LICENSE",
+      "sha256": "5cdcb4858c7725a732972cc1d8fb17e500c6c09555f80618723db108e90195eb",
       "register": "LICENSE file in the 0.25.6 wheel (licenses/LICENSE): Apache License 2.0; its metadata carries the whole text, not a name (shri-imaging-ai, D133)"
     },
     "pypi:blast-ct": {
       "kind": "declared",
       "licence": "Apache-2.0",
       "version": "2.1.0",
+      "licenseFile": "licenses/LICENSE.txt",
+      "sha256": "16f5141bbb8ce9931ed32252b0cdfb7b5023438334ca5337031490b606ccd918",
       "register": "LICENSE file in the 2.1.0 wheel (licenses/LICENSE.txt): Apache License 2.0; its metadata carries the whole text, not a name (shri-imaging-ai, D133)"
     },
     "pypi:dynamic-network-architectures": {
       "kind": "declared",
       "licence": "Apache-2.0",
       "version": "0.4.4",
+      "licenseFile": "licenses/LICENSE",
+      "sha256": "7b26c3dffb131e8206336ecc7680a0d0080007cf49b7de7ad64ae936e78a1ce4",
       "register": "LICENSE file in the 0.4.4 wheel (licenses/LICENSE): Apache License 2.0; its metadata carries the whole text, not a name (shri-imaging-ai, D133)"
     },
     "npm:@fontsource-variable/plus-jakarta-sans": {

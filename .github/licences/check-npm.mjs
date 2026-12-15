@@ -6,6 +6,7 @@
 // entries; the same rules are in check_python.py (keep the two in step).
 //
 //   node ../.github/licences/check-npm.mjs            # in contracts/ or frontend/, after npm ci
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,11 @@ function policyProblems() {
     } else if (kind === 'declared') {
       if (!ALLOWED.has(licence) || !entry.version || !register.includes('LICENSE file')) {
         problems.push(`${name}: a declared entry needs an allowed licence, the version and the LICENSE file it was read from`);
+      }
+      const file = entry.licenseFile ?? '';
+      if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(file) || file.split('/').includes('..')
+          || !/^[0-9a-f]{64}$/.test(entry.sha256 ?? '')) {
+        problems.push(`${name}: a declared entry needs the LICENSE file's path and its SHA-256`);
       }
     } else {
       problems.push(`${name}: kind must be font, data, exception or declared`);
@@ -103,8 +109,18 @@ for (const [path, entry] of Object.entries(lock.packages)) {
   if (licence === undefined && existsSync(join(path, 'package.json'))) {
     licence = licenceOf(JSON.parse(readFileSync(join(path, 'package.json'), 'utf8')));
   }
-  // A declared licence stands in only where the metadata has none, and only for its version.
-  if (licence === undefined && declared && listed.version === entry.version) licence = listed.licence;
+  // A declared licence stands in only where the metadata has none, only for its version, and
+  // only while the installed LICENSE file it was read from is there and unchanged (#642).
+  if (licence === undefined && declared && listed.version === entry.version) {
+    const file = join(path, listed.licenseFile ?? '');
+    const same = existsSync(file)
+      && createHash('sha256').update(readFileSync(file)).digest('hex') === listed.sha256;
+    if (!same) {
+      failures.push(`${name}@${entry.version}: declared LICENSE file missing or changed`);
+      continue;
+    }
+    licence = listed.licence;
+  }
   if (licence === undefined || !allowedExpression(licence, extra)) {
     failures.push(`${name}@${entry.version}: ${licence ?? 'no licence found'}`);
   }
