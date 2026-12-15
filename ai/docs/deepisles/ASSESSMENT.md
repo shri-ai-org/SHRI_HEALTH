@@ -1,14 +1,15 @@
 # DeepISLES: architecture and upstream contributions (#635 W18)
 
-**Research use only, not for diagnosis.** Read from the source at commit `7658b608` (9 Aug 2025), its Zenodo records and its published image's manifest, on 15 Dec 2026. The models were not run. Where something was tested, it says so.
+**Research use only, not for diagnosis.** Read from the source at commit `7658b608` (9 Aug 2025), its Zenodo records and its published image's manifest, on 15 Dec 2026. The main model, SEALS, was then run on a laptop the same day; the other two weren't. Where something was tested, it says so.
 
 ## In short
 
 - **What it does:** outlines ischemic stroke lesions on brain MRI from DWI, ADC and FLAIR. It doesn't read CT, so it complements W7 and doesn't replace it.
 - **Evidence:** peer-reviewed (Nature Communications, 2025). The authors report tests on 1,685 external cases, with a Dice score 7.4% and an F1 score 12.6% better than earlier models.
 - **Licences are fine for us:** code Apache-2.0 and MIT, weights Apache-2.0. The published image isn't (CUDA, Anaconda's default channel), so we would build our own.
-- **It's not ready to run unattended.** A crashed model can be reported as "no lesion". That must be fixed first, even for a demo.
-- **Recommendation:** go ahead with the one-case CPU demo in our own image, starting with SEALS alone. Offer the small fixes upstream.
+- **As published, it's not ready to run unattended.** A crashed model can be reported as "no lesion". Our runner fixes that for SEALS.
+- **It runs well on a CPU.** SEALS alone, on 2 CPUs: 24.8 mL against the expert's 25.1 mL on one public case, in under 5 minutes (`INSTALL_CPU.md`). The case is from its training data, so this is a demo, not validation.
+- **Recommendation:** use SEALS alone, in our own image, and offer the small fixes upstream.
 
 ## How it works
 
@@ -18,9 +19,9 @@
 
 | Model | Built on | Sequences | Weights used | Runs on CPU today |
 |---|---|---|---|---|
-| SEALS | nnU-Net v1, 5 folds | DWI, ADC | 1.25 GB | probably; depends on the trainer class saved in its checkpoints |
+| SEALS | nnU-Net v1, 5 folds | DWI, ADC | 1.25 GB | **yes, tested** |
 | NVAUTO | MONAI Auto3DSeg, 15 TorchScript models | DWI, ADC | 5.37 GB | **no**, the GPU calls are fixed in the code |
-| SWAN | Factorizer, 5 ResU-Nets and 5 Swin-Factorizers | DWI, ADC, FLAIR | 2.10 GB | yes |
+| SWAN | Factorizer, 5 ResU-Nets and 5 Swin-Factorizers | DWI, ADC, FLAIR | 2.10 GB | yes, by its code; not run |
 
 4. **Vote:** a voxel is lesion when at least two of the three say so. `fast` runs SEALS alone.
 5. **Output:** one mask in the DWI's space and a screenshot. There's no volume, no confidence and no record of which models contributed.
@@ -45,8 +46,8 @@ Each model is a separate program, started through a shell and joined by files. T
 
 - **Same pattern as W7:** a separate container with no network, one job at a time, a memory cap, files in and files out, a banner and provenance. The job interface in #642 could carry it as another model.
 - **The decision:** D137 (proposed in #649) puts this model under D133's rules. It must be merged before the model runs on a server.
-- **Not in the same image as W7:** Python 3.8 and PyTorch 1.11 clash with that image's versions.
-- **Speed on CPU is unknown.** Up to 30 networks run per case, so expect the full ensemble to be well over the 10-minute rule. SEALS alone is the realistic first demo. Both are measured in the demo.
+- **Package versions:** the full ensemble is tied to Python 3.8 and PyTorch 1.11, but SEALS alone runs on current versions, the same ones `shri-imaging-ai` uses. D137 still gives it its own image.
+- **Speed on 2 CPUs:** SEALS takes 4 min 41 s without the mirrored passes and 38 min with them. The full ensemble runs up to 30 networks per case and hasn't been tried; expect it to be well over the 10-minute rule.
 - **Where the demo case comes from matters:** ISLES'22 is its training data. Accuracy can only be judged on other data with expert outlines.
 
 ## What we could contribute upstream
@@ -68,7 +69,7 @@ The author answered issues in September 2025 and said a newer Python version is 
 
 ## Open points
 
-1. D137 merged.
+1. D137 merged, before this runs on any server.
 2. Upstream's answer to the two reports.
-3. The first run: whether SEALS's checkpoints load without a GPU, and the runtime and peak memory of each model.
-4. The full D75 licence check of every package, when the image is built.
+3. The full D75 licence check of every package, which runs when the image is built.
+4. Accuracy on data the model hasn't seen, with expert outlines. ISLES'22 can't answer that.

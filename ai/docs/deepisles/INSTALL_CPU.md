@@ -1,102 +1,69 @@
 # DeepISLES on CPU: install guide (#635 W18)
 
-**Research use only, not for diagnosis.** DeepISLES outlines ischemic stroke lesions on brain **MRI** (DWI, ADC and FLAIR). This guide is for a demo on one public case.
+**Research use only, not for diagnosis.** DeepISLES outlines ischemic stroke lesions on brain **MRI** (DWI, ADC and FLAIR). This guide covers its main model, SEALS, on a computer with no graphics card.
 
-**Status, 15 Dec 2026:** written from the source and the published files. **Nothing here has been run end to end yet.** Steps marked *(to verify)* are confirmed by the first run. Read `ASSESSMENT.md` first: the published image doesn't work without a GPU.
+**Status, 15 Dec 2026:** run end to end on a laptop, on two public cases. The container image (`infra/deepisles`) has its own pull request. Not run: the full three-model ensemble, and any server.
+
+## Results
+
+One laptop, limited to **2 CPUs and 5 GB of memory**, with no GPU. Both cases come from ISLES'22.
+
+| Case | Run | Lesion volume | Expert | Overlap (Dice) | Time | Peak memory |
+|---|---|---|---|---|---|---|
+| `sub-strokecase0210` | As upstream, with mirrored passes | 24.7 mL | 25.1 mL | 0.921 | 38 min 5 s | 2.7 GB |
+| `sub-strokecase0210` | **Faster, `--no-tta`** | 24.8 mL | 25.1 mL | 0.924 | **4 min 41 s** | 2.6 GB |
+| `sub-strokecase0001` (in the DeepISLES source) | As upstream | 5.8 mL | none supplied | – | 36 min 44 s | 2.6 GB |
+
+- **Speed and accuracy:** by default each of the five networks looks at the scan in eight mirrored positions. Leaving that out was eight times faster and made no real difference on this case. One case can't show whether that holds in general.
+- **D133's 10-minute rule:** the faster run fits it on 2 CPUs; the default run needs a result computed ahead of time.
+
+**These are demo results, not validation.** ISLES'22 is DeepISLES's own training data, so a good outline shows that the software runs and says nothing about accuracy on new patients. Say so wherever a result is shown (D137).
 
 ## What is pinned
 
 | Item | Version | Size | Licence | Check |
 |---|---|---|---|---|
-| Source, `ezequieldlrosa/DeepIsles` | commit `7658b608fc0d890cf14448ff3e58c47ad5c761e7` (9 Aug 2025) | 12 MB | Apache-2.0; NVAUTO part MIT | the commit |
+| Source, `ezequieldlrosa/DeepIsles` | commit `7658b608fc0d890cf14448ff3e58c47ad5c761e7` (9 Aug 2025) | 12 MB | Apache-2.0 | the commit |
 | Weights, Zenodo 14026715 (`stroke_ensemble_weights.7z`) | 1 Nov 2024 | 9.09 GB; 9.98 GB unpacked | Apache-2.0 | MD5 `be5b6dfcd66b55c2e6dc6db9a5880f7f` |
-| Example case, ISLES'22 `sub-strokecase0001` | in the source's `data/` | 8.6 MB | CC BY 4.0 (ISLES'22) | the commit |
+| The SEALS part of those weights, which is all we keep | 11 files | 1.25 GB | Apache-2.0 | a SHA-256 for each file, in `infra/deepisles/weights.json` |
 | ISLES'22 data set, Zenodo 7960856 | 2.3.1 | 1.69 GB | CC BY 4.0 | MD5 `302ee280373cdd5c190ab763d72a7a50` |
-| Published image, `isleschallenge/deepisles:1.1` | `sha256:848c9eceb67dbc585bcb37f093389d142caeaa98878bd31039af04ef297a5af4` | **18.3 GB compressed** | see below | **not used** |
+| Published image, `isleschallenge/deepisles:1.1` | `sha256:848c9eceb67dbc585bcb37f093389d142caeaa98878bd31039af04ef297a5af4` | 18.3 GB compressed | see below | **not used** |
 
-**Why not the published image:**
-- It needs an NVIDIA GPU: one of its three models calls the GPU directly.
-- It carries CUDA (NVIDIA's own terms) and packages from Anaconda's default channel. Neither is on D75's allowed list.
-- It needs far more disk than its 18.3 GB: the layers are unpacked on top of the download.
+**Why not the published image:** it needs an NVIDIA GPU, it carries CUDA and packages from Anaconda's default channel (neither is on D75's allowed list), and it needs far more disk than its 18.3 GB.
 
-## Unpacked weights by model
+**Weights by model, unpacked:** SEALS 1.25 GB (plus 1.25 GB of "best" checkpoints that aren't used), NVAUTO 5.37 GB, SWAN 2.10 GB.
 
-| Model | Files | Size | Needed for |
-|---|---|---|---|
-| SEALS (nnU-Net), final checkpoints | 5 | 1.25 GB | `fast` mode and the ensemble |
-| SEALS, "best" checkpoints | 5 | 1.25 GB | not used at inference |
-| NVAUTO (MONAI) | 15 | 5.37 GB | the ensemble |
-| SWAN (Factorizer) | 10 | 2.10 GB | the ensemble |
+## Install issues we met
 
-**Disk to plan for (estimates):**
+1. **The upstream install steps aren't needed for SEALS.** They pin Python 3.8 and PyTorch 1.11, and users report that they no longer work (upstream issues 2 and 3). SEALS's code ran unchanged on Python 3.12, PyTorch 2.14 (CPU), NumPy 2.5 and SciPy 1.18.
+2. **`medpy` has no ready-made package** for current Python. nnU-Net v1 uses it only to score training runs, so it's left out.
+3. **No GPU library is needed.** The weights folder is named after a multi-GPU trainer, but the checkpoints name the ordinary one.
+4. **Zenodo was very slow** (16 to 90 KB/s), so the 9 GB archive wasn't practical. The same files are in one layer of the authors' Docker image (`sha256:b2a427df2fcbfde9edd7c465243093869631c7874c622676a7ebec6d557350c2`, 9.2 GB). We streamed that layer, kept only SEALS's 11 files, and checked that each one's CRC-32 equals the one in Zenodo's archive. All three models share that layer, so it can't be fetched in part.
+5. **The checkpoints are Python pickles**, so PyTorch has to load them with `weights_only=False`. The runner compares each file with its SHA-256 first.
+6. **Disk:** plan for about 2.5 GB for a run, and about 5 GB more to build the image.
 
-| Build | Image | Free space while building |
-|---|---|---|
-| SEALS only (`fast`) | about 5 GB | about 25 GB |
-| All three models | about 13 GB | about 35 GB |
+## What we changed from upstream
 
-## Install (our own CPU image)
+Upstream runs SEALS as a chain of shell steps that hide their errors. Our runner does the same work in one process:
 
-D137 applies (D133's rules): no model is installed on a server by hand. The image is built from a reviewed pull request, with a hashed lock, the 7-day rule and the D75 licence check.
+| Upstream | Ours |
+|---|---|
+| A missing prediction becomes an **empty mask** ([issue 5](https://github.com/ezequieldlrosa/DeepIsles/issues/5)) | The run fails, with no mask |
+| The image size wraps at 256 mm ([issue 6](https://github.com/ezequieldlrosa/DeepIsles/issues/6)) | A wide scan keeps its size |
+| Errors go to `/dev/null` | A non-zero exit code and a fixed error code |
+| An empty result looks like "no lesion" | It's reported with `needsReview: true` |
+| It writes into its own source folder | It writes to a temporary folder, so the container can be read-only |
 
-1. **Get the source** at the pinned commit:
-   ```bash
-   git clone https://github.com/ezequieldlrosa/DeepIsles.git
-   ```
-   ```bash
-   git -C DeepIsles checkout 7658b608fc0d890cf14448ff3e58c47ad5c761e7
-   ```
-2. **Get the weights** and check them before unpacking:
-   ```bash
-   curl -L -o weights.7z "https://zenodo.org/records/14026715/files/stroke_ensemble_weights.7z?download=1"
-   ```
-   ```bash
-   echo "be5b6dfcd66b55c2e6dc6db9a5880f7f  weights.7z" | md5sum -c
-   ```
-   ```bash
-   7z x weights.7z -oDeepIsles
-   ```
-   Then record a SHA-256 for each file that is kept. Leave out SEALS's `model_best.*`.
-3. **Python environment:** Python 3.8 and PyTorch 1.11.0, the **CPU-only** build, with no conda. The upstream instructions pin Python 3.8.0 exactly; users report that they can't be followed today (upstream issue 3). Use the newest 3.8 release instead *(to verify)*.
-   - Python 3.8 has had no security fixes since October 2024. Keep it inside a container with no network.
-4. **Apply the CPU changes** (next section).
-5. **No downloads at run time.** Two steps would otherwise fetch files: skull stripping (HD-BET's parameters, Zenodo 2540695, CC BY 4.0) and MNI output (an atlas, Zenodo 3379848, CC BY 4.0). The demo needs neither, because ISLES'22 images are already skull-stripped.
+NVAUTO would also need its fixed GPU calls changed; SWAN already falls back to the CPU. We haven't run either.
 
-## CPU changes
+## Run one case
 
-| File | Today | Change |
-|---|---|---|
-| `src/NVAUTO/process.py` | `torch.cuda.set_device(0)`, `.cuda(0)` twice, `torch.jit.load(checkpoint)` | pick the device once; load with `map_location`; no GPU autocast on CPU |
-| `src/isles22_ensemble.py` | skull stripping always asks for the GPU | pass the device (only needed if skull stripping is used) |
-| `src/isles22_ensemble.py`, `run_command` | a model's failure is ignored | check the exit code and stop |
-| `src/SEALS/nnunet_launcher.sh` | every step's errors go to `/dev/null` | keep them, and stop on the first failure |
-| `src/SEALS/threshold_redirect.py` | **if there's no prediction, it writes an empty mask** | fail instead |
-
-- SWAN already falls back to the CPU.
-- SEALS's nnU-Net code also does, unless its checkpoints name the multi-GPU trainer class, which needs a GPU library to start *(to verify when the weights are unpacked)*.
-
-**The last three rows are required even for a demo.** Without them a crashed model looks like "no lesion".
-
-## Run one case *(to verify)*
-
-The input is three files: DWI (b=1000), ADC and FLAIR, as NIfTI.
-
-```bash
-docker run --rm --network none --read-only --tmpfs /tmp:size=4g --cpus 2 --memory 6g --memory-swap 6g -v "$PWD/case:/data:ro" -v "$PWD/out:/out" shri-deepisles:dev --dwi /data/dwi.nii.gz --adc /data/adc.nii.gz --flair /data/flair.nii.gz --out /out
-```
-
-`shri-deepisles:dev` and its arguments are ours and don't exist yet. SEALS writes into its own source folder today, so the wrapper has to point that at `/tmp` for the read-only root to work.
-
-**Output:** `lesion_msk.nii.gz`, a mask in the DWI's space, and `output_screenshot.png`.
+Build and run commands are in `infra/deepisles/README.md`, in the image's pull request. The inputs are the DWI (b=1000) and the ADC, as NIfTI files; FLAIR is only recorded. ISLES'22 images are already skull-stripped, and SEALS expects that.
 
 **Before calling a run good:**
-1. Each model that was asked for finished without an error and wrote its own mask.
-2. The mask has the DWI's shape and position.
-3. The lesion volume in mL is recorded with the model versions, the runtime and the peak memory.
+1. `status` is `done`, and the exit code is 0.
+2. The mask has the DWI's shape and position, and the outline has been looked at.
+3. The volume, the model's version, the runtime and the peak memory are recorded with it.
 4. **An empty mask is checked by hand**, never reported as "no lesion".
-
-## What the result may be used for
-
-ISLES'22 (250 cases) is **DeepISLES's own training data**, and so is the example case in its source. A good outline on one of these cases shows that the software runs. **It says nothing about accuracy and is not validation.** Say so wherever the result is shown.
 
 **Credit to show:** Hernandez Petzsche et al., *ISLES 2022*, Scientific Data 2022, CC BY 4.0 (doi:10.5281/zenodo.7960856); de la Rosa et al., *DeepISLES*, Nature Communications 2025 (doi:10.1038/s41467-025-62373-x).
