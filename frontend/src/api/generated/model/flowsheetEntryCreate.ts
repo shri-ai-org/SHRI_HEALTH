@@ -32,7 +32,7 @@ export interface FlowsheetEntryCreate {
      */
   total: number;
   /**
-     * Optional items; their sum must equal the total.
+     * Optional items, each at most once; their sum must equal the total. An NIHSS item left out counts as 0 (an untestable item is left out). GCS takes all three items or none.
      * @maxItems 15
      */
   items?: FlowsheetItem[];
