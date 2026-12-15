@@ -23,6 +23,7 @@ export type WrapUpItemKind = typeof WrapUpItemKind[keyof typeof WrapUpItemKind];
 
 export const WrapUpItemKind = {
   'no-draft-note': 'no-draft-note',
+  'other-draft-open': 'other-draft-open',
   'note-section-empty': 'note-section-empty',
   'ai-suggestion-undecided': 'ai-suggestion-undecided',
   'no-diagnosis': 'no-diagnosis',

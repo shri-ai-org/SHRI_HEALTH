@@ -3326,7 +3326,7 @@ paths:
     post:
       operationId: startConsultation
       summary: Start the consultation
-      description: "The one click that replaces \"Call\" (#635 W17): in one transaction it calls the patient in, sets the visit to `with-provider` (**MD and APP only**, Vimal 14 Dec: RN and MA room and call in the patient with `recordVisitStatus`, but don't start the consultation), records the consultation start time, and returns the workspace. The front desk and the MA see the call-in (event `appointment.called-in`, with the room). **Telehealth (D134):** on an appointment that isn't checked in yet, it first checks the patient in through the encounter service (D16), in the same transaction, and starts the video visit (`videoVisitId` in the response). It needs the patient's recorded telehealth consent: without it, `409 consent-required` with `consentType` `telehealth`, and nothing changes. Starting a consultation that has already started returns the workspace unchanged."
+      description: "The one click that replaces \"Call\" (#635 W17): in one transaction it calls the patient in, sets the visit to `with-provider` (**MD and APP only**, Vimal 14 Dec: RN and MA room and call in the patient with `recordVisitStatus`, but don't start the consultation), records the consultation start time, and returns the workspace. The front desk and the MA see the call-in (event `appointment.called-in`, with the room). **Telehealth (D134):** it also starts the video visit (`videoVisitId` in the response). An appointment that isn't checked in yet has no encounter, so there the same button calls `startVideoVisit` on the appointment, which checks the patient in, starts the consultation and opens the call in one transaction, and returns the `encounterId` for the workspace. Both need the patient's recorded telehealth consent: without it, `409 consent-required` with `consentType` `telehealth`, and nothing changes. Starting a consultation that has already started returns the workspace unchanged."
       tags:
       - encounters
       x-owner: vimal
@@ -3598,7 +3598,7 @@ paths:
           description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
         "409":
           $ref: ../components/responses/Conflict.yaml
-          description: "409. `invalid-state-transition` (the visit can't start from its state: not checked in or roomed, an in-person visit that isn't checked in, or already finished); `consent-required` (a telehealth visit without the patient's recorded telehealth consent; `consentType` `telehealth`); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running)."
+          description: "409. `invalid-state-transition` (the visit can't start from its state: the appointment isn't checked in, or the visit is already finished); `consent-required` (a telehealth visit without the patient's recorded telehealth consent; `consentType` `telehealth`); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running)."
         "422":
           $ref: ../components/responses/UnprocessableContent.yaml
           description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (a room that is not in
@@ -3698,7 +3698,7 @@ paths:
     post:
       operationId: signAndFinishEncounter
       summary: Sign and finish the visit
-      description: "The visit's last action (#635 W17), in **one transaction**: signs the draft note under `signNote`'s rules (D8: locked, Provenance, version kept), releases its patient instructions to the patient portal (D86: immediately, unless a clinician hold applies, D90), books the follow-up when `followUp` is given (D136: the same rules as `bookFollowUp`: it then also needs `follow-ups:book` and the caller must be the visit's attending clinician), and finishes the encounter under its close rules. If anything refuses, nothing changes and the `409` names every refusal in `errors` (D73). The response names the next waiting patient of the clinician's day, for the waiting list to highlight. Check-out stays with the front desk (D98)."
+      description: "The visit's last action (#635 W17), in **one transaction**: signs the draft note under `signNote`'s rules (D8: locked, Provenance, version kept), which releases its patient instructions to the patient portal (D86: immediately, unless a clinician hold applies, D90), books the follow-up when `followUp` is given (D136: the same rules as `bookFollowUp`: it then also needs `follow-ups:book` and the caller must be the visit's attending clinician), and finishes the encounter under its close rules. If anything refuses, nothing changes and the `409` names every refusal in `errors` (D73). The response names the next waiting patient of the clinician's day, for the waiting list to highlight. Check-out stays with the front desk (D98)."
       tags:
       - encounters
       x-owner: vimal
@@ -3733,7 +3733,6 @@ paths:
                 summary: Sign, release the instructions and book the revisit
                 value:
                   noteId: 6e7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a9b
-                  releaseInstructions: true
                   followUp:
                     startAt: 2027-01-15T17:00:00Z
                     durationMinutes: 20
@@ -3887,9 +3886,9 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         "403":
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `notes:sign`, or isn't the note's author; with `followUp`,
-            the role lacks `follow-ups:book` or the user isn't the visit's attending clinician); `break-glass-required` (a
-            restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `notes:sign` or `encounters:close`, or the user isn't the
+            note's author; with `followUp`, the role lacks `follow-ups:book` or the user isn't the visit's attending clinician);
+            `break-glass-required` (a restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         "404":
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
@@ -5891,6 +5890,7 @@ components:
           type: string
           enum:
           - no-draft-note
+          - other-draft-open
           - note-section-empty
           - ai-suggestion-undecided
           - no-diagnosis
@@ -5990,11 +5990,6 @@ components:
           $ref: ../components/schemas/Id.yaml
           description: The visit's draft note; If-Match carries its ETag.
           x-phi: internal-id
-        releaseInstructions:
-          type: boolean
-          default: true
-          description: Send the note's patient instructions to the patient portal (D86).
-          x-phi: none
         followUp:
           $ref: "#/components/schemas/FollowUpBooking"
           description: Book the revisit in the same transaction (D136; needs `follow-ups:book` and the attending clinician).

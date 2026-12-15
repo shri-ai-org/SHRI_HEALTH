@@ -23,8 +23,6 @@ import type { Id } from './id';
 export interface SignAndFinish {
   /** The visit's draft note; If-Match carries its ETag. */
   noteId: Id;
-  /** Send the note's patient instructions to the patient portal (D86). */
-  releaseInstructions?: boolean;
   /** Book the revisit in the same transaction (D136; needs `follow-ups:book` and the attending clinician). */
   followUp?: FollowUpBooking;
 }
