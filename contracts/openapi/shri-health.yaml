@@ -262,6 +262,16 @@ paths:
     $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1follow-up~1decline'
   /encounters/{encounterId}/follow-up/withdraw:
     $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1follow-up~1withdraw'
+  /encounters/{encounterId}/follow-up/book:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1follow-up~1book'
+  /encounters/{encounterId}/workspace:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1workspace'
+  /encounters/{encounterId}/start-consultation:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1start-consultation'
+  /encounters/{encounterId}/wrap-up:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1wrap-up'
+  /encounters/{encounterId}/sign-and-finish:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1sign-and-finish'
   /encounters/{encounterId}/entered-in-error:
     $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1entered-in-error'
   /encounters/{encounterId}/vitals:
