@@ -2296,7 +2296,7 @@ paths:
     post:
       operationId: searchPatientsByHistory
       summary: Search patients by their history
-      description: 'Patient search by history (D125): the structured filter the clinician confirmed as chips (diagnoses as ICD-10-CM codes with their hierarchy, medications as RxNorm ingredients, lab results as LOINC codes with a comparison and a date window, visit reasons as words), run in the database with parameters only. Every condition must match (and). Every code must exist in our code tables (`GET /codes`), otherwise `422`. Only patients of the clinic at the user''s own facilities; **restricted charts are left out of the results and of the count**. At most 50 per page, with `count`; no export and no list of every patient (D65). Governed by the `history-search` AI switch for the clinic and the user''s role (MD, APP, RN and MA by default): a role switched off gets `403 permission-denied`, as a missing permission (core''s gate, #500); AI or `history-search` off for the clinic is `409 feature-disabled`, and limited to 30 searches an hour per user. Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician typed never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations` or from the chips the clinician edited. x-owner Vimal; the database search is Anand''s.'
+      description: 'Patient search by history (D125): the structured filter the clinician confirmed as chips (diagnoses as ICD-10-CM codes with their hierarchy, medications as RxNorm ingredients, lab results as LOINC codes with a comparison and a date window, visit reasons as words; age in years and legal sex narrow them, never alone), run in the database with parameters only. Every condition must match (and). Every code must exist in our code tables (`GET /codes`), otherwise `422`; so is a filter with only age or legal sex, or with `ageFrom` above `ageTo`. Only patients of the clinic at the user''s own facilities; **restricted charts are left out of the results and of the count**. At most 50 per page, with `count`; no export and no list of every patient (D65). Governed by the `history-search` AI switch for the clinic and the user''s role (MD, APP, RN and MA by default): a role switched off gets `403 permission-denied`, as a missing permission (core''s gate, #500); AI or `history-search` off for the clinic is `409 feature-disabled`, and limited to 30 searches an hour per user. Every search is audited (`phi-read`) with the coded criteria and the patients returned; the text the clinician typed never reaches this operation. The search itself uses no AI: the filter comes from `POST /ai/history-search-translations` or from the chips the clinician edited. x-owner Vimal; the database search is Anand''s.'
       tags:
         - patients
       x-owner: vimal
@@ -8886,6 +8886,983 @@ paths:
         '428':
           $ref: '#/components/responses/PreconditionRequired'
           description: 428. `precondition-required` (the `If-Match` header is missing).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /encounters/{encounterId}/follow-up/book:
+    parameters:
+      - name: encounterId
+        in: path
+        required: true
+        description: Encounter ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      operationId: bookFollowUp
+      summary: Book the follow-up of my visit
+      description: 'The clinician books the revisit of their own visit inline (D136, amending D67 and D98): MD and APP only, and only when they are the visit''s attending clinician. Booking follows the same rules as `POST /appointments` (the provider''s schedule and blocks, conflicts, the facility''s time zone, D40), and is always with the visit''s provider at the visit''s facility: no other provider''s calendar can be booked here. In the same transaction the visit''s follow-up request becomes `booked` with `bookedAppointmentId`; if there was none, one is created from the booking. Everything else on the calendar stays with the front desk and ADM (D67).'
+      tags:
+        - encounters
+      x-owner: vimal
+      x-permission: follow-ups:book
+      x-audit:
+        action: C
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-storage: clinical
+      x-events:
+        - appointment.booked
+      x-release: P0
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FollowUpBooking'
+            examples:
+              inFourWeeks:
+                summary: In four weeks, same provider
+                value:
+                  startAt: '2027-01-15T17:00:00Z'
+                  durationMinutes: 20
+                  reasonForVisit: Recheck blood pressure.
+      responses:
+        '201':
+          description: The booked revisit and the follow-up request.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowUpBooked'
+              examples:
+                booked:
+                  summary: Booked
+                  value:
+                    appointment:
+                      id: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                      patient:
+                        id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        displayName: Kuhlman72, Ramona980
+                      provider:
+                        id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                        displayName: Dr. Lowe58
+                      facilityId: 8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e
+                      appointmentType:
+                        id: 0d1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f3a
+                        code: FOLLOWUP
+                        name: Follow-up visit
+                      status: booked
+                      startAt: '2026-11-03T15:00:00Z'
+                      endAt: '2026-11-03T15:20:00Z'
+                      durationMinutes: 20
+                      timeZone: America/Los_Angeles
+                      reasonForVisit: Follow-up on blood pressure
+                      sameDayAddOn: false
+                      overbook: false
+                      createdAt: '2026-11-02T16:05:00Z'
+                      updatedAt: '2026-11-02T16:05:00Z'
+                    followUp:
+                      interval:
+                        value: 3
+                        unit: month
+                      appointmentTypeId: 7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d
+                      providerId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      note: Recheck blood pressure.
+                      status: booked
+                      requestedBy: d0000000-0000-4000-8000-000000000004
+                      requestedAt: '2026-11-20T15:25:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key header).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `follow-ups:book`, or the user isn't the visit's attending clinician); `break-glass-required` (a restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: '409. `booking-conflict` (the time was just taken: read the free times again); `invalid-state-transition` (the follow-up is already booked, declined or withdrawn, or the visit was entered in error); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (a time outside the provider's schedule, or a visit type that isn't bookable there; field code `invalid-reference` or `out-of-range`); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /encounters/{encounterId}/workspace:
+    parameters:
+      - name: encounterId
+        in: path
+        required: true
+        description: Encounter ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      operationId: getVisitWorkspace
+      summary: Load the visit workspace
+      description: 'Everything the clinician visit workspace shows for one visit, in one call (#635 W17): the encounter with its diagnoses, vitals and notes summary; its appointment (absent for an unscheduled encounter); the patient banner (summary, active allergies and active problems); the visit state, the wait and the consultation start time; the current draft note; the follow-up request; and counts for the side panels. Each part keeps its own read rule: a part the user''s role may not read is left out and named in `unavailable`, so the call never fails for a side permission. Audited as one chart read of the patient. A restricted chart needs a break-glass grant or care-team membership (D37). Results, images, past notes, orders and prescriptions open from their own endpoints by ID, in side panels.'
+      tags:
+        - encounters
+      x-owner: vimal
+      x-permission: encounters:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: clinical
+      x-release: P0
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The visit workspace. The `ETag` is the encounter's.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisitWorkspace'
+              examples:
+                inConsultation:
+                  summary: In consultation
+                  value:
+                    encounter:
+                      id: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      status: in-progress
+                      class: AMB
+                      types:
+                        - text: Follow-up, 20 minutes
+                      reasons:
+                        - text: Follow-up on blood pressure
+                      appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                      facilityId: 8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e
+                      locationId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f
+                      timeZone: America/Los_Angeles
+                      startedAt: '2026-11-03T15:02:00Z'
+                      participants:
+                        - role: rendering
+                          practitionerId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                          displayName: Dr. Lowe58
+                      diagnoses:
+                        - id: 8a9b0c1d-2e3f-4a4b-9c5d-6e7f8a9b0c1d
+                          encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                          rank: 1
+                          code:
+                            system: http://hl7.org/fhir/sid/icd-10-cm
+                            code: I10
+                            display: Essential (primary) hypertension
+                          verificationStatus: confirmed
+                          entrySource: clinician
+                          recordedAt: '2026-11-03T15:20:00Z'
+                          recordedBy:
+                            id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                            displayName: Dr. Lowe58
+                      vitals:
+                        - id: 9b0c1d2e-3f4a-4b5c-8d6e-7f8a9b0c1d2e
+                          patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                          encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                          type: blood-pressure
+                          bloodPressure:
+                            systolic:
+                              value: 142
+                              unit: mm[Hg]
+                            diastolic:
+                              value: 88
+                              unit: mm[Hg]
+                          effectiveAt: '2026-11-03T15:06:00Z'
+                          status: final
+                          interpretation: H
+                          entrySource: clinician
+                          recordedAt: '2026-11-03T15:06:30Z'
+                      notes:
+                        - id: 6e7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a9b
+                          noteType:
+                            codings:
+                              - system: http://loinc.org
+                                code: 11506-3
+                                display: Progress note
+                          title: Progress note
+                          status: preliminary
+                          cosignStatus: not-required
+                          author:
+                            id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                            displayName: Dr. Lowe58
+                          aiAssisted: false
+                          updatedAt: '2026-11-03T15:24:00Z'
+                      createdAt: '2026-11-03T15:02:00Z'
+                      updatedAt: '2026-11-03T15:24:00Z'
+                    appointment:
+                      id: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                      patient:
+                        id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        displayName: Kuhlman72, Ramona980
+                      provider:
+                        id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                        displayName: Dr. Lowe58
+                      facilityId: 8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e
+                      appointmentType:
+                        id: 0d1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f3a
+                        code: FOLLOWUP
+                        name: Follow-up visit
+                      status: booked
+                      startAt: '2026-11-03T15:00:00Z'
+                      endAt: '2026-11-03T15:20:00Z'
+                      durationMinutes: 20
+                      timeZone: America/Los_Angeles
+                      reasonForVisit: Follow-up on blood pressure
+                      sameDayAddOn: false
+                      overbook: false
+                      createdAt: '2026-11-02T16:05:00Z'
+                      updatedAt: '2026-11-02T16:05:00Z'
+                    patient:
+                      id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      name:
+                        given:
+                          - Ramona980
+                        family: Kuhlman72
+                      birthDate: '1984-07-19'
+                      gender: female
+                      mrn: TEST-000123
+                      phoneLast4: '0123'
+                      restricted: false
+                      active: true
+                    allergies:
+                      - id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+                        patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        code:
+                          codings:
+                            - system: http://www.nlm.nih.gov/research/umls/rxnorm
+                              code: '7980'
+                              display: Penicillin G
+                        type: allergy
+                        categories:
+                          - medication
+                        criticality: high
+                        clinicalStatus: active
+                        verificationStatus: confirmed
+                        reactions:
+                          - manifestations:
+                              - text: Hives
+                            severity: moderate
+                        entrySource: clinician
+                        recordedAt: '2026-11-03T15:08:00Z'
+                        recordedBy:
+                          id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                          displayName: Dr. Lowe58
+                    problems:
+                      - id: 8e9f0a1b-2c3d-4e4f-9a5b-6c7d8e9f0a1b
+                        patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        code:
+                          codings:
+                            - system: http://hl7.org/fhir/sid/icd-10-cm
+                              code: E11.9
+                              display: Type 2 diabetes mellitus without complications
+                        clinicalStatus: active
+                        verificationStatus: confirmed
+                        onsetDate: '2019'
+                        entrySource: clinician
+                        recordedAt: '2026-11-03T15:30:00Z'
+                        recordedBy:
+                          id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                          displayName: Dr. Lowe58
+                    visitState: in-consultation
+                    waitingSince: '2026-12-18T16:48:00Z'
+                    consultationStartedAt: '2026-12-18T17:00:00Z'
+                    roomName: Exam room 3
+                    telehealth: false
+                    draftNote:
+                      id: 6e7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a9b
+                      encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      noteType:
+                        codings:
+                          - system: http://loinc.org
+                            code: 11506-3
+                            display: Progress note
+                      title: Progress note
+                      status: preliminary
+                      cosignStatus: not-required
+                      templateId: 1d2e3f4a-5b6c-4d7e-8f8a-9b0c1d2e3f4a
+                      author:
+                        id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                        displayName: Dr. Lowe58
+                      aiAssisted: false
+                      sections:
+                        - id: 2e3f4a5b-6c7d-4e8f-9a9b-0c1d2e3f4a5b
+                          code: 10154-3
+                          title: Chief complaint
+                          sequence: 1
+                          required: true
+                          text: Follow-up on blood pressure.
+                          entrySource: clinician
+                        - id: 3f4a5b6c-7d8e-4f9a-8b0c-1d2e3f4a5b6c
+                          code: 51847-2
+                          title: Assessment and plan
+                          sequence: 2
+                          required: true
+                          text: Hypertension, above goal. Continue current medication; recheck in 4 weeks.
+                          entrySource: clinician
+                        - id: 4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d
+                          code: 69730-0
+                          title: Patient instructions
+                          sequence: 3
+                          required: false
+                          text: Check your blood pressure at home twice a week and bring the log.
+                          entrySource: clinician
+                      addenda: []
+                      createdAt: '2026-11-03T15:10:00Z'
+                      updatedAt: '2026-11-03T15:24:00Z'
+                    followUp:
+                      interval:
+                        value: 3
+                        unit: month
+                      appointmentTypeId: 7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d
+                      providerId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      note: Recheck blood pressure.
+                      status: open
+                      requestedBy: d0000000-0000-4000-8000-000000000004
+                      requestedAt: '2026-11-20T15:25:00Z'
+                    counts:
+                      resultsToReview: 1
+                      openCareGaps: 4
+                      unsignedOrders: 0
+                      draftPrescriptions: 0
+                    unavailable: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `encounters:read`); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /encounters/{encounterId}/start-consultation:
+    parameters:
+      - name: encounterId
+        in: path
+        required: true
+        description: Encounter ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      operationId: startConsultation
+      summary: Start the consultation
+      description: 'The one click that replaces "Call" (#635 W17): in one transaction it calls the patient in, sets the visit to `with-provider` (**MD and APP only**, Vimal 14 Dec: RN and MA room and call in the patient with `recordVisitStatus`, but don''t start the consultation), records the consultation start time, and returns the workspace. The front desk and the MA see the call-in (event `appointment.called-in`, with the room). **Telehealth (D134):** it also starts the video visit (`videoVisitId` in the response). An appointment that isn''t checked in yet has no encounter, so there the same button calls `startVideoVisit` on the appointment, which checks the patient in, starts the consultation and opens the call in one transaction, and returns the `encounterId` for the workspace. Both need the patient''s recorded telehealth consent: without it, `409 consent-required` with `consentType` `telehealth`, and nothing changes. Starting a consultation that has already started returns the workspace unchanged.'
+      tags:
+        - encounters
+      x-owner: vimal
+      x-permission: appointments:status
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-storage: clinical
+      x-events:
+        - appointment.called-in
+        - appointment.status-changed
+        - encounter.status-changed
+        - encounter.consultation-started
+      x-release: P0
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsultationStart'
+            examples:
+              inRoom:
+                summary: In the room the MA chose
+                value:
+                  ambientDictation: true
+      responses:
+        '200':
+          description: The visit workspace, now `in-consultation`. The `ETag` is the encounter's.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisitWorkspace'
+              examples:
+                started:
+                  summary: Started
+                  value:
+                    encounter:
+                      id: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      status: in-progress
+                      class: AMB
+                      types:
+                        - text: Follow-up, 20 minutes
+                      reasons:
+                        - text: Follow-up on blood pressure
+                      appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                      facilityId: 8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e
+                      locationId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f
+                      timeZone: America/Los_Angeles
+                      startedAt: '2026-11-03T15:02:00Z'
+                      participants:
+                        - role: rendering
+                          practitionerId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                          displayName: Dr. Lowe58
+                      diagnoses:
+                        - id: 8a9b0c1d-2e3f-4a4b-9c5d-6e7f8a9b0c1d
+                          encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                          rank: 1
+                          code:
+                            system: http://hl7.org/fhir/sid/icd-10-cm
+                            code: I10
+                            display: Essential (primary) hypertension
+                          verificationStatus: confirmed
+                          entrySource: clinician
+                          recordedAt: '2026-11-03T15:20:00Z'
+                          recordedBy:
+                            id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                            displayName: Dr. Lowe58
+                      vitals:
+                        - id: 9b0c1d2e-3f4a-4b5c-8d6e-7f8a9b0c1d2e
+                          patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                          encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                          type: blood-pressure
+                          bloodPressure:
+                            systolic:
+                              value: 142
+                              unit: mm[Hg]
+                            diastolic:
+                              value: 88
+                              unit: mm[Hg]
+                          effectiveAt: '2026-11-03T15:06:00Z'
+                          status: final
+                          interpretation: H
+                          entrySource: clinician
+                          recordedAt: '2026-11-03T15:06:30Z'
+                      notes:
+                        - id: 6e7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a9b
+                          noteType:
+                            codings:
+                              - system: http://loinc.org
+                                code: 11506-3
+                                display: Progress note
+                          title: Progress note
+                          status: preliminary
+                          cosignStatus: not-required
+                          author:
+                            id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                            displayName: Dr. Lowe58
+                          aiAssisted: false
+                          updatedAt: '2026-11-03T15:24:00Z'
+                      createdAt: '2026-11-03T15:02:00Z'
+                      updatedAt: '2026-11-03T15:24:00Z'
+                    appointment:
+                      id: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                      patient:
+                        id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        displayName: Kuhlman72, Ramona980
+                      provider:
+                        id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                        displayName: Dr. Lowe58
+                      facilityId: 8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e
+                      appointmentType:
+                        id: 0d1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f3a
+                        code: FOLLOWUP
+                        name: Follow-up visit
+                      status: booked
+                      startAt: '2026-11-03T15:00:00Z'
+                      endAt: '2026-11-03T15:20:00Z'
+                      durationMinutes: 20
+                      timeZone: America/Los_Angeles
+                      reasonForVisit: Follow-up on blood pressure
+                      sameDayAddOn: false
+                      overbook: false
+                      createdAt: '2026-11-02T16:05:00Z'
+                      updatedAt: '2026-11-02T16:05:00Z'
+                    patient:
+                      id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      name:
+                        given:
+                          - Ramona980
+                        family: Kuhlman72
+                      birthDate: '1984-07-19'
+                      gender: female
+                      mrn: TEST-000123
+                      phoneLast4: '0123'
+                      restricted: false
+                      active: true
+                    allergies:
+                      - id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+                        patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        code:
+                          codings:
+                            - system: http://www.nlm.nih.gov/research/umls/rxnorm
+                              code: '7980'
+                              display: Penicillin G
+                        type: allergy
+                        categories:
+                          - medication
+                        criticality: high
+                        clinicalStatus: active
+                        verificationStatus: confirmed
+                        reactions:
+                          - manifestations:
+                              - text: Hives
+                            severity: moderate
+                        entrySource: clinician
+                        recordedAt: '2026-11-03T15:08:00Z'
+                        recordedBy:
+                          id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                          displayName: Dr. Lowe58
+                    problems:
+                      - id: 8e9f0a1b-2c3d-4e4f-9a5b-6c7d8e9f0a1b
+                        patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        code:
+                          codings:
+                            - system: http://hl7.org/fhir/sid/icd-10-cm
+                              code: E11.9
+                              display: Type 2 diabetes mellitus without complications
+                        clinicalStatus: active
+                        verificationStatus: confirmed
+                        onsetDate: '2019'
+                        entrySource: clinician
+                        recordedAt: '2026-11-03T15:30:00Z'
+                        recordedBy:
+                          id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                          displayName: Dr. Lowe58
+                    visitState: in-consultation
+                    waitingSince: '2026-12-18T16:48:00Z'
+                    consultationStartedAt: '2026-12-18T17:00:00Z'
+                    roomName: Exam room 3
+                    telehealth: false
+                    draftNote:
+                      id: 6e7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a9b
+                      encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      noteType:
+                        codings:
+                          - system: http://loinc.org
+                            code: 11506-3
+                            display: Progress note
+                      title: Progress note
+                      status: preliminary
+                      cosignStatus: not-required
+                      templateId: 1d2e3f4a-5b6c-4d7e-8f8a-9b0c1d2e3f4a
+                      author:
+                        id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                        displayName: Dr. Lowe58
+                      aiAssisted: false
+                      sections:
+                        - id: 2e3f4a5b-6c7d-4e8f-9a9b-0c1d2e3f4a5b
+                          code: 10154-3
+                          title: Chief complaint
+                          sequence: 1
+                          required: true
+                          text: Follow-up on blood pressure.
+                          entrySource: clinician
+                        - id: 3f4a5b6c-7d8e-4f9a-8b0c-1d2e3f4a5b6c
+                          code: 51847-2
+                          title: Assessment and plan
+                          sequence: 2
+                          required: true
+                          text: Hypertension, above goal. Continue current medication; recheck in 4 weeks.
+                          entrySource: clinician
+                        - id: 4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d
+                          code: 69730-0
+                          title: Patient instructions
+                          sequence: 3
+                          required: false
+                          text: Check your blood pressure at home twice a week and bring the log.
+                          entrySource: clinician
+                      addenda: []
+                      createdAt: '2026-11-03T15:10:00Z'
+                      updatedAt: '2026-11-03T15:24:00Z'
+                    followUp:
+                      interval:
+                        value: 3
+                        unit: month
+                      appointmentTypeId: 7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d
+                      providerId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      note: Recheck blood pressure.
+                      status: open
+                      requestedBy: d0000000-0000-4000-8000-000000000004
+                      requestedAt: '2026-11-20T15:25:00Z'
+                    counts:
+                      resultsToReview: 1
+                      openCareGaps: 4
+                      unsignedOrders: 0
+                      draftPrescriptions: 0
+                    unavailable: []
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key header).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `appointments:status`, or isn't MD or APP); `break-glass-required` (a restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: '409. `invalid-state-transition` (the visit can''t start from its state: the appointment isn''t checked in, or the visit is already finished); `consent-required` (a telehealth visit without the patient''s recorded telehealth consent; `consentType` `telehealth`); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (a room that is not in the visit's facility, field code `invalid-reference`); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /encounters/{encounterId}/wrap-up:
+    parameters:
+      - name: encounterId
+        in: path
+        required: true
+        description: Encounter ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      operationId: wrapUpEncounter
+      summary: Wrap up the visit
+      description: 'Moves the visit to `wrapping-up` and returns what still stands between it and **Sign & finish** (#635 W17): each item names its kind, whether it blocks signing, and the record it is about. The blocking items are the note and close rules of `signNote` and the encounter (D73; Q22''s proposal as the default), so the checklist never disagrees with Sign & finish. Calling it again refreshes the list; nothing else changes.'
+      tags:
+        - encounters
+      x-owner: vimal
+      x-permission: encounters:update
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-storage: clinical
+      x-events:
+        - encounter.status-changed
+      x-release: P0
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: What is left before Sign & finish.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrapUpChecklist'
+              examples:
+                twoLeft:
+                  summary: Two items left, one blocking
+                  value:
+                    visitState: wrapping-up
+                    canSignAndFinish: false
+                    items:
+                      - kind: no-diagnosis
+                        blocking: true
+                        message: Add at least one diagnosis.
+                      - kind: no-follow-up
+                        blocking: false
+                        message: No follow-up asked for.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `encounters:update`); `break-glass-required` (a restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: 409. `invalid-state-transition` (the consultation hasn't started, or the visit is finished).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /encounters/{encounterId}/sign-and-finish:
+    parameters:
+      - name: encounterId
+        in: path
+        required: true
+        description: Encounter ID.
+        schema:
+          $ref: '#/components/schemas/Id'
+    post:
+      operationId: signAndFinishEncounter
+      summary: Sign and finish the visit
+      description: 'The visit''s last action (#635 W17), in **one transaction**: signs the draft note under `signNote`''s rules (D8: locked, Provenance, version kept), which releases its patient instructions to the patient portal (D86: immediately, unless a clinician hold applies, D90), books the follow-up when `followUp` is given (D136: the same rules as `bookFollowUp`: it then also needs `follow-ups:book` and the caller must be the visit''s attending clinician), and finishes the encounter under its close rules. If anything refuses, nothing changes and the `409` names every refusal in `errors` (D73). The response names the next waiting patient of the clinician''s day, for the waiting list to highlight. Check-out stays with the front desk (D98).'
+      tags:
+        - encounters
+      x-owner: vimal
+      x-permission: notes:sign
+      x-audit:
+        action: E
+        category: sign
+        patient: result
+      x-concurrency: if-match-required
+      x-idempotency: required
+      x-storage: clinical
+      x-events:
+        - note.signed
+        - encounter.closed
+        - encounter.status-changed
+        - appointment.booked
+      x-release: P0
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignAndFinish'
+            examples:
+              withFollowUp:
+                summary: Sign, release the instructions and book the revisit
+                value:
+                  noteId: 6e7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a9b
+                  followUp:
+                    startAt: '2027-01-15T17:00:00Z'
+                    durationMinutes: 20
+      responses:
+        '200':
+          description: The finished visit. The `ETag` is the encounter's.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignAndFinishResult'
+              examples:
+                finished:
+                  summary: Finished
+                  value:
+                    encounter:
+                      id: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      status: finished
+                      class: AMB
+                      types:
+                        - text: Follow-up, 20 minutes
+                      reasons:
+                        - text: Follow-up on blood pressure
+                      appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                      facilityId: 8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e
+                      locationId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f
+                      timeZone: America/Los_Angeles
+                      startedAt: '2026-11-03T15:02:00Z'
+                      participants:
+                        - role: rendering
+                          practitionerId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                          displayName: Dr. Lowe58
+                      diagnoses:
+                        - id: 8a9b0c1d-2e3f-4a4b-9c5d-6e7f8a9b0c1d
+                          encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                          rank: 1
+                          code:
+                            system: http://hl7.org/fhir/sid/icd-10-cm
+                            code: I10
+                            display: Essential (primary) hypertension
+                          verificationStatus: confirmed
+                          entrySource: clinician
+                          recordedAt: '2026-11-03T15:20:00Z'
+                          recordedBy:
+                            id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                            displayName: Dr. Lowe58
+                      vitals:
+                        - id: 9b0c1d2e-3f4a-4b5c-8d6e-7f8a9b0c1d2e
+                          patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                          encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                          type: blood-pressure
+                          bloodPressure:
+                            systolic:
+                              value: 142
+                              unit: mm[Hg]
+                            diastolic:
+                              value: 88
+                              unit: mm[Hg]
+                          effectiveAt: '2026-11-03T15:06:00Z'
+                          status: final
+                          interpretation: H
+                          entrySource: clinician
+                          recordedAt: '2026-11-03T15:06:30Z'
+                      notes:
+                        - id: 6e7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a9b
+                          noteType:
+                            codings:
+                              - system: http://loinc.org
+                                code: 11506-3
+                                display: Progress note
+                          title: Progress note
+                          status: preliminary
+                          cosignStatus: not-required
+                          author:
+                            id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                            displayName: Dr. Lowe58
+                          aiAssisted: false
+                          updatedAt: '2026-11-03T15:24:00Z'
+                      createdAt: '2026-11-03T15:02:00Z'
+                      updatedAt: '2026-11-03T15:24:00Z'
+                    note:
+                      id: 6e7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a9b
+                      encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      noteType:
+                        codings:
+                          - system: http://loinc.org
+                            code: 11506-3
+                            display: Progress note
+                      title: Progress note
+                      status: final
+                      cosignStatus: not-required
+                      templateId: 1d2e3f4a-5b6c-4d7e-8f8a-9b0c1d2e3f4a
+                      author:
+                        id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                        displayName: Dr. Lowe58
+                      aiAssisted: false
+                      sections:
+                        - id: 2e3f4a5b-6c7d-4e8f-9a9b-0c1d2e3f4a5b
+                          code: 10154-3
+                          title: Chief complaint
+                          sequence: 1
+                          required: true
+                          text: Follow-up on blood pressure.
+                          entrySource: clinician
+                        - id: 3f4a5b6c-7d8e-4f9a-8b0c-1d2e3f4a5b6c
+                          code: 51847-2
+                          title: Assessment and plan
+                          sequence: 2
+                          required: true
+                          text: Hypertension, above goal. Continue current medication; recheck in 4 weeks.
+                          entrySource: clinician
+                        - id: 4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d
+                          code: 69730-0
+                          title: Patient instructions
+                          sequence: 3
+                          required: false
+                          text: Check your blood pressure at home twice a week and bring the log.
+                          entrySource: clinician
+                      addenda: []
+                      createdAt: '2026-11-03T15:10:00Z'
+                      updatedAt: '2026-11-03T15:24:00Z'
+                    followUp:
+                      interval:
+                        value: 3
+                        unit: month
+                      appointmentTypeId: 7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d
+                      providerId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      note: Recheck blood pressure.
+                      status: booked
+                      requestedBy: d0000000-0000-4000-8000-000000000004
+                      requestedAt: '2026-11-20T15:25:00Z'
+                    nextPatient:
+                      appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key header).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `notes:sign` or `encounters:close`, or the user isn't the note's author; with `followUp`, the role lacks `follow-ups:book` or the user isn't the visit's attending clinician); `break-glass-required` (a restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: '409. `invalid-state-transition` (a sign or close rule refuses: `errors` names each one, D73); `record-locked` (the note is already signed); `booking-conflict` (the follow-up time was just taken: nothing was signed); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+          description: '412. `precondition-failed` (the note changed since it was read: read it again).'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (the note isn't this visit's draft, or the follow-up breaks a booking rule; field code `invalid-reference` or `out-of-range`); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+          description: '428. `precondition-required` (no If-Match header: send the note''s ETag).'
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -29620,7 +30597,7 @@ components:
           - value
           - unit
     HistorySearchFilter:
-      description: 'The structured filter (D125): every listed condition must match. At least one item in all. The screen shows each item as an editable chip.'
+      description: 'The structured filter (D125): every listed condition must match. At least one condition, medication, lab or visit reason in all: age and legal sex narrow those and never stand alone (no list of every patient, D65). The screen shows each item as an editable chip.'
       type: object
       additionalProperties: false
       properties:
@@ -29661,6 +30638,24 @@ components:
         visitReasonsTo:
           $ref: '#/components/schemas/Date'
           description: Visits on or before this date, for `visitReasons`.
+          x-phi: none
+        ageFrom:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 130
+          description: Patients at least this old, in whole years on today's date in the clinic's time zone (D40), from the chart's date of birth.
+          x-phi: none
+        ageTo:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 130
+          description: Patients at most this old, in whole years, as for `ageFrom`. With both, `ageFrom` is at most `ageTo`.
+          x-phi: none
+        gender:
+          $ref: '#/components/schemas/AdministrativeGender'
+          description: The chart's legal sex (`Patient.gender`, administrative gender). A chart stored as `unknown` matches only `unknown`.
           x-phi: none
     HistorySearchRequest:
       description: A history search (D125).
@@ -33771,306 +34766,275 @@ components:
           maxLength: 500
           description: Why ("not needed after the results").
           x-phi: clinical
-    EncounterEnteredInError:
-      description: Body to mark an encounter entered in error (D14). The reason is stored in the Provenance record, never in a log.
+    FollowUpBooking:
+      description: 'The revisit the clinician books for their own visit (D136): always with the visit''s provider, at the visit''s facility; any other booking goes through the front desk (`POST /appointments`, D67).'
       type: object
       additionalProperties: false
       required:
-        - reason
+        - startAt
       properties:
-        reason:
-          type: string
-          maxLength: 500
-          minLength: 1
-          description: Why the record is wrong, e.g. "Recorded on the wrong patient." Required; shown in the audit trail.
-          x-phi: clinical
-    VitalEntry:
-      description: 'One vital sign to record. Give `value`, or `bloodPressure` for `blood-pressure`. Units are UCUM, accepted and stored **as entered** (D69): `body-weight` `kg`, `g` or `[lb_av]`; `body-height` and `head-circumference` `cm` or `[in_i]`; `body-temperature` `Cel` or `[degF]`; `blood-pressure` `mm[Hg]`; `heart-rate` and `respiratory-rate` `/min`; `oxygen-saturation` `%`; `bmi` `kg/m2`. Any other unit is `422`. Nothing is converted on save; screens convert for display.'
-      type: object
-      additionalProperties: false
-      required:
-        - type
-      properties:
-        type:
-          $ref: '#/components/schemas/VitalType'
-          description: Which vital sign.
-          x-phi: none
-        value:
-          $ref: '#/components/schemas/Quantity'
-          description: The value, in a unit allowed for this type.
-          x-phi: clinical
-        bloodPressure:
-          $ref: '#/components/schemas/BloodPressure'
-          description: For `blood-pressure` only.
-          x-phi: clinical
-    VitalsCreate:
-      description: Body to record vitals taken at one time. All entries are saved in one transaction, or none.
-      type: object
-      additionalProperties: false
-      required:
-        - entries
-      properties:
-        effectiveAt:
+        startAt:
           $ref: '#/components/schemas/Timestamp'
-          description: When they were measured. Defaults to now; never in the future.
-          x-phi: none
-        entries:
-          type: array
-          maxItems: 12
-          items:
-            $ref: '#/components/schemas/VitalEntry'
-          description: The vitals, at most one per type. An empty list is valid and records nothing (`201` with an empty `vitals`).
+          description: When, in UTC (shown in the facility's time zone, D40).
           x-phi: clinical
-    VitalsRecorded:
-      description: The vitals just recorded.
-      type: object
-      required:
-        - vitals
-      properties:
-        vitals:
-          type: array
-          maxItems: 12
-          items:
-            $ref: '#/components/schemas/Vital'
-          description: One per entry, in the order sent.
-          x-phi: clinical
-    VitalList:
-      description: A patient's vital signs, newest first (the trend view, FRS FR-ENC-03). Entered-in-error vitals are left out unless asked for.
-      type: object
-      required:
-        - items
-      properties:
-        items:
-          type: array
-          maxItems: 200
-          items:
-            $ref: '#/components/schemas/Vital'
-          description: The items on this page.
-          x-phi: clinical
-        nextCursor:
-          $ref: '#/components/schemas/Cursor'
-          description: Cursor for the next page. Absent on the last page.
-          x-phi: none
-    DiagnosisCreate:
-      description: 'Body to add a diagnosis to an encounter that is not signed, closed or entered in error (inventory #71).'
-      type: object
-      additionalProperties: false
-      required:
-        - code
-      properties:
-        code:
-          $ref: '#/components/schemas/Coding'
-          description: ICD-10-CM code; `system` must be `http://hl7.org/fhir/sid/icd-10-cm`. A non-billable (header) code is `422`.
-          x-phi: clinical
-        additionalCodings:
-          type: array
-          maxItems: 5
-          items:
-            $ref: '#/components/schemas/Coding'
-          description: Other codings, e.g. SNOMED CT.
-          x-phi: clinical
-        rank:
+        durationMinutes:
           type: integer
           format: int32
-          minimum: 1
-          maximum: 12
-          description: Order on the claim. Defaults to the next free rank; a taken rank moves the others down.
+          minimum: 5
+          maximum: 240
+          description: Length; default the visit type's.
           x-phi: none
+        appointmentTypeId:
+          $ref: '#/components/schemas/Id'
+          description: Visit type; default the follow-up request's, else the visit's.
+          x-phi: internal-id
+        reasonForVisit:
+          type: string
+          maxLength: 500
+          description: Why, for the schedule.
+          x-phi: clinical
+    FollowUpBooked:
+      description: A follow-up booked by the clinician (D136).
+      type: object
+      required:
+        - appointment
+        - followUp
+      properties:
+        appointment:
+          $ref: '#/components/schemas/Appointment'
+          description: The booked revisit.
+          x-phi: clinical
+        followUp:
+          $ref: '#/components/schemas/FollowUpRequest'
+          description: The follow-up request, now booked.
+          x-phi: clinical
+    AllergyReaction:
+      description: A reaction to the substance.
+      type: object
+      additionalProperties: false
+      required:
+        - manifestations
+      properties:
+        manifestations:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/CodeableConcept'
+          description: What happened, e.g. hives, SNOMED CT or text. Until the coding child tables land (after the demo), the server stores one coding per manifestation and answers `422` for more than one.
+          x-phi: clinical
+        severity:
+          type: string
+          enum:
+            - mild
+            - moderate
+            - severe
+          description: Severity.
+          x-phi: clinical
+        description:
+          type: string
+          maxLength: 1000
+          description: Free-text description.
+          x-phi: clinical
+        onsetDate:
+          $ref: '#/components/schemas/PartialDate'
+          description: 'When it happened. Until the database stores partial dates, only a full date (`YYYY-MM-DD`) is accepted: `YYYY` and `YYYY-MM` get `422`.'
+          x-phi: clinical
+    Allergy:
+      description: An allergy or intolerance (US Core AllergyIntolerance; FRS FR-PAT-03, FR-MED-01). The medications batch checks prescriptions against active, confirmed allergies.
+      type: object
+      required:
+        - id
+        - patientId
+        - code
+        - verificationStatus
+        - entrySource
+        - recordedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Allergy ID.
+          x-phi: internal-id
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient.
+          x-phi: internal-id
+        clinicalStatus:
+          type: string
+          enum:
+            - active
+            - inactive
+            - resolved
+          description: FHIR clinical status. Absent once entered in error (FHIR ait-2).
+          x-phi: clinical
         verificationStatus:
           type: string
           enum:
+            - unconfirmed
             - confirmed
+            - refuted
+            - entered-in-error
+          description: FHIR verification status.
+          x-phi: clinical
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: The encounter it was recorded in, if any.
+          x-phi: internal-id
+        code:
+          $ref: '#/components/schemas/CodeableConcept'
+          description: 'The substance: RxNorm for drugs, SNOMED CT for others, or text. A "no known allergies" statement uses SNOMED CT 716186003. Until the coding child tables land (after the demo), the server stores one coding per concept and answers `422` for more than one.'
+          x-phi: clinical
+        type:
+          type: string
+          enum:
+            - allergy
+            - intolerance
+          description: Allergy or intolerance.
+          x-phi: clinical
+        categories:
+          type: array
+          maxItems: 4
+          items:
+            type: string
+            enum:
+              - food
+              - medication
+              - environment
+              - biologic
+          description: Categories.
+          x-phi: clinical
+        criticality:
+          type: string
+          enum:
+            - low
+            - high
+            - unable-to-assess
+          description: Potential for a serious reaction.
+          x-phi: clinical
+        onsetDate:
+          $ref: '#/components/schemas/PartialDate'
+          description: 'When it started. Until the database stores partial dates, only a full date (`YYYY-MM-DD`) is accepted: `YYYY` and `YYYY-MM` get `422`.'
+          x-phi: clinical
+        reactions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/AllergyReaction'
+          description: Reactions.
+          x-phi: clinical
+        note:
+          type: string
+          maxLength: 2000
+          description: Free-text note.
+          x-phi: clinical
+        entrySource:
+          type: string
+          enum:
+            - clinician
+            - imported
+            - patient-reported
+            - ai-generated
+            - device
+            - interface
+          description: 'Where the record came from: entered by a clinician, imported, reported by the patient, generated by AI and verified, from a device, or from an interface. Read-only.'
+          x-phi: none
+        recordedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it was recorded. Read-only.
+          x-phi: none
+        recordedBy:
+          $ref: '#/components/schemas/ClinicianRef'
+          description: Who recorded it, when known. Read-only.
+          x-phi: none
+    Problem-2:
+      description: 'A problem-list entry: a Condition with category `problem-list-item`, separate from encounter diagnoses (FRS FR-PAT-03; US Core Condition Problems and Health Concerns).'
+      type: object
+      required:
+        - id
+        - patientId
+        - code
+        - verificationStatus
+        - entrySource
+        - recordedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Problem ID (the Condition).
+          x-phi: internal-id
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient.
+          x-phi: internal-id
+        code:
+          $ref: '#/components/schemas/CodeableConcept'
+          description: 'The problem: ICD-10-CM or SNOMED CT, or text.'
+          x-phi: clinical
+        clinicalStatus:
+          type: string
+          enum:
+            - active
+            - recurrence
+            - relapse
+            - inactive
+            - remission
+            - resolved
+          description: FHIR clinical status. Absent once entered in error (FHIR con-5).
+          x-phi: clinical
+        verificationStatus:
+          type: string
+          enum:
+            - unconfirmed
             - provisional
             - differential
-          description: Defaults to `confirmed`.
+            - confirmed
+            - refuted
+            - entered-in-error
+          description: FHIR verification status.
           x-phi: clinical
         onsetDate:
           $ref: '#/components/schemas/PartialDate'
           description: When it started, as far as known.
           x-phi: clinical
-    DiagnosisRemove:
-      description: 'Body to remove a diagnosis before the encounter is signed (inventory #72; D24). The diagnosis becomes entered-in-error with this reason in its Provenance, and its rank is freed.'
-      type: object
-      additionalProperties: false
-      required:
-        - reason
-      properties:
-        reason:
-          type: string
-          maxLength: 500
-          minLength: 1
-          description: Why it is removed, e.g. "Added to the wrong encounter."
+        abatementDate:
+          $ref: '#/components/schemas/PartialDate'
+          description: When it resolved or went into remission; only with `inactive`, `resolved` or `remission` (FHIR con-4).
           x-phi: clinical
-    DiagnosisEnteredInError:
-      description: Body to mark a diagnosis on a signed encounter entered in error (D14). The reason is stored in the Provenance record, never in a log.
-      type: object
-      additionalProperties: false
-      required:
-        - reason
-      properties:
-        reason:
+        note:
           type: string
-          maxLength: 500
-          minLength: 1
-          description: Why the record is wrong, e.g. "Recorded on the wrong patient." Required; shown in the audit trail.
+          maxLength: 2000
+          description: Free-text note.
           x-phi: clinical
-    CodeSystem:
-      description: 'Code system to search (#74): `icd-10-cm`, `snomed-ct`, `loinc`, `rxnorm` (drug search), `cpt` (placeholder codes until the AMA license, Q7), `hcpcs`, `cvx`.'
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: The encounter it was recorded in, if any.
+          x-phi: internal-id
+        entrySource:
+          type: string
+          enum:
+            - clinician
+            - imported
+            - patient-reported
+            - ai-generated
+            - device
+            - interface
+          description: 'Where the record came from: entered by a clinician, imported, reported by the patient, generated by AI and verified, from a device, or from an interface. Read-only.'
+          x-phi: none
+        recordedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When it was recorded. Read-only.
+          x-phi: none
+        recordedBy:
+          $ref: '#/components/schemas/ClinicianRef'
+          description: Who recorded it, when known. Read-only.
+          x-phi: none
+    VisitState:
+      description: 'Where the visit stands in the workspace (#635 W17): `waiting` (checked in or roomed), `in-consultation` (started), `wrapping-up` (the checklist was asked for), `done` (signed and finished).'
       type: string
       enum:
-        - icd-10-cm
-        - snomed-ct
-        - loinc
-        - rxnorm
-        - cpt
-        - hcpcs
-        - cvx
-    DrugIngredient:
-      description: An active ingredient of a drug (RxNorm term type IN or PIN).
-      type: object
-      required:
-        - rxcui
-        - name
-      properties:
-        rxcui:
-          type: string
-          maxLength: 16
-          description: The ingredient's RxNorm concept ID (RxCUI).
-          x-phi: none
-          pattern: ^[0-9]{1,16}$
-        name:
-          type: string
-          maxLength: 200
-          description: The ingredient's name.
-          x-phi: none
-    DrugDetails:
-      description: 'What the prescribing screen needs about a drug from RxNorm Current Prescribable Content (D97): only on `system=rxnorm` results.'
-      type: object
-      required:
-        - ingredients
-      properties:
-        strength:
-          type: string
-          maxLength: 200
-          description: The strength, as RxNorm writes it ("500 MG"; for combinations, each joined with " / ").
-          x-phi: none
-        doseForm:
-          type: string
-          maxLength: 100
-          description: The dose form ("Oral Capsule").
-          x-phi: none
-        route:
-          type: string
-          maxLength: 50
-          description: The route ("Oral"), from the dose form's route in RxNorm.
-          x-phi: none
-        ingredients:
-          type: array
-          minItems: 1
-          maxItems: 20
-          items:
-            $ref: '#/components/schemas/DrugIngredient'
-          description: The active ingredients, each with its RxCUI. The safety check matches allergies and duplicates on these (D97, D99).
-          x-phi: none
-        brandName:
-          type: string
-          maxLength: 200
-          description: For a branded product, the brand name. Absent for a generic.
-          x-phi: none
-        controlledSchedule:
-          type: string
-          maxLength: 4
-          description: For a controlled substance, its U.S. DEA schedule (`CII` to `CV`), so the screen can show it before signing (EPCS, Q19). Absent when the drug is not controlled. Loaded with the terminology (A53).
-          x-phi: none
-          enum:
-            - CII
-            - CIII
-            - CIV
-            - CV
-    CodeMatch:
-      description: A code that matches the search.
-      type: object
-      required:
-        - system
-        - code
-        - display
-      properties:
-        system:
-          type: string
-          maxLength: 255
-          format: uri
-          description: Canonical URI of the code system.
-          x-phi: none
-        code:
-          type: string
-          maxLength: 64
-          description: The code.
-          x-phi: none
-        display:
-          type: string
-          maxLength: 500
-          description: Display text.
-          x-phi: none
-        billable:
-          type: boolean
-          description: 'ICD-10-CM only: true for a billable (leaf) code.'
-          x-phi: none
-        drug:
-          $ref: '#/components/schemas/DrugDetails'
-          description: 'RxNorm only: strength, dose form, route, ingredients, brand and controlled-substance schedule.'
-          x-phi: none
-    CodeMatchList:
-      description: Matching codes, best match first. Reference data, not patient data.
-      type: object
-      required:
-        - items
-      properties:
-        items:
-          type: array
-          maxItems: 100
-          items:
-            $ref: '#/components/schemas/CodeMatch'
-          description: The items on this page.
-          x-phi: none
-        nextCursor:
-          $ref: '#/components/schemas/Cursor'
-          description: Cursor for the next page. Absent on the last page.
-          x-phi: none
-    NoteList:
-      description: 'The notes on an encounter, newest first (inventory #76).'
-      type: object
-      required:
-        - items
-      properties:
-        items:
-          type: array
-          maxItems: 100
-          items:
-            $ref: '#/components/schemas/NoteSummary'
-          description: The items on this page.
-          x-phi: clinical
-        nextCursor:
-          $ref: '#/components/schemas/Cursor'
-          description: Cursor for the next page. Absent on the last page.
-          x-phi: none
-    NoteCreate:
-      description: 'Body to start a note on an encounter (inventory #75). Give `templateId`, or `noteType` for a note without a template (one free-text section). The encounter moves to `in-progress` if it was earlier.'
-      type: object
-      additionalProperties: false
-      properties:
-        templateId:
-          $ref: '#/components/schemas/Id'
-          description: A practice or personal note template (`/note-templates`); its sections are copied in, with their default text.
-          x-phi: internal-id
-        noteType:
-          $ref: '#/components/schemas/CodeableConcept'
-          description: Note type, LOINC. Required without `templateId`; otherwise taken from the template.
-          x-phi: clinical
-        title:
-          type: string
-          maxLength: 300
-          description: Title. Defaults to the template's or the note type's name.
-          x-phi: clinical
+        - waiting
+        - in-consultation
+        - wrapping-up
+        - done
+      x-phi: none
     AiFeature:
       description: 'An AI feature with its own switch (FRS §3.4): `ambient-documentation` (AI-01: audio, transcript, note draft), `chart-summary` (AI-02 and the Copilot), `medication-assistance` (the Copilot''s medication explanations, D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). `history-search` (patient search by history, D125: the translation and the search). `assistant` (the assistant bubble, D128; set per role). An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68), so screens show an unknown value as it is.'
       type: string
@@ -34495,6 +35459,550 @@ components:
           $ref: '#/components/schemas/Timestamp'
           description: Last change.
           x-phi: none
+    VisitWorkspace:
+      description: One visit's workspace (#635 W17). Parts the role may not read are left out and named in `unavailable`.
+      type: object
+      required:
+        - encounter
+        - patient
+        - visitState
+        - telehealth
+        - counts
+        - unavailable
+      properties:
+        encounter:
+          $ref: '#/components/schemas/Encounter'
+          description: The encounter, with its diagnoses, vitals and notes summary.
+          x-phi: clinical
+        appointment:
+          $ref: '#/components/schemas/Appointment'
+          description: Its appointment; absent for an unscheduled encounter.
+          x-phi: clinical
+        patient:
+          $ref: '#/components/schemas/PatientSummary'
+          description: The patient banner's summary.
+          x-phi: identifier
+        allergies:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Allergy'
+          description: Active allergies; absent when unavailable.
+          x-phi: clinical
+        problems:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Problem-2'
+          description: Active problems; absent when unavailable.
+          x-phi: clinical
+        visitState:
+          $ref: '#/components/schemas/VisitState'
+          x-phi: none
+        waitingSince:
+          $ref: '#/components/schemas/Timestamp'
+          description: 'When the patient checked in, or was roomed if later: the banner''s wait.'
+          x-phi: clinical
+        consultationStartedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 'When Start consultation was pressed: the visit timer. Absent before.'
+          x-phi: clinical
+        roomName:
+          type: string
+          maxLength: 100
+          description: The room the patient is in, as the clinic names it.
+          x-phi: none
+        telehealth:
+          type: boolean
+          description: True for a video visit (D134).
+          x-phi: clinical
+        videoVisitId:
+          $ref: '#/components/schemas/Id'
+          description: The video visit started with the consultation (telehealth only); its join link comes from the video-visit endpoints.
+          x-phi: internal-id
+        draftNote:
+          $ref: '#/components/schemas/Note'
+          description: The visit's current draft note; absent when there is none.
+          x-phi: clinical
+        followUp:
+          $ref: '#/components/schemas/FollowUpRequest'
+          description: The follow-up request; absent when none was asked for.
+          x-phi: clinical
+        counts:
+          type: object
+          additionalProperties: false
+          description: Badges for the side panels; a count the role may not read is left out.
+          x-phi: clinical
+          properties:
+            resultsToReview:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 9999
+              description: Results for this patient waiting for the clinician.
+              x-phi: clinical
+            openCareGaps:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 9999
+              description: Open care gaps as of the visit day (D127).
+              x-phi: clinical
+            unsignedOrders:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 9999
+              description: This visit's draft orders.
+              x-phi: clinical
+            draftPrescriptions:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 9999
+              description: This visit's draft prescriptions.
+              x-phi: clinical
+        unavailable:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          description: Parts left out because the role may not read them.
+          items:
+            type: string
+            enum:
+              - appointment
+              - allergies
+              - problems
+              - draftNote
+              - followUp
+              - resultsToReview
+              - openCareGaps
+              - unsignedOrders
+              - draftPrescriptions
+          x-phi: none
+    ConsultationStart:
+      description: Starting the consultation (#635 W17).
+      type: object
+      additionalProperties: false
+      properties:
+        ambientDictation:
+          type: boolean
+          default: false
+          description: Offer ambient dictation as the visit opens (D126; the screen asks for recording consent as today).
+          x-phi: none
+        roomLocationId:
+          $ref: '#/components/schemas/Id'
+          description: Only when the patient is seen in another room than the one recorded at rooming.
+          x-phi: internal-id
+    WrapUpItem:
+      description: One thing left before Sign & finish.
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - blocking
+        - message
+      properties:
+        kind:
+          type: string
+          enum:
+            - no-draft-note
+            - other-draft-open
+            - note-section-empty
+            - ai-suggestion-undecided
+            - no-diagnosis
+            - unsigned-orders
+            - draft-prescriptions
+            - no-instructions
+            - no-follow-up
+            - consent-missing
+          description: What it is.
+          x-phi: none
+        blocking:
+          type: boolean
+          description: True when Sign & finish refuses until it is settled.
+          x-phi: none
+        message:
+          type: string
+          maxLength: 200
+          description: A short line for the checklist.
+          x-phi: none
+        recordId:
+          $ref: '#/components/schemas/Id'
+          description: The record it is about, when there is one (a note, order or prescription).
+          x-phi: internal-id
+    WrapUpChecklist:
+      description: What still stands between the visit and Sign & finish (#635 W17).
+      type: object
+      additionalProperties: false
+      required:
+        - visitState
+        - canSignAndFinish
+        - items
+      properties:
+        visitState:
+          $ref: '#/components/schemas/VisitState'
+          x-phi: none
+        canSignAndFinish:
+          type: boolean
+          description: True when no item blocks.
+          x-phi: none
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/WrapUpItem'
+          description: The items, blocking ones first.
+          x-phi: none
+    SignAndFinish:
+      description: 'Sign & finish (#635 W17): the note to sign, and optionally the revisit to book.'
+      type: object
+      additionalProperties: false
+      required:
+        - noteId
+      properties:
+        noteId:
+          $ref: '#/components/schemas/Id'
+          description: The visit's draft note; If-Match carries its ETag.
+          x-phi: internal-id
+        followUp:
+          $ref: '#/components/schemas/FollowUpBooking'
+          description: Book the revisit in the same transaction (D136; needs `follow-ups:book` and the attending clinician).
+          x-phi: clinical
+    SignAndFinishResult:
+      description: The finished visit (#635 W17).
+      type: object
+      required:
+        - encounter
+        - note
+      properties:
+        encounter:
+          $ref: '#/components/schemas/Encounter'
+          description: The finished encounter.
+          x-phi: clinical
+        note:
+          $ref: '#/components/schemas/Note'
+          description: The signed note.
+          x-phi: clinical
+        followUp:
+          $ref: '#/components/schemas/FollowUpRequest'
+          description: The follow-up request, when there is one.
+          x-phi: clinical
+        nextPatient:
+          type: object
+          additionalProperties: false
+          required:
+            - appointmentId
+            - patientId
+          description: The next waiting patient of the clinician's day, for the waiting list to highlight; absent when nobody is waiting.
+          x-phi: internal-id
+          properties:
+            appointmentId:
+              $ref: '#/components/schemas/Id'
+              x-phi: internal-id
+            patientId:
+              $ref: '#/components/schemas/Id'
+              x-phi: internal-id
+    EncounterEnteredInError:
+      description: Body to mark an encounter entered in error (D14). The reason is stored in the Provenance record, never in a log.
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          minLength: 1
+          description: Why the record is wrong, e.g. "Recorded on the wrong patient." Required; shown in the audit trail.
+          x-phi: clinical
+    VitalEntry:
+      description: 'One vital sign to record. Give `value`, or `bloodPressure` for `blood-pressure`. Units are UCUM, accepted and stored **as entered** (D69): `body-weight` `kg`, `g` or `[lb_av]`; `body-height` and `head-circumference` `cm` or `[in_i]`; `body-temperature` `Cel` or `[degF]`; `blood-pressure` `mm[Hg]`; `heart-rate` and `respiratory-rate` `/min`; `oxygen-saturation` `%`; `bmi` `kg/m2`. Any other unit is `422`. Nothing is converted on save; screens convert for display.'
+      type: object
+      additionalProperties: false
+      required:
+        - type
+      properties:
+        type:
+          $ref: '#/components/schemas/VitalType'
+          description: Which vital sign.
+          x-phi: none
+        value:
+          $ref: '#/components/schemas/Quantity'
+          description: The value, in a unit allowed for this type.
+          x-phi: clinical
+        bloodPressure:
+          $ref: '#/components/schemas/BloodPressure'
+          description: For `blood-pressure` only.
+          x-phi: clinical
+    VitalsCreate:
+      description: Body to record vitals taken at one time. All entries are saved in one transaction, or none.
+      type: object
+      additionalProperties: false
+      required:
+        - entries
+      properties:
+        effectiveAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When they were measured. Defaults to now; never in the future.
+          x-phi: none
+        entries:
+          type: array
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/VitalEntry'
+          description: The vitals, at most one per type. An empty list is valid and records nothing (`201` with an empty `vitals`).
+          x-phi: clinical
+    VitalsRecorded:
+      description: The vitals just recorded.
+      type: object
+      required:
+        - vitals
+      properties:
+        vitals:
+          type: array
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/Vital'
+          description: One per entry, in the order sent.
+          x-phi: clinical
+    VitalList:
+      description: A patient's vital signs, newest first (the trend view, FRS FR-ENC-03). Entered-in-error vitals are left out unless asked for.
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Vital'
+          description: The items on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    DiagnosisCreate:
+      description: 'Body to add a diagnosis to an encounter that is not signed, closed or entered in error (inventory #71).'
+      type: object
+      additionalProperties: false
+      required:
+        - code
+      properties:
+        code:
+          $ref: '#/components/schemas/Coding'
+          description: ICD-10-CM code; `system` must be `http://hl7.org/fhir/sid/icd-10-cm`. A non-billable (header) code is `422`.
+          x-phi: clinical
+        additionalCodings:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/Coding'
+          description: Other codings, e.g. SNOMED CT.
+          x-phi: clinical
+        rank:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 12
+          description: Order on the claim. Defaults to the next free rank; a taken rank moves the others down.
+          x-phi: none
+        verificationStatus:
+          type: string
+          enum:
+            - confirmed
+            - provisional
+            - differential
+          description: Defaults to `confirmed`.
+          x-phi: clinical
+        onsetDate:
+          $ref: '#/components/schemas/PartialDate'
+          description: When it started, as far as known.
+          x-phi: clinical
+    DiagnosisRemove:
+      description: 'Body to remove a diagnosis before the encounter is signed (inventory #72; D24). The diagnosis becomes entered-in-error with this reason in its Provenance, and its rank is freed.'
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          minLength: 1
+          description: Why it is removed, e.g. "Added to the wrong encounter."
+          x-phi: clinical
+    DiagnosisEnteredInError:
+      description: Body to mark a diagnosis on a signed encounter entered in error (D14). The reason is stored in the Provenance record, never in a log.
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          minLength: 1
+          description: Why the record is wrong, e.g. "Recorded on the wrong patient." Required; shown in the audit trail.
+          x-phi: clinical
+    CodeSystem:
+      description: 'Code system to search (#74): `icd-10-cm`, `snomed-ct`, `loinc`, `rxnorm` (drug search), `cpt` (placeholder codes until the AMA license, Q7), `hcpcs`, `cvx`.'
+      type: string
+      enum:
+        - icd-10-cm
+        - snomed-ct
+        - loinc
+        - rxnorm
+        - cpt
+        - hcpcs
+        - cvx
+    DrugIngredient:
+      description: An active ingredient of a drug (RxNorm term type IN or PIN).
+      type: object
+      required:
+        - rxcui
+        - name
+      properties:
+        rxcui:
+          type: string
+          maxLength: 16
+          description: The ingredient's RxNorm concept ID (RxCUI).
+          x-phi: none
+          pattern: ^[0-9]{1,16}$
+        name:
+          type: string
+          maxLength: 200
+          description: The ingredient's name.
+          x-phi: none
+    DrugDetails:
+      description: 'What the prescribing screen needs about a drug from RxNorm Current Prescribable Content (D97): only on `system=rxnorm` results.'
+      type: object
+      required:
+        - ingredients
+      properties:
+        strength:
+          type: string
+          maxLength: 200
+          description: The strength, as RxNorm writes it ("500 MG"; for combinations, each joined with " / ").
+          x-phi: none
+        doseForm:
+          type: string
+          maxLength: 100
+          description: The dose form ("Oral Capsule").
+          x-phi: none
+        route:
+          type: string
+          maxLength: 50
+          description: The route ("Oral"), from the dose form's route in RxNorm.
+          x-phi: none
+        ingredients:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/DrugIngredient'
+          description: The active ingredients, each with its RxCUI. The safety check matches allergies and duplicates on these (D97, D99).
+          x-phi: none
+        brandName:
+          type: string
+          maxLength: 200
+          description: For a branded product, the brand name. Absent for a generic.
+          x-phi: none
+        controlledSchedule:
+          type: string
+          maxLength: 4
+          description: For a controlled substance, its U.S. DEA schedule (`CII` to `CV`), so the screen can show it before signing (EPCS, Q19). Absent when the drug is not controlled. Loaded with the terminology (A53).
+          x-phi: none
+          enum:
+            - CII
+            - CIII
+            - CIV
+            - CV
+    CodeMatch:
+      description: A code that matches the search.
+      type: object
+      required:
+        - system
+        - code
+        - display
+      properties:
+        system:
+          type: string
+          maxLength: 255
+          format: uri
+          description: Canonical URI of the code system.
+          x-phi: none
+        code:
+          type: string
+          maxLength: 64
+          description: The code.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 500
+          description: Display text.
+          x-phi: none
+        billable:
+          type: boolean
+          description: 'ICD-10-CM only: true for a billable (leaf) code.'
+          x-phi: none
+        drug:
+          $ref: '#/components/schemas/DrugDetails'
+          description: 'RxNorm only: strength, dose form, route, ingredients, brand and controlled-substance schedule.'
+          x-phi: none
+    CodeMatchList:
+      description: Matching codes, best match first. Reference data, not patient data.
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CodeMatch'
+          description: The items on this page.
+          x-phi: none
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    NoteList:
+      description: 'The notes on an encounter, newest first (inventory #76).'
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/NoteSummary'
+          description: The items on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    NoteCreate:
+      description: 'Body to start a note on an encounter (inventory #75). Give `templateId`, or `noteType` for a note without a template (one free-text section). The encounter moves to `in-progress` if it was earlier.'
+      type: object
+      additionalProperties: false
+      properties:
+        templateId:
+          $ref: '#/components/schemas/Id'
+          description: A practice or personal note template (`/note-templates`); its sections are copied in, with their default text.
+          x-phi: internal-id
+        noteType:
+          $ref: '#/components/schemas/CodeableConcept'
+          description: Note type, LOINC. Required without `templateId`; otherwise taken from the template.
+          x-phi: clinical
+        title:
+          type: string
+          maxLength: 300
+          description: Title. Defaults to the template's or the note type's name.
+          x-phi: clinical
     NoteSectionText:
       description: New text for one section.
       type: object
@@ -35247,87 +36755,6 @@ components:
         partial:
           type: boolean
           description: True when some rules were not run because the caller may not read their inputs.
-          x-phi: none
-    Problem-2:
-      description: 'A problem-list entry: a Condition with category `problem-list-item`, separate from encounter diagnoses (FRS FR-PAT-03; US Core Condition Problems and Health Concerns).'
-      type: object
-      required:
-        - id
-        - patientId
-        - code
-        - verificationStatus
-        - entrySource
-        - recordedAt
-      properties:
-        id:
-          $ref: '#/components/schemas/Id'
-          description: Problem ID (the Condition).
-          x-phi: internal-id
-        patientId:
-          $ref: '#/components/schemas/Id'
-          description: The patient.
-          x-phi: internal-id
-        code:
-          $ref: '#/components/schemas/CodeableConcept'
-          description: 'The problem: ICD-10-CM or SNOMED CT, or text.'
-          x-phi: clinical
-        clinicalStatus:
-          type: string
-          enum:
-            - active
-            - recurrence
-            - relapse
-            - inactive
-            - remission
-            - resolved
-          description: FHIR clinical status. Absent once entered in error (FHIR con-5).
-          x-phi: clinical
-        verificationStatus:
-          type: string
-          enum:
-            - unconfirmed
-            - provisional
-            - differential
-            - confirmed
-            - refuted
-            - entered-in-error
-          description: FHIR verification status.
-          x-phi: clinical
-        onsetDate:
-          $ref: '#/components/schemas/PartialDate'
-          description: When it started, as far as known.
-          x-phi: clinical
-        abatementDate:
-          $ref: '#/components/schemas/PartialDate'
-          description: When it resolved or went into remission; only with `inactive`, `resolved` or `remission` (FHIR con-4).
-          x-phi: clinical
-        note:
-          type: string
-          maxLength: 2000
-          description: Free-text note.
-          x-phi: clinical
-        encounterId:
-          $ref: '#/components/schemas/Id'
-          description: The encounter it was recorded in, if any.
-          x-phi: internal-id
-        entrySource:
-          type: string
-          enum:
-            - clinician
-            - imported
-            - patient-reported
-            - ai-generated
-            - device
-            - interface
-          description: 'Where the record came from: entered by a clinician, imported, reported by the patient, generated by AI and verified, from a device, or from an interface. Read-only.'
-          x-phi: none
-        recordedAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: When it was recorded. Read-only.
-          x-phi: none
-        recordedBy:
-          $ref: '#/components/schemas/ClinicianRef'
-          description: Who recorded it, when known. Read-only.
           x-phi: none
     ProblemList:
       description: 'A patient''s problem list (inventory #90). Entered-in-error problems are left out unless asked for.'
@@ -36144,143 +37571,6 @@ components:
           maxLength: 500
           description: What happened (for example the appointment date). Required to cancel.
           x-phi: clinical
-    AllergyReaction:
-      description: A reaction to the substance.
-      type: object
-      additionalProperties: false
-      required:
-        - manifestations
-      properties:
-        manifestations:
-          type: array
-          maxItems: 10
-          items:
-            $ref: '#/components/schemas/CodeableConcept'
-          description: What happened, e.g. hives, SNOMED CT or text. Until the coding child tables land (after the demo), the server stores one coding per manifestation and answers `422` for more than one.
-          x-phi: clinical
-        severity:
-          type: string
-          enum:
-            - mild
-            - moderate
-            - severe
-          description: Severity.
-          x-phi: clinical
-        description:
-          type: string
-          maxLength: 1000
-          description: Free-text description.
-          x-phi: clinical
-        onsetDate:
-          $ref: '#/components/schemas/PartialDate'
-          description: 'When it happened. Until the database stores partial dates, only a full date (`YYYY-MM-DD`) is accepted: `YYYY` and `YYYY-MM` get `422`.'
-          x-phi: clinical
-    Allergy:
-      description: An allergy or intolerance (US Core AllergyIntolerance; FRS FR-PAT-03, FR-MED-01). The medications batch checks prescriptions against active, confirmed allergies.
-      type: object
-      required:
-        - id
-        - patientId
-        - code
-        - verificationStatus
-        - entrySource
-        - recordedAt
-      properties:
-        id:
-          $ref: '#/components/schemas/Id'
-          description: Allergy ID.
-          x-phi: internal-id
-        patientId:
-          $ref: '#/components/schemas/Id'
-          description: The patient.
-          x-phi: internal-id
-        clinicalStatus:
-          type: string
-          enum:
-            - active
-            - inactive
-            - resolved
-          description: FHIR clinical status. Absent once entered in error (FHIR ait-2).
-          x-phi: clinical
-        verificationStatus:
-          type: string
-          enum:
-            - unconfirmed
-            - confirmed
-            - refuted
-            - entered-in-error
-          description: FHIR verification status.
-          x-phi: clinical
-        encounterId:
-          $ref: '#/components/schemas/Id'
-          description: The encounter it was recorded in, if any.
-          x-phi: internal-id
-        code:
-          $ref: '#/components/schemas/CodeableConcept'
-          description: 'The substance: RxNorm for drugs, SNOMED CT for others, or text. A "no known allergies" statement uses SNOMED CT 716186003. Until the coding child tables land (after the demo), the server stores one coding per concept and answers `422` for more than one.'
-          x-phi: clinical
-        type:
-          type: string
-          enum:
-            - allergy
-            - intolerance
-          description: Allergy or intolerance.
-          x-phi: clinical
-        categories:
-          type: array
-          maxItems: 4
-          items:
-            type: string
-            enum:
-              - food
-              - medication
-              - environment
-              - biologic
-          description: Categories.
-          x-phi: clinical
-        criticality:
-          type: string
-          enum:
-            - low
-            - high
-            - unable-to-assess
-          description: Potential for a serious reaction.
-          x-phi: clinical
-        onsetDate:
-          $ref: '#/components/schemas/PartialDate'
-          description: 'When it started. Until the database stores partial dates, only a full date (`YYYY-MM-DD`) is accepted: `YYYY` and `YYYY-MM` get `422`.'
-          x-phi: clinical
-        reactions:
-          type: array
-          maxItems: 10
-          items:
-            $ref: '#/components/schemas/AllergyReaction'
-          description: Reactions.
-          x-phi: clinical
-        note:
-          type: string
-          maxLength: 2000
-          description: Free-text note.
-          x-phi: clinical
-        entrySource:
-          type: string
-          enum:
-            - clinician
-            - imported
-            - patient-reported
-            - ai-generated
-            - device
-            - interface
-          description: 'Where the record came from: entered by a clinician, imported, reported by the patient, generated by AI and verified, from a device, or from an interface. Read-only.'
-          x-phi: none
-        recordedAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: When it was recorded. Read-only.
-          x-phi: none
-        recordedBy:
-          $ref: '#/components/schemas/ClinicianRef'
-          description: Who recorded it, when known. Read-only.
-          x-phi: none
     AllergyList:
       description: 'A patient''s allergies (inventory #94). Entered-in-error ones are left out unless asked for.'
       type: object
@@ -38494,13 +39784,14 @@ components:
           x-phi: none
         roles:
           type: array
+          minItems: 1
           maxItems: 12
           uniqueItems: true
           items:
             type: string
             pattern: ^[A-Z]{2,4}$
             maxLength: 4
-          description: The roles to turn the feature on for (D125, D128). For `history-search` and `assistant`; when absent the current roles are kept. A role left out is off for it; the server enforces it on every request.
+          description: The roles to turn the feature on for (D125, D128). For `history-search` and `assistant`; when absent the current roles are kept. At least one role (to turn the feature off for everyone, set `enabled` to false, with a reason). A role left out is off for it; the server enforces it on every request.
           x-phi: none
     AiSettingsUpdate:
       description: 'Body to change the AI settings (inventory #115). Features left out keep their setting.'

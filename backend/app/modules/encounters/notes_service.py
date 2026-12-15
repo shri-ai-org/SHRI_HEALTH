@@ -273,9 +273,34 @@ async def update(db: AsyncSession, repo: EncounterRepository, nrepo: NoteReposit
 
 
 # ---------------------------------------------------------------------------------------- sign
+async def signing_errors(db: AsyncSession, nrepo: NoteRepository, note: NoteHead
+                         ) -> list[dict[str, str]]:
+    """What signNote refuses in the note's text: an empty required section, and an AI section
+    the clinician hasn't decided on (D70). Shared with the visit workspace's checklist."""
+    errors = []
+    for i, s in enumerate(await nrepo.sections(db, note)):
+        if s.required and not s.text.strip():
+            errors.append(field_error("body", f"/sections/{i}/text", "required"))
+        if s.ai_decision is not None and s.ai_decision not in ("accepted", "edited", "rejected"):
+            errors.append(field_error("body", f"/sections/{i}/aiDecision", "required"))
+    return errors
+
+
 async def sign(db: AsyncSession, repo: EncounterRepository, nrepo: NoteRepository,
                store: FhirStore, check: ChartCheck, user: CurrentUser, note_id: UUID,
                if_match: str | None, name_patient: NamePatient) -> Versioned[nschemas.Note]:
+    """signNote, then the commit."""
+    note = await sign_in_transaction(db, repo, nrepo, store, check, user, note_id, if_match)
+    name_patient(note.patient_id)
+    await db.commit()
+    return await nrepo.get(db, note_id)
+
+
+async def sign_in_transaction(db: AsyncSession, repo: EncounterRepository, nrepo: NoteRepository,
+                              store: FhirStore, check: ChartCheck, user: CurrentUser,
+                              note_id: UUID, if_match: str | None) -> NoteHead:
+    """signNote's rules and write in the caller's transaction, without the commit: Sign & finish
+    (W17) signs, books and closes together."""
     version = if_match_version(if_match)
     note, encounter = await _note(db, nrepo, repo, check, user, note_id)
     author = await _author(db, nrepo, user, note)
@@ -283,12 +308,7 @@ async def sign(db: AsyncSession, repo: EncounterRepository, nrepo: NoteRepositor
     locked = await _locked_version(db, nrepo, note_id, version)
     if locked.status != "preliminary":
         raise _state(locked.status)
-    errors = []
-    for i, s in enumerate(await nrepo.sections(db, locked)):
-        if s.required and not s.text.strip():
-            errors.append(field_error("body", f"/sections/{i}/text", "required"))
-        if s.ai_decision is not None and s.ai_decision not in ("accepted", "edited", "rejected"):
-            errors.append(field_error("body", f"/sections/{i}/aiDecision", "required"))
+    errors = await signing_errors(db, nrepo, locked)
     if errors:
         raise business_rule(errors)
     cosigner = await nrepo.cosigner(db, author, encounter.facility_id)
@@ -308,9 +328,7 @@ async def sign(db: AsyncSession, repo: EncounterRepository, nrepo: NoteRepositor
                   {"encounterId": str(note.encounter_id),
                    "cosignStatus": "pending" if cosigner else "not-required"},
                   facility_id=encounter.facility_id, patient_id=note.patient_id)
-    name_patient(note.patient_id)
-    await db.commit()
-    return await nrepo.get(db, note_id)
+    return note
 
 
 # ------------------------------------------------------------------------------------ addendum
@@ -385,40 +403,52 @@ async def enter_in_error(db: AsyncSession, repo: EncounterRepository, nrepo: Not
 
 
 # --------------------------------------------------------------------------------------- close
-async def close(db: AsyncSession, repo: EncounterRepository, nrepo: NoteRepository,
-                drepo: DiagnosisRepository, store: FhirStore, check: ChartCheck,
-                user: CurrentUser, encounter_id: UUID, name_patient: NamePatient
-                ) -> Versioned[schemas.Encounter]:
-    """closeEncounter with the Q22 default (D73). A visit opened at check-in (it has an
-    appointment) is billable and needs a diagnosis; an unscheduled one (telephone,
+async def closing_errors(db: AsyncSession, nrepo: NoteRepository, drepo: DiagnosisRepository,
+                         encounter: EncounterHead) -> list[dict[str, str]]:
+    """What closeEncounter refuses with the Q22 default (D73). A visit opened at check-in (it
+    has an appointment) is billable and needs a diagnosis; an unscheduled one (telephone,
     documentation-only, D16) does not. A pending co-signature never blocks (A29)."""
-    head = await readable(db, repo, check, user, encounter_id)
-    locked = await repo.head(db, encounter_id, lock=True)
-    if locked.status != "in-progress":
-        raise _state(locked.status)
-    counts = await nrepo.counts(db, encounter_id)
+    counts = await nrepo.counts(db, encounter.id)
     errors = []
     if counts.signed == 0:
         errors.append(field_error("body", "/notes", "required"))
     if counts.drafts > 0:
         errors.append(field_error("body", "/notes", "not-allowed-value"))
-    if locked.appointment_id is not None and not await drepo.live(db, encounter_id):
+    if encounter.appointment_id is not None and not await drepo.live(db, encounter.id):
         errors.append(field_error("body", "/diagnoses", "required"))
+    return errors
+
+
+async def close(db: AsyncSession, repo: EncounterRepository, nrepo: NoteRepository,
+                drepo: DiagnosisRepository, store: FhirStore, check: ChartCheck,
+                user: CurrentUser, encounter_id: UUID, name_patient: NamePatient
+                ) -> Versioned[schemas.Encounter]:
+    """closeEncounter (``closing_errors``'s rules), then the commit."""
+    head = await readable(db, repo, check, user, encounter_id)
+    locked = await repo.head(db, encounter_id, lock=True)
+    if locked.status != "in-progress":
+        raise _state(locked.status)
+    errors = await closing_errors(db, nrepo, drepo, locked)
     if errors:
         raise business_rule(errors)
-    try:
-        await store.set_encounter_status(db, encounter_id, "finished")
-    except InvalidTransition as done:
-        raise _state(done.current_state) from done
-    subject = f"encounter/{encounter_id}"
-    await publish(db, "encounter.closed", subject, {"patientId": str(head.patient_id)},
-                  facility_id=head.facility_id, patient_id=head.patient_id)
-    await publish(db, "encounter.status-changed", subject, {"status": "finished"},
-                  facility_id=head.facility_id, patient_id=head.patient_id)
+    await finish_in_transaction(db, store, head)
     name_patient(head.patient_id)
     await db.commit()
     return await repo.get(db, encounter_id, signed_notes_only=signed_notes_only(user))
 
+
+async def finish_in_transaction(db: AsyncSession, store: FhirStore, head: EncounterHead) -> None:
+    """``in-progress`` → ``finished`` with its events, in the caller's transaction. The caller
+    holds the encounter's lock and has checked ``closing_errors``."""
+    try:
+        await store.set_encounter_status(db, head.id, "finished")
+    except InvalidTransition as done:
+        raise _state(done.current_state) from done
+    subject = f"encounter/{head.id}"
+    await publish(db, "encounter.closed", subject, {"patientId": str(head.patient_id)},
+                  facility_id=head.facility_id, patient_id=head.patient_id)
+    await publish(db, "encounter.status-changed", subject, {"status": "finished"},
+                  facility_id=head.facility_id, patient_id=head.patient_id)
 
 
 # ------------------------------------------------------------------------------------- co-sign

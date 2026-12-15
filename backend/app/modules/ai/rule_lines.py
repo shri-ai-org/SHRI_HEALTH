@@ -183,6 +183,7 @@ def care_gap_lines(result: Any, patient_id: UUID) -> RuleLines:
     _same_patient(found.patient_id, patient_id)
     lines: list[ChartLine] = []
     rule_ids: list[str | None] = []
+    due: list[date | None] = []
     for gap in found.gaps:
         if gap.status == "met":
             continue
@@ -199,13 +200,16 @@ def care_gap_lines(result: Any, patient_id: UUID) -> RuleLines:
                   else SourceRef("Patient", patient_id))
         lines.append(ChartLine(text, source, f"Care-gap rule: {gap.title}"[:_LABEL_MAX]))
         rule_ids.append(gap.rule_id)
+        due.append(gap.next_due_date)
     if not lines:
         line, rule = _care_gaps_checked(found, patient_id)
         lines.append(line)
         rule_ids.append(rule)
+        due.append(None)
     unavailable = (("some care-gap rules (their records are not readable by this user)",)
                    if found.partial else ())
-    return RuleLines(lines=tuple(lines), rule_ids=tuple(rule_ids), unavailable=unavailable)
+    return RuleLines(lines=tuple(lines), rule_ids=tuple(rule_ids), unavailable=unavailable,
+                     due=tuple(due))
 
 
 def medication_alert_lines(result: Any, patient_id: UUID,
@@ -304,7 +308,8 @@ def _care_gaps_checked(found: CareGapList, patient_id: UUID) -> tuple[ChartLine,
 def merge(*parts: RuleLines) -> RuleLines:
     return RuleLines(lines=tuple(line for p in parts for line in p.lines),
                      rule_ids=tuple(r for p in parts for r in p.rule_ids),
-                     unavailable=tuple(u for p in parts for u in p.unavailable))
+                     unavailable=tuple(u for p in parts for u in p.unavailable),
+                     due=tuple(d for p in parts for d in p.due_dates()))
 
 
 # --------------------------------------------------------------------------- the reader

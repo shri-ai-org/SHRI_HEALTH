@@ -10,7 +10,7 @@ import { ChevronRight, CircleHelp, Sparkles } from 'lucide-react'
 import type { ReactNode, Ref } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import type { AiSourceLink, AnswerBlock, AnswerLink, AssistantAnswer, SuggestedAction } from '../../../../src/api/generated/model'
+import type { AiSourceLink, AnswerBlock, AnswerLink, AssistantAnswer, HistorySearchFilter, SuggestedAction } from '../../../../src/api/generated/model'
 import { actionView, routeForAnswerLink, seriesFromLabTrend, shownBlocks, type ActionView } from '../../../shri-health/copilot'
 import { labOrdersOn } from '../../../shri-health/labOrders'
 import { cn } from '../lib/cn'
@@ -159,6 +159,14 @@ function Block({ b, prescriber, encounterId, onOpen, onSource }: { b: AnswerBloc
   }
 }
 
+/** The clinical criteria the history search runs on (#580); age, sex and the "can't search yet"
+ *  terms alone search nothing. */
+function searchable(f: HistorySearchFilter): boolean {
+  return Boolean(f.conditions?.length || f.medications?.length || f.labs?.length || f.visitReasons?.length)
+}
+const searchFailed = (unavailable: string[]) => unavailable.some((u) => u.startsWith('history search'))
+const NOTHING_SEARCHABLE = 'Nothing here can be searched yet. To search, add a condition, medicine, lab result or visit reason.'
+
 export function AnswerBlocks({ answer, prescriber, focusRef }: { answer: AssistantAnswer; prescriber: boolean; focusRef?: Ref<HTMLDivElement> }) {
   const navigate = useNavigate()
   const blocks = shownBlocks(answer)
@@ -181,8 +189,11 @@ export function AnswerBlocks({ answer, prescriber, focusRef }: { answer: Assista
       ) : (
         blocks.map((b, i) => <Block key={i} b={b} prescriber={prescriber} encounterId={answer.encounterId} onOpen={navigate} onSource={onSource} />)
       )}
-      {/* A history search that found nobody says so, and how to widen it (Vimal on #85, 8 Dec). */}
-      {searched && !blocks.some((b) => b.type === 'patients') && <p className="text-[13px] text-sh-text-2">{noMatchesText(searched.filter ?? {})}</p>}
+      {/* A history search that found nobody says so, and how to widen it (Vimal on #85, 8 Dec).
+          Only after a search ran: with nothing searchable, or a search that failed, nobody was looked for. */}
+      {searched && !blocks.some((b) => b.type === 'patients') && !searchFailed(answer.unavailable) && (
+        <p className="text-[13px] text-sh-text-2">{searchable(searched.filter ?? {}) ? noMatchesText(searched.filter ?? {}) : NOTHING_SEARCHABLE}</p>
+      )}
       {/* Parts the doctor may not read, or that have no source yet, are named, never guessed. */}
       {answer.unavailable.length > 0 && <p className="text-[12px] text-sh-text-3">Not included: {answer.unavailable.join(', ')}.</p>}
       {answer.insufficientEvidence && blocks.length > 0 && (

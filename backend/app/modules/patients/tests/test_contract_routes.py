@@ -47,7 +47,9 @@ PRE_REGISTRATION = frozenset({
     "acceptPreRegistration",
     "rejectPreRegistration",
 })
-PROMISED = BATCH_1 | PRE_REGISTRATION
+# Search by history (D125, contract #525).
+HISTORY_SEARCH = frozenset({"searchPatientsByHistory"})
+PROMISED = BATCH_1 | PRE_REGISTRATION | HISTORY_SEARCH
 
 # Not built yet. Each PR removes the operations it builds; the test fails if a built one is
 # still listed here. PR-1 builds patients core (plan §5).

@@ -225,6 +225,27 @@ describe('Copilot dashboard mode (#508)', () => {
     expect(await axeViolations()).toEqual([])
   })
 
+  it('never says no patients match when nothing searchable was asked: it says what to add (#580)', async () => {
+    renderDashboard({ kind: 'ok', answer: dash({ intent: 'history-search', blocks: [{ type: 'criteria', filter: { ageFrom: 65 }, unmapped: [{ term: 'women (sex)', kind: 'sex' }] }] as never }) })
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'What’s pending for me?' }))
+    })
+    expect(screen.queryByText(/No patients match/)).toBeNull()
+    expect(screen.getByText('Nothing here can be searched yet. To search, add a condition, medicine, lab result or visit reason.')).toBeTruthy()
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('never says no patients match when the search failed: only the "Not included" line (#580)', async () => {
+    const filter = { conditions: [{ code: 'E11', display: 'Type 2 diabetes mellitus' }] }
+    renderDashboard({ kind: 'ok', answer: dash({ intent: 'history-search', unavailable: ['history search (these criteria could not be searched)'], blocks: [{ type: 'criteria', filter }] as never }) })
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'What’s pending for me?' }))
+    })
+    expect(screen.queryByText(/No patients match/)).toBeNull()
+    expect(screen.queryByText(/Nothing here can be searched/)).toBeNull()
+    expect(screen.getByText('Not included: history search (these criteria could not be searched).')).toBeTruthy()
+  })
+
   it('says "Looking it up…" while it waits, since no chart is open', async () => {
     renderDashboard(new Promise(() => undefined))
     const starter = await screen.findByRole('button', { name: 'What’s pending for me?' })

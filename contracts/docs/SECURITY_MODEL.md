@@ -46,10 +46,10 @@ The contract has no endpoint without `x-permission` (lint rule, CONTRACT_GOVERNA
 | `Secure` | yes | HTTPS only |
 | `SameSite` | `Strict` | Not sent on cross-site requests; possible because Keycloak is same-origin at `/kc/` |
 | Login-state cookie | `__Host-shri_login`, `SameSite=Lax`, 10 minutes | Holds only a key to the server-side PKCE state |
-| Idle timeout | 15 minutes (**pending clinical advisors**) | Automatic logoff on shared clinic workstations (TA §9) |
+| Idle timeout | **30 minutes** without activity, staff and patient sessions (D129 as amended 10 Dec, answers Q20); Keycloak's SSO idle is 30 + 5 minutes in both realms | Automatic logoff on shared clinic workstations (TA §9) |
 | Absolute lifetime | 12 hours | One clinic day |
-| What resets the idle timer | **Only user-initiated requests.** The SSE stream, its keep-alives, `/operations` polling and `GET /auth/session` never reset it; otherwise no one would ever time out, and a tab re-reading the session before its idle warning would keep it alive | T9; Thulasi on #29 |
-| Idle warning | Shown at **13 minutes**, two minutes before logout, timed from `idleExpiresAt` returned by `GET /auth/session` (not a browser-only timer, so activity in another tab counts). A "Stay signed in" button calls `POST /auth/refresh` and counts as user activity | M15; confirmed by Thulasi (issue #3) |
+| What resets the idle timer | **Only user-initiated requests.** The SSE stream, its keep-alives, `/operations` polling and `GET /auth/session` never reset it; otherwise no one would ever time out, and a tab re-reading the session before its idle warning would keep it alive. Activity in the app (mouse, keys, click, scroll, touch) is a user action, reported through `POST /auth/refresh` at most once a minute and never inside the warning (D129) | T9; Thulasi on #29; D129 |
+| Idle warning | Shown at **29 minutes**, 60 seconds before logout (D129), timed from `idleExpiresAt` returned by `GET /auth/session` (not a browser-only timer, so activity in another tab counts). A "Stay signed in" button calls `POST /auth/refresh` and counts as user activity | M15; confirmed by Thulasi (issue #3) |
 | Absolute-limit notice | Shown before the 12-hour absolute limit (`expiresAt` from `GET /auth/session`), which **cannot be extended**, so people can save their work | Thulasi (issue #3) |
 | Refresh | `POST /auth/refresh` extends the idle timer (a user action) | CAT |
 | Logout | `POST /auth/logout` deletes the server session **and ends the user's Keycloak login session** (Keycloak's logout endpoint over the back channel, with the stored refresh token); returns `204` | CAT; Thulasi on #29 |
@@ -401,7 +401,7 @@ Thulasi signed off this document on issue #3 (2026-10-22). Remaining:
 
 | Item | Pending | Status / proposed answer |
 |---|---|---|
-| Idle timeout value (15 minutes) | Clinical advisors | Agreed by Thulasi; pending clinical advisors (§2.1) |
+| ~~Idle timeout value (15 minutes)~~ | — | **Decided (D129, amended 10 Dec):** 30 minutes without activity, staff and patients; warning at 29 minutes (§2.1) |
 | Clinical rows of the role matrix (‡) | Clinical advisors | §4.3 |
 | ~~HAPI partition design and the shared-resource question (T30, A33); how `/fhir` clients get their partition~~ | — | **Resolved by ADR-0011:** no HAPI partitions; clinic isolation is §5.3; `/fhir` clients get their clinic from the machine token (D22) |
 | ~~Care-team relationship restrictions are P1~~ | — | **Decided (D37):** MVP access by role and facility, break-glass for restricted charts except care-team members, all access audited; P1 practice setting limits all charts to the care team (§5.1, §5.2) |

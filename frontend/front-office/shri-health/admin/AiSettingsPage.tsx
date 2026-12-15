@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert } from '../../src/components/ui/Alert'
 import { Button } from '../../src/components/ui/Button'
 import { Card, CardBody, CardHeader } from '../../src/components/ui/Card'
+import { DictationField, dictationEnabled } from '../../src/components/ui/DictationField'
 import { Modal } from '../../src/components/ui/Modal'
 import { TextAreaField } from '../../src/pages/register/fields'
 import type { AiSettingsUpdate } from '../../../src/api/generated/model'
@@ -151,11 +152,16 @@ export function AiSettingsPage({ data = REAL, mayChange }: { data?: AiSettingsDa
                         label={roleName(r)}
                         name={`${featureName(f.feature)} for ${roleName(r).toLowerCase()}`}
                         on={f.roles!.includes(r)}
-                        disabled={!canChange || !f.enabled || !draft.clinicEnabled}
+                        // At least one role stays on (the server refuses an empty list, #597): the
+                        // last one can't be unticked; the feature's own switch turns it off for all.
+                        disabled={!canChange || !f.enabled || !draft.clinicEnabled || (f.roles!.length === 1 && f.roles![0] === r)}
                         onChange={(on) => setFeature(f.feature, { role: [r, on] })}
                       />
                     ))}
                   </div>
+                  {f.roles.length === 1 && f.enabled && draft.clinicEnabled && (
+                    <p className="pt-1 text-xs text-ink-muted">Keep at least one role. To turn {featureName(f.feature)} off for everyone, use its switch above.</p>
+                  )}
                 </fieldset>
               )}
               {f.updatedAt && <p className="px-3 pb-2 text-xs text-ink-muted">Last changed {when(f.updatedAt)}</p>}
@@ -205,7 +211,12 @@ export function AiSettingsPage({ data = REAL, mayChange }: { data?: AiSettingsDa
         </ul>
         {reasonNeeded && (
           <div className="pt-3">
-            <TextAreaField id="ai-settings-reason" name="reason" label="Why is it turned off?" required value={reason} onChange={setReason} maxLength={REASON_MAX} {...(reasonError ? { error: reasonError } : {})} />
+            {/* D126: voice input on the reason, behind VITE_FEATURE_DICTATION_FIELDS; off, the box is as before. */}
+            {dictationEnabled() ? (
+              <DictationField id="ai-settings-reason" name="reason" label="Why is it turned off?" required value={reason} onChange={setReason} maxLength={REASON_MAX} {...(reasonError ? { error: reasonError } : {})} />
+            ) : (
+              <TextAreaField id="ai-settings-reason" name="reason" label="Why is it turned off?" required value={reason} onChange={setReason} maxLength={REASON_MAX} {...(reasonError ? { error: reasonError } : {})} />
+            )}
           </div>
         )}
       </Modal>

@@ -55,13 +55,19 @@ DELETABLE_ADMIN = {
 }
 # Nullable tenant_id, but tenants only ever see their own rows.
 TENANT_ONLY = {"audit_event"}
+#: Tables whose rows belong to one user, by the column naming them: shri_app reads and writes
+#: only the signed-in user's rows (app.current_user_id), through a RESTRICTIVE policy on top of
+#: the clinic's, so no other user, ADM included, ever sees one. No user set, no rows. todo_note
+#: (D128, #508, migration 0037): the user's own to-do notes, free text never shown to others.
+OWNER_ONLY = {"todo_note": "user_id"}
+CURRENT_USER = "NULLIF(current_setting('app.current_user_id', true), '')::uuid"
 # Insert-only tables (no UPDATE / DELETE, enforced by trigger and by privileges).
 INSERT_ONLY = {
     "audit_event", "fhir_resource_history", "work_item_event", "result_acknowledgement",
     "claim_status_event", "service_request_status_event", "visit_flow_event",
     "ai_suggestion_evidence", "ai_suggestion_unknown",
     "detected_issue_mitigation", "composition_attester", "provenance", "provenance_agent",
-    "provenance_entity", "provenance_signature", "eligibility_benefit",
+    "provenance_entity", "provenance_signature", "eligibility_benefit", "work_item_reply",
 }
 # Written only by SECURITY DEFINER functions.
 NO_APP_WRITE = {"fhir_resource_history"}
@@ -73,6 +79,11 @@ WRITE_ONCE = {"event_log"}
 #: Platform-wide tables no service role may read or write; only a SECURITY DEFINER function
 #: touches them. consumed_logout_token (D94, migration 0011): end_backchannel_sessions().
 NO_ROLE_ACCESS = {"consumed_logout_token"}
+#: Clinic tables no service role may read or write, under the usual clinic policy: only their
+#: owner's SECURITY DEFINER functions do. work_item_reply (0039): the portal's and the staff's
+#: message functions, so neither side can write as the other. fhir_client (#554, migration
+#: 0041): lookup_fhir_client(), for shri_fhir_reader's token check.
+DEFINER_ONLY = {"fhir_client", "work_item_reply"}
 #: shri_app privileges that replace the defaults below. pre_registration (D96, A51): rows come
 #: only from admin.submit_pre_registration() (shri_public, migration 0009); the front desk
 #: reads the queue and records its decision, nothing else.
@@ -119,6 +130,10 @@ INTEGRATION_READ_TABLES = {
     "eligibility_service_type", "coverage", "coverage_payor", "coverage_class",
     "related_person", "payer", "payer_clearinghouse_id", "appointment",
     "appointment_participant", "facility", "organization",
+    # The LabOrder it builds at send time (order_repository._LAB_ORDER; Thulasi on #85): the
+    # order's test and lab, and its note to the performer (migration 0036). On annotation a
+    # RESTRICTIVE policy there, integration_order_notes_only, keeps it to the notes on orders.
+    "compendium_test", "lab_provider", "annotation",
 }
 #: Read only these columns: the request's service date needs the clinic's time zone, and
 #: nothing else of the clinic (never its pre-registration code). Migration 0018.
@@ -219,6 +234,8 @@ GUARDS = {
                             "shri_composition_content_guard()")],
     "composition_relates_to": [("content", "BEFORE INSERT OR UPDATE OR DELETE",
                                 "shri_composition_content_guard()")],
+    # Migration 0037 (D128): a to-do note never changes hands, nor when it was written.
+    "todo_note": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('user_id', 'created_at')")],
 }
 DEFERRED = {
     "composition": ("signed", "shri_composition_signed_check()"),
@@ -226,11 +243,12 @@ DEFERRED = {
 }
 #: Admin tables with VersionedMixin (A41/issue #13): practice-setup resources and
 #: patient_pharmacy, none of which have a FHIR meta_version_id of their own; tenant_setting for
-#: PATCH /practice-settings (A49, migration 0007); consent_requirement (D59, migration 0008).
+#: PATCH /practice-settings (A49, migration 0007); consent_requirement (D59, migration 0008);
+#: todo_note for PATCH /me/todo-notes/{id} (D128, migration 0037).
 VERSIONED_TABLES = {"facility", "appointment_type", "note_template", "lab_provider",
                     "lab_account", "patient_pharmacy", "payer", "fee_schedule",
                     "practice_payer", "tenant_setting", "consent_requirement",
-                    "online_booking_setting"}
+                    "online_booking_setting", "todo_note"}
 # child table -> (fk column, parent table, editable parent statuses)
 FROZEN_CHILDREN = {
     "dosage": ("medication_request_id", "medication_request", "draft"),
@@ -454,6 +472,12 @@ def rls_sql(only: set[str] | None = None) -> str:
             out += [f"ALTER TABLE {qt} ENABLE ROW LEVEL SECURITY;",
                     f"ALTER TABLE {qt} FORCE ROW LEVEL SECURITY;", ""]
             continue
+        if name in DEFINER_ONLY:
+            out += [f"ALTER TABLE {qt} ENABLE ROW LEVEL SECURITY;",
+                    f"ALTER TABLE {qt} FORCE ROW LEVEL SECURITY;",
+                    f"CREATE POLICY tenant_isolation ON {qt} USING ({own}) "
+                    f"WITH CHECK ({own});", ""]
+            continue
         if name in GLOBAL_TABLES:
             out.append(f"GRANT SELECT ON {qt} TO shri_app;")
             continue
@@ -497,6 +521,10 @@ def rls_sql(only: set[str] | None = None) -> str:
         else:
             out.append(f"CREATE POLICY tenant_isolation ON {qt} USING ({own}) "
                        f"WITH CHECK ({own});")
+        if name in OWNER_ONLY:
+            mine = f"{OWNER_ONLY[name]} = {CURRENT_USER}"
+            out.append(f"CREATE POLICY owner_only ON {qt} AS RESTRICTIVE TO shri_app "
+                       f"USING ({mine}) WITH CHECK ({mine});")
         out.append("")
     return "\n".join(out) + "\n"
 

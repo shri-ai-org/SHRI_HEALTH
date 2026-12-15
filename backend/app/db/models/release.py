@@ -13,7 +13,8 @@ The calls not named in P0_SCHEMA_SCOPE.md:
 ``consumed_logout_token`` is P0 (staff back-channel logout, D94, a security control);
 ``openemr_column_map`` is P0, since it is FR-MIG-00's column-level mapping, which FRS §5 keeps
 in P0, while the migration runs, record maps and issues stay P1 (Vimal on #251, 10 Nov 2026);
-``ai_request_retrieved_chunk`` is P1 with RAG. ``pre_registration`` and the portal tables are
+``ai_request_retrieved_chunk`` is P1 with RAG; ``fhir_client`` is P1 with outside systems on
+/fhir (#554, after the demo). ``pre_registration`` and the portal tables are
 P1 (FRS §3.8, D89, D108; Vimal on #85 and #251).
 """
 from __future__ import annotations
@@ -111,6 +112,7 @@ TAGS: dict[str, str] = {
     "patient_merge": P0,
     # admin.portal
     "consumed_logout_token": P0,
+    "fhir_client": P1,
     "online_bookable_type": P1,
     "online_booking_setting": P1,
     "portal_account": P1,
@@ -132,11 +134,13 @@ TAGS: dict[str, str] = {
     "schedule_availability_rule": P0,
     "schedule_exception": P0,
     "smart_phrase": P0,
+    "todo_note": P0,
     "user_alert_suppression": P0,
     "user_favorite": P0,
     "visit_flow_event": P0,
     "work_item": P0,
     "work_item_event": P0,
+    "work_item_reply": P0,     # replyToInboxItem is P0; the portal threads (P1) use it too
     # admin.rcm
     "charge": P0,
     "charge_diagnosis_pointer": P0,

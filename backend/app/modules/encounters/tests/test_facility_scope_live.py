@@ -17,6 +17,7 @@ from fastapi.routing import APIRoute
 
 from app.core import download_tokens as core_tokens
 from app.core.deps import CurrentUser
+from app.core.permissions import is_known_permission
 from app.db.tests.conftest import TEST_DATABASE_URL
 from app.modules.encounters.portal_api import router as portal_router
 from app.modules.files.tests.fakes import download_tokens
@@ -127,7 +128,19 @@ def _calls(user: str, nurse: str, desk: str, v: dict[str, Any], template: str, p
             headers={"Idempotency-Key": str(uuid.uuid4())}),
         Row("getAfterVisitSummaryDownloadUrl", desk, "GET",
             f"{enc}/after-visit-summary/download-url", 404),
+        # The visit workspace (#635 W17).
+        Row("getVisitWorkspace", user, "GET", f"{enc}/workspace", 404),
+        Row("startConsultation", user, "POST", f"{enc}/start-consultation", 404, json={},
+            headers={"Idempotency-Key": str(uuid.uuid4())}),
+        Row("wrapUpEncounter", user, "POST", f"{enc}/wrap-up", 404),
+        Row("signAndFinishEncounter", user, "POST", f"{enc}/sign-and-finish", 404,
+            json={"noteId": v["draft"]},
+            headers={"If-Match": v["draft_etag"], "Idempotency-Key": str(uuid.uuid4())}),
     ]
+    if is_known_permission("follow-ups:book"):  # mounted once core has it (D136)
+        rows.append(Row("bookFollowUp", user, "POST", f"{enc}/follow-up/book", 404,
+                        json={"startAt": "2027-01-15T18:00:00Z"},
+                        headers={"Idempotency-Key": str(uuid.uuid4())}))
     if mine is not None:  # the other visit's diagnosis through the user's own encounter
         rows.append(Row("removeEncounterDiagnosis", user, "POST",
                         f"{API}/encounters/{mine['encounter']}/diagnoses/{v['diagnosis']}"

@@ -73,11 +73,13 @@ function answer(intent: string): ChartAnswer {
 }
 
 /** Dashboard mode's synthetic answer: cited text, today's table, a prioritized list and patient cards (#508). */
-type History = 'matches' | 'unmapped' | 'none'
+type History = 'matches' | 'unmapped' | 'none' | 'nothing' | 'failed'
 const HISTORY: [History, string][] = [
   ['matches', 'Matches'],
   ['unmapped', 'With terms it can’t search'],
   ['none', 'No matches'],
+  ['nothing', 'Nothing searchable'],
+  ['failed', 'Search failed'],
 ]
 
 /** A history search answered in the bubble (D125, D128): the criteria, any terms it can't search, and the patients. */
@@ -91,15 +93,15 @@ function historyAnswer(kind: History): AssistantAnswer {
     ...dashboardAnswer('history-search'),
     intent: 'history-search',
     blocks: [
-      { type: 'criteria', filter, ...(kind === 'unmapped' ? { unmapped: [{ term: 'over 65 (age)', kind: 'age' }, { term: 'not on insulin (not on)', kind: 'negation' }] } : {}) },
-      ...(kind === 'none'
+      { type: 'criteria', filter: kind === 'nothing' ? { ageFrom: 65 } : filter, ...(kind === 'nothing' ? { unmapped: [{ term: 'women (sex)', kind: 'sex' }] } : {}), ...(kind === 'unmapped' ? { unmapped: [{ term: 'over 65 (age)', kind: 'age' }, { term: 'not on insulin (not on)', kind: 'negation' }] } : {}) },
+      ...(kind === 'none' || kind === 'nothing' || kind === 'failed'
         ? []
         : [{ type: 'patients', title: 'Patients', patients: [
             { patientId: pt(1), displayName: 'Jordan Example', mrn: 'SYN-000201', detail: 'Hemoglobin A1c 9.6% on Oct 2, 2025' },
             { patientId: pt(2), displayName: 'Riley Testpatient', mrn: 'SYN-000202', detail: 'Hemoglobin A1c 10.1% on Jul 14, 2025' },
           ] }]),
     ],
-    unavailable: [],
+    unavailable: kind === 'failed' ? ['history search (these criteria could not be searched)'] : [],
   } as AssistantAnswer
 }
 

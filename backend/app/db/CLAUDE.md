@@ -55,14 +55,14 @@ schema changes, never for serving a request.
 
 | Role | Use | Access |
 |---|---|---|
-| `shri_app` | the API | `clinical` + `admin` read/write per table (see `tools/gen_db_rules.py`'s classification); `audit.audit_event` select+insert, never update or delete (0004), `audit.break_glass_access` select+insert |
-| `shri_fhir_reader` | `/fhir` (read-only, machine-token access) | `clinical` schema, `SELECT` only; `audit.audit_event` `INSERT` only (migration 0003) |
-| `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Replies are filed as `shri_app`, by the inbound handlers |
+| `shri_app` | the API | `clinical` + `admin` read/write per table (see `tools/gen_db_rules.py`'s classification); `audit.audit_event` select+insert, never update or delete (0004), `audit.break_glass_access` select+insert; inbox replies only through `EXECUTE` on `admin.inbox_reply` and `admin.inbox_replies`, with no privilege on `work_item_reply` (`gen_db_rules.DEFINER_ONLY`, 0039) |
+| `shri_fhir_reader` | `/fhir` (read-only, machine-token access) | `clinical` schema, `SELECT` only; `audit.audit_event` `INSERT` only (migration 0003); `USAGE` on `admin` and `EXECUTE` on `admin.lookup_fhir_client(token_hash)` only, no admin table (0041, #554) |
+| `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Since #498 (migration 0036), also `SELECT` on `admin.compendium_test`, `admin.lab_provider` and `clinical.annotation`, for the LabOrder it builds at send time; on `clinical.annotation` the RESTRICTIVE policy `integration_order_notes_only` limits it to the notes on orders (`service_request_id IS NOT NULL`), and every table keeps its clinic's `tenant_isolation`. Replies are filed as `shri_app`, by the inbound handlers |
 | `shri_reporting` | approved reports | nothing yet — no reporting views exist; grants come when they do |
 | `shri_migrator` | migrations only, and the development and test seed (`app.db.seed`; on staging only with `SEED_ALLOW_STAGING=1`, the synthetic-only test server, #187); never production onboarding, which needs its own design | owns all three schemas |
 | `shri_maintenance` | the scheduled purges only (D23) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005) and the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014); no table privileges |
 | `shri_public` | the public pre-registration form (D96), the only write without a sign-in | `USAGE` on `admin` and `EXECUTE` on `admin.submit_pre_registration()`; no table privileges (0009) |
-| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011) |
+| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply` |
 
 `shri_app`, `shri_integration` and `shri_fhir_reader` also have `USAGE` (never `CREATE`) on
 schema `public`, where the rule functions that every trigger calls live (migration 0003). The
@@ -270,6 +270,22 @@ chart read. Every item carries `kind`, `resource_type`, `resource_id` and `date`
   and the results of a `PSY` report. Visits and vitals only at the user's facilities.
 - A merged chart reads as one (`chart_patient_ids()`, `Timeline.chart_patient_ids`).
 
+**The to-do notes, `app.db.todo_notes`** (D128; #508's `listTodoNotes`, `createTodoNote`,
+`updateTodoNote`; migration 0037), on the same rules (the request's session, never commits):
+- `list_todo_notes(db, done=False, limit=50, offset=0)` returns a `TodoNotePage` (`items`,
+  `next_offset`, None on the last page): open notes by due date (none last), then oldest first;
+  done ones most recently ticked off first; `done=None` both, open first. Limit 1 to 100.
+- `create_todo_note(db, text, due_date=None)`: `TooManyOpenNotes` (an `InvalidInput`, the
+  contract's `422 business-rule-violation`) past 200 open notes.
+- `update_todo_note(db, note_id, TodoNoteChanges(...), if_version=)`: merge-patch fields
+  (`UNSET` leaves one alone, `due_date=None` clears it); `StaleVersion` (412),
+  `ResourceNotFound` (404, also for another user's note). Ticking off sets `done_at`, reopening
+  clears it; a change that changes nothing keeps the version.
+- The owner is always `app.current_user_id`, never an argument; a session without a user sees
+  no notes and adds none. The text is stored trimmed, 1 to 500 characters (`InvalidInput` at
+  `field="text"`), and never appears in a log, an exception or a `repr`. `version` is the
+  integer the database bumps; the API sends it as `W/"n"`.
+
 ## Conventions for the repositories (Vimal's review of #45)
 
 How some contract shapes are stored. The property-to-column pairs a generator cannot infer are
@@ -351,8 +367,9 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   `FilePurpose`, and `state` its file state: `pending-upload` → `quarantined` → `clean` or
   `rejected`. Only a clean file is attached or downloaded. An uploaded file is clean only after a
   clean scan; a receipt, after-visit summary or imaging file, made by the server, is clean from
-  the start. An `imaging` file (0023) is a report's illustrative image from the demo seed, its
-  bytes checked against `seed/images/manifest.json`; it is never scanned, so no upload may name
+  the start. An `imaging` file (0023) is an image on one of the demo seed's imaging reports (D131:
+  real, de-identified images from open archives, never in the repository), its bytes checked
+  against the manifest in `SEED_IMAGES_DIR` (`seed/images.py`); it is never scanned, so no upload may name
   that purpose, and it is attached through `diagnostic_report_presented_form` and read with
   `results:read`.
   `wrapped_data_key` is the file's data key as core wraps it, kept only once the file is
@@ -490,10 +507,26 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
 - **Change requests (D91):** `admin.portal_change_request`. The patient inserts it pending; the
   front desk sets `status`, `decided_at`, `decided_by_user_id` and `decision_note`. What was
   asked never changes, and a decided request is final.
+- **To-do notes (D128, migration 0037):** `admin.todo_note`, one user's own notes. Besides the
+  clinic policy, a RESTRICTIVE policy `owner_only` for shri_app (`gen_db_rules.OWNER_ONLY`)
+  shows and lets it write only rows whose `user_id` is `app.current_user_id`: no other user,
+  ADM included, reads or changes one, and a system session sees none. shri_app may select,
+  insert and update, never delete; no other role has any privilege. `done_at` is set exactly
+  while `done` (`ck_todo_note_done_has_time`); the owner and `created_at` never change; `version`
+  is the ETag, bumped by the database (A41). The contract's `dueDate` is `due_date`.
 - **Online booking (A50 (3)):** `admin.online_booking_setting`, one per practice, `version` the
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.
   `admin.online_bookable_type` holds the visit types bookable at each facility; delete a row to
   stop offering one.
+- **/fhir machine clients (#554, migration 0041, provisional number):** `admin.fhir_client`, a
+  clinic's outside system: `name`, `token_hash` (SHA-256 hex of the bearer token, unique; the
+  token is never stored), `scopes` (at least one), optional `expires_at` and `revoked_at`;
+  `last_used_at` isn't written yet. No service role has a privilege on it. Core's token check
+  calls `SELECT * FROM admin.lookup_fhir_client(:token_hash)` as `shri_fhir_reader`, with no
+  clinic set: `(client_id, tenant_id, scopes)` for a client neither revoked nor expired, or no
+  row (the same 401). The clinic comes only from that row (D21). Revoking sets `revoked_at`;
+  nothing is deleted. Issuing a client is an operator step as `shri_migrator` until its route
+  and contract exist.
 - **Staff sign-in's lookup (migration 0016):** at the login callback core knows only the
   Keycloak subject, so it calls `SELECT * FROM admin.lookup_staff_user(:sub)` as `shri_app`,
   with no clinic set. It returns `(user_id, tenant_id, is_active)`, at most one row, or none;
@@ -524,6 +557,19 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   else, and `cosigned` is final (`shri_composition_guard`). `cosignedAt` and `cosignedBy` are
   the `professional` attester. Each change is a version, so earlier returns stay in the
   history.
+- **Care-gap rule sources (#484, migration 0034, on main):** each platform rule in
+  `admin.care_gap_rule` names its public sources in two columns, from `PLATFORM_CARE_GAP_RULES`
+  (`models/admin/practice.py`), in our own words and never quoted. `source_text` (at most 200
+  characters, contract #493) is the publishers, separated by `; `, then `; self-reviewed from
+  public sources on <date>; not a clinician review` (today `2026-12-01`). `source_citation` (at
+  most 300) is each page as its title, its publisher, its date when the page gives one, and its
+  URL, separated by `; `; an FDA label is its title, `FDA`, its date and `openFDA set id <set
+  id>` instead of a URL. **On main, two rules don't follow it yet:** `influenza-vaccine`
+  (`source_text` is the ACIP publisher with no self-review note; `source_citation` is only the
+  2025 schedule's title and year) and `colorectal-cancer-screening` (`source_text` is
+  `U.S. Preventive Services Task Force` with no self-review note; its citation follows the
+  format); and `pneumococcal-vaccine`'s citation has no publisher (the schedule notes' title,
+  year and URL). Every other platform rule follows it in both columns.
 - **Platform rules (migration 0013):** `admin.cds_rule` rows with `tenant_id` NULL, read by
   every clinic and written by no role; a migration inserts them as the owner with RLS unforced
   for that statement (`sql_0013/04_platform_rules.sql`).
@@ -738,6 +784,10 @@ stays, as the test's only allowed overlap.
 | 63 | `LAB_ORDER` (results) | a history study's order (ServiceRequest) | the labs and reports seed |
 | 64 | `LAB_REPORT` (results) | its report (DiagnosticReport) | the labs and reports seed |
 | 65 | `RESULT_ORG` (results) | the lab and the radiology group | the labs and reports seed |
+| 69 | `LAB_ENDPOINT` (demo) | the demo clinic's lab connection | #507 |
+| 70 | `LAB_PROVIDER` (demo) | the simulated lab provider | #507 |
+| 71 | `COMPENDIUM_TEST` (demo) | its compendium tests | #507 |
+| 72 | `COMPENDIUM_CODE` (demo) | their codes (`n` = test n * 10 + the code's number) | #507 |
 | 73 | `FUTURE_APPOINTMENT` (cohort) | a revisit booked after the demo day | demo data pack 2 |
 | 74 | `FA_PATIENT` (cohort) | its patient participant | demo data pack 2 |
 | 75 | `FA_PROVIDER` (cohort) | its provider participant | demo data pack 2 |
@@ -748,10 +798,16 @@ stays, as the test's only allowed overlap.
 | 80 | `RESULT_ACK` (cohort) | a seeded report's acknowledgement (`n` = results' study, or 1000 + the pack's) | demo data pack 2 |
 | 81 | `WORK_ITEM` (cohort) | demo.doctor's seeded inbox item (unsigned note, result to review) | demo data pack 2 |
 | 82 | `RX_FILL` (cohort) | Robert Miller's metformin fill (RxFill) | demo data pack 2 |
+| 83 | `NOTIFICATION_ENDPOINT` (demo) | the demo clinic's email connection (notification, test) | #592 |
 
 66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
 to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
+
+**Reserved by open PRs** (the table lists merged kinds only): 66 to 68 are #479's, which adds
+its own rows. A new kind takes 88 or later. 84 to 87 stay unused, so that nobody reads
+`RX_FILL_BEFORE = 87` in `seed/cohort.py` as a kind: it is a number of days (the first metformin
+fill, 87 days before the demo day), not a kind.
 
 ## Rules that never bend
 

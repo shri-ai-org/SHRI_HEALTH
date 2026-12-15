@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { axeViolations } from '../../../../src/test/axe'
 import type { HistorySearchFilter } from '../../../../src/api/generated/model'
-import { CriteriaChips, formatDay, labLabel, noMatchesText, withoutChip } from './CriteriaChips'
+import { ageLabel, ageProblem, CriteriaChips, formatDay, labLabel, noMatchesText, withoutChip } from './CriteriaChips'
+import { emptyFilter, unmappedLine } from '../../../shri-health/historySearch'
 
 // The history-search filter as chips (D125): read-only and editable, the unmapped terms, and the
 // lab editor. Synthetic criteria only.
@@ -55,6 +56,60 @@ describe('CriteriaChips', () => {
     expect(labLabel({ code: '2345-7', display: 'Glucose', comparator: 'lt', value: '70', unit: 'mg/dL', latestOnly: true })).toBe('Glucose under 70 mg/dL (latest result)')
   })
 })
+
+describe('age and legal sex (#577)', () => {
+  const WITH: HistorySearchFilter = { ...FILTER, ageFrom: 50, ageTo: 70, gender: 'female' }
+
+  it('says the age range and the legal sex in words', () => {
+    expect(ageLabel({ ageFrom: 40, ageTo: 60 })).toBe('40 to 60')
+    expect(ageLabel({ ageFrom: 50 })).toBe('50 and older')
+    expect(ageLabel({ ageTo: 60 })).toBe('60 and younger')
+    expect(ageLabel({})).toBeNull()
+    render(<CriteriaChips filter={WITH} />)
+    const list = screen.getByRole('list', { name: 'Search criteria' })
+    expect(list.textContent).toContain('Age50 to 70')
+    expect(list.textContent).toContain('Legal sexFemale')
+    expect(screen.queryByRole('button', { name: /Remove|Edit/ })).toBeNull()
+  })
+
+  it('edits and removes the age and sex chips like the others', async () => {
+    const onChange = vi.fn()
+    const { rerender } = render(<CriteriaChips filter={WITH} onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit 50 to 70' }))
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '65' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(onChange).toHaveBeenLastCalledWith({ ...WITH, ageTo: 65 })
+    rerender(<CriteriaChips filter={WITH} onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Female' }))
+    fireEvent.change(screen.getByLabelText('Legal sex'), { target: { value: 'male' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(onChange).toHaveBeenLastCalledWith({ ...WITH, gender: 'male' })
+    rerender(<CriteriaChips filter={WITH} onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 50 to 70' }))
+    expect(onChange).toHaveBeenLastCalledWith(FILTER_WITH_SEX)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Female' }))
+    expect(onChange).toHaveBeenLastCalledWith({ ...FILTER, ageFrom: 50, ageTo: 70 })
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('refuses "from" above "to" and non-whole years on screen, with Done off', () => {
+    expect(ageProblem('70', '50')).toBe('“From” must not be above “To”.')
+    expect(ageProblem('4.5', '')).toBe('Use whole years from 0 to 130.')
+    expect(ageProblem('', '60')).toBeNull()
+    render(<CriteriaChips filter={WITH} onChange={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit 50 to 70' }))
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '80' } })
+    expect(screen.getByRole('alert').textContent).toBe('“From” must not be above “To”.')
+    expect((screen.getByRole('button', { name: 'Done' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('never stands alone, and the "can’t search by age yet" line stays as it is', () => {
+    expect(emptyFilter({ ageFrom: 50, gender: 'female' })).toBe(true)
+    expect(unmappedLine({ term: 'over 50 (age)', kind: 'unknown' } as never)).toBe('I can’t search by age yet; showing all matches for the rest.')
+    expect(unmappedLine({ term: 'women (sex)', kind: 'unknown' } as never)).toBe('I can’t search by sex yet; showing all matches for the rest.')
+  })
+})
+const FILTER_WITH_SEX: HistorySearchFilter = { ...FILTER, gender: 'female' }
 
 describe('no matches', () => {
   it('suggests removing a criterion, and widening the dates only when there are dates', () => {

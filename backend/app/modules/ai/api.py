@@ -31,8 +31,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import access as core_access
 from app.core import audit as core_audit
 from app.core.deps import CurrentUser, require, tenant_db
-from app.core.errors import Forbidden, NotFound
+from app.core.errors import AppError, Forbidden, NotFound
 from app.core.long_running import accepted
+from app.core.role_features import FeatureRateLimited, require_feature
 from app.db import timeline as db_timeline
 from app.db.fhir_store import SqlFhirStore
 from app.db.models import systems
@@ -57,17 +58,22 @@ from app.modules.medications import service as medications_service
 from app.modules.medications.repository import SqlMedicationRepository
 from app.modules.orders import service as orders_service
 from app.modules.orders.repository import SqlResultsRepository
+from app.modules.patients import history_search as patients_history
+from app.modules.patients.history_search_repository import HelperBackend
+from app.modules.patients.repository import SqlPatientRepository
+from app.modules.patients.schemas import HistorySearchRequest
 from app.modules.practice_setup.repository import SqlSetupRepository
 from app.modules.scheduling import service as scheduling_service
 from app.modules.scheduling.reference import reference as scheduling_reference
 
-from . import assistant, care_gap_reader, rule_lines
+from . import assistant, care_gap_reader, follow_up_plan, rule_lines
 from . import chart_answers as answers
 from . import chart_context as chart_lines
 from . import chart_summaries as summaries
 from . import coding_suggestions as coding
 from . import differentials as ddx
 from . import drafts as rules
+from . import history_translation as ht
 from . import morning_briefs as briefs
 from . import settings as ai_settings
 from . import summary as summary_lines
@@ -106,7 +112,7 @@ from .schemas import (
     VisitSummaryCreate,
     VisitSummaryDecision,
 )
-from .service import Gateway
+from .service import BudgetReached, Gateway, ModelUnavailable, OutputRejected, ensure_enabled
 from .transcripts import FileTranscripts, Transcripts
 
 router = APIRouter(tags=["ai"])
@@ -477,6 +483,76 @@ def rules_reader() -> rule_lines.RulesReader:
 RulesRead = Annotated[rule_lines.RulesReader, Depends(rules_reader)]
 
 
+def plan_clock() -> Callable[[], datetime]:
+    """"Now" for the plan's upcoming appointments; the live tests pin it to the seed's day."""
+    return lambda: datetime.now(UTC)
+
+
+def plan_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)],
+                clock: Annotated[Callable[[], datetime], Depends(plan_clock)]
+                ) -> follow_up_plan.PlanReader:
+    """What only the follow-up plan needs (follow_up_plan.py), read as the asker through each
+    owning service: the visit's day (facility time, D40), the upcoming appointments
+    (``appointments:read``, facility scope), each active prescription's supply
+    (``medications:read`` and ``prescriptions:read``, with the chart check, D37) and the
+    HbA1c's last values (``results:read``). A part the asker may not read is named."""
+    trend = lab_series_reader()
+
+    async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID,
+                   encounter_id: UUID | None) -> follow_up_plan.PlanFacts:
+        unavailable: list[str] = []
+        visit_day: date | None = None
+        if encounter_id is not None:
+            found = await encounters_service.get(db, SqlEncounterRepository(), check, user,
+                                                 encounter_id)
+            if found.value.started_at is not None:
+                visit_zone = found.value.time_zone
+                visit_day = (found.value.started_at.astimezone(ZoneInfo(visit_zone))
+                             if visit_zone else found.value.started_at).date()
+        upcoming: list[follow_up_plan.Upcoming] = []
+        if user.can("appointments:read"):
+            now = clock()
+            items, _, zone = await scheduling_service.patient_history(
+                db, scheduling_reference(), user, patient_id, date_from=now.date()
+                - timedelta(days=1), date_to=None, limit=20, offset=0)
+            today = (now.astimezone(ZoneInfo(zone)) if zone else now).date()
+            for a in items:
+                day = (a.start_at.astimezone(ZoneInfo(zone)) if zone else a.start_at).date()
+                if day >= today:
+                    upcoming.append(follow_up_plan.Upcoming(
+                        a.id, day, a.appointment_type.name, a.provider.display_name, a.status))
+        else:
+            unavailable.append("upcoming appointments (no permission)")
+        supplies: list[follow_up_plan.Supply] = []
+        if user.can("medications:read") and user.can("prescriptions:read"):
+            repo = SqlMedicationRepository()
+            listed = await medications_service.list_medications(
+                db, repo, check, user, patient_id, status="active", limit=chart_lines.LIMIT,
+                cursor=None)
+            for m in listed.items:
+                name = chart_lines.label(m.medication)
+                if m.prescription_id is None or name is None:
+                    continue
+                row = await medications_service.readable(db, repo, check, user,
+                                                         m.prescription_id)
+                if row.days_supply is None or row.days_supply < 1:
+                    continue
+                supplies.append(follow_up_plan.Supply(
+                    m.id, name, m.recorded_at.date(), int(row.days_supply), row.refills or 0))
+        else:
+            unavailable.append("prescription supply (no permission)")
+        lab = await trend(db, user, patient_id, answers.HBA1C)
+        if lab is None and not user.can("results:read"):
+            unavailable.append("lab values (no permission)")
+        return follow_up_plan.PlanFacts(visit_day=visit_day, appointments=tuple(upcoming),
+                                        supplies=tuple(supplies), lab=lab,
+                                        unavailable=tuple(unavailable))
+    return read
+
+
+PlanRead = Annotated[follow_up_plan.PlanReader, Depends(plan_reader)]
+
+
 # ---------------------------------------------------------------- the assistant bubble's readers
 #: Statuses the bubble shows (not cancelled, waitlisted or entered in error).
 _SHOWN = ("pending", "booked", "arrived", "checked-in", "fulfilled", "noshow")
@@ -591,6 +667,80 @@ def assistant_pending(
     return read
 
 
+#: How many patient cards the bubble shows; the count says how many matched (the bar pages them).
+_BUBBLE_CARDS = 10
+_TEXT_MAX = 300   # the translation's own limit (HistorySearchTranslationCreate)
+_CLINICAL = ("conditions", "medications", "labs", "visitReasons")
+
+
+def _name(p: Any) -> str:
+    return " ".join([*(p.name.given or []), p.name.family]).strip()[:200]
+
+
+def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(repository)],
+                      ai_model: Annotated[ModelClient, Depends(model)]) -> assistant.HistoryReader:
+    """History search in the bubble (D125, D128), with the search bar's own rules: the
+    `patients:history-search` permission, core's per-role switch and hourly limit
+    (role_features), the clinic's switch, then #505's translation (the typed text only; no
+    chart) and #549's database search (the user's facilities, restricted charts left out). The
+    answer is the criteria understood, with the honest "can't search by ... yet" terms, and the
+    patients found. Every search is audited with its coded criteria, as the bar's is."""
+    gate = require_feature("history-search")
+
+    async def clinic_on(db: AsyncSession) -> None:   # the search's own check (409 when off)
+        await ensure_enabled(db, repo, ht.feature())
+
+    async def read(db: AsyncSession, user: CurrentUser, text: str) -> assistant.HistoryRead:
+        if not user.can("patients:history-search"):
+            return assistant.HistoryRead(unavailable=("history search (not for your role)",))
+        try:
+            await gate(request, user)
+        except FeatureRateLimited:
+            return assistant.HistoryRead(unavailable=(
+                "history search (30 an hour: try again later)",))
+        except Forbidden:
+            return assistant.HistoryRead(unavailable=("history search (off for your role)",))
+        try:
+            await ensure_enabled(db, repo, ht.feature())
+        except AppError:
+            return assistant.HistoryRead(unavailable=(
+                "history search (turned off for the clinic)",))
+        today = datetime.now(ZoneInfo(await repo.clinic_time_zone(db))).date()
+        try:
+            translation = await ht.translate(db, repo, ai_model, ht.code_tables(db),
+                                             text.strip()[:_TEXT_MAX], today)
+        except (BudgetReached, ModelUnavailable, OutputRejected):
+            return assistant.HistoryRead(unavailable=("history search (the AI is unavailable)",))
+        found = await repo.suggestion(db, translation)
+        content = found.content if found is not None else {}
+        filt, unmapped = dict(content.get("filter", {})), list(content.get("unmapped", []))
+        criteria: dict[str, Any] = {"type": "criteria", "title": "Searched for", "filter": filt,
+                                    "unmapped": unmapped[:10]}
+        if not any(filt.get(k) for k in _CLINICAL):   # nothing searchable: say so, search nothing
+            return assistant.HistoryRead(blocks=[criteria])
+        try:
+            searched = await patients_history.search(
+                db, HelperBackend(), SqlPatientRepository(), clinic_on, user,
+                HistorySearchRequest.model_validate({"filter": filt, "limit": _BUBBLE_CARDS}))
+        except AppError:
+            return assistant.HistoryRead(blocks=[criteria], unavailable=(
+                "history search (these criteria could not be searched)",))
+        core_audit.audit_detail(request, action="read", reason=searched.audit_reason)
+        page = searched.result
+        if not page.items:
+            return assistant.HistoryRead(blocks=[criteria])
+        cards = [{"patientId": str(p.id), "displayName": _name(p), "mrn": p.mrn,
+                  "_patient": str(p.id)} for p in page.items]
+        shown = (f"{page.count} patient{'s' if page.count != 1 else ''} match"
+                 f"{'es' if page.count == 1 else ''}"
+                 + (f"; the first {len(cards)} are below." if page.count > len(cards) else "."))
+        return assistant.HistoryRead(blocks=[
+            criteria, {"type": "text", "text": shown},
+            {"type": "patients", "title": "Patients", "patients": cards}])
+    return read
+
+
+AssistantHistory = Annotated[assistant.HistoryReader, Depends(assistant_history)]
 VisitPatient = Annotated[Any, Depends(visit_patient)]
 VisitReader = Annotated[summaries.VisitOf, Depends(visit_of)]
 IfMatch = Annotated[str | None, Header(alias="If-Match", max_length=128)]
@@ -660,12 +810,14 @@ async def create_note_draft(
     user: Annotated[CurrentUser, Depends(require("note-drafts:create"))],
     body: NoteDraftCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
     drafts: Drafts, texts: Texts, check: Check, audit: Audit, templates: Templates,
-    chart: Chart,
+    chart: Chart, chart_history: SummaryChartReader,
 ) -> JSONResponse:
-    """Idempotency-Key is optional (x-idempotency: supported): core claims and replays it."""
+    """Idempotency-Key is optional (x-idempotency: supported): core claims and replays it.
+    With `includeChartHistory` ("prepare today's note"), the chart is read as for a summary."""
     gateway = Gateway(repo=repo, model=ai_model, drafts=drafts)
     operation = await rules.create_note_draft(db, gateway, drafts, texts, check, templates,
-                                              chart, user, body, _named(request, audit))
+                                              chart, user, body, _named(request, audit),
+                                              history=chart_history)
     return accepted(operation)
 
 
@@ -700,12 +852,13 @@ async def create_chart_question(
     user: Annotated[CurrentUser, Depends(require("chart-questions:create"))],
     body: ChartQuestionCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
     check: Check, audit: Audit, visit: VisitPatient, chart: SummaryChartReader,
-    schedule: ScheduleReader, lab: LabSeries, read_rules: RulesRead,
+    schedule: ScheduleReader, lab: LabSeries, read_rules: RulesRead, read_plan: PlanRead,
 ) -> JSONResponse:
     """The question is never logged (chart_answers.py)."""
     _audit(request, audit, [body.patient_id])
     operation = await answers.create(db, repo, ai_model, check, visit, chart, schedule, user,
-                                     body, read_rules=read_rules, read_lab_series=lab)
+                                     body, read_rules=read_rules, read_lab_series=lab,
+                                     read_plan=read_plan)
     return accepted(operation)
 
 
@@ -725,21 +878,25 @@ async def get_chart_answer(
              responses={202: {"description": "The operation (core's Operation)."}})
 async def create_assistant_question(
     user: Annotated[CurrentUser, Depends(require("chart-questions:create"))],
+    # After the permission: core's per-role `assistant` switch (D128; MD, APP, RN and MA by
+    # default). A role switched off, the front desk by default, gets 403 (the contract).
+    _switch: Annotated[CurrentUser, Depends(require_feature("assistant"))],
     body: AssistantQuestionCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
     check: Check, audit: Audit,
     visits: Annotated[assistant.VisitReader, Depends(assistant_visits)],
     pending: Annotated[assistant.PendingReader, Depends(assistant_pending)],
     today: Annotated[assistant.Today, Depends(assistant_today)],
     visit: VisitPatient, chart: SummaryChartReader, schedule: ScheduleReader, lab: LabSeries,
-    read_rules: RulesRead,
+    read_rules: RulesRead, read_plan: PlanRead, history: AssistantHistory,
 ) -> JSONResponse:
     """The assistant bubble (D128). The question is never logged; every patient shown is
-    audited. The `assistant` per-role switch joins core's gate (role_features) with Thulasi's
-    change; until then `chart-questions:create` decides, which the same roles hold."""
+    audited. Both `chart-questions:create` and core's per-role `assistant` switch must allow the
+    role (the front desk holds the first for chart questions, but the bubble is off for it)."""
     async def prepare_chart(db: AsyncSession, user: CurrentUser,
                             asked: ChartQuestionCreate) -> Any:
         return await answers.prepare(db, repo, check, visit, chart, schedule, user, asked,
-                                     read_rules=read_rules, read_lab_series=lab)
+                                     read_rules=read_rules, read_lab_series=lab,
+                                     read_plan=read_plan)
 
     async def answer_chart(db: AsyncSession, prepared: Any) -> UUID:
         return await answers.answer(db, repo, ai_model, prepared)
@@ -748,7 +905,7 @@ async def create_assistant_question(
         db, repo, ai_model, check, visits, pending, today, user, body,
         lambda ids: _audit(request, audit, [*ids, *([body.patient_id] if body.patient_id
                                                      else [])]),
-        prepare_chart=prepare_chart, answer_chart=answer_chart)
+        prepare_chart=prepare_chart, answer_chart=answer_chart, history=history)
     return accepted(operation)
 
 
@@ -956,3 +1113,11 @@ async def replace_ai_settings(
     saved, tag = await ai_settings.replace(db, repo, body, if_match)
     response.headers["ETag"] = tag
     return saved
+
+
+# History-search translation (D125): mounted now that core has `patients:history-search` (#573)
+# and AIFeature has `history-search` (#514, 0035). It imports this module's Model and Repo, so it
+# is included last.
+from .history_api import router as _history_router  # noqa: E402
+
+router.include_router(_history_router)

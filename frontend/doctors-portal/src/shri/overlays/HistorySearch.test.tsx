@@ -184,8 +184,37 @@ describe('refusals', () => {
     expect(screen.getByRole('alert').textContent).toContain('needs at least one criterion')
     expect(screen.getByRole('list', { name: 'Search criteria' })).toBeTruthy()
     await press('Search')
-    expect(screen.getByRole('alert').textContent).toContain('30 history searches an hour')
+    expect(screen.getByRole('alert').textContent).toContain('hourly limit for history searches. Try again later.')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+  it('a 429 with Retry-After says when a search can run again, with no retry', async () => {
+    const at = new Date(Date.now() + 25 * 60_000).toISOString()
+    await open(data({ translate: [{ kind: 'problem', problem: { kind: 'rate-limited', at } }] }).d)
+    await type(QUESTION)
+    await startHistory()
+    expect(screen.getByRole('alert').textContent).toMatch(/You can search again at \d{1,2}:\d{2}\s?[AP]M\./)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+  it('a re-render of the search box never sends the question again (#85 7615232685)', async () => {
+    const { d, calls } = data({ translate: [{ kind: 'problem', problem: { kind: 'rate-limited' } }] })
+    const tree = (value: { data: HistorySearchData; on: () => boolean; may: () => boolean }) => (
+      <MemoryRouter>
+        <HistorySearchContext.Provider value={value}>
+          <PatientSearchPanel />
+        </HistorySearchContext.Provider>
+      </MemoryRouter>
+    )
+    let rerender: (ui: React.ReactElement) => void = () => {}
+    await act(async () => {
+      rerender = render(tree({ data: d, on: () => true, may: () => true })).rerender
+    })
+    await type(QUESTION)
+    await startHistory()
+    expect(calls.translate).toEqual([QUESTION])
+    // New props and context objects, as a status-board update would cause: nothing is sent again.
+    for (let i = 0; i < 3; i++) await act(async () => rerender(tree({ data: { ...d }, on: () => true, may: () => true })))
+    expect(calls.translate).toEqual([QUESTION])
+    expect(screen.getByRole('alert').textContent).toContain('hourly limit')
   })
   it('an expired page cursor starts the search again from page 1', async () => {
     const { d, calls } = data({ search: [{ kind: 'ok', patients: [person(1)], count: 137, nextCursor: 'c2' }, { kind: 'problem', problem: { kind: 'bad-cursor' } }] })
