@@ -122,6 +122,17 @@
    "path": "/api/v1/patients/{patientId}/surgical-history",
    "permission": "surgical-history:create"
   },
+  "applyOrderSet": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "body:/patientId"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/order-sets/{orderSetId}/apply",
+   "permission": "orders:create"
+  },
   "approvePasswordResetRequest": {
    "audit": {
     "action": "U",
@@ -153,6 +164,17 @@
    "method": "POST",
    "path": "/api/v1/appointments",
    "permission": "appointments:create"
+  },
+  "bookFollowUp": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/follow-up/book",
+   "permission": "follow-ups:book"
   },
   "bookPortalAppointment": {
    "audit": {
@@ -198,6 +220,17 @@
    "method": "POST",
    "path": "/api/v1/inbox/{inboxItemId}/cancel",
    "permission": "inbox:update"
+  },
+  "cancelNurseCommunication": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/nurse-communications/{nurseCommunicationId}/cancel",
+   "permission": "orders:cancel"
   },
   "cancelOperation": {
    "audit": {
@@ -286,6 +319,17 @@
    "method": "POST",
    "path": "/api/v1/inbox/{inboxItemId}/complete",
    "permission": "inbox:complete"
+  },
+  "completeNurseCommunication": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/nurse-communications/{nurseCommunicationId}/complete",
+   "permission": "nurse-communications:complete"
   },
   "completePortalLogin": {
    "audit": {
@@ -562,6 +606,17 @@
    "method": "POST",
    "path": "/api/v1/note-templates",
    "permission": "practice-setup:create"
+  },
+  "createNurseCommunication": {
+   "audit": {
+    "action": "C",
+    "category": "sign",
+    "patient": "body:/patientId"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/nurse-communications",
+   "permission": "nurse-communications:create"
   },
   "createOrder": {
    "audit": {
@@ -1139,6 +1194,17 @@
    "path": "/api/v1/note-templates/{noteTemplateId}",
    "permission": "note-templates:read"
   },
+  "getNurseCommunication": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/nurse-communications/{nurseCommunicationId}",
+   "permission": "nurse-communications:read"
+  },
   "getOperation": {
    "audit": {
     "action": "R",
@@ -1159,6 +1225,27 @@
    "method": "GET",
    "path": "/api/v1/orders/{orderId}",
    "permission": "orders:read"
+  },
+  "getOrderBatch": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/order-batches/{orderBatchId}",
+   "permission": "orders:read"
+  },
+  "getOrderSet": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/order-sets/{orderSetId}",
+   "permission": "order-sets:read"
   },
   "getPasswordHelpStatus": {
    "audit": {
@@ -1438,6 +1525,17 @@
    "path": "/api/v1/patients/{patientId}/related-persons/{relatedPersonId}",
    "permission": "patients:read"
   },
+  "getResultsComparison": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/results-comparison",
+   "permission": "results:read"
+  },
   "getSession": {
    "audit": {
     "action": "R",
@@ -1480,6 +1578,17 @@
    "method": "GET",
    "path": "/api/v1/ai/visit-summaries/{visitSummaryId}",
    "permission": "chart-summaries:read"
+  },
+  "getVisitWorkspace": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/encounters/{encounterId}/workspace",
+   "permission": "encounters:read"
   },
   "listAllergies": {
    "audit": {
@@ -1807,6 +1916,16 @@
    "path": "/api/v1/notes/{noteId}/versions",
    "permission": "notes:read"
   },
+  "listOrderSets": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/order-sets",
+   "permission": "order-sets:read"
+  },
   "listOrderableTests": {
    "audit": {
     "action": "R",
@@ -1881,6 +2000,17 @@
    "method": "GET",
    "path": "/api/v1/patient-merges",
    "permission": "patient-merges:read"
+  },
+  "listPatientNurseCommunications": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/nurse-communications",
+   "permission": "nurse-communications:read"
   },
   "listPatientVitals": {
    "audit": {
@@ -2310,6 +2440,17 @@
    "path": "/api/v1/notes/{noteId}/entered-in-error",
    "permission": "notes:entered-in-error"
   },
+  "markNurseCommunicationEnteredInError": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/nurse-communications/{nurseCommunicationId}/entered-in-error",
+   "permission": "orders:entered-in-error"
+  },
   "markOrderEnteredInError": {
    "audit": {
     "action": "E",
@@ -2716,6 +2857,16 @@
    "path": "/api/v1/codes",
    "permission": "codes:read"
   },
+  "searchOrderables": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/orderables",
+   "permission": "lab-compendium:read"
+  },
   "searchPatients": {
    "audit": {
     "action": "R",
@@ -2760,6 +2911,17 @@
    "path": "/api/v1/patients/{patientId}/preferred-pharmacy",
    "permission": "patients:update"
   },
+  "signAndFinishEncounter": {
+   "audit": {
+    "action": "E",
+    "category": "sign",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/sign-and-finish",
+   "permission": "notes:sign"
+  },
   "signAndSendOrder": {
    "audit": {
     "action": "E",
@@ -2769,6 +2931,17 @@
    "idempotency": "required",
    "method": "POST",
    "path": "/api/v1/orders/{orderId}/sign-and-send",
+   "permission": "orders:sign-and-send"
+  },
+  "signAndSendOrderBatch": {
+   "audit": {
+    "action": "E",
+    "category": "sign",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/order-batches/{orderBatchId}/sign-and-send",
    "permission": "orders:sign-and-send"
   },
   "signAndSendPrescription": {
@@ -2815,6 +2988,17 @@
    "method": "POST",
    "path": "/api/v1/portal/auth/logout",
    "permission": "authenticated"
+  },
+  "startConsultation": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/start-consultation",
+   "permission": "appointments:status"
   },
   "startLogin": {
    "audit": {
@@ -3151,6 +3335,17 @@
    "idempotency": null,
    "method": "POST",
    "path": "/api/v1/encounters/{encounterId}/follow-up/withdraw",
+   "permission": "encounters:update"
+  },
+  "wrapUpEncounter": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/wrap-up",
    "permission": "encounters:update"
   }
  },
