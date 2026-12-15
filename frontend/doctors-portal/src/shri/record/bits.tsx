@@ -15,7 +15,7 @@ export function TextLink({ className, children, type = 'button', ...rest }: Butt
     <button
       type={type}
       className={cn(
-        'inline-flex h-[28px] shrink-0 items-center rounded-[6px] px-[2px] text-[12px] font-medium text-sh-text-2 underline decoration-sh-line-strong underline-offset-[3px] transition-colors duration-150 hover:text-sh-text hover:decoration-current',
+        'inline-flex h-[28px] shrink-0 items-center rounded-[6px] px-[2px] text-[13px] font-medium text-sh-text-2 underline decoration-sh-line-strong underline-offset-[3px] transition-colors duration-150 hover:text-sh-text hover:decoration-current',
         className,
       )}
       {...rest}

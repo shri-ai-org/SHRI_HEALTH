@@ -17,8 +17,7 @@ import { clinicNow, formatTime as clinicTime } from '../../../shri-health/format
 import { vitalsFor } from '../../../shri-health/vitals'
 
 import { cn } from '../lib/cn'
-import { EmptyState } from '../ui/EmptyState'
-import { Card } from '../ui/primitives'
+import { RecordEmpty, SectionCard } from './recordUi'
 import { Sparkline } from '../ui/Sparkline'
 
 import { ClinicalFlag } from './bits'
@@ -42,14 +41,15 @@ export function VitalsCard({ patient: p, className }: { patient: Patient; classN
   const { rows, history } = REAL_API ? vitalsFor(p.id) : { rows: VITALS[p.id] ?? [], history: vitalsHistoryFor(p.id) }
   const charted = rows.reduce<Date | undefined>((latest, r) => (!latest || r.at > latest ? r.at : latest), undefined)
   return (
-    <Card
-      titleSize="sm"
+    <SectionCard
       title="Vitals"
-      right={charted && <span className="text-[12px] tabular-nums text-sh-text-3">charted {REAL_API ? usCharted(charted) : formatTime(charted)}</span>}
+      icon={Activity}
+      tone="accent"
+      right={charted && <span className="text-[13px] tabular-nums text-sh-text-2">charted {REAL_API ? usCharted(charted) : formatTime(charted)}</span>}
       className={className}
     >
       {rows.length === 0 ? (
-        <EmptyState compact icon={Activity} why="No observations charted" />
+        <RecordEmpty>No observations charted.</RecordEmpty>
       ) : (
         <dl className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-[8px]">
           {rows.map((r) => {
@@ -58,11 +58,11 @@ export function VitalsCard({ patient: p, className }: { patient: Patient; classN
             const h = history.find((x) => x.label === r.label)
             return (
               <div key={r.label} className={cn('flex min-w-0 flex-col gap-[2px] rounded-[14px] bg-sh-inner px-[12px] py-[8px]')}>
-                <dt className="truncate text-[12px] text-sh-text-2">{r.label}</dt>
+                <dt className="truncate text-[13px] text-sh-text-2">{r.label}</dt>
                 <dd className="flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[4px]">
                   <span className="min-w-0 text-[15px] font-semibold tabular-nums text-sh-text">
                     {number}
-                    {rest && <span className="text-[11px] font-normal text-sh-text-3"> {rest}</span>}
+                    {rest && <span className="text-[13px] font-normal text-sh-text-2"> {rest}</span>}
                   </span>
                   {r.flag !== 'Normal' && <ClinicalFlag flag={r.flag} />}
                 </dd>
@@ -76,6 +76,6 @@ export function VitalsCard({ patient: p, className }: { patient: Patient; classN
           })}
         </dl>
       )}
-    </Card>
+    </SectionCard>
   )
 }
