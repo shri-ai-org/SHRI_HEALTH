@@ -28,7 +28,7 @@ NOTES = frozenset({
     "addEncounterDiagnosis", "removeEncounterDiagnosis", "markDiagnosisEnteredInError",
     "createNote", "listEncounterNotes", "getNote", "updateNoteDraft", "signNote",
     "addNoteAddendum", "listNoteVersions", "closeEncounter", "cosignNote",
-    "markNoteEnteredInError", "markEncounterEnteredInError",
+    "markNoteEnteredInError", "markEncounterEnteredInError", "listPatientNotes",
 })
 NOTES_PENDING: frozenset[str] = frozenset()
 

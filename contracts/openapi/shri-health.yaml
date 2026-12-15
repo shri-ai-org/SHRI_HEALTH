@@ -242,6 +242,12 @@ paths:
     $ref: 'modules/scheduling.yaml#/paths/~1appointments~1{appointmentId}~1reschedule'
   /appointments/{appointmentId}/undo-check-in:
     $ref: 'modules/scheduling.yaml#/paths/~1appointments~1{appointmentId}~1undo-check-in'
+  /appointments/{appointmentId}/video-visit:
+    $ref: 'modules/scheduling.yaml#/paths/~1appointments~1{appointmentId}~1video-visit'
+  /video-visits/{videoVisitId}/join:
+    $ref: 'modules/scheduling.yaml#/paths/~1video-visits~1{videoVisitId}~1join'
+  /video-visits/{videoVisitId}/end:
+    $ref: 'modules/scheduling.yaml#/paths/~1video-visits~1{videoVisitId}~1end'
   /eligibility-checks:
     $ref: 'modules/eligibility.yaml#/paths/~1eligibility-checks'
   /eligibility-checks/{eligibilityCheckId}:
@@ -316,6 +322,14 @@ paths:
     $ref: 'modules/encounters.yaml#/paths/~1cosign-rules'
   /cosign-rules/{cosignRuleId}:
     $ref: 'modules/encounters.yaml#/paths/~1cosign-rules~1{cosignRuleId}'
+  /patients/{patientId}/notes:
+    $ref: 'modules/encounters.yaml#/paths/~1patients~1{patientId}~1notes'
+  /patients/{patientId}/flowsheet-entries:
+    $ref: 'modules/encounters.yaml#/paths/~1patients~1{patientId}~1flowsheet-entries'
+  /encounters/{encounterId}/flowsheet-entries:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1flowsheet-entries'
+  /flowsheet-entries/{entryId}/entered-in-error:
+    $ref: 'modules/encounters.yaml#/paths/~1flowsheet-entries~1{entryId}~1entered-in-error'
   /patients/{patientId}/timeline:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1timeline'
   /patients/{patientId}/care-gaps:
@@ -346,6 +360,32 @@ paths:
     $ref: 'modules/orders.yaml#/paths/~1referrals'
   /referrals/{referralId}/status:
     $ref: 'modules/orders.yaml#/paths/~1referrals~1{referralId}~1status'
+  /order-sets:
+    $ref: 'modules/orders.yaml#/paths/~1order-sets'
+  /order-sets/{orderSetId}:
+    $ref: 'modules/orders.yaml#/paths/~1order-sets~1{orderSetId}'
+  /order-sets/{orderSetId}/apply:
+    $ref: 'modules/orders.yaml#/paths/~1order-sets~1{orderSetId}~1apply'
+  /order-batches/{orderBatchId}:
+    $ref: 'modules/orders.yaml#/paths/~1order-batches~1{orderBatchId}'
+  /order-batches/{orderBatchId}/sign-and-send:
+    $ref: 'modules/orders.yaml#/paths/~1order-batches~1{orderBatchId}~1sign-and-send'
+  /orderables:
+    $ref: 'modules/orders.yaml#/paths/~1orderables'
+  /nurse-communications:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications'
+  /nurse-communications/{nurseCommunicationId}:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}'
+  /patients/{patientId}/nurse-communications:
+    $ref: 'modules/orders.yaml#/paths/~1patients~1{patientId}~1nurse-communications'
+  /nurse-communications/{nurseCommunicationId}/complete:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}~1complete'
+  /nurse-communications/{nurseCommunicationId}/cancel:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}~1cancel'
+  /nurse-communications/{nurseCommunicationId}/entered-in-error:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}~1entered-in-error'
+  /patients/{patientId}/results-comparison:
+    $ref: 'modules/orders.yaml#/paths/~1patients~1{patientId}~1results-comparison'
   /patients/{patientId}/allergies:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1allergies'
   /patients/{patientId}/allergies/{allergyId}:
@@ -414,6 +454,12 @@ paths:
     $ref: 'modules/ai.yaml#/paths/~1ai~1suggestions~1{suggestionId}~1decision'
   /ai-settings:
     $ref: 'modules/ai.yaml#/paths/~1ai-settings'
+  /ai/imaging-analyses:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1imaging-analyses'
+  /ai/imaging-analyses/{imagingAnalysisId}:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1imaging-analyses~1{imagingAnalysisId}'
+  /ai/imaging-analyses/{imagingAnalysisId}/acknowledge:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1imaging-analyses~1{imagingAnalysisId}~1acknowledge'
   /facilities:
     $ref: 'modules/practice-setup.yaml#/paths/~1facilities'
   /facilities/{facilityId}:
@@ -536,6 +582,8 @@ paths:
     $ref: 'modules/portal.yaml#/paths/~1portal~1me~1appointments~1{appointmentId}~1cancel'
   /portal/me/appointments/{appointmentId}/reschedule:
     $ref: 'modules/portal.yaml#/paths/~1portal~1me~1appointments~1{appointmentId}~1reschedule'
+  /portal/me/appointments/{appointmentId}/video-visit/join:
+    $ref: 'modules/portal.yaml#/paths/~1portal~1me~1appointments~1{appointmentId}~1video-visit~1join'
   /portal/booking/facilities:
     $ref: 'modules/portal.yaml#/paths/~1portal~1booking~1facilities'
   /portal/booking/appointment-types:

@@ -76,7 +76,8 @@ from .service import (
 CLOSED = ("finished", "cancelled", "entered-in-error")
 #: The note types the free-text title defaults to, when the type gives no display.
 NOTE_TYPE_NAMES = {"11506-3": "Progress note", "34746-8": "Nurse note",
-                   "34748-4": "Telephone encounter note", "34117-2": "History and physical note"}
+                   "34748-4": "Telephone encounter note", "34117-2": "History and physical note",
+                   "18748-4": "Radiology report"}
 
 
 @dataclass(frozen=True)
@@ -220,6 +221,22 @@ async def list_for_encounter(db: AsyncSession, repo: EncounterRepository, nrepo:
                                       offset=offset)
     items, next_cursor = page(found, limit, offset)
     return head.patient_id, items, next_cursor
+
+
+async def list_for_patient(db: AsyncSession, nrepo: NoteRepository, check: ChartCheck,
+                           user: CurrentUser, patient_id: UUID, *,
+                           kind: nschemas.NoteKind | None, author_id: UUID | None,
+                           encounter_id: UUID | None, status: str | None, limit: int,
+                           cursor: str | None) -> tuple[list[nschemas.PatientNote], str | None]:
+    """listPatientNotes (#635 W4): newest visit first, at the user's facilities only (as opening
+    one is 404 elsewhere), with the outside records on the chart."""
+    offset = decode_cursor(cursor)
+    await check(db, user, patient_id)  # 404 for an unknown patient, 403 for a restricted one
+    found = await nrepo.for_patient(
+        db, patient_id, facility_ids=sorted(user.facility_ids), kind=kind, author_id=author_id,
+        encounter_id=encounter_id, status=status, signed_only=signed_notes_only(user),
+        limit=limit + 1, offset=offset)
+    return page(found, limit, offset)
 
 
 async def versions(db: AsyncSession, repo: EncounterRepository, nrepo: NoteRepository,
