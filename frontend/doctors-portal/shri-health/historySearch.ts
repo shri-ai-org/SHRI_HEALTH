@@ -12,6 +12,7 @@ import { searchPatientsByHistory } from '../../src/api/generated/endpoints/patie
 import { getOperation } from '../../src/api/generated/endpoints/platform/platform'
 import type { HistorySearchFilter, HistorySearchResult, HistorySearchTranslation, HistorySearchUnmapped, Operation, PatientSummary } from '../../src/api/generated/model'
 import { hasPermission } from './opd'
+import { formatTime } from './format'
 
 /** The history option is off unless the build sets VITE_FEATURE_HISTORY_SEARCH=on. */
 export function historySearchOn(env: Record<string, unknown> = import.meta.env): boolean {
@@ -59,7 +60,7 @@ export type HistoryProblem =
   | { kind: 'switched-off'; feature: string } // 409 feature-disabled
   | { kind: 'in-progress' } // 409 idempotency-request-in-progress
   | { kind: 'invalid' } // 422: an empty filter, or a code not in our tables
-  | { kind: 'rate-limited' } // 429
+  | { kind: 'rate-limited'; at?: string } // 429; `at` is when a search may run again (from Retry-After), an instant
   | { kind: 'bad-cursor' } // 400 invalid-cursor
   | { kind: 'session-expired' } // 401
   | { kind: 'timeout' }
@@ -84,8 +85,10 @@ export function historyProblem(err: unknown): HistoryProblem {
     }
     case 422:
       return { kind: 'invalid' }
-    case 429:
-      return { kind: 'rate-limited' }
+    case 429: {
+      const seconds = err.retryAfterSeconds()
+      return seconds === null ? { kind: 'rate-limited' } : { kind: 'rate-limited', at: new Date(Date.now() + seconds * 1000).toISOString() }
+    }
     default:
       return { kind: 'error' }
   }
@@ -106,7 +109,7 @@ export function historyProblemText(p: HistoryProblem): string {
     case 'invalid':
       return 'This search can’t run: it needs at least one criterion, and every code must be one we know. Change the criteria and try again.'
     case 'rate-limited':
-      return 'You can run 30 history searches an hour. Try again later.'
+      return p.at ? `You’ve reached the hourly limit for history searches. You can search again at ${formatTime(p.at)}.` : 'You’ve reached the hourly limit for history searches. Try again later.'
     case 'bad-cursor':
       return 'This page of results has expired. Run the search again.'
     case 'session-expired':

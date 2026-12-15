@@ -12,7 +12,7 @@
  *                     (#386) has "View image", which opens them in the study viewer (S-15-04).
  */
 
-import { FlaskConical, Image as ImageIcon, ScanLine, ScrollText } from 'lucide-react'
+import { FlaskConical, Image as ImageIcon, ScrollText } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import type { Patient } from '@/data/kit'
@@ -22,16 +22,16 @@ import { usePatientImagingReports, usePatientLabResults, type ImagingReportRow, 
 import { cn } from '../lib/cn'
 import { canView, viewerPath } from '../logic/imagingImages'
 import { recordPath } from '../logic/record'
-import { EmptyState } from '../ui/EmptyState'
-import { Card, Chip, CountBubble, Icon, Pill } from '../ui/primitives'
+import { Pill } from '../ui/primitives'
 import { RangeBar } from '../ui/RangeBar'
 import { StatTile } from '../ui/StatTile'
 
-import { ClinicalFlag, TextLink } from './bits'
+import { TextLink } from './bits'
 import { LabTrendCard } from './LabTrendCard'
+import { FlagChip, RECORD_TABLE, RecordEmpty, SectionCard, StatusChip } from './recordUi'
 
 const when = (at?: string) => (at ? formatClinicDateTime(at) : 'date not recorded')
-const statusChip = (status: string) => (status === 'final' ? null : <Chip word={status} tone={status === 'amended' || status === 'corrected' ? 'warn' : 'neu'} />)
+const statusChip = (status: string) => (status === 'final' ? null : <StatusChip word={status} tone={status === 'amended' || status === 'corrected' ? 'warn' : 'neu'} />)
 
 // ---- Test results (S-06-13) ----
 
@@ -43,9 +43,9 @@ export function ApiResults({ patient: p }: { patient: Patient }) {
 
   if (labs.denied) {
     return (
-      <Card titleSize="sm" title="Test results">
-        <EmptyState icon={FlaskConical} why="Your role can't read test results." />
-      </Card>
+      <SectionCard title="Test results" icon={FlaskConical} tone="warn">
+        <RecordEmpty>Your role can't read test results.</RecordEmpty>
+      </SectionCard>
     )
   }
 
@@ -65,9 +65,9 @@ export function ApiResults({ patient: p }: { patient: Patient }) {
       <LabTrendCard reports={reports} />
 
       {reports.length === 0 ? (
-        <Card titleSize="sm" title="Test results">
-          <EmptyState icon={FlaskConical} why={`No test results are on ${p.name}’s record yet.`} />
-        </Card>
+        <SectionCard title="Test results" icon={FlaskConical} tone="warn">
+          <RecordEmpty>{`No test results are on ${p.name}’s record yet.`}</RecordEmpty>
+        </SectionCard>
       ) : (
         reports.map((r) => <LabReportCard key={r.id} report={r} />)
       )}
@@ -75,107 +75,100 @@ export function ApiResults({ patient: p }: { patient: Patient }) {
   )
 }
 
-function LabReportCard({ report: r }: { report: LabReport }) {
+export function LabReportCard({ report: r }: { report: LabReport }) {
+  // A one-test report whose test has the report's name: the title says it, so the row doesn't repeat it.
+  const single = r.analytes.length === 1 && r.analytes[0]!.name.trim().toLowerCase() === r.name.trim().toLowerCase()
   return (
-    <Card
-      aria-label={r.name}
-      titleSize="sm"
-      title={
-        <span className="inline-flex flex-wrap items-center gap-[10px]">
-          {r.name}
-          {statusChip(r.status)}
-        </span>
-      }
-    >
-      <p className="-mt-[6px] mb-[12px] text-[12px] tabular-nums text-sh-text-3">
+    <SectionCard aria-label={r.name} title={r.name} icon={FlaskConical} tone="warn" right={statusChip(r.status)}>
+      <p className="-mt-[4px] mb-[12px] text-[13px] tabular-nums text-sh-text-2">
         Collected {when(r.collectedAt)}
         {r.performer && ` · ${r.performer}`}
         {r.issuedAt && ` · reported ${when(r.issuedAt)}`}
       </p>
       <div className="-mx-[4px] overflow-x-auto px-[4px]">
-        <table className="w-full min-w-[560px] table-fixed border-collapse text-left text-[13px]">
+        <table className={cn(RECORD_TABLE.table, 'min-w-[560px] table-fixed text-left')}>
           {/* The same columns on every report, so the tables line up down the page. */}
           <colgroup>
-            <col className="w-[44%]" />
-            <col className="w-[18%]" />
-            <col className="w-[26%]" />
-            <col className="w-[12%]" />
+            <col className={single ? 'w-0' : 'w-[44%]'} />
+            <col className={single ? 'w-[30%]' : 'w-[18%]'} />
+            <col className={single ? 'w-[48%]' : 'w-[26%]'} />
+            <col className={single ? 'w-[22%]' : 'w-[12%]'} />
           </colgroup>
           <thead>
-            <tr className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">
-              <th scope="col" className="pb-[8px] pr-[12px] font-semibold">Analyte</th>
-              <th scope="col" className="pb-[8px] pr-[12px] font-semibold">Result</th>
-              <th scope="col" className="pb-[8px] pr-[12px] font-semibold">Reference range</th>
-              <th scope="col" className="pb-[8px] font-semibold">Flag</th>
+            <tr>
+              <th scope="col" className={single ? 'sr-only' : RECORD_TABLE.th}>Analyte</th>
+              <th scope="col" className={RECORD_TABLE.th}>Result</th>
+              <th scope="col" className={RECORD_TABLE.th}>Reference range</th>
+              <th scope="col" className={RECORD_TABLE.th}>Flag</th>
             </tr>
           </thead>
           <tbody>
             {r.analytes.map((a) => (
-              <AnalyteRow key={a.id} a={a} />
+              <AnalyteRow key={a.id} a={a} hideName={single} />
             ))}
           </tbody>
         </table>
       </div>
       {r.conclusion && <p className="mt-[12px] rounded-[14px] bg-sh-inner px-[14px] py-[10px] text-[13px]/[1.5] text-sh-text-2">{r.conclusion}</p>}
-    </Card>
+    </SectionCard>
   )
 }
 
-function AnalyteRow({ a }: { a: LabAnalyte }) {
+function AnalyteRow({ a, hideName }: { a: LabAnalyte; hideName?: boolean }) {
   const bounded = a.numeric !== undefined && a.low !== undefined && a.high !== undefined
   return (
-    <tr className="border-t border-sh-line align-middle">
-      <th scope="row" className="py-[10px] pr-[12px] font-medium text-sh-text">{a.name}</th>
-      <td className="py-[10px] pr-[12px]">
-        <span className="text-[15px] font-semibold tabular-nums text-sh-text">{a.value}</span>
-        {a.unit && <span className="ml-[4px] text-[12px] text-sh-text-3">{a.unit}</span>}
+    <tr className={RECORD_TABLE.row}>
+      <th scope="row" className={hideName ? 'sr-only' : cn(RECORD_TABLE.td, 'font-semibold text-sh-text')}>{a.name}</th>
+      <td className={RECORD_TABLE.td}>
+        <span className={cn(RECORD_TABLE.value, 'text-[15px]')}>{a.value}</span>
+        {a.unit && <span className={cn(RECORD_TABLE.unit, 'ml-[4px]')}>{a.unit}</span>}
       </td>
-      <td className="py-[10px] pr-[12px] tabular-nums text-sh-text-2">
+      <td className={cn(RECORD_TABLE.td, 'tabular-nums text-sh-text-2')}>
         <span className="flex items-center gap-[8px]">
           {bounded && <RangeBar value={a.numeric!} low={a.low!} high={a.high!} label={`${a.name} ${a.value} ${a.unit ?? ''}, reference ${a.range}`} />}
           {a.range || '—'}
         </span>
       </td>
-      <td className="py-[10px]">{a.flag ? <ClinicalFlag flag={a.flag} /> : <span className="text-sh-text-3">—</span>}</td>
+      <td className={RECORD_TABLE.td}>{a.flag ? <FlagChip flag={a.flag} /> : <span className="text-sh-text-2">—</span>}</td>
     </tr>
   )
 }
 
-/** The Overview's Test results card: the latest few analytes, newest report first. */
 export function ApiResultsCard({ patient: p, className }: { patient: Patient; className?: string }) {
   const navigate = useNavigate()
   const labs = usePatientLabResults(p.id)
   const latest = labs.items.flatMap((r) => r.analytes.map((a) => ({ a, at: r.collectedAt ?? r.issuedAt }))).slice(0, 6)
   const outside = labs.items.flatMap((r) => r.analytes).filter((a) => a.outside).length
   return (
-    <Card
-      titleSize="sm"
+    <SectionCard
+      icon={FlaskConical}
+      tone="warn"
       title={
         <span className="inline-flex items-center gap-[10px]">
           Test results
-          {outside > 0 && <Chip num={String(outside)} word="outside range" tone="warn" />}
+          {outside > 0 && <StatusChip word={`${outside} outside range`} tone="warn" />}
         </span>
       }
       right={labs.items.length > 0 ? <TextLink onClick={() => navigate(recordPath(p, 'results'))}>See all</TextLink> : undefined}
       className={className}
     >
       {labs.denied ? (
-        <EmptyState compact icon={FlaskConical} why="Your role can't read test results." />
+        <RecordEmpty>Your role can't read test results.</RecordEmpty>
       ) : latest.length === 0 ? (
-        <EmptyState compact icon={FlaskConical} why="No results yet" />
+        <RecordEmpty>No results yet.</RecordEmpty>
       ) : (
         <ul className="-mx-[4px] flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto px-[4px] pb-[2px]" aria-label="Latest results">
           {latest.map(({ a, at }) => (
             <li key={a.id} className="grid min-h-[44px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[10px] gap-y-[2px] rounded-[14px] bg-sh-inner px-[12px] py-[7px]">
-              <span className="truncate text-[13px] font-medium text-sh-text" title={a.name}>{a.name}</span>
+              <span className="truncate text-[14px] font-semibold text-sh-text" title={a.name}>{a.name}</span>
               <span className="flex items-center justify-end gap-[6px]">
                 <span className="text-[14px] font-semibold tabular-nums text-sh-text">
                   {a.value}
-                  {a.unit && <span className="text-[11px] font-normal text-sh-text-3"> {a.unit}</span>}
+                  {a.unit && <span className="text-[13px] font-normal text-sh-text-2"> {a.unit}</span>}
                 </span>
-                {a.flag && a.flag !== 'Normal' && <ClinicalFlag flag={a.flag} />}
+                {a.flag && a.flag !== 'Normal' && <FlagChip flag={a.flag} />}
               </span>
-              <span className="col-span-2 truncate text-[11px] tabular-nums text-sh-text-3">
+              <span className="col-span-2 truncate text-[13px] tabular-nums text-sh-text-2">
                 {a.range ? `ref ${a.range} · ` : ''}
                 {when(at)}
               </span>
@@ -183,7 +176,7 @@ export function ApiResultsCard({ patient: p, className }: { patient: Patient; cl
           ))}
         </ul>
       )}
-    </Card>
+    </SectionCard>
   )
 }
 
@@ -192,19 +185,11 @@ export function ApiResultsCard({ patient: p, className }: { patient: Patient; cl
 export function ApiReports({ patient: p }: { patient: Patient }) {
   const imaging = usePatientImagingReports(p.id)
   return (
-    <Card
-      titleSize="sm"
-      title={
-        <span className="inline-flex items-center gap-[10px]">
-          Imaging reports
-          {!imaging.denied && <CountBubble className="bg-sh-control">{imaging.items.length}</CountBubble>}
-        </span>
-      }
-    >
+    <SectionCard title="Imaging reports" icon={ScrollText} tone="accent" count={imaging.denied ? undefined : imaging.items.length}>
       {imaging.denied ? (
-        <EmptyState icon={ScrollText} why="Your role can't read imaging reports." />
+        <RecordEmpty>Your role can't read imaging reports.</RecordEmpty>
       ) : imaging.items.length === 0 ? (
-        <EmptyState icon={ScrollText} why={`No imaging reports are on ${p.name}’s record yet.`} />
+        <RecordEmpty>{`No imaging reports are on ${p.name}’s record yet.`}</RecordEmpty>
       ) : (
         <ul className="flex flex-col" aria-label="Imaging reports">
           {imaging.items.map((r, i) => (
@@ -212,7 +197,7 @@ export function ApiReports({ patient: p }: { patient: Patient }) {
           ))}
         </ul>
       )}
-    </Card>
+    </SectionCard>
   )
 }
 
@@ -221,28 +206,25 @@ function ImagingLine({ patient: p, report: r, first }: { patient: Patient; repor
   return (
     <li className={first ? 'pb-[16px]' : 'border-t border-sh-line py-[16px]'} aria-label={r.name}>
       <div className="flex items-start gap-[12px]">
-        <span className="inline-flex size-[36px] shrink-0 items-center justify-center rounded-[12px] bg-sh-inner text-sh-text-2" aria-hidden="true">
-          <Icon icon={ScanLine} size={16} />
-        </span>
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-x-[8px] gap-y-[4px]">
-            <span className="text-[14px] font-semibold text-sh-text">{r.name}</span>
+            <span className="text-[15px] font-semibold text-sh-text">{r.name}</span>
             {statusChip(r.status)}
           </p>
-          <p className="mt-[4px] text-[12px] tabular-nums text-sh-text-3">
+          <p className="mt-[4px] text-[13px] tabular-nums text-sh-text-2">
             Studied {when(r.studiedAt)}
             {r.performer && ` · ${r.performer}`}
             {r.issuedAt && ` · reported ${when(r.issuedAt)}`}
           </p>
           {r.impression && (
             <div className="mt-[10px] rounded-[14px] border-l-[3px] border-sh-primary bg-sh-inner px-[14px] py-[10px]">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-2">Impression</p>
+              <p className="text-[13px] font-semibold text-sh-text-2">Impression</p>
               <p className="mt-[4px] text-[14px]/[1.5] font-medium text-sh-text">{r.impression}</p>
             </div>
           )}
           {r.text && (
             <div className="mt-[10px]">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-2">Full report</p>
+              <p className="text-[13px] font-semibold text-sh-text-2">Full report</p>
               <p className="mt-[4px] whitespace-pre-line text-[13px]/[1.55] text-sh-text-2">{r.text}</p>
             </div>
           )}
@@ -252,7 +234,7 @@ function ImagingLine({ patient: p, report: r, first }: { patient: Patient; repor
               <Pill variant="primary" size="md" icon={ImageIcon} onClick={() => navigate(viewerPath(p.id, r.id))}>
                 View image
               </Pill>
-              <span className="text-[12px] text-sh-text-3">
+              <span className="text-[13px] text-sh-text-2">
                 {r.images.length === 1 ? 'Illustrative image' : `${r.images.length} illustrative images`}, not diagnostic
               </span>
             </div>
@@ -269,36 +251,37 @@ export function ApiReportCard({ patient: p, className }: { patient: Patient; cla
   const imaging = usePatientImagingReports(p.id)
   const latest = imaging.items[0]
   return (
-    <Card
-      titleSize="sm"
+    <SectionCard
       title="Imaging reports"
+      icon={ScrollText}
+      tone="accent"
       right={latest ? <TextLink onClick={() => navigate(recordPath(p, 'reports'))}>See all</TextLink> : undefined}
       className={cn('min-w-0', className)}
     >
       {imaging.denied ? (
-        <EmptyState compact icon={ScrollText} why="Your role can't read imaging reports." />
+        <RecordEmpty>Your role can't read imaging reports.</RecordEmpty>
       ) : !latest ? (
-        <EmptyState compact icon={ScrollText} why="No imaging reports" />
+        <RecordEmpty>No imaging reports yet.</RecordEmpty>
       ) : (
         <div>
-          <p className="text-[15px]/[1.3] font-medium text-sh-text">{latest.name}</p>
-          <p className="mt-[2px] text-[12px] tabular-nums text-sh-text-3">
+          <p className="text-[15px]/[1.3] font-semibold text-sh-text">{latest.name}</p>
+          <p className="mt-[2px] text-[13px] tabular-nums text-sh-text-2">
             {when(latest.studiedAt)}
             {latest.performer && ` · ${latest.performer}`}
           </p>
           {latest.impression && (
             <div className="mt-[10px] rounded-[14px] border-l-[3px] border-sh-primary bg-sh-inner px-[14px] py-[10px]">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-2">Impression</p>
+              <p className="text-[13px] font-semibold text-sh-text-2">Impression</p>
               <p className="mt-[4px] text-[14px]/[1.5] text-sh-text">{latest.impression}</p>
             </div>
           )}
           {imaging.items.length > 1 && (
-            <p className="mt-[10px] text-[12px] text-sh-text-3">
+            <p className="mt-[10px] text-[13px] text-sh-text-2">
               {imaging.items.length - 1} earlier {imaging.items.length === 2 ? 'report' : 'reports'} on the Imaging reports tab
             </p>
           )}
         </div>
       )}
-    </Card>
+    </SectionCard>
   )
 }
