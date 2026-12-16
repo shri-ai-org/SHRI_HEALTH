@@ -21,6 +21,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access import require_facility
 from app.core.deps import CurrentUser
 from app.core.errors import Forbidden, NotFound, PreconditionFailed, ValidationFailed, field_error
 from app.core.events import SOURCES, publish
@@ -56,7 +57,6 @@ from .service import (
     if_match_version,
     page,
     readable,
-    require_facility,
 )
 
 #: Whose own entries are verified when saved, and who may verify an MA's (``flowsheets:verify``).
@@ -220,6 +220,14 @@ async def list_entries(db: AsyncSession, frepo: FlowsheetRepository, check: Char
                                 include_entered_in_error=include_entered_in_error,
                                 limit=limit + 1, offset=offset)
     return page(found, limit, offset)
+
+
+async def verified_totals(db: AsyncSession, frepo: FlowsheetRepository, patient_id: UUID,
+                          encounter_id: UUID, limit: int) -> list[fs.FlowsheetEntry]:
+    """The visit's newest verified entries whose total is whole, oldest first, for the AI trend
+    summary (ai/flowsheet_summaries.py). The caller has checked the visit and the chart."""
+    found = await frepo.entries(db, patient_id, encounter_id=encounter_id, limit=limit)
+    return [e for e in reversed(found) if e.verification == "verified" and e.total_complete]
 
 
 async def _entry(db: AsyncSession, repo: EncounterRepository, frepo: FlowsheetRepository,

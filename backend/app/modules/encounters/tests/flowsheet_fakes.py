@@ -76,9 +76,11 @@ class FakeFlowsheets:
 
     async def head(self, db: Any, entry_id: UUID) -> EntryHead | None:
         e = self.sheet.entries.get(entry_id)
-        return e and EntryHead(e.id, e.visit.patient_id, e.visit.id, e.visit.facility_id, e.kind,
-                               e.status, e.status == "final" and e.verified_at is None, e.version,
-                               e.by)
+        if e is None:
+            return None
+        return EntryHead(e.id, e.visit.patient_id, e.visit.id, e.visit.facility_id, e.kind,
+                         e.status, e.status == "final" and e.verified_at is None, e.version,
+                         e.by)
 
     async def entries(self, db: Any, patient_id: UUID, *, kind: Kind | None = None,
                       encounter_id: UUID | None = None, since: datetime | None = None,

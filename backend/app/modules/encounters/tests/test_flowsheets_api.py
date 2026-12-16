@@ -48,7 +48,7 @@ def sheet(fake_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Sheet:
     fake_app.dependency_overrides[flowsheets_api.flowsheet_store] = store
     monkeypatch.setattr(flowsheets_api, "_now", lambda: sheet.now)
     monkeypatch.setattr(flowsheets_service, "publish", publish)
-    monkeypatch.setitem(events.SOURCES, "flowsheet", "/encounters")  # type: ignore[arg-type]
+    monkeypatch.setitem(events.SOURCES, "flowsheet", "/encounters")
     for name, like in (("ma2", "ma"), ("rn2", "rn")):
         monkeypatch.setitem(deps.DEV_USERS, name, replace(DEV_USERS[like], id=uuid.uuid4()))
     return sheet
@@ -60,7 +60,7 @@ def gcs(eye: int, verbal: int | str, motor: int, at: datetime) -> dict[str, Any]
                                  else {"notTestable": verbal})},
              {"code": MOTOR, "value": motor}]
     return {"flowsheet": "gcs", "effectiveAt": at.isoformat(), "items": items,
-            "total": sum(i["value"] for i in items if "value" in i)}  # type: ignore[misc]
+            "total": sum(i["value"] for i in items if "value" in i)}
 
 
 def nihss(total: int, at: datetime) -> dict[str, Any]:
@@ -464,6 +464,6 @@ def test_the_fallback_sees_every_change(as_user: Client, world: World, sheet: Sh
 
 def test_nothing_is_sent_until_core_knows_the_events(as_user: Client, world: World, sheet: Sheet,
                                                      monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delitem(events.SOURCES, "flowsheet")  # type: ignore[arg-type]
+    monkeypatch.delitem(events.SOURCES, "flowsheet")
     save(as_user("rn"), world.add_encounter(), nihss(3, T0))
     assert sheet.events == []
