@@ -15,11 +15,10 @@ What follows from the existing rules, unchanged:
 
 When the next check is due is read by app.db.neuro_checks (no stored state).
 
-Number: 0043, provisionally on 0041 (#636's, on main) until W6's 0042 (#667) merges; numbers
-follow merge order (Anand, 5 Dec).
+Number: 0043 on 0042 (#667's, merged 16 Dec): numbers follow merge order (Anand, 5 Dec).
 
 Revision ID: 0043
-Revises: 0041
+Revises: 0042
 Create Date: 2026-12-16
 """
 from __future__ import annotations
@@ -27,7 +26,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0043"
-down_revision = "0041"
+down_revision = "0042"
 branch_labels = None
 depends_on = None
 

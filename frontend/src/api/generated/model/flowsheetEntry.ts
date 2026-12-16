@@ -22,7 +22,7 @@ import type { StaffRef } from './staffRef';
 import type { Timestamp } from './timestamp';
 
 /**
- * A recorded NIHSS or GCS assessment (#635 W8).
+ * A recorded NIHSS or GCS assessment (#635 W8). It is never changed: a correction is a new entry that points to the one it replaces, and the old one stays, `entered-in-error`, with the reason, who and when.
  */
 export interface FlowsheetEntry {
   /** Entry ID. */
@@ -35,7 +35,7 @@ export interface FlowsheetEntry {
   /** When it was assessed. */
   effectiveAt: Timestamp;
   /**
-     * The total.
+     * The sum of the scored items.
      * @minimum 0
      * @maximum 42
      */
@@ -55,4 +55,19 @@ export interface FlowsheetEntry {
      * @pattern ^"[^"]{1,126}"$
      */
   version: string;
+  /** False when an item was not testable: the total leaves it out, so it can read too low (GCS) and must be shown as incomplete, for example "10, 1 not testable", never as a plain total. */
+  totalComplete: boolean;
+  /** The earlier entry this one corrects. Absent for a first entry. */
+  correctsEntryId?: Id;
+  /** The entry that corrects this one. Only on a corrected entry. */
+  correctedByEntryId?: Id;
+  /**
+     * Why it was corrected or marked entered in error.
+     * @maxLength 500
+     */
+  statusReason?: string;
+  /** When it was corrected or marked entered in error. */
+  statusChangedAt?: Timestamp;
+  /** Who corrected it or marked it entered in error. */
+  statusChangedBy?: StaffRef;
 }

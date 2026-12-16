@@ -105,6 +105,7 @@ data: {"specversion":"1.0","id":"4d6f…","type":"appointment.checked-in",…}
 | `eligibility.completed` | eligibility-check | `appointmentId`, `coverageStatus` | Vimal (eligibility) | Front-desk screens | Browser |
 | `encounter.opened` | encounter | `patientId` | Vimal (encounters) | Clinician lists | Browser |
 | `encounter.status-changed` | encounter | `status` | Vimal | Status board | Browser |
+| `encounter.flowsheet-updated` | encounter | `change` (`entry` or `neuro-checks`) | Vimal | The stroke flowsheet panel: a new or corrected entry, or a changed check interval (#635 W8) | Browser |
 | `encounter.closed` | encounter | `patientId` | Vimal | **Anand (superbill)** | Internal (+ browser) |
 | `encounter.entered-in-error` | encounter | — | Vimal | Anand (billing) | Internal. Also raised by undo check-in (D55) |
 | `note.signed` | note | `encounterId`, `cosignStatus` | Vimal (notes) | Anand (inbox: remove "unsigned note", add co-sign task) | Internal + browser |
