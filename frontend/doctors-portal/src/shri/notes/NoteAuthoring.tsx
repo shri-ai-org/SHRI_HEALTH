@@ -92,14 +92,55 @@ export interface NoteAuthoringProps {
   bannerExtra?: ReactNode
 }
 
+/** The parts of the note editor a host lays out: the note screen in its ScreenFrame, the visit page in its Note tab. */
+export interface NoteEditorParts {
+  /** Draft, Co-sign pending or Signed, and the visit's number. */
+  chips: ReactNode
+  /** Draft with AI, Prepare today's note, and the host's own actions. */
+  actions: ReactNode
+  /** Save draft and Sign while a draft; Print and Addendum once signed. */
+  actionBar: ReactNode
+  /** The note itself: banners, sections, the code card and the addenda. */
+  body: ReactNode
+}
+
+export interface NoteEditorProps extends Omit<NoteAuthoringProps, 'screenId' | 'rail' | 'railTitle' | 'railBadge' | 'bannerExtra'> {
+  /** Lays out the editor's parts; the sign, addendum and print dialogs are the editor's own. */
+  frame: (parts: NoteEditorParts) => ReactNode
+}
+
 interface CodeOption {
   icd10: string
   label: string
   leaf: boolean
 }
 
-export function NoteAuthoring({
-  screenId,
+/** The note screen: the note editor in its ScreenFrame, as before the editor was shared (W17). */
+export function NoteAuthoring({ screenId, rail, railTitle = 'Suggestions', railBadge, bannerExtra, ...editor }: NoteAuthoringProps) {
+  return (
+    <NoteEditor
+      {...editor}
+      frame={({ chips, actions, actionBar, body }) => (
+        <ScreenFrame
+          screenId={screenId}
+          patient={editor.patient}
+          bannerExtra={bannerExtra}
+          chips={chips}
+          actions={actions}
+          rail={rail}
+          railTitle={railTitle}
+          railBadge={railBadge}
+          actionBar={actionBar}
+        >
+          {body}
+        </ScreenFrame>
+      )}
+    />
+  )
+}
+
+/** The note editor without a frame: its rules, state and dialogs, with the parts its host lays out. */
+export function NoteEditor({
   encounter: enc,
   patient: p,
   seeds,
@@ -107,17 +148,14 @@ export function NoteAuthoring({
   onDraftAll,
   onPrepareNote,
   headerActions,
-  rail,
-  railTitle = 'Suggestions',
-  railBadge,
   banner,
   noteTop,
   afterAssessment,
   extraGroups,
   onSigned,
   showCoding = true,
-  bannerExtra,
-}: NoteAuthoringProps) {
+  frame,
+}: NoteEditorProps) {
   const navigate = useNavigate()
   const may = useMayOpenPath()
   const me = useCurrentStaff()
@@ -293,11 +331,8 @@ export function NoteAuthoring({
 
   return (
     <>
-      <ScreenFrame
-        screenId={screenId}
-        patient={p}
-        bannerExtra={bannerExtra}
-        chips={
+      {frame({
+        chips: (
           <>
             <PillTag tone={locked ? 'neu' : 'warn'} size="sm" icon={locked ? Lock : PenLine}>
               {record.status === 'signed' ? 'Signed' : record.status === 'cosign-pending' ? 'Co-sign pending' : 'Draft'}
@@ -310,8 +345,8 @@ export function NoteAuthoring({
               </PillTag>
             )}
           </>
-        }
-        actions={
+        ),
+        actions: (
           <>
             {/* One emphasised action: the scribe — an AI affordance, so absent with AI off (§1.5). */}
             {!locked && onDraftAll && aiActive && (
@@ -345,12 +380,8 @@ export function NoteAuthoring({
             )}
             {headerActions}
           </>
-        }
-        rail={rail}
-        railTitle={railTitle}
-        railBadge={railBadge}
-        actionBar={
-          locked ? (
+        ),
+        actionBar: locked ? (
             <>
               <span className="flex items-center gap-[8px] text-[13px] text-sh-text-2">
                 <Icon icon={Lock} size={14} />
@@ -422,9 +453,9 @@ export function NoteAuthoring({
                 </Pill>
               </div>
             </>
-          )
-        }
-      >
+          ),
+        body: (
+          <>
         {locked && (
           <LockedBanner
             by={`${record.signedBy ?? me.name}${record.coSignedBy ? `, co-signed by ${record.coSignedBy}` : ''}`}
@@ -594,7 +625,9 @@ export function NoteAuthoring({
             <p className="mt-[12px] text-[12px] text-sh-text-3">The original entry above is unchanged. A signed record is amended, never edited.</p>
           </Card>
         )}
-      </ScreenFrame>
+          </>
+        ),
+      })}
 
       <ConfirmDialog
         open={confirmSign}

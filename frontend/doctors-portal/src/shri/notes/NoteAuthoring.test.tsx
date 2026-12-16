@@ -7,7 +7,7 @@ import { ENCOUNTERS, noteSeedsFor } from '@/data/clinical'
 import { patient } from '@/data/kit'
 
 import { axeViolations } from '../../../../src/test/axe'
-import { NoteAuthoring } from './NoteAuthoring'
+import { NoteAuthoring, NoteEditor } from './NoteAuthoring'
 
 // Today's note screen (S-06-03), as it is before the note editor is shared with the visit page:
 // sections, the Sign gate, autosave, signing and the locked view, and the rail. These tests pass
@@ -175,5 +175,37 @@ describe('the note screen (NoteAuthoring)', () => {
     expect(screen.getByRole('button', { name: 'Print' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Addendum' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull()
+  })
+
+  // W17: the visit page hosts the same editor in its Note tab, with no ScreenFrame of its own.
+  it('the editor without a frame lays out its own parts and keeps the same Sign gate', async () => {
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <Suspense fallback={null}>
+            <NoteEditor
+              encounter={nextVisit()}
+              patient={p}
+              seeds={seeds}
+              scribeModel="scribe test"
+              frame={({ chips, actionBar, body }) => (
+                <section aria-label="Note tab">
+                  {chips}
+                  {body}
+                  <div role="toolbar" aria-label="Note actions">{actionBar}</div>
+                </section>
+              )}
+            />
+          </Suspense>
+        </MemoryRouter>,
+      )
+    })
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(screen.getByRole('region', { name: 'Note tab' })).toBeTruthy()
+    expect(screen.getByText('Draft')).toBeTruthy()
+    for (const s of seeds) expect(screen.getByLabelText(new RegExp(`^${s.label}`))).toBeTruthy()
+    expect(screen.getByRole('toolbar', { name: 'Note actions' }).textContent).toContain(`0 of ${seeds.length} sections written`)
+    expect(signButton().getAttribute('aria-disabled')).toBe('true')
+    expect(await axeViolations()).toEqual([])
   })
 })
