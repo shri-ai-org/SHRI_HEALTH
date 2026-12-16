@@ -14,6 +14,8 @@ import { visitWorkspaceOn, workspaceAccess, type WorkspaceAccess } from './visit
 const ENCOUNTER_ID = '0e000000-0000-4000-8000-000000000001'
 const access = vi.hoisted(() => ({ value: null as WorkspaceAccess | null }))
 // B2a: the chart's results and the Assist column's flowsheet, without the network (their own tests cover them).
+// B2b: the Note tab's editor has its own tests (visitWorkspaceB2b.test.ts).
+vi.mock('../src/shri/visit/VisitNote', () => ({ VisitNote: () => null }))
 vi.mock('./results', async (actual) => ({ ...(await actual<object>()), usePatientLabResults: () => ({ items: [], denied: false }) }))
 vi.mock('../src/shri/visit/StrokeFlowsheet', () => ({ StrokeFlowsheet: () => null }))
 vi.mock('./visitWorkspace', async (actual) => ({ ...(await actual<object>()), currentWorkspaceAccess: () => access.value }))
@@ -83,10 +85,12 @@ describe('who sees which part of the visit workspace', () => {
 })
 
 describe('the visit workspace shell', () => {
-  it('shows the banner and the three columns, each "Work in progress", for a doctor', async () => {
+  it('shows the banner and the three columns for a doctor: the chart and Assist still partly "Work in progress", the visit with its tabs', async () => {
     await show(workspaceAccess(['MD'], has(ALL)))
     for (const name of ['Chart', 'Visit', 'Assist']) expect(screen.getAllByRole('region', { name }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('region', { name: 'Work in progress' })).toHaveLength(3)
+    // B2b: the visit column shows its tabs, the Note tab first; the chart and Assist columns still say what's to come.
+    expect(screen.getAllByRole('region', { name: 'Work in progress' })).toHaveLength(2)
+    expect(screen.getByRole('tablist', { name: 'Visit' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Chart' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Assist' })).toBeTruthy()
     expect(await axeViolations()).toEqual([])

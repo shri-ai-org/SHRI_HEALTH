@@ -14,6 +14,8 @@ import type { WorkspaceAccess } from './visitWorkspace'
 // only (D12).
 const MD: WorkspaceAccess = { chart: true, chartReadOnly: false, visit: true, assist: true, start: true, finish: true }
 const access = vi.hoisted(() => ({ value: null as WorkspaceAccess | null }))
+// B2b: the Note tab's editor has its own tests (visitWorkspaceB2b.test.ts).
+vi.mock('../src/shri/visit/VisitNote', () => ({ VisitNote: () => null }))
 vi.mock('./visitWorkspace', async (actual) => ({ ...(await actual<object>()), currentWorkspaceAccess: () => access.value }))
 vi.mock('./encounter', () => ({ maybeEncounter: (id: string) => (id ? { id, patientId: 'sample' } : undefined) }))
 vi.mock('./kit', async (actual) => ({ ...(await actual<object>()), patientByAnyId: () => PATIENTS[0] }))

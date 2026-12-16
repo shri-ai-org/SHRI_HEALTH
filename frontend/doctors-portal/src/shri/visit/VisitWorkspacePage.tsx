@@ -31,6 +31,7 @@ import { Scrim } from '../ui/Scrim'
 import { SidePanel, SidePanelProvider, useSidePanel } from './SidePanel'
 import { StrokeFlowsheet } from './StrokeFlowsheet'
 import { VisitChartResults } from './VisitChartResults'
+import { VisitNote } from './VisitNote'
 import { VisitStateBar } from './VisitStateBar'
 import { VisitTabs, type VisitTabKey } from './VisitTabs'
 
@@ -120,7 +121,16 @@ function Workspace({ id }: { id: string | undefined }) {
         <div className="hidden min-w-0 min-[1024px]:block">{chart}</div>
         <Column title="Visit" icon={FileText}>
           <VisitWithPanel>
-            <VisitTabs available={ALL_TABS} panels={{}} />
+            <VisitTabs
+              available={ALL_TABS}
+              panels={{
+                note: (
+                  <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading the note…</p>}>
+                    <VisitNote encounter={encounter} patient={patient} />
+                  </Suspense>
+                ),
+              }}
+            />
           </VisitWithPanel>
         </Column>
         {access.assist && <div className="hidden min-w-0 min-[1440px]:block">{assist}</div>}
