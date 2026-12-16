@@ -28,18 +28,18 @@ Rules:
                                 Never DELETE. No other role has any (the portal never sees a
                                 batch: its orders reach it as ServiceRequests, by their rules).
 
-Frozen SQL in sql_0043/:
+Frozen SQL in sql_0044/:
   01_tables.sql       generated from the models: the new tables, their keys and indexes, and the
                       ALTERs of the changed tables
   02_rls_grants.sql   generated (gen_db_rules.rls_sql): RLS, the policies, the grants
   03_functions.sql    the two guard functions
   04_triggers.sql     generated (GUARDS, INSERT_ONLY, VERSIONED_TABLES)
 
-Number: 0043, provisionally on 0041 (#636's, on main) until W6's 0042 (#667) merges; numbers
+Number: 0044, provisionally on 0042 (#667's, on main) until W8's 0043 (#671) merges; numbers
 follow merge order (Anand, 5 Dec).
 
-Revision ID: 0043
-Revises: 0041
+Revision ID: 0044
+Revises: 0042
 Create Date: 2026-12-15
 """
 from __future__ import annotations
@@ -48,12 +48,12 @@ import pathlib
 
 from alembic import op
 
-revision = "0043"
-down_revision = "0041"
+revision = "0044"
+down_revision = "0042"
 branch_labels = None
 depends_on = None
 
-SQL_DIR = pathlib.Path(__file__).with_name("sql_0043")
+SQL_DIR = pathlib.Path(__file__).with_name("sql_0044")
 FILES = ["01_tables.sql", "02_rls_grants.sql", "03_functions.sql", "04_triggers.sql"]
 
 TYPES = ("'result-review', 'refill-request', 'message', 'task', 'document-review', "

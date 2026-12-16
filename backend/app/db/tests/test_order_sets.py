@@ -1,4 +1,4 @@
-"""Order sets and order batches (D135, #640 W2, migration 0043) against a live database, as
+"""Order sets and order batches (D135, #640 W2, migration 0044) against a live database, as
 shri_app: an item orders exactly one thing for its kind; a batch is draft, then signed with
 its signer or entered-in-error with a reason, and never changes after; it keeps its set,
 patient and visit; its version moves on every change (If-Match); an order joins only a draft
@@ -269,5 +269,5 @@ def test_a_nurse_communication_is_an_inbox_kind(clinic: dict[str, Any]) -> None:
     s.add(M["work_item"](item_type="nurse-communication", title="Nothing by mouth after midnight",
                          priority=1, patient_id=clinic["patient"].id,
                          service_request_id=clinic["orders"][0]))
-    s.flush()       # 0043's item-type CHECK takes it (an unknown kind is refused by the same
+    s.flush()       # 0044's item-type CHECK takes it (an unknown kind is refused by the same
     #                 CHECK, which test_db_rules compares with the model's enum)

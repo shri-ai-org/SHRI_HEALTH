@@ -150,6 +150,14 @@ def chart(db: Session) -> dict[str, Any]:
                               size_bytes=10, sha256="a" * 64, purpose="document")
     db.add_all([dr, blob])
     db.flush()
+    db.add(M["imaging_study"](status="available", subject_patient_id=pt.id,
+                              facility_id=ctx["facility"].id, started=b.NOW,
+                              store_study_instance_uid=f"2.25.{uuid.uuid4().int}",
+                              original_study_instance_uid=f"2.25.{uuid.uuid4().int}",
+                              modalities=["CT"],
+                              number_of_series=1, number_of_instances=3,
+                              description="CT head without contrast",
+                              diagnostic_report_id=dr.id))
     doc = M["document_reference"](status="current", type_system=systems.LOINC,
                                   type_code="34133-9", subject_patient_id=pt.id, date=b.NOW,
                                   ext_origin="ccda")

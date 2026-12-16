@@ -464,6 +464,16 @@ class SpecimenStatus(StrEnum):
     ENTERED_IN_ERROR = "entered-in-error"
 
 
+class ImagingStudyStatus(StrEnum):
+    """FHIR R4 ImagingStudy.status. Our imports write ``available`` and correct with
+    ``entered-in-error`` (D132, migration 0042)."""
+    REGISTERED = "registered"
+    AVAILABLE = "available"
+    CANCELLED = "cancelled"
+    ENTERED_IN_ERROR = "entered-in-error"
+    UNKNOWN = "unknown"
+
+
 class DiagnosticReportStatus(StrEnum):
     REGISTERED = "registered"
     PARTIAL = "partial"

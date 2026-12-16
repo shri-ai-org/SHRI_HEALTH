@@ -222,7 +222,7 @@ class SmartPhrase(Base, AdminMixin):
 class OrderSet(Base, AdminMixin):
     """A bundle of orders the clinician applies at a visit (D135, #640 W2): reference data with
     no patient, the clinic's own (``owner_user_id`` NULL) or one user's. Editing sets is P1, so
-    for now they come from the seed (migration 0043)."""
+    for now they come from the seed (migration 0044)."""
     __tablename__ = "order_set"
     __table_args__ = (UniqueConstraint("tenant_id", "owner_user_id", "code",
                                        postgresql_nulls_not_distinct=True),)
@@ -240,7 +240,7 @@ class OrderSetItem(Base, AdminMixin):
     """One item of an order set (D135, #640 W2), by ``kind``: a laboratory or imaging test from
     the compendium, a referral to a specialty, or a nurse communication with its instruction.
     A coded order without a compendium test (``code_system``, ``code``) stays allowed for a
-    laboratory or imaging item, as before migration 0043."""
+    laboratory or imaging item, as before migration 0044."""
     __tablename__ = "order_set_item"
     __table_args__ = (
         UniqueConstraint("order_set_id", "sequence"),

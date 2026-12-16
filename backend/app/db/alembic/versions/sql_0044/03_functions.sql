@@ -1,4 +1,4 @@
--- Migration 0043 (D135, #640 W2): the order batch's rules. Hand-written, like the other guards.
+-- Migration 0044 (D135, #640 W2): the order batch's rules. Hand-written, like the other guards.
 
 -- A batch moves once, from draft to signed or to entered-in-error, and then never changes.
 CREATE FUNCTION public.shri_order_batch_guard() RETURNS trigger LANGUAGE plpgsql
