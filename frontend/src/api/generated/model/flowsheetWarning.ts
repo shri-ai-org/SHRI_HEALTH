@@ -22,7 +22,7 @@ import type { StaffRef } from './staffRef';
 import type { Timestamp } from './timestamp';
 
 /**
- * A possible deterioration (#635 W8), from fixed rules only, never AI (D99): `nihss-rise`, the NIHSS is 4 or more above the visit's best (lowest) total; `gcs-fall`, the GCS is 2 or more below its best (highest). The limits are server settings. **It shows at once,** from a pending entry too (`latest.verification`), and it never disappears: when a correction means the rule no longer holds, it's marked withdrawn, with who and when. Only totals with the same items tested are compared, so an untestable item never raises or hides one.
+ * A possible deterioration (#635 W8), from fixed rules only, never AI (D99): `nihss-rise`, the NIHSS is 4 or more above the visit's best (lowest) total; `gcs-fall`, the GCS is 2 or more below its best (highest). The limits are server settings. **It shows at once,** from a pending entry too (`latest.verification`), and it never disappears: when a correction means the rule no longer holds, it's marked withdrawn, with who and when. **A warning that an MA's own correction cancels stays until an RN, MD or APP verifies that correction,** so nobody silences one that no clinician has looked at. A total is compared only with earlier ones that have the same items tested (`comparable` on the entry), so an untestable item never raises or hides one.
  */
 export interface FlowsheetWarning {
   /** Warning ID. */
