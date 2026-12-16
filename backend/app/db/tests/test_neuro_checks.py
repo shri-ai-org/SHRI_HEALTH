@@ -55,10 +55,12 @@ async def _due(database: Database, clinic: dict[str, Any], visit: uuid.UUID) -> 
 
 
 async def _score(database: Database, clinic: dict[str, Any], patient: uuid.UUID,
-                 visit: uuid.UUID, at: dt.datetime, gcs: bool = False) -> fs.Written:
+                 visit: uuid.UUID, at: dt.datetime, gcs: bool = False, verified: bool = True
+                 ) -> fs.Written:
     async with session(database, clinic) as s:
         w = await STORE.record_assessment(s, patient, visit, GCS if gcs else NIHSS,
-                                          GCS_ITEMS if gcs else (), effective_at=at)
+                                          GCS_ITEMS if gcs else (), effective_at=at,
+                                          verified=verified)
         await s.commit()
     return w
 
@@ -124,6 +126,9 @@ async def test_the_next_check_is_due_from_the_last_score_and_never_before_the_or
         await s.commit()
     assert (await _due(database, clinic, visit.id)).next_due_at == SIGNED + 20 * MIN
     assert early.id != last.id
+    # A medical assistant's pending score is a check too (#670).
+    await _score(database, clinic, patient.id, visit.id, SIGNED + 25 * MIN, verified=False)
+    assert (await _due(database, clinic, visit.id)).next_due_at == SIGNED + 40 * MIN
 
 
 async def test_a_change_of_interval_uses_the_new_order_and_a_stop_ends_the_checks(

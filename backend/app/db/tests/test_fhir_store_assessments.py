@@ -197,3 +197,67 @@ async def _vital(database: Database, clinic: dict[str, Any], patient: Any, enc: 
             fs.VitalIn("heart-rate", value=fs.Measured(Decimal(72), "/min")),), effective_at=NOW)
         await s.commit()
     return w
+
+
+async def test_a_pending_entry_is_preliminary_until_verified_once(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    patient, enc = await _visit(database, clinic)
+    async with session(database, clinic) as s:
+        pending = await STORE.record_assessment(s, patient.id, enc.id, NIHSS, NIHSS_ITEMS,
+                                                effective_at=NOW, verified=False)
+        mine = await STORE.record_assessment(s, patient.id, enc.id, GCS, GCS_ITEMS,
+                                             effective_at=NOW)
+        await s.commit()
+    query = ("SELECT status, verified_by_user_id, verified_at, value_quantity_value "
+             "FROM clinical.observation WHERE id = :o")
+    row = _rows(admin_engine, query, o=pending.id)[0]
+    assert (row.status, row.verified_by_user_id, row.verified_at) == ("preliminary", None, None)
+    row = _rows(admin_engine, query, o=mine.id)[0]           # an RN's, MD's or APP's: verified
+    assert (row.status, row.verified_by_user_id) == ("final", clinic["user"])
+    assert row.verified_at is not None
+    async with session(database, clinic) as s:
+        with pytest.raises(fs.StaleVersion):
+            await STORE.verify_assessment(s, pending.id, if_version=pending.version + 1)
+    async with session(database, clinic) as s:
+        verified = await STORE.verify_assessment(s, pending.id, if_version=pending.version)
+        await s.commit()
+    assert verified.version == pending.version + 1
+    row = _rows(admin_engine, query, o=pending.id)[0]
+    assert (row.status, row.verified_by_user_id, row.value_quantity_value) == (
+        "final", clinic["user"], Decimal(5))
+    for entry in (verified, mine):                            # once only
+        async with session(database, clinic) as s:
+            with pytest.raises(fs.InvalidTransition):
+                await STORE.verify_assessment(s, entry.id, if_version=entry.version)
+    vitals = await _vital(database, clinic, patient.id, enc.id)
+    async with session(database, clinic) as s:                # only an assessment
+        with pytest.raises(fs.ResourceNotFound):
+            await STORE.verify_assessment(s, vitals.id, if_version=vitals.version)
+    history = _rows(admin_engine, "SELECT version_id, snapshot->>'status' AS status FROM "
+                    "clinical.fhir_resource_history WHERE resource_id = :o ORDER BY version_id",
+                    o=pending.id)
+    assert [h.status for h in history] == ["preliminary", "final"]
+
+
+async def test_a_pending_entry_is_corrected_into_a_pending_or_verified_one(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    patient, enc = await _visit(database, clinic)
+    async with session(database, clinic) as s:
+        wrong = await STORE.record_assessment(s, patient.id, enc.id, NIHSS, NIHSS_ITEMS,
+                                              effective_at=NOW, verified=False)
+        await s.commit()
+    right_items = (*NIHSS_ITEMS[:3], fs.ScoreIn("70195-3", "Dysarthria", 0))
+    async with session(database, clinic) as s:
+        right = await STORE.correct_assessment(
+            s, wrong.id, WHY, fs.ScoreIn("72089-6", "NIH Stroke Scale total", 4), right_items,
+            effective_at=NOW, if_version=wrong.version, verified=False)
+        await s.commit()
+    rows = {r.id: r for r in _rows(admin_engine, "SELECT id, status FROM clinical.observation "
+                                   "WHERE id IN (:a, :b)", a=wrong.id, b=right.id)}
+    assert (rows[wrong.id].status, rows[right.id].status) == ("entered-in-error", "preliminary")
+    async with session(database, clinic) as s:
+        again = await STORE.correct_assessment(
+            s, right.id, WHY, NIHSS, NIHSS_ITEMS, effective_at=NOW, if_version=right.version)
+        await s.commit()
+    assert _rows(admin_engine, "SELECT status FROM clinical.observation WHERE id = :o",
+                 o=again.id)[0].status == "final"
