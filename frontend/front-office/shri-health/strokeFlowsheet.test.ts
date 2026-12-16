@@ -23,15 +23,17 @@ const MOCK: FlowsheetDefinition[] = [
 
 const may = vi.hoisted(() => ({ record: true }))
 vi.mock('./strokeFlowsheet', async (actual) => ({ ...(await actual<object>()), useMayRecordFlowsheet: () => may.record }))
-const api = vi.hoisted(() => ({ getAppointment: vi.fn(), recordFlowsheetEntry: vi.fn() }))
+const api = vi.hoisted(() => ({ getAppointment: vi.fn(), recordFlowsheetEntry: vi.fn(), getNeuroChecks: vi.fn() }))
 vi.mock('../../src/api/generated/endpoints/scheduling/scheduling', async (actual) => ({ ...(await actual<object>()), getAppointment: api.getAppointment }))
-vi.mock('../../src/api/generated/endpoints/encounters/encounters', async (actual) => ({ ...(await actual<object>()), recordFlowsheetEntry: api.recordFlowsheetEntry }))
+vi.mock('../../src/api/generated/endpoints/encounters/encounters', async (actual) => ({ ...(await actual<object>()), recordFlowsheetEntry: api.recordFlowsheetEntry, getNeuroChecks: api.getNeuroChecks }))
 
 const ENC = '0e000000-0000-4000-8000-0000000000d1'
 beforeEach(() => {
   may.record = true
   api.getAppointment.mockResolvedValue({ status: 200, data: { id: 'a1', encounterId: ENC } })
   api.recordFlowsheetEntry.mockResolvedValue({ status: 201, data: { id: 'f1', verification: 'pending' } })
+  // The server's clock, by default the same as this device's.
+  api.getNeuroChecks.mockImplementation(async () => ({ status: 200, data: { serverTime: new Date().toISOString(), warnings: [] } }))
 })
 afterEach(() => {
   cleanup()
@@ -109,4 +111,26 @@ describe('the stroke flowsheet at rooming', () => {
     expect(screen.getByText(/Only a medical assistant or a nurse/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Review NIHSS' })).toBeNull()
   })
+
+  it('a retry after a lost answer sends exactly the same request, timed on the server’s clock', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const T0 = Date.parse('2026-12-17T10:00:00Z')
+    vi.setSystemTime(T0)
+    // The server's clock is 5 minutes ahead of this device's.
+    api.getNeuroChecks.mockResolvedValue({ status: 200, data: { serverTime: new Date(T0 + 5 * 60_000).toISOString(), warnings: [] } })
+    api.recordFlowsheetEntry.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce({ status: 201, data: { id: 'f1', verification: 'pending' } })
+    await show()
+    await score('Mock item A', 1)
+    await score('Mock item B', 0)
+    await tap('Review NIHSS')
+    await tap('Confirm and save')
+    // A minute passes before the retry.
+    vi.setSystemTime(T0 + 60_000)
+    await tap('Confirm and save')
+    vi.useRealTimers()
+    const [first, second] = api.recordFlowsheetEntry.mock.calls as [string, { effectiveAt: string }, { 'Idempotency-Key': string }][]
+    expect(second).toEqual(first)
+    expect(first![1].effectiveAt).toBe(new Date(T0 + 5 * 60_000).toISOString())
+  })
 })
+

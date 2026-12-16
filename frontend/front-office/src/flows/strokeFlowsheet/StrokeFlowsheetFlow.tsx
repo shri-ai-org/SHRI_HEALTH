@@ -25,7 +25,8 @@ const SECTION = 'text-xs font-semibold uppercase tracking-wide text-ink-subtle'
 
 export function StrokeFlowsheetFlow({ params, onClose, definitions = FLOWSHEET_DEFINITIONS }: FlowProps & { definitions?: FlowsheetDefinition[] }) {
   const mayRecord = useMayRecordFlowsheet()
-  const [encounterId, setEncounterId] = useState<string>()
+  const [visit, setVisit] = useState<{ encounterId: string; skewMs: number }>()
+  const encounterId = visit?.encounterId
   const [loadError, setLoadError] = useState<string>()
   const [kind, setKind] = useState<FlowsheetKind>(definitions[0]!.kind)
   const [answers, setAnswers] = useState<Record<string, Answer>>({})
@@ -34,8 +35,10 @@ export function StrokeFlowsheetFlow({ params, onClose, definitions = FLOWSHEET_D
   const [saved, setSaved] = useState<{ pending: boolean; total: string }>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
-  // One key per reviewed entry, so a retry after a lost answer doesn't save it twice.
+  // One review, one request: its key and its time (on the server's clock) are fixed when it opens, so
+  // a retry after a lost answer sends exactly the same request.
   const key = useRef(newIdempotencyKey())
+  const at = useRef(new Date())
   const def = definitions.find((d) => d.kind === kind) ?? definitions[0]!
   const t = totalOf(def, answers)
   const notTestableOn = (code: string) => untestable[code] || (answers[code] !== undefined && 'notTestable' in answers[code]!)
@@ -44,7 +47,7 @@ export function StrokeFlowsheetFlow({ params, onClose, definitions = FLOWSHEET_D
     if (!params.appointment || !mayRecord) return
     let live = true
     loadFlowsheetVisit(params.appointment)
-      .then((v) => live && setEncounterId(v.encounterId))
+      .then((v) => live && setVisit(v))
       .catch((e: unknown) => live && setLoadError(problemMessage(e)))
     return () => {
       live = false
@@ -61,7 +64,7 @@ export function StrokeFlowsheetFlow({ params, onClose, definitions = FLOWSHEET_D
   async function save() {
     if (!encounterId) return
     setBusy(true)
-    const res = await saveFlowsheetEntry(encounterId, def, answers, key.current)
+    const res = await saveFlowsheetEntry(encounterId, def, answers, key.current, at.current)
     setBusy(false)
     if (res.ok) setSaved({ pending: res.pending, total: totalLabel(t) })
     else setError(res.message)
@@ -101,6 +104,7 @@ export function StrokeFlowsheetFlow({ params, onClose, definitions = FLOWSHEET_D
         onClick={() => {
           setError(undefined)
           key.current = newIdempotencyKey()
+          at.current = new Date(Date.now() + (visit?.skewMs ?? 0))
           setReviewing(true)
         }}
       >
