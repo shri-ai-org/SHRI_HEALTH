@@ -380,14 +380,17 @@ async def test_the_platform_rules_are_every_clinics_and_nobodys_to_write(
                   "FROM admin.cds_rule WHERE tenant_id IS NULL ORDER BY code")
     assert [tuple(r) for r in rules] == [("allergy", "high", False, "deterministic"),
                                          ("duplicate-medication", "moderate", False,
-                                          "deterministic")]
+                                          "deterministic"),
+                                         ("gcs-fall", "high", False, "deterministic"),
+                                         ("nihss-rise", "high", False, "deterministic")]
     assert _rows(admin_engine, "SELECT relforcerowsecurity FROM pg_class WHERE oid = "
                  "'admin.cds_rule'::regclass")[0].relforcerowsecurity
     for each in (clinic, {**clinic, "tenant": make_tenant(admin_engine)}):  # every clinic reads
         async with session(database, each) as s:
             seen = (await s.execute(text("SELECT code FROM admin.cds_rule WHERE tenant_id IS "
                                          "NULL ORDER BY code"))).scalars().all()
-            assert seen == ["allergy", "duplicate-medication"], each["tenant"]
+            assert seen == ["allergy", "duplicate-medication", "gcs-fall", "nihss-rise"], \
+                each["tenant"]
     async with session(database, clinic) as s:
         changed = await s.execute(text("UPDATE admin.cds_rule SET is_active = false WHERE "
                                        "tenant_id IS NULL RETURNING id"))
