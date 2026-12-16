@@ -202,18 +202,23 @@ def test_lorraine_takes_no_antithrombotic_or_statin_and_quit_smoking() -> None:
     assert p.chart.smoking.code == "8517006"                   # ex-smoker (SNOMED CT)
     smoking = next(pr for pr in p.chart.problems if pr.code.code == "F17.210")
     assert smoking.abatement is not None
-    # Her bleed is right-sided (a right middle cerebral artery aneurysm), as on the CT image
-    # that may illustrate it (#85 7760139929): CT and CT angiography the day she was sent in,
-    # then the coil's MR angiography; nothing on the left.
+    # Her bleed is one solid clot inside the brain on the right (#85 7763122647), as on the CT
+    # images that illustrate it: CT and CT angiography the day she was sent in, then brain MRIs.
     assert [(s.code, s.done[0]) for s in p.scans] == [
         (stroke.CT_HEAD, dt.date(2021, 6, 21)), (stroke.CTA_HEAD_NECK, dt.date(2021, 6, 21)),
-        (stroke.MRA_HEAD, dt.date(2022, 6, 28)), (stroke.MRA_HEAD, dt.date(2024, 2, 27))]
+        (stroke.MR_BRAIN, dt.date(2022, 6, 28)), (stroke.MR_BRAIN, dt.date(2024, 2, 27))]
     bleed = p.scans[0]
-    assert "right" in bleed.impression and "left" not in " ".join(bleed.findings[1:]).replace(
-        "No blood on the left", "")
+    words = " ".join((*bleed.findings, bleed.impression)).lower()
+    assert "right" in words and "4 x 6 x 6 cm" in words and "intracerebral" in words
+    assert not any(w in words for w in ("subarachnoid", "sylvian", "fissure", "mass effect",
+                                         "shift"))
+    story = " ".join(f"{v.subjective} {v.assessment} {v.plan}" for v in p.chart.visits).lower()
+    assert not any(w in story for w in ("subarachnoid", "vasospasm", "clip", "coil"))
+    assert "no aneurysm" in story                   # her CT angiogram found no vascular cause
     codes = {d.code for v in p.chart.visits for d in v.diagnoses} | {
         pr.code.code for pr in p.chart.problems}
-    assert {"I60.11", "I69.334"} <= codes and not {"I60.2", "I69.341"} & codes
+    assert {"I61.1", "I69.114", "I69.134"} <= codes
+    assert not {"I60.11", "I60.2", "I69.014", "I69.334", "I67.848", "I63.89"} & codes
 
 
 # ----------------------------------------------------------------------- the image loader (D131)
@@ -379,7 +384,9 @@ def test_the_history_search_finds_gerald_by_his_stroke_codes_and_medicines(
             "SELECT DISTINCT subject_patient_id FROM clinical.medication_request WHERE "
             "medication_codeable_concept_code = :c AND intent = 'plan'"),
             {"c": stroke.WARFARIN_5.code}).scalars())
-    assert sid(demo.PATIENT, GERALD) in found
+    # Intracerebral hemorrhage's sequelae (I69.1): Gerald and Lorraine, not Leonard (an infarct).
+    assert {sid(demo.PATIENT, n) for n in (GERALD, LORRAINE)} <= found
+    assert sid(demo.PATIENT, LEONARD) not in found
     assert {sid(demo.PATIENT, n) for n in (GERALD, LEONARD, LORRAINE)} <= sequelae
     assert high_inr == warfarin == {sid(demo.PATIENT, LEONARD)}
     assert ("617311", "active") in meds and (stroke.ASPIRIN_81.code, "stopped") in meds
