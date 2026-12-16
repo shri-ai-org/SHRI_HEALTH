@@ -17,12 +17,13 @@
 import type { FlowsheetEntryStatus } from './flowsheetEntryStatus';
 import type { FlowsheetItem } from './flowsheetItem';
 import type { FlowsheetKind } from './flowsheetKind';
+import type { FlowsheetVerification } from './flowsheetVerification';
 import type { Id } from './id';
 import type { StaffRef } from './staffRef';
 import type { Timestamp } from './timestamp';
 
 /**
- * A recorded NIHSS or GCS assessment (#635 W8). It is never changed: a correction is a new entry that points to the one it replaces, and the old one stays, `entered-in-error`, with the reason, who and when.
+ * A recorded NIHSS or GCS assessment (#635 W8). **An MA's entry is `pending` until an RN, MD or APP verifies it;** an RN's, MD's or APP's is verified when it's saved. It is never changed: a correction is a new entry that points to the one it replaces, and the old one stays, `entered-in-error`, with the reason, who and when.
  */
 export interface FlowsheetEntry {
   /** Entry ID. */
@@ -44,7 +45,7 @@ export interface FlowsheetEntry {
      * The items, when recorded.
      * @maxItems 15
      */
-  items?: FlowsheetItem[];
+  items: FlowsheetItem[];
   /** Who recorded it. */
   recordedBy: StaffRef;
   /** Its status. */
@@ -70,4 +71,10 @@ export interface FlowsheetEntry {
   statusChangedAt?: Timestamp;
   /** Who corrected it or marked it entered in error. */
   statusChangedBy?: StaffRef;
+  /** `pending` or `verified`. Screens mark a pending entry, and draw it hollow on the chart. */
+  verification: FlowsheetVerification;
+  /** Who verified it: for an entry by an RN, MD or APP, the one who recorded it. Absent while pending. */
+  verifiedBy?: StaffRef;
+  /** When it was verified. Absent while pending. */
+  verifiedAt?: Timestamp;
 }

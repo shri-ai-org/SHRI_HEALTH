@@ -15,6 +15,7 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type {
+  AcknowledgeFlowsheetWarningHeaders,
   AddEncounterDiagnosisHeaders,
   AddNoteAddendumHeaders,
   AddendumCreate,
@@ -53,6 +54,7 @@ import type {
   FlowsheetEntryCreate,
   FlowsheetEntryEnteredInError,
   FlowsheetEntryList,
+  FlowsheetWarning,
   FollowUpBooked,
   FollowUpBooking,
   FollowUpDecline,
@@ -103,6 +105,7 @@ import type {
   UpdateCosignRuleHeaders,
   UpdateEncounterHeaders,
   UpdateNoteDraftHeaders,
+  VerifyFlowsheetEntryHeaders,
   VisitWorkspace,
   Vital,
   VitalList,
@@ -3597,7 +3600,7 @@ export const getListFlowsheetEntriesUrl = (patientId: Id,
 }
 
 /**
- * A patient's NIHSS or GCS scores over time at the user's facilities, newest first: the trend and the history of the stroke flowsheet (#635 W8). Without `encounterId` it covers every visit; `from` limits it to the last hours. Stored as Observations (LOINC 2.83: NIHSS total 72089-6; GCS total 9269-2; the items' codes are in `FlowsheetItem`). Corrected and entered-in-error entries are left out (D24) unless `includeEnteredInError` asks for them, for the history table. A restricted chart needs a break-glass grant or care-team membership (D37).
+ * A patient's NIHSS or GCS scores over time at the user's facilities, newest first: the trend and the history of the stroke flowsheet (#635 W8). Without `encounterId` it covers every visit; `from` limits it to the last hours. Stored as Observations (LOINC 2.83: NIHSS total 72089-6; GCS total 9269-2; the items' codes are in `FlowsheetItem`). Corrected and entered-in-error entries are left out (D24) unless `includeEnteredInError` asks for them, for the history table. A restricted chart needs a break-glass grant or care-team membership (D37). **Pending entries are included**, each marked by `verification`.
  * @summary List a flowsheet's entries
  */
 export const listFlowsheetEntries = async (patientId: Id,
@@ -3676,7 +3679,7 @@ export const getRecordFlowsheetEntryUrl = (encounterId: Id,) => {
 }
 
 /**
- * Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and its items, as an Observation in one transaction. The scored items must add up to the total and stay in range (NIHSS 0–42, GCS 3–15); an item that can't be tested carries its reason instead. **MD, APP and RN only,** and only while the encounter is `arrived`, `triaged` or `in-progress`, as for vital signs; `effectiveAt` must fall within the encounter's period. It counts as a neuro check, so the next one is due an interval later.
+ * Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and every item, as an Observation in one transaction. **MA, RN, MD and APP** (`vitals:create`). **An MA's entry is saved as `pending`** until an RN, MD or APP verifies it (`verifyFlowsheetEntry`); theirs are verified when saved. The screen shows every item's score and the total for a "Confirm and save" first; there is no one-tap save. The scored items must add up to the total and stay in range (NIHSS 0–42, GCS 3–15); an item that can't be tested carries its reason instead. Only while the encounter is `arrived`, `triaged` or `in-progress`, as for vital signs; `effectiveAt` must fall within the encounter's period. A pending entry counts as a neuro check, so the next one is due an interval later, and the deterioration rules run on it at once.
  * @summary Record a flowsheet entry
  */
 export const recordFlowsheetEntry = async (encounterId: Id,
@@ -3780,7 +3783,7 @@ export const getMarkFlowsheetEntryEnteredInErrorUrl = (entryId: Id,) => {
 }
 
 /**
- * A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted (D14, D24). For a wrong score use `correctFlowsheetEntry`, which records the right one in the same step; this is for an entry that shouldn't exist, such as one on the wrong patient. **RN only for their own entries**, as for vital signs; MD and APP for anyone's. Takes `If-Match`.
+ * A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted (D14, D24). For a wrong score use `correctFlowsheetEntry`, which records the right one in the same step; this is for an entry that shouldn't exist, such as one on the wrong patient. **RN for their own entries and any pending one;** MD and APP for anyone's. The deterioration rules run again without it. Takes `If-Match`.
  * @summary Mark a flowsheet entry entered in error
  */
 export const markFlowsheetEntryEnteredInError = async (entryId: Id,
@@ -3884,7 +3887,7 @@ export const getCorrectFlowsheetEntryUrl = (entryId: Id,) => {
 }
 
 /**
- * Records the right scores in place of a wrong entry (#635 W8), in one transaction: a new entry that points to the old one (`correctsEntryId`), while the old one stays with its scores, `entered-in-error`, with the reason, who and when. Nothing is overwritten. **RN only for their own entries**; MD and APP for anyone's. Allowed after the visit ended too; the new `effectiveAt` must fall within the encounter's period. Takes `If-Match`, the old entry's `version`.
+ * Records the right scores in place of a wrong entry (#635 W8), in one transaction: a new entry that points to the old one (`correctsEntryId`), while the old one stays with its scores, `entered-in-error`, with the reason, who and when. Nothing is overwritten. **Who:** an MA their own entry while it's still pending (the correction is pending too); an RN their own entries and any pending one; MD and APP anyone's. A correction by an RN, MD or APP is verified when saved. The deterioration rules run again on the corrected scores. Allowed after the visit ended too; the new `effectiveAt` must fall within the encounter's period. Takes `If-Match`, the old entry's `version`.
  * @summary Correct a flowsheet entry
  */
 export const correctFlowsheetEntry = async (entryId: Id,
@@ -3911,6 +3914,109 @@ return apiFetch<correctFlowsheetEntryResponse>(getCorrectFlowsheetEntryUrl(entry
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(flowsheetEntryCorrection)
+  }
+);}
+
+
+export type verifyFlowsheetEntryResponse200 = {
+  data: FlowsheetEntry
+  status: 200
+}
+
+export type verifyFlowsheetEntryResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type verifyFlowsheetEntryResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type verifyFlowsheetEntryResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type verifyFlowsheetEntryResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type verifyFlowsheetEntryResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type verifyFlowsheetEntryResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type verifyFlowsheetEntryResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type verifyFlowsheetEntryResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type verifyFlowsheetEntryResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type verifyFlowsheetEntryResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type verifyFlowsheetEntryResponseSuccess = (verifyFlowsheetEntryResponse200) & {
+  headers: Headers;
+};
+export type verifyFlowsheetEntryResponseError = (verifyFlowsheetEntryResponse400 | verifyFlowsheetEntryResponse401 | verifyFlowsheetEntryResponse403 | verifyFlowsheetEntryResponse404 | verifyFlowsheetEntryResponse409 | verifyFlowsheetEntryResponse412 | verifyFlowsheetEntryResponse422 | verifyFlowsheetEntryResponse428 | verifyFlowsheetEntryResponse429 | verifyFlowsheetEntryResponse500) & {
+  headers: Headers;
+};
+
+export type verifyFlowsheetEntryResponse = (verifyFlowsheetEntryResponseSuccess | verifyFlowsheetEntryResponseError)
+
+export const getVerifyFlowsheetEntryUrl = (entryId: Id,) => {
+
+
+
+
+  return `/flowsheet-entries/${entryId}/verify`
+}
+
+/**
+ * An RN, MD or APP stands behind a medical assistant's entry, in one tap (#635 W8): it becomes `verified`, with who and when. The scores don't change; if they're wrong, use `correctFlowsheetEntry` instead. **Not for MA** (`flowsheets:verify`). Allowed after the visit ended too. Takes `If-Match`, so nobody verifies an entry that changed since they read it. From then on the AI trend summary may use it.
+ * @summary Verify a pending flowsheet entry
+ */
+export const verifyFlowsheetEntry = async (entryId: Id,
+    headers: VerifyFlowsheetEntryHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<verifyFlowsheetEntryResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<verifyFlowsheetEntryResponse>(getVerifyFlowsheetEntryUrl(entryId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { ...headers, ...getHeaders(options?.headers) }
+
   }
 );}
 
@@ -3963,7 +4069,7 @@ export const getGetNeuroChecksUrl = (encounterId: Id,) => {
 }
 
 /**
- * The neuro-check interval of the visit, when the next check is due, whether it's late, and every order so far (#635 W8). Read it again when `encounter.flowsheet-updated` arrives, and count down from `serverTime`. The status turns `late` at `nextDueAt` and `overdue` at `overdueAt`. A restricted chart needs a break-glass grant or care-team membership (D37).
+ * The neuro-check interval of the visit, when the next check is due, whether it's late, and every order so far (#635 W8). Read it again when a `flowsheet.*` event of this visit arrives (or every 15 seconds while the event stream is down), and count down from `serverTime`. The status turns `late` at `nextDueAt` and `overdue` at `overdueAt`. A restricted chart needs a break-glass grant or care-team membership (D37).
  * @summary Get the visit's neuro checks
  */
 export const getNeuroChecks = async (encounterId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getNeuroChecksResponse> => {
@@ -4162,6 +4268,99 @@ return apiFetch<stopNeuroChecksResponse>(getStopNeuroChecksUrl(encounterId),
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(neuroChecksStop)
+  }
+);}
+
+
+export type acknowledgeFlowsheetWarningResponse200 = {
+  data: FlowsheetWarning
+  status: 200
+}
+
+export type acknowledgeFlowsheetWarningResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type acknowledgeFlowsheetWarningResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type acknowledgeFlowsheetWarningResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type acknowledgeFlowsheetWarningResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type acknowledgeFlowsheetWarningResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type acknowledgeFlowsheetWarningResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type acknowledgeFlowsheetWarningResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type acknowledgeFlowsheetWarningResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type acknowledgeFlowsheetWarningResponseSuccess = (acknowledgeFlowsheetWarningResponse200) & {
+  headers: Headers;
+};
+export type acknowledgeFlowsheetWarningResponseError = (acknowledgeFlowsheetWarningResponse400 | acknowledgeFlowsheetWarningResponse401 | acknowledgeFlowsheetWarningResponse403 | acknowledgeFlowsheetWarningResponse404 | acknowledgeFlowsheetWarningResponse409 | acknowledgeFlowsheetWarningResponse422 | acknowledgeFlowsheetWarningResponse429 | acknowledgeFlowsheetWarningResponse500) & {
+  headers: Headers;
+};
+
+export type acknowledgeFlowsheetWarningResponse = (acknowledgeFlowsheetWarningResponseSuccess | acknowledgeFlowsheetWarningResponseError)
+
+export const getAcknowledgeFlowsheetWarningUrl = (warningId: Id,) => {
+
+
+
+
+  return `/flowsheet-warnings/${warningId}/acknowledge`
+}
+
+/**
+ * The doctor has seen a deterioration warning (#635 W8): it keeps its place in the list, with who and when, and stops showing in red. **MD and APP only** (`flowsheet-warnings:acknowledge`). Acknowledging changes no score, and a further rise or fall raises a new warning.
+ * @summary Acknowledge a deterioration warning
+ */
+export const acknowledgeFlowsheetWarning = async (warningId: Id,
+    headers: AcknowledgeFlowsheetWarningHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<acknowledgeFlowsheetWarningResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<acknowledgeFlowsheetWarningResponse>(getAcknowledgeFlowsheetWarningUrl(warningId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { ...headers, ...getHeaders(options?.headers) }
+
   }
 );}
 

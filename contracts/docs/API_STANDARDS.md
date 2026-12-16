@@ -359,7 +359,7 @@ Additional rules:
 | Response | `202 Accepted`, `Location: /api/v1/operations/{operationId}`, body = `Operation` |
 | Operation | `{ id, kind, status, createdAt, updatedAt, completedAt?, result?: { type, id }, error?: Problem }` |
 | `status` | `queued` → `running` → `succeeded` \| `failed` \| `cancelled` |
-| `kind` | `ai.transcription`, `ai.note-draft`, `ai.chart-summary`, `eligibility.check`, `encounter.after-visit-summary`, `export`, `ccda.import`, `ccda.export`, `onboarding.import`, `medication-history.fetch`, `file.scan`. The list grows with each batch; clients treat an unknown kind as generic long-running work (§6.5) |
+| `kind` | `ai.transcription`, `ai.note-draft`, `ai.chart-summary`, `ai.flowsheet-summary`, `eligibility.check`, `encounter.after-visit-summary`, `export`, `ccda.import`, `ccda.export`, `onboarding.import`, `medication-history.fetch`, `file.scan`. The list grows with each batch; clients treat an unknown kind as generic long-running work (§6.5) |
 | Result | A reference only; the client GETs the result resource with its normal permission |
 | Polling | `GET /operations/{operationId}` with `Retry-After` while unfinished |
 | Push | Event `operation.completed` to the requesting user over Server-Sent Events (EVENTS.md) |
