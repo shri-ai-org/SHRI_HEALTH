@@ -20,7 +20,19 @@ from ..practice_setup.repository import SqlSetupRepository
 from . import notes_schemas as nschemas
 from . import notes_service as nservice
 from . import schemas, service
-from .api import DB, Audit, AuditPatients, Check, Cursor, EncounterId, IfMatch, Limit, Repo, Store
+from .api import (
+    DB,
+    Audit,
+    AuditPatients,
+    Check,
+    Cursor,
+    EncounterId,
+    IfMatch,
+    Limit,
+    PatientId,
+    Repo,
+    Store,
+)
 from .diagnoses_api import DRepo
 from .notes_repository import NoteRepository, SqlNoteRepository
 
@@ -76,6 +88,24 @@ async def list_encounter_notes(
         cursor=cursor)
     audit(request, [patient_id])
     return nschemas.NoteList(items=items, next_cursor=next_cursor)
+
+
+@router.get("/patients/{patientId}/notes", operation_id="listPatientNotes",
+            response_model=nschemas.PatientNoteList, response_model_exclude_none=True)
+async def list_patient_notes(
+    user: Annotated[CurrentUser, Depends(require("notes:read"))],
+    patient_id: PatientId, db: DB, nrepo: NRepo, check: Check,
+    kind: nschemas.NoteKind | None = None,
+    author_id: Annotated[UUID | None, Query(alias="authorId")] = None,
+    encounter_id: Annotated[UUID | None, Query(alias="encounterId")] = None,
+    note_status: Annotated[nschemas.NoteStatus | None, Query(alias="status")] = None,
+    limit: Limit = 25, cursor: Cursor = None,
+) -> nschemas.PatientNoteList:
+    """Core audits the read against the path's patientId (x-audit)."""
+    items, next_cursor = await nservice.list_for_patient(
+        db, nrepo, check, user, patient_id, kind=kind, author_id=author_id,
+        encounter_id=encounter_id, status=note_status, limit=limit, cursor=cursor)
+    return nschemas.PatientNoteList(items=items, next_cursor=next_cursor)
 
 
 @router.post("/encounters/{encounterId}/notes", operation_id="createNote",

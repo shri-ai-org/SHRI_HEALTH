@@ -15,6 +15,7 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type { NoteSectionText } from './noteSectionText';
+import type { ProcedureDetails } from './procedureDetails';
 
 /**
  * JSON Merge Patch for a draft, used by autosave (inventory #78). `sections` lists the sections whose text changes; others stay as they are (the one place an array is merged by `id` rather than replaced, because sections are fixed by the template). Editing an AI-drafted section records the edit for the AI decision (D70).
@@ -30,4 +31,6 @@ export interface NotePatch {
      * @maxItems 30
      */
   sections?: NoteSectionText[];
+  /** Procedure notes only (#635 W9). */
+  procedureDetails?: ProcedureDetails;
 }

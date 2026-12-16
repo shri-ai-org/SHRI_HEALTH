@@ -180,6 +180,25 @@ def test_get_and_list_notes(as_user: Client, world: World, notes: NotesWorld) ->
     assert as_user("bil").get(f"{API}/encounters/{encounter}/notes").json()["items"] == []
 
 
+def test_list_a_patients_notes(as_user: Client, world: World, notes: NotesWorld) -> None:
+    encounter = _encounter(world)
+    note = _started(as_user, encounter)
+    patient = world.encounters[encounter].patient_id
+    path = f"{API}/patients/{patient}/notes"
+    listed = as_user("md").get(path)
+    assert listed.status_code == 200, listed.text
+    item = listed.json()["items"][0]
+    assert item["id"] == note["id"] and item["encounterId"] == str(encounter)
+    assert item["source"] == {"type": "internal"}
+    assert as_user("fd").get(path).status_code == 403
+    assert as_user("bil").get(path).json()["items"] == []  # a draft
+    for params in ({"kind": "letter"}, {"authorId": "nope"}, {"status": "draft"}):
+        assert as_user("md").get(path, params=params).status_code == 422
+    world.restricted.add(patient)
+    refused = as_user("md").get(path)
+    assert refused.status_code == 403 and refused.json()["code"] == "break-glass-required"
+
+
 def test_autosave(as_user: Client, world: World, notes: NotesWorld) -> None:
     note = _started(as_user, _encounter(world))
     path = f"{API}/notes/{note['id']}"

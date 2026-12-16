@@ -6,7 +6,8 @@ const EXACT = new Set(['name', 'given', 'family', 'firstname', 'lastname', 'birt
 const PARTS = ['phone', 'email', 'birth', 'ssn', 'mrn', 'address', 'license', 'licence', 'member', 'subscriber', 'postal', 'zip',
   'firstname', 'lastname', 'familyname', 'givenname', 'policy'];
 // Catalog lookups (reference data, not patients): `q` is allowed; `/pharmacies` may also filter by the pharmacy's own ZIP code.
-const Q_ALLOWED = ['/codes', '/pharmacies', '/lab-compendium'];
+// `/order-sets` and `/orderables` search order sets and orderable tests (#635 W2, D135): reference data too.
+const Q_ALLOWED = ['/codes', '/pharmacies', '/lab-compendium', '/order-sets', '/orderables'];
 const CATALOG_EXTRA = { '/pharmacies': ['postalcode'] };
 // One operation only: `q` on GET /users (listUsers) matches the start of a staff member's display name or username, the
 // clinic's own staff directory, never patient data. Query strings aren't logged (#328). Exact path and operationId,
