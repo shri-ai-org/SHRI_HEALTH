@@ -9,7 +9,12 @@ New table, clinic-scoped with forced RLS:
                           the overlay's DICOM series; once it failed, why, in plain words (never
                           patient data). The clinician's acknowledgement of the research-use
                           notice, with who and when, only on a result. The study's patient, by a
-                          same-patient key.
+                          same-patient key. Its operation (the 202's), as a plain reference with
+                          no foreign key, so purging finished operations never touches it.
+  admin.imaging_analysis_precomputed  a result computed ahead of time for one study and kind
+                          (D133: a case over 10 minutes on the demo host), loaded by the seed;
+                          "Run" then makes an ordinary analysis from it, marked precomputed.
+                          shri_app reads it only.
 
 Changed:
   ck_*_feature_codes      `imaging-analysis` joins the AI features (prompt_template,
@@ -21,18 +26,16 @@ Rules:
   shri_imaging_analysis_guard  forward only (queued, running, succeeded or failed); a finished
                                analysis keeps its result, and its acknowledgement is recorded
                                once
-  shri_fixed_columns           the study, patient, kind, requester and created_at never change
+  shri_fixed_columns           the study, patient, kind, requester, operation and created_at
+                               never change
   privileges                   shri_app SELECT, INSERT and UPDATE of the status, result and
                                acknowledgement columns; never DELETE. No other role has any:
                                the portal and /fhir never see an analysis.
 
-The 202's operation points at the analysis (operation.result_type, result_id); the analysis
-names no operation, so purging finished operations after 7 days never touches it.
-
 Frozen SQL in sql_0044/:
-  01_tables.sql       generated from the models: the table, its keys and indexes, and the
+  01_tables.sql       generated from the models: the two tables, their keys and indexes, and the
                       ALTERs of the changed tables
-  02_rls_grants.sql   generated (gen_db_rules.rls_sql): RLS, the policy, the grant
+  02_rls_grants.sql   generated (gen_db_rules.rls_sql): RLS, the policies, the grants
   03_functions.sql    the guard function
   04_triggers.sql     generated (GUARDS)
 
@@ -73,6 +76,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # Its triggers, policies, grants, indexes and keys go with the table.
+    op.execute("DROP TABLE admin.imaging_analysis_precomputed")
     op.execute("DROP TABLE admin.imaging_analysis")
     op.execute("DROP FUNCTION public.shri_imaging_analysis_guard()")
     op.execute("ALTER TABLE clinical.imaging_study "

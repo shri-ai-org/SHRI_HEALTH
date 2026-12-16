@@ -61,8 +61,9 @@ async def _study_of(database: Database, chart: dict[str, Any], admin_engine: Eng
 async def _queue(database: Database, chart: dict[str, Any], patient: uuid.UUID,
                  study: uuid.UUID, kind: str = "bleed") -> uuid.UUID:
     rows = await _sql(database, chart, "INSERT INTO admin.imaging_analysis (id, tenant_id, "
-                      "imaging_study_id, patient_id, kind, requested_by_user_id) VALUES "
-                      "(gen_random_uuid(), :t, :s, :p, :k, :u) RETURNING id",
+                      "imaging_study_id, patient_id, kind, requested_by_user_id, operation_id) "
+                      "VALUES (gen_random_uuid(), :t, :s, :p, :k, :u, gen_random_uuid()) "
+                      "RETURNING id",
                       t=chart["tenant"], s=study, p=patient, k=kind, u=chart["user"])
     return rows[0][0]  # type: ignore[no-any-return]
 
@@ -149,12 +150,14 @@ async def test_an_analysis_is_of_its_studys_patient_and_never_moves(
     other = await _create(database, chart)
     state, _ = await _refused(
         database, chart, "INSERT INTO admin.imaging_analysis (id, tenant_id, imaging_study_id, "
-        "patient_id, kind, requested_by_user_id) VALUES (gen_random_uuid(), :t, :s, :p, "
-        "'bleed', :u)", t=chart["tenant"], s=study, p=other.id, u=chart["user"])
+        "patient_id, kind, requested_by_user_id, operation_id) VALUES (gen_random_uuid(), :t, "
+        ":s, :p, 'bleed', :u, gen_random_uuid())", t=chart["tenant"], s=study, p=other.id,
+        u=chart["user"])
     assert state == FOREIGN_KEY                                  # the same-patient key
     analysis = await _queue(database, chart, patient, study)
     for change in ("kind = 'perfusion'", f"patient_id = '{other.id}'",
-                   "requested_by_user_id = NULL", "created_at = now()"):
+                   "requested_by_user_id = NULL", "operation_id = gen_random_uuid()",
+                   "created_at = now()"):
         state, _ = await _refused(database, chart, _update(analysis, change))
         assert state == PRIVILEGE, change                         # shri_app can't name them
     state, _ = await _refused(database, chart, "DELETE FROM admin.imaging_analysis "
@@ -188,3 +191,24 @@ async def test_imaging_analysis_is_an_ai_feature_a_clinic_can_switch(
     await _sql(database, chart, "INSERT INTO admin.ai_feature_setting (id, tenant_id, feature, "
                "is_enabled) VALUES (gen_random_uuid(), :t, 'imaging-analysis', true)",
                t=chart["tenant"])
+
+
+async def test_a_precomputed_result_is_one_per_study_and_kind_and_read_only(
+        database: Database, chart: dict[str, Any], admin_engine: Engine) -> None:
+    """The seed (as the owner) loads it; the API only reads it (D133)."""
+    patient, study = await _study_of(database, chart, admin_engine)
+    insert = ("INSERT INTO admin.imaging_analysis_precomputed (id, tenant_id, imaging_study_id, "
+              "patient_id, kind, model_name, model_version, model_license, bleed_volume_ml) "
+              "VALUES (gen_random_uuid(), :t, :s, :p, 'bleed', 'Synthetic bleed model', '1.0', "
+              "'Apache-2.0', :v)")
+    with admin_engine.begin() as c:
+        c.execute(text(insert), {"t": chart["tenant"], "s": study, "p": patient, "v": 12.5})
+    with pytest.raises(DBAPIError):                                 # one per study and kind
+        with admin_engine.begin() as c:
+            c.execute(text(insert), {"t": chart["tenant"], "s": study, "p": patient, "v": 13})
+    rows = await _sql(database, chart, "SELECT kind, bleed_volume_ml FROM "
+                      "admin.imaging_analysis_precomputed WHERE imaging_study_id = :s", s=study)
+    assert [tuple(r) for r in rows] == [("bleed", 12.5)]
+    state, _ = await _refused(database, chart, "UPDATE admin.imaging_analysis_precomputed "
+                              "SET bleed_volume_ml = 1 WHERE imaging_study_id = :s", s=study)
+    assert state == PRIVILEGE

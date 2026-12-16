@@ -542,9 +542,12 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   failed); a finished analysis keeps its result, and `acknowledged_at` and
   `acknowledged_by_user_id` are recorded once, on a result (`shri_imaging_analysis_guard`). The
   study, patient, kind and requester never change. shri_app: SELECT, INSERT, and UPDATE of the
-  status, result and acknowledgement columns; never DELETE; no other role. The 202's operation
-  names the analysis (`operation.result_type`, `result_id`), not the other way round, so the
-  7-day operation purge never touches it. `imaging-analysis` is an AI feature (its switch, per
+  status, result and acknowledgement columns; never DELETE; no other role. `operation_id` is the
+  202's operation, a plain reference with no foreign key, so the 7-day operation purge never
+  touches the analysis; the study's facility (`imaging_study.facility_id`) is read through the
+  study. `admin.imaging_analysis_precomputed` holds a result computed ahead of time per study and
+  kind (D133), loaded by the seed and read-only for shri_app; "Run" makes an ordinary analysis
+  from it, marked `precomputed`. `imaging-analysis` is an AI feature (its switch, per
   role, D125).
 - **Online booking (A50 (3)):** `admin.online_booking_setting`, one per practice, `version` the
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.

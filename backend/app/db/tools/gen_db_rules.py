@@ -118,6 +118,8 @@ APP_PRIVS = {
                          "runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml, "
                          "overlay_series_uid, failure_reason, acknowledged_at, "
                          "acknowledged_by_user_id, updated_at, updated_by_user_id)"],
+    # The seed loads results computed ahead of time (D133); the API only reads them.
+    "imaging_analysis_precomputed": ["SELECT"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -258,7 +260,8 @@ GUARDS = {
     # queued, running, then succeeded or failed, and a finished one changes only to record its
     # acknowledgement, once.
     "imaging_analysis": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('imaging_study_id', "
-                          "'patient_id', 'kind', 'requested_by_user_id', 'created_at')"),
+                          "'patient_id', 'kind', 'requested_by_user_id', 'operation_id', "
+                          "'created_at')"),
                          ("guard", "BEFORE UPDATE", "shri_imaging_analysis_guard()")],
 }
 DEFERRED = {

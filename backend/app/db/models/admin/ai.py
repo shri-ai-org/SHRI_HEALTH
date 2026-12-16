@@ -143,6 +143,9 @@ class ImagingAnalysis(Base, AdminMixin):
     #: The contract's requestedBy; requestedAt is created_at.
     requested_by_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.app_user.id"),
                                                             nullable=False)
+    #: The 202's operation (Vimal's list on #85, 7733147568). A plain reference with no foreign
+    #: key: finished operations are purged after 7 days, and the analysis outlives them.
+    operation_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     completed_at: Mapped[datetime | None]
     model_name: Mapped[str | None] = mapped_column(String(120))
     model_version: Mapped[str | None] = mapped_column(String(40))
@@ -157,6 +160,38 @@ class ImagingAnalysis(Base, AdminMixin):
     acknowledged_at: Mapped[datetime | None]
     acknowledged_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("admin.app_user.id"))
+
+
+class ImagingAnalysisPrecomputed(Base, AdminMixin):
+    """A stroke CT result computed ahead of time for one study and kind (D133: a case over 10
+    minutes on the demo host), loaded by the seed. Pressing "Run" then makes an ordinary
+    `imaging_analysis` from it, marked `precomputed`. Read-only for the API."""
+    __tablename__ = "imaging_analysis_precomputed"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "imaging_study_id", "kind"),
+        CheckConstraint(
+            "CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL "
+            "AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 "
+            "ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL "
+            "AND bleed_volume_ml IS NULL END", name="findings_by_kind"),
+        CheckConstraint("bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 "
+                        "AND at_risk_volume_ml BETWEEN 0 AND 5000", name="volumes"),
+        CheckConstraint("runtime_seconds BETWEEN 0 AND 86400", name="runtime"),
+    )
+
+    imaging_study_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("clinical.imaging_study.id"), nullable=False)
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.patient.id"),
+                                                  nullable=False)
+    kind: Mapped[str] = mapped_column(enum_type(ImagingAnalysisKind), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    model_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    model_license: Mapped[str] = mapped_column(String(60), nullable=False)      # SPDX
+    runtime_seconds: Mapped[int | None] = mapped_column(Integer)
+    bleed_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    core_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    at_risk_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    overlay_series_uid: Mapped[str | None] = mapped_column(String(64))
 
 
 class AIRequest(Base, AdminMixin):

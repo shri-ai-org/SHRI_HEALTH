@@ -21,7 +21,7 @@ CREATE TRIGGER trg_encounter_follow_up_fixed BEFORE UPDATE ON clinical.encounter
 CREATE TRIGGER trg_encounter_follow_up_guard BEFORE UPDATE ON clinical.encounter_follow_up FOR EACH ROW EXECUTE FUNCTION shri_follow_up_guard();
 CREATE TRIGGER trg_erx_transaction_order_only BEFORE INSERT OR UPDATE OF medication_request_id ON admin.erx_transaction FOR EACH ROW EXECUTE FUNCTION shri_erx_order_only();
 CREATE TRIGGER trg_facility_timezone BEFORE INSERT OR UPDATE OF timezone ON admin.facility FOR EACH ROW EXECUTE FUNCTION shri_timezone_check();
-CREATE TRIGGER trg_imaging_analysis_fixed BEFORE UPDATE ON admin.imaging_analysis FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('imaging_study_id', 'patient_id', 'kind', 'requested_by_user_id', 'created_at');
+CREATE TRIGGER trg_imaging_analysis_fixed BEFORE UPDATE ON admin.imaging_analysis FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('imaging_study_id', 'patient_id', 'kind', 'requested_by_user_id', 'operation_id', 'created_at');
 CREATE TRIGGER trg_imaging_analysis_guard BEFORE UPDATE ON admin.imaging_analysis FOR EACH ROW EXECUTE FUNCTION shri_imaging_analysis_guard();
 CREATE TRIGGER trg_imaging_study_guard BEFORE UPDATE ON clinical.imaging_study FOR EACH ROW EXECUTE FUNCTION shri_imaging_study_guard();
 CREATE TRIGGER trg_medication_request_guard BEFORE UPDATE ON clinical.medication_request FOR EACH ROW EXECUTE FUNCTION shri_medication_request_guard();

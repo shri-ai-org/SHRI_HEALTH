@@ -5572,6 +5572,7 @@ CREATE TABLE admin.imaging_analysis (
 	status VARCHAR(40) DEFAULT 'queued' NOT NULL, 
 	precomputed BOOLEAN DEFAULT false NOT NULL, 
 	requested_by_user_id UUID NOT NULL, 
+	operation_id UUID NOT NULL, 
 	completed_at TIMESTAMP WITH TIME ZONE, 
 	model_name VARCHAR(120), 
 	model_version VARCHAR(40), 
@@ -5614,6 +5615,39 @@ CREATE TABLE admin.imaging_analysis (
 CREATE INDEX ix_imaging_analysis_study ON admin.imaging_analysis (tenant_id, imaging_study_id, created_at);
 
 CREATE INDEX ix_imaging_analysis_tenant_id ON admin.imaging_analysis (tenant_id);
+
+CREATE TABLE admin.imaging_analysis_precomputed (
+	imaging_study_id UUID NOT NULL, 
+	patient_id UUID NOT NULL, 
+	kind VARCHAR(40) NOT NULL, 
+	model_name VARCHAR(120) NOT NULL, 
+	model_version VARCHAR(40) NOT NULL, 
+	model_license VARCHAR(60) NOT NULL, 
+	runtime_seconds INTEGER, 
+	bleed_volume_ml NUMERIC(7, 2), 
+	core_volume_ml NUMERIC(7, 2), 
+	at_risk_volume_ml NUMERIC(7, 2), 
+	overlay_series_uid VARCHAR(64), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_imaging_analysis_precomputed PRIMARY KEY (id), 
+	CONSTRAINT uq_imaging_analysis_precomputed_tenant_id_imaging_study_id_kind UNIQUE (tenant_id, imaging_study_id, kind), 
+	CONSTRAINT ck_imaging_analysis_precomputed_findings_by_kind CHECK (CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND bleed_volume_ml IS NULL END), 
+	CONSTRAINT ck_imaging_analysis_precomputed_volumes CHECK (bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 AND at_risk_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_precomputed_runtime CHECK (runtime_seconds BETWEEN 0 AND 86400), 
+	CONSTRAINT fk_imaging_analysis_precomputed_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id), 
+	CONSTRAINT fk_imaging_analysis_precomputed_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_imaging_analysis_precomputed_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_imaging_analysis_precomputed_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_imaging_analysis_precomputed_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_imaging_analysis_precomputed_kind_codes CHECK (kind IN ('bleed', 'perfusion'))
+);
+
+CREATE INDEX ix_imaging_analysis_precomputed_tenant_id ON admin.imaging_analysis_precomputed (tenant_id);
 
 CREATE TABLE admin.ai_suggestion_evidence (
 	ai_suggestion_id UUID NOT NULL, 
@@ -8498,6 +8532,12 @@ ALTER TABLE admin.imaging_analysis ADD CONSTRAINT fk_imaging_analysis_imaging_st
 ALTER TABLE admin.imaging_analysis ADD CONSTRAINT fk_imaging_analysis_imaging_study_id_tenant FOREIGN KEY(tenant_id, imaging_study_id) REFERENCES clinical.imaging_study (tenant_id, id);
 
 ALTER TABLE admin.imaging_analysis ADD CONSTRAINT fk_imaging_analysis_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE admin.imaging_analysis_precomputed ADD CONSTRAINT fk_imaging_analysis_precomputed_imaging_study_id_same_patient FOREIGN KEY(patient_id, imaging_study_id) REFERENCES clinical.imaging_study (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.imaging_analysis_precomputed ADD CONSTRAINT fk_imaging_analysis_precomputed_imaging_study_id_tenant FOREIGN KEY(tenant_id, imaging_study_id) REFERENCES clinical.imaging_study (tenant_id, id);
+
+ALTER TABLE admin.imaging_analysis_precomputed ADD CONSTRAINT fk_imaging_analysis_precomputed_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
 
 ALTER TABLE admin.integration_endpoint_setting ADD CONSTRAINT fk_integration_endpoint_setting_endpoint_id_tenant FOREIGN KEY(tenant_id, endpoint_id) REFERENCES admin.integration_endpoint (tenant_id, id);
 
