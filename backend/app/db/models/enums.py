@@ -362,6 +362,19 @@ class MedicationDispenseStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
+class OrderSetItemKind(StrEnum):      # what an order-set item orders (D135, #640 W2)
+    LABORATORY = "laboratory"
+    IMAGING = "imaging"
+    REFERRAL = "referral"
+    NURSE_COMMUNICATION = "nurse-communication"
+
+
+class OrderBatchStatus(StrEnum):      # one applied order set's drafts (D135, #640 W2)
+    DRAFT = "draft"
+    SIGNED = "signed"
+    ENTERED_IN_ERROR = "entered-in-error"
+
+
 class RequestPriority(StrEnum):
     ROUTINE = "routine"
     URGENT = "urgent"
@@ -641,6 +654,7 @@ class WorkItemType(StrEnum):            # FR-ENC-05 clinician inbox + front-offi
     CLAIM_REJECTION = "claim-rejection"
     ROOMING = "rooming"
     PATIENT_MESSAGE = "patient-message"   # a portal thread (#398; D77); its text is in replies
+    NURSE_COMMUNICATION = "nurse-communication"   # a nurse communication order (D135, #640 W3)
 
 
 # =========================================================================== admin: orders

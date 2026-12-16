@@ -532,7 +532,7 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
 - **Change requests (D91):** `admin.portal_change_request`. The patient inserts it pending; the
   front desk sets `status`, `decided_at`, `decided_by_user_id` and `decision_note`. What was
   asked never changes, and a decided request is final.
-- **Neuro checks (#635 W8, contract #668, migration 0043, provisional number):** a visit's neuro
+- **Neuro checks (#635 W8, contract #668, migration 0043):** a visit's neuro
   checks are a signed ServiceRequest of the visit with `ext_repeat_minutes` (15, 20, 30 or 60;
   NULL on every other order). The guard freezes it once signed, so a change of interval revokes
   the order (`ext_cancel_reason`, e.g. "Interval changed to 15 minutes") and signs a new one: the
@@ -553,6 +553,22 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   (status `cancelled`: who and when are that version's `updated_by_user_id` and
   `meta_last_updated`; it stays in the list) and `neuro_warnings(db, encounter_id)` (newest first,
   withdrawn ones included). A withdrawn warning can't be acknowledged.
+- **Order sets and batches (D135, #640 W2, migration 0044):** an `admin.order_set_item` orders
+  one thing by `kind`: `laboratory` or `imaging` (`compendium_test_id`, the contract's
+  `testId`, or a coded order), `referral` (`referral_specialty`, the contract's `specialty`) or
+  `nurse-communication` (`instruction`); `default_priority`, `default_reason` and
+  `selected_by_default` are the contract's. Applying a set writes one `admin.order_batch`
+  (`draft`) and, for each chosen item, its draft ServiceRequest and an
+  `admin.order_batch_order` row naming the order and the item, in one transaction. A
+  ServiceRequest is in at most one batch; an order joins only a draft batch, of the batch's
+  patient and visit, from an item of the batch's own set (`shri_order_batch_order_guard`), and
+  the batch's orders are insert-only. Signing sets `status` `signed`, `signed_at` and
+  `signed_by_user_id` in one update (all three or none); `entered-in-error` needs
+  `status_reason`. Either is final (`order_batch_final`), and the set, patient, visit and
+  `created_at` never change. `version` is the ETag for signing's `If-Match`, bumped by the
+  database (A41). shri_app may update only the status, signer and reason; nothing is deleted;
+  no other role reads either table. A nurse communication's inbox item is `item_type`
+  `nurse-communication`.
 - **To-do notes (D128, migration 0037):** `admin.todo_note`, one user's own notes. Besides the
   clinic policy, a RESTRICTIVE policy `owner_only` for shri_app (`gen_db_rules.OWNER_ONLY`)
   shows and lets it write only rows whose `user_id` is `app.current_user_id`: no other user,
