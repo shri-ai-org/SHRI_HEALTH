@@ -17,7 +17,7 @@ from app.modules.patients.schemas import StaffRef
 
 from .. import flowsheets_schemas as fs
 from ..flowsheets_repository import Activity, DueOrder, EntryHead, StoredWarning, WarnedReading
-from ..flowsheets_rules import SCALES, Deterioration, Kind, Reading, Scored
+from ..flowsheets_rules import SCALES, Deterioration, Kind, Reading, Scored, unsettled
 from ..repository import EncounterHead
 
 
@@ -134,6 +134,11 @@ class FakeFlowsheets:
         return [replace(w, best=fresh(w.best), latest=fresh(w.latest))
                 for w in reversed(self.sheet.warnings)
                 if self.sheet.warning_visits[w.id] == encounter_id]
+
+    async def unsettled(self, db: Any, encounter_id: UUID) -> set[UUID]:
+        mine = [e for e in self.sheet.entries.values() if e.visit.id == encounter_id]
+        return unsettled({e.id: e.corrects for e in mine if e.corrects},
+                         {e.id for e in mine if e.status == "final" and e.verified_at is None})
 
     async def warning_visit(self, db: Any, warning_id: UUID) -> UUID | None:
         return self.sheet.warning_visits.get(warning_id)

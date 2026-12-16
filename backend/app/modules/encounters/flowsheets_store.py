@@ -22,8 +22,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import session_user_id
 from app.core.errors import Forbidden
-from app.db.fhir_store import InvalidTransition, Reason, ScoreIn, SqlFhirStore, Written
+from app.db.fhir_store import (
+    InvalidInput,
+    InvalidTransition,
+    Reason,
+    ScoreIn,
+    SqlFhirStore,
+    Written,
+)
 from app.db.models.fhir.orders import ServiceRequest
+from app.db.neuro_warnings import (
+    acknowledge_neuro_warning,
+    raise_neuro_warning,
+    withdraw_neuro_warning,
+)
 
 from ..orders.order_repository import SqlOrderRepository
 from .flowsheets_rules import SCALES, Deterioration, Kind, Scored
@@ -51,7 +63,7 @@ class SqlFlowsheetStore:
                      ) -> Written:
         whole, parts = scores(kind, total, items)
         return await self._fhir.record_assessment(db, head.patient_id, head.id, whole, parts,
-                                                  effective_at=effective_at)
+                                                  effective_at=effective_at, verified=verified)
 
     async def correct(self, db: AsyncSession, entry_id: UUID, reason: Reason, kind: Kind,
                       total: int, items: Sequence[Scored], *, effective_at: datetime,
@@ -59,7 +71,10 @@ class SqlFlowsheetStore:
         whole, parts = scores(kind, total, items)
         return await self._fhir.correct_assessment(db, entry_id, reason, whole, parts,
                                                    effective_at=effective_at,
-                                                   if_version=if_version)
+                                                   if_version=if_version, verified=verified)
+
+    async def verify(self, db: AsyncSession, entry_id: UUID, *, if_version: int) -> Written:
+        return await self._fhir.verify_assessment(db, entry_id, if_version=if_version)
 
     async def enter_in_error(self, db: AsyncSession, entry_id: UUID, reason: Reason, *,
                              if_version: int) -> Written:
@@ -85,7 +100,7 @@ class SqlFlowsheetStore:
         user_id = _user(db)
         signer = await self._orders.practitioner_of_user(db, user_id)
         if signer is None:
-            raise Forbidden("Your account is not linked to a practitioner")
+            raise _not_linked()
         current = await self._current(db, encounter_id)
         if current is not None:
             before = current.ext_repeat_minutes
@@ -114,19 +129,27 @@ class SqlFlowsheetStore:
             raise InvalidTransition("not-ordered")
         await self._revoke(db, current, reason.text, _user(db))
 
-    # ------------------------------------------- waiting for the second part of Anand's #671
-    async def verify(self, db: AsyncSession, entry_id: UUID, *, if_version: int) -> Written:
-        raise NotImplementedError("verify_assessment (#671, second part)")
-
+    # -------------------------------------------------------------------------- the warnings
     async def raise_warning(self, db: AsyncSession, head: EncounterHead, warning: Deterioration
                             ) -> UUID:
-        raise NotImplementedError("app.db.neuro_warnings (#671, second part)")
+        name = "NIHSS" if warning.rule == "nihss-rise" else "GCS"
+        written = await raise_neuro_warning(
+            db, warning.rule, warning.best.entry_id, warning.latest.entry_id,
+            f"{name} from {warning.best.total} to {warning.latest.total}")
+        return written.id
 
     async def withdraw_warning(self, db: AsyncSession, warning_id: UUID) -> None:
-        raise NotImplementedError("app.db.neuro_warnings (#671, second part)")
+        await withdraw_neuro_warning(db, warning_id)
 
     async def acknowledge_warning(self, db: AsyncSession, warning_id: UUID) -> None:
-        raise NotImplementedError("app.db.neuro_warnings (#671, second part)")
+        try:
+            await acknowledge_neuro_warning(db, warning_id)
+        except InvalidInput as refused:  # it needs a practitioner to name
+            raise _not_linked() from refused
+
+
+def _not_linked() -> Forbidden:
+    return Forbidden("Your account is not linked to a practitioner")
 
 
 def _user(db: AsyncSession) -> UUID:

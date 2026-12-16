@@ -339,6 +339,26 @@ def test_a_correction_withdraws_a_warning_and_keeps_it(as_user: Client, world: W
     assert oldest["id"] == warning["id"]
 
 
+def test_an_ma_alone_cannot_silence_a_warning(as_user: Client, world: World, sheet: Sheet
+                                             ) -> None:
+    visit = world.add_encounter()
+    run(as_user("rn"), visit, sheet, 7)
+    wrong, = run(as_user("ma"), visit, sheet, 12)
+    fixed = act(as_user("ma"), wrong, "correct", fix(8, sheet.now - minutes(20)))
+    assert fixed.status_code == 201 and fixed.json()["verification"] == "pending"
+    standing, = checks(as_user("md"), visit)["warnings"]
+    assert "withdrawnAt" not in standing  # no clinician has looked yet
+    assert sheet.events[-1][2]["warning"] is True
+    run(as_user("rn"), visit, sheet, 7)  # a nurse's other entry isn't a look at the correction
+    again = act(as_user("ma"), fixed.json(), "correct", fix(9, sheet.now - minutes(40)))
+    assert again.status_code == 201  # nor is correcting it once more
+    assert "withdrawnAt" not in checks(as_user("md"), visit)["warnings"][0]
+    assert act(as_user("rn"), again.json(), "verify").status_code == 200
+    withdrawn, = checks(as_user("md"), visit)["warnings"]
+    assert withdrawn["id"] == standing["id"]
+    assert withdrawn["withdrawnBy"]["id"] == str(DEV_USERS["rn"].id)
+
+
 def test_the_doctor_acknowledges_a_warning(as_user: Client, world: World, sheet: Sheet) -> None:
     visit = world.add_encounter()
     run(as_user("rn"), visit, sheet, 7, 12)

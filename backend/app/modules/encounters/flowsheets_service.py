@@ -7,8 +7,11 @@ clinicians enter the scores and nothing here interprets them further.
 - **Corrections** never overwrite: the right entry is new and the wrong one stays, entered in error,
   with its reason (D14). An MA corrects their own entry while it's pending, an RN only their own,
   MD and APP anyone's (Vimal, 16 Dec).
-- **Warnings** are worked out again from the whole visit after every change, in its transaction,
-  so a correction raises or withdraws them too. A pending entry counts: a warning can't wait.
+- **Warnings** are worked out again from the whole visit after every change, in its transaction.
+  A pending entry raises one at once: a warning can't wait. **It stays while it rests on an
+  unverified correction**: when an MA's own correction means the rule no longer holds, the warning
+  is withdrawn only once an RN, MD or APP verifies that correction, so nobody can silence a
+  warning that no clinician has looked at.
 - Every change takes the visit's row lock first, so two people saving at once are in order.
 """
 
@@ -183,19 +186,23 @@ async def _saved(db: AsyncSession, frepo: FlowsheetRepository, store: FlowsheetS
 
 async def _rework_warnings(db: AsyncSession, frepo: FlowsheetRepository, store: FlowsheetStore,
                            head: EncounterHead, limits: Limits) -> bool:
-    """Raises the warnings the visit's entries now call for and withdraws those they no longer do.
-    Returns whether one is open (neither acknowledged nor withdrawn)."""
+    """Raises the warnings the visit's entries now call for, and withdraws those they no longer do
+    unless one of its two scores has a correction that is still pending. Returns whether one is
+    open (neither acknowledged nor withdrawn)."""
     wanted = {(d.rule, d.best.entry_id, d.latest.entry_id): d
               for d in deteriorations(await frepo.readings(db, head.id), limits)}
     standing = {w.key: w for w in await frepo.stored_warnings(db, head.id)
                 if w.withdrawn_at is None}
-    for key, warning in standing.items():
-        if key not in wanted:
-            await store.withdraw_warning(db, warning.id)
+    kept = await frepo.unsettled(db, head.id) if standing.keys() - wanted.keys() else set()
+    over = [w for key, w in standing.items()
+            if key not in wanted and not kept & {w.best.entry_id, w.latest.entry_id}]
+    for warning in over:
+        await store.withdraw_warning(db, warning.id)
     for key, found in wanted.items():
         if key not in standing:
             await store.raise_warning(db, head, found)
-    return any(key not in standing or standing[key].acknowledged_at is None for key in wanted)
+    return bool(wanted.keys() - standing.keys()) or any(
+        w.acknowledged_at is None for w in standing.values() if w not in over)
 
 
 async def _one(db: AsyncSession, frepo: FlowsheetRepository, patient_id: UUID, entry_id: UUID
@@ -305,15 +312,17 @@ async def mark_entered_in_error(db: AsyncSession, repo: EncounterRepository,
 
 async def verify(db: AsyncSession, repo: EncounterRepository, frepo: FlowsheetRepository,
                  store: FlowsheetStore, check: ChartCheck, user: CurrentUser, entry_id: UUID,
-                 if_match: str | None, name_patient: NamePatient) -> fs.FlowsheetEntry:
+                 if_match: str | None, limits: Limits, name_patient: NamePatient
+                 ) -> fs.FlowsheetEntry:
     """verifyFlowsheetEntry: an RN, MD or APP stands behind a pending entry. The scores stay as
-    they are, so the warnings do too."""
+    they are; a warning that an MA's correction had overturned is withdrawn now."""
     entry, visit, version = await _entry(db, repo, frepo, check, user, entry_id, if_match)
     if not verifies(user):  # core's permission says so first; this holds whatever the map says
         raise _forbid("Only a nurse or a doctor verifies an entry")
     if not entry.pending:
         raise _state("entered-in-error" if entry.status == "entered-in-error" else "verified")
     await _refusals(store.verify(db, entry_id, if_version=version))
+    await _rework_warnings(db, frepo, store, visit, limits)
     done = await _one(db, frepo, entry.patient_id, entry_id)
     await _announce(db, "flowsheet.entry-verified", visit,
                     {"entryId": str(entry_id), "flowsheet": entry.kind})

@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from app.core import events
+from app.core.deps import CurrentUser
 from app.db.tests.conftest import TEST_DATABASE_URL
 from app.modules.scheduling.tests.conftest import Practice
 from app.modules.scheduling.tests.test_check_in_live import (
@@ -159,3 +161,81 @@ def test_the_order_lists_dont_show_neuro_checks(client: Any, practice: Practice)
     assert orders.status_code == 200 and orders.json()["items"] == []
     workspace = client("md").get(f"{API}/encounters/{visit}/workspace")
     assert workspace.status_code == 200, workspace.text
+
+
+# -------------------------------------------------- verifying, warnings and events (pending_client)
+@pytest.fixture
+def events_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Core's `flowsheet` event family, as asked of Thulasi (#673); nothing once core has it."""
+    if "flowsheet" not in events.SOURCES:
+        monkeypatch.setitem(events.SOURCES, "flowsheet", "/encounters")
+        monkeypatch.setitem(events.READ_PERMISSION, "flowsheet", "vitals:read")
+
+
+def _events(practice: Practice, visit: str) -> list[tuple[str, dict[str, Any]]]:
+    rows = _sql(practice, "SELECT type, data FROM admin.event_log WHERE subject = :s "
+                "ORDER BY seq", s=f"flowsheet/{visit}")
+    return [(r[0], r[1]) for r in rows]
+
+
+def test_an_ma_entry_waits_for_a_nurse(pending_client: Any, practice: Practice, events_on: None,
+                                       users: dict[str, CurrentUser]) -> None:
+    client = pending_client
+    visit = _visit(client, practice)
+    entry = _save(client, "ma", visit, nihss(12, _now()))
+    stored = "SELECT status, verified_by_user_id FROM clinical.observation WHERE id = :o"
+    assert tuple(_sql(practice, stored, o=entry["id"])[0]) == ("preliminary", None)
+    assert entry["verification"] == "pending"
+    path, tag = f"/flowsheet-entries/{entry['id']}/verify", entry["version"]
+    assert _post(client, "ma", path, None, tag).status_code == 403
+    done = _post(client, "rn", path, None, tag)
+    assert done.status_code == 200, done.text
+    assert done.json()["verification"] == "verified" and done.json()["verifiedAt"]
+    assert done.json()["verifiedBy"]["id"] == str(users["rn"].id)
+    assert tuple(_sql(practice, stored, o=entry["id"])[0]) == ("final", users["rn"].id)
+    assert _post(client, "rn", path, None, done.json()["version"]).status_code == 409
+    saved, verified = _events(practice, visit)
+    assert saved[0] == "flowsheet.entry-saved" and saved[1]["verification"] == "pending"
+    assert verified == ("flowsheet.entry-verified", {"entryId": entry["id"],
+                                                     "flowsheet": "nihss"})
+    assert _sql(practice, "SELECT count(*) FROM audit.audit_event WHERE patient_id = :p AND "
+                "category = 'phi-write' AND actor_user_id = :u", p=practice.patients["kaia"],
+                u=users["rn"].id)[0][0] == 1
+
+
+def _started_an_hour_ago(practice: Practice, visit: str) -> datetime:
+    """The visit began an hour ago, so checks can be recorded at times within it."""
+    _sql(practice, "UPDATE clinical.encounter SET period_start = now() - interval '1 hour' "
+         "WHERE id = :e", e=visit)
+    return _now() - timedelta(minutes=50)
+
+
+def test_a_warning_from_raise_to_withdrawal(pending_client: Any, practice: Practice,
+                                            events_on: None) -> None:
+    client = pending_client
+    visit = _visit(client, practice)
+    start = _started_an_hour_ago(practice, visit)
+    _save(client, "rn", visit, nihss(7, start))
+    _save(client, "rn", visit, nihss(10, start + timedelta(minutes=10)))
+    assert _checks(client, visit)["warnings"] == []  # 3 points: below the limit
+    worse = _save(client, "ma", visit, nihss(11, start + timedelta(minutes=20)))
+    warning, = _checks(client, visit)["warnings"]
+    assert (warning["rule"], warning["change"], warning["threshold"]) == ("nihss-rise", 4, 4)
+    assert (warning["best"]["total"], warning["latest"]["total"]) == (7, 11)
+    assert warning["latest"]["verification"] == "pending"  # it shows at once
+    assert [d["warning"] for _, d in _events(practice, visit)] == [False, False, True]
+    acknowledge = f"/flowsheet-warnings/{warning['id']}/acknowledge"
+    assert _post(client, "rn", acknowledge, None).status_code == 403
+    seen = _post(client, "md", acknowledge, None)
+    assert seen.status_code == 200, seen.text
+    assert seen.json()["acknowledgedBy"]["displayName"] == "Dr. Rowan310 Sorensen77"
+    assert _post(client, "md", acknowledge, None).status_code == 409
+    fixed = _post(client, "md", f"/flowsheet-entries/{worse['id']}/correct",
+                  fix(8, start + timedelta(minutes=20)), worse["version"])
+    assert fixed.status_code == 201, fixed.text
+    after, = _checks(client, visit)["warnings"]
+    assert after["id"] == warning["id"] and after["withdrawnAt"] and after["acknowledgedAt"]
+    assert _sql(practice, "SELECT status FROM clinical.detected_issue WHERE id = :i",
+                i=warning["id"])[0][0] == "cancelled"
+    assert client("md-b").post(f"{API}{acknowledge}", headers={"Idempotency-Key": str(
+        uuid.uuid4())}).status_code == 404

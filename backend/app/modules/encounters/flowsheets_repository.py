@@ -13,10 +13,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import systems
+from app.db.neuro_warnings import RULE_CODES, neuro_warnings
 
 from ..patients.schemas import StaffRef
 from . import flowsheets_schemas as fs
-from .flowsheets_rules import SCALES, Kind, Reading, Rule
+from .flowsheets_rules import SCALES, Kind, Reading, Rule, unsettled
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,10 @@ class FlowsheetRepository(Protocol):
         """The visit's warnings, newest first, acknowledged and withdrawn ones too."""
         ...
 
+    async def unsettled(self, db: AsyncSession, encounter_id: UUID) -> set[UUID]:
+        """The visit's corrected entries whose newest correction is still pending."""
+        ...
+
     async def warning_visit(self, db: AsyncSession, warning_id: UUID) -> UUID | None: ...
 
 
@@ -190,6 +195,19 @@ LEFT JOIN LATERAL (SELECT x.recorded, x.created_by_user_id FROM clinical.provena
 WHERE s.encounter_id = :encounter AND s.ext_repeat_minutes IS NOT NULL
   AND s.ext_signed_at IS NOT NULL
 ORDER BY s.ext_signed_at DESC, s.status = 'active' DESC, s.id LIMIT 100
+""")
+_CORRECTIONS = text(f"""
+SELECT o.id, o.status, {_REPLACED.format(alias="o")} AS corrects
+FROM clinical.observation o WHERE o.encounter_id = :encounter
+{_ASSESSMENT}""")  # noqa: S608 (fixed text only)
+_WARNED = text("SELECT id, value_quantity_value AS total, effective_date_time, verified_at "
+               "FROM clinical.observation WHERE id = ANY(:ids)")
+_WARNING_VISIT = text("""
+SELECT o.encounter_id FROM clinical.detected_issue d
+JOIN admin.cds_rule r ON r.id = d.ext_cds_rule_id AND r.code = ANY(:rules)
+JOIN clinical.detected_issue_implicated i ON i.detected_issue_id = d.id
+JOIN clinical.observation o ON o.id = i.observation_id
+WHERE d.id = :id LIMIT 1
 """)
 #: Who someone is on screen: their practitioner's official name, else their account's name.
 _STAFF = text("""
@@ -282,7 +300,31 @@ class SqlFlowsheetRepository:
                              "end_reason": r.ext_cancel_reason})) for r in rows]
 
     async def stored_warnings(self, db: AsyncSession, encounter_id: UUID) -> list[StoredWarning]:
-        return []  # follows Anand's app.db.neuro_warnings (#671's second part)
+        found = await neuro_warnings(db, encounter_id)
+        if not found:
+            return []
+        ids = {i for w in found for i in (w.best_id, w.latest_id)}
+        rows = (await db.execute(_WARNED, {"ids": list(ids)})).all()
+        seen = {r.id: WarnedReading(r.id, int(r.total), r.effective_date_time,
+                                    pending=r.verified_at is None) for r in rows}
+        who = await staff(db, (i for w in found for i in (w.acknowledged_by_user_id,
+                                                          w.withdrawn_by_user_id)))
+        return [StoredWarning(
+            id=w.id, rule="nihss-rise" if w.rule == "nihss-rise" else "gcs-fall",
+            best=seen[w.best_id], latest=seen[w.latest_id], raised_at=w.raised_at,
+            acknowledged_by=who.get(w.acknowledged_by_user_id) if w.acknowledged_by_user_id
+            else None, acknowledged_at=w.acknowledged_at,
+            withdrawn_by=who.get(w.withdrawn_by_user_id) if w.withdrawn_by_user_id else None,
+            withdrawn_at=w.withdrawn_at) for w in found]
+
+    async def unsettled(self, db: AsyncSession, encounter_id: UUID) -> set[UUID]:
+        rows = (await db.execute(_CORRECTIONS, {
+            "encounter": encounter_id, "replaces": REPLACES, "loinc": systems.LOINC,
+            "codes": list(_KINDS)})).all()
+        return unsettled({r.id: UUID(r.corrects) for r in rows if r.corrects},
+                         {r.id for r in rows if r.status == "preliminary"})
 
     async def warning_visit(self, db: AsyncSession, warning_id: UUID) -> UUID | None:
-        return None  # the same
+        found: UUID | None = (await db.execute(_WARNING_VISIT, {
+            "id": warning_id, "rules": list(RULE_CODES)})).scalar_one_or_none()
+        return found

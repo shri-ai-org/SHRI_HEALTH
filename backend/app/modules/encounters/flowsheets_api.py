@@ -181,10 +181,11 @@ def mount_pending_routes(target: APIRouter, exclude: frozenset[str] = frozenset(
         async def verify_flowsheet_entry(
             user: Annotated[CurrentUser, Depends(require(VERIFY))],
             entry_id: EntryId, request: Request, response: Response, db: DB, repo: Repo,
-            frepo: FRepo, store: FStore, check: Check, audit: Audit, if_match: IfMatch = None,
+            frepo: FRepo, store: FStore, check: Check, limits: Points, audit: Audit,
+            if_match: IfMatch = None,
         ) -> fs.FlowsheetEntry:
             entry = await fservice.verify(db, repo, frepo, store, check, user, entry_id, if_match,
-                                          _named(request, audit))
+                                          limits, _named(request, audit))
             response.headers["ETag"] = entry.version
             return entry
 

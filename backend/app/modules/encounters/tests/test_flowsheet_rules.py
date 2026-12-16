@@ -17,6 +17,7 @@ from app.modules.encounters.flowsheets_rules import (
     deteriorations,
     limits_from_env,
     problems,
+    unsettled,
 )
 
 T0 = datetime(2026, 12, 17, 17, 0, tzinfo=UTC)
@@ -141,8 +142,20 @@ def test_a_late_entry_gives_the_same_answer_as_one_in_order() -> None:
     in_order = [reading(6, 0), reading(8, 20), reading(10, 40)]
     late = [in_order[0], in_order[2], in_order[1]]
     assert deteriorations(late, Limits()) == deteriorations(in_order, Limits())
+
+
+def test_two_totals_at_one_minute_disagree_but_show_no_change() -> None:
     same_minute = [reading(6, 0, recorded=1), reading(11, 0, recorded=2)]
-    assert warned(same_minute[::-1]) == [("nihss-rise", 6, 11, 5)]
+    assert warned(same_minute) == [] == warned(same_minute[::-1])
+    assert warned([*same_minute, reading(10, 20)]) == [("nihss-rise", 6, 10, 4)]
+
+
+def test_a_correction_is_unsettled_until_its_newest_version_is_verified() -> None:
+    first, second, third, other = (uuid.uuid4() for _ in range(4))
+    chain = {second: first, third: second}  # third corrects second, which corrected first
+    assert unsettled(chain, {third, other}) == {first, second}
+    assert unsettled(chain, {other}) == set()
+    assert unsettled({}, {other}) == set()
 
 
 def test_the_limits_are_settings() -> None:

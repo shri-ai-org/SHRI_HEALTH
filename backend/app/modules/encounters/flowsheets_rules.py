@@ -8,8 +8,9 @@ tests, never AI (D99); nothing here reads the database.
 - **Deterioration.** The NIHSS is ``nihss_rise`` (4) or more above the visit's best total so far,
   or the GCS ``gcs_fall`` (2) or more below it. Only totals with the same items scored are
   compared: an untestable item changes what a total can reach, so it would raise or hide a
-  warning by itself. One warning per episode: the next is raised when the score gets worse still,
-  or again after it had recovered, not for every check that stays the same.
+  warning by itself. A total is compared only with earlier ones: two at the same minute disagree,
+  they don't show a change. One warning per episode: the next is raised when the score gets worse
+  still, or again after it had recovered, not for every check that stays the same.
 - **Late checks.** ``late`` from the time it's due, ``overdue`` from 10 minutes after.
 
 The points are settings (``Limits``), so a practice's clinicians can change them without code.
@@ -18,7 +19,7 @@ The points are settings (``Limits``), so a practice's clinicians can change them
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -159,6 +160,10 @@ class Deterioration:
     change: int
 
 
+#: Totals that can be compared: one scale, with the same items scored.
+type _Group = tuple[Kind, frozenset[str]]
+
+
 def _worse_by(kind: Kind, than: int, total: int) -> int:
     """How many points worse ``total`` is; negative when it's better."""
     return total - than if kind == "nihss" else than - total
@@ -168,10 +173,15 @@ def deteriorations(readings: Sequence[Reading], limits: Limits) -> list[Deterior
     """Every warning these readings of one visit call for, in time order. Worked out from all of
     them each time, so a late or corrected entry gives the same answer as one entered in order."""
     found: list[Deterioration] = []
-    best: dict[tuple[Kind, frozenset[str]], Reading] = {}
-    warned: dict[tuple[Kind, frozenset[str]], Reading] = {}
+    best: dict[_Group, Reading] = {}
+    warned: dict[_Group, Reading] = {}
+    waiting: dict[_Group, list[Reading]] = {}  # at the latest minute, not yet a "best so far"
     for r in sorted(readings, key=lambda r: (r.effective_at, r.recorded_at, str(r.entry_id))):
         group = (r.kind, r.scored)
+        if waiting.get(group) and waiting[group][0].effective_at < r.effective_at:
+            for earlier in waiting.pop(group):
+                if group not in best or _worse_by(r.kind, best[group].total, earlier.total) < 0:
+                    best[group] = earlier
         so_far = best.get(group)
         if so_far is not None:
             change = _worse_by(r.kind, so_far.total, r.total)
@@ -181,8 +191,21 @@ def deteriorations(readings: Sequence[Reading], limits: Limits) -> list[Deterior
                 found.append(Deterioration("nihss-rise" if r.kind == "nihss" else "gcs-fall",
                                            so_far, r, change))
                 warned[group] = r
-        if so_far is None or _worse_by(r.kind, so_far.total, r.total) < 0:
-            best[group] = r
+        waiting.setdefault(group, []).append(r)
+    return found
+
+
+def unsettled(corrections: Mapping[UUID, UUID], pending: Collection[UUID]) -> set[UUID]:
+    """The corrected entries whose newest correction nobody has verified yet. ``corrections``: each
+    correction's ID and the entry it replaces; ``pending``: the entries that are pending."""
+    by_replaced = {old: new for new, old in corrections.items()}
+    found = set()
+    for entry in by_replaced:
+        newest = entry
+        while newest in by_replaced:
+            newest = by_replaced[newest]
+        if newest in pending:
+            found.add(entry)
     return found
 
 
