@@ -22,7 +22,7 @@ import type { StaffRef } from './staffRef';
 import type { Timestamp } from './timestamp';
 
 /**
- * A possible deterioration (#635 W8), from fixed rules only, never AI (D99): `nihss-rise`, the NIHSS is 4 or more above the visit's best (lowest) total; `gcs-fall`, the GCS is 2 or more below its best (highest). The limits are server settings. **It shows at once,** from a pending entry too (`latest.verification`), and it goes when a correction means the rule no longer holds. Only totals with the same items tested are compared, so an untestable item never raises or hides one.
+ * A possible deterioration (#635 W8), from fixed rules only, never AI (D99): `nihss-rise`, the NIHSS is 4 or more above the visit's best (lowest) total; `gcs-fall`, the GCS is 2 or more below its best (highest). The limits are server settings. **It shows at once,** from a pending entry too (`latest.verification`), and it never disappears: when a correction means the rule no longer holds, it's marked withdrawn, with who and when. Only totals with the same items tested are compared, so an untestable item never raises or hides one.
  */
 export interface FlowsheetWarning {
   /** Warning ID. */
@@ -53,4 +53,8 @@ export interface FlowsheetWarning {
   acknowledgedBy?: StaffRef;
   /** When it was acknowledged. */
   acknowledgedAt?: Timestamp;
+  /** Whose correction meant the rule no longer holds. Absent otherwise. */
+  withdrawnBy?: StaffRef;
+  /** When it was withdrawn. It no longer shows in red, and stays in the list. */
+  withdrawnAt?: Timestamp;
 }

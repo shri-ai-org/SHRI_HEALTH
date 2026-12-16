@@ -45,7 +45,7 @@ export interface NeuroChecks {
      */
   orders: NeuroCheckOrder[];
   /**
-     * Possible deterioration at this visit, newest first; acknowledged ones stay.
+     * Possible deterioration at this visit, newest first; acknowledged and withdrawn ones stay, marked.
      * @maxItems 100
      */
   warnings: FlowsheetWarning[];

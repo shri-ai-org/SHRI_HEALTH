@@ -3783,7 +3783,7 @@ export const getMarkFlowsheetEntryEnteredInErrorUrl = (entryId: Id,) => {
 }
 
 /**
- * A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted (D14, D24). For a wrong score use `correctFlowsheetEntry`, which records the right one in the same step; this is for an entry that shouldn't exist, such as one on the wrong patient. **RN for their own entries and any pending one;** MD and APP for anyone's. The deterioration rules run again without it. Takes `If-Match`.
+ * A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted (D14, D24). For a wrong score use `correctFlowsheetEntry`, which records the right one in the same step; this is for an entry that shouldn't exist, such as one on the wrong patient. **RN only for their own entries,** as for vital signs; MD and APP for anyone's. The deterioration rules run again without it. Takes `If-Match`.
  * @summary Mark a flowsheet entry entered in error
  */
 export const markFlowsheetEntryEnteredInError = async (entryId: Id,
@@ -3887,7 +3887,7 @@ export const getCorrectFlowsheetEntryUrl = (entryId: Id,) => {
 }
 
 /**
- * Records the right scores in place of a wrong entry (#635 W8), in one transaction: a new entry that points to the old one (`correctsEntryId`), while the old one stays with its scores, `entered-in-error`, with the reason, who and when. Nothing is overwritten. **Who:** an MA their own entry while it's still pending (the correction is pending too); an RN their own entries and any pending one; MD and APP anyone's. A correction by an RN, MD or APP is verified when saved. The deterioration rules run again on the corrected scores. Allowed after the visit ended too; the new `effectiveAt` must fall within the encounter's period. Takes `If-Match`, the old entry's `version`.
+ * Records the right scores in place of a wrong entry (#635 W8), in one transaction: a new entry that points to the old one (`correctsEntryId`), while the old one stays with its scores, `entered-in-error`, with the reason, who and when. Nothing is overwritten. **Who:** an MA their own entry while it's still pending (the correction is pending too); an RN only their own entries; MD and APP anyone's. A correction by an RN, MD or APP is verified when saved. The deterioration rules run again on the corrected scores. Allowed after the visit ended too; the new `effectiveAt` must fall within the encounter's period. Takes `If-Match`, the old entry's `version`.
  * @summary Correct a flowsheet entry
  */
 export const correctFlowsheetEntry = async (entryId: Id,
@@ -3991,7 +3991,7 @@ export const getVerifyFlowsheetEntryUrl = (entryId: Id,) => {
 }
 
 /**
- * An RN, MD or APP stands behind a medical assistant's entry, in one tap (#635 W8): it becomes `verified`, with who and when. The scores don't change; if they're wrong, use `correctFlowsheetEntry` instead. **Not for MA** (`flowsheets:verify`). Allowed after the visit ended too. Takes `If-Match`, so nobody verifies an entry that changed since they read it. From then on the AI trend summary may use it.
+ * An RN, MD or APP stands behind a medical assistant's entry, in one tap (#635 W8): it becomes `verified`, with who and when. The scores don't change; if they're wrong, it isn't verified: the MA who recorded it, or an MD or APP, corrects it (`correctFlowsheetEntry`). **Not for MA** (`flowsheets:verify`). Allowed after the visit ended too. Takes `If-Match`, so nobody verifies an entry that changed since they read it. From then on the AI trend summary may use it.
  * @summary Verify a pending flowsheet entry
  */
 export const verifyFlowsheetEntry = async (entryId: Id,
