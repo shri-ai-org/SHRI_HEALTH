@@ -16,9 +16,10 @@ __all__ = ["migrator_engine"]       # a fixture, used by name
 
 
 def test_the_default_patient_count_is_the_demo_seeds() -> None:
-    from app.db.seed import cohort, demo
+    from app.db.seed import cohort, demo, stroke
 
-    assert sc.PATIENTS == len(demo.PATIENTS) + demo.POPULATION_SIZE + len(cohort.PATIENTS)
+    assert sc.PATIENTS == (len(demo.PATIENTS) + demo.POPULATION_SIZE + len(cohort.PATIENTS)
+                           + len(stroke.PATIENTS))
 
 
 def test_a_migrated_database_passes_and_a_wrong_count_fails(admin_engine: Engine) -> None:

@@ -630,6 +630,10 @@ ALTER TABLE admin.fee_schedule_item ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.fee_schedule_item FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.fee_schedule_item USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+ALTER TABLE admin.fhir_client ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.fhir_client FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.fhir_client USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
 GRANT SELECT ON clinical.fhir_resource_history TO shri_fhir_reader;
 GRANT SELECT ON clinical.fhir_resource_history TO shri_app;
 ALTER TABLE clinical.fhir_resource_history ENABLE ROW LEVEL SECURITY;
@@ -654,6 +658,18 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON clinical.identifier TO shri_app;
 ALTER TABLE clinical.identifier ENABLE ROW LEVEL SECURITY;
 ALTER TABLE clinical.identifier FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON clinical.identifier USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+GRANT SELECT ON clinical.imaging_study TO shri_fhir_reader;
+GRANT SELECT, INSERT, UPDATE (status, meta_last_updated, updated_at, updated_by_user_id) ON clinical.imaging_study TO shri_app;
+ALTER TABLE clinical.imaging_study ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinical.imaging_study FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON clinical.imaging_study USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+GRANT SELECT ON clinical.imaging_study_source_file TO shri_fhir_reader;
+GRANT SELECT, INSERT ON clinical.imaging_study_source_file TO shri_app;
+ALTER TABLE clinical.imaging_study_source_file ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinical.imaging_study_source_file FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON clinical.imaging_study_source_file USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
 GRANT SELECT ON clinical.immunization TO shri_fhir_reader;
 GRANT SELECT, INSERT, UPDATE ON clinical.immunization TO shri_app;
