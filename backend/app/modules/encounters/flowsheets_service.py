@@ -340,11 +340,12 @@ def warning_out(w: StoredWarning, limits: Limits) -> fs.FlowsheetWarning:
 
 
 async def checks_of(db: AsyncSession, frepo: FlowsheetRepository, visit: EncounterHead,
-                    limits: Limits, now: datetime) -> fs.NeuroChecks:
+                    limits: Limits) -> fs.NeuroChecks:
     orders = await frepo.orders(db, visit.id)
     activity = await frepo.activity(db, visit.id)
     out = fs.NeuroChecks(
-        encounter_id=visit.id, status="stopped" if orders else "not-ordered", server_time=now,
+        encounter_id=visit.id, status="stopped" if orders else "not-ordered",
+        server_time=activity.now,
         last_check_at=activity.last_check_at, entries_changed_at=activity.changed_at,
         orders=[_order(o) for o in orders],
         warnings=[warning_out(w, limits) for w in await frepo.stored_warnings(db, visit.id)])
@@ -353,7 +354,7 @@ async def checks_of(db: AsyncSession, frepo: FlowsheetRepository, visit: Encount
         out.interval_minutes = current.minutes
         out.next_due_at = due_at(current, activity.last_check_at)
         out.overdue_at = out.next_due_at + OVERDUE_AFTER
-        out.status = check_status(out.next_due_at, now)
+        out.status = check_status(out.next_due_at, activity.now)
     return out
 
 
@@ -372,22 +373,22 @@ def _order(o: DueOrder) -> fs.NeuroCheckOrder:
 
 async def neuro_checks(db: AsyncSession, repo: EncounterRepository, frepo: FlowsheetRepository,
                        check: ChartCheck, user: CurrentUser, encounter_id: UUID, limits: Limits,
-                       now: datetime, name_patient: NamePatient) -> fs.NeuroChecks:
+                       name_patient: NamePatient) -> fs.NeuroChecks:
     visit = await readable(db, repo, check, user, encounter_id)
     name_patient(visit.patient_id)
-    return await checks_of(db, frepo, visit, limits, now)
+    return await checks_of(db, frepo, visit, limits)
 
 
 async def _change_checks(db: AsyncSession, repo: EncounterRepository, frepo: FlowsheetRepository,
                          check: ChartCheck, user: CurrentUser, encounter_id: UUID, limits: Limits,
-                         now: datetime, name_patient: NamePatient,
+                         name_patient: NamePatient,
                          write: Callable[[EncounterHead], Awaitable[bool]]) -> fs.NeuroChecks:
     visit = await readable(db, repo, check, user, encounter_id)
     if not _doctor(user):
         raise _forbid("Only a doctor sets how often neuro checks are done")
     visit = await repo.head(db, encounter_id, lock=True)
     changed = await _refusals(write(visit))
-    out = await checks_of(db, frepo, visit, limits, now)
+    out = await checks_of(db, frepo, visit, limits)
     if changed:
         await _announce(db, "flowsheet.updated", visit, {"change": "interval"})
     name_patient(visit.patient_id)
@@ -397,7 +398,7 @@ async def _change_checks(db: AsyncSession, repo: EncounterRepository, frepo: Flo
 
 async def set_checks(db: AsyncSession, repo: EncounterRepository, frepo: FlowsheetRepository,
                      store: FlowsheetStore, check: ChartCheck, user: CurrentUser,
-                     encounter_id: UUID, minutes: int, limits: Limits, now: datetime,
+                     encounter_id: UUID, minutes: int, limits: Limits,
                      name_patient: NamePatient) -> fs.NeuroChecks:
     """setNeuroChecks: orders the checks or changes how often. The same interval changes nothing."""
     async def write(visit: EncounterHead) -> bool:
@@ -405,13 +406,13 @@ async def set_checks(db: AsyncSession, repo: EncounterRepository, frepo: Flowshe
             raise _state(visit.status)
         return await store.set_interval(db, visit.id, minutes)
 
-    return await _change_checks(db, repo, frepo, check, user, encounter_id, limits, now,
+    return await _change_checks(db, repo, frepo, check, user, encounter_id, limits,
                                 name_patient, write)
 
 
 async def stop_checks(db: AsyncSession, repo: EncounterRepository, frepo: FlowsheetRepository,
                       store: FlowsheetStore, check: ChartCheck, user: CurrentUser,
-                      encounter_id: UUID, reason: str, limits: Limits, now: datetime,
+                      encounter_id: UUID, reason: str, limits: Limits,
                       name_patient: NamePatient) -> fs.NeuroChecks:
     why = _reason(reason)
 
@@ -419,7 +420,7 @@ async def stop_checks(db: AsyncSession, repo: EncounterRepository, frepo: Flowsh
         await store.stop_checks(db, visit.id, why)
         return True
 
-    return await _change_checks(db, repo, frepo, check, user, encounter_id, limits, now,
+    return await _change_checks(db, repo, frepo, check, user, encounter_id, limits,
                                 name_patient, write)
 
 

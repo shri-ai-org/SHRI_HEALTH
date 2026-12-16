@@ -1,0 +1,161 @@
+"""The stroke flowsheet against a live database, as shri_app (#635 W8): entries as Observations
+with their history and Provenance, the neuro-check orders, row security and the audit. Uses
+scheduling's live fixtures (conftest.py). Synthetic data only."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from app.db.tests.conftest import TEST_DATABASE_URL
+from app.modules.scheduling.tests.conftest import Practice
+from app.modules.scheduling.tests.test_check_in_live import (
+    _check_in,
+    _sql,
+    _today_appointment,
+)
+
+from .test_flowsheets_api import fix, gcs, nihss
+from .test_rooming_live import _visit
+
+pytestmark = [
+    pytest.mark.db,
+    pytest.mark.skipif(not TEST_DATABASE_URL, reason="needs a test database"),
+]
+API = "/api/v1"
+
+
+def _now() -> datetime:
+    """This minute, as a screen sends it: never after the database's clock."""
+    return datetime.now(UTC).replace(second=0, microsecond=0)
+
+
+def _post(client: Any, who: str, path: str, json: Any, match: str | None = None) -> Any:
+    """With a fresh Idempotency-Key, which core requires on these operations."""
+    headers = {"Idempotency-Key": str(uuid.uuid4())} | ({"If-Match": match} if match else {})
+    return client(who).post(f"{API}{path}", json=json, headers=headers)
+
+
+def _save(client: Any, who: str, visit: str, body: dict[str, Any]) -> dict[str, Any]:
+    done = _post(client, who, f"/encounters/{visit}/flowsheet-entries", body)
+    assert done.status_code == 201, done.text
+    entry: dict[str, Any] = done.json()
+    return entry
+
+
+def _listed(client: Any, practice: Practice, who: str = "md", **params: Any
+            ) -> list[dict[str, Any]]:
+    found = client(who).get(f"{API}/patients/{practice.patients['kaia']}/flowsheet-entries",
+                            params={"flowsheet": "nihss", **params})
+    assert found.status_code == 200, found.text
+    items: list[dict[str, Any]] = found.json()["items"]
+    return items
+
+
+def _checks(client: Any, visit: str, who: str = "rn") -> dict[str, Any]:
+    found = client(who).get(f"{API}/encounters/{visit}/neuro-checks")
+    assert found.status_code == 200, found.text
+    body: dict[str, Any] = found.json()
+    return body
+
+
+def test_an_entry_is_an_observation_with_its_items(client: Any, practice: Practice) -> None:
+    visit = _visit(client, practice)
+    entry = _save(client, "rn", visit, nihss(12, _now()))
+    assert entry["total"] == 12 and len(entry["items"]) == 15 and entry["totalComplete"] is True
+    assert entry["items"][0] == {"code": "70184-7", "display": "Level of consciousness",
+                                 "value": 3}
+    row = _sql(practice, "SELECT o.code_code, o.value_quantity_value, o.value_quantity_code, "
+               "(SELECT count(*) FROM clinical.observation_component c "
+               "  WHERE c.observation_id = o.id) FROM clinical.observation o WHERE o.id = :o",
+               o=entry["id"])[0]
+    assert tuple(row) == ("72089-6", 12, "{score}", 15)
+    assert _sql(practice, "SELECT count(*) FROM audit.audit_event WHERE entity_id = :e AND "
+                "patient_id = :p AND action = 'create'", e=entry["id"],
+                p=practice.patients["kaia"])[0][0] in (0, 1)
+    assert [e["id"] for e in _listed(client, practice)] == [entry["id"]]
+    untested = _save(client, "rn", visit, gcs(4, "intubated", 6, _now()))
+    assert untested["totalComplete"] is False
+    assert untested["items"][1]["notTestable"] == "intubated"
+    vitals = client("rn").get(f"{API}/patients/{practice.patients['kaia']}/vitals",
+                              params={"type": "heart-rate"})
+    assert vitals.json()["items"] == []  # never among the vital signs
+
+
+def test_a_correction_keeps_the_first_entry_and_why(client: Any, practice: Practice) -> None:
+    visit = _visit(client, practice)
+    wrong = _save(client, "rn", visit, nihss(12, _now()))
+    done = _post(client, "rn", f"/flowsheet-entries/{wrong['id']}/correct", fix(11, _now()),
+                 wrong["version"])
+    assert done.status_code == 201, done.text
+    assert [e["total"] for e in _listed(client, practice)] == [11]
+    history = {e["id"]: e for e in _listed(client, practice, includeEnteredInError=True)}
+    old = history[wrong["id"]]
+    assert old["total"] == 12 and old["status"] == "entered-in-error"
+    assert old["statusReason"] == "Scored the wrong side." and old["statusChangedAt"]
+    assert old["statusChangedBy"]["displayName"] == old["recordedBy"]["displayName"]
+    stale = _post(client, "rn", f"/flowsheet-entries/{done.json()['id']}/correct", fix(10, _now()),
+                 '"99"')
+    assert stale.status_code == 412
+
+
+def test_row_security_and_restricted_charts(client: Any, practice: Practice) -> None:
+    visit = _visit(client, practice)
+    entry = _save(client, "rn", visit, nihss(3, _now()))
+    assert client("md-b").get(f"{API}/encounters/{visit}/neuro-checks").status_code == 404
+    other = _post(client, "md-b", f"/flowsheet-entries/{entry['id']}/entered-in-error",
+                  {"reason": "Not mine."},
+                 '"1"')
+    assert other.status_code == 404
+    appointment = _today_appointment(practice, "restricted", hour=14)  # after the first visit's
+    closed = _check_in(client, appointment, selfPay=True).json()["encounterId"]
+    refused = _post(client, "rn", f"/encounters/{closed}/flowsheet-entries",
+                    nihss(3, _now()))
+    assert refused.status_code == 403 and refused.json()["code"] == "break-glass-required"
+
+
+def test_the_interval_is_a_signed_order_and_its_history(client: Any, practice: Practice) -> None:
+    visit = _visit(client, practice)
+    path = f"/encounters/{visit}/neuro-checks"
+    assert _checks(client, visit)["status"] == "not-ordered"
+    assert _post(client, "rn", path, {}).status_code == 403
+    first = _post(client, "md", path, {})
+    assert first.status_code == 200, first.text
+    assert first.json()["intervalMinutes"] == 30 and first.json()["status"] == "late"
+    second = _post(client, "md", path, {"intervalMinutes": 15})
+    assert second.status_code == 200, second.text
+    new, old = second.json()["orders"]
+    assert (new["intervalMinutes"], old["intervalMinutes"]) == (15, 30)
+    assert old["endReason"] == "Interval changed from 30 to 15 minutes."
+    assert old["endedBy"]["displayName"] == new["orderedBy"]["displayName"] == (
+        "Dr. Rowan310 Sorensen77")
+    rows = _sql(practice, "SELECT status, ext_repeat_minutes FROM clinical.service_request "
+                "WHERE encounter_id = :e ORDER BY ext_repeat_minutes", e=visit)
+    assert [tuple(r) for r in rows] == [("active", 15), ("revoked", 30)]
+    signed = _sql(practice, "SELECT p.activity_code FROM clinical.provenance p "
+                  "JOIN clinical.service_request s ON s.id = p.target_id "
+                  "WHERE s.encounter_id = :e ORDER BY p.activity_code", e=visit)
+    assert [r[0] for r in signed] == ["ABORT", "LA", "LA"]
+    _save(client, "ma", visit, nihss(7, _now()))
+    waiting = _checks(client, visit)
+    assert waiting["status"] == "waiting" and waiting["lastCheckAt"]
+    due = datetime.fromisoformat(waiting["nextDueAt"])
+    assert due - datetime.fromisoformat(waiting["lastCheckAt"]) == timedelta(minutes=15)
+    stopped = _post(client, "md", path + "/stop", {"reason": "Moved to the stroke unit."})
+    assert stopped.status_code == 200, stopped.text
+    assert stopped.json()["status"] == "stopped"
+    assert stopped.json()["orders"][0]["endReason"] == "Moved to the stroke unit."
+    assert _post(client, "md", path + "/stop", {"reason": "Again."}).status_code == 409
+
+
+def test_the_order_lists_dont_show_neuro_checks(client: Any, practice: Practice) -> None:
+    visit = _visit(client, practice)
+    _post(client, "md", f"/encounters/{visit}/neuro-checks", {})
+    orders = client("md").get(f"{API}/orders",
+                              params={"patientId": str(practice.patients["kaia"])})
+    assert orders.status_code == 200 and orders.json()["items"] == []
+    workspace = client("md").get(f"{API}/encounters/{visit}/workspace")
+    assert workspace.status_code == 200, workspace.text

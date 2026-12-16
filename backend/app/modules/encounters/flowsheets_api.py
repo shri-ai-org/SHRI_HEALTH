@@ -139,7 +139,7 @@ async def get_neuro_checks(
     encounter_id: EncounterId, request: Request, db: DB, repo: Repo, frepo: FRepo, check: Check,
     limits: Points, audit: Audit,
 ) -> fs.NeuroChecks:
-    return await fservice.neuro_checks(db, repo, frepo, check, user, encounter_id, limits, _now(),
+    return await fservice.neuro_checks(db, repo, frepo, check, user, encounter_id, limits,
                                        _named(request, audit))
 
 
@@ -151,8 +151,7 @@ async def set_neuro_checks(
     frepo: FRepo, store: FStore, check: Check, limits: Points, audit: Audit,
 ) -> fs.NeuroChecks:
     return await fservice.set_checks(db, repo, frepo, store, check, user, encounter_id,
-                                     body.interval_minutes, limits, _now(),
-                                     _named(request, audit))
+                                     body.interval_minutes, limits, _named(request, audit))
 
 
 @router.post(ENCOUNTER + "/neuro-checks/stop", operation_id="stopNeuroChecks",
@@ -163,7 +162,7 @@ async def stop_neuro_checks(
     frepo: FRepo, store: FStore, check: Check, limits: Points, audit: Audit,
 ) -> fs.NeuroChecks:
     return await fservice.stop_checks(db, repo, frepo, store, check, user, encounter_id,
-                                      body.reason, limits, _now(), _named(request, audit))
+                                      body.reason, limits, _named(request, audit))
 
 
 # ------------------------------------------------------------- routes waiting for core's names

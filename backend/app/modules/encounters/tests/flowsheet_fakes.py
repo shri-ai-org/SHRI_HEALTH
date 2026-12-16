@@ -122,7 +122,7 @@ class FakeFlowsheets:
         mine = [e for e in self.sheet.entries.values() if e.visit.id == encounter_id]
         return Activity(max((e.effective_at for e in mine if e.status == "final"), default=None),
                         max((e.changed_at or e.verified_at or e.recorded_at for e in mine),
-                            default=None))
+                            default=None), self.sheet.now)
 
     async def orders(self, db: Any, encounter_id: UUID) -> list[DueOrder]:
         return list(reversed(self.sheet.orders))
