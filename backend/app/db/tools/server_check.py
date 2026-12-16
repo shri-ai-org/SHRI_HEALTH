@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0041"
+HEAD = "0042"
 #: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500, demo data pack 2's seven
 #: (app.db.seed.cohort) and the stroke patients (app.db.seed.stroke; a test checks it).
 PATIENTS = 522
