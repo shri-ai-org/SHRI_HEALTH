@@ -3,8 +3,15 @@
 // setting or stopping the check interval (setNeuroChecks, stopNeuroChecks; MD and APP only).
 // Generated client only. The NIHSS and GCS item lists are copied from the contract (#670).
 import { ApiError, newIdempotencyKey } from '../../src/api/client'
-import { getNeuroChecks, recordFlowsheetEntry, setNeuroChecks, stopNeuroChecks } from '../../src/api/generated/endpoints/encounters/encounters'
-import type { FlowsheetItem, FlowsheetKind, FlowsheetNotTestable, NeuroCheckInterval, NeuroChecks } from '../../src/api/generated/model'
+import {
+  getNeuroChecks,
+  listFlowsheetEntries,
+  recordFlowsheetEntry,
+  setNeuroChecks,
+  stopNeuroChecks,
+  verifyFlowsheetEntry,
+} from '../../src/api/generated/endpoints/encounters/encounters'
+import type { FlowsheetEntry, FlowsheetEntryList, FlowsheetItem, FlowsheetKind, FlowsheetWarning, FlowsheetNotTestable, NeuroCheckInterval, NeuroChecks } from '../../src/api/generated/model'
 
 import { hasPermission, signedInUser } from './opd'
 import { forget, read } from './resource'
@@ -96,11 +103,15 @@ export function totalLabel(t: { total: number; notTestable: number }): string {
 export interface FlowsheetAccess {
   enter: boolean
   order: boolean
+  /** May verify an MA's pending entry: RN, MD and APP. */
+  verify?: boolean
 }
 
 export function flowsheetAccess(roles: readonly string[], has: (permission: string) => boolean): FlowsheetAccess {
   const prescriber = roles.some((r) => r === 'MD' || r === 'APP')
-  return { enter: has('vitals:create'), order: prescriber && has('orders:sign-and-send') }
+  // RN, MD and APP verify an MA's entry in one tap (#85, 7759991689); the server has the last word.
+  const verifier = prescriber || roles.includes('RN')
+  return { enter: has('vitals:create'), order: prescriber && has('orders:sign-and-send'), verify: verifier && has('vitals:create') }
 }
 
 export function currentFlowsheetAccess(): FlowsheetAccess {
@@ -184,4 +195,79 @@ export function setCheckInterval(encounterId: string, intervalMinutes: NeuroChec
 /** Stop the checks, with the reason: MD and APP. */
 export function stopChecks(encounterId: string, reason: string): Promise<ActionResult> {
   return attempt(encounterId, () => stopNeuroChecks(encounterId, { reason }, { 'Idempotency-Key': newIdempotencyKey() }))
+}
+
+export type TrendRange = '6h' | '24h' | 'all'
+export const TREND_RANGES: { range: TrendRange; label: string; hours?: number }[] = [
+  { range: '6h', label: '6 h', hours: 6 },
+  { range: '24h', label: '24 h', hours: 24 },
+  { range: 'all', label: 'All' },
+]
+
+/** Every read of a patient's entries, so a save or a verification can read them all again. */
+const entryKeys = new Map<string, Set<string>>()
+
+/**
+ * The patient's entries of one score, across visits, newest first. The window starts on the
+ * server's clock (`skewMs` from the neuro checks), never this device's. The history also reads
+ * entries marked entered in error, so a correction shows what it replaced.
+ */
+export function useFlowsheetEntries(patientId: string, kind: FlowsheetKind, range: TrendRange, skewMs: number, includeEnteredInError = false): FlowsheetEntry[] {
+  const key = `flowsheet:${patientId}:${kind}:${range}:${includeEnteredInError}`
+  entryKeys.set(patientId, (entryKeys.get(patientId) ?? new Set<string>()).add(key))
+  return read(key, async () => {
+    const hours = TREND_RANGES.find((r) => r.range === range)?.hours
+    const from = hours === undefined ? undefined : new Date(Date.now() + skewMs - hours * 3_600_000).toISOString()
+    const items: FlowsheetEntry[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < 20; page++) {
+      const res = (await listFlowsheetEntries(patientId, { flowsheet: kind, from, includeEnteredInError: includeEnteredInError || undefined, cursor, limit: 100 })).data as FlowsheetEntryList
+      items.push(...res.items)
+      cursor = res.nextCursor
+      if (!cursor) break
+    }
+    return items
+  })
+}
+
+/** Read the patient's entries again on the next render. */
+export function refreshFlowsheet(patientId: string): void {
+  for (const key of entryKeys.get(patientId) ?? []) forget(key)
+  entryKeys.delete(patientId)
+}
+
+export interface TrendPoint {
+  at: number
+  total: number
+  complete: boolean
+  /** An MA's entry not yet verified: a hollow point, labelled "pending". */
+  pending: boolean
+  /** False when the server says it can't be compared with the one before (different items tested). */
+  comparable: boolean
+}
+
+/** The trend's points, oldest first: entries that stand (not entered in error, not replaced by a correction). */
+export function trendPoints(entries: FlowsheetEntry[]): TrendPoint[] {
+  return entries
+    .filter((e) => e.status === 'final' && !e.correctedByEntryId)
+    .map((e) => ({ at: Date.parse(e.effectiveAt), total: e.total, complete: e.totalComplete, pending: e.verification === 'pending', comparable: e.comparable !== false }))
+    .sort((a, b) => a.at - b.at)
+}
+
+/** The warnings still red: the server raised them and neither acknowledged nor withdrew them. */
+export function activeWarnings(warnings: FlowsheetWarning[]): FlowsheetWarning[] {
+  return warnings.filter((w) => !w.acknowledgedAt && !w.withdrawnAt)
+}
+
+/** Verify an MA's entry in one tap; If-Match is the entry's own version. */
+export async function verifyEntry(patientId: string, encounterId: string, entry: FlowsheetEntry): Promise<ActionResult> {
+  try {
+    await verifyFlowsheetEntry(entry.id, { 'If-Match': entry.version, 'Idempotency-Key': newIdempotencyKey() })
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, message: failureMessage(error) }
+  } finally {
+    refreshFlowsheet(patientId)
+    refreshNeuroChecks(encounterId)
+  }
 }

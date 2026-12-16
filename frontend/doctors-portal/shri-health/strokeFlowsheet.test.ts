@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../src/api/client'
 import { axeViolations } from '../../src/test/axe'
 import { StrokeFlowsheet } from '../src/shri/visit/StrokeFlowsheet'
-import { FLOWSHEET_DEFINITIONS, nextCheck, totalLabel, totalOf, type FlowsheetDefinition } from './strokeFlowsheet'
+import { FLOWSHEET_DEFINITIONS, nextCheck, refreshFlowsheet, type FlowsheetAccess, totalLabel, totalOf, type FlowsheetDefinition } from './strokeFlowsheet'
 
 // W8 stroke flowsheet, part F1 (#85 7758807707, 7758984629), with mocked endpoints; nothing is
 // sent. The item lists below are MOCK items, not the NIHSS or GCS: the real lists wait for a
@@ -30,6 +30,9 @@ const api = vi.hoisted(() => ({
   recordFlowsheetEntry: vi.fn(),
   setNeuroChecks: vi.fn(),
   stopNeuroChecks: vi.fn(),
+  entries: [] as Record<string, unknown>[],
+  listFlowsheetEntries: vi.fn(),
+  verifyFlowsheetEntry: vi.fn(),
 }))
 vi.mock('../../src/api/generated/endpoints/encounters/encounters', async (actual) => ({
   ...(await actual<object>()),
@@ -37,9 +40,12 @@ vi.mock('../../src/api/generated/endpoints/encounters/encounters', async (actual
   recordFlowsheetEntry: api.recordFlowsheetEntry,
   setNeuroChecks: api.setNeuroChecks,
   stopNeuroChecks: api.stopNeuroChecks,
+  listFlowsheetEntries: api.listFlowsheetEntries,
+  verifyFlowsheetEntry: api.verifyFlowsheetEntry,
 }))
 
 const T0 = Date.parse('2026-12-17T17:41:00Z')
+const PATIENT = '0a000000-0000-4000-8000-0000000000b1'
 let seq = 0
 /** A fresh encounter per test, so the read cache never carries one test's checks into the next. */
 function visit(fields: Record<string, unknown> = {}): string {
@@ -53,6 +59,7 @@ function visit(fields: Record<string, unknown> = {}): string {
     overdueAt: '2026-12-17T18:11:00Z',
     serverTime: '2026-12-17T17:41:00Z',
     orders: [],
+    warnings: [],
     ...fields,
   })
   return id
@@ -63,6 +70,18 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(T0)
   api.getNeuroChecks.mockImplementation(async (id: string) => ({ status: 200, data: api.checks.get(id) }))
+  api.entries = []
+  // Each test reads the patient's entries afresh.
+  refreshFlowsheet(PATIENT)
+  // The server's filter: the score, the window and entered-in-error; newest first.
+  api.listFlowsheetEntries.mockImplementation(async (_patientId: string, q: { flowsheet: string; from?: string; includeEnteredInError?: boolean }) => ({
+    status: 200,
+    data: {
+      items: api.entries
+        .filter((e) => e.flowsheet === q.flowsheet && (!q.from || String(e.effectiveAt) >= q.from) && (q.includeEnteredInError || e.status === 'final'))
+        .sort((a, b) => String(b.effectiveAt).localeCompare(String(a.effectiveAt))),
+    },
+  }))
 })
 afterEach(() => {
   cleanup()
@@ -71,11 +90,15 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function show(id: string, access = MD) {
+async function show(id: string, access: FlowsheetAccess = MD) {
   await act(async () => {
-    render(createElement(Suspense, { fallback: null }, createElement(StrokeFlowsheet, { encounterId: id, definitions: MOCK, access })))
+    render(createElement(Suspense, { fallback: null }, createElement(StrokeFlowsheet, { patientId: PATIENT, encounterId: id, definitions: MOCK, access })))
   })
-  await act(async () => new Promise((r) => setTimeout(r, 0)))
+  await settle()
+}
+/** Let the panel's reads settle (Suspense): the checks, each trend line and the history, in turn. */
+async function settle() {
+  for (let i = 0; i < 6; i++) await act(async () => new Promise((r) => setTimeout(r, 0)))
 }
 const tap = async (name: string | RegExp) => act(async () => fireEvent.click(screen.getByRole('button', { name })))
 const within = (legend: string) => screen.getByRole('group', { name: legend })
@@ -243,3 +266,85 @@ describe('the stroke flowsheet panel', () => {
     expect(first![1].effectiveAt).toBe(new Date(T0 + 5 * 60_000).toISOString())
   })
 })
+
+// Part B-a: the trend with pending entries, the history with verifications, one-tap Verify, and red warnings.
+let eseq = 0
+/** A synthetic entry; minutes before T0. */
+function entry(minutesAgo: number, total: number, fields: Record<string, unknown> = {}) {
+  const id = `fe-${++eseq}`
+  api.entries.push({
+    id,
+    patientId: PATIENT,
+    encounterId: 'e',
+    flowsheet: 'nihss',
+    effectiveAt: new Date(T0 - minutesAgo * 60_000).toISOString(),
+    total,
+    totalComplete: true,
+    items: [],
+    recordedBy: { id: 's-ma', displayName: 'Test Assistant' },
+    status: 'final',
+    version: `W/"${id}"`,
+    verification: 'verified',
+    ...fields,
+  })
+  return id
+}
+const VERIFIER = { enter: true, order: false, verify: true }
+
+describe('the trend, the history and the warnings (part B-a)', () => {
+  it('pending entries are hollow and labelled, the window is on the server’s clock, and a change the server can’t compare says so', async () => {
+    entry(120, 8)
+    entry(60, 6, { comparable: false })
+    entry(10, 7, { verification: 'pending' })
+    entry(60 * 10, 12)
+    // The server's clock is 5 minutes ahead of this device's.
+    await show(visit({ serverTime: new Date(T0 + 5 * 60_000).toISOString() }))
+    expect(api.listFlowsheetEntries).toHaveBeenCalledWith(PATIENT, expect.objectContaining({ flowsheet: 'nihss', from: new Date(T0 + 5 * 60_000 - 6 * 3_600_000).toISOString() }))
+    const trend = screen.getByRole('img', { name: 'NIHSS trend: 3 checks, from 8 to 7, 1 pending' })
+    expect(trend.querySelectorAll('circle[data-pending]')).toHaveLength(1)
+    expect(screen.getByRole('region', { name: 'Trend' }).textContent).toContain('Latest 7 · pending')
+    expect(screen.getByText('+1 since the last check')).toBeTruthy()
+    cleanup()
+    api.entries = []
+    refreshFlowsheet(PATIENT)
+    entry(120, 8)
+    entry(10, 6, { comparable: false })
+    await show(visit())
+    expect(screen.getByText('not comparable (different items tested)')).toBeTruthy()
+  })
+
+  it('the history shows pending, verified, corrected and entered-in-error entries; RN, MD and APP verify in one tap', async () => {
+    api.verifyFlowsheetEntry.mockResolvedValue({ status: 200, data: {} })
+    const pending = entry(10, 7, { verification: 'pending' })
+    entry(30, 5, { verifiedBy: { id: 's-rn', displayName: 'Test Nurse' }, verifiedAt: new Date(T0 - 20 * 60_000).toISOString() })
+    entry(50, 9, { correctedByEntryId: 'x', status: 'entered-in-error', statusReason: 'Scored the wrong side' })
+    entry(70, 4, { status: 'entered-in-error', statusReason: 'Wrong chart' })
+    await show(visit(), VERIFIER)
+    const rows = screen.getByRole('region', { name: 'NIHSS history' }).querySelectorAll('li')
+    expect(rows).toHaveLength(4)
+    expect(rows[0]!.textContent).toContain('Pending verification')
+    expect(rows[1]!.textContent).toContain('Verified by Test Nurse')
+    expect(rows[2]!.textContent).toContain('Corrected · Reason: Scored the wrong side')
+    expect(rows[3]!.textContent).toContain('Entered in error · Reason: Wrong chart')
+    await act(async () => fireEvent.click(rows[0]!.querySelector('button')!))
+    expect(api.verifyFlowsheetEntry).toHaveBeenCalledWith(pending, { 'If-Match': `W/"${pending}"`, 'Idempotency-Key': expect.any(String) })
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('no Verify for a role that may not verify', async () => {
+    entry(10, 7, { verification: 'pending' })
+    await show(visit(), { enter: true, order: false, verify: false })
+    expect(screen.getByRole('region', { name: 'NIHSS history' }).querySelector('button')).toBeNull()
+  })
+
+  it('a warning stays red until the server sends acknowledgedAt or withdrawnAt', async () => {
+    const reading = (total: number, minutesAgo: number, verification = 'verified') => ({ entryId: 'r', total, effectiveAt: new Date(T0 - minutesAgo * 60_000).toISOString(), verification })
+    const raised = { id: 'w1', flowsheet: 'nihss', rule: 'nihss-rise', best: reading(3, 60), latest: reading(7, 5, 'pending'), change: 4, threshold: 4, raisedAt: new Date(T0).toISOString() }
+    await show(visit({ warnings: [raised, { ...raised, id: 'w2', acknowledgedAt: new Date(T0).toISOString() }, { ...raised, id: 'w3', withdrawnAt: new Date(T0).toISOString() }] }))
+    const list = screen.getByRole('list', { name: 'Warnings' })
+    expect(list.querySelectorAll('li')).toHaveLength(1)
+    expect(list.textContent).toContain('NIHSS up 4 from the visit’s best')
+    expect(list.textContent).toContain('(pending)')
+  })
+})
+
