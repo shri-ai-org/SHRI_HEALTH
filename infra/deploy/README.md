@@ -19,6 +19,7 @@ The development stack (`infra/compose/docker-compose.yml`) with the overlay `doc
 | Mailpit (the demo mail catcher) | Only with `SHRI_DEMO=true`; never in production. Catches Keycloak's mail (password reset) and shows it in a web UI; nothing is ever delivered. See [Mailpit](#mailpit-demo-hosts-only) |
 | The doctors' portal's dictation fields (D126) | Browser speech recognition, until Q37: `VITE_FEATURE_DICTATION_FIELDS` is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 | Lab orders and refill requests (screens) | `VITE_FEATURE_LAB_ORDERS` (doctors' portal) and `VITE_FEATURE_REFILL_REQUESTS` (patient portal) are built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| The visit workspace and its stroke flowsheet panel (#635 W17) | `VITE_FEATURE_VISIT_WORKSPACE` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 
 ## Host setup (once)
 

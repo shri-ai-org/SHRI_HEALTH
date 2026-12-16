@@ -43,6 +43,9 @@ ARG VITE_FEATURE_ADMIN_AI_SETTINGS=off
 # "Prepare today's note" on the doctors' portal's consultation (#583, D130): "on" only with
 # SHRI_DEMO=true (deploy.sh); "off" everywhere else.
 ARG VITE_FEATURE_PREPARE_NOTE=off
+# The visit workspace and its stroke flowsheet panel on the doctors' portal (#635 W17): "on" only
+# with SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_VISIT_WORKSPACE=off
 WORKDIR /web
 COPY package.json package-lock.json .npmrc tsconfig.json tsconfig.app.json tsconfig.node.json ./
 # The apps import the shared session code (src/api) and the dev proxy's types (dev/).
