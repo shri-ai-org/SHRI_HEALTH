@@ -13387,6 +13387,7 @@ paths:
                           id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
                           displayName: Maria Alvarez, RN
                         verifiedAt: '2026-12-17T17:20:40Z'
+                        comparable: true
                 history:
                   summary: With corrections (includeEnteredInError)
                   value:
@@ -13455,6 +13456,7 @@ paths:
                           id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
                           displayName: Maria Alvarez, RN
                         verifiedAt: '2026-12-17T17:20:40Z'
+                        comparable: true
                       - id: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                         patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
                         encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
@@ -13712,6 +13714,7 @@ paths:
                     status: final
                     version: '"1"'
                     verification: pending
+                    comparable: true
                 nihss:
                   summary: A nurse's entry, NIHSS 12, verified
                   value:
@@ -13778,6 +13781,7 @@ paths:
                       id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
                       displayName: Maria Alvarez, RN
                     verifiedAt: '2026-12-17T17:20:40Z'
+                    comparable: true
                 notTestable:
                   summary: GCS of an intubated patient
                   value:
@@ -13808,6 +13812,7 @@ paths:
                       id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
                       displayName: Maria Alvarez, RN
                     verifiedAt: '2026-12-17T17:20:40Z'
+                    comparable: true
         '400':
           $ref: '#/components/responses/BadRequest'
           description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key header).
@@ -14157,6 +14162,7 @@ paths:
                       id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
                       displayName: Maria Alvarez, RN
                     verifiedAt: '2026-12-17T17:20:40Z'
+                    comparable: true
         '400':
           $ref: '#/components/responses/BadRequest'
           description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key header).
@@ -14205,7 +14211,7 @@ paths:
       x-release: P0
       operationId: verifyFlowsheetEntry
       summary: Verify a pending flowsheet entry
-      description: 'An RN, MD or APP stands behind a medical assistant''s entry, in one tap (#635 W8): it becomes `verified`, with who and when. The scores don''t change; if they''re wrong, it isn''t verified: the MA who recorded it, or an MD or APP, corrects it (`correctFlowsheetEntry`). **Not for MA** (`flowsheets:verify`). Allowed after the visit ended too. Takes `If-Match`, so nobody verifies an entry that changed since they read it. From then on the AI trend summary may use it.'
+      description: 'An RN, MD or APP stands behind a medical assistant''s entry, in one tap (#635 W8): it becomes `verified`, with who and when. The scores don''t change; if they''re wrong, it isn''t verified: the MA who recorded it, or an MD or APP, corrects it (`correctFlowsheetEntry`). **Not for MA** (`flowsheets:verify`). Allowed after the visit ended too. Takes `If-Match`, so nobody verifies an entry that changed since they read it. From then on the AI trend summary may use it, and a warning that this correction cancelled is withdrawn.'
       x-permission: flowsheets:verify
       x-audit:
         action: E
@@ -14304,6 +14310,7 @@ paths:
                       id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
                       displayName: Maria Alvarez, RN
                     verifiedAt: '2026-12-17T17:24:00Z'
+                    comparable: true
         '400':
           $ref: '#/components/responses/BadRequest'
           description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key header).
@@ -40872,6 +40879,10 @@ components:
           $ref: '#/components/schemas/Timestamp'
           description: When it was verified. Absent while pending.
           x-phi: clinical
+        comparable:
+          type: boolean
+          description: 'False when the visit has an earlier total of this scale, but none with the same items tested: show "not comparable (different items tested)" instead of a change. Such a total never raises or hides a warning. True for the first total. Absent for a corrected or entered-in-error entry.'
+          x-phi: none
     FlowsheetEntryList:
       description: One page of flowsheet entries, newest first.
       type: object
@@ -41056,7 +41067,7 @@ components:
           description: Whether it is verified.
           x-phi: clinical
     FlowsheetWarning:
-      description: 'A possible deterioration (#635 W8), from fixed rules only, never AI (D99): `nihss-rise`, the NIHSS is 4 or more above the visit''s best (lowest) total; `gcs-fall`, the GCS is 2 or more below its best (highest). The limits are server settings. **It shows at once,** from a pending entry too (`latest.verification`), and it never disappears: when a correction means the rule no longer holds, it''s marked withdrawn, with who and when. Only totals with the same items tested are compared, so an untestable item never raises or hides one.'
+      description: 'A possible deterioration (#635 W8), from fixed rules only, never AI (D99): `nihss-rise`, the NIHSS is 4 or more above the visit''s best (lowest) total; `gcs-fall`, the GCS is 2 or more below its best (highest). The limits are server settings. **It shows at once,** from a pending entry too (`latest.verification`), and it never disappears: when a correction means the rule no longer holds, it''s marked withdrawn, with who and when. **A warning that an MA''s own correction cancels stays until an RN, MD or APP verifies that correction,** so nobody silences one that no clinician has looked at. A total is compared only with earlier ones that have the same items tested (`comparable` on the entry), so an untestable item never raises or hides one.'
       type: object
       required:
         - id

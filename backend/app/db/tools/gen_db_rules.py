@@ -70,6 +70,7 @@ INSERT_ONLY = {
     "provenance_entity", "provenance_signature", "eligibility_benefit", "work_item_reply",
     # The files an imaging import read (D132, migration 0042): written with the study.
     "imaging_study_source_file",
+    "order_batch_order",
 }
 # Written only by SECURITY DEFINER functions.
 NO_APP_WRITE = {"fhir_resource_history"}
@@ -111,6 +112,10 @@ APP_PRIVS = {
     "imaging_study": ["SELECT", "INSERT", "UPDATE (status, meta_last_updated, updated_at, "
                       "updated_by_user_id)"],
     "imaging_study_source_file": ["SELECT", "INSERT"],
+    # Migration 0044 (D135, #640 W2): an applied order set is signed or withdrawn, never
+    # deleted.
+    "order_batch": ["SELECT", "INSERT", "UPDATE (status, signed_at, signed_by_user_id, "
+                    "status_reason, updated_at, updated_by_user_id)"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -247,6 +252,13 @@ GUARDS = {
     # Migration 0042 (D132): available -> entered-in-error, once; nothing else of a study
     # changes after its import.
     "imaging_study": [("guard", "BEFORE UPDATE", "shri_imaging_study_guard()")],
+    # Migration 0044 (D135): a batch keeps its set, patient and visit, and a signed or withdrawn
+    # batch is final.
+    "order_batch": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('order_set_id', "
+                     "'patient_id', 'encounter_id', 'created_at')"),
+                    ("guard", "BEFORE UPDATE", "shri_order_batch_guard()")],
+    # ... and takes orders only while a draft, of its own patient, visit and set.
+    "order_batch_order": [("guard", "BEFORE INSERT", "shri_order_batch_order_guard()")],
 }
 DEFERRED = {
     "composition": ("signed", "shri_composition_signed_check()"),
@@ -255,11 +267,12 @@ DEFERRED = {
 #: Admin tables with VersionedMixin (A41/issue #13): practice-setup resources and
 #: patient_pharmacy, none of which have a FHIR meta_version_id of their own; tenant_setting for
 #: PATCH /practice-settings (A49, migration 0007); consent_requirement (D59, migration 0008);
-#: todo_note for PATCH /me/todo-notes/{id} (D128, migration 0037).
+#: todo_note for PATCH /me/todo-notes/{id} (D128, migration 0037); order_batch for
+#: signAndSendOrderBatch's If-Match (D135, migration 0044).
 VERSIONED_TABLES = {"facility", "appointment_type", "note_template", "lab_provider",
                     "lab_account", "patient_pharmacy", "payer", "fee_schedule",
                     "practice_payer", "tenant_setting", "consent_requirement",
-                    "online_booking_setting", "todo_note"}
+                    "online_booking_setting", "todo_note", "order_batch"}
 # child table -> (fk column, parent table, editable parent statuses)
 FROZEN_CHILDREN = {
     "dosage": ("medication_request_id", "medication_request", "draft"),
