@@ -23,6 +23,7 @@ __all__ = ["_facility", "clinic", "database"]   # fixtures, used by name
 
 STORE = fs.SqlFhirStore()
 PROGRESS = fs.Coded(system=systems.LOINC, code="11506-3", display="Progress note")
+PROCEDURE = fs.Coded(system=systems.LOINC, code="28570-0", display="Procedure note")
 HPI = "Headache for 3 days; worse with light & noise <no aura>."
 
 
@@ -125,6 +126,88 @@ async def _created(database: Database, clinic: dict[str, Any]) -> fs.Written:
             sections=(fs.SectionIn("51847-2", "Assessment and plan", "Migraine."),)))
         await s.commit()
     return w
+
+
+# ====================================================================== procedure details
+#: The contract's procedureDetails (#635 W9), synthetic.
+SEDATED: dict[str, object] = {"asaClass": "ASA II", "sedation": "moderate",
+           "medicationsGiven": [{"name": "Midazolam", "doseText": "2 mg IV"}],
+           "consentId": None}
+
+
+def _signed_content(admin_engine: Engine, note_id: uuid.UUID) -> dict[str, Any]:
+    """What sign_note signs, rebuilt from the stored rows without the details."""
+    note = _rows(admin_engine, "SELECT type_system, type_code, title, subject_patient_id, "
+                 "encounter_id FROM clinical.composition WHERE id = :n", n=note_id)[0]
+    sections = _rows(admin_engine, "SELECT sequence, code_code, title, text_div FROM clinical."
+                     "composition_section WHERE composition_id = :n ORDER BY sequence",
+                     n=note_id)
+    return {"type": [note.type_system, note.type_code], "title": note.title,
+            "patient": note.subject_patient_id, "encounter": note.encounter_id,
+            "sections": [list(r) for r in sections]}
+
+
+def _signature(admin_engine: Engine, note_id: uuid.UUID) -> str:
+    return str(_rows(admin_engine, "SELECT ext_content_sha256 FROM clinical.composition_attester"
+                     " WHERE composition_id = :n AND mode = 'legal'", n=note_id)[0]
+               .ext_content_sha256)
+
+
+async def test_a_note_without_details_signs_the_same_content_as_before(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    w = await _created(database, clinic)
+    async with session(database, clinic) as s:
+        await STORE.sign_note(s, w.id, if_version=w.version)
+        await s.commit()
+    assert _signature(admin_engine, w.id) == fs._digest(_signed_content(admin_engine, w.id))
+
+
+async def test_a_procedure_notes_details_are_versioned_signed_and_frozen(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    _, enc = await _visit(database, clinic)
+    async with session(database, clinic) as s:
+        w = await STORE.create_note(s, fs.NoteIn(
+            encounter_id=enc.id, note_type=PROCEDURE, title="Lumbar puncture",
+            sections=(fs.SectionIn("29554-3", "Procedure", "Lumbar puncture at L3-L4."),)))
+        await s.commit()
+    light: dict[str, object] = {**SEDATED, "sedation": "minimal"}
+    version = w.version
+    for changes in (fs.NoteChanges(procedure_details=SEDATED),      # 2: set
+                    fs.NoteChanges(procedure_details=light),        # 3: replaced whole
+                    fs.NoteChanges(procedure_details=None),         # 4: cleared
+                    fs.NoteChanges(procedure_details=SEDATED),      # 5: set again
+                    fs.NoteChanges(title="Lumbar puncture, day 2")):  # 6: left alone
+        async with session(database, clinic) as s:
+            version = (await STORE.update_note(s, w.id, changes, if_version=version)).version
+            await s.commit()
+    kept = {r.version_id: r.details for r in _rows(
+        admin_engine, "SELECT version_id, snapshot -> 'ext_procedure_details' AS details FROM "
+        "clinical.fhir_resource_history WHERE resource_id = :n ORDER BY version_id", n=w.id)}
+    assert kept == {1: None, 2: SEDATED, 3: light, 4: None, 5: SEDATED, 6: SEDATED}
+    async with session(database, clinic) as s:
+        signed = await STORE.sign_note(s, w.id, if_version=version)
+        await s.commit()
+    assert _signature(admin_engine, w.id) == fs._digest(
+        {**_signed_content(admin_engine, w.id), "procedureDetails": SEDATED})
+    async with session(database, clinic) as s:
+        with pytest.raises(fs.InvalidTransition):
+            await STORE.update_note(s, w.id, fs.NoteChanges(procedure_details=light),
+                                    if_version=signed.version)
+    async with session(database, clinic) as s:              # the database refuses it too
+        with pytest.raises(DBAPIError, match="cannot change ext_procedure_details"):
+            await s.execute(text("UPDATE clinical.composition SET ext_procedure_details = "
+                                 "'{}'::jsonb WHERE id = :n"), {"n": w.id})
+
+
+async def test_procedure_details_are_one_json_object(
+        database: Database, clinic: dict[str, Any]) -> None:
+    w = await _created(database, clinic)
+    async with session(database, clinic) as s:
+        with pytest.raises(DBAPIError) as caught:
+            await s.execute(text("UPDATE clinical.composition SET ext_procedure_details = "
+                                 "'[]'::jsonb WHERE id = :n"), {"n": w.id})
+    assert caught.value.orig.__cause__.constraint_name == (   # type: ignore[union-attr]
+        "ck_composition_procedure_details_object")
 
 
 # ====================================================================== addendum

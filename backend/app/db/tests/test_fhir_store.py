@@ -534,6 +534,31 @@ async def test_a_new_consent_of_the_same_kind_retires_the_earlier_one(
     assert status == {old.id: "inactive", other.id: "active", new.id: "active"}
 
 
+async def test_each_planned_procedure_keeps_its_own_consent(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    """#635 W9: a second procedure's consent never ends the first one's; the kind is a
+    treatment consent (scope and category as treatment's)."""
+    patient = await _create(database, clinic)
+
+    def consent() -> fs.ConsentIn:
+        return fs.ConsentIn(patient_id=patient.id, kind="procedure", status="active",
+                            date_time=b.NOW, provision_type="permit",
+                            signature_method="electronic")
+
+    async with session(database, clinic) as s:
+        first = await STORE.create_consent(s, consent())
+        await s.commit()
+    async with session(database, clinic) as s:
+        second = await STORE.create_consent(s, consent())
+        await s.commit()
+    rows = _rows(admin_engine, "SELECT id, status, scope_code, (SELECT array_agg(category_code) "
+                 "FROM clinical.consent_category g WHERE g.consent_id = c.id) AS categories "
+                 "FROM clinical.consent c WHERE patient_id = :p", p=patient.id)
+    assert {r.id: (r.status, r.scope_code, r.categories) for r in rows} == {
+        first.id: ("active", "treatment", ["59284-0"]),
+        second.id: ("active", "treatment", ["59284-0"])}
+
+
 async def test_consents_on_file_give_the_one_in_force_per_kind_and_who_recorded_it(
         database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
     """For the patient's consents (Vimal's consent field, #85): consented, when, who recorded."""

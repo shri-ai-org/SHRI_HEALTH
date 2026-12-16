@@ -4375,6 +4375,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `ext_cosigner_practitioner_id` | uuid | yes |  | clinical.practitioner.id | no same-named property |
 | `ext_cosign_return_comment` | varchar(2000) | yes |  |  | no same-named property |
 | `ext_cosign_returned_at` | datetime | yes |  |  | no same-named property |
+| `ext_procedure_details` | jsonb | yes |  |  | no same-named property |
 | `meta_version_id` | integer | no |  |  | no same-named property |
 | `meta_last_updated` | datetime | no |  |  | no same-named property |
 | `meta_txid` | bigint | yes |  |  | no same-named property |
@@ -4395,7 +4396,7 @@ Contract (from DATA_OWNERSHIP.md):
 
 Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `completedAt`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `error`, `kind`, `noteId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `result`, `sections`, `signedAt`, `signedBy`, `templateId`, `text`, `versionId`
 
-Checks: `ck_composition_ai_entry_verified`, `ck_composition_cosign_has_cosigner`, `ck_composition_draft_not_cosigned`, `ck_composition_entry_source_codes`, `ck_composition_ext_cosign_status_codes`, `ck_composition_extension_is_array`, `ck_composition_fhir_category_coding`, `ck_composition_fhir_category_display`, `ck_composition_fhir_type_coding`, `ck_composition_fhir_type_display`, `ck_composition_fhir_type_required`, `ck_composition_meta_security_codes`, `ck_composition_return_comment_while_returned`, `ck_composition_status_codes`
+Checks: `ck_composition_ai_entry_verified`, `ck_composition_cosign_has_cosigner`, `ck_composition_draft_not_cosigned`, `ck_composition_entry_source_codes`, `ck_composition_ext_cosign_status_codes`, `ck_composition_extension_is_array`, `ck_composition_fhir_category_coding`, `ck_composition_fhir_category_display`, `ck_composition_fhir_type_coding`, `ck_composition_fhir_type_display`, `ck_composition_fhir_type_required`, `ck_composition_meta_security_codes`, `ck_composition_procedure_details_object`, `ck_composition_return_comment_while_returned`, `ck_composition_status_codes`
 
 Unique: `uq_composition_id_status`, `uq_composition_subject_patient_id_id`, `uq_composition_tenant_id_id`
 
@@ -8515,7 +8516,7 @@ Paths: `/encounters/{encounterId}/notes`, `/notes/{noteId}`, `/notes/{noteId}/ve
 | `id` | `composition.id` | same name |
 | `noteType` | — | not mapped yet |
 | `patientId` | — | not mapped yet |
-| `procedureDetails` | — | not mapped yet |
+| `procedureDetails` | `composition.ext_procedure_details` | mapped: a procedure note's details as one JSON object, its shape the encounters service's check; every version keeps its own, signed with the note when present, frozen once signed |
 | `recordedAt` | — | not mapped yet |
 | `recordedBy` | — | not mapped yet |
 | `sections` | — | not mapped yet |
