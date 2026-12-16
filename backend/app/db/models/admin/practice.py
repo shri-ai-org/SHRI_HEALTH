@@ -317,6 +317,12 @@ PLATFORM_CDS_RULES = [
     ("allergy", "Allergy to an ingredient of the drug", "allergy", "high", True, False),
     ("duplicate-medication", "Active medication with the same ingredient",
      "duplicate-medication", "moderate", False, False),
+    # The stroke flowsheet's deterioration warnings (#635 W8, #670): the encounters service
+    # decides when one holds (D99); an acknowledgement takes no reason.
+    ("nihss-rise", "NIHSS rising from the visit's best", "neuro-deterioration", "high", False,
+     False),
+    ("gcs-fall", "GCS falling from the visit's best", "neuro-deterioration", "high", False,
+     False),
 ]
 
 
