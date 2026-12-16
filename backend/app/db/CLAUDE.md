@@ -142,7 +142,12 @@ The visit helpers (batch 2), on the same rules:
   each item (`ScoreIn`: LOINC code, name, whole-number score) as a component, in the order
   given. It refuses a score below 0 or not a whole number, an item twice, items that don't add
   up to the total, a future time and a merged patient; the codes and ranges are the service's
-  check (the contract's `FlowsheetItem`). `vital_entered_in_error` marks one entered in error;
+  check (the contract's `FlowsheetItem`). An item may instead be untested (`ScoreIn`'s
+  `not_testable`, #668): no score, stored as the component's data-absent-reason `not-performed`
+  with the contract's reason as its text; the total is then the sum of the scored items.
+  `correct_assessment(db, entry_id, reason, total, items, *, effective_at, if_version)` marks the
+  wrong one entered in error (NULLIFY Provenance: reason, who, when) and records the right one at
+  the same visit, in one transaction; `vital_entered_in_error` alone marks one entered in error;
 - `create_allergy`, `update_allergy`, `allergy_entered_in_error`: reactions with their
   manifestations, and a note;
 - `add_encounter_diagnosis` and `remove_encounter_diagnosis`: a Condition (category

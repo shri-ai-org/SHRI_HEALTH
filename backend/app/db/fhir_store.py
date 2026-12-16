@@ -485,10 +485,12 @@ class VitalIn:
 @dataclass(frozen=True)
 class ScoreIn:
     """One scored item of a clinical assessment, or its total (NIHSS, GCS; #635 W8): a LOINC
-    code, its name and a whole-number score."""
+    code, its name and a whole-number score, or, for an item only, why it wasn't tested (the
+    contract's ``notTestable``: ``intubated``, ``sedated-or-paralyzed``, ...) and no score."""
     code: str
     display: str
-    value: int
+    value: int | None
+    not_testable: str | None = None
 
 
 @dataclass(frozen=True)
@@ -938,6 +940,10 @@ class FhirStore(Protocol):
                                 encounter_id: uuid.UUID, total: ScoreIn,
                                 items: tuple[ScoreIn, ...] = (), *,
                                 effective_at: datetime) -> Written: ...
+
+    async def correct_assessment(self, db: AsyncSession, entry_id: uuid.UUID, reason: Reason,
+                                 total: ScoreIn, items: tuple[ScoreIn, ...] = (), *,
+                                 effective_at: datetime, if_version: int) -> Written: ...
 
     async def record_order(self, db: AsyncSession, data: OrderIn) -> Written: ...
 
@@ -1829,27 +1835,42 @@ class SqlFhirStore:
         now = await _db_now(db)
         if effective_at > now:
             raise InvalidInput("an assessment is never made in the future", field="effectiveAt")
-        for score, field in ((total, "total"), *((s, f"items/{i}") for i, s in enumerate(items))):
-            if isinstance(score.value, bool) or not isinstance(score.value, int) or score.value < 0:
-                raise InvalidInput("a score is a whole number from 0", field=field)
-            if not score.code.strip() or not score.display.strip():
-                raise InvalidInput("a score needs its code and name", field=field)
-        codes = [s.code for s in items]
-        if len(set(codes)) != len(codes):
-            raise InvalidInput("each item at most once", field="items")
-        if items and sum(s.value for s in items) != total.value:
-            raise InvalidInput("the items must add up to the total", field="total")
+        _check_scores(total, items)
         obs = Observation(status="final", code_system=systems.LOINC, code_code=total.code,
                           code_display=total.display, subject_patient_id=patient_id,
                           encounter_id=encounter_id, effective_date_time=effective_at,
                           issued=now)
         obs.category = [ObservationCategory(category_system=systems.OBSERVATION_CATEGORY,
                                             category_code="survey", category_display="Survey")]
-        _score_quantity(obs, total.value)
-        obs.component = [_component(i, s.code, s.display, Measured(Decimal(s.value), SCORE_UNIT))
-                         for i, s in enumerate(items, start=1)]
+        _score_quantity(obs, total.value)  # type: ignore[arg-type]  # checked: never None
+        obs.component = [_score_component(i, s) for i, s in enumerate(items, start=1)]
         db.add(await _new(db, obs))
         return await _written(db, obs)
+
+    async def correct_assessment(self, db: AsyncSession, entry_id: uuid.UUID, reason: Reason,
+                                 total: ScoreIn, items: tuple[ScoreIn, ...] = (), *,
+                                 effective_at: datetime, if_version: int) -> Written:
+        """The contract's ``correct`` (#635 W8, #668): in one transaction the wrong entry
+        becomes entered-in-error, with its reason, who and when in its NULLIFY Provenance, and
+        the right one is recorded at the same visit, by ``record_assessment``'s rules. Only a
+        current assessment (a final survey Observation) can be corrected; ``if_version`` is the
+        wrong entry's. Returns the new entry."""
+        reason = _require_reason(reason)
+        old = await _locked(db, Observation, entry_id, if_version)
+        is_assessment = (await db.execute(select(ObservationCategory.id).where(
+            ObservationCategory.observation_id == old.id,
+            ObservationCategory.category_code == "survey"))).first() is not None
+        if not is_assessment or old.encounter_id is None:
+            raise ResourceNotFound
+        if old.status != "final":
+            raise InvalidTransition(old.status)
+        if total.code != old.code_code:
+            raise InvalidInput("a correction is the same assessment", field="total")
+        old.status = "entered-in-error"
+        written = await _written(db, old)
+        await _nullify_provenance(db, "Observation", written, reason)
+        return await self.record_assessment(db, old.subject_patient_id, old.encounter_id,
+                                            total, items, effective_at=effective_at)
 
     async def vital_entered_in_error(self, db: AsyncSession, observation_id: uuid.UUID,
                                      reason: Reason, *, if_version: int | None = None
@@ -2704,6 +2725,39 @@ _VITALS = {
 
 #: The UCUM unit of a score (an arbitrary unit in curly braces).
 SCORE_UNIT = "{score}"
+
+
+def _check_scores(total: ScoreIn, items: tuple[ScoreIn, ...]) -> None:
+    """What holds for any scored assessment; the codes, ranges and which items may be left
+    untested are the service's check (the contract's ``FlowsheetItem``)."""
+    if total.not_testable is not None:
+        raise InvalidInput("a total is always a score", field="total")
+    for score, field in ((total, "total"), *((s, f"items/{i}") for i, s in enumerate(items))):
+        if not score.code.strip() or not score.display.strip():
+            raise InvalidInput("a score needs its code and name", field=field)
+        if score.not_testable is not None:
+            if score.value is not None or not score.not_testable.strip():
+                raise InvalidInput("an untested item has a reason and no score", field=field)
+        elif (isinstance(score.value, bool) or not isinstance(score.value, int)
+              or score.value < 0):
+            raise InvalidInput("a score is a whole number from 0", field=field)
+    codes = [s.code for s in items]
+    if len(set(codes)) != len(codes):
+        raise InvalidInput("each item at most once", field="items")
+    if items and sum(s.value or 0 for s in items) != total.value:
+        raise InvalidInput("the scored items must add up to the total", field="total")
+
+
+def _score_component(sequence: int, s: ScoreIn) -> ObservationComponent:
+    """An item with its score, or, untested, FHIR's data-absent-reason ``not-performed`` with
+    the contract's reason as its text, which the service reads back as ``notTestable``."""
+    if s.value is not None:
+        return _component(sequence, s.code, s.display, Measured(Decimal(s.value), SCORE_UNIT))
+    return ObservationComponent(sequence=sequence, code_system=systems.LOINC, code_code=s.code,
+                                code_display=s.display,
+                                data_absent_reason_system=systems.DATA_ABSENT_REASON,
+                                data_absent_reason_code="not-performed",
+                                data_absent_reason_text=s.not_testable)
 
 
 def _score_quantity(obs: Observation, value: int) -> None:
