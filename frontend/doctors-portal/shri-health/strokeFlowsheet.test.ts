@@ -112,7 +112,10 @@ describe('the stroke flowsheet panel', () => {
     expect(review().disabled).toBe(true)
     await act(async () => fireEvent.click(within('Mock item A').querySelectorAll('button')[2]!))
     expect(screen.getByText(/1 to score/)).toBeTruthy()
-    await act(async () => fireEvent.change(screen.getByRole('combobox', { name: 'Mock item B: not testable' }), { target: { value: 'intubated' } }))
+    await tap('Mock item B: not testable')
+    // Not an answer until its reason is chosen.
+    expect(screen.getByText(/1 to score/)).toBeTruthy()
+    await act(async () => fireEvent.change(screen.getByRole('combobox', { name: 'Mock item B: reason not testable' }), { target: { value: 'intubated' } }))
     expect(screen.getByText('2, 1 not testable')).toBeTruthy()
     await tap('Review NIHSS')
     // Nothing is saved until the review is confirmed.
