@@ -136,8 +136,8 @@ The visit helpers (batch 2), on the same rules:
   value and UCUM unit as entered (D69), blood pressure as two components; at most one per type,
   never in the future; `vital_entered_in_error` sets its status and writes the Provenance, as
   `allergy_entered_in_error` does;
-- `record_assessment(db, patient_id, encounter_id, total, items, *, effective_at)` (NIHSS and
-  GCS, #635 W8): one Observation at the visit, status `final`, category `survey` (never
+- `record_assessment(db, patient_id, encounter_id, total, items, *, effective_at,
+  verified=True)` (NIHSS and GCS, #635 W8): one Observation at the visit, category `survey` (never
   `vital-signs`), the total's LOINC code with its score as the quantity in UCUM `{score}`, and
   each item (`ScoreIn`: LOINC code, name, whole-number score) as a component, in the order
   given. It refuses a score below 0 or not a whole number, an item twice, items that don't add
@@ -145,9 +145,14 @@ The visit helpers (batch 2), on the same rules:
   check (the contract's `FlowsheetItem`). An item may instead be untested (`ScoreIn`'s
   `not_testable`, #668): no score, stored as the component's data-absent-reason `not-performed`
   with the contract's reason as its text; the total is then the sum of the scored items.
-  `correct_assessment(db, entry_id, reason, total, items, *, effective_at, if_version)` marks the
-  wrong one entered in error (NULLIFY Provenance: reason, who, when) and records the right one at
-  the same visit, in one transaction; `vital_entered_in_error` alone marks one entered in error;
+  **Pending and verified (#670):** verified (an RN's, MD's or APP's entry) it is `final`, with the
+  current user and time in `verified_by_user_id` and `verified_at`; `verified=False` (an MA's) is
+  `preliminary` until `verify_assessment(db, entry_id, *, if_version)` makes it `final` with who
+  and when (`InvalidTransition` with its status otherwise). `correct_assessment(db, entry_id,
+  reason, total, items, *, effective_at, if_version, verified=True)` marks the wrong one, pending
+  or final, entered in error (NULLIFY Provenance: reason, who, when) and records the right one at
+  the same visit, in one transaction; who may correct whose is the service's check;
+  `vital_entered_in_error` alone marks one entered in error;
 - `create_allergy`, `update_allergy`, `allergy_entered_in_error`: reactions with their
   manifestations, and a note;
 - `add_encounter_diagnosis` and `remove_encounter_diagnosis`: a Condition (category
@@ -527,9 +532,20 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   orders are the contract's history (`orderedBy`/`orderedAt` from the signer and signing time;
   `endedAt`/`endedBy`/`endReason` from the revoking change). Stopping revokes the current one with
   the reason. `app.db.neuro_checks.neuro_check_due(db, encounter_id)` returns the active order's
-  interval, when it was signed, the last check (the latest final NIHSS or GCS total of the visit)
+  interval, when it was signed, the last check (the latest NIHSS or GCS total of the visit, pending
+  or verified)
   and `next_due_at` (the last check plus the interval, at once with none, never before the order)
   and `overdue_at` (10 minutes later), or None; `waiting`, `late` or `overdue` is the service's.
+- **Deterioration warnings (#635 W8, contract #670, migration 0043):** a DetectedIssue,
+  deterministic, severity high, from the platform rule `nihss-rise` or `gcs-fall`
+  (`PLATFORM_CDS_RULES`), implicating two scores of one visit: the best total before it and the
+  one that raised it. The encounters service decides when a rule holds (D99); `app.db.neuro_warnings`
+  only stores it: `raise_neuro_warning(db, rule, best_id, latest_id, detail)`,
+  `acknowledge_neuro_warning(db, warning_id)` (a mitigation by the current user's practitioner,
+  once, no reason asked: `action_text` "Acknowledged"), `withdraw_neuro_warning(db, warning_id)`
+  (status `cancelled`: who and when are that version's `updated_by_user_id` and
+  `meta_last_updated`; it stays in the list) and `neuro_warnings(db, encounter_id)` (newest first,
+  withdrawn ones included). A withdrawn warning can't be acknowledged.
 - **To-do notes (D128, migration 0037):** `admin.todo_note`, one user's own notes. Besides the
   clinic policy, a RESTRICTIVE policy `owner_only` for shri_app (`gen_db_rules.OWNER_ONLY`)
   shows and lets it write only rows whose `user_id` is `app.current_user_id`: no other user,
