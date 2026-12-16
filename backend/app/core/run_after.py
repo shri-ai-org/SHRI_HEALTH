@@ -215,4 +215,6 @@ async def cancel_pending() -> None:
 
 
 def register(app: FastAPI, settings: Settings) -> None:
-    on_shutdown(app, cancel_pending)
+    """Pending work needs the API's database; without one nothing can be armed or closed."""
+    if getattr(app.state, "db", None) is not None:
+        on_shutdown(app, cancel_pending)

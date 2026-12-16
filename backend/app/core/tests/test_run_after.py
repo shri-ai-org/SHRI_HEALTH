@@ -161,7 +161,7 @@ async def test_a_moment_already_past_runs_at_once() -> None:
 @pytest.mark.parametrize("when", [
     timedelta(seconds=-1), MAX_DELAY + timedelta(seconds=1),
     datetime(2026, 12, 16, 9, 0),  # no time zone
-    datetime.now(UTC) + MAX_DELAY + timedelta(minutes=1),
+    datetime(2099, 1, 1, tzinfo=UTC),  # more than MAX_DELAY ahead, whenever the suite runs
     5, 2.5, True, None, "5s",
 ])
 async def test_an_invalid_when_is_refused_before_anything_is_armed(when: Any) -> None:
