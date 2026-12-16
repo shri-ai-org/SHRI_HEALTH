@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../src/api/client'
 import { axeViolations } from '../../src/test/axe'
 import { StrokeFlowsheet } from '../src/shri/visit/StrokeFlowsheet'
-import { nextCheck, totalLabel, totalOf, type FlowsheetDefinition } from './strokeFlowsheet'
+import { FLOWSHEET_DEFINITIONS, nextCheck, totalLabel, totalOf, type FlowsheetDefinition } from './strokeFlowsheet'
 
 // W8 stroke flowsheet, part F1 (#85 7758807707, 7758984629), with mocked endpoints; nothing is
 // sent. The item lists below are MOCK items, not the NIHSS or GCS: the real lists wait for a
@@ -80,6 +80,29 @@ async function show(id: string, access = MD) {
 const tap = async (name: string | RegExp) => act(async () => fireEvent.click(screen.getByRole('button', { name })))
 const within = (legend: string) => screen.getByRole('group', { name: legend })
 
+// The contract's own lists (#670, FlowsheetItem's description): code, highest score; GCS lowest to highest.
+const CONTRACT_NIHSS: [string, number][] = [
+  ['70184-7', 3], ['70185-4', 2], ['70186-2', 2], ['70187-0', 2], ['70188-8', 3], ['70189-6', 3], ['70190-4', 4], ['70967-5', 4],
+  ['70191-2', 4], ['70968-3', 4], ['70192-0', 2], ['70193-8', 2], ['70194-6', 3], ['70195-3', 2], ['70196-1', 2],
+]
+const CONTRACT_GCS: [string, number, number][] = [['9267-6', 1, 4], ['9270-0', 1, 5], ['9268-4', 1, 6]]
+const NOT_TESTABLE_NIHSS = ['70190-4', '70967-5', '70191-2', '70968-3', '70192-0', '70195-3']
+
+describe('the item lists, as the contract gives them', () => {
+  const [nihss, gcs] = FLOWSHEET_DEFINITIONS
+  const range = (i: { options: { value: number }[] }) => [i.options[0]!.value, i.options.at(-1)!.value]
+  it('NIHSS: 15 items, each code with its highest score; only the motor items, limb ataxia and dysarthria can be not testable', () => {
+    expect(nihss!.items).toHaveLength(15)
+    expect(nihss!.items.map((i) => [i.code, range(i)[1]])).toEqual(CONTRACT_NIHSS)
+    expect(nihss!.items.filter((i) => i.notTestable).map((i) => i.code)).toEqual(NOT_TESTABLE_NIHSS)
+  })
+  it('GCS: 3 items, each from its lowest to its highest score, all of which can be not testable', () => {
+    expect(gcs!.items).toHaveLength(3)
+    expect(gcs!.items.map((i) => [i.code, ...range(i)])).toEqual(CONTRACT_GCS)
+    expect(gcs!.items.every((i) => i.notTestable)).toBe(true)
+  })
+})
+
 describe('the live total', () => {
   it('adds the scores, and says how many items couldn’t be tested instead of a plain total', () => {
     const def = MOCK[0]!
@@ -88,6 +111,8 @@ describe('the live total', () => {
     expect(totalLabel(partial)).toBe('2, 1 not testable')
     expect(partial.complete).toBe(false)
     expect(partial.allAnswered).toBe(true)
+    // At least one item needs a score.
+    expect(totalOf(def, { 'mock-a': { notTestable: 'intubated' }, 'mock-b': { notTestable: 'intubated' } }).allAnswered).toBe(false)
   })
 })
 
