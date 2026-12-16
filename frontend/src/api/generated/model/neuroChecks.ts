@@ -14,6 +14,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft.1
  */
+import type { FlowsheetWarning } from './flowsheetWarning';
 import type { Id } from './id';
 import type { NeuroCheckInterval } from './neuroCheckInterval';
 import type { NeuroCheckOrder } from './neuroCheckOrder';
@@ -21,7 +22,7 @@ import type { NeuroCheckStatus } from './neuroCheckStatus';
 import type { Timestamp } from './timestamp';
 
 /**
- * The visit's neuro checks (#635 W8): the interval, the next check and whether it is late. A recorded NIHSS or GCS entry of this visit counts as a check. **When it's due:** the last check plus the interval; at once when there's no check yet, and never earlier than the current order.
+ * The visit's neuro checks (#635 W8): the interval, the next check and whether it is late. A recorded NIHSS or GCS entry of this visit counts as a check. **When it's due:** the last check plus the interval; at once when there's no check yet, and never earlier than the current order. It also carries the visit's deterioration warnings, so this one call is enough for the panel's 15-second fallback.
  */
 export interface NeuroChecks {
   /** The visit. */
@@ -43,4 +44,11 @@ export interface NeuroChecks {
      * @maxItems 100
      */
   orders: NeuroCheckOrder[];
+  /**
+     * Possible deterioration at this visit, newest first; acknowledged and withdrawn ones stay, marked.
+     * @maxItems 100
+     */
+  warnings: FlowsheetWarning[];
+  /** When an entry of this visit was last saved, corrected, verified or marked entered in error. Read the entries again when it moves. Absent before the first entry. */
+  entriesChangedAt?: Timestamp;
 }

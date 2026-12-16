@@ -32,8 +32,9 @@ export interface FlowsheetEntryCreate {
      */
   total: number;
   /**
-     * Optional items, each at most once; the scored ones must add up to the total. An assessment takes all its items (15 for NIHSS, 3 for GCS) or none, so nothing is counted as 0 unless it was scored 0. At least one item must be scored.
+     * Every item of the scale, once each (15 for NIHSS, 3 for GCS): its score or why it couldn't be tested. The scored ones add up to the total, and at least one is scored.
+     * @minItems 3
      * @maxItems 15
      */
-  items?: FlowsheetItem[];
+  items: FlowsheetItem[];
 }

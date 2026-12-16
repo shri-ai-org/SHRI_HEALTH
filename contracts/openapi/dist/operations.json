@@ -12,6 +12,17 @@
    "path": "/api/v1/pre-registrations/{preRegistrationId}/accept",
    "permission": "pre-registrations:accept"
   },
+  "acknowledgeFlowsheetWarning": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/flowsheet-warnings/{warningId}/acknowledge",
+   "permission": "flowsheet-warnings:acknowledge"
+  },
   "acknowledgeImagingAnalysis": {
    "audit": {
     "action": "E",
@@ -372,7 +383,7 @@
    "idempotency": "required",
    "method": "POST",
    "path": "/api/v1/flowsheet-entries/{entryId}/correct",
-   "permission": "vitals:entered-in-error"
+   "permission": "vitals:create"
   },
   "cosignNote": {
    "audit": {
@@ -544,6 +555,17 @@
    "method": "POST",
    "path": "/api/v1/fee-schedules",
    "permission": "practice-setup:create"
+  },
+  "createFlowsheetSummary": {
+   "audit": {
+    "action": "C",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/flowsheet-summaries",
+   "permission": "chart-summaries:create"
   },
   "createHistorySearchTranslation": {
    "audit": {
@@ -1135,6 +1157,17 @@
    "method": "GET",
    "path": "/api/v1/fee-schedules/{feeScheduleId}",
    "permission": "practice-setup:read"
+  },
+  "getFlowsheetSummary": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/flowsheet-summaries/{flowsheetSummaryId}",
+   "permission": "chart-summaries:read"
   },
   "getHistorySearchTranslation": {
    "audit": {
@@ -3597,6 +3630,17 @@
    "method": "PATCH",
    "path": "/api/v1/me/todo-notes/{todoNoteId}",
    "permission": "todo-notes:update"
+  },
+  "verifyFlowsheetEntry": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/flowsheet-entries/{entryId}/verify",
+   "permission": "flowsheets:verify"
   },
   "withdrawFollowUpRequest": {
    "audit": {
