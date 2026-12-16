@@ -108,6 +108,18 @@ async def test_an_import_writes_the_study_its_files_and_a_create_provenance(
     assert [h[0] for h in history] == [1]
 
 
+async def test_an_import_without_an_attribution_stores_none(
+        database: Database, chart: dict[str, Any], admin_engine: Engine) -> None:
+    """A study from a lab or another facility has no attribution: stored as SQL NULL (#630)."""
+    patient = await _create(database, chart)
+    w = await _import(database, chart, _study(chart, patient.id, [_file(admin_engine,
+                                                                        chart["tenant"])],
+                                              attribution=None))
+    row = _rows(admin_engine, "SELECT attribution IS NULL AS absent FROM clinical.imaging_study "
+                "WHERE id = :i", i=w.id)[0]
+    assert row.absent
+
+
 async def test_a_live_original_uid_is_refused_until_its_study_is_entered_in_error(
         database: Database, chart: dict[str, Any], admin_engine: Engine) -> None:
     patient = await _create(database, chart)

@@ -1,4 +1,4 @@
-"""Stroke CT analyses (D133, #647 W7, migration 0044) against a live database, as shri_app
+"""Stroke CT analyses (D133, #647 W7, migration 0045) against a live database, as shri_app
 through the core's tenant session: an analysis is of one study and that study's patient; it
 moves forward only, and a finished one keeps its result; a result carries its model and the
 volumes for its kind, a failure its reason; the research-use notice is acknowledged once, with

@@ -7,6 +7,7 @@ from app.core.permissions import is_known_permission
 from app.modules.patients.tests.contract_routes import progress_problems
 
 from ..api import PENDING_PERMISSIONS
+from ..workspace_api import PENDING_PERMISSIONS as WORKSPACE_PERMISSIONS
 
 MODULE = "encounters"
 
@@ -27,7 +28,7 @@ NOTES = frozenset({
     "addEncounterDiagnosis", "removeEncounterDiagnosis", "markDiagnosisEnteredInError",
     "createNote", "listEncounterNotes", "getNote", "updateNoteDraft", "signNote",
     "addNoteAddendum", "listNoteVersions", "closeEncounter", "cosignNote",
-    "markNoteEnteredInError", "markEncounterEnteredInError",
+    "markNoteEnteredInError", "markEncounterEnteredInError", "listPatientNotes",
 })
 NOTES_PENDING: frozenset[str] = frozenset()
 
@@ -60,8 +61,15 @@ PORTAL_B8A = frozenset({
 PORTAL_PENDING: frozenset[str] = frozenset()
 
 
+# The clinician visit workspace (#635 W17). bookFollowUp waits for core's follow-ups:book (D136).
+WORKSPACE = frozenset({"getVisitWorkspace", "startConsultation", "wrapUpEncounter",
+                       "signAndFinishEncounter", "bookFollowUp"})
+WORKSPACE_PENDING = frozenset(operation for operation, permission in WORKSPACE_PERMISSIONS.items()
+                              if not is_known_permission(permission))
+
+
 def test_rooming_notes_and_check_out_operations_are_built_or_pending() -> None:
-    built = ROOMING | NOTES | CHECK_OUT | FAVORITES | COSIGN_RULES | PORTAL_B8A
-    pending = PENDING | NOTES_PENDING | CHECK_OUT_PENDING | PORTAL_PENDING
+    built = ROOMING | NOTES | CHECK_OUT | FAVORITES | COSIGN_RULES | PORTAL_B8A | WORKSPACE
+    pending = PENDING | NOTES_PENDING | CHECK_OUT_PENDING | PORTAL_PENDING | WORKSPACE_PENDING
     assert progress_problems(MODULE, built, pending) == []
 

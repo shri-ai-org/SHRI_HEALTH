@@ -32,11 +32,10 @@ Frozen SQL in sql_0042/:
                       audit.record_fhir_lookup_denied, with ImagingStudy (as 0006)
   90_downgrade.sql    shri_resource_table, those two policies and the function without it
 
-Number: 0042 on 0039, provisional (#511 is 0040, #636 0041): numbers follow merge order, so
-it is re-parented at merge time.
+Number: 0042 on 0041 (#636's, merged 15 Dec): numbers follow merge order (Anand, 5 Dec).
 
 Revision ID: 0042
-Revises: 0039
+Revises: 0041
 Create Date: 2026-12-14
 """
 from __future__ import annotations
@@ -46,7 +45,7 @@ import pathlib
 from alembic import op
 
 revision = "0042"
-down_revision = "0039"
+down_revision = "0041"
 branch_labels = None
 depends_on = None
 

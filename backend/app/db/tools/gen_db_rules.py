@@ -83,8 +83,9 @@ WRITE_ONCE = {"event_log"}
 NO_ROLE_ACCESS = {"consumed_logout_token"}
 #: Clinic tables no service role may read or write, under the usual clinic policy: only their
 #: owner's SECURITY DEFINER functions do. work_item_reply (0039): the portal's and the staff's
-#: message functions, so neither side can write as the other.
-DEFINER_ONLY = {"work_item_reply"}
+#: message functions, so neither side can write as the other. fhir_client (#554, migration
+#: 0041): lookup_fhir_client(), for shri_fhir_reader's token check.
+DEFINER_ONLY = {"fhir_client", "work_item_reply"}
 #: shri_app privileges that replace the defaults below. pre_registration (D96, A51): rows come
 #: only from admin.submit_pre_registration() (shri_public, migration 0009); the front desk
 #: reads the queue and records its decision, nothing else.
@@ -110,7 +111,7 @@ APP_PRIVS = {
     "imaging_study": ["SELECT", "INSERT", "UPDATE (status, meta_last_updated, updated_at, "
                       "updated_by_user_id)"],
     "imaging_study_source_file": ["SELECT", "INSERT"],
-    # Migration 0044 (D133, #647 W7): the API queues an analysis and records the clinician's
+    # Migration 0045 (D133, #647 W7): the API queues an analysis and records the clinician's
     # acknowledgement; the imaging job records the run and its result. What was asked for never
     # changes (GUARDS), and nothing is deleted.
     "imaging_analysis": ["SELECT", "INSERT", "UPDATE (status, precomputed, "
@@ -256,7 +257,7 @@ GUARDS = {
     # Migration 0042 (D132): available -> entered-in-error, once; nothing else of a study
     # changes after its import.
     "imaging_study": [("guard", "BEFORE UPDATE", "shri_imaging_study_guard()")],
-    # Migration 0044 (D133): an analysis keeps its study, patient, kind and requester; it moves
+    # Migration 0045 (D133): an analysis keeps its study, patient, kind and requester; it moves
     # queued, running, then succeeded or failed, and a finished one changes only to record its
     # acknowledgement, once.
     "imaging_analysis": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('imaging_study_id', "
