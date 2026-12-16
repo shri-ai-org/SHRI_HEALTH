@@ -27,9 +27,10 @@ from app.core.db import (
     TENANT_SETTING,
     USER_SETTING,
 )
-from app.core.run_after import MAX_DELAY, run_after, seconds_until
+from app.core.run_after import MAX_DELAY, Audited, run_after, seconds_until
 
-CLINIC, USER = uuid4(), uuid4()
+CLINIC, USER, ANALYSIS, PATIENT = uuid4(), uuid4(), uuid4(), uuid4()
+AUDIT = Audited("update", "phi-write", "ImagingAnalysis", ANALYSIS, PATIENT)
 
 
 class Opened:
@@ -38,6 +39,7 @@ class Opened:
     def __init__(self, tenant_id: UUID, user_id: UUID | None, correlation_id: str | None) -> None:
         self.opened_for = (tenant_id, user_id, correlation_id)
         self.committed = False
+        self.audited: list[dict[str, Any]] = []
 
     async def __aenter__(self) -> "Opened":
         return self
@@ -49,6 +51,9 @@ class Opened:
     async def begin(self) -> AsyncIterator[None]:
         yield
         self.committed = True
+
+    async def run_sync(self, fn: Any) -> None:
+        fn(SimpleNamespace(connection=lambda: self))
 
 
 class Database:
@@ -77,7 +82,8 @@ def _caller(database: Database, user: UUID | None = USER) -> tuple[Any, Session]
 
 
 @pytest.fixture(autouse=True)
-async def _stop_pending() -> AsyncIterator[None]:
+async def _stop_pending(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    monkeypatch.setattr(deferred, "insert_rows", lambda opened, rows: opened.audited.extend(rows))
     yield
     await deferred.cancel_pending()
 
@@ -89,7 +95,7 @@ async def test_it_runs_after_the_commit_in_a_new_session_for_the_same_clinic_and
         ran.append(session)
 
     db, sync = _caller(database)
-    run_after(db, timedelta(0), work, name="imaging-analysis.collect")
+    run_after(db, timedelta(0), work, name="imaging-analysis.collect", audit=AUDIT)
     await asyncio.sleep(0.02)
     assert ran == []  # not before the caller's transaction commits
     sync.commit()
@@ -97,6 +103,13 @@ async def test_it_runs_after_the_commit_in_a_new_session_for_the_same_clinic_and
     [session] = ran
     assert session.opened_for == (CLINIC, USER, "req-1")
     assert session.committed
+    [row] = session.audited  # written in the work's own transaction, before its commit
+    assert row | {} == {
+        "tenant_id": CLINIC, "actor_type": "user", "actor_user_id": USER, "actor_display": None,
+        "action": "update", "outcome": "success", "category": "phi-write",
+        "entity_type": "ImagingAnalysis", "entity_id": str(ANALYSIS), "patient_id": PATIENT,
+        "purpose_of_use": None, "reason": None, "source_ip": None, "user_agent": None,
+        "correlation_id": "req-1"}
 
 
 async def test_a_rollback_drops_it() -> None:
@@ -106,7 +119,7 @@ async def test_a_rollback_drops_it() -> None:
         ran.append(session)
 
     db, sync = _caller(database)
-    run_after(db, timedelta(0), work, name="imaging-analysis.collect")
+    run_after(db, timedelta(0), work, name="imaging-analysis.collect", audit=AUDIT)
     sync.rollback()
     sync.execute(text("SELECT 1"))
     sync.commit()  # a later commit on the same session doesn't bring it back
@@ -121,7 +134,7 @@ async def test_it_waits_for_the_delay() -> None:
         ran.append(session)
 
     db, sync = _caller(database)
-    run_after(db, timedelta(milliseconds=150), work, name="imaging-analysis.collect")
+    run_after(db, timedelta(milliseconds=150), work, name="imaging-analysis.collect", audit=AUDIT)
     sync.commit()
     await asyncio.sleep(0.05)
     assert ran == []
@@ -136,7 +149,8 @@ async def test_a_moment_already_past_runs_at_once() -> None:
         ran.append(session)
 
     db, sync = _caller(database)
-    run_after(db, datetime.now(UTC) - timedelta(minutes=5), work, name="imaging-analysis.collect")
+    run_after(db, datetime.now(UTC) - timedelta(minutes=5), work, name="imaging-analysis.collect",
+              audit=AUDIT)
     sync.commit()
     await asyncio.sleep(0.02)
     assert len(ran) == 1
@@ -158,7 +172,7 @@ async def test_an_invalid_when_is_refused_before_anything_is_armed(when: Any) ->
         raise AssertionError("ran")
 
     with pytest.raises(ValueError, match="run_after"):
-        run_after(db, when, work, name="imaging-analysis.collect")
+        run_after(db, when, work, name="imaging-analysis.collect", audit=AUDIT)
     sync.commit()
     await asyncio.sleep(0.02)
     assert database.opened == []
@@ -172,7 +186,7 @@ def test_the_name_is_checked(name: str) -> None:
         return None
 
     with pytest.raises(ValueError, match="name"):
-        run_after(db, timedelta(0), work, name=name)
+        run_after(db, timedelta(0), work, name=name, audit=AUDIT)
 
 
 def test_it_needs_a_clinic_session() -> None:
@@ -183,7 +197,7 @@ def test_it_needs_a_clinic_session() -> None:
 
     with pytest.raises(RuntimeError, match="clinic session"):
         caller: Any = SimpleNamespace(info={}, sync_session=sync)
-        run_after(caller, timedelta(0), work, name="imaging-analysis.collect")
+        run_after(caller, timedelta(0), work, name="imaging-analysis.collect", audit=AUDIT)
 
 
 async def test_without_a_user_it_gets_a_system_session() -> None:
@@ -193,10 +207,12 @@ async def test_without_a_user_it_gets_a_system_session() -> None:
         return None
 
     db, sync = _caller(database, user=None)
-    run_after(db, timedelta(0), work, name="imaging-analysis.collect")
+    run_after(db, timedelta(0), work, name="imaging-analysis.collect", audit=AUDIT)
     sync.commit()
     await asyncio.sleep(0.02)
     assert [s.opened_for for s in database.opened] == [(CLINIC, None, "req-1")]
+    assert [(r["actor_type"], r["actor_user_id"]) for r in database.opened[0].audited] == [
+        ("system", None)]
 
 
 async def test_a_failure_logs_only_the_name_and_the_type(caplog: pytest.LogCaptureFixture) -> None:
@@ -207,11 +223,35 @@ async def test_a_failure_logs_only_the_name_and_the_type(caplog: pytest.LogCaptu
 
     db, sync = _caller(database)
     with caplog.at_level(logging.ERROR, logger="app.core.run_after"):
-        run_after(db, timedelta(0), work, name="imaging-analysis.collect")
+        run_after(db, timedelta(0), work, name="imaging-analysis.collect", audit=AUDIT)
         sync.commit()
         await asyncio.sleep(0.02)
     assert caplog.messages == ["run_after imaging-analysis.collect failed: LookupError"]
-    assert not database.opened[0].committed
+    work_session, audit_session = database.opened
+    assert not work_session.committed and work_session.audited == []
+    assert audit_session.committed
+    assert [r["outcome"] for r in audit_session.audited] == ["failure"]
+
+
+@pytest.mark.parametrize("audit", [
+    dict(action="collect", category="phi-write", entity_type="ImagingAnalysis"),
+    dict(action="update", category="clinical", entity_type="ImagingAnalysis"),
+    dict(action="update", category="phi-write", entity_type="imaging analysis"),
+])
+def test_the_audit_description_is_checked(audit: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="run_after"):
+        Audited(**audit)
+
+
+def test_the_audit_description_is_required() -> None:
+    db, _ = _caller(Database())
+
+    async def work(session: Any) -> None:
+        return None
+
+    with pytest.raises(ValueError, match="audit"):
+        run_after(db, timedelta(0), work, name="imaging-analysis.collect",
+                  audit={"action": "update"})  # type: ignore[arg-type]
 
 
 async def test_shutdown_stops_what_is_pending() -> None:
@@ -221,7 +261,7 @@ async def test_shutdown_stops_what_is_pending() -> None:
         ran.append(session)
 
     db, sync = _caller(database)
-    run_after(db, timedelta(seconds=30), work, name="imaging-analysis.collect")
+    run_after(db, timedelta(seconds=30), work, name="imaging-analysis.collect", audit=AUDIT)
     sync.commit()
     await asyncio.sleep(0.01)
     await deferred.cancel_pending()
