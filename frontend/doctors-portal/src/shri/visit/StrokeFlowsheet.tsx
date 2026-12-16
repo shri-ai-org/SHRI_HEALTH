@@ -1,0 +1,241 @@
+/**
+ * W8: the stroke flowsheet panel for the visit workspace's right rail (#85, 7758807707). Part F1:
+ * the next-check timer, setting or stopping the checks (MD and APP), and quick entry with a live
+ * total. Part F2 adds the trend and the history with corrections. Not mounted yet: the visit page
+ * mounts it in its rail (wiring B2), behind VITE_FEATURE_VISIT_WORKSPACE.
+ */
+import { Activity, ClipboardCheck, Timer } from 'lucide-react'
+import { useEffect, useState } from 'react'
+
+import { FlowsheetNotTestable, NeuroCheckInterval, type FlowsheetKind } from '../../../../src/api/generated/model'
+import {
+  FLOWSHEET_DEFINITIONS,
+  currentFlowsheetAccess,
+  nextCheck,
+  saveAssessment,
+  setCheckInterval,
+  stopChecks,
+  totalLabel,
+  totalOf,
+  useNeuroChecks,
+  type Answer,
+  type FlowsheetAccess,
+  type FlowsheetDefinition,
+  type TimerTone,
+} from '../../../shri-health/strokeFlowsheet'
+import { visitWorkspaceOn } from '../../../shri-health/visitWorkspace'
+import { cn } from '../lib/cn'
+import { EmptyState } from '../ui/EmptyState'
+import { Card, Icon, Pill } from '../ui/primitives'
+
+const TONE: Record<TimerTone, string> = {
+  neu: 'bg-sh-inner text-sh-text-2',
+  norm: 'bg-sh-norm-bg text-sh-norm-fg',
+  warn: 'bg-sh-warn-bg text-sh-warn-fg',
+  crit: 'bg-sh-crit-bg text-sh-crit-fg',
+}
+
+export interface StrokeFlowsheetProps {
+  encounterId: string
+  /** The item lists; empty until their source is confirmed (#85). */
+  definitions?: FlowsheetDefinition[]
+  access?: FlowsheetAccess
+}
+
+export function StrokeFlowsheet({ encounterId, definitions = FLOWSHEET_DEFINITIONS, access = currentFlowsheetAccess() }: StrokeFlowsheetProps) {
+  const [kind, setKind] = useState<FlowsheetKind>(definitions[0]!.kind)
+  if (!visitWorkspaceOn()) return null
+  const def = definitions.find((d) => d.kind === kind) ?? definitions[0]!
+  return (
+    <Card title="Stroke flowsheet" titleSize="sm" className="flex flex-col gap-[16px]">
+      <NextCheck encounterId={encounterId} access={access} />
+      <div role="group" aria-label="Score" className="flex gap-[8px]">
+        {definitions.map((d) => (
+          <Pill key={d.kind} variant={d.kind === kind ? 'primary' : 'control'} size="sm" aria-pressed={d.kind === kind} onClick={() => setKind(d.kind)}>
+            {d.title}
+          </Pill>
+        ))}
+      </div>
+      {/* A fresh form per score, so one score's taps never carry into the other. */}
+      <QuickEntry key={def.kind} encounterId={encounterId} def={def} access={access} />
+    </Card>
+  )
+}
+
+/** The next check, counted down on the server's clock; MD and APP set or stop the interval here. */
+function NextCheck({ encounterId, access }: { encounterId: string; access: FlowsheetAccess }) {
+  const checks = useNeuroChecks(encounterId)
+  const [now, setNow] = useState(() => Date.now())
+  const [interval, setIntervalChoice] = useState<NeuroCheckInterval>(checks.intervalMinutes ?? 15)
+  const [stopping, setStopping] = useState(false)
+  const [reason, setReason] = useState('')
+  const [message, setMessage] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 15_000)
+    return () => window.clearInterval(t)
+  }, [])
+  const line = nextCheck(checks, now)
+  const running = checks.status !== 'not-ordered' && checks.status !== 'stopped'
+
+  async function act(run: () => Promise<{ ok: boolean; message?: string }>) {
+    setBusy(true)
+    const res = await run()
+    setBusy(false)
+    setMessage(res.ok ? undefined : res.message)
+    if (res.ok) {
+      setStopping(false)
+      setReason('')
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-[10px]">
+      <p role="status" className={cn('flex items-center gap-[8px] rounded-[14px] px-[14px] py-[10px] text-[14px] font-medium', TONE[line.tone])}>
+        <Icon icon={Timer} size={16} />
+        {line.text}
+        {running && checks.intervalMinutes && <span className="ml-auto text-[12px] font-normal">Every {checks.intervalMinutes} min</span>}
+      </p>
+      {access.order && (
+        <div className="flex flex-wrap items-end gap-[8px]">
+          <label className="flex flex-col gap-[4px] text-[12px] font-medium text-sh-text-2">
+            Check every
+            <select
+              value={interval}
+              onChange={(e) => setIntervalChoice(Number(e.target.value) as NeuroCheckInterval)}
+              className="h-[36px] rounded-[10px] bg-sh-control px-[10px] text-[13px] text-sh-text"
+            >
+              {Object.values(NeuroCheckInterval).map((m) => (
+                <option key={m} value={m}>
+                  {m} min
+                </option>
+              ))}
+            </select>
+          </label>
+          <Pill variant="control" size="md" disabled={busy} onClick={() => act(() => setCheckInterval(encounterId, interval))}>
+            {running ? 'Change interval' : 'Start checks'}
+          </Pill>
+          {running && !stopping && (
+            <Pill variant="ghost" size="md" disabled={busy} onClick={() => setStopping(true)}>
+              Stop checks
+            </Pill>
+          )}
+        </div>
+      )}
+      {access.order && stopping && (
+        <div className="flex flex-wrap items-end gap-[8px]">
+          <label className="flex min-w-[200px] flex-1 flex-col gap-[4px] text-[12px] font-medium text-sh-text-2">
+            Reason for stopping
+            <input value={reason} onChange={(e) => setReason(e.target.value)} className="h-[36px] rounded-[10px] bg-sh-control px-[10px] text-[13px] text-sh-text" />
+          </label>
+          <Pill variant="primary" size="md" disabled={busy || reason.trim() === ''} onClick={() => act(() => stopChecks(encounterId, reason.trim()))}>
+            Stop
+          </Pill>
+          <Pill variant="ghost" size="md" onClick={() => setStopping(false)}>
+            Cancel
+          </Pill>
+        </div>
+      )}
+      {message && (
+        <p role="alert" className="text-[13px] text-sh-crit-fg">
+          {message}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** "eyes-swollen-shut" → "Eyes swollen shut": the contract's reason, in words. */
+const reasonLabel = (r: string) => r.charAt(0).toUpperCase() + r.slice(1).replace(/-/g, ' ')
+
+/** Tap a score per item; the total updates as you go. Saved all at once, never part of it. */
+function QuickEntry({ encounterId, def, access }: { encounterId: string; def: FlowsheetDefinition; access: FlowsheetAccess }) {
+  const [answers, setAnswers] = useState<Record<string, Answer>>({})
+  const [message, setMessage] = useState<{ tone: 'ok' | 'err'; text: string }>()
+  const [busy, setBusy] = useState(false)
+  if (def.items.length === 0)
+    return <EmptyState compact icon={ClipboardCheck} why={`The ${def.title} item list is waiting for clinical confirmation. Nothing can be scored here yet.`} />
+  if (!access.enter) return <p className="text-[13px] text-sh-text-2">Your role can view the checks but not record them.</p>
+  const t = totalOf(def, answers)
+
+  async function save() {
+    setBusy(true)
+    const res = await saveAssessment(encounterId, def, answers)
+    setBusy(false)
+    if (res.ok) {
+      setAnswers({})
+      setMessage({ tone: 'ok', text: `${def.title} saved: ${totalLabel(t)}.` })
+    } else setMessage({ tone: 'err', text: res.message })
+  }
+
+  return (
+    <div className="flex flex-col gap-[12px]">
+      {def.items.map((item) => {
+        const a = answers[item.code]
+        return (
+          <fieldset key={item.code} className="flex flex-col gap-[6px]">
+            <legend className="mb-[6px] text-[13px] font-medium text-sh-text">{item.label}</legend>
+            <div className="flex flex-wrap gap-[6px]">
+              {item.options.map((o) => {
+                const on = a !== undefined && 'value' in a && a.value === o.value
+                return (
+                  <button
+                    key={o.value}
+                    type="button"
+                    aria-pressed={on}
+                    title={o.label}
+                    onClick={() => setAnswers((x) => ({ ...x, [item.code]: { value: o.value } }))}
+                    className={cn(
+                      'min-h-[36px] min-w-[36px] rounded-[10px] px-[10px] text-[13px] font-semibold tabular-nums transition-colors duration-150',
+                      on ? 'bg-sh-primary text-sh-on-primary' : 'bg-sh-control text-sh-text hover:bg-sh-hover-strong',
+                    )}
+                  >
+                    {o.value}
+                    <span className="sr-only">: {o.label}</span>
+                  </button>
+                )
+              })}
+              {item.notTestable && (
+                <select
+                  aria-label={`${item.label}: not testable`}
+                  value={a !== undefined && 'notTestable' in a ? a.notTestable : ''}
+                  onChange={(e) =>
+                    setAnswers((x) => {
+                      const next = { ...x }
+                      if (e.target.value) next[item.code] = { notTestable: e.target.value as FlowsheetNotTestable }
+                      else delete next[item.code]
+                      return next
+                    })
+                  }
+                  className="h-[36px] rounded-[10px] bg-sh-control px-[8px] text-[12px] text-sh-text-2"
+                >
+                  <option value="">Not testable…</option>
+                  {Object.values(FlowsheetNotTestable).map((r) => (
+                    <option key={r} value={r}>
+                      {reasonLabel(r)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </fieldset>
+        )
+      })}
+      <div className="flex flex-wrap items-center gap-[12px] rounded-[14px] bg-sh-inner px-[14px] py-[10px]">
+        <Icon icon={Activity} size={16} />
+        <span className="text-[14px] text-sh-text" aria-live="polite">
+          Total <strong className="font-semibold tabular-nums">{totalLabel(t)}</strong>
+          {!t.allAnswered && <span className="text-sh-text-2"> · {def.items.filter((i) => !answers[i.code]).length} to score</span>}
+        </span>
+        <Pill variant="primary" size="md" className="ml-auto" disabled={busy || !t.allAnswered} onClick={save}>
+          Save {def.title}
+        </Pill>
+      </div>
+      {message && (
+        <p role={message.tone === 'err' ? 'alert' : 'status'} className={cn('text-[13px]', message.tone === 'err' ? 'text-sh-crit-fg' : 'text-sh-text-2')}>
+          {message.text}
+        </p>
+      )}
+    </div>
+  )
+}
