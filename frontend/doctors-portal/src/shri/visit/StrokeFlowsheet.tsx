@@ -49,29 +49,36 @@ export function StrokeFlowsheet({ encounterId, definitions = FLOWSHEET_DEFINITIO
   return (
     // No fixed width: it fills its column (320 px in the Assist column today). `@container` lets the rows
     // respond to the card's own width, not the window's.
-    <Card title="Stroke flowsheet" headerClassName="mb-0" className="@container w-full gap-[20px] p-[20px]">
-      <PanelSection title="Checks">
-        <NextCheck encounterId={encounterId} access={access} />
-      </PanelSection>
-      <PanelSection title="Record a check" divided>
-        <div role="group" aria-label="Score" className="grid grid-cols-2 gap-[8px]">
-          {definitions.map((d) => (
-            <Pill key={d.kind} variant={d.kind === kind ? 'primary' : 'control'} size="md" className="justify-center" aria-pressed={d.kind === kind} onClick={() => setKind(d.kind)}>
-              {d.title}
-            </Pill>
-          ))}
-        </div>
-        {/* A fresh form per score, so one score's taps never carry into the other. */}
-        <QuickEntry key={def.kind} encounterId={encounterId} def={def} access={access} />
-      </PanelSection>
+    <Card title="Stroke flowsheet" headerClassName="mb-0" className="@container h-full w-full gap-[20px] p-[20px]">
+      {/* One column up to 700 px; from 700 px, Checks on the left (40%) and Record a check on the right (60%). */}
+      <div className="grid grid-cols-1 gap-[20px] @min-[700px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <PanelSection title="Checks">
+          <NextCheck encounterId={encounterId} access={access} />
+        </PanelSection>
+        <PanelSection title="Record a check" divided>
+          <div role="group" aria-label="Score" className="grid grid-cols-2 gap-[8px]">
+            {definitions.map((d) => (
+              <Pill key={d.kind} variant={d.kind === kind ? 'primary' : 'control'} size="md" className="justify-center" aria-pressed={d.kind === kind} onClick={() => setKind(d.kind)}>
+                {d.title}
+              </Pill>
+            ))}
+          </div>
+          {/* A fresh form per score, so one score's taps never carry into the other. */}
+          <QuickEntry key={def.kind} encounterId={encounterId} def={def} access={access} />
+        </PanelSection>
+      </div>
     </Card>
   )
 }
 
-/** One section of the panel: the record cards' small section heading, then a thin divider between sections. */
+/**
+ * One section of the panel: the record cards' small section heading, then a thin divider between
+ * sections (none side by side). Each section is its own container, so its rows respond to its own
+ * width: the 400 px switches inside behave the same in one column or two.
+ */
 function PanelSection({ title, divided = false, children }: { title: string; divided?: boolean; children: ReactNode }) {
   return (
-    <section aria-label={title} className={cn('flex flex-col gap-[12px]', divided && 'border-t border-sh-line pt-[20px]')}>
+    <section aria-label={title} className={cn('@container flex min-w-0 flex-col gap-[12px]', divided && 'border-t border-sh-line pt-[20px] @min-[700px]:border-t-0 @min-[700px]:pt-0')}>
       <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">{title}</h3>
       {children}
     </section>
