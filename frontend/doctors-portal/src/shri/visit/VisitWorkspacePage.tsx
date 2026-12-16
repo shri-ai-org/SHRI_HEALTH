@@ -11,11 +11,13 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { BookOpen, FileText, Sparkles, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 
 import { maybeEncounter } from '../../../shri-health/encounter'
 import { patientByAnyId } from '../../../shri-health/kit'
-import { currentWorkspaceAccess } from '../../../shri-health/visitWorkspace'
+import { currentWorkspaceAccess, type WorkspaceAccess } from '../../../shri-health/visitWorkspace'
+import { signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
+import type { VisitAction } from '../../../shri-health/visitState'
 
 import { ScreenFrame } from '../app/ScreenFrame'
 import { WorkInProgressPanel } from '../app/WorkInProgressPage'
@@ -25,6 +27,8 @@ import { useFocusTrap } from '../ui/hooks'
 import { useModalLayer } from '../ui/layers'
 import { Card, Icon } from '../ui/primitives'
 import { Scrim } from '../ui/Scrim'
+
+import { VisitStateBar } from './VisitStateBar'
 
 /** The consultation's screen in the registry: the workspace is where that visit now happens. */
 const SCREEN_ID = 'S-06-03'
@@ -39,6 +43,12 @@ type Side = 'chart' | 'assist'
 
 export function VisitWorkspacePage() {
   const { id } = useParams()
+  // Keyed by the encounter: opening another visit starts from nothing, so no part of one patient's
+  // visit (the bar's state, its blockers, a notice) is ever kept for the next (Vimal, #635).
+  return <Workspace key={id} id={id} />
+}
+
+function Workspace({ id }: { id: string | undefined }) {
   const access = currentWorkspaceAccess()
   const encounter = maybeEncounter(id)
   const patient = encounter ? patientByAnyId(encounter.patientId) : undefined
@@ -46,6 +56,7 @@ export function VisitWorkspacePage() {
 
   if (!access) return <Notice text="The visit workspace isn’t available for your role." />
   if (!encounter || !patient) return <Notice text="No visit at this address." />
+  const bar = <StateBar encounterId={encounter.id} access={access} />
 
   const chart = (
     <Column title="Chart" icon={BookOpen} note={access.chartReadOnly ? 'Read-only' : undefined}>
@@ -62,7 +73,7 @@ export function VisitWorkspacePage() {
   // screen, at every width.
   if (!access.visit)
     return (
-      <ScreenFrame screenId={SCREEN_ID} patient={patient} heading="Visit">
+      <ScreenFrame screenId={SCREEN_ID} patient={patient} heading="Visit" actionBar={bar}>
         <div data-visit-workspace="">{chart}</div>
       </ScreenFrame>
     )
@@ -75,7 +86,7 @@ export function VisitWorkspacePage() {
   )
 
   return (
-    <ScreenFrame screenId={SCREEN_ID} patient={patient} heading="Visit" actions={drawerButtons}>
+    <ScreenFrame screenId={SCREEN_ID} patient={patient} heading="Visit" actions={drawerButtons} actionBar={bar}>
       <div
         data-visit-workspace=""
         className={
@@ -98,6 +109,56 @@ export function VisitWorkspacePage() {
         )}
       </AnimatePresence>
     </ScreenFrame>
+  )
+}
+
+/** The visit-state bar on the live W17 endpoints: the visit's state comes from the server; Start
+ *  consultation, Wrap up and Sign & finish call them; Next patient goes back to My Day, where the
+ *  next patient is waiting. A failed action says why under the bar. */
+function StateBar({ encounterId, access }: { encounterId: string; access: WorkspaceAccess }) {
+  const ws = useVisitWorkspace(encounterId)
+  const navigate = useNavigate()
+  const [blockers, setBlockers] = useState<string[]>([])
+  const [notice, setNotice] = useState('')
+
+  async function onAction(action: VisitAction): Promise<boolean> {
+    setNotice('')
+    if (action === 'next') {
+      navigate('/')
+      return true
+    }
+    const result =
+      action === 'start'
+        ? await startVisit(encounterId)
+        : action === 'wrap-up'
+          ? await wrapUpVisit(encounterId)
+          : action === 'sign'
+            ? await signAndFinishVisit(encounterId, ws.draftNote?.id)
+            : { ok: false as const, message: '' }
+    if (!result.ok) {
+      setNotice(result.message)
+      return false
+    }
+    if (action === 'wrap-up' && result.value && 'blockers' in result.value) setBlockers(result.value.blockers)
+    if (action === 'sign') setBlockers([])
+    return true
+  }
+
+  return (
+    <div className="flex w-full flex-col gap-[6px]">
+      <VisitStateBar
+        initial={ws.visitState}
+        allowed={{ start: access.start, document: access.visit, finish: access.finish }}
+        onAction={onAction}
+        unavailable={unavailableReason(ws)}
+        blockers={blockers}
+      />
+      {notice && (
+        <p role="status" className="text-[14px] text-sh-text-2">
+          {notice}
+        </p>
+      )}
+    </div>
   )
 }
 

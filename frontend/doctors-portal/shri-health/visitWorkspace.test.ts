@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { createElement } from 'react'
+import { createElement, Suspense } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,6 +16,11 @@ const access = vi.hoisted(() => ({ value: null as WorkspaceAccess | null }))
 vi.mock('./visitWorkspace', async (actual) => ({ ...(await actual<object>()), currentWorkspaceAccess: () => access.value }))
 vi.mock('./encounter', () => ({ maybeEncounter: (id: string) => (id ? { id, patientId: 'sample' } : undefined) }))
 vi.mock('./kit', async (actual) => ({ ...(await actual<object>()), patientByAnyId: () => PATIENTS[0] }))
+// The page reads the visit (getVisitWorkspace, #651) for its state bar: a waiting visit.
+vi.mock('../../src/api/generated/endpoints/encounters/encounters', async (actual) => ({
+  ...(await actual<object>()),
+  getVisitWorkspace: vi.fn(async (id: string) => ({ status: 200, data: { encounter: { id }, patient: {}, visitState: 'waiting', telehealth: false, appointment: { id: 'a1' }, counts: {}, unavailable: [] } })),
+}))
 
 const ALL = new Set(['encounters:read', 'notes:create', 'appointments:status', 'notes:sign', 'encounters:close'])
 const has = (held: Set<string>) => (p: string) => held.has(p)
@@ -43,10 +48,12 @@ async function show(a: WorkspaceAccess | null) {
       createElement(
         MemoryRouter,
         { initialEntries: [`/encounter/${ENCOUNTER_ID}/workspace`] },
-        createElement(Routes, null, createElement(Route, { path: '/encounter/:id/workspace', element: createElement(VisitWorkspacePage) })),
+        createElement(Suspense, { fallback: null }, createElement(Routes, null, createElement(Route, { path: '/encounter/:id/workspace', element: createElement(VisitWorkspacePage) }))),
       ),
     )
   })
+  // Let the visit's read settle (Suspense).
+  await act(async () => new Promise((r) => setTimeout(r, 0)))
 }
 
 describe('who sees which part of the visit workspace', () => {
