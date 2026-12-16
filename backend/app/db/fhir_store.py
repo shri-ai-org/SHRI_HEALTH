@@ -109,6 +109,7 @@ from app.db.models.fhir.orders import (
     DiagnosticReportPerformer,
     DiagnosticReportPresentedForm,
     DiagnosticReportResult,
+    ImagingStudy,
     ServiceRequest,
     ServiceRequestCategory,
     ServiceRequestReason,
@@ -1186,7 +1187,7 @@ def _given[T](value: T | _Unset) -> TypeIs[T]:
 
 async def _locked[R: (Patient, RelatedPerson, Coverage, Encounter, Condition, AllergyIntolerance,
                      Observation, MedicationRequest, DetectedIssue, Composition,
-                     FamilyMemberHistory, Procedure)](
+                     FamilyMemberHistory, Procedure, ImagingStudy)](
         db: AsyncSession, model: type[R], row_id: uuid.UUID, if_version: int | None) -> R:
     row = (await db.execute(select(model).where(model.id == row_id).with_for_update()
                             .execution_options(populate_existing=True))).scalar_one_or_none()
@@ -1200,7 +1201,7 @@ async def _locked[R: (Patient, RelatedPerson, Coverage, Encounter, Condition, Al
 type _Resource = (Patient | RelatedPerson | Coverage | Consent | Encounter | Condition
                   | AllergyIntolerance | Observation | MedicationRequest | DetectedIssue
                   | Composition | FamilyMemberHistory | Procedure | ServiceRequest
-                  | DiagnosticReport)
+                  | DiagnosticReport | ImagingStudy)
 
 
 async def _written(db: AsyncSession, row: _Resource) -> Written:
@@ -1381,7 +1382,8 @@ async def _user_id(db: AsyncSession) -> uuid.UUID | None:
 
 async def _new[R: (Patient, RelatedPerson, Coverage, Consent, Encounter, Condition, Observation,
                   AllergyIntolerance, MedicationRequest, DetectedIssue, Composition,
-                  FamilyMemberHistory, Procedure, ServiceRequest, DiagnosticReport)](
+                  FamilyMemberHistory, Procedure, ServiceRequest, DiagnosticReport,
+                  ImagingStudy)](
         db: AsyncSession, row: R) -> R:
     """A new resource row records who created it (``app.current_user_id``)."""
     row.created_by_user_id = await _user_id(db)

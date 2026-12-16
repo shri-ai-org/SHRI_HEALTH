@@ -15,6 +15,7 @@ from app.core.errors import (
     Conflict,
     Forbidden,
     InvalidCursor,
+    NotAcceptable,
     NotFound,
     PreconditionFailed,
     PreconditionRequired,
@@ -113,6 +114,7 @@ def test_a_stale_version_carries_the_current_etag(make_app: Callable[..., FastAP
     (InvalidCursor, "malformed-request"),  # another 400 code is allowed...
     (PreconditionFailed, "precondition-failed"),
     (PreconditionRequired, "precondition-required"),
+    (NotAcceptable, "not-acceptable"),
 ])
 def test_the_new_errors_accept_only_codes_of_their_status(
         error: type[AppError], code: str) -> None:

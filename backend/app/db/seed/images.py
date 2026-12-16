@@ -3,8 +3,10 @@
 The images are never in the repository (D131): Vimal's Claude copies a private folder with its
 ``manifest.json`` onto each demo server, and the deploy kit mounts it read-only into the seed's
 runs as ``SEED_IMAGES_DIR`` (#628). The manifest lists each image: its file, SHA-256, size and
-media type, the report it belongs to (the patient's number and the study's LOINC code), its
-caption, and its attribution line (author or collection, licence, source and the changes made).
+media type, the report it belongs to (the patient's number and the study's LOINC code, and,
+when the patient has more than one report with that code, ``studyDate``, the day the study was
+done in the clinic's zone, ISO), its caption, and its attribution line (author or collection,
+licence, source and the changes made).
 The source, licence and de-identification checks of every image are in the manifest, which is
 Vimal's (D131). Reports with no listed image stay text only.
 
@@ -21,6 +23,7 @@ configures, and raises when either is missing: the seed never stores an image un
 """
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import os
@@ -44,8 +47,9 @@ FOLDER_VARIABLE = "SEED_IMAGES_DIR"
 PER_REPORT = 3
 #: The API's caption (``orders.yaml``), which is the attachment's title.
 TITLE_MAX = 200
-#: No single image larger than this (the 18 demo images are 11.3 MB together).
-SIZE_MAX = 5 * 1024 * 1024
+#: No single image larger than the orders API shows (its 512 KiB limit, ``orders/repository.py``):
+#: the seed refuses an image the screens would drop (Vimal, #85 7692625988).
+SIZE_MAX = 512 * 1024
 MEDIA_TYPES = ("image/jpeg", "image/png")
 
 
@@ -64,6 +68,13 @@ class SeedImage:
     caption: str
     attribution: str
     data: bytes
+    #: The report's day, when the manifest names one; else every report with the code.
+    study_date: dt.date | None = None
+
+    def fits(self, patient: int, code: str, day: dt.date) -> bool:
+        """Whether the image belongs on this patient's report with this LOINC, done on ``day``."""
+        return ((self.patient, self.study_loinc) == (patient, code)
+                and self.study_date in (None, day))
 
     @property
     def title(self) -> str:
@@ -92,7 +103,7 @@ def manifest(folder: Path | None = None) -> tuple[SeedImage, ...]:
         raise ManifestMismatch(f"{FOLDER_VARIABLE} has no manifest.json")
     listed = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))["images"]
     images: list[SeedImage] = []
-    per_report: dict[tuple[int, str], int] = {}
+    per_report: dict[tuple[int, str, dt.date | None], int] = {}
     for entry in listed:
         name = entry["file"]
         if Path(name).name != name or name.startswith("."):
@@ -106,13 +117,18 @@ def manifest(folder: Path | None = None) -> tuple[SeedImage, ...]:
             raise ManifestMismatch(f"{name}: not the file the manifest pins")
         if entry["contentType"] not in MEDIA_TYPES or len(data) > SIZE_MAX:
             raise ManifestMismatch(f"{name}: media type or size")
+        try:
+            day = (dt.date.fromisoformat(entry["studyDate"]) if entry.get("studyDate")
+                   else None)
+        except (TypeError, ValueError):
+            raise ManifestMismatch(f"{name}: studyDate is a date (YYYY-MM-DD)") from None
         image = SeedImage(name, entry["sha256"], entry["sizeBytes"], entry["contentType"],
                           entry["patient"], entry["studyLoinc"], entry["caption"].strip(),
-                          entry["attribution"].strip(), data)
+                          entry["attribution"].strip(), data, day)
         if not image.caption or not image.attribution or len(image.title) > TITLE_MAX:
             raise ManifestMismatch(f"{name}: caption and attribution, at most {TITLE_MAX} "
                                    "characters together")
-        report = (image.patient, image.study_loinc)
+        report = (image.patient, image.study_loinc, image.study_date)
         per_report[report] = per_report.get(report, 0) + 1
         if per_report[report] > PER_REPORT:
             raise ManifestMismatch(f"{name}: more than {PER_REPORT} images on one report")

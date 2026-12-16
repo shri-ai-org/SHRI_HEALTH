@@ -78,6 +78,12 @@ class NoteRepository(Protocol):
     async def for_encounter(self, db: AsyncSession, encounter_id: UUID, *, status: str | None,
                    signed_only: bool, limit: int, offset: int) -> list[schemas.NoteSummary]: ...
 
+    async def for_patient(self, db: AsyncSession, patient_id: UUID, *,
+                          facility_ids: Sequence[UUID], kind: nschemas.NoteKind | None,
+                          author_id: UUID | None, encounter_id: UUID | None, status: str | None,
+                          signed_only: bool, limit: int, offset: int
+                          ) -> list[nschemas.PatientNote]: ...
+
     async def versions(self, db: AsyncSession, note_id: UUID, *, signed_only: bool, limit: int,
                        offset: int) -> list[nschemas.NoteVersion]: ...
 
@@ -171,6 +177,72 @@ WHERE c.encounter_id = :e
 ORDER BY c.created_at DESC, c.id
 LIMIT :limit OFFSET :offset
 """)
+# The previous-notes list (#635 W4): the notes of the visits at the user's facilities, and the
+# outside records: current clinical-note documents that came in by import, fax, scan or upload
+# (Anand's rule on #646), never our own after-visit summaries or the portal's. An outside record
+# is final, belongs to no visit of ours, and is left out for a reader of signed notes only (BIL,
+# D71). Notes entered in error are listed only when ``status`` asks for them.
+_FOR_PATIENT = text("""
+WITH listed AS (
+  SELECT c.id, false AS outside, c.type_system, c.type_code, c.type_display, c.type_text,
+         c.title, c.status, c.ext_cosign_status AS cosign_status,
+         c.ext_is_ai_assisted AS ai_assisted, c.meta_last_updated AS updated_at,
+         (SELECT a.time FROM clinical.composition_attester a
+           WHERE a.composition_id = c.id AND a.mode = 'legal' ORDER BY a.time LIMIT 1)
+             AS signed_at,
+         (SELECT x.practitioner_id FROM clinical.composition_author x
+           WHERE x.composition_id = c.id AND x.practitioner_id IS NOT NULL
+           ORDER BY x.created_at LIMIT 1) AS author_id,
+         e.id AS encounter_id,
+         (coalesce(e.period_start, e.created_at) AT TIME ZONE coalesce(f.timezone, 'UTC'))::date
+             AS encounter_date,
+         CAST(NULL AS text) AS source_name,
+         coalesce(e.period_start, e.created_at) AS at, c.created_at
+  FROM clinical.composition c
+  JOIN clinical.encounter e ON e.id = c.encounter_id
+  LEFT JOIN admin.facility f ON f.id = e.ext_facility_id
+  WHERE c.subject_patient_id = :patient
+    AND e.ext_facility_id = ANY(CAST(:facilities AS uuid[]))
+    AND NOT EXISTS (SELECT 1 FROM clinical.composition_relates_to r
+                     WHERE r.composition_id = c.id AND r.code = 'appends')
+    AND (NOT :signed_only OR c.status IN ('final', 'amended'))
+  UNION ALL
+  SELECT d.id, true, d.type_system, d.type_code, d.type_display, d.type_text,
+         left(coalesce(d.description, d.type_display, d.type_text, d.type_code), 300),
+         'final', 'not-required', false, coalesce(d.date, d.created_at), NULL,
+         (SELECT x.practitioner_id FROM clinical.document_reference_author x
+           WHERE x.document_reference_id = d.id AND x.practitioner_id IS NOT NULL
+           ORDER BY x.created_at, x.id LIMIT 1),
+         NULL, NULL,
+         coalesce((SELECT o.name FROM clinical.organization o
+                    WHERE o.id = d.custodian_organization_id),
+                  (SELECT o.name FROM clinical.document_reference_author x
+                     JOIN clinical.organization o ON o.id = x.organization_id
+                    WHERE x.document_reference_id = d.id ORDER BY x.created_at, x.id LIMIT 1)),
+         coalesce(d.date, d.created_at), d.created_at
+  FROM clinical.document_reference d
+  WHERE d.subject_patient_id = :patient AND NOT :signed_only
+    AND d.status = 'current' AND coalesce(d.doc_status, 'final') IN ('final', 'amended')
+    AND d.ext_indexing_status IN ('not-required', 'indexed')
+    AND d.ext_origin IN ('ccda', 'fax', 'scan', 'upload')
+    AND EXISTS (SELECT 1 FROM clinical.document_reference_category k
+                 WHERE k.document_reference_id = d.id AND k.category_code = 'clinical-note')
+)
+SELECT * FROM listed
+WHERE (CASE WHEN CAST(:status AS text) IS NULL THEN status <> 'entered-in-error'
+            ELSE status = CAST(:status AS text) END)
+  AND (CAST(:kind AS text) IS NULL
+       OR (CASE WHEN CAST(:kind AS text) = 'outside' THEN outside
+                ELSE NOT outside AND type_code = CAST(:code AS text) END))
+  AND (CAST(:author AS uuid) IS NULL OR author_id = CAST(:author AS uuid))
+  AND (CAST(:encounter AS uuid) IS NULL OR encounter_id = CAST(:encounter AS uuid))
+ORDER BY at DESC, created_at DESC, id
+LIMIT :limit OFFSET :offset
+""")
+#: The note types behind the list's kinds (LOINC); any other type has no kind.
+KIND_CODES = {"progress": "11506-3", "history-and-physical": "34117-2", "procedure": "28570-0",
+              "discharge": "18842-5", "nursing": "34746-8"}
+_KINDS = {code: kind for kind, code in KIND_CODES.items()}
 _VERSIONS = text("""
 SELECT h.version_id, h.recorded_at, u.practitioner_id AS by_id, u.display_name AS by_user_name,
        h.snapshot ->> 'status' AS status, h.snapshot ->> 'ext_cosign_status' AS cosign_status,
@@ -365,6 +437,29 @@ class SqlNoteRepository:
                 author=author, ai_assisted=bool(r["ext_is_ai_assisted"]),
                 signed_at=r["signed_at"], updated_at=r["meta_last_updated"]))
         return out
+
+    async def for_patient(self, db: AsyncSession, patient_id: UUID, *,
+                          facility_ids: Sequence[UUID], kind: nschemas.NoteKind | None,
+                          author_id: UUID | None, encounter_id: UUID | None, status: str | None,
+                          signed_only: bool, limit: int, offset: int
+                          ) -> list[nschemas.PatientNote]:
+        rows = (await db.execute(_FOR_PATIENT, {
+            "patient": patient_id, "facilities": list(facility_ids), "kind": kind,
+            "code": KIND_CODES.get(kind or ""), "author": author_id, "encounter": encounter_id,
+            "status": status, "signed_only": signed_only, "limit": limit, "offset": offset,
+        })).mappings().all()
+        names = await _names(db, (r["author_id"] for r in rows))
+        return [nschemas.PatientNote(
+            id=r["id"], note_type=_coded(r["type_system"], r["type_code"], r["type_display"],
+                                         r["type_text"]),
+            title=r["title"], status=r["status"], cosign_status=r["cosign_status"],
+            author=_ref(names, r["author_id"]), ai_assisted=bool(r["ai_assisted"]),
+            signed_at=r["signed_at"], updated_at=r["updated_at"],
+            encounter_id=r["encounter_id"], encounter_date=r["encounter_date"],
+            kind="outside" if r["outside"] else _KINDS.get(r["type_code"]),
+            source=nschemas.NoteSource(type="outside", name=r["source_name"],
+                                       document_id=r["id"])
+            if r["outside"] else nschemas.NoteSource(type="internal")) for r in rows]
 
     async def versions(self, db: AsyncSession, note_id: UUID, *, signed_only: bool, limit: int,
                        offset: int) -> list[nschemas.NoteVersion]:
