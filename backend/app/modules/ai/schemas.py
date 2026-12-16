@@ -547,6 +547,36 @@ class VisitSummary(Out):
     created_at: datetime
 
 
+class FlowsheetSummaryCreate(Closed):
+    encounter_id: UUID
+
+
+class FlowsheetSummaryReading(Out):
+    entry_id: UUID
+    total: int
+    effective_at: datetime
+    verification: Literal["verified"]  # a pending score is never used
+
+
+class FlowsheetSummaryStatement(Out):
+    text: str
+    readings: list[FlowsheetSummaryReading]
+
+
+class FlowsheetSummary(Out):
+    """The AI trend summary of the stroke flowsheet (#635 W8), with the label screens show."""
+    id: UUID
+    patient_id: UUID
+    encounter_id: UUID
+    statements: list[FlowsheetSummaryStatement]
+    insufficient_evidence: bool
+    latest_verified_at: datetime | None = None
+    ai_generated: Literal[True] = True
+    label: Literal["AI summary — research use only"] = "AI summary — research use only"
+    generated_by: AiGeneratedBy
+    created_at: datetime
+
+
 class CodingSuggestionCreate(Closed):
     encounter_id: UUID
 
