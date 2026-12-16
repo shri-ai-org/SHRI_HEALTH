@@ -185,7 +185,7 @@ function StudyTile({ study, onFrame }: { study: ImagingStudy; onFrame: (n: numbe
 
 function Byline({ study }: { study: ImagingStudy }) {
   return (
-    <p className="mt-[4px] text-[12px] tabular-nums text-sh-text-3">
+    <p className="mt-[4px] text-[13px] tabular-nums text-sh-text-2">
       {study.description} · {study.reportedBy ?? 'Awaiting radiologist'}
       {study.status === 'Preliminary' ? ' · preliminary' : ''} · {formatDate(study.acquiredAt)} {formatTime(study.acquiredAt)}
     </p>
@@ -198,7 +198,7 @@ function DocumentTile({ report }: { report: RecordReport }) {
     <>
       <ViewerPlaceholder fill icon={KIND_ICON[report.kind] ?? FileText} line={`${report.kind} — no images with this report`} className="mx-auto max-w-[360px]" />
       <div className="mt-[12px] text-[15px]/[1.3] font-medium text-sh-text">{report.title}</div>
-      <div className="mt-[2px] text-[12px] tabular-nums text-sh-text-3">
+      <div className="mt-[2px] text-[13px] tabular-nums text-sh-text-2">
         {formatDate(report.at)} {formatTime(report.at)} · {report.by}
       </div>
       <p className="sh-clamp-3 mt-[8px] text-[14px]/[1.45] text-sh-text-2">{report.summary}</p>

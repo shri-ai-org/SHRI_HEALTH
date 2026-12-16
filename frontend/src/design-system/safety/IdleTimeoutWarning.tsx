@@ -25,7 +25,7 @@ export interface IdleTimeoutWarningProps {
    * counts; SECURITY_MODEL §2.1). Defaults to `true`.
    */
   idleWarningConfirmed?: boolean
-  /** Warning shows this long before `idleExpiresAt`: 60 seconds, i.e. at 9 of 10 minutes (D129). */
+  /** Warning shows this long before `idleExpiresAt`: 60 seconds before the server's idle expiry (D129). */
   warnBeforeMs?: number
   /** Notice before the absolute limit, so people can save their work. */
   absoluteNoticeBeforeMs?: number
