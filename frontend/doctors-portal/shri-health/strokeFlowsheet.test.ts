@@ -349,5 +349,17 @@ describe('the trend, the history and the warnings (part B-a)', () => {
     expect(list.textContent).toContain('NIHSS up 4 from the visit’s best')
     expect(list.textContent).toContain('(pending)')
   })
+
+  it('a retried Verify sends the same Idempotency-Key', async () => {
+    api.verifyFlowsheetEntry.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce({ status: 200, data: {} })
+    entry(10, 7, { verification: 'pending' })
+    await show(visit(), VERIFIER)
+    const button = () => screen.getByRole('region', { name: 'NIHSS history' }).querySelector('button')!
+    await act(async () => fireEvent.click(button()))
+    await settle()
+    await act(async () => fireEvent.click(button()))
+    const [first, second] = api.verifyFlowsheetEntry.mock.calls as [string, Record<string, string>][]
+    expect(second).toEqual(first)
+  })
 })
 

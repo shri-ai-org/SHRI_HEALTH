@@ -259,10 +259,16 @@ export function activeWarnings(warnings: FlowsheetWarning[]): FlowsheetWarning[]
   return warnings.filter((w) => !w.acknowledgedAt && !w.withdrawnAt)
 }
 
+/** One Idempotency-Key per entry version, so a retry of the same Verify sends exactly the same request. */
+const verifyKeys = new Map<string, string>()
+
 /** Verify an MA's entry in one tap; If-Match is the entry's own version. */
 export async function verifyEntry(patientId: string, encounterId: string, entry: FlowsheetEntry): Promise<ActionResult> {
+  const id = `${entry.id}:${entry.version}`
+  const key = verifyKeys.get(id) ?? newIdempotencyKey()
+  verifyKeys.set(id, key)
   try {
-    await verifyFlowsheetEntry(entry.id, { 'If-Match': entry.version, 'Idempotency-Key': newIdempotencyKey() })
+    await verifyFlowsheetEntry(entry.id, { 'If-Match': entry.version, 'Idempotency-Key': key })
     return { ok: true }
   } catch (error) {
     return { ok: false, message: failureMessage(error) }
