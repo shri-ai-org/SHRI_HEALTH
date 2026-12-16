@@ -260,9 +260,12 @@ describe('the stroke flowsheet panel', () => {
     await act(async () => fireEvent.click(within('Mock item B').querySelectorAll('button[title]')[0]!))
     await tap('Review NIHSS')
     await tap('Confirm and save')
+    // A minute passes before the retry: the request must still be exactly the same (#674, 7766173189).
+    vi.setSystemTime(T0 + 60_000)
     await tap('Confirm and save')
     const [first, second] = api.recordFlowsheetEntry.mock.calls as [string, { effectiveAt: string }, { 'Idempotency-Key': string }][]
     expect(second![2]['Idempotency-Key']).toBe(first![2]['Idempotency-Key'])
+    expect(second![1]).toEqual(first![1])
     expect(first![1].effectiveAt).toBe(new Date(T0 + 5 * 60_000).toISOString())
   })
 })
