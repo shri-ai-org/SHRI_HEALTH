@@ -15,6 +15,9 @@ import { useVisitWorkspace } from './visitWorkspaceData'
 // endpoints; nothing is sent. Defaults from #635 (7729050206). Synthetic data only (D12).
 const MD: WorkspaceAccess = { chart: true, chartReadOnly: false, visit: true, assist: true, start: true, finish: true }
 const access = vi.hoisted(() => ({ value: null as WorkspaceAccess | null }))
+// B2a: the chart's results and the Assist column's flowsheet, without the network (their own tests cover them).
+vi.mock('./results', async (actual) => ({ ...(await actual<object>()), usePatientLabResults: () => ({ items: [], denied: false }) }))
+vi.mock('../src/shri/visit/StrokeFlowsheet', () => ({ StrokeFlowsheet: () => null }))
 vi.mock('./visitWorkspace', async (actual) => ({ ...(await actual<object>()), currentWorkspaceAccess: () => access.value }))
 vi.mock('./encounter', () => ({ maybeEncounter: (id: string) => (id ? { id, patientId: 'sample' } : undefined) }))
 vi.mock('./kit', async (actual) => ({ ...(await actual<object>()), patientByAnyId: () => PATIENTS[0] }))

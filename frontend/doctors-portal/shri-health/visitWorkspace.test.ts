@@ -13,6 +13,9 @@ import { visitWorkspaceOn, workspaceAccess, type WorkspaceAccess } from './visit
 // 7693863660). No network: the encounter and patient lookups are stand-ins. Synthetic data (D12).
 const ENCOUNTER_ID = '0e000000-0000-4000-8000-000000000001'
 const access = vi.hoisted(() => ({ value: null as WorkspaceAccess | null }))
+// B2a: the chart's results and the Assist column's flowsheet, without the network (their own tests cover them).
+vi.mock('./results', async (actual) => ({ ...(await actual<object>()), usePatientLabResults: () => ({ items: [], denied: false }) }))
+vi.mock('../src/shri/visit/StrokeFlowsheet', () => ({ StrokeFlowsheet: () => null }))
 vi.mock('./visitWorkspace', async (actual) => ({ ...(await actual<object>()), currentWorkspaceAccess: () => access.value }))
 vi.mock('./encounter', () => ({ maybeEncounter: (id: string) => (id ? { id, patientId: 'sample' } : undefined) }))
 vi.mock('./kit', async (actual) => ({ ...(await actual<object>()), patientByAnyId: () => PATIENTS[0] }))
