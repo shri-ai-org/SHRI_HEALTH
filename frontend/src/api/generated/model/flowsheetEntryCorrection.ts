@@ -30,10 +30,11 @@ export interface FlowsheetEntryCorrection {
      */
   total: number;
   /**
-     * The right items, by the same rules as a new entry.
+     * Every item of the scale, once each (15 for NIHSS, 3 for GCS): its score or why it couldn't be tested. The scored ones add up to the total, and at least one is scored.
+     * @minItems 3
      * @maxItems 15
      */
-  items?: FlowsheetItem[];
+  items: FlowsheetItem[];
   /**
      * Why it is corrected.
      * @minLength 3
