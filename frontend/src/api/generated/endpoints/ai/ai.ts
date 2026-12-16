@@ -15,6 +15,7 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type {
+  AcknowledgeImagingAnalysisHeaders,
   AiSettings,
   AiSettingsUpdate,
   AiSuggestion,
@@ -38,6 +39,7 @@ import type {
   CreateDifferentialHeaders,
   CreateEncounterAudioHeaders,
   CreateHistorySearchTranslationHeaders,
+  CreateImagingAnalysisHeaders,
   CreateMorningBriefHeaders,
   CreateNoteDraftHeaders,
   CreateTranscriptionHeaders,
@@ -51,7 +53,11 @@ import type {
   HistorySearchTranslation,
   HistorySearchTranslationCreate,
   Id,
+  ImagingAnalysis,
+  ImagingAnalysisCreate,
+  ImagingAnalysisList,
   InternalErrorResponse,
+  ListImagingAnalysesParams,
   ListSuggestedQuestionsParams,
   MorningBrief,
   MorningBriefCreate,
@@ -61,6 +67,7 @@ import type {
   PreconditionFailedResponse,
   PreconditionRequiredResponse,
   ReplaceAiSettingsHeaders,
+  ServiceUnavailableResponse,
   SuggestedCode,
   SuggestedCodeDecision,
   SuggestedQuestionList,
@@ -394,7 +401,7 @@ export const getCreateNoteDraftUrl = () => {
 }
 
 /**
- * AI-01 (inventory #110; FRS §3.4; VD-G11): turns a visit into a **draft** note on its encounter, from a note template. The visit comes either from a transcription (`transcriptionId`) or as text the clinician dictated or typed on the consultation screen (`encounterId` with `dictation`); send exactly one of the two. The dictated text is used for this draft only and is not stored: the request record keeps its hash. Returns `202` and an operation of kind `ai.note-draft`; its result is the draft note (`GET /notes/{noteId}`), made through the same notes service as `POST /encounters/{encounterId}/notes`, with the caller as author. The gateway sends only the visit text, the template's sections and what the caller may read of the patient's allergies, medications and diagnoses, checks the output against the prompt's schema, and drops anything outside it; a section the visit says nothing about stays empty (unknown stays unknown). Each filled section has `entrySource: ai-generated`, `aiDecision: pending` and its `aiSuggestion` (confidence band, rationale, and links to the transcript segments it came from; a draft from dictation has no segments, so its sections are `no-source`). The note cannot be signed until every AI section is accepted, edited or rejected (`POST /ai/suggestions/{suggestionId}/decision`); AI never signs. Allowed while the encounter is `arrived`, `triaged` or `in-progress`, which then moves to `in-progress`. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected` (the output failed validation), and can be cancelled while it runs. Refused with `409 feature-disabled` while AI or `ambient-documentation` is off for the clinic. With `includeChartHistory` (D127, "prepare today's note") the model also gets the patient's chart as context for today's draft, each source read through its own module's service with the caller's permissions, facility scope and restricted-chart check, never more than the caller may read; today's content still comes only from the transcript or dictation, and it then also needs `chart-summary` on.
+ * AI-01 (inventory #110; FRS §3.4; VD-G11): turns a visit into a **draft** note on its encounter, from a note template. The visit comes either from a transcription (`transcriptionId`) or as text the clinician dictated or typed on the consultation screen (`encounterId` with `dictation`); send exactly one of the two. The dictated text is used for this draft only and is not stored: the request record keeps its hash. Returns `202` and an operation of kind `ai.note-draft`; its result is the draft note (`GET /notes/{noteId}`), made through the same notes service as `POST /encounters/{encounterId}/notes`, with the caller as author. The gateway sends only the visit text, the template's sections and what the caller may read of the patient's allergies, medications and diagnoses, checks the output against the prompt's schema, and drops anything outside it; a section the visit says nothing about stays empty (unknown stays unknown). Each filled section has `entrySource: ai-generated`, `aiDecision: pending` and its `aiSuggestion` (confidence band, rationale, and links to the transcript segments it came from; a draft from dictation has no segments, so its sections are `no-source`). The note cannot be signed until every AI section is accepted, edited or rejected (`POST /ai/suggestions/{suggestionId}/decision`); AI never signs. Allowed while the encounter is `arrived`, `triaged` or `in-progress`, which then moves to `in-progress`. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected` (the output failed validation), and can be cancelled while it runs. Refused with `409 feature-disabled` while AI or `ambient-documentation` is off for the clinic. With `includeChartHistory` (D127, "prepare today's note") the model also gets the patient's chart as context for today's draft, each source read through its own module's service with the caller's permissions, facility scope and restricted-chart check, never more than the caller may read; today's content still comes only from the transcript or dictation, and it then also needs `chart-summary` on. **A radiology report** (a template of note type LOINC 18748-4, #635 W13) is drafted from the clinician's dictated reading with stricter rules: only dictated findings, with their numbers and sides as said, and an impression that adds nothing to them. A number or side that wasn't dictated makes its section `low`, and the rationale names it.
  * @summary Draft a note from a transcript or from dictated text
  */
 export const createNoteDraft = async (noteDraftCreate: NoteDraftCreate,
@@ -2193,6 +2200,325 @@ return apiFetch<replaceAiSettingsResponse>(getReplaceAiSettingsUrl(),
     method: 'PUT',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(aiSettingsUpdate)
+  }
+);}
+
+
+export type createImagingAnalysisResponse202 = {
+  data: Operation
+  status: 202
+}
+
+export type createImagingAnalysisResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createImagingAnalysisResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createImagingAnalysisResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createImagingAnalysisResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type createImagingAnalysisResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type createImagingAnalysisResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type createImagingAnalysisResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createImagingAnalysisResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type createImagingAnalysisResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createImagingAnalysisResponseSuccess = (createImagingAnalysisResponse202) & {
+  headers: Headers;
+};
+export type createImagingAnalysisResponseError = (createImagingAnalysisResponse400 | createImagingAnalysisResponse401 | createImagingAnalysisResponse403 | createImagingAnalysisResponse404 | createImagingAnalysisResponse409 | createImagingAnalysisResponse422 | createImagingAnalysisResponse429 | createImagingAnalysisResponse500 | createImagingAnalysisResponse503) & {
+  headers: Headers;
+};
+
+export type createImagingAnalysisResponse = (createImagingAnalysisResponseSuccess | createImagingAnalysisResponseError)
+
+export const getCreateImagingAnalysisUrl = () => {
+
+
+
+
+  return `/ai/imaging-analyses`
+}
+
+/**
+ * "Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`); nothing is written to the chart, a note or an order. The models run only in the separate `shri-imaging-ai` container (CPU, one job at a time); the job is queued and `Location` points to its operation. On the demo host a case that takes over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is in place, and the screen then labels it "Precomputed", never as a live run. Every run is audited (`ai`). Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the screens hide the action and the results from it. Without the container, or without its model for the `kind` asked for, `503`.
+ * @summary Run a stroke CT analysis
+ */
+export const createImagingAnalysis = async (imagingAnalysisCreate: ImagingAnalysisCreate,
+    headers?: CreateImagingAnalysisHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<createImagingAnalysisResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<createImagingAnalysisResponse>(getCreateImagingAnalysisUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(imagingAnalysisCreate)
+  }
+);}
+
+
+export type listImagingAnalysesResponse200 = {
+  data: ImagingAnalysisList
+  status: 200
+}
+
+export type listImagingAnalysesResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listImagingAnalysesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listImagingAnalysesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listImagingAnalysesResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listImagingAnalysesResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listImagingAnalysesResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listImagingAnalysesResponseSuccess = (listImagingAnalysesResponse200) & {
+  headers: Headers;
+};
+export type listImagingAnalysesResponseError = (listImagingAnalysesResponse400 | listImagingAnalysesResponse401 | listImagingAnalysesResponse403 | listImagingAnalysesResponse404 | listImagingAnalysesResponse429 | listImagingAnalysesResponse500) & {
+  headers: Headers;
+};
+
+export type listImagingAnalysesResponse = (listImagingAnalysesResponseSuccess | listImagingAnalysesResponseError)
+
+export const getListImagingAnalysesUrl = (params: ListImagingAnalysesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/ai/imaging-analyses?${stringifiedParams}` : `/ai/imaging-analyses`
+}
+
+/**
+ * The stroke CT analyses of one imaging study, newest first (D133). Not shown to a role `imaging-analysis` is switched off for (D125). Each carries the research-use notice.
+ * @summary List a study's analyses
+ */
+export const listImagingAnalyses = async (params: ListImagingAnalysesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listImagingAnalysesResponse> => {
+
+  return apiFetch<listImagingAnalysesResponse>(getListImagingAnalysesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type getImagingAnalysisResponse200 = {
+  data: ImagingAnalysis
+  status: 200
+}
+
+export type getImagingAnalysisResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getImagingAnalysisResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getImagingAnalysisResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getImagingAnalysisResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getImagingAnalysisResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getImagingAnalysisResponseSuccess = (getImagingAnalysisResponse200) & {
+  headers: Headers;
+};
+export type getImagingAnalysisResponseError = (getImagingAnalysisResponse401 | getImagingAnalysisResponse403 | getImagingAnalysisResponse404 | getImagingAnalysisResponse429 | getImagingAnalysisResponse500) & {
+  headers: Headers;
+};
+
+export type getImagingAnalysisResponse = (getImagingAnalysisResponseSuccess | getImagingAnalysisResponseError)
+
+export const getGetImagingAnalysisUrl = (imagingAnalysisId: Id,) => {
+
+
+
+
+  return `/ai/imaging-analyses/${imagingAnalysisId}`
+}
+
+/**
+ * One stroke CT analysis with its provenance (model, version, license, runtime), its findings, the viewer overlay and the research-use notice (D133). Not shown to a role `imaging-analysis` is switched off for (D125).
+ * @summary Get a stroke CT analysis
+ */
+export const getImagingAnalysis = async (imagingAnalysisId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getImagingAnalysisResponse> => {
+
+  return apiFetch<getImagingAnalysisResponse>(getGetImagingAnalysisUrl(imagingAnalysisId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type acknowledgeImagingAnalysisResponse200 = {
+  data: ImagingAnalysis
+  status: 200
+}
+
+export type acknowledgeImagingAnalysisResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type acknowledgeImagingAnalysisResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type acknowledgeImagingAnalysisResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type acknowledgeImagingAnalysisResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type acknowledgeImagingAnalysisResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type acknowledgeImagingAnalysisResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type acknowledgeImagingAnalysisResponseSuccess = (acknowledgeImagingAnalysisResponse200) & {
+  headers: Headers;
+};
+export type acknowledgeImagingAnalysisResponseError = (acknowledgeImagingAnalysisResponse401 | acknowledgeImagingAnalysisResponse403 | acknowledgeImagingAnalysisResponse404 | acknowledgeImagingAnalysisResponse409 | acknowledgeImagingAnalysisResponse429 | acknowledgeImagingAnalysisResponse500) & {
+  headers: Headers;
+};
+
+export type acknowledgeImagingAnalysisResponse = (acknowledgeImagingAnalysisResponseSuccess | acknowledgeImagingAnalysisResponseError)
+
+export const getAcknowledgeImagingAnalysisUrl = (imagingAnalysisId: Id,) => {
+
+
+
+
+  return `/ai/imaging-analyses/${imagingAnalysisId}/acknowledge`
+}
+
+/**
+ * The clinician acknowledges that the result is research use only, not for diagnosis (D133), with the time and the user. Acknowledging again changes nothing.
+ * @summary Acknowledge the research-use notice
+ */
+export const acknowledgeImagingAnalysis = async (imagingAnalysisId: Id,
+    headers?: AcknowledgeImagingAnalysisHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<acknowledgeImagingAnalysisResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<acknowledgeImagingAnalysisResponse>(getAcknowledgeImagingAnalysisUrl(imagingAnalysisId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { ...headers, ...getHeaders(options?.headers) }
+
   }
 );}
 

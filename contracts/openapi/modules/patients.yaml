@@ -5008,6 +5008,7 @@ components:
           - research
           - information-sharing
           - financial
+          - procedure
           description: What the consent is for. `ambient-recording` is the recording consent AI-01 needs.
           x-phi: clinical
         decision: &id059
