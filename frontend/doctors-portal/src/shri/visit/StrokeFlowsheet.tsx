@@ -23,6 +23,7 @@ import {
   type FlowsheetDefinition,
   type TimerTone,
 } from '../../../shri-health/strokeFlowsheet'
+import { itemName, reasonLabel } from '../../../../src/features/flowsheet/scoring'
 import { visitWorkspaceOn } from '../../../shri-health/visitWorkspace'
 import { cn } from '../lib/cn'
 import { EmptyState } from '../ui/EmptyState'
@@ -188,11 +189,7 @@ function NextCheck({ encounterId, access }: { encounterId: string; access: Flows
   )
 }
 
-/** An item's name as shown: the contract's words with the first letter capitalised ("level of consciousness" → "Level of consciousness"). */
-const shown = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
 
-/** "eyes-swollen-shut" → "Eyes swollen shut": the contract's reason, in words. */
-const reasonLabel = (r: string) => r.charAt(0).toUpperCase() + r.slice(1).replace(/-/g, ' ')
 
 /** Tap a score per item; the total updates as you go. Saved all at once, never part of it. */
 function QuickEntry({ encounterId, def, access }: { encounterId: string; def: FlowsheetDefinition; access: FlowsheetAccess }) {
@@ -230,7 +227,7 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
             const a = answers[item.code]!
             return (
               <div key={item.code} className="flex justify-between gap-[12px]">
-                <dt className="text-sh-text-2">{shown(item.label)}</dt>
+                <dt className="text-sh-text-2">{itemName(item.label)}</dt>
                 <dd className="tabular-nums text-sh-text">{'value' in a ? a.value : `Not testable (${reasonLabel(a.notTestable).toLowerCase()})`}</dd>
               </div>
             )
@@ -261,17 +258,17 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
       {def.items.map((item) => {
         const a = answers[item.code]
         return (
-          <fieldset key={item.code} aria-label={shown(item.label)}>
+          <fieldset key={item.code} aria-label={itemName(item.label)}>
             {/* The item's name on the left and "Not testable" on the right, on one line; 8 px to the scores. */}
             <legend className="mb-[8px] flex w-full items-center justify-between gap-[8px]">
-              <span className="min-w-0 text-[14px] text-sh-text">{shown(item.label)}</span>
+              <span className="min-w-0 text-[14px] text-sh-text">{itemName(item.label)}</span>
               {item.notTestable && (
                 <Pill
                   className="shrink-0 whitespace-nowrap"
                   variant={notTestableOn(item.code) ? 'primary' : 'control'}
                   size="sm"
                   aria-pressed={notTestableOn(item.code)}
-                  aria-label={`${shown(item.label)}: not testable`}
+                  aria-label={`${itemName(item.label)}: not testable`}
                   onClick={() => {
                     setUntestable((x) => ({ ...x, [item.code]: !notTestableOn(item.code) }))
                     // Turning it on or off clears the score; the reason makes it an answer.
@@ -312,7 +309,7 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
               </div>
               {item.notTestable && notTestableOn(item.code) && (
                 <select
-                  aria-label={`${shown(item.label)}: reason not testable`}
+                  aria-label={`${itemName(item.label)}: reason not testable`}
                   value={a !== undefined && 'notTestable' in a ? a.notTestable : ''}
                   onChange={(e) =>
                     setAnswers((x) => {
