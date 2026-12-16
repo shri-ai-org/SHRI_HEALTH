@@ -5,7 +5,7 @@
  * mounts it in its rail (wiring B2), behind VITE_FEATURE_VISIT_WORKSPACE.
  */
 import { ClipboardCheck, Timer } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { FlowsheetNotTestable, NeuroCheckInterval, type FlowsheetKind } from '../../../../src/api/generated/model'
 import {
@@ -23,6 +23,7 @@ import {
   type FlowsheetDefinition,
   type TimerTone,
 } from '../../../shri-health/strokeFlowsheet'
+import { newIdempotencyKey } from '../../../../src/api/client'
 import { visitWorkspaceOn } from '../../../shri-health/visitWorkspace'
 import { cn } from '../lib/cn'
 import { EmptyState } from '../ui/EmptyState'
@@ -92,7 +93,7 @@ const FIELD = 'h-[34px] rounded-full bg-sh-control px-[14px] text-[13px] text-sh
 function NextCheck({ encounterId, access }: { encounterId: string; access: FlowsheetAccess }) {
   const checks = useNeuroChecks(encounterId)
   const [now, setNow] = useState(() => Date.now())
-  const [interval, setIntervalChoice] = useState<NeuroCheckInterval>(checks.intervalMinutes ?? 15)
+  const [interval, setIntervalChoice] = useState<NeuroCheckInterval>(checks.intervalMinutes ?? 30)
   const [stopping, setStopping] = useState(false)
   const [reason, setReason] = useState('')
   const [message, setMessage] = useState<string>()
@@ -200,6 +201,9 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
   const [message, setMessage] = useState<{ tone: 'ok' | 'err'; text: string }>()
   const [busy, setBusy] = useState(false)
   const [reviewing, setReviewing] = useState(false)
+  // The server's clock (for effectiveAt), and one Idempotency-Key per review: a retry sends the same one.
+  const checks = useNeuroChecks(encounterId)
+  const key = useRef(newIdempotencyKey())
   /** Items marked "Not testable" whose reason isn't chosen yet: not an answer until it is. */
   const [untestable, setUntestable] = useState<Record<string, boolean>>({})
   if (def.items.length === 0)
@@ -210,7 +214,7 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
 
   async function save() {
     setBusy(true)
-    const res = await saveAssessment(encounterId, def, answers)
+    const res = await saveAssessment(encounterId, def, answers, new Date(Date.now() + checks.skewMs), key.current)
     setBusy(false)
     if (res.ok) {
       setAnswers({})
@@ -352,6 +356,7 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
           disabled={!t.allAnswered}
           onClick={() => {
             setMessage(undefined)
+            key.current = newIdempotencyKey()
             setReviewing(true)
           }}
         >

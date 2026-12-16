@@ -221,4 +221,25 @@ describe('the stroke flowsheet panel', () => {
     expect(screen.getByText('4')).toBeTruthy()
     expect(api.recordFlowsheetEntry).not.toHaveBeenCalled()
   })
+
+  // Vimal's review of #674 (7761095710).
+  it('the interval defaults to 30 minutes when none is set', async () => {
+    await show(visit({ status: 'not-ordered', intervalMinutes: undefined }))
+    expect((screen.getByRole('combobox', { name: 'Check every' }) as HTMLSelectElement).value).toBe('30')
+  })
+
+  it('a retry after a lost answer sends the same Idempotency-Key, and effectiveAt is on the server’s clock', async () => {
+    api.recordFlowsheetEntry.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce({ status: 201, data: {} })
+    // The server's clock is 5 minutes ahead of this device's.
+    const id = visit({ serverTime: new Date(T0 + 5 * 60_000).toISOString() })
+    await show(id)
+    await act(async () => fireEvent.click(within('Mock item A').querySelectorAll('button[title]')[1]!))
+    await act(async () => fireEvent.click(within('Mock item B').querySelectorAll('button[title]')[0]!))
+    await tap('Review NIHSS')
+    await tap('Confirm and save')
+    await tap('Confirm and save')
+    const [first, second] = api.recordFlowsheetEntry.mock.calls as [string, { effectiveAt: string }, { 'Idempotency-Key': string }][]
+    expect(second![2]['Idempotency-Key']).toBe(first![2]['Idempotency-Key'])
+    expect(first![1].effectiveAt).toBe(new Date(T0 + 5 * 60_000).toISOString())
+  })
 })
