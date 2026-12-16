@@ -201,9 +201,11 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
   const [message, setMessage] = useState<{ tone: 'ok' | 'err'; text: string }>()
   const [busy, setBusy] = useState(false)
   const [reviewing, setReviewing] = useState(false)
-  // The server's clock (for effectiveAt), and one Idempotency-Key per review: a retry sends the same one.
+  // One review, one request: its Idempotency-Key and its effectiveAt (on the server's clock) are fixed
+  // when the review opens, so a retry after a lost answer sends exactly the same request (#674, 7766173189).
   const checks = useNeuroChecks(encounterId)
   const key = useRef(newIdempotencyKey())
+  const at = useRef(new Date())
   /** Items marked "Not testable" whose reason isn't chosen yet: not an answer until it is. */
   const [untestable, setUntestable] = useState<Record<string, boolean>>({})
   if (def.items.length === 0)
@@ -214,7 +216,7 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
 
   async function save() {
     setBusy(true)
-    const res = await saveAssessment(encounterId, def, answers, new Date(Date.now() + checks.skewMs), key.current)
+    const res = await saveAssessment(encounterId, def, answers, at.current, key.current)
     setBusy(false)
     if (res.ok) {
       setAnswers({})
@@ -357,6 +359,7 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
           onClick={() => {
             setMessage(undefined)
             key.current = newIdempotencyKey()
+            at.current = new Date(Date.now() + checks.skewMs)
             setReviewing(true)
           }}
         >
