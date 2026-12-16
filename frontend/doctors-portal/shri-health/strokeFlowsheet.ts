@@ -83,13 +83,17 @@ async function attempt(encounterId: string, run: () => Promise<unknown>): Promis
   }
 }
 
-/** Save an assessment: all items or none (#85 7758984629), with its total. */
-export function saveAssessment(encounterId: string, def: FlowsheetDefinition, answers: Record<string, Answer>, at: Date = new Date()): Promise<ActionResult> {
+/**
+ * Save an assessment: all items or none (#85 7758984629), with its total. `at` is the server's time
+ * (this device's clock plus the neuro checks' skew), so a fast clock isn't refused; the key is the
+ * review's own, so a retry after a lost answer doesn't record it twice (#674, 7761095710).
+ */
+export function saveAssessment(encounterId: string, def: FlowsheetDefinition, answers: Record<string, Answer>, at: Date = new Date(), idempotencyKey: string = newIdempotencyKey()): Promise<ActionResult> {
   const t = totalOf(def, answers)
   if (!t.allAnswered) return Promise.resolve({ ok: false, message: 'Score every item, or mark it not testable, with at least one scored, before saving.' })
   const items: FlowsheetItem[] = def.items.map((i) => ({ code: i.code, display: i.label, ...answers[i.code] }))
   return attempt(encounterId, () =>
-    recordFlowsheetEntry(encounterId, { flowsheet: def.kind, effectiveAt: at.toISOString(), total: t.total, items }, { 'Idempotency-Key': newIdempotencyKey() }),
+    recordFlowsheetEntry(encounterId, { flowsheet: def.kind, effectiveAt: at.toISOString(), total: t.total, items }, { 'Idempotency-Key': idempotencyKey }),
   )
 }
 
