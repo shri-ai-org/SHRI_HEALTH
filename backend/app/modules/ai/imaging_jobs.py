@@ -191,12 +191,15 @@ class ImagingJobs:
             raise BadResult("another model's result")
         volumes = {ours: _volume(said.get(theirs)) for theirs, ours in VOLUMES[kind].items()
                    } if done else {}
+        version, license_ = _text(said, "modelVersion", 40), _text(said, "licence", 60)
+        if done and not (version and license_):  # a finding always names what made it (D133)
+            raise BadResult("the model's version or licence is missing")
         overlay = said.get("segSeriesInstanceUid")
         return JobResult(
             succeeded=done,
             failure_reason=None if done else FAILURES.get(str(said.get("error")), FAILED),
-            model_name=MODEL_NAMES.get(str(model)), model_version=_text(said, "modelVersion", 40),
-            license=_text(said, "licence", 60), volumes=volumes,
+            model_name=MODEL_NAMES.get(str(model)), model_version=version, license=license_,
+            volumes=volumes,
             runtime_seconds=_seconds(said.get("runtimeSeconds")),
             overlay_series_uid=overlay if done and isinstance(overlay, str) and len(overlay) <= 64
             and _UID.match(overlay) else None)

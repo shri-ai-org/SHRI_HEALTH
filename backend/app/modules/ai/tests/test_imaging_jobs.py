@@ -153,7 +153,8 @@ def test_a_failure_is_never_a_finding(jobs: ij.ImagingJobs, root: Path, error: s
 @pytest.mark.parametrize("result", [
     [], {**DONE, "volumeMl": None}, {**DONE, "volumeMl": -1}, {**DONE, "volumeMl": True},
     {**DONE, "volumeMl": "0"}, {**DONE, "volumeMl": 5001}, {**DONE, "volumeMl": float("nan")},
-    {**DONE, "model": "perfusion"}, {**DONE, "jobId": "another"}])
+    {**DONE, "model": "perfusion"}, {**DONE, "jobId": "another"},
+    {**DONE, "modelVersion": None}, {**DONE, "licence": ""}])  # a finding names what made it
 def test_a_wrong_result_is_refused(jobs: ij.ImagingJobs, root: Path, result: Any) -> None:
     job = uuid4()
     finish(root, job, result)
