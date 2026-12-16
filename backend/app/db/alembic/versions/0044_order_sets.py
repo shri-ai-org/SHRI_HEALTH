@@ -35,11 +35,10 @@ Frozen SQL in sql_0044/:
   03_functions.sql    the two guard functions
   04_triggers.sql     generated (GUARDS, INSERT_ONLY, VERSIONED_TABLES)
 
-Number: 0044, provisionally on 0042 (#667's, on main) until W8's 0043 (#671) merges; numbers
-follow merge order (Anand, 5 Dec).
+Number: 0044 on 0043 (#671's, merged 16 Dec); numbers follow merge order (Anand, 5 Dec).
 
 Revision ID: 0044
-Revises: 0042
+Revises: 0043
 Create Date: 2026-12-15
 """
 from __future__ import annotations
@@ -49,7 +48,7 @@ import pathlib
 from alembic import op
 
 revision = "0044"
-down_revision = "0042"
+down_revision = "0043"
 branch_labels = None
 depends_on = None
 

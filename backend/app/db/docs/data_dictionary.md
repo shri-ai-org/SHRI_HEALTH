@@ -7841,6 +7841,7 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `ext_cancel_reason` | varchar(500) | yes |  |  | — |
 | `ext_duplicate_override_reason` | varchar(500) | yes |  |  | — |
 | `ext_idempotency_key` | varchar(100) | yes |  |  | — |
+| `ext_repeat_minutes` | smallint | yes |  |  | — |
 | `meta_version_id` | integer | no |  |  | — |
 | `meta_last_updated` | datetime | no |  |  | — |
 | `meta_txid` | bigint | yes |  |  | — |
@@ -7859,7 +7860,7 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `verified_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 | `ai_suggestion_id` | uuid | yes |  | admin.ai_suggestion.id | — |
 
-Checks: `ck_service_request_active_requires_signature`, `ck_service_request_ai_entry_verified`, `ck_service_request_duplicate_override_reason`, `ck_service_request_entry_source_codes`, `ck_service_request_ext_fulfillment_status_codes`, `ck_service_request_extension_is_array`, `ck_service_request_fhir_body_site_coding`, `ck_service_request_fhir_body_site_display`, `ck_service_request_fhir_code_coding`, `ck_service_request_fhir_code_display`, `ck_service_request_fhir_code_required`, `ck_service_request_fhir_occurrence_period_per_1`, `ck_service_request_fhir_occurrence_x`, `ck_service_request_fhir_performer_type_coding`, `ck_service_request_fhir_performer_type_display`, `ck_service_request_fhir_requester_arc`, `ck_service_request_intent_codes`, `ck_service_request_meta_security_codes`, `ck_service_request_priority_codes`, `ck_service_request_revoked_has_reason`, `ck_service_request_status_codes`
+Checks: `ck_service_request_active_requires_signature`, `ck_service_request_ai_entry_verified`, `ck_service_request_duplicate_override_reason`, `ck_service_request_entry_source_codes`, `ck_service_request_ext_fulfillment_status_codes`, `ck_service_request_extension_is_array`, `ck_service_request_fhir_body_site_coding`, `ck_service_request_fhir_body_site_display`, `ck_service_request_fhir_code_coding`, `ck_service_request_fhir_code_display`, `ck_service_request_fhir_code_required`, `ck_service_request_fhir_occurrence_period_per_1`, `ck_service_request_fhir_occurrence_x`, `ck_service_request_fhir_performer_type_coding`, `ck_service_request_fhir_performer_type_display`, `ck_service_request_fhir_requester_arc`, `ck_service_request_intent_codes`, `ck_service_request_meta_security_codes`, `ck_service_request_priority_codes`, `ck_service_request_repeat_minutes`, `ck_service_request_revoked_has_reason`, `ck_service_request_status_codes`
 
 Unique: `uq_service_request_subject_patient_id_id`, `uq_service_request_tenant_id_ext_idempotency_key`, `uq_service_request_tenant_id_id`
 
