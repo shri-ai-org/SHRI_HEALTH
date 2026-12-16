@@ -188,7 +188,7 @@ describe('the stroke flowsheet panel', () => {
   it('Go back returns to the scores as they were, and nothing is saved', async () => {
     await show(visit())
     await act(async () => fireEvent.click(within('Mock item A').querySelectorAll('button')[1]!))
-    await act(async () => fireEvent.click(within('Mock item B').querySelectorAll('button')[3]!))
+    await act(async () => fireEvent.click(within('Mock item B').querySelectorAll('button[title]')[3]!))
     await tap('Review NIHSS')
     await tap('Go back')
     expect(screen.queryByRole('region', { name: 'Review NIHSS' })).toBeNull()

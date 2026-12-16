@@ -4,7 +4,7 @@
  * total and a review step before anything is saved (#85, 7759991689). Part F2 adds the trend and the history with corrections. Not mounted yet: the visit page
  * mounts it in its rail (wiring B2), behind VITE_FEATURE_VISIT_WORKSPACE.
  */
-import { Activity, ClipboardCheck, Timer } from 'lucide-react'
+import { ClipboardCheck, Timer } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { FlowsheetNotTestable, NeuroCheckInterval, type FlowsheetKind } from '../../../../src/api/generated/model'
@@ -47,12 +47,14 @@ export function StrokeFlowsheet({ encounterId, definitions = FLOWSHEET_DEFINITIO
   if (!visitWorkspaceOn()) return null
   const def = definitions.find((d) => d.kind === kind) ?? definitions[0]!
   return (
-    <Card title="Stroke flowsheet" headerClassName="mb-[4px]" className="w-full gap-[18px]">
+    // No fixed width: it fills its column (320 px in the Assist column today). `@container` lets the rows
+    // respond to the card's own width, not the window's.
+    <Card title="Stroke flowsheet" headerClassName="mb-0" className="@container w-full gap-[20px] p-[20px]">
       <PanelSection title="Checks">
         <NextCheck encounterId={encounterId} access={access} />
       </PanelSection>
       <PanelSection title="Record a check" divided>
-        <div role="group" aria-label="Score" className="grid auto-cols-fr grid-flow-col gap-[8px]">
+        <div role="group" aria-label="Score" className="grid grid-cols-2 gap-[8px]">
           {definitions.map((d) => (
             <Pill key={d.kind} variant={d.kind === kind ? 'primary' : 'control'} size="md" className="justify-center" aria-pressed={d.kind === kind} onClick={() => setKind(d.kind)}>
               {d.title}
@@ -69,7 +71,7 @@ export function StrokeFlowsheet({ encounterId, definitions = FLOWSHEET_DEFINITIO
 /** One section of the panel: the record cards' small section heading, then a thin divider between sections. */
 function PanelSection({ title, divided = false, children }: { title: string; divided?: boolean; children: ReactNode }) {
   return (
-    <section aria-label={title} className={cn('flex flex-col gap-[12px]', divided && 'border-t border-sh-line pt-[18px]')}>
+    <section aria-label={title} className={cn('flex flex-col gap-[12px]', divided && 'border-t border-sh-line pt-[20px]')}>
       <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">{title}</h3>
       {children}
     </section>
@@ -93,6 +95,10 @@ function NextCheck({ encounterId, access }: { encounterId: string; access: Flows
     return () => window.clearInterval(t)
   }, [])
   const line = nextCheck(checks, now)
+  // Under 400 px the line drops its first word so it never wraps or cuts off: "Due in 12 min", "Due 4 min ago", "Overdue by 14 min".
+  const short = /^(Next check due|Check due|Check overdue)/.test(line.text)
+    ? line.text.replace(/^Next check due/, 'Due').replace(/^Check due/, 'Due').replace(/^Check overdue/, 'Overdue')
+    : undefined
   const running = checks.status !== 'not-ordered' && checks.status !== 'stopped'
 
   async function act(run: () => Promise<{ ok: boolean; message?: string }>) {
@@ -108,39 +114,55 @@ function NextCheck({ encounterId, access }: { encounterId: string; access: Flows
 
   return (
     <div className="flex flex-col gap-[12px]">
-      <p role="status" className={cn('flex items-center gap-[8px] rounded-[14px] px-[14px] py-[10px] text-[14px]', TONE[line.tone])}>
-        <Icon icon={Timer} size={16} />
-        {line.text}
-        {running && checks.intervalMinutes && <span className="ml-auto text-[12px] font-normal">Every {checks.intervalMinutes} min</span>}
+      {/* One line at any width; neither part wraps. */}
+      <p role="status" className={cn('flex items-center gap-[8px] whitespace-nowrap rounded-[14px] px-[12px] py-[10px] text-[14px]', TONE[line.tone])}>
+        <Icon icon={Timer} size={16} className="shrink-0" />
+        <span className="min-w-0 truncate">
+          {short ? (
+            <>
+              <span className="@min-[400px]:hidden">{short}</span>
+              <span className="hidden @min-[400px]:inline">{line.text}</span>
+            </>
+          ) : (
+            line.text
+          )}
+        </span>
+        {running && checks.intervalMinutes && <span className="ml-auto shrink-0 text-[12px]">Every {checks.intervalMinutes} min</span>}
       </p>
       {access.order && (
-        // The card is 320 px wide in the Assist column: the interval box takes the row, the two actions share the next.
-        <div className="grid grid-cols-2 gap-[8px]">
-          <label className="col-span-2 flex flex-col gap-[4px] text-[12px] text-sh-text-3">
-            Check every
+        // One row of equal cells from 400 px; stacked below that (the 320 px Assist column).
+        <div className="grid grid-cols-1 gap-[8px] @min-[400px]:grid-cols-3">
+          <label className="min-w-0">
+            <span className="sr-only">Check every</span>
             <select value={interval} onChange={(e) => setIntervalChoice(Number(e.target.value) as NeuroCheckInterval)} className={cn(FIELD, 'w-full')}>
               {Object.values(NeuroCheckInterval).map((m) => (
                 <option key={m} value={m}>
-                  {m} min
+                  Every {m} min
                 </option>
               ))}
             </select>
           </label>
-          <Pill variant="control" size="md" className={cn('justify-center', !(running && !stopping) && 'col-span-2')} disabled={busy} onClick={() => act(() => setCheckInterval(encounterId, interval))}>
+          <Pill
+            variant="control"
+            size="md"
+            className={cn('min-w-0 justify-center whitespace-nowrap px-[10px]', !(running && !stopping) && '@min-[400px]:col-span-2')}
+            disabled={busy}
+            onClick={() => act(() => setCheckInterval(encounterId, interval))}
+          >
             {running ? 'Change interval' : 'Start checks'}
           </Pill>
           {running && !stopping && (
-            <Pill variant="control" size="md" className="justify-center" disabled={busy} onClick={() => setStopping(true)}>
+            <Pill variant="control" size="md" className="min-w-0 justify-center whitespace-nowrap px-[10px]" disabled={busy} onClick={() => setStopping(true)}>
               Stop checks
             </Pill>
           )}
         </div>
       )}
       {access.order && stopping && (
-        <div className="grid grid-cols-2 gap-[8px]">
-          <label className="col-span-2 flex flex-col gap-[4px] text-[12px] text-sh-text-3">
-            Reason for stopping
-            <input value={reason} onChange={(e) => setReason(e.target.value)} className={cn(FIELD, 'w-full')} />
+        <div className="grid grid-cols-2 gap-[8px] @min-[400px]:grid-cols-[minmax(0,1fr)_auto_auto]">
+          <label className="col-span-2 min-w-0 @min-[400px]:col-span-1">
+            <span className="sr-only">Reason for stopping</span>
+            <input value={reason} placeholder="Reason for stopping" onChange={(e) => setReason(e.target.value)} className={cn(FIELD, 'w-full')} />
           </label>
           <Pill variant="primary" size="md" className="justify-center" disabled={busy || reason.trim() === ''} onClick={() => act(() => stopChecks(encounterId, reason.trim()))}>
             Stop
@@ -174,6 +196,7 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
     return <EmptyState compact icon={ClipboardCheck} why={`The ${def.title} item list is waiting for clinical confirmation. Nothing can be scored here yet.`} />
   if (!access.enter) return <p className="text-[13px] text-sh-text-2">Your role can view the checks but not record them.</p>
   const t = totalOf(def, answers)
+  const notTestableOn = (code: string) => untestable[code] || (answers[code] !== undefined && 'notTestable' in answers[code]!)
 
   async function save() {
     setBusy(true)
@@ -228,41 +251,20 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
       {def.items.map((item) => {
         const a = answers[item.code]
         return (
-          <fieldset key={item.code}>
-            <legend className="mb-[6px] text-[14px] text-sh-text">{item.label}</legend>
-            {/* Equal cells across the row; "Not testable" takes the last two, so its words fit at 320 px. */}
-            <div className="grid gap-[6px]" style={{ gridTemplateColumns: `repeat(${item.options.length + (item.notTestable ? 2 : 0)}, minmax(0, 1fr))` }}>
-              {item.options.map((o) => {
-                const on = a !== undefined && 'value' in a && a.value === o.value
-                return (
-                  <Pill
-                    key={o.value}
-                    variant={on ? 'primary' : 'control'}
-                    size="md"
-                    aria-pressed={on}
-                    title={o.label}
-                    className="min-w-0 justify-center px-0 tabular-nums"
-                    onClick={() => {
-                      setUntestable((x) => ({ ...x, [item.code]: false }))
-                      setAnswers((x) => ({ ...x, [item.code]: { value: o.value } }))
-                    }}
-                  >
-                    {o.value}
-                    <span className="sr-only">: {o.label}</span>
-                  </Pill>
-                )
-              })}
+          <fieldset key={item.code} aria-label={item.label}>
+            {/* The item's name on the left and "Not testable" on the right, on one line; 8 px to the scores. */}
+            <legend className="mb-[8px] flex w-full items-center justify-between gap-[8px]">
+              <span className="min-w-0 text-[14px] text-sh-text">{item.label}</span>
               {item.notTestable && (
                 <Pill
-                  className="col-span-2 min-w-0 justify-center px-[8px]"
-                  variant={(untestable[item.code] || (a !== undefined && 'notTestable' in a)) ? 'primary' : 'control'}
-                  size="md"
-                  aria-pressed={(untestable[item.code] || (a !== undefined && 'notTestable' in a))}
+                  className="shrink-0 whitespace-nowrap"
+                  variant={notTestableOn(item.code) ? 'primary' : 'control'}
+                  size="sm"
+                  aria-pressed={notTestableOn(item.code)}
                   aria-label={`${item.label}: not testable`}
                   onClick={() => {
-                    const on = !(untestable[item.code] || (a !== undefined && 'notTestable' in a))
-                    setUntestable((x) => ({ ...x, [item.code]: on }))
-                    // Turning it on clears the score; the reason makes it an answer.
+                    setUntestable((x) => ({ ...x, [item.code]: !notTestableOn(item.code) }))
+                    // Turning it on or off clears the score; the reason makes it an answer.
                     setAnswers((x) => {
                       const next = { ...x }
                       delete next[item.code]
@@ -273,7 +275,32 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
                   Not testable
                 </Pill>
               )}
-              {item.notTestable && (untestable[item.code] || (a !== undefined && 'notTestable' in a)) && (
+            </legend>
+            <div className="flex flex-col gap-[8px]">
+              {/* The scores: equal cells across the full width, whatever the card's width. */}
+              <div className="grid gap-[8px]" style={{ gridTemplateColumns: `repeat(${item.options.length}, minmax(0, 1fr))` }}>
+                {item.options.map((o) => {
+                  const on = a !== undefined && 'value' in a && a.value === o.value
+                  return (
+                    <Pill
+                      key={o.value}
+                      variant={on ? 'primary' : 'control'}
+                      size="md"
+                      aria-pressed={on}
+                      title={o.label}
+                      className="min-w-0 justify-center px-0 tabular-nums"
+                      onClick={() => {
+                        setUntestable((x) => ({ ...x, [item.code]: false }))
+                        setAnswers((x) => ({ ...x, [item.code]: { value: o.value } }))
+                      }}
+                    >
+                      {o.value}
+                      <span className="sr-only">: {o.label}</span>
+                    </Pill>
+                  )
+                })}
+              </div>
+              {item.notTestable && notTestableOn(item.code) && (
                 <select
                   aria-label={`${item.label}: reason not testable`}
                   value={a !== undefined && 'notTestable' in a ? a.notTestable : ''}
@@ -286,7 +313,6 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
                     })
                   }
                   className={cn(FIELD, 'w-full')}
-                  style={{ gridColumn: '1 / -1' }}
                 >
                   <option value="">Reason…</option>
                   {Object.values(FlowsheetNotTestable).map((r) => (
@@ -300,9 +326,9 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
           </fieldset>
         )
       })}
-      <div className="flex flex-wrap items-center gap-[12px] rounded-[14px] bg-sh-inner px-[14px] py-[10px]">
-        <Icon icon={Activity} size={16} />
-        <span className="flex flex-col text-[14px] text-sh-text" aria-live="polite">
+      {/* Total and what's left on the left, Review on the right. */}
+      <div className="flex items-center justify-between gap-[12px] rounded-[14px] bg-sh-inner px-[12px] py-[10px]">
+        <span className="flex min-w-0 flex-col text-[14px] text-sh-text" aria-live="polite">
           <span>
             Total <strong className="font-semibold tabular-nums">{totalLabel(t)}</strong>
           </span>
@@ -311,14 +337,17 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
         <Pill
           variant="primary"
           size="md"
-          className="ml-auto"
+          className="shrink-0 whitespace-nowrap"
+          aria-label={`Review ${def.title}`}
           disabled={!t.allAnswered}
           onClick={() => {
             setMessage(undefined)
             setReviewing(true)
           }}
         >
-          Review {def.title}
+          {/* "Review" alone under 400 px, so the total keeps its line. */}
+          <span className="@min-[400px]:hidden">Review</span>
+          <span className="hidden @min-[400px]:inline">Review {def.title}</span>
         </Pill>
       </div>
       {message && (
