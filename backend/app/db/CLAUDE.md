@@ -136,6 +136,13 @@ The visit helpers (batch 2), on the same rules:
   value and UCUM unit as entered (D69), blood pressure as two components; at most one per type,
   never in the future; `vital_entered_in_error` sets its status and writes the Provenance, as
   `allergy_entered_in_error` does;
+- `record_assessment(db, patient_id, encounter_id, total, items, *, effective_at)` (NIHSS and
+  GCS, #635 W8): one Observation at the visit, status `final`, category `survey` (never
+  `vital-signs`), the total's LOINC code with its score as the quantity in UCUM `{score}`, and
+  each item (`ScoreIn`: LOINC code, name, whole-number score) as a component, in the order
+  given. It refuses a score below 0 or not a whole number, an item twice, items that don't add
+  up to the total, a future time and a merged patient; the codes and ranges are the service's
+  check (the contract's `FlowsheetItem`). `vital_entered_in_error` marks one entered in error;
 - `create_allergy`, `update_allergy`, `allergy_entered_in_error`: reactions with their
   manifestations, and a note;
 - `add_encounter_diagnosis` and `remove_encounter_diagnosis`: a Condition (category

@@ -483,6 +483,15 @@ class VitalIn:
 
 
 @dataclass(frozen=True)
+class ScoreIn:
+    """One scored item of a clinical assessment, or its total (NIHSS, GCS; #635 W8): a LOINC
+    code, its name and a whole-number score."""
+    code: str
+    display: str
+    value: int
+
+
+@dataclass(frozen=True)
 class ResultIn:
     """One result of a report: a LOINC analyte with a quantity (and its reference range and
     flag), or narrative text (a radiology report's technique or findings, LOINC 18782-3)."""
@@ -923,6 +932,12 @@ class FhirStore(Protocol):
     async def record_vitals(self, db: AsyncSession, patient_id: uuid.UUID,
                             encounter_id: uuid.UUID | None, vitals: tuple[VitalIn, ...], *,
                             effective_at: datetime | None = None) -> list[Written]: ...
+
+    # A scored assessment (NIHSS, GCS; #635 W8): one survey Observation, items as components
+    async def record_assessment(self, db: AsyncSession, patient_id: uuid.UUID,
+                                encounter_id: uuid.UUID, total: ScoreIn,
+                                items: tuple[ScoreIn, ...] = (), *,
+                                effective_at: datetime) -> Written: ...
 
     async def record_order(self, db: AsyncSession, data: OrderIn) -> Written: ...
 
@@ -1800,6 +1815,42 @@ class SqlFhirStore:
             rows.append(obs)
         return [await _written(db, obs) for obs in rows]
 
+    async def record_assessment(self, db: AsyncSession, patient_id: uuid.UUID,
+                                encounter_id: uuid.UUID, total: ScoreIn,
+                                items: tuple[ScoreIn, ...] = (), *,
+                                effective_at: datetime) -> Written:
+        """A scored assessment at a visit (NIHSS or GCS, #635 W8): one Observation, status
+        `final`, category `survey`, the total as its quantity in `{score}` and each item as a
+        component, in the order given. The service checks the codes and ranges against the
+        contract's FlowsheetItem; here only what holds for any score: whole numbers from 0,
+        each item once, and items that add up to the total. Never in the future; a merged
+        patient is refused. It is marked entered in error with `vital_entered_in_error`."""
+        await _not_merged(db, patient_id)
+        now = await _db_now(db)
+        if effective_at > now:
+            raise InvalidInput("an assessment is never made in the future", field="effectiveAt")
+        for score, field in ((total, "total"), *((s, f"items/{i}") for i, s in enumerate(items))):
+            if isinstance(score.value, bool) or not isinstance(score.value, int) or score.value < 0:
+                raise InvalidInput("a score is a whole number from 0", field=field)
+            if not score.code.strip() or not score.display.strip():
+                raise InvalidInput("a score needs its code and name", field=field)
+        codes = [s.code for s in items]
+        if len(set(codes)) != len(codes):
+            raise InvalidInput("each item at most once", field="items")
+        if items and sum(s.value for s in items) != total.value:
+            raise InvalidInput("the items must add up to the total", field="total")
+        obs = Observation(status="final", code_system=systems.LOINC, code_code=total.code,
+                          code_display=total.display, subject_patient_id=patient_id,
+                          encounter_id=encounter_id, effective_date_time=effective_at,
+                          issued=now)
+        obs.category = [ObservationCategory(category_system=systems.OBSERVATION_CATEGORY,
+                                            category_code="survey", category_display="Survey")]
+        _score_quantity(obs, total.value)
+        obs.component = [_component(i, s.code, s.display, Measured(Decimal(s.value), SCORE_UNIT))
+                         for i, s in enumerate(items, start=1)]
+        db.add(await _new(db, obs))
+        return await _written(db, obs)
+
     async def vital_entered_in_error(self, db: AsyncSession, observation_id: uuid.UUID,
                                      reason: Reason, *, if_version: int | None = None
                                      ) -> Written:
@@ -2651,6 +2702,16 @@ _VITALS = {
 }
 
 
+#: The UCUM unit of a score (an arbitrary unit in curly braces).
+SCORE_UNIT = "{score}"
+
+
+def _score_quantity(obs: Observation, value: int) -> None:
+    obs.value_quantity_value = Decimal(value)
+    obs.value_quantity_unit = obs.value_quantity_code = SCORE_UNIT
+    obs.value_quantity_system = systems.UCUM
+
+
 def _component(sequence: int, loinc: str, display: str, m: Measured) -> ObservationComponent:
     return ObservationComponent(sequence=sequence, code_system=systems.LOINC, code_code=loinc,
                                 code_display=display, value_quantity_value=m.value,
@@ -3233,6 +3294,7 @@ __all__ = [
     "NoteIn", "ParticipantIn", "PatientChanges", "PatientIn", "PostalAddress",
     "PrescriptionChanges", "PrescriptionIn", "RaceOrEthnicity", "ReactionIn", "Reason",
     "RelatedPersonChanges", "RelatedPersonIn", "ResourceNotFound", "SafetyCheckWritten",
-    "SectionIn", "SectionText", "SignRefused", "SqlFhirStore", "StaleVersion", "Telecom",
-    "TransmissionWritten", "VitalIn", "Written", "prescription_alert_ids", "section_text",
+    "ScoreIn", "SectionIn", "SectionText", "SignRefused", "SqlFhirStore", "StaleVersion",
+    "Telecom", "TransmissionWritten", "VitalIn", "Written", "prescription_alert_ids",
+    "section_text",
 ]
