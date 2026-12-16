@@ -49,6 +49,8 @@ CATALOGUE: frozenset[str] = _expand(
     "eligibility-checks:read|create",
     # Encounters and notes (Vimal)
     "encounters:read|create|update|close|entered-in-error", "vitals:read|create|entered-in-error",
+    # The stroke flowsheet (W8, #670): entering is vitals:create, reading vitals:read.
+    "flowsheets:verify", "flowsheet-warnings:acknowledge",
     "diagnoses:create|remove|entered-in-error", "codes:read",
     "notes:read|create|update|sign|cosign|entered-in-error", "note-addenda:create",
     "favorites:read|update", "after-visit-summaries:create|read",  # read: T50
@@ -154,12 +156,17 @@ _AI_CLINICAL = _expand("encounter-audio:create", "transcriptions:read|create",
 _ROOMING = _expand("vitals:create", "allergies:create|update", "appointments:status",
                    "encounters:update")
 
+# W8 (#670): an MA's flowsheet entry is pending until an RN, MD or APP verifies it; only MD and
+# APP acknowledge a deterioration warning.
+_FLOWSHEET_VERIFY = _expand("flowsheets:verify")
+_FLOWSHEET_WARNINGS = _expand("flowsheet-warnings:acknowledge")
 _MD = frozenset().union(
     _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ,
     _CLINICIAN_WRITE,
     _ROOMING, _AI_CLINICAL,
     _CLINICAL_ENTERED_IN_ERROR, _MED_READ, _RX_DRAFT, _RX_PRESCRIBE, _ORDER_DRAFT, _ORDER_SIGN,
     _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ,
+    _FLOWSHEET_VERIFY, _FLOWSHEET_WARNINGS,
     _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
             "encounters:entered-in-error", "codes:read", "favorites:read|update",
             "superbills:read", "ccda:import|export", "patients:break-glass",
@@ -198,7 +205,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _ROOMING,
         _CLINICAL_ENTERED_IN_ERROR,
         _MED_READ, _MED_RECORD, _ORDER_DRAFT, _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES,
-        _AVS_READ,
+        _AVS_READ, _FLOWSHEET_VERIFY,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 # Nursing notes only: the notes service refuses other note types for RN (T42).
                 "notes:create|update|sign", "note-addenda:create",

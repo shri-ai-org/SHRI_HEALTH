@@ -222,3 +222,13 @@ def test_history_search_is_for_the_clinical_roles_only() -> None:
     holders = {role for role, granted in ROLE_PERMISSIONS.items()
                if "patients:history-search" in granted}
     assert holders == {"MD", "APP", "RN", "MA"}
+
+
+def test_flowsheet_verification_and_warnings_go_to_the_roles_w8_names() -> None:
+    """#670 (W8): RN, MD and APP verify an MA's entry; only MD and APP acknowledge a warning.
+    Entering stays vitals:create and reading vitals:read."""
+    def holders(permission: str) -> set[str]:
+        return {role for role, granted in ROLE_PERMISSIONS.items() if permission in granted}
+    assert holders("flowsheets:verify") == {"RN", "MD", "APP"}
+    assert holders("flowsheet-warnings:acknowledge") == {"MD", "APP"}
+    assert holders("vitals:create") == {"MA", "RN", "MD", "APP"}
