@@ -117,7 +117,7 @@ describe('the live total', () => {
 })
 
 describe('the next-check timer', () => {
-  const base = { encounterId: 'e', status: 'waiting' as const, nextDueAt: '2026-12-17T18:01:00Z', overdueAt: '2026-12-17T18:11:00Z', serverTime: '2026-12-17T17:41:00Z', orders: [], skewMs: 0 }
+  const base = { encounterId: 'e', status: 'waiting' as const, warnings: [], nextDueAt: '2026-12-17T18:01:00Z', overdueAt: '2026-12-17T18:11:00Z', serverTime: '2026-12-17T17:41:00Z', orders: [], skewMs: 0 }
   it('counts down, turns amber at nextDueAt and red at overdueAt, on the server’s clock', () => {
     expect(nextCheck(base, T0)).toEqual({ tone: 'norm', text: 'Next check due in 20 min' })
     expect(nextCheck(base, Date.parse('2026-12-17T18:03:00Z'))).toEqual({ tone: 'warn', text: 'Check due 2 min ago' })
