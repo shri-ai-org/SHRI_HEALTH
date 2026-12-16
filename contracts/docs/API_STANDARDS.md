@@ -416,7 +416,7 @@ Files never pass through module endpoints. Module endpoints only reference a `fi
 
 | Rule | Detail |
 |---|---|
-| `purpose` values | `insurance-card`, `identity` (license images, D56), `receipt` (payment receipts, D58; server-generated), `encounter-audio`, `after-visit-summary`, `document`, `fax`, `ccda`, `export`, `onboarding-import`. Each purpose maps to one read permission for the download link (`FilePurpose` in `files.yaml`); a purpose with no mapping is denied |
+| `purpose` values | `insurance-card`, `identity` (license images, D56), `receipt` (payment receipts, D58; server-generated), `encounter-audio`, `after-visit-summary`, `document`, `fax`, `ccda`, `export`, `onboarding-import`, `imaging` (server-generated, #386), `dicom-import` (one DICOM file for an imaging import, D132; no download link). Each purpose maps to one read permission for the download link (`FilePurpose` in `files.yaml`); a purpose with no mapping is denied |
 | Allowed types and sizes | Declared per purpose. `insurance-card`: **JPEG and PNG for P0**, at most 10 MB (agreed, Minalini M13 and Vimal). HEIC (iPhone photo format) only if Anand's file service converts it for display — **pending Anand** |
 | Long audio | Multipart upload with several part URLs (agreed, A24) |
 | Secrecy | Upload and download URLs are bearer secrets: never logged, never stored by clients, never put in events. The download token is also single-use and works only with its user's session (D105) |
