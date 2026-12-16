@@ -38,6 +38,7 @@ import type {
   CreateCodingSuggestionHeaders,
   CreateDifferentialHeaders,
   CreateEncounterAudioHeaders,
+  CreateFlowsheetSummaryHeaders,
   CreateHistorySearchTranslationHeaders,
   CreateImagingAnalysisHeaders,
   CreateMorningBriefHeaders,
@@ -49,6 +50,8 @@ import type {
   DecideVisitSummaryHeaders,
   Differential,
   DifferentialCreate,
+  FlowsheetSummary,
+  FlowsheetSummaryCreate,
   ForbiddenResponse,
   HistorySearchTranslation,
   HistorySearchTranslationCreate,
@@ -401,7 +404,7 @@ export const getCreateNoteDraftUrl = () => {
 }
 
 /**
- * AI-01 (inventory #110; FRS §3.4; VD-G11): turns a visit into a **draft** note on its encounter, from a note template. The visit comes either from a transcription (`transcriptionId`) or as text the clinician dictated or typed on the consultation screen (`encounterId` with `dictation`); send exactly one of the two. The dictated text is used for this draft only and is not stored: the request record keeps its hash. Returns `202` and an operation of kind `ai.note-draft`; its result is the draft note (`GET /notes/{noteId}`), made through the same notes service as `POST /encounters/{encounterId}/notes`, with the caller as author. The gateway sends only the visit text, the template's sections and what the caller may read of the patient's allergies, medications and diagnoses, checks the output against the prompt's schema, and drops anything outside it; a section the visit says nothing about stays empty (unknown stays unknown). Each filled section has `entrySource: ai-generated`, `aiDecision: pending` and its `aiSuggestion` (confidence band, rationale, and links to the transcript segments it came from; a draft from dictation has no segments, so its sections are `no-source`). The note cannot be signed until every AI section is accepted, edited or rejected (`POST /ai/suggestions/{suggestionId}/decision`); AI never signs. Allowed while the encounter is `arrived`, `triaged` or `in-progress`, which then moves to `in-progress`. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected` (the output failed validation), and can be cancelled while it runs. Refused with `409 feature-disabled` while AI or `ambient-documentation` is off for the clinic. With `includeChartHistory` (D127, "prepare today's note") the model also gets the patient's chart as context for today's draft, each source read through its own module's service with the caller's permissions, facility scope and restricted-chart check, never more than the caller may read; today's content still comes only from the transcript or dictation, and it then also needs `chart-summary` on.
+ * AI-01 (inventory #110; FRS §3.4; VD-G11): turns a visit into a **draft** note on its encounter, from a note template. The visit comes either from a transcription (`transcriptionId`) or as text the clinician dictated or typed on the consultation screen (`encounterId` with `dictation`); send exactly one of the two. The dictated text is used for this draft only and is not stored: the request record keeps its hash. Returns `202` and an operation of kind `ai.note-draft`; its result is the draft note (`GET /notes/{noteId}`), made through the same notes service as `POST /encounters/{encounterId}/notes`, with the caller as author. The gateway sends only the visit text, the template's sections and what the caller may read of the patient's allergies, medications and diagnoses, checks the output against the prompt's schema, and drops anything outside it; a section the visit says nothing about stays empty (unknown stays unknown). Each filled section has `entrySource: ai-generated`, `aiDecision: pending` and its `aiSuggestion` (confidence band, rationale, and links to the transcript segments it came from; a draft from dictation has no segments, so its sections are `no-source`). The note cannot be signed until every AI section is accepted, edited or rejected (`POST /ai/suggestions/{suggestionId}/decision`); AI never signs. Allowed while the encounter is `arrived`, `triaged` or `in-progress`, which then moves to `in-progress`. The operation fails with `ai-unavailable` (the model is down, declined, or the monthly AI budget is used up) or `ai-output-rejected` (the output failed validation), and can be cancelled while it runs. Refused with `409 feature-disabled` while AI or `ambient-documentation` is off for the clinic. With `includeChartHistory` (D127, "prepare today's note") the model also gets the patient's chart as context for today's draft, each source read through its own module's service with the caller's permissions, facility scope and restricted-chart check, never more than the caller may read; today's content still comes only from the transcript or dictation, and it then also needs `chart-summary` on. **A radiology report** (a template of note type LOINC 18748-4, #635 W13) is drafted from the clinician's dictated reading with stricter rules: only dictated findings, with their numbers and sides as said, and an impression that adds nothing to them. A number or side that wasn't dictated makes its section `low`, and the rationale names it.
  * @summary Draft a note from a transcript or from dictated text
  */
 export const createNoteDraft = async (noteDraftCreate: NoteDraftCreate,
@@ -1698,6 +1701,167 @@ return apiFetch<decideVisitSummaryResponse>(getDecideVisitSummaryUrl(visitSummar
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(visitSummaryDecision)
+  }
+);}
+
+
+export type createFlowsheetSummaryResponse202 = {
+  data: Operation
+  status: 202
+}
+
+export type createFlowsheetSummaryResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createFlowsheetSummaryResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createFlowsheetSummaryResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createFlowsheetSummaryResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type createFlowsheetSummaryResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type createFlowsheetSummaryResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type createFlowsheetSummaryResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createFlowsheetSummaryResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type createFlowsheetSummaryResponseSuccess = (createFlowsheetSummaryResponse202) & {
+  headers: Headers;
+};
+export type createFlowsheetSummaryResponseError = (createFlowsheetSummaryResponse400 | createFlowsheetSummaryResponse401 | createFlowsheetSummaryResponse403 | createFlowsheetSummaryResponse404 | createFlowsheetSummaryResponse409 | createFlowsheetSummaryResponse422 | createFlowsheetSummaryResponse429 | createFlowsheetSummaryResponse500) & {
+  headers: Headers;
+};
+
+export type createFlowsheetSummaryResponse = (createFlowsheetSummaryResponseSuccess | createFlowsheetSummaryResponseError)
+
+export const getCreateFlowsheetSummaryUrl = () => {
+
+
+
+
+  return `/ai/flowsheet-summaries`
+}
+
+/**
+ * A short AI summary of the visit's NIHSS and GCS trend (#635 W8): two or three sentences, such as "NIHSS improved from 14 at 10:05 to 9 at 11:10, but rose to 11 at 11:40." Returns `202` and an operation of kind `ai.flowsheet-summary`; its result is the summary (`GET /ai/flowsheet-summaries/{flowsheetSummaryId}`). The screen asks again after each `flowsheet.entry-verified`; with no newer verified entry the earlier summary is returned and the model isn't called. **It uses verified entries only,** and the model sees their totals and times, nothing else of the chart. **Every total and time in a sentence is checked by the server against the entries it cites; a sentence with a value, a claim of a diagnosis or a cause that isn't in them is dropped.** It never raises, changes or hides a warning: those are fixed rules (D99). Governed by the `chart-summary` switch and the per-role switch (D125): refused with `409 feature-disabled` while either is off, and hidden then. The operation fails with `ai-unavailable` or `ai-output-rejected`. Synthetic data only (D12).
+ * @summary Summarize the flowsheet trend
+ */
+export const createFlowsheetSummary = async (flowsheetSummaryCreate: FlowsheetSummaryCreate,
+    headers?: CreateFlowsheetSummaryHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<createFlowsheetSummaryResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<createFlowsheetSummaryResponse>(getCreateFlowsheetSummaryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(flowsheetSummaryCreate)
+  }
+);}
+
+
+export type getFlowsheetSummaryResponse200 = {
+  data: FlowsheetSummary
+  status: 200
+}
+
+export type getFlowsheetSummaryResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getFlowsheetSummaryResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getFlowsheetSummaryResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getFlowsheetSummaryResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type getFlowsheetSummaryResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getFlowsheetSummaryResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getFlowsheetSummaryResponseSuccess = (getFlowsheetSummaryResponse200) & {
+  headers: Headers;
+};
+export type getFlowsheetSummaryResponseError = (getFlowsheetSummaryResponse401 | getFlowsheetSummaryResponse403 | getFlowsheetSummaryResponse404 | getFlowsheetSummaryResponse422 | getFlowsheetSummaryResponse429 | getFlowsheetSummaryResponse500) & {
+  headers: Headers;
+};
+
+export type getFlowsheetSummaryResponse = (getFlowsheetSummaryResponseSuccess | getFlowsheetSummaryResponseError)
+
+export const getGetFlowsheetSummaryUrl = (flowsheetSummaryId: Id,) => {
+
+
+
+
+  return `/ai/flowsheet-summaries/${flowsheetSummaryId}`
+}
+
+/**
+ * The result of `POST /ai/flowsheet-summaries` (#635 W8): the sentences with the readings each rests on, or `insufficientEvidence`. Show `label` with it. Readable by its requester only, who must still be able to read the chart (D37); anyone else gets `404`.
+ * @summary Get a flowsheet trend summary
+ */
+export const getFlowsheetSummary = async (flowsheetSummaryId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getFlowsheetSummaryResponse> => {
+
+  return apiFetch<getFlowsheetSummaryResponse>(getGetFlowsheetSummaryUrl(flowsheetSummaryId),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

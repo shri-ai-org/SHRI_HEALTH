@@ -1,64 +1,27 @@
 """Fixtures for the imaging API tests: the app with the imaging routes and in-memory fakes
 (fakes.py) in place of the repository, the chart check, the file service, the chart reader and
 Orthanc (the real httpx client against a fake Orthanc).
-
-**What core doesn't have yet** is added here, for these tests only, exactly as asked of Thulasi on
-#85: the permissions `imaging-studies:read` (MD, APP, RN, MA), `imaging-studies:import` (FD, MA,
-RN, MD, APP) and `imaging-studies:entered-in-error` (MD, APP), and the problem codes
-`patient-mismatch` and `duplicate-study` (409). Remove this once core has them.
 Synthetic data only."""
 
 from __future__ import annotations
 
-import importlib
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
-from types import ModuleType
 from typing import Any
 
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from app.core import errors, permissions
 from app.core.config import Settings
 from app.core.deps import CurrentUser, current_user, tenant_db
 from app.core.long_running import Operation
-from app.core.routing import API_PREFIX
 from app.main import create_app
 
-from .. import service
+from .. import api, service
 from . import fakes
-
-PENDING_PERMISSIONS = {
-    "imaging-studies:read": ("MD", "APP", "RN", "MA"),
-    "imaging-studies:import": ("FD", "MA", "RN", "MD", "APP"),
-    "imaging-studies:entered-in-error": ("MD", "APP"),
-}
-PENDING_CODES = {"patient-mismatch": errors.ProblemType(409, "Images name a different patient"),
-                 "duplicate-study": errors.ProblemType(409, "Study already on file")}
-
-
-@pytest.fixture
-def pending_core(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(permissions, "CATALOGUE",
-                        permissions.CATALOGUE | frozenset(PENDING_PERMISSIONS))
-    for permission, roles in PENDING_PERMISSIONS.items():
-        for role in roles:
-            monkeypatch.setitem(permissions.ROLE_PERMISSIONS, role,
-                                permissions.ROLE_PERMISSIONS[role] | {permission})
-    for code, kind in PENDING_CODES.items():
-        monkeypatch.setitem(errors.CATALOGUE, code, kind)
-
-
-@pytest.fixture
-def routes(pending_core: None) -> ModuleType:
-    """routes.py, imported once core knows the permissions (require() checks at import)."""
-    from .. import routes as module
-
-    return importlib.reload(module)
 
 
 @pytest.fixture
@@ -72,22 +35,20 @@ def fake_repo(world: fakes.World) -> fakes.FakeRepository:
 
 
 @pytest.fixture
-def fake_app(routes: ModuleType, world: fakes.World, fake_repo: fakes.FakeRepository
-             ) -> Iterator[FastAPI]:
+def fake_app(world: fakes.World, fake_repo: fakes.FakeRepository) -> Iterator[FastAPI]:
     application = create_app(Settings(environment="test", auth_mode="dev_header"))
-    application.include_router(routes.router, prefix=API_PREFIX)
 
     async def fake_db(user: CurrentUser = Depends(current_user)) -> fakes.FakeSession:
         return fakes.FakeSession(user.organization_id)
 
     store = fakes.image_store(world)
     application.dependency_overrides[tenant_db] = fake_db
-    application.dependency_overrides[routes.repository] = lambda: fake_repo
-    application.dependency_overrides[routes.chart_check] = lambda: world.chart_check
-    application.dependency_overrides[routes.image_store] = lambda: store
-    application.dependency_overrides[routes.file_source] = lambda: fakes.FakeFiles(world)
-    application.dependency_overrides[routes.chart_reader] = lambda: fakes.FakeCharts(world)
-    application.dependency_overrides[routes.auditor] = lambda: world.auditor()
+    application.dependency_overrides[api.repository] = lambda: fake_repo
+    application.dependency_overrides[api.chart_check] = lambda: world.chart_check
+    application.dependency_overrides[api.image_store] = lambda: store
+    application.dependency_overrides[api.file_source] = lambda: fakes.FakeFiles(world)
+    application.dependency_overrides[api.chart_reader] = lambda: fakes.FakeCharts(world)
+    application.dependency_overrides[api.auditor] = lambda: world.auditor()
     yield application
     application.dependency_overrides.clear()
 

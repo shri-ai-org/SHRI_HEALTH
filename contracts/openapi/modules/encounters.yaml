@@ -4179,7 +4179,7 @@ paths:
       x-release: P0
       operationId: listFlowsheetEntries
       summary: List a flowsheet's entries
-      description: "A patient's NIHSS or GCS scores over time at the user's facilities, newest first, for the trend view (#635 W8). Stored as Observations (LOINC: NIHSS total 72089-6; GCS total 9269-2; the items' codes are in `FlowsheetItem`). Entered-in-error entries are left out (D24). A restricted chart needs a break-glass grant or care-team membership (D37)."
+      description: "A patient's NIHSS or GCS scores over time at the user's facilities, newest first: the trend and the history of the stroke flowsheet (#635 W8). Without `encounterId` it covers every visit; `from` limits it to the last hours. Stored as Observations (LOINC 2.83: NIHSS total 72089-6; GCS total 9269-2; the items' codes are in `FlowsheetItem`). Corrected and entered-in-error entries are left out (D24) unless `includeEnteredInError` asks for them, for the history table. A restricted chart needs a break-glass grant or care-team membership (D37). **Pending entries are included**, each marked by `verification`."
       x-permission: vitals:read
       x-audit:
         action: R
@@ -4202,6 +4202,19 @@ paths:
         description: Only entries at or after this time.
         schema:
           $ref: ../components/schemas/Timestamp.yaml
+      - name: encounterId
+        in: query
+        required: false
+        description: Only this visit's entries.
+        schema:
+          $ref: ../components/schemas/Id.yaml
+      - name: includeEnteredInError
+        in: query
+        required: false
+        description: "True for the history: corrected and entered-in-error entries too, each with its reason, who and when."
+        schema:
+          type: boolean
+          default: false
       responses:
         "200":
           description: One page of entries.
@@ -4219,34 +4232,211 @@ paths:
               schema:
                 $ref: "#/components/schemas/FlowsheetEntryList"
               examples:
-                example:
-                  summary: Example
+                latest:
+                  summary: The latest NIHSS entry
                   value:
                     items:
-                    - id: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    - id: 7c6d5e4f-3a2b-4c1d-8e0f-9a8b7c6d5e4f
                       patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
                       encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
                       flowsheet: nihss
-                      effectiveAt: 2026-12-18T17:20:00Z
-                      total: 4
+                      effectiveAt: 2026-12-17T17:20:00Z
+                      total: 11
+                      totalComplete: true
                       items:
                       - code: 70184-7
                         display: Level of consciousness
+                        value: 0
+                      - code: 70185-4
+                        display: LOC questions
+                        value: 1
+                      - code: 70186-2
+                        display: LOC commands
+                        value: 0
+                      - code: 70187-0
+                        display: Best gaze
+                        value: 1
+                      - code: 70188-8
+                        display: Visual
                         value: 0
                       - code: 70189-6
                         display: Facial palsy
                         value: 1
                       - code: 70190-4
                         display: Motor left arm
+                        value: 3
+                      - code: 70967-5
+                        display: Motor right arm
+                        value: 0
+                      - code: 70191-2
+                        display: Motor left leg
                         value: 2
+                      - code: 70968-3
+                        display: Motor right leg
+                        value: 0
+                      - code: 70192-0
+                        display: Limb ataxia
+                        value: 0
+                      - code: 70193-8
+                        display: Sensory
+                        value: 1
+                      - code: 70194-6
+                        display: Best language
+                        value: 0
                       - code: 70195-3
                         display: Dysarthria
                         value: 1
+                      - code: 70196-1
+                        display: Extinction and inattention
+                        value: 1
                       recordedBy:
-                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
-                        displayName: Dr. Rachel Bennett
+                        id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                        displayName: Maria Alvarez, RN
                       status: final
                       version: '"1"'
+                      correctsEntryId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                      verification: verified
+                      verifiedBy:
+                        id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                        displayName: Maria Alvarez, RN
+                      verifiedAt: 2026-12-17T17:20:40Z
+                history:
+                  summary: With corrections (includeEnteredInError)
+                  value:
+                    items:
+                    - id: 7c6d5e4f-3a2b-4c1d-8e0f-9a8b7c6d5e4f
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      flowsheet: nihss
+                      effectiveAt: 2026-12-17T17:20:00Z
+                      total: 11
+                      totalComplete: true
+                      items:
+                      - code: 70184-7
+                        display: Level of consciousness
+                        value: 0
+                      - code: 70185-4
+                        display: LOC questions
+                        value: 1
+                      - code: 70186-2
+                        display: LOC commands
+                        value: 0
+                      - code: 70187-0
+                        display: Best gaze
+                        value: 1
+                      - code: 70188-8
+                        display: Visual
+                        value: 0
+                      - code: 70189-6
+                        display: Facial palsy
+                        value: 1
+                      - code: 70190-4
+                        display: Motor left arm
+                        value: 3
+                      - code: 70967-5
+                        display: Motor right arm
+                        value: 0
+                      - code: 70191-2
+                        display: Motor left leg
+                        value: 2
+                      - code: 70968-3
+                        display: Motor right leg
+                        value: 0
+                      - code: 70192-0
+                        display: Limb ataxia
+                        value: 0
+                      - code: 70193-8
+                        display: Sensory
+                        value: 1
+                      - code: 70194-6
+                        display: Best language
+                        value: 0
+                      - code: 70195-3
+                        display: Dysarthria
+                        value: 1
+                      - code: 70196-1
+                        display: Extinction and inattention
+                        value: 1
+                      recordedBy:
+                        id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                        displayName: Maria Alvarez, RN
+                      status: final
+                      version: '"1"'
+                      correctsEntryId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                      verification: verified
+                      verifiedBy:
+                        id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                        displayName: Maria Alvarez, RN
+                      verifiedAt: 2026-12-17T17:20:40Z
+                    - id: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      flowsheet: nihss
+                      effectiveAt: 2026-12-17T17:20:00Z
+                      total: 12
+                      totalComplete: true
+                      items:
+                      - code: 70184-7
+                        display: Level of consciousness
+                        value: 0
+                      - code: 70185-4
+                        display: LOC questions
+                        value: 1
+                      - code: 70186-2
+                        display: LOC commands
+                        value: 0
+                      - code: 70187-0
+                        display: Best gaze
+                        value: 1
+                      - code: 70188-8
+                        display: Visual
+                        value: 0
+                      - code: 70189-6
+                        display: Facial palsy
+                        value: 2
+                      - code: 70190-4
+                        display: Motor left arm
+                        value: 3
+                      - code: 70967-5
+                        display: Motor right arm
+                        value: 0
+                      - code: 70191-2
+                        display: Motor left leg
+                        value: 2
+                      - code: 70968-3
+                        display: Motor right leg
+                        value: 0
+                      - code: 70192-0
+                        display: Limb ataxia
+                        value: 0
+                      - code: 70193-8
+                        display: Sensory
+                        value: 1
+                      - code: 70194-6
+                        display: Best language
+                        value: 0
+                      - code: 70195-3
+                        display: Dysarthria
+                        value: 1
+                      - code: 70196-1
+                        display: Extinction and inattention
+                        value: 1
+                      recordedBy:
+                        id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                        displayName: Maria Alvarez, RN
+                      status: entered-in-error
+                      version: '"2"'
+                      correctedByEntryId: 7c6d5e4f-3a2b-4c1d-8e0f-9a8b7c6d5e4f
+                      statusReason: Facial palsy was minor, not partial.
+                      statusChangedAt: 2026-12-17T17:26:00Z
+                      statusChangedBy:
+                        id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                        displayName: Maria Alvarez, RN
+                      verification: verified
+                      verifiedBy:
+                        id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                        displayName: Maria Alvarez, RN
+                      verifiedAt: 2026-12-17T17:20:40Z
         "400":
           $ref: ../components/responses/BadRequest.yaml
           description: 400. `invalid-cursor` (the cursor is malformed or expired); `malformed-request` (no `flowsheet`).
@@ -4282,7 +4472,7 @@ paths:
       x-release: P0
       operationId: recordFlowsheetEntry
       summary: Record a flowsheet entry
-      description: "Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and optionally its items, as Observations in one transaction. The total must equal the items' sum when items are given, and stay in range (NIHSS 0–42, GCS 3–15). **Allowed while the encounter is `arrived`, `triaged` or `in-progress`**, as for vital signs, and `effectiveAt` must fall within the encounter's period (not before it started, not in the future)."
+      description: "Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and every item, as an Observation in one transaction. **MA, RN, MD and APP** (`vitals:create`). **An MA's entry is saved as `pending`** until an RN, MD or APP verifies it (`verifyFlowsheetEntry`); theirs are verified when saved. The screen shows every item's score and the total for a \"Confirm and save\" first; there is no one-tap save. The scored items must add up to the total and stay in range (NIHSS 0–42, GCS 3–15); an item that can't be tested carries its reason instead. Only while the encounter is `arrived`, `triaged` or `in-progress`, as for vital signs; `effectiveAt` must fall within the encounter's period. A pending entry counts as a neuro check, so the next one is due an interval later, and the deterioration rules run on it at once."
       x-permission: vitals:create
       x-audit:
         action: C
@@ -4290,7 +4480,7 @@ paths:
         patient: result
       x-idempotency: required
       x-events:
-      - encounter.updated
+      - flowsheet.entry-saved
       security:
       - sessionCookie: []
         csrfHeader: []
@@ -4303,12 +4493,56 @@ paths:
             schema:
               $ref: "#/components/schemas/FlowsheetEntryCreate"
             examples:
-              example:
-                summary: NIHSS 4
+              nihss:
+                summary: NIHSS, all 15 items
                 value:
                   flowsheet: nihss
-                  effectiveAt: 2026-12-18T17:20:00Z
-                  total: 4
+                  effectiveAt: 2026-12-17T17:20:00Z
+                  total: 12
+                  items:
+                  - code: 70184-7
+                    value: 0
+                  - code: 70185-4
+                    value: 1
+                  - code: 70186-2
+                    value: 0
+                  - code: 70187-0
+                    value: 1
+                  - code: 70188-8
+                    value: 0
+                  - code: 70189-6
+                    value: 2
+                  - code: 70190-4
+                    value: 3
+                  - code: 70967-5
+                    value: 0
+                  - code: 70191-2
+                    value: 2
+                  - code: 70968-3
+                    value: 0
+                  - code: 70192-0
+                    value: 0
+                  - code: 70193-8
+                    value: 1
+                  - code: 70194-6
+                    value: 0
+                  - code: 70195-3
+                    value: 1
+                  - code: 70196-1
+                    value: 1
+              notTestable:
+                summary: GCS of an intubated patient
+                value:
+                  flowsheet: gcs
+                  effectiveAt: 2026-12-17T17:20:00Z
+                  total: 10
+                  items:
+                  - code: 9267-6
+                    value: 4
+                  - code: 9270-0
+                    notTestable: intubated
+                  - code: 9268-4
+                    value: 6
       responses:
         "201":
           description: The entry.
@@ -4330,33 +4564,164 @@ paths:
               schema:
                 $ref: "#/components/schemas/FlowsheetEntry"
               examples:
-                example:
-                  summary: Example
+                pending:
+                  summary: A medical assistant's entry, pending
+                  value:
+                    id: 6b5c4d3e-2f1a-4b0c-8d9e-7f6a5b4c3d2e
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    flowsheet: nihss
+                    effectiveAt: 2026-12-17T17:20:00Z
+                    total: 12
+                    totalComplete: true
+                    items:
+                    - code: 70184-7
+                      display: Level of consciousness
+                      value: 0
+                    - code: 70185-4
+                      display: LOC questions
+                      value: 1
+                    - code: 70186-2
+                      display: LOC commands
+                      value: 0
+                    - code: 70187-0
+                      display: Best gaze
+                      value: 1
+                    - code: 70188-8
+                      display: Visual
+                      value: 0
+                    - code: 70189-6
+                      display: Facial palsy
+                      value: 2
+                    - code: 70190-4
+                      display: Motor left arm
+                      value: 3
+                    - code: 70967-5
+                      display: Motor right arm
+                      value: 0
+                    - code: 70191-2
+                      display: Motor left leg
+                      value: 2
+                    - code: 70968-3
+                      display: Motor right leg
+                      value: 0
+                    - code: 70192-0
+                      display: Limb ataxia
+                      value: 0
+                    - code: 70193-8
+                      display: Sensory
+                      value: 1
+                    - code: 70194-6
+                      display: Best language
+                      value: 0
+                    - code: 70195-3
+                      display: Dysarthria
+                      value: 1
+                    - code: 70196-1
+                      display: Extinction and inattention
+                      value: 1
+                    recordedBy:
+                      id: 4d5e6f7a-8b9c-4d0e-8f1a-3b4c5d6e7f8a
+                      displayName: James Carter, MA
+                    status: final
+                    version: '"1"'
+                    verification: pending
+                nihss:
+                  summary: A nurse's entry, NIHSS 12, verified
                   value:
                     id: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                     patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
                     encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
                     flowsheet: nihss
-                    effectiveAt: 2026-12-18T17:20:00Z
-                    total: 4
+                    effectiveAt: 2026-12-17T17:20:00Z
+                    total: 12
+                    totalComplete: true
                     items:
                     - code: 70184-7
                       display: Level of consciousness
                       value: 0
+                    - code: 70185-4
+                      display: LOC questions
+                      value: 1
+                    - code: 70186-2
+                      display: LOC commands
+                      value: 0
+                    - code: 70187-0
+                      display: Best gaze
+                      value: 1
+                    - code: 70188-8
+                      display: Visual
+                      value: 0
                     - code: 70189-6
                       display: Facial palsy
-                      value: 1
+                      value: 2
                     - code: 70190-4
                       display: Motor left arm
+                      value: 3
+                    - code: 70967-5
+                      display: Motor right arm
+                      value: 0
+                    - code: 70191-2
+                      display: Motor left leg
                       value: 2
+                    - code: 70968-3
+                      display: Motor right leg
+                      value: 0
+                    - code: 70192-0
+                      display: Limb ataxia
+                      value: 0
+                    - code: 70193-8
+                      display: Sensory
+                      value: 1
+                    - code: 70194-6
+                      display: Best language
+                      value: 0
                     - code: 70195-3
                       display: Dysarthria
                       value: 1
+                    - code: 70196-1
+                      display: Extinction and inattention
+                      value: 1
                     recordedBy:
-                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
-                      displayName: Dr. Rachel Bennett
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                      displayName: Maria Alvarez, RN
                     status: final
                     version: '"1"'
+                    verification: verified
+                    verifiedBy:
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                      displayName: Maria Alvarez, RN
+                    verifiedAt: 2026-12-17T17:20:40Z
+                notTestable:
+                  summary: GCS of an intubated patient
+                  value:
+                    id: 8b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    flowsheet: gcs
+                    effectiveAt: 2026-12-17T17:20:00Z
+                    total: 10
+                    totalComplete: false
+                    items:
+                    - code: 9267-6
+                      display: Eye opening
+                      value: 4
+                    - code: 9270-0
+                      display: Verbal
+                      notTestable: intubated
+                    - code: 9268-4
+                      display: Motor
+                      value: 6
+                    recordedBy:
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                      displayName: Maria Alvarez, RN
+                    status: final
+                    version: '"1"'
+                    verification: verified
+                    verifiedBy:
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                      displayName: Maria Alvarez, RN
+                    verifiedAt: 2026-12-17T17:20:40Z
         "400":
           $ref: ../components/responses/BadRequest.yaml
           description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
@@ -4377,7 +4742,7 @@ paths:
           description: "409. `invalid-state-transition` (not allowed in the encounter's state: only `arrived`, `triaged` or `in-progress`, DATA_OWNERSHIP §5.2; the problem carries `currentState`); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running)."
         "422":
           $ref: ../components/responses/UnprocessableContent.yaml
-          description: "422. `validation-failed` (a body field is invalid); `business-rule-violation` (a total or an item out of range, a total that isn't the items' sum, or an `effectiveAt` outside the encounter's period: field code `out-of-range`; an item of the other flowsheet: `not-allowed-value`; an item given twice: `conflicting-fields`; a GCS item missing: `required`); `idempotency-key-reused` (the Idempotency-Key was used with a different body)."
+          description: "422. `validation-failed` (a body field is invalid); `business-rule-violation` (a total or an item out of range, a total that isn't the items' sum, or an `effectiveAt` outside the encounter's period: field code `out-of-range`; an item of the other flowsheet, or `notTestable` where the scale doesn't allow it: `not-allowed-value`; an item given twice, or both a score and `notTestable`: `conflicting-fields`; a missing item, neither a score nor `notTestable`, or no scored item at all: `required`); `idempotency-key-reused` (the Idempotency-Key was used with a different body)."
         "429":
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).
@@ -4401,7 +4766,9 @@ paths:
       operationId: markFlowsheetEntryEnteredInError
       summary: Mark a flowsheet entry entered in error
       description: A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted
-        (D14, D24). Record the right score as a new entry. **RN only for their own entries**, as for vital signs. Takes `If-Match`.
+        (D14, D24). For a wrong score use `correctFlowsheetEntry`, which records the right one in the same step; this is for
+        an entry that shouldn't exist, such as one on the wrong patient. **RN only for their own entries,** as for vital signs;
+        MD and APP for anyone's. The deterioration rules run again without it. Takes `If-Match`.
       x-permission: vitals:entered-in-error
       x-audit:
         action: E
@@ -4446,32 +4813,76 @@ paths:
                 $ref: "#/components/schemas/FlowsheetEntry"
               examples:
                 example:
-                  summary: Example
+                  summary: Entered in error
                   value:
                     id: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                     patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
                     encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
                     flowsheet: nihss
-                    effectiveAt: 2026-12-18T17:20:00Z
-                    total: 4
+                    effectiveAt: 2026-12-17T17:20:00Z
+                    total: 12
+                    totalComplete: true
                     items:
                     - code: 70184-7
                       display: Level of consciousness
                       value: 0
+                    - code: 70185-4
+                      display: LOC questions
+                      value: 1
+                    - code: 70186-2
+                      display: LOC commands
+                      value: 0
+                    - code: 70187-0
+                      display: Best gaze
+                      value: 1
+                    - code: 70188-8
+                      display: Visual
+                      value: 0
                     - code: 70189-6
                       display: Facial palsy
-                      value: 1
+                      value: 2
                     - code: 70190-4
                       display: Motor left arm
+                      value: 3
+                    - code: 70967-5
+                      display: Motor right arm
+                      value: 0
+                    - code: 70191-2
+                      display: Motor left leg
                       value: 2
+                    - code: 70968-3
+                      display: Motor right leg
+                      value: 0
+                    - code: 70192-0
+                      display: Limb ataxia
+                      value: 0
+                    - code: 70193-8
+                      display: Sensory
+                      value: 1
+                    - code: 70194-6
+                      display: Best language
+                      value: 0
                     - code: 70195-3
                       display: Dysarthria
                       value: 1
+                    - code: 70196-1
+                      display: Extinction and inattention
+                      value: 1
                     recordedBy:
-                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
-                      displayName: Dr. Rachel Bennett
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                      displayName: Maria Alvarez, RN
                     status: entered-in-error
                     version: '"2"'
+                    statusReason: Recorded on the wrong patient.
+                    statusChangedAt: 2026-12-17T17:26:00Z
+                    statusChangedBy:
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                      displayName: Maria Alvarez, RN
+                    verification: verified
+                    verifiedBy:
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                      displayName: Maria Alvarez, RN
+                    verifiedAt: 2026-12-17T17:20:40Z
         "400":
           $ref: ../components/responses/BadRequest.yaml
           description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
@@ -4501,6 +4912,867 @@ paths:
         "428":
           $ref: ../components/responses/PreconditionRequired.yaml
           description: 428. `precondition-required` (no If-Match header).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+      x-events:
+      - flowsheet.entry-saved
+  /flowsheet-entries/{entryId}/correct:
+    parameters:
+    - name: entryId
+      in: path
+      required: true
+      description: Flowsheet entry ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      tags:
+      - encounters
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P0
+      operationId: correctFlowsheetEntry
+      summary: Correct a flowsheet entry
+      description: "Records the right scores in place of a wrong entry (#635 W8), in one transaction: a new entry that points to the old one (`correctsEntryId`), while the old one stays with its scores, `entered-in-error`, with the reason, who and when. Nothing is overwritten. **Who:** an MA their own entry while it's still pending (the correction is pending too); an RN only their own entries; MD and APP anyone's. A correction by an RN, MD or APP is verified when saved. The deterioration rules run again on the corrected scores. Allowed after the visit ended too; the new `effectiveAt` must fall within the encounter's period. Takes `If-Match`, the old entry's `version`."
+      x-permission: vitals:create
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-concurrency: if-match-required
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IfMatch.yaml
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlowsheetEntryCorrection"
+            examples:
+              facialPalsy:
+                summary: One item was wrong
+                value:
+                  effectiveAt: 2026-12-17T17:20:00Z
+                  total: 11
+                  items:
+                  - code: 70184-7
+                    value: 0
+                  - code: 70185-4
+                    value: 1
+                  - code: 70186-2
+                    value: 0
+                  - code: 70187-0
+                    value: 1
+                  - code: 70188-8
+                    value: 0
+                  - code: 70189-6
+                    value: 1
+                  - code: 70190-4
+                    value: 3
+                  - code: 70967-5
+                    value: 0
+                  - code: 70191-2
+                    value: 2
+                  - code: 70968-3
+                    value: 0
+                  - code: 70192-0
+                    value: 0
+                  - code: 70193-8
+                    value: 1
+                  - code: 70194-6
+                    value: 0
+                  - code: 70195-3
+                    value: 1
+                  - code: 70196-1
+                    value: 1
+                  reason: Facial palsy was minor, not partial.
+      responses:
+        "201":
+          description: The new entry. The `ETag` is its version.
+          headers:
+            Location:
+              $ref: ../components/headers/Location.yaml
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlowsheetEntry"
+              examples:
+                corrected:
+                  summary: The corrected entry
+                  value:
+                    id: 7c6d5e4f-3a2b-4c1d-8e0f-9a8b7c6d5e4f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    flowsheet: nihss
+                    effectiveAt: 2026-12-17T17:20:00Z
+                    total: 11
+                    totalComplete: true
+                    items:
+                    - code: 70184-7
+                      display: Level of consciousness
+                      value: 0
+                    - code: 70185-4
+                      display: LOC questions
+                      value: 1
+                    - code: 70186-2
+                      display: LOC commands
+                      value: 0
+                    - code: 70187-0
+                      display: Best gaze
+                      value: 1
+                    - code: 70188-8
+                      display: Visual
+                      value: 0
+                    - code: 70189-6
+                      display: Facial palsy
+                      value: 1
+                    - code: 70190-4
+                      display: Motor left arm
+                      value: 3
+                    - code: 70967-5
+                      display: Motor right arm
+                      value: 0
+                    - code: 70191-2
+                      display: Motor left leg
+                      value: 2
+                    - code: 70968-3
+                      display: Motor right leg
+                      value: 0
+                    - code: 70192-0
+                      display: Limb ataxia
+                      value: 0
+                    - code: 70193-8
+                      display: Sensory
+                      value: 1
+                    - code: 70194-6
+                      display: Best language
+                      value: 0
+                    - code: 70195-3
+                      display: Dysarthria
+                      value: 1
+                    - code: 70196-1
+                      display: Extinction and inattention
+                      value: 1
+                    recordedBy:
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                      displayName: Maria Alvarez, RN
+                    status: final
+                    version: '"1"'
+                    correctsEntryId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    verification: verified
+                    verifiedBy:
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                      displayName: Maria Alvarez, RN
+                    verifiedAt: 2026-12-17T17:20:40Z
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
+            header).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: "403. `permission-denied` (the role lacks `vitals:create`, or may not correct this entry: an MA only their own pending one, an RN only their own); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin)."
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such entry in this clinic).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (it was already corrected or entered in error); `patient-merged` (the
+            patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key
+            is still running).
+        "412":
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: 412. `precondition-failed` (it changed since it was read).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: "422. `validation-failed` (a body field is invalid); `business-rule-violation` (a total or an item out of range, a total that isn't the items' sum, or an `effectiveAt` outside the encounter's period: field code `out-of-range`; an item of the other flowsheet, or `notTestable` where the scale doesn't allow it: `not-allowed-value`; an item given twice, or both a score and `notTestable`: `conflicting-fields`; a missing item, neither a score nor `notTestable`, or no scored item at all: `required`); `idempotency-key-reused` (the Idempotency-Key was used with a different body)."
+        "428":
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: 428. `precondition-required` (no If-Match header).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+      x-events:
+      - flowsheet.entry-saved
+  /encounters/{encounterId}/neuro-checks:
+    parameters:
+    - name: encounterId
+      in: path
+      required: true
+      description: Encounter ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      tags:
+      - encounters
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P0
+      operationId: getNeuroChecks
+      summary: Get the visit's neuro checks
+      description: The neuro-check interval of the visit, when the next check is due, whether it's late, and every order so
+        far (#635 W8). Read it again when a `flowsheet.*` event of this visit arrives (or every 15 seconds while the event
+        stream is down), and count down from `serverTime`. The status turns `late` at `nextDueAt` and `overdue` at `overdueAt`.
+        A restricted chart needs a break-glass grant or care-team membership (D37).
+      x-permission: vitals:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      security:
+      - sessionCookie: []
+      responses:
+        "200":
+          description: The neuro checks.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NeuroChecks"
+              examples:
+                waiting:
+                  summary: The next check is in 12 minutes
+                  value:
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    status: waiting
+                    intervalMinutes: 20
+                    lastCheckAt: 2026-12-17T17:41:00Z
+                    nextDueAt: 2026-12-17T18:01:00Z
+                    overdueAt: 2026-12-17T18:11:00Z
+                    serverTime: 2026-12-17T17:49:00Z
+                    orders:
+                    - id: 6d5e4f3a-2b1c-4d0e-8f9a-8b7c6d5e4f3a
+                      intervalMinutes: 20
+                      orderedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      orderedAt: 2026-12-17T17:30:00Z
+                    - id: 5e4f3a2b-1c0d-4e9f-8a8b-7c6d5e4f3a2b
+                      intervalMinutes: 30
+                      orderedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      orderedAt: 2026-12-17T16:45:00Z
+                      endedAt: 2026-12-17T17:30:00Z
+                      endedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      endReason: Interval changed from 30 to 20 minutes.
+                    warnings: []
+                    entriesChangedAt: 2026-12-17T17:41:30Z
+                late:
+                  summary: 4 minutes late (amber)
+                  value:
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    status: late
+                    intervalMinutes: 20
+                    lastCheckAt: 2026-12-17T17:41:00Z
+                    nextDueAt: 2026-12-17T18:01:00Z
+                    overdueAt: 2026-12-17T18:11:00Z
+                    serverTime: 2026-12-17T18:05:00Z
+                    orders:
+                    - id: 6d5e4f3a-2b1c-4d0e-8f9a-8b7c6d5e4f3a
+                      intervalMinutes: 20
+                      orderedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      orderedAt: 2026-12-17T17:30:00Z
+                    - id: 5e4f3a2b-1c0d-4e9f-8a8b-7c6d5e4f3a2b
+                      intervalMinutes: 30
+                      orderedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      orderedAt: 2026-12-17T16:45:00Z
+                      endedAt: 2026-12-17T17:30:00Z
+                      endedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      endReason: Interval changed from 30 to 20 minutes.
+                    warnings:
+                    - id: 1e2d3c4b-5a6f-4e7d-8c9b-0a1b2c3d4e5f
+                      flowsheet: nihss
+                      rule: nihss-rise
+                      best:
+                        entryId: 0d1c2b3a-4f5e-4d6c-8b7a-9f8e7d6c5b4a
+                        total: 7
+                        effectiveAt: 2026-12-17T17:20:00Z
+                        verification: verified
+                      latest:
+                        entryId: 6b5c4d3e-2f1a-4b0c-8d9e-7f6a5b4c3d2e
+                        total: 12
+                        effectiveAt: 2026-12-17T17:41:00Z
+                        verification: pending
+                      change: 5
+                      threshold: 4
+                      raisedAt: 2026-12-17T17:41:30Z
+                    entriesChangedAt: 2026-12-17T17:41:30Z
+                overdue:
+                  summary: 12 minutes late (red)
+                  value:
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    status: overdue
+                    intervalMinutes: 20
+                    lastCheckAt: 2026-12-17T17:41:00Z
+                    nextDueAt: 2026-12-17T18:01:00Z
+                    overdueAt: 2026-12-17T18:11:00Z
+                    serverTime: 2026-12-17T18:13:00Z
+                    orders:
+                    - id: 6d5e4f3a-2b1c-4d0e-8f9a-8b7c6d5e4f3a
+                      intervalMinutes: 20
+                      orderedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      orderedAt: 2026-12-17T17:30:00Z
+                    - id: 5e4f3a2b-1c0d-4e9f-8a8b-7c6d5e4f3a2b
+                      intervalMinutes: 30
+                      orderedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      orderedAt: 2026-12-17T16:45:00Z
+                      endedAt: 2026-12-17T17:30:00Z
+                      endedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      endReason: Interval changed from 30 to 20 minutes.
+                    warnings:
+                    - id: 1e2d3c4b-5a6f-4e7d-8c9b-0a1b2c3d4e5f
+                      flowsheet: nihss
+                      rule: nihss-rise
+                      best:
+                        entryId: 0d1c2b3a-4f5e-4d6c-8b7a-9f8e7d6c5b4a
+                        total: 7
+                        effectiveAt: 2026-12-17T17:20:00Z
+                        verification: verified
+                      latest:
+                        entryId: 6b5c4d3e-2f1a-4b0c-8d9e-7f6a5b4c3d2e
+                        total: 12
+                        effectiveAt: 2026-12-17T17:41:00Z
+                        verification: pending
+                      change: 5
+                      threshold: 4
+                      raisedAt: 2026-12-17T17:41:30Z
+                    entriesChangedAt: 2026-12-17T17:41:30Z
+                notOrdered:
+                  summary: Not ordered
+                  value:
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    status: not-ordered
+                    serverTime: 2026-12-17T17:49:00Z
+                    orders: []
+                    warnings: []
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `vitals:read`); `break-glass-required` (a restricted chart,
+            without a break-glass grant or care-team membership, D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+    post:
+      tags:
+      - encounters
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P0
+      operationId: setNeuroChecks
+      summary: Order neuro checks or change their interval
+      description: "The doctor orders neuro checks for the visit, or changes how often they're done: every 15, 20, 30 or 60 minutes, 30 by default (#635 W8). **MD and APP only** (`orders:sign-and-send`). It's a signed order: a change ends the current one and signs a new one, so who changed it and when are kept. The same interval again changes nothing. Only while the encounter is `arrived`, `triaged` or `in-progress`."
+      x-permission: orders:sign-and-send
+      x-audit:
+        action: C
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-events:
+      - flowsheet.updated
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NeuroChecksSet"
+            examples:
+              every20:
+                summary: Every 20 minutes
+                value:
+                  intervalMinutes: 20
+      responses:
+        "200":
+          description: The neuro checks, with the new interval.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NeuroChecks"
+              examples:
+                waiting:
+                  summary: Every 20 minutes
+                  value:
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    status: waiting
+                    intervalMinutes: 20
+                    lastCheckAt: 2026-12-17T17:41:00Z
+                    nextDueAt: 2026-12-17T18:01:00Z
+                    overdueAt: 2026-12-17T18:11:00Z
+                    serverTime: 2026-12-17T17:49:00Z
+                    orders:
+                    - id: 6d5e4f3a-2b1c-4d0e-8f9a-8b7c6d5e4f3a
+                      intervalMinutes: 20
+                      orderedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      orderedAt: 2026-12-17T17:30:00Z
+                    - id: 5e4f3a2b-1c0d-4e9f-8a8b-7c6d5e4f3a2b
+                      intervalMinutes: 30
+                      orderedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      orderedAt: 2026-12-17T16:45:00Z
+                      endedAt: 2026-12-17T17:30:00Z
+                      endedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      endReason: Interval changed from 30 to 20 minutes.
+                    warnings: []
+                    entriesChangedAt: 2026-12-17T17:41:30Z
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
+            header).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: "403. `permission-denied` (the role lacks `orders:sign-and-send`: only MD and APP have it); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin)."
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: "409. `invalid-state-transition` (not allowed in the encounter's state: only `arrived`, `triaged` or `in-progress`, DATA_OWNERSHIP §5.2; the problem carries `currentState`); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running)."
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (an interval other than 15, 20, 30 or 60); `idempotency-key-reused` (the Idempotency-Key
+            was used with a different body).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /encounters/{encounterId}/neuro-checks/stop:
+    parameters:
+    - name: encounterId
+      in: path
+      required: true
+      description: Encounter ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      tags:
+      - encounters
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P0
+      operationId: stopNeuroChecks
+      summary: Stop the neuro checks
+      description: The doctor stops the visit's neuro checks, with a reason (#635 W8). **MD and APP only** (`orders:sign-and-send`).
+        Nothing is due after that. They also end by themselves with the visit.
+      x-permission: orders:sign-and-send
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-events:
+      - flowsheet.updated
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NeuroChecksStop"
+            examples:
+              transfer:
+                summary: Moved to another unit
+                value:
+                  reason: Patient moved to the stroke unit.
+      responses:
+        "200":
+          description: The neuro checks, stopped.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NeuroChecks"
+              examples:
+                stopped:
+                  summary: Stopped
+                  value:
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    status: stopped
+                    lastCheckAt: 2026-12-17T17:41:00Z
+                    serverTime: 2026-12-17T18:20:00Z
+                    orders:
+                    - id: 6d5e4f3a-2b1c-4d0e-8f9a-8b7c6d5e4f3a
+                      intervalMinutes: 20
+                      orderedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      orderedAt: 2026-12-17T17:30:00Z
+                      endedAt: 2026-12-17T18:20:00Z
+                      endedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      endReason: Patient moved to the stroke unit.
+                    - id: 5e4f3a2b-1c0d-4e9f-8a8b-7c6d5e4f3a2b
+                      intervalMinutes: 30
+                      orderedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      orderedAt: 2026-12-17T16:45:00Z
+                      endedAt: 2026-12-17T17:30:00Z
+                      endedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      endReason: Interval changed from 30 to 20 minutes.
+                    warnings: []
+                    entriesChangedAt: 2026-12-17T17:41:30Z
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
+            header).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: "403. `permission-denied` (the role lacks `orders:sign-and-send`: only MD and APP have it); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin)."
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (no checks are ordered); `idempotency-request-in-progress` (a request
+            with this Idempotency-Key is still running).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (no reason, or too long); `idempotency-key-reused` (the Idempotency-Key was
+            used with a different body).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /flowsheet-entries/{entryId}/verify:
+    parameters:
+    - name: entryId
+      in: path
+      required: true
+      description: Flowsheet entry ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      tags:
+      - encounters
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P0
+      operationId: verifyFlowsheetEntry
+      summary: Verify a pending flowsheet entry
+      description: "An RN, MD or APP stands behind a medical assistant's entry, in one tap (#635 W8): it becomes `verified`, with who and when. The scores don't change; if they're wrong, it isn't verified: the MA who recorded it, or an MD or APP, corrects it (`correctFlowsheetEntry`). **Not for MA** (`flowsheets:verify`). Allowed after the visit ended too. Takes `If-Match`, so nobody verifies an entry that changed since they read it. From then on the AI trend summary may use it."
+      x-permission: flowsheets:verify
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-concurrency: if-match-required
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IfMatch.yaml
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      responses:
+        "200":
+          description: The entry, verified. The `ETag` is its version.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlowsheetEntry"
+              examples:
+                verified:
+                  summary: Verified by a nurse
+                  value:
+                    id: 6b5c4d3e-2f1a-4b0c-8d9e-7f6a5b4c3d2e
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    flowsheet: nihss
+                    effectiveAt: 2026-12-17T17:20:00Z
+                    total: 12
+                    totalComplete: true
+                    items:
+                    - code: 70184-7
+                      display: Level of consciousness
+                      value: 0
+                    - code: 70185-4
+                      display: LOC questions
+                      value: 1
+                    - code: 70186-2
+                      display: LOC commands
+                      value: 0
+                    - code: 70187-0
+                      display: Best gaze
+                      value: 1
+                    - code: 70188-8
+                      display: Visual
+                      value: 0
+                    - code: 70189-6
+                      display: Facial palsy
+                      value: 2
+                    - code: 70190-4
+                      display: Motor left arm
+                      value: 3
+                    - code: 70967-5
+                      display: Motor right arm
+                      value: 0
+                    - code: 70191-2
+                      display: Motor left leg
+                      value: 2
+                    - code: 70968-3
+                      display: Motor right leg
+                      value: 0
+                    - code: 70192-0
+                      display: Limb ataxia
+                      value: 0
+                    - code: 70193-8
+                      display: Sensory
+                      value: 1
+                    - code: 70194-6
+                      display: Best language
+                      value: 0
+                    - code: 70195-3
+                      display: Dysarthria
+                      value: 1
+                    - code: 70196-1
+                      display: Extinction and inattention
+                      value: 1
+                    recordedBy:
+                      id: 4d5e6f7a-8b9c-4d0e-8f1a-3b4c5d6e7f8a
+                      displayName: James Carter, MA
+                    status: final
+                    version: '"2"'
+                    verification: verified
+                    verifiedBy:
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                      displayName: Maria Alvarez, RN
+                    verifiedAt: 2026-12-17T17:24:00Z
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
+            header).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: "403. `permission-denied` (the role lacks `flowsheets:verify`: RN, MD and APP have it, MA doesn't); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin)."
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such entry in this clinic).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (it is already verified, corrected or entered in error; the problem
+            carries `currentState`); `patient-merged` (the patient was merged into another record); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).
+        "412":
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: 412. `precondition-failed` (it changed since it was read).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a parameter is invalid); `idempotency-key-reused` (the Idempotency-Key was
+            used for another request).
+        "428":
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: 428. `precondition-required` (no If-Match header).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+      x-events:
+      - flowsheet.entry-verified
+  /flowsheet-warnings/{warningId}/acknowledge:
+    parameters:
+    - name: warningId
+      in: path
+      required: true
+      description: Warning ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      tags:
+      - encounters
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P0
+      operationId: acknowledgeFlowsheetWarning
+      summary: Acknowledge a deterioration warning
+      description: "The doctor has seen a deterioration warning (#635 W8): it keeps its place in the list, with who and when, and stops showing in red. **MD and APP only** (`flowsheet-warnings:acknowledge`). Acknowledging changes no score, and a further rise or fall raises a new warning."
+      x-permission: flowsheet-warnings:acknowledge
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-events:
+      - flowsheet.updated
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      responses:
+        "200":
+          description: The warning, acknowledged.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlowsheetWarning"
+              examples:
+                acknowledged:
+                  summary: Acknowledged
+                  value:
+                    id: 1e2d3c4b-5a6f-4e7d-8c9b-0a1b2c3d4e5f
+                    flowsheet: nihss
+                    rule: nihss-rise
+                    best:
+                      entryId: 0d1c2b3a-4f5e-4d6c-8b7a-9f8e7d6c5b4a
+                      total: 7
+                      effectiveAt: 2026-12-17T17:20:00Z
+                      verification: verified
+                    latest:
+                      entryId: 6b5c4d3e-2f1a-4b0c-8d9e-7f6a5b4c3d2e
+                      total: 12
+                      effectiveAt: 2026-12-17T17:41:00Z
+                      verification: pending
+                    change: 5
+                    threshold: 4
+                    raisedAt: 2026-12-17T17:41:30Z
+                    acknowledgedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    acknowledgedAt: 2026-12-17T17:44:00Z
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
+            header).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: "403. `permission-denied` (the role lacks `flowsheet-warnings:acknowledge`: only MD and APP have it); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin)."
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such warning in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (already acknowledged, or a correction withdrew it); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a parameter is invalid); `idempotency-key-reused` (the Idempotency-Key was
+            used for another request).
         "429":
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).
@@ -6625,12 +7897,11 @@ components:
       - nihss
       - gcs
     FlowsheetItem:
-      description: "One scored item of an assessment. NIHSS items (LOINC, highest score): 70184-7 level of consciousness (3), 70185-4 LOC questions (2), 70186-2 LOC commands (2), 70187-0 best gaze (2), 70188-8 visual (3), 70189-6 facial palsy (3), 70190-4 motor left arm (4), 70967-5 motor right arm (4), 70191-2 motor left leg (4), 70968-3 motor right leg (4), 70192-0 limb ataxia (2), 70193-8 sensory (2), 70194-6 best language (3), 70195-3 dysarthria (2), 70196-1 extinction and inattention (2). GCS items (lowest to highest): 9267-6 eye (1–4), 9270-0 verbal (1–5), 9268-4 motor (1–6)."
+      description: "One scored item of an assessment. NIHSS items (LOINC, highest score): 70184-7 level of consciousness (3), 70185-4 LOC questions (2), 70186-2 LOC commands (2), 70187-0 best gaze (2), 70188-8 visual (3), 70189-6 facial palsy (3), 70190-4 motor left arm (4), 70967-5 motor right arm (4), 70191-2 motor left leg (4), 70968-3 motor right leg (4), 70192-0 limb ataxia (2), 70193-8 sensory (2), 70194-6 best language (3), 70195-3 dysarthria (2), 70196-1 extinction and inattention (2). GCS items (lowest to highest): 9267-6 eye (1–4), 9270-0 verbal (1–5), 9268-4 motor (1–6). Every code is in LOINC 2.83. **Not testable:** exactly one of `value` and `notTestable` is given. All three GCS items can be not testable; of the NIHSS items only the four motor items, limb ataxia and dysarthria can, as the scale allows."
       type: object
       additionalProperties: false
       required:
       - code
-      - value
       properties:
         code:
           type: string
@@ -6647,7 +7918,11 @@ components:
           format: int32
           minimum: 0
           maximum: 6
-          description: Its score.
+          description: Its score. Absent when it was not testable.
+          x-phi: clinical
+        notTestable:
+          $ref: "#/components/schemas/FlowsheetNotTestable"
+          description: Why it could not be tested. Absent when it has a score.
           x-phi: clinical
     FlowsheetEntryCreate:
       description: One NIHSS or GCS assessment (#635 W8).
@@ -6657,6 +7932,7 @@ components:
       - flowsheet
       - effectiveAt
       - total
+      - items
       properties:
         flowsheet:
           $ref: "#/components/schemas/FlowsheetKind"
@@ -6670,18 +7946,18 @@ components:
           format: int32
           minimum: 0
           maximum: 42
-          description: The total (NIHSS 0–42, GCS 3–15).
+          description: "The total: the sum of the scored items (NIHSS 0–42, GCS 3–15). With items not testable it is the sum of the others, and the entry's `totalComplete` is false."
           x-phi: clinical
         items:
           type: array
           maxItems: 15
           items:
             $ref: "#/components/schemas/FlowsheetItem"
-          description: Optional items, each at most once; their sum must equal the total. An NIHSS item left out counts as
-            0 (an untestable item is left out). GCS takes all three items or none.
+          description: "Every item of the scale, once each (15 for NIHSS, 3 for GCS): its score or why it couldn't be tested. The scored ones add up to the total, and at least one is scored."
           x-phi: clinical
+          minItems: 3
     FlowsheetEntry:
-      description: A recorded NIHSS or GCS assessment (#635 W8).
+      description: "A recorded NIHSS or GCS assessment (#635 W8). **An MA's entry is `pending` until an RN, MD or APP verifies it;** an RN's, MD's or APP's is verified when it's saved. It is never changed: a correction is a new entry that points to the one it replaces, and the old one stays, `entered-in-error`, with the reason, who and when."
       type: object
       required:
       - id
@@ -6693,6 +7969,9 @@ components:
       - recordedBy
       - status
       - version
+      - totalComplete
+      - verification
+      - items
       properties:
         id:
           $ref: ../components/schemas/Id.yaml
@@ -6718,7 +7997,7 @@ components:
           format: int32
           minimum: 0
           maximum: 42
-          description: The total.
+          description: The sum of the scored items.
           x-phi: clinical
         items:
           type: array
@@ -6745,6 +8024,44 @@ components:
           description: Opaque version of the entry (its `ETag`). Send it unchanged as `If-Match` to mark it entered in error,
             so a list needs no read of each entry.
           x-phi: none
+        totalComplete:
+          type: boolean
+          description: 'False when an item was not testable: the total leaves it out, so it can read too low (GCS) and must
+            be shown as incomplete, for example "10, 1 not testable", never as a plain total.'
+          x-phi: none
+        correctsEntryId:
+          $ref: ../components/schemas/Id.yaml
+          description: The earlier entry this one corrects. Absent for a first entry.
+          x-phi: internal-id
+        correctedByEntryId:
+          $ref: ../components/schemas/Id.yaml
+          description: The entry that corrects this one. Only on a corrected entry.
+          x-phi: internal-id
+        statusReason:
+          type: string
+          maxLength: 500
+          description: Why it was corrected or marked entered in error.
+          x-phi: clinical
+        statusChangedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was corrected or marked entered in error.
+          x-phi: clinical
+        statusChangedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who corrected it or marked it entered in error.
+          x-phi: none
+        verification:
+          $ref: "#/components/schemas/FlowsheetVerification"
+          description: "`pending` or `verified`. Screens mark a pending entry, and draw it hollow on the chart."
+          x-phi: clinical
+        verifiedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: "Who verified it: for an entry by an RN, MD or APP, the one who recorded it. Absent while pending."
+          x-phi: none
+        verifiedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was verified. Absent while pending.
+          x-phi: clinical
     FlowsheetEntryList:
       description: One page of flowsheet entries, newest first.
       type: object
@@ -6831,3 +8148,299 @@ components:
           $ref: ../components/schemas/Id.yaml
           description: The signed procedure consent.
           x-phi: internal-id
+    FlowsheetNotTestable:
+      description: Why an item could not be tested, recorded instead of a score (#635 W8). It is never counted as a score,
+        and never as 0 without saying so.
+      type: string
+      enum:
+      - intubated
+      - eyes-swollen-shut
+      - sedated-or-paralyzed
+      - amputation-or-joint-fusion
+      - language-barrier
+      - other
+    FlowsheetEntryCorrection:
+      description: "A correction (#635 W8): the right assessment, whole, and why the earlier one was wrong. It keeps the same flowsheet."
+      type: object
+      additionalProperties: false
+      required:
+      - effectiveAt
+      - total
+      - reason
+      - items
+      properties:
+        effectiveAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was assessed.
+          x-phi: clinical
+        total:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 42
+          description: The right total, by the same rules as a new entry.
+          x-phi: clinical
+        items:
+          type: array
+          maxItems: 15
+          items:
+            $ref: "#/components/schemas/FlowsheetItem"
+          description: "Every item of the scale, once each (15 for NIHSS, 3 for GCS): its score or why it couldn't be tested. The scored ones add up to the total, and at least one is scored."
+          x-phi: clinical
+          minItems: 3
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: Why it is corrected.
+          x-phi: clinical
+    NeuroCheckStatus:
+      description: "Where the visit's neuro checks stand (#635 W8): `not-ordered`; `waiting` (the next one isn't due yet); `late` (it is due and not recorded: amber); `overdue` (10 minutes past due or more: red); `stopped` (the doctor stopped them, or the visit ended)."
+      type: string
+      enum:
+      - not-ordered
+      - waiting
+      - late
+      - overdue
+      - stopped
+    NeuroCheckInterval:
+      description: Minutes between neuro checks (#635 W8).
+      type: integer
+      format: int32
+      minimum: 15
+      maximum: 60
+      enum:
+      - 15
+      - 20
+      - 30
+      - 60
+    NeuroCheckOrder:
+      description: "One neuro-check order: the interval, who ordered it and when. A change ends it and makes a new one, so the list is the history."
+      type: object
+      required:
+      - id
+      - intervalMinutes
+      - orderedBy
+      - orderedAt
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Order ID.
+          x-phi: internal-id
+        intervalMinutes:
+          $ref: "#/components/schemas/NeuroCheckInterval"
+          description: Minutes between checks.
+          x-phi: clinical
+        orderedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: The doctor who ordered it.
+          x-phi: none
+        orderedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was ordered.
+          x-phi: clinical
+        endedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was changed or stopped. Absent for the current order.
+          x-phi: clinical
+        endedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who changed or stopped it.
+          x-phi: none
+        endReason:
+          type: string
+          maxLength: 500
+          description: "Why it ended: the change of interval, or the reason given for stopping."
+          x-phi: clinical
+    NeuroChecks:
+      description: "The visit's neuro checks (#635 W8): the interval, the next check and whether it is late. A recorded NIHSS or GCS entry of this visit counts as a check. **When it's due:** the last check plus the interval; at once when there's no check yet, and never earlier than the current order. It also carries the visit's deterioration warnings, so this one call is enough for the panel's 15-second fallback."
+      type: object
+      required:
+      - encounterId
+      - status
+      - serverTime
+      - orders
+      - warnings
+      properties:
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit.
+          x-phi: internal-id
+        status:
+          $ref: "#/components/schemas/NeuroCheckStatus"
+          description: Where the checks stand now.
+          x-phi: clinical
+        intervalMinutes:
+          $ref: "#/components/schemas/NeuroCheckInterval"
+          description: The current interval. Absent unless checks are ordered.
+          x-phi: clinical
+        lastCheckAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: The latest check of this visit.
+          x-phi: clinical
+        nextDueAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the next check is due. Absent unless checks are ordered.
+          x-phi: clinical
+        overdueAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: "When it turns red: 10 minutes after `nextDueAt`."
+          x-phi: clinical
+        serverTime:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: The server's time of this answer; count down from it, not from the device's clock.
+          x-phi: none
+        orders:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/NeuroCheckOrder"
+          description: The current order and the earlier ones, newest first.
+          x-phi: clinical
+        warnings:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/FlowsheetWarning"
+          description: Possible deterioration at this visit, newest first; acknowledged and withdrawn ones stay, marked.
+          x-phi: clinical
+        entriesChangedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When an entry of this visit was last saved, corrected, verified or marked entered in error. Read the
+            entries again when it moves. Absent before the first entry.
+          x-phi: clinical
+    NeuroChecksSet:
+      description: Order neuro checks, or change their interval (#635 W8).
+      type: object
+      additionalProperties: false
+      properties:
+        intervalMinutes:
+          type: integer
+          format: int32
+          minimum: 15
+          maximum: 60
+          enum:
+          - 15
+          - 20
+          - 30
+          - 60
+          default: 30
+          description: Minutes between checks; 30 when it is left out.
+          x-phi: clinical
+    NeuroChecksStop:
+      description: Stop the neuro checks (#635 W8).
+      type: object
+      additionalProperties: false
+      required:
+      - reason
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: Why they are stopped.
+          x-phi: clinical
+    FlowsheetVerification:
+      description: "Whether a clinician stands behind the entry (#635 W8): `pending` (a medical assistant recorded it and nobody has verified it yet) or `verified`."
+      type: string
+      enum:
+      - pending
+      - verified
+    FlowsheetReading:
+      description: One total a warning compares.
+      type: object
+      required:
+      - entryId
+      - total
+      - effectiveAt
+      - verification
+      properties:
+        entryId:
+          $ref: ../components/schemas/Id.yaml
+          description: The entry.
+          x-phi: internal-id
+        total:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 42
+          description: Its total.
+          x-phi: clinical
+        effectiveAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was assessed.
+          x-phi: clinical
+        verification:
+          $ref: "#/components/schemas/FlowsheetVerification"
+          description: Whether it is verified.
+          x-phi: clinical
+    FlowsheetWarning:
+      description: "A possible deterioration (#635 W8), from fixed rules only, never AI (D99): `nihss-rise`, the NIHSS is 4 or more above the visit's best (lowest) total; `gcs-fall`, the GCS is 2 or more below its best (highest). The limits are server settings. **It shows at once,** from a pending entry too (`latest.verification`), and it never disappears: when a correction means the rule no longer holds, it's marked withdrawn, with who and when. Only totals with the same items tested are compared, so an untestable item never raises or hides one."
+      type: object
+      required:
+      - id
+      - flowsheet
+      - rule
+      - best
+      - latest
+      - change
+      - threshold
+      - raisedAt
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Warning ID.
+          x-phi: internal-id
+        flowsheet:
+          $ref: "#/components/schemas/FlowsheetKind"
+          description: Which scale.
+          x-phi: none
+        rule:
+          type: string
+          enum:
+          - nihss-rise
+          - gcs-fall
+          description: The rule that raised it.
+          x-phi: none
+        best:
+          $ref: "#/components/schemas/FlowsheetReading"
+          description: The visit's best total before it.
+          x-phi: clinical
+        latest:
+          $ref: "#/components/schemas/FlowsheetReading"
+          description: The total that raised it.
+          x-phi: clinical
+        change:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 42
+          description: The difference, in points.
+          x-phi: clinical
+        threshold:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 42
+          description: The points the rule needs.
+          x-phi: none
+        raisedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was raised.
+          x-phi: clinical
+        acknowledgedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: The doctor who acknowledged it. Absent until then.
+          x-phi: none
+        acknowledgedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was acknowledged.
+          x-phi: clinical
+        withdrawnBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Whose correction meant the rule no longer holds. Absent otherwise.
+          x-phi: none
+        withdrawnAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was withdrawn. It no longer shows in red, and stays in the list.
+          x-phi: clinical

@@ -2,7 +2,7 @@
 each, pass or fail, after ``deploy.sh up`` or ``reset``.
 
     SERVER_CHECK_DATABASE_URL=postgresql+psycopg://postgres:…@host:5432/shri \\
-        python -m app.db.tools.server_check --patients 519
+        python -m app.db.tools.server_check --patients 520
 
 It connects as the master user, read-only: the patient count needs a role that row security
 doesn't hide rows from, and nothing here writes. The URL comes from the environment and is
@@ -23,10 +23,10 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0040"
-#: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500 and demo data pack 2's seven
-#: (app.db.seed.cohort; a test checks it).
-PATIENTS = 519
+HEAD = "0043"
+#: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500, demo data pack 2's seven
+#: (app.db.seed.cohort) and the stroke patients (app.db.seed.stroke; a test checks it).
+PATIENTS = 520
 PGVECTOR = "0.8.2"   # RDS's version (D31); the server image pins it
 #: What a failed demo line needs. The seed's rows come back only with a reset: `deploy.sh up`
 #: adds missing rows and never changes existing ones (the zone, today's visits).

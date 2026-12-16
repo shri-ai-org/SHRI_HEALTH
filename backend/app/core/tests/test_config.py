@@ -136,3 +136,14 @@ def test_a_file_store_is_all_or_nothing() -> None:
                     file_store_secret_access_key=SecretStr(uuid4().hex),
                     file_store_clean_bucket="clean", file_store_quarantine_bucket="quarantine")
     assert full.file_store_region == "us-east-1" and full.file_store_public_url is None
+
+
+def test_imaging_is_off_without_orthanc_and_a_half_configured_one_stops_startup() -> None:
+    """D132: no Orthanc, every imaging route answers 503; a partial one names what to set."""
+    assert not Settings(environment="test").imaging_configured
+    with pytest.raises(ValidationError, match="ORTHANC_USERNAME, ORTHANC_PASSWORD"):
+        Settings(environment="test", orthanc_url="http://orthanc:8042")
+    password = uuid4().hex  # made at run time
+    full = Settings(environment="test", orthanc_url="http://orthanc:8042",
+                    orthanc_username="shri-api", orthanc_password=SecretStr(password))
+    assert full.imaging_configured and password not in repr(full)

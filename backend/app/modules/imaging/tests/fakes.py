@@ -7,13 +7,14 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 import httpx
 
-from app.core.deps import CLINIC_A, FACILITY_A, CurrentUser
+from app.core.deps import CLINIC_A, DEV_USERS, FACILITY_A, CurrentUser
 from app.core.errors import Forbidden, NotFound
+from app.db.imaging_studies import DuplicateImagingStudy
 from app.modules.files.repository import FileRecord
 
 from .. import config, dicom, orthanc, service
@@ -100,7 +101,8 @@ class World:
 class FakeRepository:
     def __init__(self, world: World) -> None:
         self.world = world
-        self.inserted: list[tuple[NewStudy, UUID]] = []
+        self.inserted: list[NewStudy] = []
+        self.duplicate_meanwhile: UUID | None = None  # another import of it got there first
 
     def _mine(self, db: FakeSession) -> list[StudyRow]:
         return [row for clinic, row in self.world.studies.values() if clinic == db.tenant_id]
@@ -132,22 +134,24 @@ class FakeRepository:
     async def facility_time_zone(self, db: FakeSession, facility_id: UUID) -> str | None:
         return "America/Los_Angeles"
 
-    async def viewing_opened(self, db: FakeSession, user_id: UUID, study_id: UUID,
-                             since: datetime) -> datetime | None:
-        opened = self.world.viewings.get((user_id, study_id))
-        return opened if opened is not None and opened > since else None
+    async def viewing_open(self, db: FakeSession, user: CurrentUser, study_id: UUID,
+                           within_s: int) -> bool:
+        opened = self.world.viewings.get((user.id, study_id))
+        return opened is not None and opened > datetime.now(UTC) - timedelta(seconds=within_s)
 
-    async def insert(self, db: FakeSession, new: NewStudy, user_id: UUID) -> StudyRow:
-        self.inserted.append((new, user_id))
+    async def insert(self, db: FakeSession, new: NewStudy) -> StudyRow:
+        if self.duplicate_meanwhile is not None:
+            raise DuplicateImagingStudy(self.duplicate_meanwhile)
+        self.inserted.append(new)
         row = StudyRow(
             id=new.id, patient_id=new.patient_id, facility_id=new.facility_id,
             status="available", store_study_uid=new.store_study_uid,
             original_study_uid=new.original_study_uid, modalities=new.modalities,
             description=new.description, started_at=new.started_at,
             series_count=new.series_count, instance_count=new.instance_count,
-            report_id=new.report_id, imported_at=datetime.now(UTC), imported_by_id=user_id,
-            imported_by_name="Dev MD", mismatch_reason=new.mismatch_reason, attribution=None,
-            version=1)
+            report_id=new.report_id, imported_at=datetime.now(UTC),
+            imported_by_id=DEV_USERS["md"].id, imported_by_name="Dev MD",
+            mismatch_reason=new.mismatch_reason, attribution=None, version=1)
         self.world.studies[row.id] = (db.tenant_id, row)
         return row
 

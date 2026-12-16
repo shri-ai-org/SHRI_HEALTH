@@ -362,7 +362,7 @@ Additional rules:
 | Response | `202 Accepted`, `Location: /api/v1/operations/{operationId}`, body = `Operation` |
 | Operation | `{ id, kind, status, createdAt, updatedAt, completedAt?, result?: { type, id }, error?: Problem }` |
 | `status` | `queued` → `running` → `succeeded` \| `failed` \| `cancelled` |
-| `kind` | `ai.transcription`, `ai.note-draft`, `ai.chart-summary`, `eligibility.check`, `encounter.after-visit-summary`, `export`, `ccda.import`, `ccda.export`, `onboarding.import`, `medication-history.fetch`, `file.scan`, `imaging.import` (D132). The list grows with each batch; clients treat an unknown kind as generic long-running work (§6.5) |
+| `kind` | `ai.transcription`, `ai.note-draft`, `ai.chart-summary`, `ai.flowsheet-summary`, `eligibility.check`, `encounter.after-visit-summary`, `export`, `ccda.import`, `ccda.export`, `onboarding.import`, `medication-history.fetch`, `file.scan`, `imaging.import` (D132). The list grows with each batch; clients treat an unknown kind as generic long-running work (§6.5) |
 | Result | A reference only; the client GETs the result resource with its normal permission |
 | Polling | `GET /operations/{operationId}` with `Retry-After` while unfinished |
 | Push | Event `operation.completed` to the requesting user over Server-Sent Events (EVENTS.md) |
@@ -416,7 +416,7 @@ Files never pass through module endpoints. Module endpoints only reference a `fi
 
 | Rule | Detail |
 |---|---|
-| `purpose` values | `insurance-card`, `identity` (license images, D56), `receipt` (payment receipts, D58; server-generated), `encounter-audio`, `after-visit-summary`, `document`, `fax`, `ccda`, `export`, `onboarding-import`. Each purpose maps to one read permission for the download link (`FilePurpose` in `files.yaml`); a purpose with no mapping is denied |
+| `purpose` values | `insurance-card`, `identity` (license images, D56), `receipt` (payment receipts, D58; server-generated), `encounter-audio`, `after-visit-summary`, `document`, `fax`, `ccda`, `export`, `onboarding-import`, `imaging` (server-generated, #386), `dicom-import` (one DICOM file for an imaging import, D132; no download link). Each purpose maps to one read permission for the download link (`FilePurpose` in `files.yaml`); a purpose with no mapping is denied |
 | Allowed types and sizes | Declared per purpose. `insurance-card`: **JPEG and PNG for P0**, at most 10 MB (agreed, Minalini M13 and Vimal). HEIC (iPhone photo format) only if Anand's file service converts it for display — **pending Anand** |
 | Long audio | Multipart upload with several part URLs (agreed, A24) |
 | Secrecy | Upload and download URLs are bearer secrets: never logged, never stored by clients, never put in events. The download token is also single-use and works only with its user's session (D105) |

@@ -29,7 +29,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from app.core.errors import AppError, InternalError, NotFound, ServiceUnavailable
+from app.core.errors import InternalError, NotAcceptable, NotFound, ServiceUnavailable
 
 from .config import OrthancSettings
 
@@ -50,13 +50,6 @@ FAILED_SOP_SEQUENCE = "00081198"
 FRAMES_PATH = re.compile(
     r"/studies/(?P<study>[0-9.]{1,64})/series/(?P<series>[0-9.]{1,64})"
     r"/instances/(?P<sop>[0-9.]{1,64})/frames/(?P<frames>[0-9]{1,6}(,[0-9]{1,6}){0,99})$")
-
-
-class NotAcceptable(AppError):
-    """406 ``not-acceptable``. Core's errors.py has no 406 class yet; asked of Thulasi (#85).
-    Remove this and use core's class once it lands."""
-
-    default_code = "not-acceptable"
 
 
 def _unavailable() -> ServiceUnavailable:

@@ -326,7 +326,10 @@ paths:
         `includeChartHistory` (D127, "prepare today''s note") the model also gets the patient''s chart as context for today''s
         draft, each source read through its own module''s service with the caller''s permissions, facility scope and restricted-chart
         check, never more than the caller may read; today''s content still comes only from the transcript or dictation, and
-        it then also needs `chart-summary` on.'
+        it then also needs `chart-summary` on. **A radiology report** (a template of note type LOINC 18748-4, #635 W13) is
+        drafted from the clinician''s dictated reading with stricter rules: only dictated findings, with their numbers and
+        sides as said, and an impression that adds nothing to them. A number or side that wasn''t dictated makes its section
+        `low`, and the rationale names it.'
       tags:
       - ai
       x-owner: vimal
@@ -2904,6 +2907,188 @@ paths:
         "500":
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /ai/flowsheet-summaries:
+    post:
+      operationId: createFlowsheetSummary
+      summary: Summarize the flowsheet trend
+      description: "A short AI summary of the visit's NIHSS and GCS trend (#635 W8): two or three sentences, such as \"NIHSS improved from 14 at 10:05 to 9 at 11:10, but rose to 11 at 11:40.\" Returns `202` and an operation of kind `ai.flowsheet-summary`; its result is the summary (`GET /ai/flowsheet-summaries/{flowsheetSummaryId}`). The screen asks again after each `flowsheet.entry-verified`; with no newer verified entry the earlier summary is returned and the model isn't called. **It uses verified entries only,** and the model sees their totals and times, nothing else of the chart. **Every total and time in a sentence is checked by the server against the entries it cites; a sentence with a value, a claim of a diagnosis or a cause that isn't in them is dropped.** It never raises, changes or hides a warning: those are fixed rules (D99). Governed by the `chart-summary` switch and the per-role switch (D125): refused with `409 feature-disabled` while either is off, and hidden then. The operation fails with `ai-unavailable` or `ai-output-rejected`. Synthetic data only (D12)."
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: chart-summaries:create
+      x-audit:
+        action: C
+        category: ai
+        patient: result
+      x-idempotency: supported
+      x-async: true
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlowsheetSummaryCreate"
+            examples:
+              visit:
+                summary: This visit's trend
+                value:
+                  encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+      responses:
+        "202":
+          description: 202. Accepted; runs in the background. Poll `Location` after `Retry-After` seconds, or wait for `operation.completed`
+            on the event stream (API_STANDARDS §13).
+          headers:
+            Location:
+              $ref: ../components/headers/Location.yaml
+            Retry-After:
+              $ref: ../components/headers/RetryAfter.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/Operation.yaml
+              examples:
+                queued:
+                  summary: Trend summary queued
+                  value:
+                    id: 7a8b9c0d-1e2f-4a3b-8c4d-6e7f8a9b0c1d
+                    kind: ai.flowsheet-summary
+                    status: queued
+                    createdAt: 2026-11-20T15:20:00Z
+                    updatedAt: 2026-11-20T15:20:00Z
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `chart-summaries:create`); `csrf-check-failed` (missing or
+            wrong CSRF header or Origin); `break-glass-required` (the patient's chart is restricted and the user holds no
+            break-glass grant and is not on the care team (D37)).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `feature-disabled`
+            (AI or `chart-summary` is off for the clinic or the user's role; the problem carries `feature`).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field or a parameter is invalid); `idempotency-key-reused` (the Idempotency-Key
+            was used with a different body).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /ai/flowsheet-summaries/{flowsheetSummaryId}:
+    parameters:
+    - name: flowsheetSummaryId
+      in: path
+      required: true
+      description: Trend summary ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: getFlowsheetSummary
+      summary: Get a flowsheet trend summary
+      description: "The result of `POST /ai/flowsheet-summaries` (#635 W8): the sentences with the readings each rests on, or `insufficientEvidence`. Show `label` with it. Readable by its requester only, who must still be able to read the chart (D37); anyone else gets `404`."
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: chart-summaries:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: admin
+      x-release: P0
+      responses:
+        "200":
+          description: The trend summary.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlowsheetSummary"
+              examples:
+                trend:
+                  summary: Better, then worse
+                  value:
+                    id: 8b9c0d1e-2f3a-4b4c-9d5e-7f8a9b0c1d2f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    statements:
+                    - text: NIHSS improved from 14 at 10:05 to 9 at 11:10.
+                      readings:
+                      - entryId: 0d1c2b3a-4f5e-4d6c-8b7a-9f8e7d6c5b4a
+                        total: 14
+                        effectiveAt: 2026-12-17T18:05:00Z
+                        verification: verified
+                      - entryId: 1c2b3a4f-5e4d-4c6b-8a7f-8e7d6c5b4a3f
+                        total: 9
+                        effectiveAt: 2026-12-17T19:10:00Z
+                        verification: verified
+                    - text: It then rose to 11 at 11:40.
+                      readings:
+                      - entryId: 2b3a4f5e-4d6c-4b7a-8f9e-7d6c5b4a3f2e
+                        total: 11
+                        effectiveAt: 2026-12-17T19:40:00Z
+                        verification: verified
+                    insufficientEvidence: false
+                    latestVerifiedAt: 2026-12-17T19:40:00Z
+                    aiGenerated: true
+                    label: AI summary — research use only
+                    generatedBy:
+                      modelName: claude-sonnet-5-5
+                      promptCode: flowsheet-summary
+                      promptVersion: 1
+                      pipelineVersion: gateway/2
+                    createdAt: 2026-12-17T19:41:10Z
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `chart-summaries:read`); `break-glass-required` (the patient's
+            chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such trend summary in this clinic, or another user's).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field or a parameter is invalid).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
 components:
   schemas:
     ClinicianRef:
@@ -5081,4 +5266,94 @@ components:
         nextCursor:
           $ref: ../components/schemas/Cursor.yaml
           description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    FlowsheetSummaryCreate:
+      description: The visit whose flowsheet trend to summarize.
+      type: object
+      additionalProperties: false
+      required:
+      - encounterId
+      properties:
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit.
+          x-phi: internal-id
+    FlowsheetSummaryStatement:
+      description: One sentence and the readings it rests on.
+      type: object
+      required:
+      - text
+      - readings
+      properties:
+        text:
+          type: string
+          maxLength: 400
+          description: The sentence. Every total and time in it is one of `readings`.
+          x-phi: clinical
+        readings:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            $ref: ./encounters.yaml#/components/schemas/FlowsheetReading
+          description: The verified totals it cites, with their times.
+          x-phi: clinical
+    FlowsheetSummary:
+      description: "An AI summary of a visit's NIHSS and GCS trend (#635 W8): what the verified totals did, with each value and its time. Never part of the chart, and never a diagnosis."
+      type: object
+      required:
+      - id
+      - patientId
+      - encounterId
+      - statements
+      - insufficientEvidence
+      - aiGenerated
+      - label
+      - generatedBy
+      - createdAt
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Summary ID.
+          x-phi: internal-id
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: The patient.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit.
+          x-phi: internal-id
+        statements:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/FlowsheetSummaryStatement"
+          description: Two or three sentences in order. Empty when there is too little to compare.
+          x-phi: clinical
+        insufficientEvidence:
+          type: boolean
+          description: True with fewer than two verified totals of the same scale, or when no sentence passed the check.
+          x-phi: none
+        latestVerifiedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: The time of the newest verified entry it used. Ask for a new summary when a later one is verified.
+          x-phi: clinical
+        aiGenerated:
+          type: boolean
+          const: true
+          description: "Always true: label it as AI output."
+          x-phi: none
+        label:
+          type: string
+          const: AI summary — research use only
+          description: Shown with the text, word for word.
+          x-phi: none
+        generatedBy:
+          $ref: "#/components/schemas/AiGeneratedBy"
+          description: Model, prompt and pipeline versions.
+          x-phi: none
+        createdAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was made.
           x-phi: none
