@@ -47,14 +47,14 @@ export function StrokeFlowsheet({ encounterId, definitions = FLOWSHEET_DEFINITIO
   if (!visitWorkspaceOn()) return null
   const def = definitions.find((d) => d.kind === kind) ?? definitions[0]!
   return (
-    <Card title="Stroke flowsheet" headerClassName="mb-[4px]" className="gap-[18px]">
+    <Card title="Stroke flowsheet" headerClassName="mb-[4px]" className="w-full gap-[18px]">
       <PanelSection title="Checks">
         <NextCheck encounterId={encounterId} access={access} />
       </PanelSection>
       <PanelSection title="Record a check" divided>
-        <div role="group" aria-label="Score" className="flex gap-[8px]">
+        <div role="group" aria-label="Score" className="grid auto-cols-fr grid-flow-col gap-[8px]">
           {definitions.map((d) => (
-            <Pill key={d.kind} variant={d.kind === kind ? 'primary' : 'control'} size="md" aria-pressed={d.kind === kind} onClick={() => setKind(d.kind)}>
+            <Pill key={d.kind} variant={d.kind === kind ? 'primary' : 'control'} size="md" className="justify-center" aria-pressed={d.kind === kind} onClick={() => setKind(d.kind)}>
               {d.title}
             </Pill>
           ))}
@@ -107,17 +107,18 @@ function NextCheck({ encounterId, access }: { encounterId: string; access: Flows
   }
 
   return (
-    <div className="flex flex-col gap-[10px]">
+    <div className="flex flex-col gap-[12px]">
       <p role="status" className={cn('flex items-center gap-[8px] rounded-[14px] px-[14px] py-[10px] text-[14px]', TONE[line.tone])}>
         <Icon icon={Timer} size={16} />
         {line.text}
         {running && checks.intervalMinutes && <span className="ml-auto text-[12px] font-normal">Every {checks.intervalMinutes} min</span>}
       </p>
       {access.order && (
-        <div className="flex flex-wrap items-end gap-[8px]">
-          <label className="flex flex-col gap-[4px] text-[12px] text-sh-text-3">
+        // The card is 320 px wide in the Assist column: the interval box takes the row, the two actions share the next.
+        <div className="grid grid-cols-2 gap-[8px]">
+          <label className="col-span-2 flex flex-col gap-[4px] text-[12px] text-sh-text-3">
             Check every
-            <select value={interval} onChange={(e) => setIntervalChoice(Number(e.target.value) as NeuroCheckInterval)} className={FIELD}>
+            <select value={interval} onChange={(e) => setIntervalChoice(Number(e.target.value) as NeuroCheckInterval)} className={cn(FIELD, 'w-full')}>
               {Object.values(NeuroCheckInterval).map((m) => (
                 <option key={m} value={m}>
                   {m} min
@@ -125,26 +126,26 @@ function NextCheck({ encounterId, access }: { encounterId: string; access: Flows
               ))}
             </select>
           </label>
-          <Pill variant="control" size="md" disabled={busy} onClick={() => act(() => setCheckInterval(encounterId, interval))}>
+          <Pill variant="control" size="md" className={cn('justify-center', !(running && !stopping) && 'col-span-2')} disabled={busy} onClick={() => act(() => setCheckInterval(encounterId, interval))}>
             {running ? 'Change interval' : 'Start checks'}
           </Pill>
           {running && !stopping && (
-            <Pill variant="control" size="md" disabled={busy} onClick={() => setStopping(true)}>
+            <Pill variant="control" size="md" className="justify-center" disabled={busy} onClick={() => setStopping(true)}>
               Stop checks
             </Pill>
           )}
         </div>
       )}
       {access.order && stopping && (
-        <div className="flex flex-wrap items-end gap-[8px]">
-          <label className="flex min-w-[200px] flex-1 flex-col gap-[4px] text-[12px] text-sh-text-3">
+        <div className="grid grid-cols-2 gap-[8px]">
+          <label className="col-span-2 flex flex-col gap-[4px] text-[12px] text-sh-text-3">
             Reason for stopping
-            <input value={reason} onChange={(e) => setReason(e.target.value)} className={FIELD} />
+            <input value={reason} onChange={(e) => setReason(e.target.value)} className={cn(FIELD, 'w-full')} />
           </label>
-          <Pill variant="primary" size="md" disabled={busy || reason.trim() === ''} onClick={() => act(() => stopChecks(encounterId, reason.trim()))}>
+          <Pill variant="primary" size="md" className="justify-center" disabled={busy || reason.trim() === ''} onClick={() => act(() => stopChecks(encounterId, reason.trim()))}>
             Stop
           </Pill>
-          <Pill variant="control" size="md" onClick={() => setStopping(false)}>
+          <Pill variant="control" size="md" className="justify-center" onClick={() => setStopping(false)}>
             Cancel
           </Pill>
         </div>
@@ -189,7 +190,7 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
   // Every entry is reviewed before it's saved: each item's score and the total, then Confirm and save or Go back.
   if (reviewing)
     return (
-      <section aria-label={`Review ${def.title}`} className="flex flex-col gap-[10px] rounded-[14px] bg-sh-inner px-[14px] py-[12px]">
+      <section aria-label={`Review ${def.title}`} className="flex flex-col gap-[12px] rounded-[14px] bg-sh-inner px-[14px] py-[12px]">
         <h3 className="text-[14px] font-semibold text-sh-text">Check before saving</h3>
         <dl className="flex flex-col gap-[4px] text-[14px]">
           {def.items.map((item) => {
@@ -229,7 +230,8 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
         return (
           <fieldset key={item.code}>
             <legend className="mb-[6px] text-[14px] text-sh-text">{item.label}</legend>
-            <div className="flex flex-wrap items-center gap-[6px]">
+            {/* Equal cells across the row; "Not testable" takes the last two, so its words fit at 320 px. */}
+            <div className="grid gap-[6px]" style={{ gridTemplateColumns: `repeat(${item.options.length + (item.notTestable ? 2 : 0)}, minmax(0, 1fr))` }}>
               {item.options.map((o) => {
                 const on = a !== undefined && 'value' in a && a.value === o.value
                 return (
@@ -239,7 +241,7 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
                     size="md"
                     aria-pressed={on}
                     title={o.label}
-                    className="min-w-[34px] justify-center px-[12px] tabular-nums"
+                    className="min-w-0 justify-center px-0 tabular-nums"
                     onClick={() => {
                       setUntestable((x) => ({ ...x, [item.code]: false }))
                       setAnswers((x) => ({ ...x, [item.code]: { value: o.value } }))
@@ -252,6 +254,7 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
               })}
               {item.notTestable && (
                 <Pill
+                  className="col-span-2 min-w-0 justify-center px-[8px]"
                   variant={(untestable[item.code] || (a !== undefined && 'notTestable' in a)) ? 'primary' : 'control'}
                   size="md"
                   aria-pressed={(untestable[item.code] || (a !== undefined && 'notTestable' in a))}
@@ -282,7 +285,8 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
                       return next
                     })
                   }
-                  className={FIELD}
+                  className={cn(FIELD, 'w-full')}
+                  style={{ gridColumn: '1 / -1' }}
                 >
                   <option value="">Reason…</option>
                   {Object.values(FlowsheetNotTestable).map((r) => (
