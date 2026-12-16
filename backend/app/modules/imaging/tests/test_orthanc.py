@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.core.errors import InternalError, NotFound, ServiceUnavailable
+from app.core.errors import InternalError, NotAcceptable, NotFound, ServiceUnavailable
 
 from .. import config, orthanc
 from .dicom_files import uid
@@ -118,7 +118,7 @@ def test_frames_in_a_format_the_store_cant_send_are_406(status: int) -> None:
     async def read() -> None:
         await _store(lambda r: httpx.Response(status)).frames(STUDY, SERIES, SOP, "1", "x")
 
-    with pytest.raises(orthanc.NotAcceptable):
+    with pytest.raises(NotAcceptable):
         run(read())
 
 
@@ -136,7 +136,7 @@ def test_frames_accept(header: str | None, expected: str) -> None:
 
 @pytest.mark.parametrize("header", ["application/json", "image/png", "multipart/related;\r\nX: y"])
 def test_frames_accept_refuses_other_types(header: str) -> None:
-    with pytest.raises(orthanc.NotAcceptable):
+    with pytest.raises(NotAcceptable):
         orthanc.frames_accept(header)
 
 

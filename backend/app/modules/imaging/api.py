@@ -1,18 +1,11 @@
 """Imaging API (D132; contracts/openapi/modules/imaging.yaml, inventory #346-353). Each route's
 operation_id is the contract's operationId; the permission (`require`) is the first dependency.
 
-**Not mounted yet.** Core mounts `app/modules/<name>/api.py` by folder (core/routing.py); this file
-is `routes.py` until its three dependencies are on main: core's `imaging-studies:read|import|
-entered-in-error` permissions and the two problem codes (Thulasi), the `ImagingStudy` table and
-its write helpers (Anand), and the Orthanc container with ORTHANC_URL (Thulasi). Then it becomes
-`api.py` in one rename, and core's startup check (`route_problems`) holds every route to its
-contract operation. `require()` refuses an unknown permission at import, which is why it can't be
-imported in the app before core knows the permissions; the tests add them for themselves.
-
 The DICOMweb routes answer DICOM JSON or `multipart/related` from the image store, rewritten so no
 store address leaves the API (orthanc.py). **They log nothing about the request:** the path below
-`/dicomweb/` holds UIDs (D13); uvicorn's and nginx's access logs must leave it out (asked of
-Thulasi on #85). The pieces from other owners are FastAPI dependencies, so the tests replace them.
+`/dicomweb/` holds UIDs (D13), which core's and nginx's access logs leave out. They take core's
+per-user viewer limit (``imaging_viewer_limit``). The pieces from other owners are FastAPI
+dependencies, so the tests replace them.
 """
 
 from __future__ import annotations
@@ -29,6 +22,7 @@ from app.core import access as core_access
 from app.core.deps import CurrentUser, require, tenant_db
 from app.core.errors import NotFound, ServiceUnavailable
 from app.core.long_running import accepted
+from app.core.user_limits import imaging_viewer_limit
 
 from . import orthanc, schemas, service
 from .config import orthanc_settings
@@ -115,6 +109,8 @@ Limit = Annotated[int, Query(ge=1, le=100)]
 Cursor = Annotated[str | None, Query(max_length=512, pattern=r"^[A-Za-z0-9_-]+$")]
 
 ReadUser = Annotated[CurrentUser, Depends(require("imaging-studies:read"))]
+#: A viewer asks for hundreds of frames; core's limit for it is per user, not per address.
+VIEWER = [Depends(imaging_viewer_limit)]
 
 
 @router.get(STUDIES, operation_id="listPatientImagingStudies",
@@ -177,7 +173,8 @@ def _dicom_json(body: bytes) -> Response:
     return Response(content=body, media_type=DICOM_JSON)
 
 
-@router.get(DICOMWEB, operation_id="searchDicomwebStudies", response_class=Response)
+@router.get(DICOMWEB, operation_id="searchDicomwebStudies", response_class=Response,
+            dependencies=VIEWER)
 async def search_dicomweb_studies(
     user: ReadUser, study_id: StudyId, db: DB, repo: Repo, check: Check, store: Store,
     cache_: Viewings,
@@ -193,7 +190,8 @@ async def search_dicomweb_studies(
     return _dicom_json(orthanc.assert_no_store_address(rewritten, store.host))
 
 
-@router.get(SERIES, operation_id="searchDicomwebSeries", response_class=Response)
+@router.get(SERIES, operation_id="searchDicomwebSeries", response_class=Response,
+            dependencies=VIEWER)
 async def search_dicomweb_series(
     user: ReadUser, study_id: StudyId, study_uid: StudyUid, db: DB, repo: Repo, check: Check,
     store: Store, cache_: Viewings,
@@ -205,7 +203,8 @@ async def search_dicomweb_series(
     return _dicom_json(orthanc.assert_no_store_address(rewritten, store.host))
 
 
-@router.get(METADATA, operation_id="retrieveDicomwebSeriesMetadata", response_class=Response)
+@router.get(METADATA, operation_id="retrieveDicomwebSeriesMetadata", response_class=Response,
+            dependencies=VIEWER)
 async def retrieve_dicomweb_series_metadata(
     user: ReadUser, study_id: StudyId, study_uid: StudyUid, series_uid: SeriesUid, db: DB,
     repo: Repo, check: Check, store: Store, cache_: Viewings,
@@ -218,7 +217,8 @@ async def retrieve_dicomweb_series_metadata(
     return _dicom_json(orthanc.assert_no_store_address(rewritten, store.host))
 
 
-@router.get(FRAMES, operation_id="retrieveDicomwebFrames", response_class=StreamingResponse)
+@router.get(FRAMES, operation_id="retrieveDicomwebFrames", response_class=StreamingResponse,
+            dependencies=VIEWER)
 async def retrieve_dicomweb_frames(
     user: ReadUser, study_id: StudyId, study_uid: StudyUid, series_uid: SeriesUid,
     sop_uid: SopUid, frame_list: FrameList, db: DB, repo: Repo, check: Check, store: Store,

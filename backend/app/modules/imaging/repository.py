@@ -1,23 +1,13 @@
 """Data access for imaging studies (D132), behind Protocols so the tests use fakes.
 
-**Waiting for Anand's migration.** The `ImagingStudy` table is Anand's (`clinical.imaging_study`,
-FHIR-shaped; the exact columns are asked on #85). The reads below are written against the
-columns proposed there; the two writes go through his `app.db` helpers (an `ImagingStudy` with its
-Provenance; entered-in-error with its Provenance), which don't exist yet, so they raise until
-they land. The routes are not mounted until then (routes.py).
+The table is Anand's (`clinical.imaging_study`, migration 0042, #667) and so are both writes:
+``app.db.imaging_studies`` records an import with its source files and its Provenance, and marks a
+study entered in error with its Provenance. The reads below are this module's.
 
-Proposed columns of `clinical.imaging_study` (#85): id, tenant_id, subject_patient_id,
-facility_id (NOT NULL), status (`available` | `entered-in-error`), store_study_instance_uid
-(NOT NULL, unique), original_study_instance_uid (NOT NULL; unique per clinic among live studies),
-modalities varchar(16)[], description, started, number_of_series, number_of_instances,
-diagnostic_report_id, imported_by_user_id, imported_at, mismatch_reason, attribution jsonb,
-meta_version_id; and `clinical.imaging_study_source_file` (imaging_study_id, binary_object_id).
-
-**The viewing** is proven by the audit trail itself: ``viewing_opened`` looks for this user's
-successful `getImagingStudy` row for this study (core writes it from x-audit: entity
-`imaging-studies`, action `read`) in the last four hours. shri_app may read `audit_event` (D23);
-the query uses the `ix_audit_event_entity` index. No other table holds viewings, so nothing can
-open one without its audit row.
+**The viewing** is proven by the audit trail itself: ``viewing_open`` asks core whether this user's
+own successful, audited `getImagingStudy` of this study is recent enough (``audit.read_recently``;
+entity `imaging-studies`). No other table holds viewings, so nothing can open one without its
+audit row.
 """
 
 from __future__ import annotations
@@ -31,6 +21,11 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import audit
+from app.core.deps import CurrentUser
+from app.db import imaging_studies as store
+from app.db.fhir_store import Reason
 
 from ..files import crypto as file_crypto_module
 from ..files import service as files_service
@@ -114,13 +109,16 @@ class ImagingRepository(Protocol):
 
     async def facility_time_zone(self, db: AsyncSession, facility_id: UUID) -> str | None: ...
 
-    async def viewing_opened(self, db: AsyncSession, user_id: UUID, study_id: UUID,
-                             since: datetime) -> datetime | None:
-        """When this user last opened this study (its successful `getImagingStudy` audit
-        row) after ``since``, or None."""
+    async def viewing_open(self, db: AsyncSession, user: CurrentUser, study_id: UUID,
+                           within_s: int) -> bool:
+        """Whether this user opened this study (its successful `getImagingStudy` audit row) at
+        most ``within_s`` seconds ago."""
         ...
 
-    async def insert(self, db: AsyncSession, new: NewStudy, user_id: UUID) -> StudyRow: ...
+    async def insert(self, db: AsyncSession, new: NewStudy) -> StudyRow:
+        """The study, its source files and its Provenance, imported by the session's user.
+        ``DuplicateImagingStudy`` when another import of it got there first."""
+        ...
 
     async def mark_entered_in_error(self, db: AsyncSession, study_id: UUID, reason: str
                                     ) -> StudyRow: ...
@@ -178,12 +176,6 @@ WHERE r.id = :report AND r.subject_patient_id = :patient
                  AND c.category_code = 'RAD')
 """)
 _TIME_ZONE = text("SELECT timezone FROM admin.facility WHERE id = :id")
-_VIEWING = text("""
-SELECT max(recorded_at) FROM audit.audit_event
-WHERE entity_type = 'imaging-studies' AND entity_id = :study
-  AND actor_user_id = :user AND action::text = 'read' AND outcome::text = 'success'
-  AND recorded_at > :since
-""")
 V2_0074 = "http://terminology.hl7.org/CodeSystem/v2-0074"
 
 
@@ -228,26 +220,39 @@ class SqlImagingRepository:
         value = (await db.execute(_TIME_ZONE, {"id": facility_id})).scalar_one_or_none()
         return str(value) if value else None
 
-    async def viewing_opened(self, db: AsyncSession, user_id: UUID, study_id: UUID,
-                             since: datetime) -> datetime | None:
-        opened = (await db.execute(_VIEWING, {"study": str(study_id), "user": user_id,
-                                              "since": since})).scalar_one()
-        return opened if isinstance(opened, datetime) else None
+    async def viewing_open(self, db: AsyncSession, user: CurrentUser, study_id: UUID,
+                           within_s: int) -> bool:
+        return await audit.read_recently(db, user, "imaging-studies", str(study_id), within_s)
 
-    async def insert(self, db: AsyncSession, new: NewStudy, user_id: UUID) -> StudyRow:
-        raise NotImplementedError("Needs Anand's ImagingStudy migration and write helper (#85)")
+    async def insert(self, db: AsyncSession, new: NewStudy) -> StudyRow:
+        written = await store.create_imaging_study(db, store.ImagingStudyIn(
+            id=new.id, patient_id=new.patient_id, facility_id=new.facility_id,
+            store_study_uid=new.store_study_uid, original_study_uid=new.original_study_uid,
+            source_file_ids=new.source_file_ids, modalities=new.modalities,
+            description=new.description, started_at=new.started_at,
+            series_count=new.series_count, instance_count=new.instance_count,
+            report_id=new.report_id, mismatch_reason=new.mismatch_reason))
+        return await self._written(db, written.id)
 
     async def mark_entered_in_error(self, db: AsyncSession, study_id: UUID, reason: str
                                     ) -> StudyRow:
-        raise NotImplementedError("Needs Anand's ImagingStudy migration and write helper (#85)")
+        await store.imaging_study_entered_in_error(db, study_id, Reason(text=reason))
+        return await self._written(db, study_id)
+
+    async def _written(self, db: AsyncSession, study_id: UUID) -> StudyRow:
+        row = await self.get(db, study_id)
+        if row is None:  # written in this transaction, under the same row security
+            raise LookupError("the imaging study just written can't be read back")
+        return row
 
 
 class ViewingCache:
     """This process's recent proofs of an open viewing, so a viewer's hundreds of frame requests
-    don't each read the audit table. Positive answers only, for at most ``seconds``, and never
-    past the viewing's own end; the chart check still runs on every request."""
+    don't each read the audit table. Positive answers only, for ``seconds``, and only of a viewing
+    with at least that long left, so it never outlives one; the chart check still runs on every
+    request."""
 
-    def __init__(self, seconds: float = 300.0, size: int = 10_000) -> None:
+    def __init__(self, seconds: int = 300, size: int = 10_000) -> None:
         self.seconds, self.size = seconds, size
         self._until: dict[tuple[UUID, UUID], float] = {}
 
@@ -260,13 +265,10 @@ class ViewingCache:
             return False
         return True
 
-    def remember(self, user_id: UUID, study_id: UUID, viewing_left_seconds: float) -> None:
-        if viewing_left_seconds <= 0:
-            return
+    def remember(self, user_id: UUID, study_id: UUID) -> None:
         if len(self._until) >= self.size:
             self._until.clear()
-        self._until[(user_id, study_id)] = time.monotonic() + min(self.seconds,
-                                                                   viewing_left_seconds)
+        self._until[(user_id, study_id)] = time.monotonic() + self.seconds
 
     def forget_study(self, study_id: UUID) -> None:
         for key in [k for k in self._until if k[1] == study_id]:

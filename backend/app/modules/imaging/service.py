@@ -9,7 +9,7 @@ care-team membership, D37). Lists cover the user's facilities only.
 row opens a four-hour viewing for that user and study. The DICOMweb routes are not audited one by
 one; each answers only when (1) the study is visible as above, checked on every request, (2) it
 is `available`, (3) the UID in the path is the row's store UID, and (4) the user has opened it in
-the last four hours (the audit row, repository.viewing_opened). Any failure of (2) to (4) is
+the last four hours (the audit row, repository.viewing_open). Any failure of (2) to (4) is
 the same `404` as an unknown study.
 
 **Import** (`createImagingStudyImport`), checked in this order before anything is stored:
@@ -57,6 +57,7 @@ from app.core.errors import (
 )
 from app.core.long_running import Operation, create_operation, finish_operation, problem_body
 from app.core.routing import API_PREFIX
+from app.db.imaging_studies import DuplicateImagingStudy
 
 from ..files.repository import FileRecord
 from ..patients.service import business_rule, decode_cursor, page
@@ -158,18 +159,18 @@ async def list_studies(db: AsyncSession, repo: ImagingRepository, check: ChartCh
 
 async def proxied_study(db: AsyncSession, repo: ImagingRepository, check: ChartCheck,
                         viewings: ViewingCache, user: CurrentUser, study_id: UUID,
-                        study_uid: str | None = None, now: datetime | None = None) -> StudyRow:
+                        study_uid: str | None = None) -> StudyRow:
     """The study a DICOMweb request may read, or 404 (403 for a restricted chart)."""
     row = await visible_study(db, repo, check, user, study_id)
     if row.status != "available" or (study_uid is not None and study_uid != row.store_study_uid):
         raise NotFound()
     if viewings.known(user.id, row.id):
         return row
-    now = now or datetime.now(UTC)
-    opened = await repo.viewing_opened(db, user.id, row.id, now - VIEWING)
-    if opened is None:
+    whole = int(VIEWING.total_seconds())
+    if await repo.viewing_open(db, user, row.id, whole - viewings.seconds):
+        viewings.remember(user.id, row.id)  # it stays open for longer than the cache holds it
+    elif not await repo.viewing_open(db, user, row.id, whole):
         raise NotFound()
-    viewings.remember(user.id, row.id, (opened + VIEWING - now).total_seconds())
     return row
 
 
@@ -366,7 +367,12 @@ async def _import(ctx: ImportContext, patient_id: UUID, facility_id: UUID,
         series_count=len({h.series_instance_uid for h in headers}),
         instance_count=len(headers), report_id=body.report_id,
         mismatch_reason=body.mismatch_reason, source_file_ids=tuple(body.file_ids))
-    return await ctx.repo.insert(ctx.db, new, ctx.user.id)
+    try:
+        return await ctx.repo.insert(ctx.db, new)
+    except DuplicateImagingStudy:  # the same study, imported by someone else meanwhile
+        raise ImportFailed("business-rule-violation",
+                           "This study was added to a chart while it was being imported."
+                           ) from None
 
 
 async def _stored_instances(store: ImageStore, study_uid: str) -> int:

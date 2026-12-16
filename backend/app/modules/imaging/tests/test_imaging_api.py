@@ -10,20 +10,20 @@ import uuid
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from types import ModuleType
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.core.deps import CLINIC_B, DEV_USERS, FACILITY_A, FACILITY_B
 from app.core.operations import route_problems
-from app.core.routing import API_PREFIX
+from app.core.user_limits import imaging_viewer_limit
 from app.main import create_app
 
-from .. import dicom, service
+from .. import api, dicom, service
 from .dicom_files import Spec, build, uid
 from .fakes import ORTHANC_HOST, FakeRepository, World
 
@@ -49,11 +49,14 @@ def _dicomweb(row: Any) -> str:
 
 
 # ----------------------------------------------------------------------------- the contract
-def test_routes_match_the_contract(routes: ModuleType) -> None:
+def test_routes_match_the_contract() -> None:
     application: FastAPI = create_app(Settings(environment="test", auth_mode="dev_header"))
-    application.include_router(routes.router, prefix=API_PREFIX)
-    imaging = [p for p in route_problems(application) if "imaging" in p]
-    assert imaging == []
+    assert [p for p in route_problems(application) if "imaging" in p] == []
+    mounted = {r.operation_id for r in api.router.routes if isinstance(r, APIRoute)}
+    assert mounted == {"listPatientImagingStudies", "createImagingStudyImport", "getImagingStudy",
+                       "markImagingStudyEnteredInError", "searchDicomwebStudies",
+                       "searchDicomwebSeries", "retrieveDicomwebSeriesMetadata",
+                       "retrieveDicomwebFrames"}
 
 
 # ------------------------------------------------------------------------------------ list
@@ -289,8 +292,8 @@ def test_import_stores_the_study_under_new_uids(as_user: Client, world: World,
     assert body["kind"] == "imaging.import" and body["status"] == "succeeded"
     assert body["result"]["type"] == "imaging-study"
 
-    new, by = fake_repo.inserted[0]
-    assert str(new.id) == body["result"]["id"] and by == FD.id
+    new = fake_repo.inserted[0]
+    assert str(new.id) == body["result"]["id"]
     assert new.original_study_uid == STUDY and new.store_study_uid != STUDY
     assert len(new.store_study_uid) == len(STUDY)
     assert (new.series_count, new.instance_count, new.modalities) == (1, 2, ("CT",))
@@ -329,7 +332,7 @@ def test_import_refuses_a_mismatch_without_a_reason(as_user: Client, world: Worl
     assert confirmed.status_code == 202 and confirmed.json()["status"] == "succeeded"
     assert world.audit_reasons == [
         "Patient mismatch confirmed: Outside study; name and date of birth checked."]
-    assert (fake_repo.inserted[0][0].mismatch_reason or "").startswith("Outside study")
+    assert (fake_repo.inserted[0].mismatch_reason or "").startswith("Outside study")
 
 
 def test_import_missing_patient_fields_are_a_mismatch(as_user: Client, world: World) -> None:
@@ -462,3 +465,34 @@ def test_import_fails_if_the_store_files_an_instance_elsewhere(
     body = _import(as_user, patient, fileIds=_study_files(world)).json()
     assert body["status"] == "failed" and body["error"]["code"] == "business-rule-violation"
     assert not fake_repo.inserted
+
+
+def test_a_study_added_while_it_was_imported_fails_the_operation(
+        as_user: Client, world: World, fake_repo: FakeRepository, operations: list[Any]) -> None:
+    patient = world.patient()
+    fake_repo.duplicate_meanwhile = uuid.uuid4()
+    done = _import(as_user, patient, fileIds=_study_files(world))
+    assert done.status_code == 202, done.text
+    assert operations[-1].status == "failed"
+    assert operations[-1].error["code"] == "business-rule-violation"
+    assert str(fake_repo.duplicate_meanwhile) not in done.text  # it may be another chart's
+
+
+def test_the_proof_of_a_viewing_is_remembered_but_never_outlives_it(
+        as_user: Client, world: World) -> None:
+    _, row = _viewable(world)
+    _open(world, "md", row.id, ago=timedelta(hours=3, minutes=57))  # 3 minutes left
+    assert as_user("md").get(_dicomweb(row)).status_code == 200
+    _open(world, "md", row.id, ago=timedelta(hours=4, minutes=1))
+    assert as_user("md").get(_dicomweb(row)).status_code == 404  # not from the cache
+    _open(world, "md", row.id)
+    assert as_user("md").get(_dicomweb(row)).status_code == 200
+    world.viewings.clear()
+    assert as_user("md").get(_dicomweb(row)).status_code == 200  # the cache, for 5 minutes
+
+
+def test_the_viewer_has_cores_per_user_limit() -> None:
+    limited = {r.operation_id for r in api.router.routes if isinstance(r, APIRoute)
+               and any(d.dependency is imaging_viewer_limit for d in r.dependencies)}
+    assert limited == {"searchDicomwebStudies", "searchDicomwebSeries",
+                       "retrieveDicomwebSeriesMetadata", "retrieveDicomwebFrames"}
