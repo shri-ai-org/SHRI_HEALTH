@@ -103,18 +103,25 @@ describe('the next-check timer', () => {
 })
 
 describe('the stroke flowsheet panel', () => {
-  it('shows the timer and saves all items at once with the live total', async () => {
+  it('shows the timer, reviews every item and the total, and saves all at once on Confirm and save', async () => {
     api.recordFlowsheetEntry.mockResolvedValue({ status: 201, data: {} })
     const id = visit()
     await show(id)
     expect(screen.getByRole('status').textContent).toContain('Next check due in 20 min')
-    const save = () => screen.getByRole('button', { name: 'Save NIHSS' }) as HTMLButtonElement
-    expect(save().disabled).toBe(true)
+    const review = () => screen.getByRole('button', { name: 'Review NIHSS' }) as HTMLButtonElement
+    expect(review().disabled).toBe(true)
     await act(async () => fireEvent.click(within('Mock item A').querySelectorAll('button')[2]!))
     expect(screen.getByText(/1 to score/)).toBeTruthy()
     await act(async () => fireEvent.change(screen.getByRole('combobox', { name: 'Mock item B: not testable' }), { target: { value: 'intubated' } }))
     expect(screen.getByText('2, 1 not testable')).toBeTruthy()
-    await tap('Save NIHSS')
+    await tap('Review NIHSS')
+    // Nothing is saved until the review is confirmed.
+    expect(api.recordFlowsheetEntry).not.toHaveBeenCalled()
+    const summary = screen.getByRole('region', { name: 'Review NIHSS' }).textContent
+    expect(summary).toContain('Mock item A2')
+    expect(summary).toContain('Not testable (intubated)')
+    expect(summary).toContain('Total2, 1 not testable')
+    await tap('Confirm and save')
     expect(api.recordFlowsheetEntry).toHaveBeenCalledWith(
       id,
       {
@@ -151,7 +158,7 @@ describe('the stroke flowsheet panel', () => {
     await show(visit({ status: 'overdue' }), RN)
     expect(screen.queryByRole('button', { name: 'Change interval' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Stop checks' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Save NIHSS' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Review NIHSS' })).toBeTruthy()
   })
 
   it('says plainly when the role may not act (403)', async () => {
@@ -166,12 +173,24 @@ describe('the stroke flowsheet panel', () => {
     await show(visit())
     await tap('GCS')
     expect(screen.getByText(/GCS item list is waiting for clinical confirmation/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Save GCS' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Review GCS' })).toBeNull()
   })
 
   it('shows nothing with the flag off', async () => {
     vi.stubEnv('VITE_FEATURE_VISIT_WORKSPACE', '')
     await show(visit())
     expect(screen.queryByText('Stroke flowsheet')).toBeNull()
+  })
+
+  it('Go back returns to the scores as they were, and nothing is saved', async () => {
+    await show(visit())
+    await act(async () => fireEvent.click(within('Mock item A').querySelectorAll('button')[1]!))
+    await act(async () => fireEvent.click(within('Mock item B').querySelectorAll('button')[3]!))
+    await tap('Review NIHSS')
+    await tap('Go back')
+    expect(screen.queryByRole('region', { name: 'Review NIHSS' })).toBeNull()
+    expect(within('Mock item A').querySelectorAll('button')[1]!.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('4')).toBeTruthy()
+    expect(api.recordFlowsheetEntry).not.toHaveBeenCalled()
   })
 })

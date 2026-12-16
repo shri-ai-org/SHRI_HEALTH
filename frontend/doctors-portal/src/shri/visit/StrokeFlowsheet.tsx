@@ -1,7 +1,7 @@
 /**
  * W8: the stroke flowsheet panel for the visit workspace's right rail (#85, 7758807707). Part F1:
  * the next-check timer, setting or stopping the checks (MD and APP), and quick entry with a live
- * total. Part F2 adds the trend and the history with corrections. Not mounted yet: the visit page
+ * total and a review step before anything is saved (#85, 7759991689). Part F2 adds the trend and the history with corrections. Not mounted yet: the visit page
  * mounts it in its rail (wiring B2), behind VITE_FEATURE_VISIT_WORKSPACE.
  */
 import { Activity, ClipboardCheck, Timer } from 'lucide-react'
@@ -47,7 +47,7 @@ export function StrokeFlowsheet({ encounterId, definitions = FLOWSHEET_DEFINITIO
   if (!visitWorkspaceOn()) return null
   const def = definitions.find((d) => d.kind === kind) ?? definitions[0]!
   return (
-    <Card title="Stroke flowsheet" titleSize="sm" className="flex flex-col gap-[16px]">
+    <Card title="Stroke flowsheet" titleSize="sm" headerClassName="mb-0" className="gap-[16px]">
       <NextCheck encounterId={encounterId} access={access} />
       <div role="group" aria-label="Score" className="flex gap-[8px]">
         {definitions.map((d) => (
@@ -116,7 +116,7 @@ function NextCheck({ encounterId, access }: { encounterId: string; access: Flows
             {running ? 'Change interval' : 'Start checks'}
           </Pill>
           {running && !stopping && (
-            <Pill variant="ghost" size="md" disabled={busy} onClick={() => setStopping(true)}>
+            <Pill variant="control" size="md" disabled={busy} onClick={() => setStopping(true)}>
               Stop checks
             </Pill>
           )}
@@ -153,6 +153,7 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
   const [answers, setAnswers] = useState<Record<string, Answer>>({})
   const [message, setMessage] = useState<{ tone: 'ok' | 'err'; text: string }>()
   const [busy, setBusy] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
   if (def.items.length === 0)
     return <EmptyState compact icon={ClipboardCheck} why={`The ${def.title} item list is waiting for clinical confirmation. Nothing can be scored here yet.`} />
   if (!access.enter) return <p className="text-[13px] text-sh-text-2">Your role can view the checks but not record them.</p>
@@ -164,9 +165,46 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
     setBusy(false)
     if (res.ok) {
       setAnswers({})
+      setReviewing(false)
       setMessage({ tone: 'ok', text: `${def.title} saved: ${totalLabel(t)}.` })
     } else setMessage({ tone: 'err', text: res.message })
   }
+
+  // Every entry is reviewed before it's saved: each item's score and the total, then Confirm and save or Go back.
+  if (reviewing)
+    return (
+      <section aria-label={`Review ${def.title}`} className="flex flex-col gap-[10px] rounded-[14px] bg-sh-inner px-[14px] py-[12px]">
+        <h3 className="text-[14px] font-semibold text-sh-text">Check before saving</h3>
+        <dl className="flex flex-col gap-[4px] text-[13px]">
+          {def.items.map((item) => {
+            const a = answers[item.code]!
+            return (
+              <div key={item.code} className="flex justify-between gap-[12px]">
+                <dt className="text-sh-text-2">{item.label}</dt>
+                <dd className="font-medium tabular-nums text-sh-text">{'value' in a ? a.value : `Not testable (${reasonLabel(a.notTestable).toLowerCase()})`}</dd>
+              </div>
+            )
+          })}
+          <div className="mt-[4px] flex justify-between gap-[12px] border-t border-sh-line pt-[6px]">
+            <dt className="font-semibold text-sh-text">Total</dt>
+            <dd className="font-semibold tabular-nums text-sh-text">{totalLabel(t)}</dd>
+          </div>
+        </dl>
+        <div className="flex flex-wrap gap-[8px]">
+          <Pill variant="primary" size="md" disabled={busy} onClick={save}>
+            Confirm and save
+          </Pill>
+          <Pill variant="control" size="md" disabled={busy} onClick={() => setReviewing(false)}>
+            Go back
+          </Pill>
+        </div>
+        {message?.tone === 'err' && (
+          <p role="alert" className="text-[13px] text-sh-crit-fg">
+            {message.text}
+          </p>
+        )}
+      </section>
+    )
 
   return (
     <div className="flex flex-col gap-[12px]">
@@ -227,8 +265,17 @@ function QuickEntry({ encounterId, def, access }: { encounterId: string; def: Fl
           Total <strong className="font-semibold tabular-nums">{totalLabel(t)}</strong>
           {!t.allAnswered && <span className="text-sh-text-2"> · {def.items.filter((i) => !answers[i.code]).length} to score</span>}
         </span>
-        <Pill variant="primary" size="md" className="ml-auto" disabled={busy || !t.allAnswered} onClick={save}>
-          Save {def.title}
+        <Pill
+          variant="primary"
+          size="md"
+          className="ml-auto"
+          disabled={!t.allAnswered}
+          onClick={() => {
+            setMessage(undefined)
+            setReviewing(true)
+          }}
+        >
+          Review {def.title}
         </Pill>
       </div>
       {message && (
