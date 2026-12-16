@@ -95,10 +95,9 @@ def _allowed(word: str) -> int:
     return 0 if len(word) < 4 else 1 if len(word) < 6 else 2
 
 
-def _word_slips(word: str, name: str) -> int | None:
+def _word_slips(word: str, name: str, allowed: int) -> int | None:
     """The fewest slips between ``word`` and a start of ``name`` about as long as it (or the
     whole name), or None when too many."""
-    allowed = _allowed(word)
     if name.startswith(word):
         return 0
     if not allowed or len(name) < len(word) - allowed:
@@ -133,11 +132,14 @@ def _date_slips(typed: date, born: date) -> int | None:
     return 1 if turned or _digit_slip(f"{typed:%Y%m%d}", f"{born:%Y%m%d}") else None
 
 
-def _readings(words: Sequence[str]) -> Iterator[tuple[str, ...]]:
-    """The words as typed, and with one space taken out (``mc donald``)."""
-    yield tuple(words)
+def _readings(words: Sequence[str]) -> Iterator[list[tuple[str, int]]]:
+    """Each word with the slips it may have: as typed, and with one space taken out (``mc
+    donald``). A joined word is already a guess, so it may have one slip at most."""
+    each = [(w, _allowed(w)) for w in words]
+    yield each
     for i in range(len(words) - 1):
-        yield (*words[:i], words[i] + words[i + 1], *words[i + 2:])
+        joined = words[i] + words[i + 1]
+        yield [*each[:i], (joined, min(1, _allowed(joined))), *each[i + 2:]]
 
 
 def _names_slips(words: Sequence[str], who: Candidate) -> int | None:
@@ -149,8 +151,8 @@ def _names_slips(words: Sequence[str], who: Candidate) -> int | None:
     best: int | None = None
     for reading in _readings([f for f in map(fold, words) if f]):
         total = 0
-        for word in reading:
-            near = [s for p in parts if (s := _word_slips(word, p)) is not None]
+        for word, allowed in reading:
+            near = [s for p in parts if (s := _word_slips(word, p, allowed)) is not None]
             if not near and not fold(who.mrn).startswith(word):
                 break
             total += min(near, default=0)

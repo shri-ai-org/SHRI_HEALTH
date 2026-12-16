@@ -52,7 +52,7 @@ def test_part_of_a_number_is_never_a_phone(query: str) -> None:
     ("thomp", 0), ("tompso", 1),  # the start of a name, with a slip
     ("lida", 1), ("linda thmpson", 1), ("lnida tompson", 2),
     ("obrien", 0), ("O'Brian", 1), ("o brien", 0), ("lindathompson", 0), ("thom pson", 0),
-    ("thommppson", 2), ("thomson sj-000123", 1)])
+    ("thom psan", 1), ("thommppson", 2), ("thomson sj-000123", 1)])
 def test_names_with_slips(query: str, expected: int) -> None:
     assert near(query) == expected
 
