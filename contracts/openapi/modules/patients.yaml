@@ -14,8 +14,9 @@ paths:
       summary: Search patients
       description: 'Finds patients by name, date of birth, phone or identifier (inventory #28). Criteria go in the body, never
         in the URL (D13, ADR-0005). A search box sends `query` from the first letter typed (D117): every word matches the
-        start of a name or of the MRN. Phone is an exact match on the full number. Restricted patients appear with summary
-        fields only and `restricted: true`. At most 50 per page. Every search is audited with the patients it returned.'
+        start of a name or of the MRN. Phone is an exact match on the full number. **When nobody matches as typed, the first
+        page holds near spellings instead, at most 5, with `closeMatches: true`** (#635 W15). Restricted patients appear with
+        summary fields only and `restricted: true`. At most 50 per page. Every search is audited with the patients it returned.'
       tags:
       - patients
       x-owner: vimal
@@ -86,6 +87,22 @@ paths:
                       phoneLast4: '0123'
                       restricted: false
                       active: true
+                near-spellings:
+                  summary: "Nobody matched as typed (Kulhman72): near spellings"
+                  value:
+                    items:
+                    - id: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      name:
+                        given:
+                        - Ramona980
+                        family: Kuhlman72
+                      birthDate: 1984-07-19
+                      gender: female
+                      mrn: TEST-000123
+                      phoneLast4: "0123"
+                      restricted: false
+                      active: true
+                    closeMatches: true
         '400':
           $ref: ../components/responses/BadRequest.yaml
           description: 400. `malformed-request` (the body is not parseable JSON); `invalid-cursor` (the cursor is expired
@@ -4252,6 +4269,11 @@ components:
           $ref: ../components/schemas/Cursor.yaml
           description: Cursor for the next page. Absent on the last page.
           x-phi: none
+        closeMatches:
+          type: boolean
+          description: 'Present and true when nobody matched what was typed and these are near spellings, the nearest first
+            (#635 W15): show "No exact match. Did you mean:" above them. Never set for an exact match, nor with a next page.'
+          x-phi: none
     HistorySearchCondition:
       description: A diagnosis or problem, by ICD-10-CM code (D125). It matches the patient's **active problem-list entries**
         and the **diagnoses of finished visits**; entered-in-error records never count.
@@ -4497,7 +4519,11 @@ components:
               description: 'What the user typed in a search box, from one letter (D117). Split at spaces; every word must
                 match the start of one of the patient''s names (first, middle, last, preferred or previous) or the start of
                 the MRN, ignoring case, as literal text (no wildcards). Enough on its own; results are ordered by last name,
-                then first name. Not a phone search: give the full `phone` for that.'
+                then first name. It may also hold a date of birth in the usual US forms (`7/19/1984`, `07-19-84`, `Jul 19
+                1984`) and a full phone number with any spaces or dashes; each must match too. A date alone finds nobody.
+                **When nobody matches, near spellings count:** one slip in a word of 4 or 5 letters, two in a longer one (a
+                letter missing, added, wrong or swapped); case, accents, apostrophes and a space inside a name never count.
+                A date or phone with one wrong digit counts only beside a name that matches. Never part of a phone number.'
               x-phi: identifier
             family:
               type: string

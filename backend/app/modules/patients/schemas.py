@@ -224,6 +224,8 @@ class PatientSummary(Out):
 
 class PatientSummaryList(Out):
     items: list[PatientSummary]
+    #: True when nobody matched as typed and these are near spellings (#635 W15).
+    close_matches: bool | None = None
     next_cursor: str | None = None
 
 
