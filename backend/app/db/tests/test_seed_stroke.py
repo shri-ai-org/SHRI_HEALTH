@@ -316,6 +316,37 @@ def test_a_dated_image_goes_on_its_one_report_and_the_other_ct_stays_text(
 
 @SKIP_WITHOUT_DATABASE
 @pytest.mark.db
+def test_the_server_check_counts_lorraines_three_ct_images(
+        seeded: None, admin_engine: Engine) -> None:
+    """Friday's images (#85 7767364505) go on Lorraine's 2021 head CT, a stroke report; the
+    server check counts them with the history patients' (``IMAGES``, 22:3). Synthetic files,
+    attached here and rolled back."""
+    from app.db.tools import server_check as sc
+    [k] = [k for k, p, s in stroke.scan_ids() if p.chart.person.n == LORRAINE
+           and s.code == stroke.CT_HEAD and s.done[0] == dt.date(2021, 6, 21)]
+    [line] = [c for c in sc.demo_checks(demo.DEMO_DAY) if c.name.startswith("real images")]
+    with admin_engine.connect() as c:
+        for i in range(3):
+            file_id = sid(99, 900 + i)          # a kind no seed row uses; rolled back below
+            c.execute(text(
+                "INSERT INTO admin.binary_object (id, tenant_id, bucket, storage_key, "
+                "content_type, size_bytes, sha256, purpose, state, scan_status, "
+                "wrapped_data_key) VALUES (:i, :t, 'clean', :k, 'image/png', 10, :h, "
+                "'imaging', 'clean', 'pending', 'vault:v1:test-wrapped-key')"),
+                {"i": file_id, "t": CLINIC_A, "k": f"{CLINIC_A}/{file_id}", "h": "e" * 64})
+            c.execute(text(
+                "INSERT INTO clinical.diagnostic_report_presented_form (id, tenant_id, "
+                "diagnostic_report_id, binary_object_id, content_type, title) VALUES "
+                "(:f, :t, :r, :b, 'image/png', 'Head CT (synthetic test image)')"),
+                {"f": sid(99, 950 + i), "t": CLINIC_A, "r": sid(cohort.COHORT_REPORT, k),
+                 "b": file_id})
+        [(_, value)] = sc.run(c, [line])
+        c.rollback()
+    assert value is not None and "22:3" in value.split()
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
 def test_geralds_chart_is_written_once_text_only_and_reviewed(
         seeded: None, migrator_engine: Engine, admin_engine: Engine) -> None:
     g = _gerald()
