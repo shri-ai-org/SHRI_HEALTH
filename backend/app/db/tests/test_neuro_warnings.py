@@ -69,9 +69,9 @@ async def test_a_warning_implicates_the_best_and_the_latest_score(
 async def test_warnings_that_cannot_be_raised(database: Database,
                                               clinic: dict[str, Any]) -> None:
     patient, visit = await _visit(database, clinic)
-    _, other_visit = await _visit(database, clinic)
+    other, other_visit = await _visit(database, clinic)
     best, latest = await _scores(database, clinic, patient.id, visit.id, 6, 10)
-    [elsewhere] = await _scores(database, clinic, patient.id, other_visit.id, 12)
+    [elsewhere] = await _scores(database, clinic, other.id, other_visit.id, 12)
     async with session(database, clinic) as s:
         gcs = await STORE.record_assessment(s, patient.id, visit.id, GCS, GCS_ITEMS,
                                             effective_at=NOW)
@@ -108,8 +108,9 @@ async def test_a_warning_is_acknowledged_once_and_withdrawn_but_kept(
         seen = await acknowledge_neuro_warning(s, first.id)
         await s.commit()
     async with session(database, clinic) as s:
-        with pytest.raises(fs.InvalidTransition, match="acknowledged"):
+        with pytest.raises(fs.InvalidTransition) as twice:
             await acknowledge_neuro_warning(s, first.id)
+    assert twice.value.current_state == "acknowledged"
     mitigation = _rows(admin_engine, "SELECT action_text, ext_reason, author_practitioner_id, "
                        "date FROM clinical.detected_issue_mitigation WHERE "
                        "detected_issue_id = :d", d=first.id)
@@ -122,12 +123,13 @@ async def test_a_warning_is_acknowledged_once_and_withdrawn_but_kept(
     assert gone.version > seen.version
     for w in (first, second):
         async with session(database, clinic) as s:
-            with pytest.raises(fs.InvalidTransition, match="withdrawn"):
+            with pytest.raises(fs.InvalidTransition) as again:
                 await withdraw_neuro_warning(s, w.id)
-        async with session(database, clinic) as s:
-            if w is second:
-                with pytest.raises(fs.InvalidTransition, match="withdrawn"):
-                    await acknowledge_neuro_warning(s, w.id)
+        assert again.value.current_state == "withdrawn"
+    async with session(database, clinic) as s:
+        with pytest.raises(fs.InvalidTransition) as late:
+            await acknowledge_neuro_warning(s, second.id)
+    assert late.value.current_state == "withdrawn"
     async with session(database, clinic) as s:
         listed = await neuro_warnings(s, visit.id)
     assert {w.id for w in listed} == {first.id, second.id}         # both stay in the list
