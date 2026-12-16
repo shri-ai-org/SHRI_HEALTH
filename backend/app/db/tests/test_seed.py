@@ -92,7 +92,14 @@ def test_the_dev_users_see_their_practice_through_the_api_role(
         assert sorted(scalars("SELECT code FROM admin.appointment_type")) == [
             "ANNUAL", "FU", "NEW", "TELE-FU"]
         assert sorted(scalars("SELECT code FROM admin.note_template")) == [
-            "ANNUAL", "FOLLOW-UP", "NEW-VISIT", "SOAP"]
+            "ANNUAL", "FOLLOW-UP", "NEW-VISIT", "RADIOLOGY", "SOAP"]
+        assert scalars(
+            "SELECT t.note_type_loinc || ' ' || s.section_code || ' ' || s.title || ' ' || "
+            "s.is_required FROM admin.note_template_section s JOIN admin.note_template t "
+            "ON t.id = s.template_id WHERE t.code = 'RADIOLOGY' ORDER BY s.sequence") == [
+            "18748-4 55111-9 Exam true", "18748-4 18785-6 Reason for study false",
+            "18748-4 18834-2 Comparison false", "18748-4 18782-3 Findings true",
+            "18748-4 19005-8 Impression true"]                  # W13 (Vimal on #85)
         assert scalars(
             "SELECT s.title FROM admin.note_template_section s JOIN admin.note_template t "
             "ON t.id = s.template_id WHERE t.code = 'SOAP' ORDER BY s.sequence") == [

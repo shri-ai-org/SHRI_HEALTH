@@ -330,6 +330,16 @@ paths:
     $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1flowsheet-entries'
   /flowsheet-entries/{entryId}/entered-in-error:
     $ref: 'modules/encounters.yaml#/paths/~1flowsheet-entries~1{entryId}~1entered-in-error'
+  /flowsheet-entries/{entryId}/correct:
+    $ref: 'modules/encounters.yaml#/paths/~1flowsheet-entries~1{entryId}~1correct'
+  /flowsheet-entries/{entryId}/verify:
+    $ref: 'modules/encounters.yaml#/paths/~1flowsheet-entries~1{entryId}~1verify'
+  /encounters/{encounterId}/neuro-checks:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1neuro-checks'
+  /encounters/{encounterId}/neuro-checks/stop:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1neuro-checks~1stop'
+  /flowsheet-warnings/{warningId}/acknowledge:
+    $ref: 'modules/encounters.yaml#/paths/~1flowsheet-warnings~1{warningId}~1acknowledge'
   /patients/{patientId}/timeline:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1timeline'
   /patients/{patientId}/care-gaps:
@@ -444,6 +454,10 @@ paths:
     $ref: 'modules/ai.yaml#/paths/~1ai~1visit-summaries~1{visitSummaryId}'
   /ai/visit-summaries/{visitSummaryId}/decision:
     $ref: 'modules/ai.yaml#/paths/~1ai~1visit-summaries~1{visitSummaryId}~1decision'
+  /ai/flowsheet-summaries:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1flowsheet-summaries'
+  /ai/flowsheet-summaries/{flowsheetSummaryId}:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1flowsheet-summaries~1{flowsheetSummaryId}'
   /ai/coding-suggestions:
     $ref: 'modules/ai.yaml#/paths/~1ai~1coding-suggestions'
   /ai/coding-suggestions/{codingSuggestionId}:

@@ -38,11 +38,12 @@ from app.db import timeline as db_timeline
 from app.db.fhir_store import SqlFhirStore
 from app.db.models import systems
 from app.modules.encounters import diagnoses_service as encounter_diagnoses
-from app.modules.encounters import notes_service
+from app.modules.encounters import flowsheets_service, notes_service
 from app.modules.encounters import service as encounters_service
 from app.modules.encounters.ai_drafts import EncounterNoteDrafts
 from app.modules.encounters.diagnoses_repository import SqlDiagnosisRepository
 from app.modules.encounters.diagnoses_schemas import DiagnosisCreate
+from app.modules.encounters.flowsheets_repository import SqlFlowsheetRepository
 from app.modules.encounters.notes_repository import SqlNoteRepository
 from app.modules.encounters.repository import EncounterHead, SqlEncounterRepository
 from app.modules.encounters.schemas import Coding
@@ -73,6 +74,7 @@ from . import chart_summaries as summaries
 from . import coding_suggestions as coding
 from . import differentials as ddx
 from . import drafts as rules
+from . import flowsheet_summaries as trends
 from . import history_translation as ht
 from . import morning_briefs as briefs
 from . import settings as ai_settings
@@ -96,6 +98,8 @@ from .schemas import (
     CodingSuggestionCreate,
     Differential,
     DifferentialCreate,
+    FlowsheetSummary,
+    FlowsheetSummaryCreate,
     LabTrend,
     LabTrendPoint,
     MorningBrief,
@@ -377,6 +381,22 @@ def differential_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
                         SourceRef("Composition", note.id), f"{note.title}, {section.title}"))
         return ddx.VisitChart(patient_id=visit.patient_id, visit=tuple(lines),
                               chart=await chart(db, user, visit.patient_id))
+
+    return read
+
+
+def trend_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]) -> trends.TrendReader:
+    """The visit's verified NIHSS and GCS totals (#635 W8), read as the clinician through the
+    encounters' service: never a pending one, and nothing else of the chart."""
+    async def read(db: AsyncSession, user: CurrentUser, encounter_id: UUID) -> trends.Trend:
+        if not user.can("vitals:read"):
+            raise Forbidden(code="permission-denied")
+        visit = (await encounters_service.get(db, SqlEncounterRepository(), check, user,
+                                              encounter_id)).value
+        entries = await flowsheets_service.verified_totals(
+            db, SqlFlowsheetRepository(), visit.patient_id, encounter_id, trends.MAX_ENTRIES)
+        return trends.Trend(visit.patient_id, visit.time_zone, tuple(
+            trends.VerifiedTotal(e.id, e.flowsheet, e.total, e.effective_at) for e in entries))
 
     return read
 
@@ -746,6 +766,7 @@ VisitReader = Annotated[summaries.VisitOf, Depends(visit_of)]
 IfMatch = Annotated[str | None, Header(alias="If-Match", max_length=128)]
 DayReader = Annotated[briefs.DayReader, Depends(day_reader)]
 DifferentialReader = Annotated[ddx.VisitReader, Depends(differential_reader)]
+FlowsheetTrend = Annotated[trends.TrendReader, Depends(trend_reader)]
 
 
 def coding_reader(visit: DifferentialReader) -> coding.CodingReader:
@@ -1001,6 +1022,31 @@ async def get_visit_summary(
     repo: Repo, check: Check, audit: Audit,
 ) -> VisitSummary:
     found = await visits_ai.get(db, repo, check, user, summary_id)
+    _audit(request, audit, [found.patient_id])
+    return found
+
+
+@router.post("/ai/flowsheet-summaries", operation_id="createFlowsheetSummary", status_code=202,
+             responses={202: {"description": "The operation (core's Operation)."}})
+async def create_flowsheet_summary(
+    user: Annotated[CurrentUser, Depends(require("chart-summaries:create"))],
+    body: FlowsheetSummaryCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
+    audit: Audit, trend: FlowsheetTrend,
+) -> JSONResponse:
+    """The stroke flowsheet's trend in words (#635 W8), from the verified scores only."""
+    operation = await trends.create(db, repo, ai_model, trend, user, body,
+                                    lambda ids: _audit(request, audit, ids))
+    return accepted(operation)
+
+
+@router.get("/ai/flowsheet-summaries/{flowsheetSummaryId}", operation_id="getFlowsheetSummary",
+            response_model=FlowsheetSummary, response_model_exclude_none=True)
+async def get_flowsheet_summary(
+    user: Annotated[CurrentUser, Depends(require("chart-summaries:read"))],
+    summary_id: Annotated[UUID, Path(alias="flowsheetSummaryId")], request: Request, db: DB,
+    repo: Repo, check: Check, audit: Audit,
+) -> FlowsheetSummary:
+    found = await trends.get(db, repo, check, user, summary_id)
     _audit(request, audit, [found.patient_id])
     return found
 

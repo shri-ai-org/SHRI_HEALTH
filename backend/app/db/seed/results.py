@@ -123,6 +123,9 @@ LOINC = {
     "43774-9": "US Kidney - bilateral",
     # the stroke patients' head imaging (seed/stroke.py; NLM's service, 14 Dec 2026)
     "30799-1": "CT Head WO contrast",
+    "36881-1": "MRA Head vessels WO contrast",
+    "6301-6": "INR in Platelet poor plasma by Coagulation assay",
+    "5902-2": "Prothrombin time (PT)",
     "37498-3": "CTA Head vessels and Neck vessels W contrast IV",
 }
 #: The clinical short name of each code, the CodeableConcept's `text`, which the screens show
@@ -188,6 +191,9 @@ SHORT = {
     "37699-6": "XR right foot, 3 views",
     "43774-9": "US kidneys, bilateral",
     "30799-1": "CT head without contrast",
+    "36881-1": "MR angiography, head",
+    "6301-6": "INR",
+    "5902-2": "Prothrombin time",
     "37498-3": "CT angiography, head and neck",
 }
 
@@ -225,6 +231,7 @@ RANGES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
     ("19926-5", ""): ("%", "70", None), ("20152-5", ""): ("%", "80", None),
     ("20155-8", ""): ("L", None, None), ("69970-2", ""): ("%", "70", None),
     ("19935-6", ""): ("L/min", None, None),
+    ("6301-6", ""): ("{INR}", "0.8", "1.2"), ("5902-2", ""): ("s", "11.0", "13.5"),
 }
 
 

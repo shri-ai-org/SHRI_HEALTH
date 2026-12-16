@@ -12,6 +12,17 @@
    "path": "/api/v1/pre-registrations/{preRegistrationId}/accept",
    "permission": "pre-registrations:accept"
   },
+  "acknowledgeFlowsheetWarning": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/flowsheet-warnings/{warningId}/acknowledge",
+   "permission": "flowsheet-warnings:acknowledge"
+  },
   "acknowledgeImagingAnalysis": {
    "audit": {
     "action": "E",
@@ -363,6 +374,17 @@
    "path": "/api/v1/files/{fileId}/complete",
    "permission": "files:create"
   },
+  "correctFlowsheetEntry": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/flowsheet-entries/{entryId}/correct",
+   "permission": "vitals:create"
+  },
   "cosignNote": {
    "audit": {
     "action": "E",
@@ -533,6 +555,17 @@
    "method": "POST",
    "path": "/api/v1/fee-schedules",
    "permission": "practice-setup:create"
+  },
+  "createFlowsheetSummary": {
+   "audit": {
+    "action": "C",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/flowsheet-summaries",
+   "permission": "chart-summaries:create"
   },
   "createHistorySearchTranslation": {
    "audit": {
@@ -1114,6 +1147,17 @@
    "path": "/api/v1/fee-schedules/{feeScheduleId}",
    "permission": "practice-setup:read"
   },
+  "getFlowsheetSummary": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/flowsheet-summaries/{flowsheetSummaryId}",
+   "permission": "chart-summaries:read"
+  },
   "getHistorySearchTranslation": {
    "audit": {
     "action": "R",
@@ -1216,6 +1260,17 @@
    "method": "GET",
    "path": "/api/v1/me/favorites",
    "permission": "favorites:read"
+  },
+  "getNeuroChecks": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/encounters/{encounterId}/neuro-checks",
+   "permission": "vitals:read"
   },
   "getNote": {
    "audit": {
@@ -3033,6 +3088,17 @@
    "path": "/api/v1/encounters/{encounterId}/follow-up",
    "permission": "encounters:update"
   },
+  "setNeuroChecks": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/neuro-checks",
+   "permission": "orders:sign-and-send"
+  },
   "setPreferredPharmacy": {
    "audit": {
     "action": "U",
@@ -3164,6 +3230,17 @@
    "method": "POST",
    "path": "/api/v1/appointments/{appointmentId}/video-visit",
    "permission": "video-visits:start"
+  },
+  "stopNeuroChecks": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/neuro-checks/stop",
+   "permission": "orders:sign-and-send"
   },
   "streamEvents": {
    "audit": {
@@ -3469,6 +3546,17 @@
    "method": "PATCH",
    "path": "/api/v1/me/todo-notes/{todoNoteId}",
    "permission": "todo-notes:update"
+  },
+  "verifyFlowsheetEntry": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/flowsheet-entries/{entryId}/verify",
+   "permission": "flowsheets:verify"
   },
   "withdrawFollowUpRequest": {
    "audit": {

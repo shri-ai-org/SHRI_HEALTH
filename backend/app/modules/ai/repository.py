@@ -159,6 +159,9 @@ class AIRepository(Protocol):
     async def suggestion(self, db: AsyncSession, suggestion_id: UUID, *, lock: bool = False
                          ) -> SuggestionHead | None: ...
 
+    async def latest_own(self, db: AsyncSession, user_id: UUID, encounter_id: UUID,
+                         target_resource_type: str) -> SuggestionHead | None: ...
+
     async def suggestion_views(self, db: AsyncSession, ids: Iterable[UUID]
                                ) -> dict[UUID, AiSuggestion]: ...
 
@@ -306,6 +309,14 @@ class SqlAIRepository:
             return None
         return _head(r)
 
+    async def latest_own(self, db: AsyncSession, user_id: UUID, encounter_id: UUID,
+                         target_resource_type: str) -> SuggestionHead | None:
+        """The user's newest suggestion of one target type at a visit (the flowsheet's trend
+        summary), or None."""
+        r = (await db.execute(_LATEST_OWN, {"user": user_id, "encounter": encounter_id,
+                                            "type": target_resource_type})).mappings().first()
+        return None if r is None else _head(r)
+
     async def siblings(self, db: AsyncSession, suggestion_id: UUID, target_resource_type: str
                        ) -> list[SuggestionHead]:
         """The suggestions of one target type made by the same request as the given one (a
@@ -410,6 +421,14 @@ JOIN admin.ai_request r ON r.id = s.ai_request_id
 WHERE s.ai_request_id = (SELECT ai_request_id FROM admin.ai_suggestion WHERE id = :id)
   AND s.target_resource_type = :type
 ORDER BY CAST(s.content ->> 'sequence' AS integer), s.id
+""")
+_LATEST_OWN = text("""
+SELECT s.id, s.feature, s.target_resource_type, s.target_id, s.patient_id, s.encounter_id,
+       s.content, s.decision, r.user_id
+FROM admin.ai_suggestion s
+JOIN admin.ai_request r ON r.id = s.ai_request_id
+WHERE s.encounter_id = :encounter AND s.target_resource_type = :type AND r.user_id = :user
+ORDER BY s.created_at DESC, s.id LIMIT 1
 """)
 _SUGGESTION_LOCKED = text(_SUGGESTION_SQL + " FOR UPDATE OF s")
 _SUGGESTION_VIEWS = text("""

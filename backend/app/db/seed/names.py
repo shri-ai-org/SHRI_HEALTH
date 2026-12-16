@@ -68,7 +68,7 @@ RESERVED_SURNAMES = frozenset({
     "Miller", "Thompson", "Wilson", "Davis", "Nguyen", "Gonzalez", "Carter", "Brooks",
     "Ramirez", "Chen", "Johnson",
     # the stroke patients (#635, seed/stroke.py)
-    "Whitaker",
+    "Whitaker", "Haskins", "Harrington",
 })
 
 
