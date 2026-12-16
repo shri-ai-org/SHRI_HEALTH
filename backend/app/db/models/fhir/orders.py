@@ -433,8 +433,9 @@ class ImagingStudy(Base, ClinicalResourceMixin):
         ForeignKey("admin.app_user.id"))
     imported_at: Mapped[datetime | None]
     mismatch_reason: Mapped[str | None] = mapped_column(String(500))
-    #: The image's source, licence and attribution text (D131), as the import gives it.
-    attribution: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    #: The image's source, licence and attribution text (D131), as the import gives it. None is
+    #: SQL NULL, not JSON null, which ck_imaging_study_attribution_is_object would refuse.
+    attribution: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
 
     source_file = children("ImagingStudySourceFile", "imaging_study_id", None, spread=True)
 
