@@ -16,6 +16,7 @@ from app.modules.encounters.flowsheets_rules import (
     check_status,
     deteriorations,
     limits_from_env,
+    not_comparable,
     problems,
     unsettled,
 )
@@ -136,6 +137,15 @@ def test_an_untestable_item_neither_raises_nor_hides_a_warning() -> None:
     assert warned(intubated) == []  # 10 of 10 possible, not a fall of 5
     later = [*intubated, reading(8, 40, "gcs", VERBAL)]
     assert warned(later) == [("gcs-fall", 10, 8, 2)]  # against the same items
+
+
+def test_what_cannot_be_compared() -> None:
+    whole, untested, again = (reading(15, 0, "gcs"), reading(10, 20, "gcs", VERBAL),
+                              reading(9, 40, "gcs", VERBAL))
+    other = reading(5, 30)  # the other scale's first total
+    assert not_comparable([whole, untested, again, other]) == {untested.entry_id}
+    assert not_comparable([untested]) == set() == not_comparable([])  # nothing before it
+    assert not_comparable([whole, reading(13, 0, "gcs", EYE)]) == set()  # the same minute
 
 
 def test_a_late_entry_gives_the_same_answer_as_one_in_order() -> None:

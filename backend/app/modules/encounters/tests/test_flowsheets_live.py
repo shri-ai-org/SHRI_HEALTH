@@ -82,6 +82,7 @@ def test_an_entry_is_an_observation_with_its_items(client: Any, practice: Practi
     untested = _save(client, "rn", visit, gcs(4, "intubated", 6, _now()))
     assert untested["totalComplete"] is False
     assert untested["items"][1]["notTestable"] == "intubated"
+    assert untested["comparable"] is True  # the visit's first GCS
     vitals = client("rn").get(f"{API}/patients/{practice.patients['kaia']}/vitals",
                               params={"type": "heart-rate"})
     assert vitals.json()["items"] == []  # never among the vital signs

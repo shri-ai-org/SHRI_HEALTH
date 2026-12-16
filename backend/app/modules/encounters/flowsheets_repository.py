@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -17,7 +17,7 @@ from app.db.neuro_warnings import RULE_CODES, neuro_warnings
 
 from ..patients.schemas import StaffRef
 from . import flowsheets_schemas as fs
-from .flowsheets_rules import SCALES, Kind, Reading, Rule, unsettled
+from .flowsheets_rules import SCALES, Kind, Reading, Rule, not_comparable, unsettled
 
 
 @dataclass(frozen=True)
@@ -174,11 +174,12 @@ ORDER BY o.effective_date_time DESC, o.created_at DESC, o.id
 LIMIT :limit OFFSET :offset
 """)  # noqa: S608 (fixed text only)
 _READINGS = text("""
-SELECT o.id, o.code_code, o.value_quantity_value AS total, o.effective_date_time, o.created_at,
+SELECT o.id, o.encounter_id, o.code_code, o.value_quantity_value AS total, o.effective_date_time,
+       o.created_at,
        ARRAY(SELECT c.code_code FROM clinical.observation_component c
               WHERE c.observation_id = o.id AND c.value_quantity_value IS NOT NULL) AS scored
 FROM clinical.observation o
-WHERE o.encounter_id = :encounter AND o.status <> 'entered-in-error'
+WHERE o.encounter_id = ANY(:encounters) AND o.status <> 'entered-in-error'
 """ + _ASSESSMENT)  # noqa: S608 (fixed text only)
 _ACTIVITY = text("""
 SELECT max(o.effective_date_time) FILTER (WHERE o.status <> 'entered-in-error') AS last_check,
@@ -229,7 +230,7 @@ async def staff(db: AsyncSession, ids: Iterable[UUID | None]) -> dict[UUID, Staf
     return {r.id: StaffRef(id=r.id, display_name=" ".join(r.name.split())) for r in rows}
 
 
-def _entry(r: Any, who: Mapping[UUID, StaffRef]) -> fs.FlowsheetEntry:
+def _entry(r: Any, who: Mapping[UUID, StaffRef], apart: Collection[UUID]) -> fs.FlowsheetEntry:
     kind = _KINDS[r["code_code"]]
     items = [fs.FlowsheetItem(code=i["code"], value=i["value"], not_testable=i["notTestable"],
                               display=SCALES[kind].items[i["code"]].display)
@@ -242,6 +243,7 @@ def _entry(r: Any, who: Mapping[UUID, StaffRef]) -> fs.FlowsheetEntry:
         verification="verified" if r["verified_at"] is not None else "pending",
         verified_by=who.get(r["verified_by_user_id"]), verified_at=r["verified_at"],
         status="entered-in-error" if r["status"] == "entered-in-error" else "final",
+        comparable=None if r["status"] == "entered-in-error" else r["id"] not in apart,
         corrects_entry_id=r["corrects"], corrected_by_entry_id=r["corrected_by"],
         status_reason=r["reason_text"], status_changed_at=r["recorded"],
         status_changed_by=who.get(r["changed_by"]), version=f'"{r["meta_version_id"]}"')
@@ -277,13 +279,26 @@ class SqlFlowsheetRepository:
         })).mappings().all()
         who = await staff(db, (r[c] for r in rows for c in (
             "created_by_user_id", "verified_by_user_id", "changed_by")))
-        return [_entry(r, who) for r in rows]
+        by_visit = await self._readings(db, {r["encounter_id"] for r in rows})
+        apart = set().union(*(not_comparable(visit) for visit in by_visit.values()))
+        return [_entry(r, who, apart) for r in rows]
 
     async def readings(self, db: AsyncSession, encounter_id: UUID) -> list[Reading]:
-        rows = (await db.execute(_READINGS, {"encounter": encounter_id, "loinc": systems.LOINC,
+        return (await self._readings(db, {encounter_id})).get(encounter_id, [])
+
+    async def _readings(self, db: AsyncSession, encounter_ids: Collection[UUID]
+                        ) -> dict[UUID, list[Reading]]:
+        if not encounter_ids:
+            return {}
+        rows = (await db.execute(_READINGS, {"encounters": list(encounter_ids),
+                                             "loinc": systems.LOINC,
                                              "codes": list(_KINDS)})).all()
-        return [Reading(r.id, _KINDS[r.code_code], int(r.total), r.effective_date_time,
-                        r.created_at, frozenset(r.scored)) for r in rows]
+        found: dict[UUID, list[Reading]] = {}
+        for r in rows:
+            found.setdefault(r.encounter_id, []).append(
+                Reading(r.id, _KINDS[r.code_code], int(r.total), r.effective_date_time,
+                        r.created_at, frozenset(r.scored)))
+        return found
 
     async def activity(self, db: AsyncSession, encounter_id: UUID) -> Activity:
         r = (await db.execute(_ACTIVITY, {"encounter": encounter_id, "loinc": systems.LOINC,

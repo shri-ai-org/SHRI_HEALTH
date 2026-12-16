@@ -17,7 +17,15 @@ from app.modules.patients.schemas import StaffRef
 
 from .. import flowsheets_schemas as fs
 from ..flowsheets_repository import Activity, DueOrder, EntryHead, StoredWarning, WarnedReading
-from ..flowsheets_rules import SCALES, Deterioration, Kind, Reading, Scored, unsettled
+from ..flowsheets_rules import (
+    SCALES,
+    Deterioration,
+    Kind,
+    Reading,
+    Scored,
+    not_comparable,
+    unsettled,
+)
 from ..repository import EncounterHead
 
 
@@ -93,9 +101,12 @@ class FakeFlowsheets:
                  and (facility_ids is None or e.visit.facility_id in facility_ids)
                  and (include_entered_in_error or e.status == "final")]
         found.sort(key=lambda e: (e.effective_at, e.recorded_at), reverse=True)
-        return [self._out(e) for e in found[offset:offset + limit]]
+        apart: set[UUID] = set()
+        for visit in {e.visit.id for e in found}:
+            apart |= not_comparable(await self.readings(db, visit))
+        return [self._out(e, e.id not in apart) for e in found[offset:offset + limit]]
 
-    def _out(self, e: Entry) -> fs.FlowsheetEntry:
+    def _out(self, e: Entry, comparable: bool) -> fs.FlowsheetEntry:
         by = self.sheet.ref(e.by)
         assert by is not None
         return fs.FlowsheetEntry(
@@ -108,6 +119,7 @@ class FakeFlowsheets:
             recorded_by=by, verification="pending" if e.verified_at is None else "verified",
             verified_by=self.sheet.ref(e.verified_by), verified_at=e.verified_at,
             status="final" if e.status == "final" else "entered-in-error",
+            comparable=comparable if e.status == "final" else None,
             corrects_entry_id=e.corrects, corrected_by_entry_id=e.corrected_by,
             status_reason=e.reason, status_changed_at=e.changed_at,
             status_changed_by=self.sheet.ref(e.changed_by), version=f'"{e.version}"')

@@ -19,7 +19,7 @@ The points are settings (``Limits``), so a practice's clinicians can change them
 from __future__ import annotations
 
 import os
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -192,6 +192,18 @@ def deteriorations(readings: Sequence[Reading], limits: Limits) -> list[Deterior
                                            so_far, r, change))
                 warned[group] = r
         waiting.setdefault(group, []).append(r)
+    return found
+
+
+def not_comparable(readings: Iterable[Reading]) -> set[UUID]:
+    """The readings that follow an earlier one of their scale, but none with the same items
+    scored: "not comparable (different items tested)". They raise and hide no warning."""
+    found, earlier = set(), list(readings)
+    for r in earlier:
+        before = [o.scored for o in earlier
+                  if o.kind == r.kind and o.effective_at < r.effective_at]
+        if before and r.scored not in before:
+            found.add(r.entry_id)
     return found
 
 

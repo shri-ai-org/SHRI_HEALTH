@@ -80,6 +80,7 @@ class FlowsheetEntry(Out):
     verified_by: StaffRef | None = None
     verified_at: datetime | None = None
     status: Literal["final", "entered-in-error"]
+    comparable: bool | None = None  # current entries only
     corrects_entry_id: UUID | None = None
     corrected_by_entry_id: UUID | None = None
     status_reason: str | None = None

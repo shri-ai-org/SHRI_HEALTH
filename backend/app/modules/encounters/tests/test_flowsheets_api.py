@@ -201,6 +201,18 @@ def test_an_item_that_cannot_be_tested(as_user: Client, world: World, sheet: She
     assert entry["items"][1] == {"code": VERBAL, "display": "Verbal", "notTestable": "intubated"}
 
 
+def test_totals_with_other_items_tested_are_not_compared(as_user: Client, world: World,
+                                                         sheet: Sheet) -> None:
+    visit = world.add_encounter()
+    first = save(as_user("rn"), visit, gcs(4, 5, 6, T0))
+    second = save(as_user("rn"), visit, gcs(4, "intubated", 6, T0 + minutes(2)))
+    third = save(as_user("rn"), visit, gcs(4, "intubated", 5, T0 + minutes(4)))
+    assert [e["comparable"] for e in (first, second, third)] == [True, False, True]
+    assert checks(as_user("md"), visit)["warnings"] == []  # 15, then 10 of 10 possible
+    by_id = {e["id"]: e for e in listed(as_user("md"), world, visit, flowsheet="gcs")}
+    assert by_id[second["id"]]["comparable"] is False
+
+
 # --------------------------------------------------------------------------------- corrections
 def fix(total: int, at: datetime = T0, reason: str = "Scored the wrong side.") -> dict[str, Any]:
     body = nihss(total, at)
