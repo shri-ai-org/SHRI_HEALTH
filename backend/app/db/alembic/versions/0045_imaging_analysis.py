@@ -21,6 +21,10 @@ Changed:
                           ai_feature_setting, ai_request, ai_suggestion), so its switch can be
                           set per role (D125, D130)
   clinical.imaging_study  uq (subject_patient_id, id), the key the same-patient link needs
+  ck_binary_object_purpose_codes  `dicom-import` joins the file purposes (D132, #629): one
+                          uploaded DICOM file an imaging study's import reads. Uploaded and
+                          scanned like any upload, so 0023's server-made-file checks don't
+                          change; the downgrade refuses while such a file exists.
 
 Rules:
   shri_imaging_analysis_guard  forward only (queued, running, succeeded or failed); a finished
@@ -69,12 +73,37 @@ FEATURE_CHECKS = (("prompt_template", "ck_prompt_template_feature_codes"),
                   ("ai_suggestion", "ck_ai_suggestion_feature_codes"))
 
 
+#: The file purposes before 0045, and 0045's: an uploaded DICOM file for an imaging study's
+#: import (D132, #629's `dicom-import`). It is uploaded and scanned like any upload, so the two
+#: server-made-file checks (0023) don't change.
+PURPOSES = ("'insurance-card', 'identity', 'receipt', 'encounter-audio', 'after-visit-summary', "
+            "'document', 'fax', 'ccda', 'export', 'onboarding-import', 'imaging'")
+
+
+def _purposes(purposes: str) -> str:
+    return ("ALTER TABLE admin.binary_object DROP CONSTRAINT ck_binary_object_purpose_codes, "
+            f"ADD CONSTRAINT ck_binary_object_purpose_codes CHECK (purpose IN ({purposes}))")
+
+
 def upgrade() -> None:
     for name in FILES:
         op.execute((SQL_DIR / name).read_text())
+    op.execute(_purposes(PURPOSES + ", 'dicom-import'"))
 
 
 def downgrade() -> None:
+    # Every clinic's rows, as 0023's downgrade checks its imaging files.
+    op.execute("""
+ALTER TABLE admin.binary_object NO FORCE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM admin.binary_object WHERE purpose = 'dicom-import') THEN
+    RAISE EXCEPTION 'DICOM import files exist: remove them before downgrading 0045'
+      USING ERRCODE = 'P0001';
+  END IF;
+END $$;
+ALTER TABLE admin.binary_object FORCE ROW LEVEL SECURITY;
+""")
+    op.execute(_purposes(PURPOSES))
     # Its triggers, policies, grants, indexes and keys go with the table.
     op.execute("DROP TABLE admin.imaging_analysis_precomputed")
     op.execute("DROP TABLE admin.imaging_analysis")

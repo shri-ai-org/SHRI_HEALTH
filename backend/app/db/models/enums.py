@@ -931,6 +931,8 @@ class FilePurpose(StrEnum):
     EXPORT = "export"
     ONBOARDING_IMPORT = "onboarding-import"
     IMAGING = "imaging"
+    # One uploaded DICOM file an imaging study's import reads (D132, migration 0045).
+    DICOM_IMPORT = "dicom-import"
 
 
 class FileState(StrEnum):
