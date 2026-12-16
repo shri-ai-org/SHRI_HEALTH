@@ -19,6 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.access_log import loggable_path
 from app.core.config import Settings
 from app.core.request_id import REQUEST_ID_HEADER
 from app.core.safe_logging import log_failure
@@ -55,6 +56,10 @@ CATALOGUE: dict[str, ProblemType] = {
     "possible-duplicate": ProblemType(409, "Possible duplicate patient"),
     "duplicate-order": ProblemType(409, "Duplicate order"),
     "patient-merged": ProblemType(409, "Patient merged"),
+    # Importing an imaging study (D132): its DICOM names another patient (refused unless the user
+    # confirms with a reason), or the study is already on file (same Study Instance UID).
+    "patient-mismatch": ProblemType(409, "Images name a different patient"),
+    "duplicate-study": ProblemType(409, "Study already on file"),
     "idempotency-request-in-progress": ProblemType(409, "Request in progress"),
     "feature-disabled": ProblemType(409, "Feature disabled"),
     "consent-required": ProblemType(409, "Consent required"),
@@ -160,6 +165,12 @@ class PreconditionRequired(AppError):
     """428: `If-Match` is missing where the operation requires it (API_STANDARDS §9, §11)."""
 
     default_code = "precondition-required"
+
+
+class NotAcceptable(AppError):
+    """406: none of the media types in `Accept` can be served (the DICOMweb proxy, D132)."""
+
+    default_code = "not-acceptable"
 
 
 class ValidationFailed(AppError):
@@ -318,7 +329,7 @@ async def _http_error(request: Request, exc: Exception) -> JSONResponse:
 
 
 async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
-    log_failure(log, "Unhandled error on %s %s", request.method, request.url.path)
+    log_failure(log, "Unhandled error on %s %s", request.method, loggable_path(request.url.path))
     return problem(request, "internal-error")
 
 
