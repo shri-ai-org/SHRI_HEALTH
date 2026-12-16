@@ -57,6 +57,7 @@ class ServiceRequest(Base, ClinicalResourceMixin):
         CheckConstraint("ext_duplicate_override_reason IS NULL OR "
                         "length(trim(ext_duplicate_override_reason)) >= 3",
                         name="duplicate_override_reason"),
+        CheckConstraint("ext_repeat_minutes IN (15, 20, 30, 60)", name="repeat_minutes"),
         UniqueConstraint("tenant_id", "ext_idempotency_key"),
         Index("ix_service_request_patient_status", "subject_patient_id", "status"),
         Index("ix_service_request_requisition", "tenant_id", "requisition_value"),
@@ -106,6 +107,9 @@ class ServiceRequest(Base, ClinicalResourceMixin):
     ext_cancel_reason: Mapped[str | None] = mapped_column(String(500))
     ext_duplicate_override_reason: Mapped[str | None] = mapped_column(String(500))
     ext_idempotency_key: Mapped[str | None] = mapped_column(String(100))
+    #: A repeating order's interval in minutes: the neuro checks of a visit (#635 W8, #668).
+    #: Frozen with the rest once signed; a change of interval ends the order and signs a new one.
+    ext_repeat_minutes: Mapped[int | None] = mapped_column(SmallInteger)
 
     category = children("ServiceRequestCategory", "service_request_id", None, spread=True)
     coding = children("ServiceRequestCoding", "service_request_id", None)

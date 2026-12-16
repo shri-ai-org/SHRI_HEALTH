@@ -520,6 +520,16 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
 - **Change requests (D91):** `admin.portal_change_request`. The patient inserts it pending; the
   front desk sets `status`, `decided_at`, `decided_by_user_id` and `decision_note`. What was
   asked never changes, and a decided request is final.
+- **Neuro checks (#635 W8, contract #668, migration 0043, provisional number):** a visit's neuro
+  checks are a signed ServiceRequest of the visit with `ext_repeat_minutes` (15, 20, 30 or 60;
+  NULL on every other order). The guard freezes it once signed, so a change of interval revokes
+  the order (`ext_cancel_reason`, e.g. "Interval changed to 15 minutes") and signs a new one: the
+  orders are the contract's history (`orderedBy`/`orderedAt` from the signer and signing time;
+  `endedAt`/`endedBy`/`endReason` from the revoking change). Stopping revokes the current one with
+  the reason. `app.db.neuro_checks.neuro_check_due(db, encounter_id)` returns the active order's
+  interval, when it was signed, the last check (the latest final NIHSS or GCS total of the visit)
+  and `next_due_at` (the last check plus the interval, at once with none, never before the order)
+  and `overdue_at` (10 minutes later), or None; `waiting`, `late` or `overdue` is the service's.
 - **To-do notes (D128, migration 0037):** `admin.todo_note`, one user's own notes. Besides the
   clinic policy, a RESTRICTIVE policy `owner_only` for shri_app (`gen_db_rules.OWNER_ONLY`)
   shows and lets it write only rows whose `user_id` is `app.current_user_id`: no other user,
