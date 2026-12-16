@@ -15,6 +15,7 @@ from sqlalchemy import Engine
 
 from app.core.db import Database
 from app.db import fhir_store as fs
+from app.db.models.fhir.clinical import Observation
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
 from app.db.tests.test_fhir_store import _rows, clinic, database, session
 from app.db.tests.test_fhir_store_merges import _merge, _pair
@@ -38,12 +39,13 @@ async def test_an_assessment_is_one_survey_observation_with_its_items_in_order(
     patient, enc = await _visit(database, clinic)
     async with session(database, clinic) as s:
         nihss = await STORE.record_assessment(s, patient.id, enc.id, NIHSS, NIHSS_ITEMS,
-                                              effective_at=NOW)
+                                              verified=True, effective_at=NOW)
         gcs = await STORE.record_assessment(s, patient.id, enc.id, GCS, GCS_ITEMS,
+                                            verified=True,
                                             effective_at=NOW + dt.timedelta(minutes=5))
         total_only = await STORE.record_assessment(s, patient.id, enc.id,
                                                    fs.ScoreIn("72089-6", "NIH Stroke Scale total",
-                                                              3), effective_at=NOW)
+                                                              3), verified=True, effective_at=NOW)
         await s.commit()
     assert nihss.version == gcs.version == total_only.version == 1
     row = _rows(admin_engine, "SELECT status, code_code, value_quantity_value, "
@@ -89,7 +91,7 @@ async def test_assessments_that_cannot_be_recorded(database: Database,
         for total, items, at, field in refused:
             with pytest.raises(fs.InvalidInput) as caught:
                 await STORE.record_assessment(s, patient.id, enc.id, total, items,
-                                              effective_at=at)
+                                              verified=True, effective_at=at)
             assert caught.value.field == field, (total, items)
 
 
@@ -98,7 +100,7 @@ async def test_an_assessment_is_entered_in_error_like_a_vital(
     patient, enc = await _visit(database, clinic)
     async with session(database, clinic) as s:
         w = await STORE.record_assessment(s, patient.id, enc.id, GCS, GCS_ITEMS,
-                                          effective_at=NOW)
+                                          verified=True, effective_at=NOW)
         await s.commit()
     async with session(database, clinic) as s:
         w2 = await STORE.vital_entered_in_error(s, w.id, WHY, if_version=w.version)
@@ -117,6 +119,7 @@ async def test_a_merged_patient_is_refused(database: Database, clinic: dict[str,
     async with session(database, clinic) as s:
         with pytest.raises(fs.PatientMerged):
             await STORE.record_assessment(s, gone, uuid.uuid4(), NIHSS, NIHSS_ITEMS,
+                                          verified=True,
                                           effective_at=NOW)     # refused before the visit
 
 
@@ -129,7 +132,7 @@ async def test_an_untested_item_is_stored_with_its_reason_and_no_score(
     async with session(database, clinic) as s:
         w = await STORE.record_assessment(s, patient.id, enc.id,
                                           fs.ScoreIn("9269-2", "GCS total", 10), intubated,
-                                          effective_at=NOW)
+                                          verified=True, effective_at=NOW)
         await s.commit()
     parts = _rows(admin_engine, "SELECT code_code, value_quantity_value, data_absent_reason_code, "
                   "data_absent_reason_text FROM clinical.observation_component WHERE "
@@ -147,7 +150,7 @@ async def test_an_untested_item_is_stored_with_its_reason_and_no_score(
                  (fs.ScoreIn("9270-0", "Verbal", None, not_testable=" "),), "items/0")):
             with pytest.raises(fs.InvalidInput) as caught:
                 await STORE.record_assessment(s, patient.id, enc.id, total, items,
-                                              effective_at=NOW)
+                                              verified=True, effective_at=NOW)
             assert caught.value.field == field
 
 
@@ -156,17 +159,18 @@ async def test_a_correction_replaces_the_entry_and_keeps_the_wrong_one(
     patient, enc = await _visit(database, clinic)
     async with session(database, clinic) as s:
         wrong = await STORE.record_assessment(s, patient.id, enc.id, NIHSS, NIHSS_ITEMS,
-                                              effective_at=NOW)
+                                              verified=True, effective_at=NOW)
         await s.commit()
     right_items = NIHSS_ITEMS[:3] + (fs.ScoreIn("70195-3", "Dysarthria", 2),)
     async with session(database, clinic) as s:
         with pytest.raises(fs.StaleVersion):
             await STORE.correct_assessment(s, wrong.id, WHY, fs.ScoreIn(
-                "72089-6", "NIH Stroke Scale total", 6), right_items, effective_at=NOW,
+                "72089-6", "NIH Stroke Scale total", 6), right_items, verified=True,
+                effective_at=NOW,
                 if_version=wrong.version + 1)
     async with session(database, clinic) as s:
         right = await STORE.correct_assessment(s, wrong.id, WHY, fs.ScoreIn(
-            "72089-6", "NIH Stroke Scale total", 6), right_items, effective_at=NOW,
+            "72089-6", "NIH Stroke Scale total", 6), right_items, verified=True, effective_at=NOW,
             if_version=wrong.version)
         await s.commit()
     rows = {r.id: r for r in _rows(admin_engine, "SELECT id, status, value_quantity_value, "
@@ -177,17 +181,29 @@ async def test_a_correction_replaces_the_entry_and_keeps_the_wrong_one(
     prov = _rows(admin_engine, "SELECT reason_text FROM clinical.provenance WHERE target_id = :o "
                  "AND activity_code = 'NULLIFY'", o=wrong.id)
     assert [p.reason_text for p in prov] == ["Wrong patient"]
+    async with session(database, clinic) as s:       # the right one names the one it replaces
+        new = await s.get(Observation, right.id)
+        old = await s.get(Observation, wrong.id)
+        assert new is not None and old is not None
+        assert (fs.replaced_entry_id(new), fs.replaced_entry_id(old)) == (wrong.id, None)
+    ext = _rows(admin_engine, "SELECT extension FROM clinical.observation WHERE id = :o",
+                o=right.id)[0].extension
+    assert ext == [{"url": "http://hl7.org/fhir/StructureDefinition/observation-replaces",
+                    "valueReference": {"reference": f"Observation/{wrong.id}"}}]
     async with session(database, clinic) as s:           # entered in error is final
         with pytest.raises(fs.InvalidTransition):
             await STORE.correct_assessment(s, wrong.id, WHY, NIHSS, NIHSS_ITEMS,
+                                           verified=True,
                                            effective_at=NOW, if_version=wrong.version + 1)
         with pytest.raises(fs.InvalidInput):              # another assessment isn't a correction
-            await STORE.correct_assessment(s, right.id, WHY, GCS, GCS_ITEMS, effective_at=NOW,
+            await STORE.correct_assessment(s, right.id, WHY, GCS, GCS_ITEMS, verified=True,
+            effective_at=NOW,
                                            if_version=right.version)
     vitals = await _vital(database, clinic, patient.id, enc.id)
     async with session(database, clinic) as s:            # a vital sign isn't an assessment
         with pytest.raises(fs.ResourceNotFound):
             await STORE.correct_assessment(s, vitals.id, WHY, NIHSS, NIHSS_ITEMS,
+                                           verified=True,
                                            effective_at=NOW, if_version=vitals.version)
 
 
@@ -206,7 +222,7 @@ async def test_a_pending_entry_is_preliminary_until_verified_once(
         pending = await STORE.record_assessment(s, patient.id, enc.id, NIHSS, NIHSS_ITEMS,
                                                 effective_at=NOW, verified=False)
         mine = await STORE.record_assessment(s, patient.id, enc.id, GCS, GCS_ITEMS,
-                                             effective_at=NOW)
+                                             verified=True, effective_at=NOW)
         await s.commit()
     query = ("SELECT status, verified_by_user_id, verified_at, value_quantity_value "
              "FROM clinical.observation WHERE id = :o")
@@ -257,7 +273,8 @@ async def test_a_pending_entry_is_corrected_into_a_pending_or_verified_one(
     assert (rows[wrong.id].status, rows[right.id].status) == ("entered-in-error", "preliminary")
     async with session(database, clinic) as s:
         again = await STORE.correct_assessment(
-            s, right.id, WHY, NIHSS, NIHSS_ITEMS, effective_at=NOW, if_version=right.version)
+            s, right.id, WHY, NIHSS, NIHSS_ITEMS, verified=True,
+            effective_at=NOW, if_version=right.version)
         await s.commit()
     assert _rows(admin_engine, "SELECT status FROM clinical.observation WHERE id = :o",
                  o=again.id)[0].status == "final"

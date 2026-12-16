@@ -246,6 +246,7 @@ from . import (  # noqa: E402
     cosign_rules_api,
     diagnoses_api,
     favorites_api,
+    flowsheets_api,
     notes_api,
     workspace_api,
 )
@@ -255,6 +256,7 @@ router.include_router(notes_api.router)
 router.include_router(favorites_api.router)
 router.include_router(cosign_rules_api.router)
 router.include_router(workspace_api.router)
+router.include_router(flowsheets_api.router)
 # ------------------------------------------------------------------ follow-up request (D98)
 @router.put(ENCOUNTER + "/follow-up", operation_id="setFollowUpRequest",
             response_model=schemas.FollowUpRequest, response_model_exclude_none=True)

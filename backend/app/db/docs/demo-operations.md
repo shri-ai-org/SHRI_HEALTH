@@ -43,7 +43,7 @@ The demo clinic is in San Jose (`America/Los_Angeles`). Its day starts at midnig
 Right after a reset, before any dry run or rehearsal (a dry run's new patient makes the patient-count line fail). On the server, as the master user, read-only, inside the API container. Follow the deploy kit for loading the settings file and exporting `SERVER_CHECK_DATABASE_URL`; the URL is never printed. Then:
 
 ```bash
-python -m app.db.tools.server_check --patients 520 --demo
+python -m app.db.tools.server_check --patients 522 --demo
 ```
 
 Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with what to do. Who fixes it:
@@ -55,7 +55,7 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | row security on and forced on every clinic table | `0` | A table without forced RLS | Anand |
 | collation C.UTF-8 (D33) | `C.UTF-8` | The database was created wrongly | Thulasi (image), Anand |
 | no service role bypasses row security | `0` | A role was altered | Thulasi |
-| demo patients loaded | `520` (the 12 shown patients, the 500, demo data pack 2's 7 and the stroke patient) | The seed didn't run, or a dry run added a patient | Reset |
+| demo patients loaded | `522` (the 12 shown patients, the 500, demo data pack 2's 7 and the 3 stroke patients) | The seed didn't run, or a dry run added a patient | Reset |
 | both AI features on in the demo clinic | `2` | Someone switched one off | Switch it on as demo.admin, or reset |
 | the demo clinic's time zone | `America/Los_Angeles` | `up` ran without a reset | Reset |
 | the demo clinic's main office's time zone | `America/Los_Angeles` | The same | Reset |

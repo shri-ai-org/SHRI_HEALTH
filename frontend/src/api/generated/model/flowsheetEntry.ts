@@ -77,4 +77,6 @@ export interface FlowsheetEntry {
   verifiedBy?: StaffRef;
   /** When it was verified. Absent while pending. */
   verifiedAt?: Timestamp;
+  /** False when the visit has an earlier total of this scale, but none with the same items tested: show "not comparable (different items tested)" instead of a change. Such a total never raises or hides a warning. True for the first total. Absent for a corrected or entered-in-error entry. */
+  comparable?: boolean;
 }
