@@ -136,8 +136,9 @@ The visit helpers (batch 2), on the same rules:
   value and UCUM unit as entered (D69), blood pressure as two components; at most one per type,
   never in the future; `vital_entered_in_error` sets its status and writes the Provenance, as
   `allergy_entered_in_error` does;
-- `record_assessment(db, patient_id, encounter_id, total, items, *, effective_at,
-  verified=True)` (NIHSS and GCS, #635 W8): one Observation at the visit, category `survey` (never
+- `record_assessment(db, patient_id, encounter_id, total, items, *, effective_at, verified)`
+  (NIHSS and GCS, #635 W8; `verified` has no default, so a caller never saves an MA's entry as
+  verified by leaving it out): one Observation at the visit, category `survey` (never
   `vital-signs`), the total's LOINC code with its score as the quantity in UCUM `{score}`, and
   each item (`ScoreIn`: LOINC code, name, whole-number score) as a component, in the order
   given. It refuses a score below 0 or not a whole number, an item twice, items that don't add
@@ -149,9 +150,12 @@ The visit helpers (batch 2), on the same rules:
   current user and time in `verified_by_user_id` and `verified_at`; `verified=False` (an MA's) is
   `preliminary` until `verify_assessment(db, entry_id, *, if_version)` makes it `final` with who
   and when (`InvalidTransition` with its status otherwise). `correct_assessment(db, entry_id,
-  reason, total, items, *, effective_at, if_version, verified=True)` marks the wrong one, pending
+  reason, total, items, *, effective_at, if_version, verified)` marks the wrong one, pending
   or final, entered in error (NULLIFY Provenance: reason, who, when) and records the right one at
-  the same visit, in one transaction; who may correct whose is the service's check;
+  the same visit, in one transaction; the right one names the wrong one in FHIR's
+  `observation-replaces` extension, written when it is created (the final-result guard refuses
+  it later), and `fhir_store.replaced_entry_id(observation)` reads it back (the contract's
+  `correctsEntryId`); who may correct whose is the service's check;
   `vital_entered_in_error` alone marks one entered in error;
 - `create_allergy`, `update_allergy`, `allergy_entered_in_error`: reactions with their
   manifestations, and a note;

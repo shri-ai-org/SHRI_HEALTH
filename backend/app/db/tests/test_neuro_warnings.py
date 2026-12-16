@@ -74,7 +74,7 @@ async def test_warnings_that_cannot_be_raised(database: Database,
     [elsewhere] = await _scores(database, clinic, other.id, other_visit.id, 12)
     async with session(database, clinic) as s:
         gcs = await STORE.record_assessment(s, patient.id, visit.id, GCS, GCS_ITEMS,
-                                            effective_at=NOW)
+                                            verified=True, effective_at=NOW)
         await s.commit()
     detail = "NIHSS rose"
     refused = (
