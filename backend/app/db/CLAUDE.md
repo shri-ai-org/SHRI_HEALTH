@@ -389,7 +389,10 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   against the manifest in `SEED_IMAGES_DIR` (`seed/images.py`: at most 512 KiB each, the orders
   API's limit; an optional `studyDate` picks one of a patient's reports with the same code); it
   is never scanned, so no upload may name that purpose, and it is attached through
-  `diagnostic_report_presented_form` and read with `results:read`.
+  `diagnostic_report_presented_form` and read with `results:read`. A `dicom-import` file (0045,
+  D132) is one uploaded DICOM file an imaging study's import reads (`application/dicom`, up to
+  512 MiB): scanned like any upload, linked to its study through
+  `imaging_study_source_file`, and never given a download link.
   `wrapped_data_key` is the file's data key as core wraps it, kept only once the file is
   clean, and every clean file has one: its stored bytes are AES-256-GCM ciphertext
   (`app.modules.files.crypto`), and `size_bytes` and `sha256` are the plaintext's. An upload's row is written `pending-upload` in bucket `quarantine` with the declared
