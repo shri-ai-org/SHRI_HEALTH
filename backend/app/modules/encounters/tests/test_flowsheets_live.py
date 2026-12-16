@@ -94,7 +94,9 @@ def test_a_correction_keeps_the_first_entry_and_why(client: Any, practice: Pract
     done = _post(client, "rn", f"/flowsheet-entries/{wrong['id']}/correct", fix(11, _now()),
                  wrong["version"])
     assert done.status_code == 201, done.text
-    assert [e["total"] for e in _listed(client, practice)] == [11]
+    assert done.json()["correctsEntryId"] == wrong["id"]
+    current, = _listed(client, practice)
+    assert current["total"] == 11 and current["correctsEntryId"] == wrong["id"]
     history = {e["id"]: e for e in _listed(client, practice, includeEnteredInError=True)}
     old = history[wrong["id"]]
     assert old["total"] == 12 and old["status"] == "entered-in-error"
@@ -240,3 +242,25 @@ def test_a_warning_from_raise_to_withdrawal(pending_client: Any, practice: Pract
                 i=warning["id"])[0][0] == "cancelled"
     assert client("md-b").post(f"{API}{acknowledge}", headers={"Idempotency-Key": str(
         uuid.uuid4())}).status_code == 404
+
+
+def test_an_mas_own_correction_silences_nothing_until_a_nurse_verifies_it(
+        pending_client: Any, practice: Practice, events_on: None) -> None:
+    """Vimal, 16 Dec: such a warning stays red until an RN, MD or APP verifies the correction."""
+    client = pending_client
+    visit = _visit(client, practice)
+    start = _started_an_hour_ago(practice, visit)
+    _save(client, "rn", visit, nihss(7, start))
+    worse = _save(client, "ma", visit, nihss(12, start + timedelta(minutes=10)))
+    raised, = _checks(client, visit)["warnings"]
+    fixed = _post(client, "ma", f"/flowsheet-entries/{worse['id']}/correct",
+                  fix(8, start + timedelta(minutes=10)), worse["version"])
+    assert fixed.status_code == 201, fixed.text
+    assert fixed.json()["verification"] == "pending"
+    still, = _checks(client, visit)["warnings"]
+    assert still["id"] == raised["id"] and "withdrawnAt" not in still
+    done = _post(client, "rn", f"/flowsheet-entries/{fixed.json()['id']}/verify", None,
+                 fixed.json()["version"])
+    assert done.status_code == 200, done.text
+    settled, = _checks(client, visit)["warnings"]
+    assert settled["id"] == raised["id"] and settled["withdrawnAt"]

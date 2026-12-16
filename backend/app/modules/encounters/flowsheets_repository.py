@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.fhir_store import OBSERVATION_REPLACES
 from app.db.models import systems
 from app.db.neuro_warnings import RULE_CODES, neuro_warnings
 
@@ -129,8 +130,6 @@ _ASSESSMENT = """
   AND EXISTS (SELECT 1 FROM clinical.observation_category k
                WHERE k.observation_id = o.id AND k.category_code = 'survey')
 """
-#: A correction names the entry it replaces (HL7's extension; asked of Anand on #671).
-REPLACES = "http://hl7.org/fhir/StructureDefinition/observation-replaces"
 _REPLACED = """(SELECT substring(x -> 'valueReference' ->> 'reference' FROM 'Observation/(.+)$')
    FROM jsonb_array_elements({alias}.extension) x WHERE x ->> 'url' = :replaces LIMIT 1)"""
 _PERIOD = text("SELECT coalesce(period_start, created_at), period_end FROM clinical.encounter "
@@ -271,7 +270,7 @@ class SqlFlowsheetRepository:
                       include_entered_in_error: bool = False, limit: int, offset: int = 0
                       ) -> list[fs.FlowsheetEntry]:
         rows = (await db.execute(_ENTRIES, {
-            "patient": patient_id, "loinc": systems.LOINC, "replaces": REPLACES,
+            "patient": patient_id, "loinc": systems.LOINC, "replaces": OBSERVATION_REPLACES,
             "codes": [SCALES[kind].code] if kind else list(_KINDS), "encounter": encounter_id,
             "since": since, "id": entry_id,
             "facilities": None if facility_ids is None else list(facility_ids),
@@ -334,7 +333,7 @@ class SqlFlowsheetRepository:
 
     async def unsettled(self, db: AsyncSession, encounter_id: UUID) -> set[UUID]:
         rows = (await db.execute(_CORRECTIONS, {
-            "encounter": encounter_id, "replaces": REPLACES, "loinc": systems.LOINC,
+            "encounter": encounter_id, "replaces": OBSERVATION_REPLACES, "loinc": systems.LOINC,
             "codes": list(_KINDS)})).all()
         return unsettled({r.id: UUID(r.corrects) for r in rows if r.corrects},
                          {r.id for r in rows if r.status == "preliminary"})
