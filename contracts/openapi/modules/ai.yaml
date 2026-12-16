@@ -326,7 +326,10 @@ paths:
         `includeChartHistory` (D127, "prepare today''s note") the model also gets the patient''s chart as context for today''s
         draft, each source read through its own module''s service with the caller''s permissions, facility scope and restricted-chart
         check, never more than the caller may read; today''s content still comes only from the transcript or dictation, and
-        it then also needs `chart-summary` on.'
+        it then also needs `chart-summary` on. **A radiology report** (a template of note type LOINC 18748-4, #635 W13) is
+        drafted from the clinician''s dictated reading with stricter rules: only dictated findings, with their numbers and
+        sides as said, and an impression that adds nothing to them. A number or side that wasn''t dictated makes its section
+        `low`, and the rationale names it.'
       tags:
       - ai
       x-owner: vimal
@@ -2543,6 +2546,367 @@ paths:
         '500':
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /ai/imaging-analyses:
+    post:
+      tags: &a1
+      - ai
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P1
+      operationId: createImagingAnalysis
+      summary: Run a stroke CT analysis
+      description: '"Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and
+        gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. **Research
+        use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`);
+        nothing is written to the chart, a note or an order. The models run only in the separate `shri-imaging-ai` container
+        (CPU, one job at a time); the job is queued and `Location` points to its operation. On the demo host a case that takes
+        over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is
+        in place, and the screen then labels it "Precomputed", never as a live run. Every run is audited (`ai`). Governed
+        by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the
+        screens hide the action and the results from it. Without the container, or without its model for the `kind` asked
+        for, `503`.'
+      x-permission: imaging-analyses:create
+      x-audit:
+        action: C
+        category: ai
+        patient: result
+      x-idempotency: supported
+      x-async: true
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImagingAnalysisCreate"
+            examples:
+              bleed:
+                summary: Bleed analysis of a head CT
+                value:
+                  imagingStudyId: 4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f
+                  kind: bleed
+      responses:
+        "202":
+          description: 202. Accepted; runs in the background. Poll `Location` after `Retry-After` seconds, or wait for `operation.completed`
+            on the event stream (API_STANDARDS §13).
+          headers:
+            Location:
+              $ref: ../components/headers/Location.yaml
+            Retry-After:
+              $ref: ../components/headers/RetryAfter.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/Operation.yaml
+              examples:
+                queued:
+                  summary: Queued
+                  value:
+                    id: 7b8c9d0e-1f2a-4b3c-9d4e-5f6a7b8c9d0e
+                    kind: ai.imaging-analysis
+                    status: queued
+                    createdAt: 2026-11-03T15:34:00Z
+                    updatedAt: 2026-11-03T15:34:00Z
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        "401": &a2
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:create`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such imaging study in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (the study isn't a head CT, or `perfusion` on a study without a perfusion
+            series); `feature-disabled` (the research imaging feature is off for the clinic); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field is invalid); `idempotency-key-reused` (the Idempotency-Key was
+            used with a different body).
+        "429": &a3
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500": &a4
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+        "503":
+          $ref: ../components/responses/ServiceUnavailable.yaml
+          description: 503. `service-unavailable` (the imaging analysis container isn't configured on this server, or has
+            no model for this `kind` yet).
+    get:
+      tags: *a1
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P1
+      operationId: listImagingAnalyses
+      summary: List a study's analyses
+      description: The stroke CT analyses of one imaging study, newest first (D133). Not shown to a role `imaging-analysis`
+        is switched off for (D125). Each carries the research-use notice.
+      x-permission: imaging-analyses:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: ../components/parameters/Limit.yaml
+      - $ref: ../components/parameters/Cursor.yaml
+      - name: imagingStudyId
+        in: query
+        required: true
+        description: The imaging study.
+        schema:
+          $ref: ../components/schemas/Id.yaml
+      responses:
+        "200":
+          description: One page of analyses.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImagingAnalysisList"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    items:
+                    - id: 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+                      imagingStudyId: 4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      kind: bleed
+                      status: succeeded
+                      precomputed: true
+                      requestedAt: 2026-12-18T17:30:00Z
+                      requestedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      completedAt: 2026-12-18T17:30:05Z
+                      model:
+                        name: TotalSegmentator cerebral_bleed
+                        version: 2.18.0
+                        license: Apache-2.0
+                      runtimeSeconds: 913
+                      findings:
+                        bleedVolumeMl: 0
+                      researchUseNotice: Research use only, not for diagnosis.
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `invalid-cursor` (the cursor is malformed or expired); `malformed-request` (no `imagingStudyId`).
+        "401": *a2
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:read`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such imaging study in this clinic or the user's facilities).
+        "429": *a3
+        "500": *a4
+  /ai/imaging-analyses/{imagingAnalysisId}:
+    parameters:
+    - name: imagingAnalysisId
+      in: path
+      required: true
+      description: Imaging analysis ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      tags:
+      - ai
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P1
+      operationId: getImagingAnalysis
+      summary: Get a stroke CT analysis
+      description: One stroke CT analysis with its provenance (model, version, license, runtime), its findings, the viewer
+        overlay and the research-use notice (D133). Not shown to a role `imaging-analysis` is switched off for (D125).
+      x-permission: imaging-analyses:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      security:
+      - sessionCookie: []
+      responses:
+        "200":
+          description: The analysis. The `ETag` is its version.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImagingAnalysis"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+                    imagingStudyId: 4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    kind: bleed
+                    status: succeeded
+                    precomputed: true
+                    requestedAt: 2026-12-18T17:30:00Z
+                    requestedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    completedAt: 2026-12-18T17:30:05Z
+                    model:
+                      name: TotalSegmentator cerebral_bleed
+                      version: 2.18.0
+                      license: Apache-2.0
+                    runtimeSeconds: 913
+                    findings:
+                      bleedVolumeMl: 0
+                    researchUseNotice: Research use only, not for diagnosis.
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:read`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such analysis in this clinic or the user's facilities).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /ai/imaging-analyses/{imagingAnalysisId}/acknowledge:
+    parameters:
+    - name: imagingAnalysisId
+      in: path
+      required: true
+      description: Imaging analysis ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      tags:
+      - ai
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P1
+      operationId: acknowledgeImagingAnalysis
+      summary: Acknowledge the research-use notice
+      description: The clinician acknowledges that the result is research use only, not for diagnosis (D133), with the time
+        and the user. Acknowledging again changes nothing.
+      x-permission: imaging-analyses:create
+      x-audit:
+        action: E
+        category: ai
+        patient: result
+      x-idempotency: supported
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      responses:
+        "200":
+          description: The analysis, acknowledged.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImagingAnalysis"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+                    imagingStudyId: 4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    kind: bleed
+                    status: succeeded
+                    precomputed: true
+                    requestedAt: 2026-12-18T17:30:00Z
+                    requestedBy: &a5
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    completedAt: 2026-12-18T17:30:05Z
+                    model:
+                      name: TotalSegmentator cerebral_bleed
+                      version: 2.18.0
+                      license: Apache-2.0
+                    runtimeSeconds: 913
+                    findings:
+                      bleedVolumeMl: 0
+                    researchUseNotice: Research use only, not for diagnosis.
+                    acknowledgedAt: 2026-12-18T17:31:00Z
+                    acknowledgedBy: *a5
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:create`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such analysis in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (the analysis hasn't succeeded); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
 components:
   schemas:
     ClinicianRef:
@@ -2566,8 +2930,8 @@ components:
         draft), `chart-summary` (AI-02 and the Copilot), `medication-assistance` (the Copilot''s medication explanations,
         D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). `history-search` (patient
         search by history, D125: the translation and the search). `assistant` (the assistant bubble, D128; set per role).
-        An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68), so screens show an unknown value
-        as it is.'
+        `imaging-analysis` (stroke CT analysis, research use only, D133; set per role). An extensible enum (API_STANDARDS
+        §6.5): the P1 batches add their features (D68), so screens show an unknown value as it is.'
       type: string
       maxLength: 64
       x-extensible-enum:
@@ -2577,6 +2941,7 @@ components:
       - order-suggestion
       - history-search
       - assistant
+      - imaging-analysis
     AiConfidence:
       description: 'The qualitative confidence band every AI output carries (FRS §3.4; D70): `high`, `medium` or `low`. Never
         a number.'
@@ -3274,6 +3639,7 @@ components:
           - order-suggestion
           - history-search
           - assistant
+          - imaging-analysis
           description: The feature.
           x-phi: none
         enabled:
@@ -3295,9 +3661,9 @@ components:
             type: string
             pattern: ^[A-Z]{2,4}$
             maxLength: 4
-          description: The roles to turn the feature on for (D125, D128). For `history-search` and `assistant`; when absent
-            the current roles are kept. At least one role (to turn the feature off for everyone, set `enabled` to false, with
-            a reason). A role left out is off for it; the server enforces it on every request.
+          description: The roles to turn the feature on for (D125, D128). For `history-search`, `assistant` and `imaging-analysis`;
+            when absent the current roles are kept. At least one role (to turn the feature off for everyone, set `enabled`
+            to false, with a reason). A role left out is off for it; the server enforces it on every request.
           x-phi: none
     AiSettingsUpdate:
       description: 'Body to change the AI settings (inventory #115). Features left out keep their setting.'
@@ -4543,3 +4909,179 @@ components:
           maxLength: 500
           description: Why it was rejected. Required for `rejected`; not allowed otherwise.
           x-phi: clinical
+    ImagingAnalysisKind:
+      description: What a stroke CT analysis computes (D133).
+      type: string
+      enum:
+      - bleed
+      - perfusion
+    ImagingAnalysisCreate:
+      description: A stroke CT analysis request (D133).
+      type: object
+      additionalProperties: false
+      required:
+      - imagingStudyId
+      - kind
+      properties:
+        imagingStudyId:
+          $ref: ../components/schemas/Id.yaml
+          description: The head CT study (D132).
+          x-phi: internal-id
+        kind:
+          $ref: "#/components/schemas/ImagingAnalysisKind"
+          x-phi: none
+    ImagingAnalysis:
+      description: "A stroke CT analysis (D133): research use only, not for diagnosis."
+      type: object
+      required:
+      - id
+      - imagingStudyId
+      - patientId
+      - kind
+      - status
+      - precomputed
+      - requestedAt
+      - requestedBy
+      - researchUseNotice
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Analysis ID.
+          x-phi: internal-id
+        imagingStudyId:
+          $ref: ../components/schemas/Id.yaml
+          description: The study.
+          x-phi: internal-id
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient ID.
+          x-phi: internal-id
+        kind:
+          $ref: "#/components/schemas/ImagingAnalysisKind"
+          x-phi: none
+        status:
+          type: string
+          enum:
+          - queued
+          - running
+          - succeeded
+          - failed
+          description: Where the job stands.
+          x-phi: none
+        precomputed:
+          type: boolean
+          description: True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). The screen
+            labels it "Precomputed".
+          x-phi: none
+        requestedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was asked for.
+          x-phi: clinical
+        requestedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who asked.
+          x-phi: none
+        completedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it finished.
+          x-phi: clinical
+        model:
+          type: object
+          additionalProperties: false
+          required:
+          - name
+          - version
+          - license
+          description: "Provenance: the model that produced it."
+          x-phi: none
+          properties:
+            name:
+              type: string
+              maxLength: 120
+              description: Model name.
+              x-phi: none
+            version:
+              type: string
+              maxLength: 40
+              description: Model version.
+              x-phi: none
+            license:
+              type: string
+              maxLength: 60
+              description: Its license (SPDX).
+              x-phi: none
+        runtimeSeconds:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 86400
+          description: How long the model ran.
+          x-phi: none
+        findings:
+          type: object
+          additionalProperties: false
+          description: Volumes, by kind; absent until it succeeds.
+          x-phi: clinical
+          properties:
+            bleedVolumeMl:
+              type: number
+              format: double
+              minimum: 0
+              maximum: 5000
+              description: Bleed volume (bleed).
+              x-phi: clinical
+            coreVolumeMl:
+              type: number
+              format: double
+              minimum: 0
+              maximum: 5000
+              description: Infarct core volume (perfusion).
+              x-phi: clinical
+            atRiskVolumeMl:
+              type: number
+              format: double
+              minimum: 0
+              maximum: 5000
+              description: At-risk tissue volume (perfusion).
+              x-phi: clinical
+        overlaySeriesUid:
+          type: string
+          maxLength: 64
+          description: The overlay's DICOM series (a segmentation) in the study, for the viewer.
+          x-phi: internal-id
+        failureReason:
+          type: string
+          maxLength: 200
+          description: Why it failed, in plain words; never patient data.
+          x-phi: none
+        researchUseNotice:
+          type: string
+          enum:
+          - Research use only, not for diagnosis.
+          description: Shown with every result.
+          x-phi: none
+        acknowledgedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the clinician acknowledged the notice.
+          x-phi: clinical
+        acknowledgedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who acknowledged it.
+          x-phi: none
+    ImagingAnalysisList:
+      description: One page of a study's analyses, newest first.
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ImagingAnalysis"
+          description: The items on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none

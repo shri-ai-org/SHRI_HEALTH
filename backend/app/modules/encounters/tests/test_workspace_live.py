@@ -161,6 +161,25 @@ def test_only_the_clinician_starts(pending_client: Any, practice: Practice) -> N
     assert _workspace(client, encounter)["visitState"] == "waiting"
 
 
+def test_only_md_and_app_set_with_provider(pending_client: Any, practice: Practice) -> None:
+    """Vimal, 15 Dec: neither the older status step nor a nursing note starts the consultation."""
+    client = pending_client
+    appointment, encounter = checked_in_visit(client, practice)
+    step = f"{API}/appointments/{appointment}/status"
+    for user in ("rn", "ma"):
+        refused = client(user).post(step, json={"status": "with-provider"})
+        assert refused.status_code == 403 and refused.json()["code"] == "permission-denied"
+    roomed = client("rn").post(step, json={"status": "roomed",
+                                           "roomLocationId": str(practice.room)})
+    assert roomed.status_code == 200, roomed.text
+    _sql(practice, "UPDATE clinical.encounter SET status = 'in-progress' WHERE id = :e",
+         e=encounter)  # as a nurse's first note leaves it
+    waiting = _workspace(client, encounter)
+    assert waiting["visitState"] == "waiting" and "consultationStartedAt" not in waiting
+    assert _start(client, encounter).json()["visitState"] == "in-consultation"
+    assert _workspace(client, encounter)["consultationStartedAt"]
+
+
 def test_a_telehealth_visit_needs_the_consent(pending_client: Any, practice: Practice) -> None:
     client = pending_client
     appointment, encounter = checked_in_visit(client, practice)

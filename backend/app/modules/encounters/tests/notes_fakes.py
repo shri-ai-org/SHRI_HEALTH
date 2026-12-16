@@ -6,6 +6,7 @@ version, a signed note is frozen, and an addendum makes it amended. Synthetic da
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -29,7 +30,7 @@ from app.db.fhir_store import (
 from .. import notes_schemas as nschemas
 from .. import schemas
 from ..diagnoses_repository import Concept, LiveDiagnosis
-from ..notes_repository import NoteCounts, NoteHead, SectionHead
+from ..notes_repository import KIND_CODES, NoteCounts, NoteHead, SectionHead
 from ..notes_service import TemplateIn
 from ..repository import Versioned
 from .fakes import DOCTOR, NOW, FakeStore, World
@@ -181,6 +182,23 @@ class FakeNoteRepository:
             status=n.status, cosign_status="not-required",
             author=schemas.ClinicianRef(id=n.author, display_name="Dr. Test"),
             ai_assisted=False, updated_at=NOW) for n in found][offset:offset + limit]
+
+    async def for_patient(self, db: Any, patient_id: UUID, *, facility_ids: Sequence[UUID],
+                          kind: nschemas.NoteKind | None, author_id: UUID | None,
+                          encounter_id: UUID | None, status: str | None, signed_only: bool,
+                          limit: int, offset: int) -> list[nschemas.PatientNote]:
+        found = [n for n in self.world.notes.values() if n.patient_id == patient_id
+                 and (kind is None or KIND_CODES.get(kind) == n.type_code)
+                 and (author_id is None or n.author == author_id)
+                 and (encounter_id is None or n.encounter_id == encounter_id)
+                 and (n.status == status if status else n.status != "entered-in-error")
+                 and (not signed_only or n.status in ("final", "amended"))]
+        return [nschemas.PatientNote(
+            id=n.id, note_type=schemas.CodeableConcept(text=n.type_code), title=n.title,
+            status=n.status, cosign_status="not-required",
+            author=schemas.ClinicianRef(id=n.author, display_name="Dr. Test"),
+            ai_assisted=False, updated_at=NOW, encounter_id=n.encounter_id,
+            source=nschemas.NoteSource(type="internal")) for n in found][offset:offset + limit]
 
     async def versions(self, db: Any, note_id: UUID, *, signed_only: bool, limit: int,
                        offset: int) -> list[nschemas.NoteVersion]:

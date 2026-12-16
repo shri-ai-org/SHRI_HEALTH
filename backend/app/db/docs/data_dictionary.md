@@ -4250,7 +4250,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `verified_by_user_id` | uuid | yes |  | admin.app_user.id | no same-named property |
 | `ai_suggestion_id` | uuid | yes |  | admin.ai_suggestion.id | no same-named property |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `completedAt`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `error`, `kind`, `noteId`, `noteType`, `patientId`, `recordedAt`, `recordedBy`, `result`, `sections`, `signedAt`, `signedBy`, `templateId`, `text`, `versionId`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `completedAt`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `error`, `kind`, `noteId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `result`, `sections`, `signedAt`, `signedBy`, `templateId`, `text`, `versionId`
 
 Checks: `ck_composition_ai_entry_verified`, `ck_composition_cosign_has_cosigner`, `ck_composition_draft_not_cosigned`, `ck_composition_entry_source_codes`, `ck_composition_ext_cosign_status_codes`, `ck_composition_extension_is_array`, `ck_composition_fhir_category_coding`, `ck_composition_fhir_category_display`, `ck_composition_fhir_type_coding`, `ck_composition_fhir_type_display`, `ck_composition_fhir_type_required`, `ck_composition_meta_security_codes`, `ck_composition_return_comment_while_returned`, `ck_composition_status_codes`
 
@@ -4282,7 +4282,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `comment`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `decision`, `encounterId`, `noteType`, `patientId`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `text`, `title`, `versionId`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `comment`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `decision`, `encounterId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `text`, `title`, `versionId`
 
 Checks: `ck_composition_attester_mode_codes`
 
@@ -4310,7 +4310,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`, `versionId`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`, `versionId`
 
 Checks: `ck_composition_author_fhir_author_arc`
 
@@ -4335,7 +4335,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `text`, `title`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `procedureDetails`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `text`, `title`
 
 Checks: `ck_composition_relates_to_code_codes`, `ck_composition_relates_to_not_self`
 
@@ -4381,7 +4381,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `verified_by_user_id` | uuid | yes |  | admin.app_user.id | no same-named property |
 | `ai_suggestion_id` | uuid | yes |  | admin.ai_suggestion.id | no same-named property |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `versionId`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `versionId`
 
 Checks: `ck_composition_section_ai_entry_verified`, `ck_composition_section_entry_source_codes`, `ck_composition_section_fhir_cmp_1`, `ck_composition_section_fhir_code_coding`, `ck_composition_section_fhir_code_display`, `ck_composition_section_fhir_empty_reason_coding`, `ck_composition_section_fhir_empty_reason_display`, `ck_composition_section_not_own_parent`
 
@@ -4417,7 +4417,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`, `versionId`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`, `versionId`
 
 Checks: `ck_composition_section_entry_fhir_entry_arc`
 
@@ -7487,7 +7487,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_by_user_id` | uuid | yes |  | admin.app_user.id | no same-named property |
 | `updated_by_user_id` | uuid | yes |  | admin.app_user.id | no same-named property |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `comment`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `decision`, `encounterId`, `noteType`, `patientId`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `comment`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `decision`, `encounterId`, `noteType`, `patientId`, `procedureDetails`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`
 
 Checks: `ck_provenance_extension_is_array`, `ck_provenance_fhir_activity_coding`, `ck_provenance_fhir_activity_display`, `ck_provenance_fhir_reason_coding`, `ck_provenance_fhir_reason_display`, `ck_provenance_meta_security_codes`, `ck_provenance_target_type_format`
 
@@ -7523,7 +7523,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `comment`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `decision`, `encounterId`, `noteType`, `patientId`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `comment`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `decision`, `encounterId`, `noteType`, `patientId`, `procedureDetails`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`
 
 Checks: `ck_provenance_agent_fhir_type_coding`, `ck_provenance_agent_fhir_type_display`, `ck_provenance_agent_fhir_who_arc`, `ck_provenance_agent_has_who`
 
@@ -8371,6 +8371,7 @@ Paths: `/encounters/{encounterId}/notes`, `/notes/{noteId}`, `/notes/{noteId}/ve
 | `id` | `composition.id` | same name |
 | `noteType` | — | not mapped yet |
 | `patientId` | — | not mapped yet |
+| `procedureDetails` | — | not mapped yet |
 | `recordedAt` | — | not mapped yet |
 | `recordedBy` | — | not mapped yet |
 | `sections` | — | not mapped yet |
@@ -8402,6 +8403,7 @@ Paths: `/notes/{noteId}/addenda`
 | `id` | `composition.id` | same name |
 | `noteType` | — | not mapped yet |
 | `patientId` | — | not mapped yet |
+| `procedureDetails` | — | not mapped yet |
 | `sections` | — | not mapped yet |
 | `signedAt` | — | not mapped yet |
 | `signedBy` | — | not mapped yet |
@@ -8432,6 +8434,7 @@ Paths: `/notes/{noteId}/cosign`
 | `id` | `composition_attester.id` | same name |
 | `noteType` | — | not mapped yet |
 | `patientId` | — | not mapped yet |
+| `procedureDetails` | — | not mapped yet |
 | `sections` | — | not mapped yet |
 | `signedAt` | — | not mapped yet |
 | `signedBy` | — | not mapped yet |
