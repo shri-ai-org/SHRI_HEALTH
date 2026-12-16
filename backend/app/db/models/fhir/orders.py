@@ -11,7 +11,16 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, SmallInteger, String, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, ClinicalResourceMixin, FhirChildMixin, enum_type
@@ -24,6 +33,7 @@ from app.db.fhir_types import (
     date_time,
     identifier,
     instant,
+    integer,
     parent,
     period,
     quantity,
@@ -32,6 +42,7 @@ from app.db.fhir_types import (
 )
 from app.db.models.enums import (
     DiagnosticReportStatus,
+    ImagingStudyStatus,
     OrderFulfillmentStatus,
     RequestIntent,
     RequestPriority,
@@ -57,6 +68,7 @@ class ServiceRequest(Base, ClinicalResourceMixin):
         CheckConstraint("ext_duplicate_override_reason IS NULL OR "
                         "length(trim(ext_duplicate_override_reason)) >= 3",
                         name="duplicate_override_reason"),
+        CheckConstraint("ext_repeat_minutes IN (15, 20, 30, 60)", name="repeat_minutes"),
         UniqueConstraint("tenant_id", "ext_idempotency_key"),
         Index("ix_service_request_patient_status", "subject_patient_id", "status"),
         Index("ix_service_request_requisition", "tenant_id", "requisition_value"),
@@ -106,6 +118,9 @@ class ServiceRequest(Base, ClinicalResourceMixin):
     ext_cancel_reason: Mapped[str | None] = mapped_column(String(500))
     ext_duplicate_override_reason: Mapped[str | None] = mapped_column(String(500))
     ext_idempotency_key: Mapped[str | None] = mapped_column(String(100))
+    #: A repeating order's interval in minutes: the neuro checks of a visit (#635 W8, #668).
+    #: Frozen with the rest once signed; a change of interval ends the order and signs a new one.
+    ext_repeat_minutes: Mapped[int | None] = mapped_column(SmallInteger)
 
     category = children("ServiceRequestCategory", "service_request_id", None, spread=True)
     coding = children("ServiceRequestCoding", "service_request_id", None)
@@ -360,3 +375,84 @@ class DiagnosticReportPresentedForm(Base, FhirChildMixin):
 
     diagnostic_report_id: Mapped[uuid.UUID] = parent("diagnostic_report")
     content_type, binary_object_id, title, creation = attachment(".", required=True)
+
+
+# =========================================================================== ImagingStudy
+#: A DICOM UID: digits and dots, at most 64 characters (DICOM PS3.5 §9.1).
+DICOM_UID = "^[0-9]+(\\.[0-9]+)*$"
+
+
+class ImagingStudy(Base, ClinicalResourceMixin):
+    """A DICOM study imported into the clinic's image store, for the viewer (D132; #629/#630;
+    migration 0042). The store keeps the study under its own Study Instance UID
+    (``store_study_instance_uid``, unique everywhere); ``original_study_instance_uid`` is the
+    UID the files came with, unique per clinic among studies that aren't entered-in-error, so
+    the same study can't be imported twice while a live copy exists. Not part of FHIR's
+    element set: the facility it was imported at, who imported it and when, the reason given
+    for importing it despite a patient mismatch, and the image's attribution (D131). Written
+    once by an import and then only marked entered-in-error (NULLIFY, with its Provenance)."""
+    __tablename__ = "imaging_study"
+    fhir_type = "ImagingStudy"
+    __extra_args__ = (
+        CheckConstraint(f"store_study_instance_uid ~ '{DICOM_UID}' AND "
+                        "length(store_study_instance_uid) <= 64", name="store_uid_format"),
+        CheckConstraint(f"original_study_instance_uid ~ '{DICOM_UID}' AND "
+                        "length(original_study_instance_uid) <= 64", name="original_uid_format"),
+        CheckConstraint("array_position(modalities, NULL) IS NULL AND "
+                        "array_to_string(modalities, ',') ~ '^[A-Z0-9]*(,[A-Z0-9]+)*$'",
+                        name="modalities_upper"),
+        CheckConstraint("number_of_series IS NULL OR number_of_series >= 0",
+                        name="series_count_not_negative"),
+        CheckConstraint("number_of_instances IS NULL OR number_of_instances >= 0",
+                        name="instance_count_not_negative"),
+        CheckConstraint("mismatch_reason IS NULL OR btrim(mismatch_reason) <> ''",
+                        name="mismatch_reason_given"),
+        CheckConstraint("attribution IS NULL OR jsonb_typeof(attribution) = 'object'",
+                        name="attribution_is_object"),
+        UniqueConstraint("store_study_instance_uid", name="uq_imaging_study_store_uid"),
+        Index("uq_imaging_study_live_original_uid", "tenant_id", "original_study_instance_uid",
+              unique=True, postgresql_where=text("status <> 'entered-in-error'")),
+        Index("ix_imaging_study_patient_started", "subject_patient_id", "started"),
+    )
+
+    status: Mapped[str] = code("status", ImagingStudyStatus, required=True)
+    subject_patient_id: Mapped[uuid.UUID] = ref("subject", "patient", "Patient", required=True)
+    started: Mapped[datetime | None] = date_time("started")
+    number_of_series: Mapped[int | None] = integer("numberOfSeries", fhir_type="unsignedInt")
+    number_of_instances: Mapped[int | None] = integer("numberOfInstances",
+                                                      fhir_type="unsignedInt")
+    description: Mapped[str | None] = string("description", 200)
+    # Shri extensions (D132)
+    facility_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.facility.id"),
+                                                   nullable=False)
+    store_study_instance_uid: Mapped[str] = mapped_column(String(64), nullable=False)
+    original_study_instance_uid: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: DICOM modality codes (CT, MR, ...), upper case.
+    modalities: Mapped[list[str]] = mapped_column(ARRAY(String(16)), nullable=False,
+                                                  default=list, server_default=text("'{}'"))
+    #: The imaging report this study illustrates: the same patient's (a same-patient key).
+    diagnostic_report_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("clinical.diagnostic_report.id"))
+    imported_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("admin.app_user.id"))
+    imported_at: Mapped[datetime | None]
+    mismatch_reason: Mapped[str | None] = mapped_column(String(500))
+    #: The image's source, licence and attribution text (D131), as the import gives it.
+    attribution: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+
+    source_file = children("ImagingStudySourceFile", "imaging_study_id", None, spread=True)
+
+
+class ImagingStudySourceFile(Base, FhirChildMixin):
+    """The uploaded files an import read (D132): written with the study, never changed."""
+    __tablename__ = "imaging_study_source_file"
+    fhir_parent = ("imaging_study_id",)
+    __extra_args__ = (
+        UniqueConstraint("imaging_study_id", "binary_object_id",
+                         name="uq_imaging_study_source_file"),
+    )
+
+    imaging_study_id: Mapped[uuid.UUID] = parent("imaging_study")
+    binary_object_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.binary_object.id"),
+                                                        nullable=False, index=True)
+

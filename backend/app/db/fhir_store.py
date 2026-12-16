@@ -109,6 +109,7 @@ from app.db.models.fhir.orders import (
     DiagnosticReportPerformer,
     DiagnosticReportPresentedForm,
     DiagnosticReportResult,
+    ImagingStudy,
     ServiceRequest,
     ServiceRequestCategory,
     ServiceRequestReason,
@@ -480,6 +481,17 @@ class VitalIn:
     value: Measured | None = None
     systolic: Measured | None = None  # blood-pressure only
     diastolic: Measured | None = None
+
+
+@dataclass(frozen=True)
+class ScoreIn:
+    """One scored item of a clinical assessment, or its total (NIHSS, GCS; #635 W8): a LOINC
+    code, its name and a whole-number score, or, for an item only, why it wasn't tested (the
+    contract's ``notTestable``: ``intubated``, ``sedated-or-paralyzed``, ...) and no score."""
+    code: str
+    display: str
+    value: int | None
+    not_testable: str | None = None
 
 
 @dataclass(frozen=True)
@@ -924,6 +936,16 @@ class FhirStore(Protocol):
                             encounter_id: uuid.UUID | None, vitals: tuple[VitalIn, ...], *,
                             effective_at: datetime | None = None) -> list[Written]: ...
 
+    # A scored assessment (NIHSS, GCS; #635 W8): one survey Observation, items as components
+    async def record_assessment(self, db: AsyncSession, patient_id: uuid.UUID,
+                                encounter_id: uuid.UUID, total: ScoreIn,
+                                items: tuple[ScoreIn, ...] = (), *,
+                                effective_at: datetime) -> Written: ...
+
+    async def correct_assessment(self, db: AsyncSession, entry_id: uuid.UUID, reason: Reason,
+                                 total: ScoreIn, items: tuple[ScoreIn, ...] = (), *,
+                                 effective_at: datetime, if_version: int) -> Written: ...
+
     async def record_order(self, db: AsyncSession, data: OrderIn) -> Written: ...
 
     async def record_report(self, db: AsyncSession, data: ReportIn) -> Written: ...
@@ -1186,7 +1208,7 @@ def _given[T](value: T | _Unset) -> TypeIs[T]:
 
 async def _locked[R: (Patient, RelatedPerson, Coverage, Encounter, Condition, AllergyIntolerance,
                      Observation, MedicationRequest, DetectedIssue, Composition,
-                     FamilyMemberHistory, Procedure)](
+                     FamilyMemberHistory, Procedure, ImagingStudy)](
         db: AsyncSession, model: type[R], row_id: uuid.UUID, if_version: int | None) -> R:
     row = (await db.execute(select(model).where(model.id == row_id).with_for_update()
                             .execution_options(populate_existing=True))).scalar_one_or_none()
@@ -1200,7 +1222,7 @@ async def _locked[R: (Patient, RelatedPerson, Coverage, Encounter, Condition, Al
 type _Resource = (Patient | RelatedPerson | Coverage | Consent | Encounter | Condition
                   | AllergyIntolerance | Observation | MedicationRequest | DetectedIssue
                   | Composition | FamilyMemberHistory | Procedure | ServiceRequest
-                  | DiagnosticReport)
+                  | DiagnosticReport | ImagingStudy)
 
 
 async def _written(db: AsyncSession, row: _Resource) -> Written:
@@ -1381,7 +1403,8 @@ async def _user_id(db: AsyncSession) -> uuid.UUID | None:
 
 async def _new[R: (Patient, RelatedPerson, Coverage, Consent, Encounter, Condition, Observation,
                   AllergyIntolerance, MedicationRequest, DetectedIssue, Composition,
-                  FamilyMemberHistory, Procedure, ServiceRequest, DiagnosticReport)](
+                  FamilyMemberHistory, Procedure, ServiceRequest, DiagnosticReport,
+                  ImagingStudy)](
         db: AsyncSession, row: R) -> R:
     """A new resource row records who created it (``app.current_user_id``)."""
     row.created_by_user_id = await _user_id(db)
@@ -1799,6 +1822,57 @@ class SqlFhirStore:
             db.add(await _new(db, obs))
             rows.append(obs)
         return [await _written(db, obs) for obs in rows]
+
+    async def record_assessment(self, db: AsyncSession, patient_id: uuid.UUID,
+                                encounter_id: uuid.UUID, total: ScoreIn,
+                                items: tuple[ScoreIn, ...] = (), *,
+                                effective_at: datetime) -> Written:
+        """A scored assessment at a visit (NIHSS or GCS, #635 W8): one Observation, status
+        `final`, category `survey`, the total as its quantity in `{score}` and each item as a
+        component, in the order given. The service checks the codes and ranges against the
+        contract's FlowsheetItem; here only what holds for any score: whole numbers from 0,
+        each item once, and items that add up to the total. Never in the future; a merged
+        patient is refused. It is marked entered in error with `vital_entered_in_error`."""
+        await _not_merged(db, patient_id)
+        now = await _db_now(db)
+        if effective_at > now:
+            raise InvalidInput("an assessment is never made in the future", field="effectiveAt")
+        _check_scores(total, items)
+        obs = Observation(status="final", code_system=systems.LOINC, code_code=total.code,
+                          code_display=total.display, subject_patient_id=patient_id,
+                          encounter_id=encounter_id, effective_date_time=effective_at,
+                          issued=now)
+        obs.category = [ObservationCategory(category_system=systems.OBSERVATION_CATEGORY,
+                                            category_code="survey", category_display="Survey")]
+        _score_quantity(obs, total.value)  # type: ignore[arg-type]  # checked: never None
+        obs.component = [_score_component(i, s) for i, s in enumerate(items, start=1)]
+        db.add(await _new(db, obs))
+        return await _written(db, obs)
+
+    async def correct_assessment(self, db: AsyncSession, entry_id: uuid.UUID, reason: Reason,
+                                 total: ScoreIn, items: tuple[ScoreIn, ...] = (), *,
+                                 effective_at: datetime, if_version: int) -> Written:
+        """The contract's ``correct`` (#635 W8, #668): in one transaction the wrong entry
+        becomes entered-in-error, with its reason, who and when in its NULLIFY Provenance, and
+        the right one is recorded at the same visit, by ``record_assessment``'s rules. Only a
+        current assessment (a final survey Observation) can be corrected; ``if_version`` is the
+        wrong entry's. Returns the new entry."""
+        reason = _require_reason(reason)
+        old = await _locked(db, Observation, entry_id, if_version)
+        is_assessment = (await db.execute(select(ObservationCategory.id).where(
+            ObservationCategory.observation_id == old.id,
+            ObservationCategory.category_code == "survey"))).first() is not None
+        if not is_assessment or old.encounter_id is None:
+            raise ResourceNotFound
+        if old.status != "final":
+            raise InvalidTransition(old.status)
+        if total.code != old.code_code:
+            raise InvalidInput("a correction is the same assessment", field="total")
+        old.status = "entered-in-error"
+        written = await _written(db, old)
+        await _nullify_provenance(db, "Observation", written, reason)
+        return await self.record_assessment(db, old.subject_patient_id, old.encounter_id,
+                                            total, items, effective_at=effective_at)
 
     async def vital_entered_in_error(self, db: AsyncSession, observation_id: uuid.UUID,
                                      reason: Reason, *, if_version: int | None = None
@@ -2651,6 +2725,49 @@ _VITALS = {
 }
 
 
+#: The UCUM unit of a score (an arbitrary unit in curly braces).
+SCORE_UNIT = "{score}"
+
+
+def _check_scores(total: ScoreIn, items: tuple[ScoreIn, ...]) -> None:
+    """What holds for any scored assessment; the codes, ranges and which items may be left
+    untested are the service's check (the contract's ``FlowsheetItem``)."""
+    if total.not_testable is not None:
+        raise InvalidInput("a total is always a score", field="total")
+    for score, field in ((total, "total"), *((s, f"items/{i}") for i, s in enumerate(items))):
+        if not score.code.strip() or not score.display.strip():
+            raise InvalidInput("a score needs its code and name", field=field)
+        if score.not_testable is not None:
+            if score.value is not None or not score.not_testable.strip():
+                raise InvalidInput("an untested item has a reason and no score", field=field)
+        elif (isinstance(score.value, bool) or not isinstance(score.value, int)
+              or score.value < 0):
+            raise InvalidInput("a score is a whole number from 0", field=field)
+    codes = [s.code for s in items]
+    if len(set(codes)) != len(codes):
+        raise InvalidInput("each item at most once", field="items")
+    if items and sum(s.value or 0 for s in items) != total.value:
+        raise InvalidInput("the scored items must add up to the total", field="total")
+
+
+def _score_component(sequence: int, s: ScoreIn) -> ObservationComponent:
+    """An item with its score, or, untested, FHIR's data-absent-reason ``not-performed`` with
+    the contract's reason as its text, which the service reads back as ``notTestable``."""
+    if s.value is not None:
+        return _component(sequence, s.code, s.display, Measured(Decimal(s.value), SCORE_UNIT))
+    return ObservationComponent(sequence=sequence, code_system=systems.LOINC, code_code=s.code,
+                                code_display=s.display,
+                                data_absent_reason_system=systems.DATA_ABSENT_REASON,
+                                data_absent_reason_code="not-performed",
+                                data_absent_reason_text=s.not_testable)
+
+
+def _score_quantity(obs: Observation, value: int) -> None:
+    obs.value_quantity_value = Decimal(value)
+    obs.value_quantity_unit = obs.value_quantity_code = SCORE_UNIT
+    obs.value_quantity_system = systems.UCUM
+
+
 def _component(sequence: int, loinc: str, display: str, m: Measured) -> ObservationComponent:
     return ObservationComponent(sequence=sequence, code_system=systems.LOINC, code_code=loinc,
                                 code_display=display, value_quantity_value=m.value,
@@ -3233,6 +3350,7 @@ __all__ = [
     "NoteIn", "ParticipantIn", "PatientChanges", "PatientIn", "PostalAddress",
     "PrescriptionChanges", "PrescriptionIn", "RaceOrEthnicity", "ReactionIn", "Reason",
     "RelatedPersonChanges", "RelatedPersonIn", "ResourceNotFound", "SafetyCheckWritten",
-    "SectionIn", "SectionText", "SignRefused", "SqlFhirStore", "StaleVersion", "Telecom",
-    "TransmissionWritten", "VitalIn", "Written", "prescription_alert_ids", "section_text",
+    "ScoreIn", "SectionIn", "SectionText", "SignRefused", "SqlFhirStore", "StaleVersion",
+    "Telecom", "TransmissionWritten", "VitalIn", "Written", "prescription_alert_ids",
+    "section_text",
 ]

@@ -198,6 +198,7 @@ TAGS: dict[str, str] = {
     "medication_statement": P1,
     # fhir.orders
     "diagnostic_report": P0,
+    "imaging_study": P1,       # the DICOM viewer (D132), after the pilot's P0 set
     "service_request": P0,
     "specimen": P0,
     # fhir.records

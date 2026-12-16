@@ -68,6 +68,8 @@ INSERT_ONLY = {
     "ai_suggestion_evidence", "ai_suggestion_unknown",
     "detected_issue_mitigation", "composition_attester", "provenance", "provenance_agent",
     "provenance_entity", "provenance_signature", "eligibility_benefit", "work_item_reply",
+    # The files an imaging import read (D132, migration 0042): written with the study.
+    "imaging_study_source_file",
 }
 # Written only by SECURITY DEFINER functions.
 NO_APP_WRITE = {"fhir_resource_history"}
@@ -103,6 +105,12 @@ APP_PRIVS = {
     # Migration 0034: the care-gap rules are platform reference rows. Every clinic reads them
     # (admin.care_gaps() runs as the caller); no role writes one, a reviewed migration does.
     "care_gap_rule": ["SELECT"],
+    # Migration 0042 (D132): an import writes the study and its source files; afterwards only
+    # entered-in-error changes it (its status; the version columns move with it, and a source
+    # file's insert touches meta_last_updated). Nothing is deleted.
+    "imaging_study": ["SELECT", "INSERT", "UPDATE (status, meta_last_updated, updated_at, "
+                      "updated_by_user_id)"],
+    "imaging_study_source_file": ["SELECT", "INSERT"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -236,6 +244,9 @@ GUARDS = {
                                 "shri_composition_content_guard()")],
     # Migration 0037 (D128): a to-do note never changes hands, nor when it was written.
     "todo_note": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('user_id', 'created_at')")],
+    # Migration 0042 (D132): available -> entered-in-error, once; nothing else of a study
+    # changes after its import.
+    "imaging_study": [("guard", "BEFORE UPDATE", "shri_imaging_study_guard()")],
 }
 DEFERRED = {
     "composition": ("signed", "shri_composition_signed_check()"),
@@ -606,7 +617,9 @@ PORTAL_PATIENT = "NULLIF(current_setting('app.current_patient_id', true), '')::u
 PORTAL_NEVER = {"fhir_resource_history", "provenance", "provenance_agent", "provenance_entity",
                 "provenance_signature", "detected_issue", "detected_issue_implicated",
                 "detected_issue_mitigation", "annotation", "practitioner_qualification",
-                "patient_link"}
+                "patient_link",
+                # The DICOM viewer is staff-only until a portal contract covers it (D132).
+                "imaging_study", "imaging_study_source_file"}
 #: Shared practice data the portal reads by clinic only: who and where (booking, the names on
 #: a visit), never a chart.
 PORTAL_REFERENCE = {"location", "organization", "practitioner", "practitioner_role", "schedule",
