@@ -274,5 +274,5 @@ def test_a_dicom_import_file_is_clean_only_after_a_clean_scan(admin_engine: Engi
             "(:i, :t, 'clean', :k, 'application/dicom', 4096, :h, 'dicom-import', 'clean', "
             "'pending', 'vault:v1:test-wrapped-key')"),
             {"i": uuid.uuid4(), "t": chart["tenant"], "k": f"{chart['tenant']}/x", "h": "d" * 64})
-    assert caught.value.orig.__cause__.constraint_name == (  # type: ignore[union-attr]
+    assert caught.value.orig.diag.constraint_name == (  # type: ignore[union-attr]
         "ck_binary_object_clean_when_scanned")
