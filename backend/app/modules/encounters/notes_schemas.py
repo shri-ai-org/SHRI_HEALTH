@@ -45,6 +45,22 @@ class CosignReturn(Out):
     returned_by: ClinicianRef
 
 
+AsaClass = Literal["I", "II", "III", "IV", "V", "VI", "IE", "IIE", "IIIE", "IVE", "VE"]
+
+
+class MedicationGiven(Closed):
+    name: Annotated[str, StringConstraints(max_length=200)]
+    dose_text: Annotated[str, StringConstraints(max_length=100)] | None = None  # as typed
+
+
+class ProcedureDetails(Closed):
+    """A procedure note's structured part (#635 W9; rules in procedure_notes)."""
+    asa_class: AsaClass | None = None
+    sedation: Literal["none", "minimal", "moderate", "deep", "general"] | None = None
+    medications_given: Annotated[list[MedicationGiven], Field(max_length=30)] | None = None
+    consent_id: UUID | None = None
+
+
 class Note(Out):
     id: UUID
     encounter_id: UUID
@@ -66,6 +82,7 @@ class Note(Out):
     cosign_return: CosignReturn | None = None
     created_at: datetime
     updated_at: datetime
+    procedure_details: ProcedureDetails | None = None
 
 
 class NoteCreate(Closed):
@@ -82,6 +99,7 @@ class NoteSectionText(Closed):
 class NotePatch(Closed):
     title: Annotated[str, StringConstraints(max_length=300)] | None = None
     sections: Annotated[list[NoteSectionText], Field(max_length=30)] | None = None
+    procedure_details: ProcedureDetails | None = None
 
 
 class AddendumCreate(Closed):
