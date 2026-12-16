@@ -2,8 +2,10 @@
 // #668). The next neuro check (getNeuroChecks), saving an assessment (recordFlowsheetEntry), and
 // setting or stopping the check interval (setNeuroChecks, stopNeuroChecks; MD and APP only).
 // Generated client only. The NIHSS and GCS item lists are copied from the contract (#670).
-import { ApiError, newIdempotencyKey } from '../../src/api/client'
+import { API_BASE, ApiError, newIdempotencyKey } from '../../src/api/client'
+import { createFlowsheetSummary, getFlowsheetSummary } from '../../src/api/generated/endpoints/ai/ai'
 import {
+  acknowledgeFlowsheetWarning,
   getNeuroChecks,
   listFlowsheetEntries,
   recordFlowsheetEntry,
@@ -11,9 +13,11 @@ import {
   stopNeuroChecks,
   verifyFlowsheetEntry,
 } from '../../src/api/generated/endpoints/encounters/encounters'
-import type { FlowsheetEntry, FlowsheetEntryList, FlowsheetItem, FlowsheetKind, FlowsheetWarning, NeuroCheckInterval, NeuroChecks } from '../../src/api/generated/model'
+import type { FlowsheetEntry, FlowsheetEntryList, FlowsheetItem, FlowsheetKind, FlowsheetSummary, FlowsheetWarning, Operation, NeuroCheckInterval, NeuroChecks } from '../../src/api/generated/model'
 
 import { hasPermission, signedInUser } from './opd'
+import { finished } from './aiChart'
+import { AiFeatureDown } from './aiStatus'
 import { forget, read } from './resource'
 
 // The item lists, an answer and the live total are shared with the front office (src/features/flowsheet/scoring.ts).
@@ -26,13 +30,17 @@ export interface FlowsheetAccess {
   order: boolean
   /** May verify an MA's pending entry: RN, MD and APP. */
   verify?: boolean
+  /** May ask for the AI trend summary: MD and APP. */
+  summary?: boolean
+  /** May acknowledge a red warning: the doctor, MD and APP. */
+  acknowledge?: boolean
 }
 
 export function flowsheetAccess(roles: readonly string[], has: (permission: string) => boolean): FlowsheetAccess {
   const prescriber = roles.some((r) => r === 'MD' || r === 'APP')
   // RN, MD and APP verify an MA's entry in one tap (#85, 7759991689); the server has the last word.
   const verifier = prescriber || roles.includes('RN')
-  return { enter: has('vitals:create'), order: prescriber && has('orders:sign-and-send'), verify: verifier && has('vitals:create') }
+  return { enter: has('vitals:create'), order: prescriber && has('orders:sign-and-send'), verify: verifier && has('vitals:create'), summary: prescriber, acknowledge: prescriber }
 }
 
 export function currentFlowsheetAccess(): FlowsheetAccess {
@@ -196,5 +204,79 @@ export async function verifyEntry(patientId: string, encounterId: string, entry:
   } finally {
     refreshFlowsheet(patientId)
     refreshNeuroChecks(encounterId)
+  }
+}
+
+/** One Idempotency-Key per warning, so a retried Acknowledge sends exactly the same request. */
+const acknowledgeKeys = new Map<string, string>()
+
+/** Acknowledge a red warning; it stays red until the server answers with acknowledgedAt. */
+export async function acknowledgeWarning(encounterId: string, warningId: string): Promise<ActionResult> {
+  const key = acknowledgeKeys.get(warningId) ?? newIdempotencyKey()
+  acknowledgeKeys.set(warningId, key)
+  return attempt(encounterId, () => acknowledgeFlowsheetWarning(warningId, { 'Idempotency-Key': key }))
+}
+
+/**
+ * Live updates for the panel: the event stream says when anyone saves, verifies or corrects an
+ * entry. While the stream is down, the neuro checks are read every 15 seconds, and the entries are
+ * read again only when `entriesChangedAt` moves (#85, 7759991689).
+ */
+export function watchFlowsheet(encounterId: string, patientId: string, onChange: () => void): () => void {
+  const changed = () => {
+    refreshNeuroChecks(encounterId)
+    refreshFlowsheet(patientId)
+    onChange()
+  }
+  let last: string | undefined
+  let timer: number | undefined
+  const fallback = async () => {
+    try {
+      const checks = (await getNeuroChecks(encounterId)).data as NeuroChecks
+      if (last !== undefined && checks.entriesChangedAt !== last) changed()
+      last = checks.entriesChangedAt
+    } catch {
+      // A failed read waits for the next 15 seconds.
+    }
+  }
+  const down = () => {
+    if (timer !== undefined) return
+    void fallback()
+    timer = window.setInterval(() => void fallback(), 15_000)
+  }
+  const up = () => {
+    if (timer !== undefined) window.clearInterval(timer)
+    timer = undefined
+  }
+  const source = typeof EventSource !== 'undefined' ? new EventSource(`${API_BASE}/events/stream`) : null
+  if (source) {
+    source.addEventListener('encounter.flowsheet-updated', changed)
+    source.addEventListener('stream.reset', changed)
+    source.onopen = up
+    source.onerror = down
+  } else down()
+  return () => {
+    up()
+    source?.close()
+  }
+}
+
+export type SummaryResult = { kind: 'summary'; summary: FlowsheetSummary } | { kind: 'hidden' } | { kind: 'error'; message: string }
+
+/**
+ * The AI trend summary, made by our backend through the AI gateway from verified entries only
+ * (D127; #85, 7760817064). Nothing is computed here. MD and APP only; hidden where AI is off
+ * (409 feature-disabled) or the role may not (403).
+ */
+export async function askForSummary(encounterId: string): Promise<SummaryResult> {
+  try {
+    // The backend makes it as an operation (202), as the chart summary; then the summary is read.
+    const op = (await createFlowsheetSummary({ encounterId }, { 'Idempotency-Key': newIdempotencyKey() })).data as Operation
+    const id = await finished(op, 'AI trend summary')
+    return { kind: 'summary', summary: (await getFlowsheetSummary(id)).data as FlowsheetSummary }
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 403 || (error.status === 409 && error.code === 'feature-disabled'))) return { kind: 'hidden' }
+    if (error instanceof AiFeatureDown) return { kind: 'error', message: error.message }
+    return { kind: 'error', message: failureMessage(error) }
   }
 }

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../src/api/client'
 import { axeViolations } from '../../src/test/axe'
 import { StrokeFlowsheet } from '../src/shri/visit/StrokeFlowsheet'
-import { FLOWSHEET_DEFINITIONS, nextCheck, refreshFlowsheet, type FlowsheetAccess, totalLabel, totalOf, type FlowsheetDefinition } from './strokeFlowsheet'
+import { FLOWSHEET_DEFINITIONS, nextCheck, refreshFlowsheet, watchFlowsheet, type FlowsheetAccess, totalLabel, totalOf, type FlowsheetDefinition } from './strokeFlowsheet'
 
 // W8 stroke flowsheet, part F1 (#85 7758807707, 7758984629), with mocked endpoints; nothing is
 // sent. The item lists below are MOCK items, not the NIHSS or GCS: the real lists wait for a
@@ -33,6 +33,14 @@ const api = vi.hoisted(() => ({
   entries: [] as Record<string, unknown>[],
   listFlowsheetEntries: vi.fn(),
   verifyFlowsheetEntry: vi.fn(),
+  acknowledgeFlowsheetWarning: vi.fn(),
+  createFlowsheetSummary: vi.fn(),
+  getFlowsheetSummary: vi.fn(),
+}))
+vi.mock('../../src/api/generated/endpoints/ai/ai', async (actual) => ({
+  ...(await actual<object>()),
+  createFlowsheetSummary: api.createFlowsheetSummary,
+  getFlowsheetSummary: api.getFlowsheetSummary,
 }))
 vi.mock('../../src/api/generated/endpoints/encounters/encounters', async (actual) => ({
   ...(await actual<object>()),
@@ -42,6 +50,7 @@ vi.mock('../../src/api/generated/endpoints/encounters/encounters', async (actual
   stopNeuroChecks: api.stopNeuroChecks,
   listFlowsheetEntries: api.listFlowsheetEntries,
   verifyFlowsheetEntry: api.verifyFlowsheetEntry,
+  acknowledgeFlowsheetWarning: api.acknowledgeFlowsheetWarning,
 }))
 
 const T0 = Date.parse('2026-12-17T17:41:00Z')
@@ -360,6 +369,59 @@ describe('the trend, the history and the warnings (part B-a)', () => {
     await act(async () => fireEvent.click(button()))
     const [first, second] = api.verifyFlowsheetEntry.mock.calls as [string, Record<string, string>][]
     expect(second).toEqual(first)
+  })
+})
+
+// Part C: Acknowledge, the live fallback and the AI summary.
+const DOCTOR = { enter: true, order: true, verify: true, summary: true, acknowledge: true }
+describe('acknowledging warnings, the live fallback and the AI summary (part C)', () => {
+  const reading = (total: number, minutesAgo: number) => ({ entryId: 'r', total, effectiveAt: new Date(T0 - minutesAgo * 60_000).toISOString(), verification: 'verified' })
+  const raised = { id: 'w1', flowsheet: 'nihss', rule: 'nihss-rise', best: reading(3, 60), latest: reading(7, 5), change: 4, threshold: 4, raisedAt: new Date(T0).toISOString() }
+
+  it('MD and APP acknowledge a red warning; a nurse sees it without the button', async () => {
+    api.acknowledgeFlowsheetWarning.mockResolvedValue({ status: 200, data: {} })
+    await show(visit({ warnings: [raised] }), DOCTOR)
+    await tap('Acknowledge')
+    expect(api.acknowledgeFlowsheetWarning).toHaveBeenCalledWith('w1', { 'Idempotency-Key': expect.any(String) })
+    cleanup()
+    await show(visit({ warnings: [raised] }), VERIFIER)
+    expect(screen.getByRole('list', { name: 'Warnings' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull()
+  })
+
+  it('while the live stream is down, the checks are read every 15 seconds and the panel refreshes only when entriesChangedAt moves', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const changedAt = ['t1', 't1', 't2']
+    api.getNeuroChecks.mockImplementation(async () => ({ status: 200, data: { entriesChangedAt: changedAt.shift() ?? 't2' } }))
+    const onChange = vi.fn()
+    // No EventSource in the test: the stream counts as down from the start.
+    const stop = watchFlowsheet('e-live', PATIENT, onChange)
+    await act(async () => {})
+    await act(async () => vi.advanceTimersByTime(15_000))
+    expect(onChange).not.toHaveBeenCalled()
+    await act(async () => vi.advanceTimersByTime(15_000))
+    expect(onChange).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('the AI summary is the backend’s, for MD and APP only, and hidden where AI is off', async () => {
+    api.createFlowsheetSummary.mockResolvedValueOnce({ status: 202, data: { id: 'op1', status: 'succeeded', result: { type: 'FlowsheetSummary', id: 's1' } } })
+    api.getFlowsheetSummary.mockResolvedValue({ status: 200, data: { id: 's1', statements: [{ text: 'NIHSS 7 at 17:36, up from 3 at 16:41.', readings: [] }], insufficientEvidence: false, aiGenerated: true, label: 'AI summary — research use only' } })
+    await show(visit(), DOCTOR)
+    await tap('Summarize the trend')
+    await settle()
+    const card = screen.getByRole('region', { name: 'AI summary' })
+    expect(card.textContent).toContain('AI summary — research use only')
+    expect(card.textContent).toContain('NIHSS 7 at 17:36, up from 3 at 16:41.')
+    cleanup()
+    api.createFlowsheetSummary.mockRejectedValueOnce(new ApiError({ type: 'about:blank', title: 'x', status: 409, code: 'feature-disabled' } as never, new Headers()))
+    await show(visit(), DOCTOR)
+    await tap('Summarize the trend')
+    await settle()
+    expect(screen.queryByRole('region', { name: 'AI summary' })).toBeNull()
+    cleanup()
+    await show(visit(), VERIFIER)
+    expect(screen.queryByRole('region', { name: 'AI summary' })).toBeNull()
   })
 })
 
