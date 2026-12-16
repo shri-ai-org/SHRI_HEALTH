@@ -114,13 +114,13 @@ S06_5X0D = icd("S06.5X0D", "Traumatic subdural hemorrhage without loss of consci
                            "subsequent encounter")
 D68_32 = icd("D68.32", "Hemorrhagic disorder due to extrinsic circulating anticoagulants")
 T45_515D = icd("T45.515D", "Adverse effect of anticoagulants, subsequent encounter")
-I60_2 = icd("I60.2", "Nontraumatic subarachnoid hemorrhage from anterior communicating artery")
+I60_11 = icd("I60.11", "Nontraumatic subarachnoid hemorrhage from right middle cerebral artery")
 I67_848 = icd("I67.848", "Other cerebrovascular vasospasm and vasoconstriction")
 I63_89 = icd("I63.89", "Other cerebral infarction")
 I69_014 = icd("I69.014", "Frontal lobe and executive function deficit following nontraumatic "
                          "subarachnoid hemorrhage")
-I69_341 = icd("I69.341", "Monoplegia of lower limb following cerebral infarction affecting "
-                         "right dominant side")
+I69_334 = icd("I69.334", "Monoplegia of upper limb following cerebral infarction affecting "
+                         "left non-dominant side")
 F32_A = icd("F32.A", "Depression, unspecified")
 F17_210 = icd("F17.210", "Nicotine dependence, cigarettes, uncomplicated")
 Z87_891 = icd("Z87.891", "Personal history of nicotine dependence")
@@ -585,21 +585,37 @@ def _leonard(a: dt.date) -> StrokePatient:
 
 
 def _lorraine(a: dt.date) -> StrokePatient:
-    """22 Lorraine Harrington, 60: an aneurysmal subarachnoid hemorrhage in June 2021 (an
-    anterior communicating artery aneurysm, coiled), with vasospasm and a left frontal infarct;
-    executive-function problems and mild right leg weakness; depression; smoking, a relapse and
-    quitting with varenicline. No antithrombotic and no statin."""
+    """22 Lorraine Harrington, 60: an aneurysmal subarachnoid hemorrhage in June 2021 (a right
+    middle cerebral artery aneurysm, coiled), seen here the morning it began and sent to the
+    hospital, with vasospasm and a right frontal infarct; executive-function problems and mild
+    left arm weakness; depression; smoking, a relapse and quitting with varenicline. No
+    antithrombotic and no statin. The bleed on her CT is all on the right, centred on the right
+    Sylvian fissure (Vimal's case-1, #85 7760139929), so the report says no more than that."""
     visits = (
+        Visit(D(2021, 6, 21), "Sudden severe headache",
+              "A sudden, severe headache an hour ago at work, the worst of her life, with "
+              "vomiting twice and a stiff neck. No weakness. Smokes 20 cigarettes a day. Not "
+              "known to have high blood pressure.",
+              "Blood pressure 188/104. In pain; alert and oriented. Neck stiff. No weakness; "
+              "speech normal.",
+              "Sudden worst-ever headache with a stiff neck: a subarachnoid hemorrhage until "
+              "shown otherwise.",
+              "Sent by ambulance to the emergency department of "
+              f"{HOSPITAL_NAME} for a head CT and CT angiography today. The practice will "
+              "follow the hospital stay.",
+              "Go to the hospital by ambulance now. Do not drive.",
+              (R51_9,), ("188/104", 96, "158", "98.6", 18)),
         Visit(D(2021, 7, 27), "Hospital follow-up after a brain hemorrhage",
               "Outside records reviewed: the discharge summary of "
-              f"{HOSPITAL_NAME} (20 June to 16 July 2021). A sudden worst-ever headache and "
-              "collapse on 20 June; CT showed subarachnoid blood in the basal cisterns, and CT "
-              "angiography a 6 mm anterior communicating artery aneurysm, coiled the same day. "
-              "Vasospasm on day 7 with a small left frontal infarct on MRI. Nimodipine for 21 "
-              "days, finished in hospital. Slower to plan and organize; right leg weaker.",
-              "Blood pressure 142/90. Mild right leg weakness 4/5; slow on a trail-making "
+              f"{HOSPITAL_NAME} (21 June to 16 July 2021), where she was sent from here on "
+              "21 June. CT showed subarachnoid blood on the right, around the right Sylvian "
+              "fissure, and CT angiography a 6 mm right middle cerebral artery aneurysm, "
+              "coiled the same day. Vasospasm on day 7 with a small right frontal infarct on "
+              "MRI. Nimodipine for 21 days, finished in hospital. Slower to plan and organize; "
+              "left arm weaker.",
+              "Blood pressure 142/90. Mild left arm weakness 4/5; slow on a trail-making "
               "task. Smokes 10 cigarettes a day, down from 20.",
-              "Aneurysmal subarachnoid hemorrhage, coiled, with vasospasm and a left frontal "
+              "Aneurysmal subarachnoid hemorrhage, coiled, with vasospasm and a right frontal "
               "infarct. Hypertension. Cigarette smoking.",
               "Amlodipine 5 mg started. Acetaminophen for headache, no NSAIDs. No aspirin: none "
               "is needed for this infarct, which came from vasospasm. Stop-smoking support "
@@ -607,20 +623,20 @@ def _lorraine(a: dt.date) -> StrokePatient:
               "visit. Revisit in 3 months.",
               "Take amlodipine every morning. Use acetaminophen for headaches, not ibuprofen. "
               "Call 911 for a sudden severe headache.",
-              (I60_2, I67_848, I63_89, I10), ("142/90", 80, "158", "98.4", 16)),
+              (I60_11, I67_848, I63_89, I10), ("142/90", 80, "158", "98.4", 16)),
         Visit(D(2021, 10, 26), "Brain hemorrhage follow-up",
               "Back at work part time. Forgets steps at work; uses lists. Has not smoked "
               "since discharge.",
-              "Blood pressure 130/82. Right leg 4+/5.",
-              "Executive-function problems and right leg weakness after the subarachnoid "
+              "Blood pressure 130/82. Left arm 4+/5.",
+              "Executive-function problems and left arm weakness after the subarachnoid "
               "hemorrhage. Hypertension controlled.",
               "Continue amlodipine 5 mg. Occupational therapy for planning strategies. "
               "Follow-up MR angiography of the coil at one year. Revisit in 8 months.",
               "Same medicine. Keep using lists and a calendar.",
-              (I69_014, I69_341, I10), ("130/82", 76, "156", "98.3", 16), revisit_months=8),
+              (I69_014, I69_334, I10), ("130/82", 76, "156", "98.3", 16), revisit_months=8),
         Visit(D(2022, 6, 14), "One-year follow-up after the coiled aneurysm",
               "Working full time again. No headaches. Still not smoking.",
-              "Blood pressure 128/80. Right leg normal strength.",
+              "Blood pressure 128/80. Left arm normal strength.",
               "Executive-function problems after the subarachnoid hemorrhage, improving. "
               "Hypertension controlled.",
               "MR angiography of the head without contrast to check the coil. Revisit in 9 "
@@ -684,30 +700,30 @@ def _lorraine(a: dt.date) -> StrokePatient:
                        demo.NOT_HISPANIC, "Office manager", "Professional, scientific and "
                        "technical services", "Example Engineering Group (synthetic)"),
         Decimal("65"), visits,
-        (Lab(0, 0, "24321-2", AFTER, "After the subarachnoid hemorrhage",
+        (Lab(1, 1, "24321-2", AFTER, "After the subarachnoid hemorrhage",
              _bmp(22, D(2021, 7, 27), "94", "14", "0.78", "4.1")),
-         Lab(0, 0, "58410-2", AFTER, "After the subarachnoid hemorrhage",
+         Lab(1, 1, "58410-2", AFTER, "After the subarachnoid hemorrhage",
              _cbc("6.9", "4.4", "13.2", "40", "90", "248")),
-         Lab(4, 4, "24331-1", AFTER, "Cardiovascular risk",
+         Lab(5, 5, "24331-1", AFTER, "Cardiovascular risk",
              results._lipids("214", "52", "128", "170")),
-         Lab(4, 4, "4548-4", AFTER, "Diabetes screen", (("4548-4", "5.5"),)),
-         Lab(7, 7, "24321-2", AFTER, "Hypertension on amlodipine",
+         Lab(5, 5, "4548-4", AFTER, "Diabetes screen", (("4548-4", "5.5"),)),
+         Lab(8, 8, "24321-2", AFTER, "Hypertension on amlodipine",
              _bmp(22, a - dt.timedelta(days=63), "92", "13", "0.80", "4.2"))),
         problems=(
             Problem(I10, "2021", "On amlodipine 5 mg since July 2021."),
-            Problem(I69_014, "2021-06", "After an aneurysmal subarachnoid hemorrhage, 20 June "
-                                        "2021 (anterior communicating artery, coiled)."),
-            Problem(I69_341, "2021-06", "After a left frontal infarct from vasospasm, June "
-                                        "2021."),
-            Problem(F32_A, "2024-02", "On sertraline 50 mg since February 2024.", at=4),
-            Problem(F17_210, "2023-01", "Smoked again from January 2023.", at=3,
+            Problem(I69_014, "2021-06", "After an aneurysmal subarachnoid hemorrhage, 21 June "
+                                        "2021 (right middle cerebral artery, coiled)."),
+            Problem(I69_334, "2021-06", "Left arm, after a right frontal infarct from "
+                                        "vasospasm, June 2021."),
+            Problem(F32_A, "2024-02", "On sertraline 50 mg since February 2024.", at=5),
+            Problem(F17_210, "2023-01", "Smoked again from January 2023.", at=4,
                     abatement="2025-03"),
-            Problem(Z87_891, "2025-03", "Quit in March 2025 with varenicline.", at=6)),
+            Problem(Z87_891, "2025-03", "Quit in March 2025 with varenicline.", at=7)),
         medications=(
             ListMedication(NIMODIPINE_30, "60 mg (2 capsules) by mouth every 4 hours for 21 "
-                           "days", D(2021, 6, 20), f"{HOSPITAL_NAME}",
+                           "days", D(2021, 6, 21), f"{HOSPITAL_NAME}",
                            "After the aneurysmal subarachnoid hemorrhage (FDA label).",
-                           ended=D(2021, 7, 11), stop_reason="21-day course completed."),
+                           ended=D(2021, 7, 12), stop_reason="21-day course completed."),
             ListMedication(AMLODIPINE_5, "5 mg (1 tablet) by mouth once daily",
                            D(2021, 7, 27), DR_GREENE, "For hypertension."),
             ListMedication(ACETAMINOPHEN_500, "500 to 1,000 mg by mouth every 6 hours as "
@@ -718,22 +734,41 @@ def _lorraine(a: dt.date) -> StrokePatient:
             ListMedication(VARENICLINE_1, "1 mg (1 tablet) by mouth twice daily after the "
                            "first week", D(2025, 3, 18), DR_GREENE, "To quit smoking.",
                            ended=D(2025, 6, 17), stop_reason="12-week course completed.")),
-        booking=(30, "Coil follow-up after MR angiography"),
+        booking=(35, "Coil follow-up after MR angiography"),
         smoking=EX_SMOKER)
     scans = (
-        Scan(2, MRA_HEAD, (D(2022, 6, 28), T(8, 0)), dt.timedelta(hours=6),
-             "One year after coiling of an anterior communicating artery aneurysm",
+        Scan(0, CT_HEAD, (D(2021, 6, 21), T(11, 30)), dt.timedelta(minutes=30),
+             "Sudden worst-ever headache with a stiff neck",
+             ("Technique: axial images of the head without contrast.",
+              "Findings: acute subarachnoid blood on the right only, filling the right Sylvian "
+              "fissure and the right basal cisterns, in the middle third of the brain from "
+              "front to back and its lower half, about 38 mL. No blood on the left and no "
+              "intraventricular blood. Ventricles normal in size. No midline shift."),
+             "Acute right-sided subarachnoid hemorrhage centred on the right Sylvian fissure, "
+             "suggesting a ruptured right middle cerebral artery aneurysm. CT angiography "
+             "advised now.", HOSPITAL),
+        Scan(0, CTA_HEAD_NECK, (D(2021, 6, 21), T(11, 45)), dt.timedelta(minutes=30),
+             "Right-sided subarachnoid hemorrhage: look for an aneurysm",
+             ("Technique: CT angiography of the head and neck vessels with intravenous "
+              "contrast.",
+              "Findings: a 6 mm saccular aneurysm at the right middle cerebral artery "
+              "bifurcation, pointing outward. No other aneurysm. The neck vessels are "
+              "normal."),
+             "A 6 mm right middle cerebral artery bifurcation aneurysm, the likely source of "
+             "the hemorrhage.", HOSPITAL),
+        Scan(3, MRA_HEAD, (D(2022, 6, 28), T(8, 0)), dt.timedelta(hours=6),
+             "One year after coiling of a right middle cerebral artery aneurysm",
              ("Technique: time-of-flight MR angiography of the head without contrast.",
-              "Findings: coils at the anterior communicating artery with no flow in the "
-              "aneurysm sac and no neck remnant. No new aneurysm. The parent arteries are "
+              "Findings: coils at the right middle cerebral artery bifurcation with no flow "
+              "in the aneurysm sac and no neck remnant. No new aneurysm. The branches are "
               "patent."),
-             "Stable, completely occluded anterior communicating artery aneurysm. No new "
+             "Stable, completely occluded right middle cerebral artery aneurysm. No new "
              "aneurysm."),
-        Scan(4, MRA_HEAD, (D(2024, 2, 27), T(8, 0)), dt.timedelta(hours=6),
+        Scan(5, MRA_HEAD, (D(2024, 2, 27), T(8, 0)), dt.timedelta(hours=6),
              "Follow-up of the coiled aneurysm; smoking",
              ("Technique: time-of-flight MR angiography of the head without contrast.",
               "Findings: the coiled aneurysm remains occluded without recanalization. No new "
-              "aneurysm. An old small left frontal infarct is seen on the localizer images."),
+              "aneurysm. An old small right frontal infarct is seen on the localizer images."),
              "Stable coiled aneurysm without recanalization; no new aneurysm."),
     )
     return StrokePatient(chart, scans)

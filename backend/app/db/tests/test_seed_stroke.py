@@ -202,7 +202,18 @@ def test_lorraine_takes_no_antithrombotic_or_statin_and_quit_smoking() -> None:
     assert p.chart.smoking.code == "8517006"                   # ex-smoker (SNOMED CT)
     smoking = next(pr for pr in p.chart.problems if pr.code.code == "F17.210")
     assert smoking.abatement is not None
-    assert {s.code for s in p.scans} == {stroke.MRA_HEAD}
+    # Her bleed is right-sided (a right middle cerebral artery aneurysm), as on the CT image
+    # that may illustrate it (#85 7760139929): CT and CT angiography the day she was sent in,
+    # then the coil's MR angiography; nothing on the left.
+    assert [(s.code, s.done[0]) for s in p.scans] == [
+        (stroke.CT_HEAD, dt.date(2021, 6, 21)), (stroke.CTA_HEAD_NECK, dt.date(2021, 6, 21)),
+        (stroke.MRA_HEAD, dt.date(2022, 6, 28)), (stroke.MRA_HEAD, dt.date(2024, 2, 27))]
+    bleed = p.scans[0]
+    assert "right" in bleed.impression and "left" not in " ".join(bleed.findings[1:]).replace(
+        "No blood on the left", "")
+    codes = {d.code for v in p.chart.visits for d in v.diagnoses} | {
+        pr.code.code for pr in p.chart.problems}
+    assert {"I60.11", "I69.334"} <= codes and not {"I60.2", "I69.341"} & codes
 
 
 # ----------------------------------------------------------------------- the image loader (D131)
