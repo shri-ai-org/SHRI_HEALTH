@@ -127,6 +127,43 @@ async def test_a_rollback_drops_it() -> None:
     assert ran == [] and database.opened == []
 
 
+async def _around_a_savepoint(commit_outer: bool, rollback_inner: bool) -> tuple[int, int]:
+    """How many runs before and after the request's own commit or rollback, when a savepoint
+    (begin_nested(), as fhir_store and the portal's booking use) ends in between."""
+    database, ran = Database(), []
+
+    async def work(session: Any) -> None:
+        ran.append(session)
+
+    db, sync = _caller(database)
+    run_after(db, timedelta(0), work, name="imaging-analysis.collect", audit=AUDIT)
+    inner = sync.begin_nested()
+    sync.execute(text("SELECT 1"))
+    if rollback_inner:
+        inner.rollback()
+    else:
+        inner.commit()
+    await asyncio.sleep(0.02)
+    before = len(ran)
+    if commit_outer:
+        sync.commit()
+    else:
+        sync.rollback()
+    await asyncio.sleep(0.02)
+    return before, len(ran)
+
+
+@pytest.mark.parametrize(("commit_outer", "rollback_inner", "runs"), [
+    (False, False, (0, 0)),  # a released savepoint, then the request rolls back: never runs
+    (True, False, (0, 1)),   # a released savepoint, then the request commits: after the commit
+    (True, True, (0, 1)),    # a savepoint rolled back, then the request commits: still runs
+    (False, True, (0, 0)),   # a savepoint rolled back, then the request rolls back: never runs
+])
+async def test_a_savepoint_is_not_the_requests_commit_or_rollback(
+        commit_outer: bool, rollback_inner: bool, runs: tuple[int, int]) -> None:
+    assert await _around_a_savepoint(commit_outer, rollback_inner) == runs
+
+
 async def test_it_waits_for_the_delay() -> None:
     database, ran = Database(), []
 

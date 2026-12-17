@@ -11,7 +11,9 @@ worker's retry time, `enqueue` takes no delay and refuses anything but the D25 p
 operation has no "run at" time.
 
 - **Armed in the caller's transaction.** The work starts only if that transaction commits; a
-  rollback drops it, so nothing runs for a request that failed.
+  rollback drops it, so nothing runs for a request that failed. A savepoint (begin_nested())
+  is not that transaction: its release or rollback changes nothing, so call run_after() outside
+  a savepoint that may roll back.
 - **It runs in a new session for the same clinic and user** (tenant_session, or system_session
   when the caller had no user), on the API's own role (shri_app, never elevated), with the
   request's correlation ID, in its own transaction that commits when the work returns. RLS
@@ -148,6 +150,10 @@ def _arm(session: Session, planned: _Planned) -> None:
 
 
 def _start_pending(session: Session) -> None:
+    if session.in_nested_transaction():
+        # A SAVEPOINT's release (begin_nested()) fires after_commit too; only the request's own
+        # commit counts, as for core's audit (audit.py).
+        return
     pending: list[_Planned] = session.info.pop(_PENDING, [])
     for planned in pending:
         task = asyncio.get_running_loop().create_task(_run(planned))
@@ -156,6 +162,10 @@ def _start_pending(session: Session) -> None:
 
 
 def _drop_pending(session: Session) -> None:
+    if session.in_nested_transaction():
+        # A SAVEPOINT rolled back leaves the request's transaction open; its own commit or
+        # rollback decides. So call run_after() outside a savepoint that may roll back.
+        return
     session.info.pop(_PENDING, None)
 
 
