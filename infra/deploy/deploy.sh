@@ -251,17 +251,18 @@ load_env() {
     fi
     # The demo's screen flags (lab orders, the portal's refill requests, history search in the
     # search bar, the server's to-do notes, Administration > AI features, "Prepare today's note"
-    # on the consultation, the visit workspace with the stroke flowsheet panel, #635 W17): built
+    # on the consultation, the visit workspace with the stroke flowsheet panel, #635 W17, and the
+    # MA's stroke flowsheet at rooming, #682): built
     # "on" only with SHRI_DEMO=true (D130), "off" everywhere else.
     # Set here, never in the settings file.
     if [ "${SHRI_DEMO:-false}" = true ]; then
         export SHRI_WEB_LAB_ORDERS=on SHRI_WEB_REFILL_REQUESTS=on SHRI_WEB_HISTORY_SEARCH=on \
                SHRI_WEB_TODO_NOTES=on SHRI_WEB_ADMIN_AI_SETTINGS=on SHRI_WEB_PREPARE_NOTE=on \
-               SHRI_WEB_VISIT_WORKSPACE=on
+               SHRI_WEB_VISIT_WORKSPACE=on SHRI_WEB_STROKE_FLOWSHEET=on
     else
         export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
                SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off \
-               SHRI_WEB_VISIT_WORKSPACE=off
+               SHRI_WEB_VISIT_WORKSPACE=off SHRI_WEB_STROKE_FLOWSHEET=off
     fi
     SHRI_MAILPIT_UI_PORT="${SHRI_MAILPIT_UI_PORT:-8025}"
     [[ "$SHRI_MAILPIT_UI_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || die "SHRI_MAILPIT_UI_PORT is a port number"
