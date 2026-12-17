@@ -136,8 +136,9 @@ The visit helpers (batch 2), on the same rules:
   value and UCUM unit as entered (D69), blood pressure as two components; at most one per type,
   never in the future; `vital_entered_in_error` sets its status and writes the Provenance, as
   `allergy_entered_in_error` does;
-- `record_assessment(db, patient_id, encounter_id, total, items, *, effective_at,
-  verified=True)` (NIHSS and GCS, #635 W8): one Observation at the visit, category `survey` (never
+- `record_assessment(db, patient_id, encounter_id, total, items, *, effective_at, verified)`
+  (NIHSS and GCS, #635 W8; `verified` has no default, so a caller never saves an MA's entry as
+  verified by leaving it out): one Observation at the visit, category `survey` (never
   `vital-signs`), the total's LOINC code with its score as the quantity in UCUM `{score}`, and
   each item (`ScoreIn`: LOINC code, name, whole-number score) as a component, in the order
   given. It refuses a score below 0 or not a whole number, an item twice, items that don't add
@@ -149,9 +150,12 @@ The visit helpers (batch 2), on the same rules:
   current user and time in `verified_by_user_id` and `verified_at`; `verified=False` (an MA's) is
   `preliminary` until `verify_assessment(db, entry_id, *, if_version)` makes it `final` with who
   and when (`InvalidTransition` with its status otherwise). `correct_assessment(db, entry_id,
-  reason, total, items, *, effective_at, if_version, verified=True)` marks the wrong one, pending
+  reason, total, items, *, effective_at, if_version, verified)` marks the wrong one, pending
   or final, entered in error (NULLIFY Provenance: reason, who, when) and records the right one at
-  the same visit, in one transaction; who may correct whose is the service's check;
+  the same visit, in one transaction; the right one names the wrong one in FHIR's
+  `observation-replaces` extension, written when it is created (the final-result guard refuses
+  it later), and `fhir_store.replaced_entry_id(observation)` reads it back (the contract's
+  `correctsEntryId`); who may correct whose is the service's check;
   `vital_entered_in_error` alone marks one entered in error;
 - `create_allergy`, `update_allergy`, `allergy_entered_in_error`: reactions with their
   manifestations, and a note;
@@ -525,7 +529,7 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
 - **Change requests (D91):** `admin.portal_change_request`. The patient inserts it pending; the
   front desk sets `status`, `decided_at`, `decided_by_user_id` and `decision_note`. What was
   asked never changes, and a decided request is final.
-- **Neuro checks (#635 W8, contract #668, migration 0043, provisional number):** a visit's neuro
+- **Neuro checks (#635 W8, contract #668, migration 0043):** a visit's neuro
   checks are a signed ServiceRequest of the visit with `ext_repeat_minutes` (15, 20, 30 or 60;
   NULL on every other order). The guard freezes it once signed, so a change of interval revokes
   the order (`ext_cancel_reason`, e.g. "Interval changed to 15 minutes") and signs a new one: the
@@ -546,6 +550,22 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   (status `cancelled`: who and when are that version's `updated_by_user_id` and
   `meta_last_updated`; it stays in the list) and `neuro_warnings(db, encounter_id)` (newest first,
   withdrawn ones included). A withdrawn warning can't be acknowledged.
+- **Order sets and batches (D135, #640 W2, migration 0044, provisional number):** an `admin.order_set_item` orders
+  one thing by `kind`: `laboratory` or `imaging` (`compendium_test_id`, the contract's
+  `testId`, or a coded order), `referral` (`referral_specialty`, the contract's `specialty`) or
+  `nurse-communication` (`instruction`); `default_priority`, `default_reason` and
+  `selected_by_default` are the contract's. Applying a set writes one `admin.order_batch`
+  (`draft`) and, for each chosen item, its draft ServiceRequest and an
+  `admin.order_batch_order` row naming the order and the item, in one transaction. A
+  ServiceRequest is in at most one batch; an order joins only a draft batch, of the batch's
+  patient and visit, from an item of the batch's own set (`shri_order_batch_order_guard`), and
+  the batch's orders are insert-only. Signing sets `status` `signed`, `signed_at` and
+  `signed_by_user_id` in one update (all three or none); `entered-in-error` needs
+  `status_reason`. Either is final (`order_batch_final`), and the set, patient, visit and
+  `created_at` never change. `version` is the ETag for signing's `If-Match`, bumped by the
+  database (A41). shri_app may update only the status, signer and reason; nothing is deleted;
+  no other role reads either table. A nurse communication's inbox item is `item_type`
+  `nurse-communication`.
 - **To-do notes (D128, migration 0037):** `admin.todo_note`, one user's own notes. Besides the
   clinic policy, a RESTRICTIVE policy `owner_only` for shri_app (`gen_db_rules.OWNER_ONLY`)
   shows and lets it write only rows whose `user_id` is `app.current_user_id`: no other user,
@@ -743,7 +763,7 @@ rerun, for a full-size table).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 520` runs, as the master user, read-only, the
+- `python -m app.db.tools.server_check --patients 522` runs, as the master user, read-only, the
   six database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, and the patient count. Each prints PASS or FAIL, and the exit status is 1 if any fails. The URL is
@@ -856,7 +876,7 @@ stays, as the test's only allowed overlap.
 | 82 | `RX_FILL` (cohort) | Robert Miller's metformin fill (RxFill) | demo data pack 2 |
 | 83 | `NOTIFICATION_ENDPOINT` (demo) | the demo clinic's email connection (notification, test) | #592 |
 
-The stroke patients (`seed/stroke.py`, #635; n 20, its visits 201 to 209) reuse the demo layer's
+The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
 (orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
 the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind.

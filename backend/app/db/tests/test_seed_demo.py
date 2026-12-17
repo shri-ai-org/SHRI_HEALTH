@@ -710,7 +710,8 @@ def test_no_background_patient_has_a_shown_persons_surname(
             "Sullivan"} | {
         "Foster", "Ortiz", "Hughes", "Wallace", "Russell", "Coleman", "Simmons"} | {
         "Miller", "Thompson", "Wilson", "Davis", "Nguyen", "Gonzalez", "Carter", "Brooks",
-        "Ramirez", "Chen", "Johnson"} | {"Whitaker"} == names.RESERVED_SURNAMES
+        "Ramirez", "Chen", "Johnson"} | {
+        "Whitaker", "Haskins", "Harrington"} == names.RESERVED_SURNAMES
     from app.db.seed import cohort, stroke
 
     named = {p.family for p in (*demo.PATIENTS, *cohort.PATIENTS, *stroke.PATIENTS)} | {

@@ -41,6 +41,9 @@ from app.db.models.enums import (
     DaysOfWeek,
     DetectedIssueSeverity,
     FavoriteKind,
+    OrderBatchStatus,
+    OrderSetItemKind,
+    RequestPriority,
     RuleSource,
     VisitFlowStep,
     WorkItemStatus,
@@ -217,6 +220,9 @@ class SmartPhrase(Base, AdminMixin):
 
 
 class OrderSet(Base, AdminMixin):
+    """A bundle of orders the clinician applies at a visit (D135, #640 W2): reference data with
+    no patient, the clinic's own (``owner_user_id`` NULL) or one user's. Editing sets is P1, so
+    for now they come from the seed (migration 0044)."""
     __tablename__ = "order_set"
     __table_args__ = (UniqueConstraint("tenant_id", "owner_user_id", "code",
                                        postgresql_nulls_not_distinct=True),)
@@ -226,15 +232,29 @@ class OrderSet(Base, AdminMixin):
     code: Mapped[str] = mapped_column(String(60), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    description: Mapped[str | None] = mapped_column(String(1000))
+    specialty: Mapped[str | None] = mapped_column(String(60))
 
 
 class OrderSetItem(Base, AdminMixin):
-    """A lab test from a compendium, or a coded non-lab order (imaging, procedure, referral)."""
+    """One item of an order set (D135, #640 W2), by ``kind``: a laboratory or imaging test from
+    the compendium, a referral to a specialty, or a nurse communication with its instruction.
+    A coded order without a compendium test (``code_system``, ``code``) stays allowed for a
+    laboratory or imaging item, as before migration 0044."""
     __tablename__ = "order_set_item"
     __table_args__ = (
         UniqueConstraint("order_set_id", "sequence"),
-        CheckConstraint("num_nonnulls(compendium_test_id, code) = 1", name="one_orderable"),
+        CheckConstraint(
+            "CASE kind WHEN 'referral' THEN referral_specialty IS NOT NULL "
+            "AND num_nonnulls(compendium_test_id, code, instruction) = 0 "
+            "WHEN 'nurse-communication' THEN instruction IS NOT NULL "
+            "AND num_nonnulls(compendium_test_id, code, referral_specialty) = 0 "
+            "ELSE num_nonnulls(compendium_test_id, code) = 1 "
+            "AND num_nonnulls(referral_specialty, instruction) = 0 END",
+            name="one_orderable"),
         CheckConstraint("(code IS NULL) = (code_system IS NULL)", name="coding_pair"),
+        CheckConstraint("instruction IS NULL OR btrim(instruction) <> ''",
+                        name="instruction_given"),
     )
 
     order_set_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.order_set.id",
@@ -247,6 +267,61 @@ class OrderSetItem(Base, AdminMixin):
                                                                onupdate="CASCADE"))
     code: Mapped[str | None] = mapped_column(String(64))
     display: Mapped[str | None] = mapped_column(String(500))
+    kind: Mapped[str] = mapped_column(enum_type(OrderSetItemKind), nullable=False,
+                                      default=OrderSetItemKind.LABORATORY.value,
+                                      server_default=OrderSetItemKind.LABORATORY.value)
+    #: The contract's ReferralSpecialty, for a referral item.
+    referral_specialty: Mapped[str | None] = mapped_column(String(40))
+    #: A nurse communication's text. Clinical words: never logged.
+    instruction: Mapped[str | None] = mapped_column(String(1000))
+    default_priority: Mapped[str] = mapped_column(enum_type(RequestPriority), nullable=False,
+                                                  default=RequestPriority.ROUTINE.value,
+                                                  server_default=RequestPriority.ROUTINE.value)
+    default_reason: Mapped[str | None] = mapped_column(String(500))
+    selected_by_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True,
+                                                      server_default=text("true"))
+
+
+class OrderBatch(Base, AdminMixin, VersionedMixin):
+    """The drafts one application of an order set made (D135, #640 W2): applied all or none,
+    signed all or none. ``draft`` until signed; ``entered-in-error`` withdraws it. The orders
+    themselves are ServiceRequests, linked by ``order_batch_order``. ``version`` is the ETag
+    that signing's ``If-Match`` checks (A41)."""
+    __tablename__ = "order_batch"
+    __table_args__ = (
+        CheckConstraint("(status = 'signed') = (signed_at IS NOT NULL AND "
+                        "signed_by_user_id IS NOT NULL)", name="signed_has_signer"),
+        CheckConstraint("status <> 'entered-in-error' OR btrim(coalesce(status_reason, '')) "
+                        "<> ''", name="entered_in_error_has_reason"),
+        Index("ix_order_batch_patient", "patient_id", "created_at"),
+    )
+
+    order_set_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.order_set.id"),
+                                                    nullable=False)
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.patient.id"),
+                                                  nullable=False)
+    encounter_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.encounter.id"),
+                                                    nullable=False)
+    status: Mapped[str] = mapped_column(enum_type(OrderBatchStatus), nullable=False,
+                                        default=OrderBatchStatus.DRAFT.value,
+                                        server_default=OrderBatchStatus.DRAFT.value)
+    signed_at: Mapped[datetime | None]
+    signed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("admin.app_user.id"))
+    status_reason: Mapped[str | None] = mapped_column(String(500))
+
+
+class OrderBatchOrder(Base, AdminMixin):
+    """An order in a batch: one ServiceRequest belongs to at most one batch. Insert-only."""
+    __tablename__ = "order_batch_order"
+    __table_args__ = (UniqueConstraint("service_request_id"),)
+
+    order_batch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.order_batch.id"),
+                                                      nullable=False, index=True)
+    service_request_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("clinical.service_request.id"), nullable=False)
+    order_set_item_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("admin.order_set_item.id"), nullable=False)
 
 
 class PrescriptionFavorite(Base, AdminMixin):
