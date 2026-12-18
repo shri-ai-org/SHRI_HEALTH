@@ -485,12 +485,33 @@ class HistorySearchUnmapped(Out):
     kind: UnmappedKind
 
 
+class HistorySearchCorrection(Out):
+    """A term read differently from how it was typed; its criterion is in the filter."""
+    term: str
+    understood_as: str
+    kind: str
+    code: str
+
+
+class HistorySearchSuggestion(Out):
+    """A near miss for the clinician to confirm ("Did you mean HbA1c?"); its criterion (the
+    contract's HistorySearchCondition, Medication or Lab, camelCase) is not in the filter."""
+    term: str
+    did_you_mean: str
+    kind: str
+    condition: dict[str, Any] | None = None
+    medication: dict[str, Any] | None = None
+    lab: dict[str, Any] | None = None
+
+
 class HistorySearchTranslation(Out):
     id: UUID
     #: The contract's HistorySearchFilter, already in its camelCase shape (every code from our
     #: code tables; history_translation.map_terms).
     filter: dict[str, Any]
     unmapped: list[HistorySearchUnmapped]
+    corrections: list[HistorySearchCorrection] = []
+    suggestions: list[HistorySearchSuggestion] = []
     ai_generated: Literal[True] = True
     generated_by: AiGeneratedBy
     created_at: datetime
