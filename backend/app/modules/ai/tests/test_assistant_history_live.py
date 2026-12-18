@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any
 
 import pytest
@@ -124,8 +125,8 @@ def test_a_role_the_clinic_left_out_gets_the_plain_line_and_no_search(
 def test_the_thirty_first_search_in_an_hour_waits(
         client: Client, claude_server: StubClaudeServer, users: dict[str, CurrentUser]) -> None:
     """Thulasi's review of #580: D125's 30 history searches an hour per user count the bubble's
-    too. With 30 already used this hour, the next gets "30 an hour: try again later", no
-    patients and no translation."""
+    too. With the hour's searches used, the next says when it can run again (the clinic's time
+    from Retry-After, 11 Dec), with no patients and no translation."""
     doctor = users["doctor"]
     limit = role_features.HOURLY_LIMITS["history-search"]
     for _ in range(limit):
@@ -134,5 +135,8 @@ def test_the_thirty_first_search_in_an_hour_waits(
     before = len(claude_server.requests)
     answer = _history(client, "doctor", "diabetics")
     assert answer["blocks"] == []
-    assert "history search (30 an hour: try again later)" in answer["unavailable"]
+    waits = [u for u in answer["unavailable"]
+             if u.startswith("history search (the hourly limit is reached: try again at ")]
+    assert len(waits) == 1 and re.search(r"at \d{1,2}:\d{2} [AP]M\)$", waits[0]), answer
+    assert "30" not in waits[0]
     assert len(claude_server.requests) == before
