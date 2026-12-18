@@ -121,6 +121,12 @@ LOINC = {
     "79086-5": "CT Chest for screening WO contrast",
     "37699-6": "XR Foot - right 3 Views",
     "43774-9": "US Kidney - bilateral",
+    # the stroke patients' head imaging (seed/stroke.py; NLM's service, 14 Dec 2026)
+    "30799-1": "CT Head WO contrast",
+    "36881-1": "MRA Head vessels WO contrast",
+    "6301-6": "INR in Platelet poor plasma by Coagulation assay",
+    "5902-2": "Prothrombin time (PT)",
+    "37498-3": "CTA Head vessels and Neck vessels W contrast IV",
 }
 #: The clinical short name of each code, the CodeableConcept's `text`, which the screens show
 #: (Vimal's A6 on #85); the coding keeps the LOINC code and NLM's long name above as `display`.
@@ -184,6 +190,11 @@ SHORT = {
     "79086-5": "Low-dose CT chest, lung cancer screening",
     "37699-6": "XR right foot, 3 views",
     "43774-9": "US kidneys, bilateral",
+    "30799-1": "CT head without contrast",
+    "36881-1": "MR angiography, head",
+    "6301-6": "INR",
+    "5902-2": "Prothrombin time",
+    "37498-3": "CT angiography, head and neck",
 }
 
 
@@ -220,6 +231,7 @@ RANGES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
     ("19926-5", ""): ("%", "70", None), ("20152-5", ""): ("%", "80", None),
     ("20155-8", ""): ("L", None, None), ("69970-2", ""): ("%", "70", None),
     ("19935-6", ""): ("L/min", None, None),
+    ("6301-6", ""): ("{INR}", "0.8", "1.2"), ("5902-2", ""): ("s", "11.0", "13.5"),
 }
 
 
@@ -614,7 +626,7 @@ async def _images(db: AsyncSession, files: SeedFiles, s: Study,
     generated file)."""
     stored = []
     for image in listed:
-        if (image.patient, image.study_loinc) != (s.patient, s.code):
+        if not image.fits(s.patient, s.code, s.done[0]):
             continue
         file_id = await store_generated(db, files.store, files.crypto, purpose="imaging",
                                         data=image.data, content_type=image.content_type)
@@ -626,10 +638,12 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
     """Writes the studies of each history patient who has none yet; returns how many patients
     it wrote to. As shri_migrator, in the demo clinic, as the demo doctor. The manifest is
     checked before anything is written (``ManifestMismatch``)."""
+    from app.db.seed import stroke  # the later layer, which imports this one
+
     store, written, listed = fs.SqlFhirStore(), set(), manifest()
     for i in listed:
-        if not any((s.patient, s.code, s.category) == (i.patient, i.study_loinc, "RAD")
-                   for s in STUDIES):
+        if not any(s.category == "RAD" and i.fits(s.patient, s.code, s.done[0])
+                   for s in STUDIES) and not stroke.has_report_for(i):
             raise ManifestMismatch(f"{i.file}: no imaging report of patient {i.patient} "
                                    f"with LOINC {i.study_loinc}")
     async with AsyncSession(engine, expire_on_commit=False) as db, db.begin():

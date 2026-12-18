@@ -6,6 +6,10 @@ and the sign-in callbacks' Keycloak `code` and `state` (`/auth/callback`,
 `/portal/auth/callback`). Others may carry search terms. So every logged path shows `?…` in
 place of its query, as nginx logs `$uri` only (infra/nginx/nginx.conf,
 infra/deploy/nginx/shri.conf.template). Core's own log lines name only the path, never the query.
+
+The DICOMweb proxy's paths (D132) carry study, series and instance UIDs after `/dicomweb/`,
+which can encode dates (D13): every logged path, here, in core's own log lines
+(`loggable_path`) and in nginx, ends at `/dicomweb/…`.
 """
 
 import logging
@@ -18,6 +22,13 @@ from app.core.config import Settings
 ACCESS_LOGGER = "uvicorn.access"
 # Everything after the first "?": never logged.
 QUERY = re.compile(r"\?.*$", re.DOTALL)
+# Everything after a "/dicomweb/" segment (D132): never logged.
+DICOMWEB = re.compile(r"(/dicomweb)/[^?]*")
+
+
+def loggable_path(path: str) -> str:
+    """The path as core logs it: no query, no DICOMweb UIDs."""
+    return DICOMWEB.sub(r"\1/…", QUERY.sub("?…", path, count=1), count=1)
 
 
 class DropSecretQueries(logging.Filter):
@@ -26,7 +37,7 @@ class DropSecretQueries(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
         if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
-            path = QUERY.sub("?…", args[2], count=1)
+            path = loggable_path(args[2])
             if path != args[2]:
                 record.args = (*args[:2], path, *args[3:])
         return True

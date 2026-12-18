@@ -12,6 +12,28 @@
    "path": "/api/v1/pre-registrations/{preRegistrationId}/accept",
    "permission": "pre-registrations:accept"
   },
+  "acknowledgeFlowsheetWarning": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/flowsheet-warnings/{warningId}/acknowledge",
+   "permission": "flowsheet-warnings:acknowledge"
+  },
+  "acknowledgeImagingAnalysis": {
+   "audit": {
+    "action": "E",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/imaging-analyses/{imagingAnalysisId}/acknowledge",
+   "permission": "imaging-analyses:create"
+  },
   "addAllergy": {
    "audit": {
     "action": "C",
@@ -122,6 +144,17 @@
    "path": "/api/v1/patients/{patientId}/surgical-history",
    "permission": "surgical-history:create"
   },
+  "applyOrderSet": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "body:/patientId"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/order-sets/{orderSetId}/apply",
+   "permission": "orders:create"
+  },
   "approvePasswordResetRequest": {
    "audit": {
     "action": "U",
@@ -153,6 +186,17 @@
    "method": "POST",
    "path": "/api/v1/appointments",
    "permission": "appointments:create"
+  },
+  "bookFollowUp": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/follow-up/book",
+   "permission": "follow-ups:book"
   },
   "bookPortalAppointment": {
    "audit": {
@@ -198,6 +242,17 @@
    "method": "POST",
    "path": "/api/v1/inbox/{inboxItemId}/cancel",
    "permission": "inbox:update"
+  },
+  "cancelNurseCommunication": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/nurse-communications/{nurseCommunicationId}/cancel",
+   "permission": "orders:cancel"
   },
   "cancelOperation": {
    "audit": {
@@ -287,6 +342,17 @@
    "path": "/api/v1/inbox/{inboxItemId}/complete",
    "permission": "inbox:complete"
   },
+  "completeNurseCommunication": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/nurse-communications/{nurseCommunicationId}/complete",
+   "permission": "nurse-communications:complete"
+  },
   "completePortalLogin": {
    "audit": {
     "action": "E",
@@ -307,6 +373,17 @@
    "method": "POST",
    "path": "/api/v1/files/{fileId}/complete",
    "permission": "files:create"
+  },
+  "correctFlowsheetEntry": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/flowsheet-entries/{entryId}/correct",
+   "permission": "vitals:create"
   },
   "cosignNote": {
    "audit": {
@@ -479,6 +556,17 @@
    "path": "/api/v1/fee-schedules",
    "permission": "practice-setup:create"
   },
+  "createFlowsheetSummary": {
+   "audit": {
+    "action": "C",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/flowsheet-summaries",
+   "permission": "chart-summaries:create"
+  },
   "createHistorySearchTranslation": {
    "audit": {
     "action": "C",
@@ -488,6 +576,28 @@
    "method": "POST",
    "path": "/api/v1/ai/history-search-translations",
    "permission": "patients:history-search"
+  },
+  "createImagingAnalysis": {
+   "audit": {
+    "action": "C",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/ai/imaging-analyses",
+   "permission": "imaging-analyses:create"
+  },
+  "createImagingStudyImport": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "patientId"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/patients/{patientId}/imaging-study-imports",
+   "permission": "imaging-studies:import"
   },
   "createLabAccount": {
    "audit": {
@@ -562,6 +672,17 @@
    "method": "POST",
    "path": "/api/v1/note-templates",
    "permission": "practice-setup:create"
+  },
+  "createNurseCommunication": {
+   "audit": {
+    "action": "C",
+    "category": "sign",
+    "patient": "body:/patientId"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/nurse-communications",
+   "permission": "nurse-communications:create"
   },
   "createOrder": {
    "audit": {
@@ -813,6 +934,17 @@
    "path": "/api/v1/patients/{patientId}/portal-account/enable",
    "permission": "portal-accounts:enable"
   },
+  "endVideoVisit": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/video-visits/{videoVisitId}/end",
+   "permission": "video-visits:start"
+  },
   "enrollInPortal": {
    "audit": {
     "action": "C",
@@ -1026,6 +1158,17 @@
    "path": "/api/v1/fee-schedules/{feeScheduleId}",
    "permission": "practice-setup:read"
   },
+  "getFlowsheetSummary": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/flowsheet-summaries/{flowsheetSummaryId}",
+   "permission": "chart-summaries:read"
+  },
   "getHistorySearchTranslation": {
    "audit": {
     "action": "R",
@@ -1035,6 +1178,28 @@
    "method": "GET",
    "path": "/api/v1/ai/history-search-translations/{translationId}",
    "permission": "patients:history-search"
+  },
+  "getImagingAnalysis": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/imaging-analyses/{imagingAnalysisId}",
+   "permission": "imaging-analyses:read"
+  },
+  "getImagingStudy": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}",
+   "permission": "imaging-studies:read"
   },
   "getInboxItem": {
    "audit": {
@@ -1118,6 +1283,17 @@
    "path": "/api/v1/me/favorites",
    "permission": "favorites:read"
   },
+  "getNeuroChecks": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/encounters/{encounterId}/neuro-checks",
+   "permission": "vitals:read"
+  },
   "getNote": {
    "audit": {
     "action": "R",
@@ -1139,6 +1315,17 @@
    "path": "/api/v1/note-templates/{noteTemplateId}",
    "permission": "note-templates:read"
   },
+  "getNurseCommunication": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/nurse-communications/{nurseCommunicationId}",
+   "permission": "nurse-communications:read"
+  },
   "getOperation": {
    "audit": {
     "action": "R",
@@ -1159,6 +1346,27 @@
    "method": "GET",
    "path": "/api/v1/orders/{orderId}",
    "permission": "orders:read"
+  },
+  "getOrderBatch": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/order-batches/{orderBatchId}",
+   "permission": "orders:read"
+  },
+  "getOrderSet": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/order-sets/{orderSetId}",
+   "permission": "order-sets:read"
   },
   "getPasswordHelpStatus": {
    "audit": {
@@ -1438,6 +1646,17 @@
    "path": "/api/v1/patients/{patientId}/related-persons/{relatedPersonId}",
    "permission": "patients:read"
   },
+  "getResultsComparison": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/results-comparison",
+   "permission": "results:read"
+  },
   "getSession": {
    "audit": {
     "action": "R",
@@ -1470,6 +1689,17 @@
    "path": "/api/v1/ai/transcriptions/{transcriptionId}",
    "permission": "transcriptions:read"
   },
+  "getVideoVisit": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/appointments/{appointmentId}/video-visit",
+   "permission": "appointments:read"
+  },
   "getVisitSummary": {
    "audit": {
     "action": "R",
@@ -1480,6 +1710,40 @@
    "method": "GET",
    "path": "/api/v1/ai/visit-summaries/{visitSummaryId}",
    "permission": "chart-summaries:read"
+  },
+  "getVisitWorkspace": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/encounters/{encounterId}/workspace",
+   "permission": "encounters:read"
+  },
+  "joinMyVideoVisit": {
+   "audit": {
+    "action": "R",
+    "actor": "patient",
+    "category": "phi-read",
+    "patient": "session"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/portal/me/appointments/{appointmentId}/video-visit/join",
+   "permission": "portal-video-visits:join"
+  },
+  "joinVideoVisit": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/video-visits/{videoVisitId}/join",
+   "permission": "video-visits:join"
   },
   "listAllergies": {
    "audit": {
@@ -1691,6 +1955,28 @@
    "path": "/api/v1/fee-schedules",
    "permission": "practice-setup:read"
   },
+  "listFlowsheetEntries": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/flowsheet-entries",
+   "permission": "vitals:read"
+  },
+  "listImagingAnalyses": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/ai/imaging-analyses",
+   "permission": "imaging-analyses:read"
+  },
   "listImagingReports": {
    "audit": {
     "action": "R",
@@ -1807,6 +2093,16 @@
    "path": "/api/v1/notes/{noteId}/versions",
    "permission": "notes:read"
   },
+  "listOrderSets": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/order-sets",
+   "permission": "order-sets:read"
+  },
   "listOrderableTests": {
    "audit": {
     "action": "R",
@@ -1871,6 +2167,17 @@
    "path": "/api/v1/patients/{patientId}/identifiers",
    "permission": "patients:read"
   },
+  "listPatientImagingStudies": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/imaging-studies",
+   "permission": "imaging-studies:read"
+  },
   "listPatientMerges": {
    "audit": {
     "action": "R",
@@ -1881,6 +2188,28 @@
    "method": "GET",
    "path": "/api/v1/patient-merges",
    "permission": "patient-merges:read"
+  },
+  "listPatientNotes": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/notes",
+   "permission": "notes:read"
+  },
+  "listPatientNurseCommunications": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/nurse-communications",
+   "permission": "nurse-communications:read"
   },
   "listPatientVitals": {
    "audit": {
@@ -2299,6 +2628,28 @@
    "path": "/api/v1/patients/{patientId}/family-history/{familyHistoryId}/entered-in-error",
    "permission": "family-history:entered-in-error"
   },
+  "markFlowsheetEntryEnteredInError": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/flowsheet-entries/{entryId}/entered-in-error",
+   "permission": "vitals:entered-in-error"
+  },
+  "markImagingStudyEnteredInError": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}/entered-in-error",
+   "permission": "imaging-studies:entered-in-error"
+  },
   "markNoteEnteredInError": {
    "audit": {
     "action": "E",
@@ -2309,6 +2660,17 @@
    "method": "POST",
    "path": "/api/v1/notes/{noteId}/entered-in-error",
    "permission": "notes:entered-in-error"
+  },
+  "markNurseCommunicationEnteredInError": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/nurse-communications/{nurseCommunicationId}/entered-in-error",
+   "permission": "orders:entered-in-error"
   },
   "markOrderEnteredInError": {
    "audit": {
@@ -2452,6 +2814,17 @@
    "method": "POST",
    "path": "/api/v1/patients/{patientId}/consents",
    "permission": "consents:create"
+  },
+  "recordFlowsheetEntry": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/flowsheet-entries",
+   "permission": "vitals:create"
   },
   "recordMedication": {
    "audit": {
@@ -2684,6 +3057,26 @@
    "path": "/api/v1/patients/{patientId}/restrict",
    "permission": "patients:restrict"
   },
+  "retrieveDicomwebFrames": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/instances/{sopInstanceUid}/frames/{frameList}",
+   "permission": "imaging-studies:read"
+  },
+  "retrieveDicomwebSeriesMetadata": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/metadata",
+   "permission": "imaging-studies:read"
+  },
   "revokePortalInvitation": {
    "audit": {
     "action": "E",
@@ -2715,6 +3108,36 @@
    "method": "GET",
    "path": "/api/v1/codes",
    "permission": "codes:read"
+  },
+  "searchDicomwebSeries": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series",
+   "permission": "imaging-studies:read"
+  },
+  "searchDicomwebStudies": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/imaging-studies/{imagingStudyId}/dicomweb/studies",
+   "permission": "imaging-studies:read"
+  },
+  "searchOrderables": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/orderables",
+   "permission": "lab-compendium:read"
   },
   "searchPatients": {
    "audit": {
@@ -2749,6 +3172,17 @@
    "path": "/api/v1/encounters/{encounterId}/follow-up",
    "permission": "encounters:update"
   },
+  "setNeuroChecks": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/neuro-checks",
+   "permission": "orders:sign-and-send"
+  },
   "setPreferredPharmacy": {
    "audit": {
     "action": "U",
@@ -2760,6 +3194,17 @@
    "path": "/api/v1/patients/{patientId}/preferred-pharmacy",
    "permission": "patients:update"
   },
+  "signAndFinishEncounter": {
+   "audit": {
+    "action": "E",
+    "category": "sign",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/sign-and-finish",
+   "permission": "notes:sign"
+  },
   "signAndSendOrder": {
    "audit": {
     "action": "E",
@@ -2769,6 +3214,17 @@
    "idempotency": "required",
    "method": "POST",
    "path": "/api/v1/orders/{orderId}/sign-and-send",
+   "permission": "orders:sign-and-send"
+  },
+  "signAndSendOrderBatch": {
+   "audit": {
+    "action": "E",
+    "category": "sign",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/order-batches/{orderBatchId}/sign-and-send",
    "permission": "orders:sign-and-send"
   },
   "signAndSendPrescription": {
@@ -2816,6 +3272,17 @@
    "path": "/api/v1/portal/auth/logout",
    "permission": "authenticated"
   },
+  "startConsultation": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/start-consultation",
+   "permission": "appointments:status"
+  },
   "startLogin": {
    "audit": {
     "action": "E",
@@ -2836,6 +3303,28 @@
    "method": "GET",
    "path": "/api/v1/portal/auth/login",
    "permission": "public"
+  },
+  "startVideoVisit": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/appointments/{appointmentId}/video-visit",
+   "permission": "video-visits:start"
+  },
+  "stopNeuroChecks": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/neuro-checks/stop",
+   "permission": "orders:sign-and-send"
   },
   "streamEvents": {
    "audit": {
@@ -3142,6 +3631,17 @@
    "path": "/api/v1/me/todo-notes/{todoNoteId}",
    "permission": "todo-notes:update"
   },
+  "verifyFlowsheetEntry": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/flowsheet-entries/{entryId}/verify",
+   "permission": "flowsheets:verify"
+  },
   "withdrawFollowUpRequest": {
    "audit": {
     "action": "E",
@@ -3151,6 +3651,17 @@
    "idempotency": null,
    "method": "POST",
    "path": "/api/v1/encounters/{encounterId}/follow-up/withdraw",
+   "permission": "encounters:update"
+  },
+  "wrapUpEncounter": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/encounters/{encounterId}/wrap-up",
    "permission": "encounters:update"
   }
  },

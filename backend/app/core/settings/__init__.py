@@ -33,7 +33,7 @@ from app.core.settings.auth import AuthFields, AuthMode
 from app.core.settings.base import BaseFields, Environment
 from app.core.settings.email import OPENBAO_ONLY, EmailFields
 from app.core.settings.events import EventsFields
-from app.core.settings.files import OBJECT_STORE_FIELDS, FilesFields
+from app.core.settings.files import OBJECT_STORE_FIELDS, ORTHANC_FIELDS, FilesFields
 from app.core.settings.openbao import OpenBaoFields
 from app.core.settings.outbox import OutboxFields
 from app.core.settings.password_help import PasswordHelpFields
@@ -111,6 +111,18 @@ class Settings(BaseFields, AuthFields, PortalFields, OpenBaoFields, PublicFormFi
         if missing and len(missing) < len(OBJECT_STORE_FIELDS):
             raise ValueError(f"The file store is not configured: set {', '.join(missing)}")
         return self
+
+    @model_validator(mode="after")
+    def _orthanc_complete(self) -> "Settings":
+        missing = self.missing(*ORTHANC_FIELDS)
+        if missing and len(missing) < len(ORTHANC_FIELDS):
+            raise ValueError(f"Orthanc is not configured: set {', '.join(missing)}")
+        return self
+
+    @property
+    def imaging_configured(self) -> bool:
+        """D132: without Orthanc, every imaging route answers 503 service-unavailable."""
+        return not self.missing(*ORTHANC_FIELDS)
 
     def missing(self, *fields: str) -> list[str]:
         """The environment variables of `fields` that are unset or empty, for startup errors

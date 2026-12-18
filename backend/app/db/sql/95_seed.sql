@@ -71,7 +71,9 @@ ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO admin.cds_rule (id, tenant_id, code, name, alert_type, rule_source, default_severity, requires_override_reason, is_suppressible, is_active) VALUES
   (gen_random_uuid(), NULL, 'allergy', 'Allergy to an ingredient of the drug', 'allergy', 'deterministic', 'high', true, false, true),
-  (gen_random_uuid(), NULL, 'duplicate-medication', 'Active medication with the same ingredient', 'duplicate-medication', 'deterministic', 'moderate', false, false, true)
+  (gen_random_uuid(), NULL, 'duplicate-medication', 'Active medication with the same ingredient', 'duplicate-medication', 'deterministic', 'moderate', false, false, true),
+  (gen_random_uuid(), NULL, 'nihss-rise', 'NIHSS rising from the visit''s best', 'neuro-deterioration', 'deterministic', 'high', false, false, true),
+  (gen_random_uuid(), NULL, 'gcs-fall', 'GCS falling from the visit''s best', 'neuro-deterioration', 'deterministic', 'high', false, false, true)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO admin.role (id, tenant_id, code, name, description, is_system) VALUES
