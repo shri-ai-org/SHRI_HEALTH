@@ -7703,7 +7703,7 @@ paths:
                     appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
                     encounterId: 2f3a4b5c-6d7e-4f8a-8b9c-0d1e2f3a4b5c
                     status: waiting
-                    startedAt: '2027-12-18T17:00:00Z'
+                    startedAt: '2035-12-18T17:00:00Z'
                     startedBy:
                       id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
                       displayName: Dr. Rachel Bennett
@@ -7770,7 +7770,7 @@ paths:
                     appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
                     encounterId: 2f3a4b5c-6d7e-4f8a-8b9c-0d1e2f3a4b5c
                     status: waiting
-                    startedAt: '2027-12-18T17:00:00Z'
+                    startedAt: '2035-12-18T17:00:00Z'
                     startedBy:
                       id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
                       displayName: Dr. Rachel Bennett
@@ -7841,7 +7841,7 @@ paths:
                     domain: video.example.test
                     roomName: room-example
                     token: example-token
-                    expiresAt: '2027-12-18T17:02:00Z'
+                    expiresAt: '2035-12-18T17:02:00Z'
                     role: moderator
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -7922,11 +7922,11 @@ paths:
                     appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
                     encounterId: 2f3a4b5c-6d7e-4f8a-8b9c-0d1e2f3a4b5c
                     status: ended
-                    startedAt: '2027-12-18T17:00:00Z'
+                    startedAt: '2035-12-18T17:00:00Z'
                     startedBy:
                       id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
                       displayName: Dr. Rachel Bennett
-                    endedAt: '2027-12-18T17:25:00Z'
+                    endedAt: '2035-12-18T17:25:00Z'
                     endedBy:
                       id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
                       displayName: Dr. Rachel Bennett
@@ -31426,7 +31426,7 @@ paths:
                     domain: video.example.test
                     roomName: room-example
                     token: example-token
-                    expiresAt: '2027-12-18T17:02:00Z'
+                    expiresAt: '2035-12-18T17:02:00Z'
                     role: participant
         '401':
           $ref: '#/components/responses/Unauthorized'
