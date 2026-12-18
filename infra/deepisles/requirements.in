@@ -1,0 +1,14 @@
+# What DeepISLES's SEALS model (nnU-Net v1) imports to segment one case on CPU (D137). Versions and
+# hashes come from infra/imaging-ai/requirements.lock: see make_lock.py.
+torch
+numpy
+scipy
+scikit-image
+scikit-learn
+pandas
+SimpleITK
+batchgenerators
+tifffile
+matplotlib
+tqdm
+nibabel
