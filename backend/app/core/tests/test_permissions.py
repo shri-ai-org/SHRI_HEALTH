@@ -217,6 +217,21 @@ def test_todo_notes_go_to_exactly_the_roles_that_have_the_inbox() -> None:
         assert todo == expected, role
 
 
+@pytest.mark.parametrize(("permission", "roles"), [
+    ("imaging-studies:read", {"MD", "APP", "RN", "MA"}),
+    ("imaging-studies:import", {"FD", "MA", "RN", "MD", "APP"}),
+    ("imaging-studies:entered-in-error", {"MD", "APP"}),
+])
+def test_imaging_studies_go_to_exactly_d132s_roles(permission: str, roles: set[str]) -> None:
+    holders = {role for role, granted in ROLE_PERMISSIONS.items() if permission in granted}
+    assert holders == roles
+
+
+def test_imaging_study_conflicts_are_409s() -> None:
+    from app.core.errors import CATALOGUE as PROBLEMS
+    assert PROBLEMS["patient-mismatch"].status == PROBLEMS["duplicate-study"].status == 409
+
+
 def test_history_search_is_for_the_clinical_roles_only() -> None:
     """D125: MD, APP, RN and MA; never the front desk, billing, admin or anyone else."""
     holders = {role for role, granted in ROLE_PERMISSIONS.items()
