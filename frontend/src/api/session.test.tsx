@@ -65,6 +65,58 @@ afterEach(() => {
 })
 
 describe('SessionProvider', () => {
+  it('reads the session once when the tab comes back after a minute away, not after a moment (#635 0.2)', async () => {
+    const server = serve({ 'GET /api/v1/auth/session': [() => ok(session(30))] })
+    render(<SessionProvider><Who /></SessionProvider>)
+    expect(await screen.findByText('Signed in at Test Clinic')).toBeInTheDocument()
+    const reads = () => server.calls().filter((c) => c === 'GET /api/v1/auth/session').length
+    const start = Date.now()
+    const clock = vi.spyOn(Date, 'now')
+
+    clock.mockReturnValue(start)
+    fireEvent.blur(window) // another window, for a few seconds
+    clock.mockReturnValue(start + 5_000)
+    fireEvent.focus(window)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(reads()).toBe(1)
+
+    clock.mockReturnValue(start + 10_000)
+    fireEvent.blur(window) // away for two minutes
+    clock.mockReturnValue(start + 130_000)
+    fireEvent.focus(window)
+    await waitFor(() => expect(reads()).toBe(2))
+    fireEvent.focus(screen.getByText('Signed in at Test Clinic')) // focus inside the page: nothing more
+    await new Promise((r) => setTimeout(r, 20))
+    expect(reads()).toBe(2)
+    clock.mockRestore()
+  })
+
+  it('warns 2 minutes before the idle limit (#635 Plan v2 0.2)', async () => {
+    const body = { ...session(30), idleExpiresAt: new Date(Date.now() + 100_000).toISOString() }
+    serve({ 'GET /api/v1/auth/session': [() => ok(body)] })
+    render(<SessionProvider><Who /></SessionProvider>)
+    expect(await screen.findByRole('alertdialog', { name: 'Are you still there?' }, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('reads the session once when a hidden tab is shown again after a minute', async () => {
+    const server = serve({ 'GET /api/v1/auth/session': [() => ok(session(30))] })
+    render(<SessionProvider><Who /></SessionProvider>)
+    expect(await screen.findByText('Signed in at Test Clinic')).toBeInTheDocument()
+    const reads = () => server.calls().filter((c) => c === 'GET /api/v1/auth/session').length
+    const start = Date.now()
+    const clock = vi.spyOn(Date, 'now')
+    const hidden = vi.spyOn(document, 'hidden', 'get')
+    clock.mockReturnValue(start)
+    hidden.mockReturnValue(true)
+    fireEvent(document, new Event('visibilitychange', { bubbles: true }))
+    clock.mockReturnValue(start + 90_000)
+    hidden.mockReturnValue(false)
+    fireEvent(document, new Event('visibilitychange', { bubbles: true }))
+    await waitFor(() => expect(reads()).toBe(2))
+    hidden.mockRestore()
+    clock.mockRestore()
+  })
+
   it('reads the session and shows the app', async () => {
     const server = serve({ 'GET /api/v1/auth/session': [() => ok(session(15))] })
     render(<SessionProvider><Who /></SessionProvider>)
@@ -221,7 +273,7 @@ describe('SessionProvider', () => {
 
   it('times the warning by the server clock when the browser clock is behind', async () => {
     // Server time is 14.5 minutes ahead; its idleExpiresAt is 15 minutes from browser time,
-    // so by the server's clock only 30 seconds are left and the 60-second warning is due.
+    // so by the server's clock only 30 seconds are left and the warning is due.
     const serverDate = () => new Date(Date.now() + 14.5 * 60_000).toUTCString()
     const body = session(15)
     serve({
