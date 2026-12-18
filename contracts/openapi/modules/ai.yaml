@@ -3873,8 +3873,9 @@ components:
           x-phi: none
     AssistantIntent:
       description: 'What the bubble is asked (D128). Dashboard mode: `summarize-my-day`, `pending-for-me`, `consultations`,
-        `history-search`. Patient mode: the D127 intents (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`,
-        `investigations`, `follow-up-plan`) and `free-text`. An extensible enum: screens show an unknown value as free text.'
+        `history-search`, `care-gaps-today` (today''s patients with their overdue or due care gaps, from the fixed rules;
+        #635). Patient mode: the D127 intents (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`,
+        `follow-up-plan`) and `free-text`. An extensible enum: screens show an unknown value as free text.'
       type: string
       maxLength: 32
       x-extensible-enum:
@@ -3882,6 +3883,7 @@ components:
       - pending-for-me
       - consultations
       - history-search
+      - care-gaps-today
       - history-summary
       - lab-trend
       - medication-concerns
@@ -4337,6 +4339,15 @@ components:
             $ref: '#/components/schemas/HistorySearchSuggestion'
           description: Uncertain matches for the clinician to confirm; not in the filter. Empty when none.
           x-phi: clinical
+        suggestedQuestions:
+          type: array
+          maxItems: 3
+          items:
+            type: string
+            maxLength: 200
+          description: 'Two or three questions that work, when part of the text could not be searched (#635). Empty or absent
+            otherwise.'
+          x-phi: none
         aiGenerated:
           type: boolean
           const: true

@@ -39,6 +39,7 @@ from app.db.terminology import search as code_search
 from app.modules.codes import synonyms
 
 from . import budget
+from . import clinical_concepts as cc
 from .model_client import ModelClient, ModelError, ModelReply
 from .output import DROP, prune
 from .prompts import system_message
@@ -165,12 +166,19 @@ class CodeHit:
 
 #: (system, term) -> the best match, or None. The API passes the codes module's search.
 CodeLookup = Callable[[str, str], Awaitable[CodeHit | None]]
+#: Systems for a code itself (the concept table's ICD-10-CM category or LOINC code), checked
+#: in our tables exactly; never a code from the model.
+EXACT_ICD, EXACT_LOINC = "icd-10-cm#code", "loinc#code"
 
 
 @dataclass
 class Mapped:
     filter: dict[str, Any] = field(default_factory=dict)
     unmapped: list[dict[str, str]] = field(default_factory=list)
+    #: The concepts applied (clinical_concepts keys), for the answer's plain line.
+    concepts: list[str] = field(default_factory=list)
+    #: Or any of these (the filter's ``anyOf``): each a set of conditions, from a concept.
+    alternatives: list[dict[str, Any]] = field(default_factory=list)
     #: Terms read differently from how they were typed (HistorySearchCorrection).
     corrections: list[dict[str, str]] = field(default_factory=list)
     #: Near misses for the clinician to confirm, with their criterion (HistorySearchSuggestion).
@@ -256,6 +264,7 @@ COMMON_LABS: dict[str, tuple[str, str]] = {
     **dict.fromkeys(("diastolic blood pressure", "diastolic bp", "diastolic"),
                     ("8462-4", "mm[Hg]")),
     **dict.fromkeys(("heart rate", "pulse"), ("8867-4", "/min")),
+    **dict.fromkeys(("bmi", "body mass index"), ("39156-5", "kg/m2")),
 }
 
 #: The short clinical name of each listed code, for the chip ("HbA1c > 9 %").
@@ -483,6 +492,8 @@ def code_tables(db: AsyncSession) -> CodeLookup:
                                                 name=SHORT_NAMES.get(code), sure=sure)
 
     async def lookup(system: str, term: str) -> CodeHit | None:
+        if system in (EXACT_ICD, EXACT_LOINC):   # a code from the reviewed concept table
+            return await exact(system.split("#")[0], term)
         if system == "rxnorm-ingredient":
             if (hit := await ingredient(term)) is not None:
                 return hit
@@ -534,6 +545,62 @@ def _date(value: Any) -> str | None:
         return None
 
 
+def _concept_of(term: str) -> cc.Concept | None:
+    """The reviewed concept a term names, read as the rules read text (spelling fixed)."""
+    from .history_understanding import concept_named
+    return concept_named(term)
+
+
+async def _expand(concept: cc.Concept, lookup: CodeLookup, out: Mapped,
+                  conditions: list[dict[str, Any]], medications: list[dict[str, Any]],
+                  labs: list[dict[str, Any]]) -> None:
+    """A concept's criteria, every code checked in our tables (clinical_concepts)."""
+    out.concepts.append(concept.key)
+    for code in concept.conditions:
+        hit = await lookup(EXACT_ICD, code)
+        if hit is None:
+            out.unmapped.append({"term": f"{concept.label} ({code} is not in our code table)"
+                                 [:200], "kind": "condition"})
+            continue
+        conditions.append({"code": hit.code, "display": hit.display,
+                           "includeDescendants": True})
+    for rule in concept.labs:
+        hit = await lookup(EXACT_LOINC, rule.loinc)
+        if hit is None:
+            out.unmapped.append({"term": f"{concept.label} ({rule.loinc} is not in our code "
+                                 "table)"[:200], "kind": "lab"})
+            continue
+        lab: dict[str, Any] = {"code": hit.code, "display": hit.display,
+                               "comparator": rule.comparator, "value": rule.value,
+                               "unit": rule.unit}
+        if rule.latest_only:
+            lab["latestOnly"] = True
+        labs.append(lab)
+    if concept.ingredients:
+        found: list[dict[str, str]] = []
+        for name in concept.ingredients:
+            hit = await lookup("rxnorm-ingredient", name)
+            if hit is not None and all(f["code"] != hit.code for f in found):
+                found.append({"code": hit.code, "display": hit.display})
+        if not found:
+            out.unmapped.append({"term": concept.label, "kind": "medication"})
+        elif len(found) == 1:
+            medications.append({**found[0], "activeOnly": True})
+        else:
+            names = ", ".join(f["display"] for f in found)
+            medications.append({"code": found[0]["code"],
+                                "display": f"{concept.label} (any of: {names})"[:200],
+                                "activeOnly": True, "anyOf": found[:12]})
+    for code in concept.or_conditions:
+        hit = await lookup(EXACT_ICD, code)
+        if hit is not None and all(a["conditions"][0]["code"] != hit.code
+                                   for a in out.alternatives):
+            out.alternatives.append({"conditions": [{"code": hit.code, "display": hit.display,
+                                                     "includeDescendants": True}]})
+    for part in concept.not_applied:
+        out.unmapped.append({"term": f"{concept.label}: {part}"[:200], "kind": "other"})
+
+
 def _said(item: dict[str, Any]) -> str:
     """The words as typed: the model's ``typed`` when it corrected them, else its term."""
     typed = item.get("typed")
@@ -559,9 +626,27 @@ def _place(out: Mapped, kind: str, said: str, hit: CodeHit, criterion: dict[str,
 async def map_terms(found: dict[str, Any], lookup: CodeLookup) -> Mapped:
     """Each term to a code from our tables; a term without one is unmapped. Never a model code.
     A term read differently from how it was typed (a misspelling, an abbreviation, a lay word)
-    is listed in corrections; a near miss to confirm is a suggestion, not a criterion."""
+    is listed in corrections; a near miss to confirm is a suggestion, not a criterion. A reviewed
+    concept (the rules' ``concepts``, or a term that names one) becomes its criteria
+    (clinical_concepts)."""
     out = Mapped()
-    conditions, medications, labs = [], [], []
+    conditions: list[dict[str, Any]] = []
+    medications: list[dict[str, Any]] = []
+    labs: list[dict[str, Any]] = []
+    found = dict(found)
+    keys = list(found.get("concepts", []))
+    for kind in ("conditions", "medications", "labs"):
+        kept = []
+        for item in found.get(kind, []):
+            named = _concept_of(item["term"]) if isinstance(item, dict) else None
+            if named is not None and not item.get("comparator"):
+                keys.append(named.key)
+            else:
+                kept.append(item)
+        found[kind] = kept
+    for key in dict.fromkeys(keys):
+        if (concept := cc.BY_KEY.get(key)) is not None:
+            await _expand(concept, lookup, out, conditions, medications, labs)
     for item in found.get("conditions", []):
         said, corrected = _said(item), _said(item) != item["term"]
         hit = await lookup("icd-10-cm", item["term"])
@@ -638,6 +723,9 @@ async def map_terms(found: dict[str, Any], lookup: CodeLookup) -> Mapped:
             if day is not None:
                 out.filter[key] = day
     out.unmapped = out.unmapped[:10]
+    if out.alternatives and any(out.filter.get(k) for k in ("conditions", "medications",
+                                                            "labs")):
+        out.filter["anyOf"] = out.alternatives[:3]
     out.corrections = _unique(out.corrections)[:10]
     out.suggestions = _unique(out.suggestions)[:10]
     return out
@@ -692,27 +780,56 @@ async def translate(db: AsyncSession, repo: AIRepository, model: ModelClient,
                  reply.completion_tokens if reply else "-", current_request_id() or "-")
         return request_id
 
-    if budget.price(model.model) is not None and budget.estimate(
-            await repo.month_usage(db)) >= budget.limit():
-        raise BudgetReached(await record(AIRequestStatus.BLOCKED, None,
-                                         "budget-reached: the month's AI budget is used up"))
-    try:
-        reply = await model.complete(render(text, today), max_tokens=MAX_OUTPUT_TOKENS,
-                                     schema=TERMS_SCHEMA)
-    except ModelError as err:
-        status = AIRequestStatus.TIMEOUT if err.kind == "timeout" else AIRequestStatus.FAILED
-        raise ModelUnavailable(await record(status, None, err)) from None
-    found = terms(parse(reply.content))
-    if found is None:
-        raise OutputRejected(await record(AIRequestStatus.FAILED, reply,
-                                          "output-rejected: nothing matched the schema"))
+    from . import history_understanding as hu
+    rules = await hu.understand(text, today, lookup)
+    if rules.complete:
+        # Every word placed by the rules: no model call (#635 Plan v2 0.1).
+        found = rules.terms
+        request_id = await record(AIRequestStatus.COMPLETED, None,
+                                  "no-call: understood by the rules (clinical_concepts "
+                                  f"{cc.CONCEPTS_VERSION})")
+    else:
+        try:
+            if budget.price(model.model) is not None and budget.estimate(
+                    await repo.month_usage(db)) >= budget.limit():
+                raise BudgetReached(await record(
+                    AIRequestStatus.BLOCKED, None,
+                    "budget-reached: the month's AI budget is used up"))
+            try:
+                reply = await model.complete(render(text, today), max_tokens=MAX_OUTPUT_TOKENS,
+                                             schema=TERMS_SCHEMA)
+            except ModelError as err:
+                status = (AIRequestStatus.TIMEOUT if err.kind == "timeout"
+                          else AIRequestStatus.FAILED)
+                raise ModelUnavailable(await record(status, None, err)) from None
+            from_model = terms(parse(reply.content))
+            if from_model is None:
+                raise OutputRejected(await record(
+                    AIRequestStatus.FAILED, reply,
+                    "output-rejected: nothing matched the schema"))
+            found = hu.merge(from_model, rules.terms)
+            request_id = await record(AIRequestStatus.COMPLETED, reply, None)
+        except (ModelUnavailable, OutputRejected) as failed:
+            # No model: what the rules understood still searches, and the rest is named.
+            if not rules.has_criteria:
+                raise
+            found = dict(rules.terms)
+            if rules.leftover:
+                found["other"] = [" ".join(rules.leftover)[:200]]
+            request_id = failed.request_id
     mapped = await map_terms(found, lookup)
-    request_id = await record(AIRequestStatus.COMPLETED, reply, None)
+    searchable = any(mapped.filter.get(k) for k in ("conditions", "medications", "labs",
+                                                     "visitReasons"))
+    content: dict[str, Any] = {"filter": mapped.filter, "unmapped": mapped.unmapped,
+                               "corrections": mapped.corrections,
+                               "suggestions": mapped.suggestions,
+                               "concepts": mapped.concepts,
+                               "conceptsVersion": cc.CONCEPTS_VERSION}
+    if not searchable or mapped.unmapped:
+        content["suggestedQuestions"] = hu.suggestions(rules.leftover, searchable)
     return await repo.record_suggestion(db, SuggestionRecord(
         request_id=request_id, feature=which, patient_id=None, encounter_id=None,
-        target_resource_type=TRANSLATION,
-        content={"filter": mapped.filter, "unmapped": mapped.unmapped,
-                 "corrections": mapped.corrections, "suggestions": mapped.suggestions},
+        target_resource_type=TRANSLATION, content=content,
         confidence=(AIConfidence.LOW.value if mapped.unmapped or not mapped.filter
                     else AIConfidence.MEDIUM.value),
         rationale=RATIONALE, unknowns=()))
@@ -763,4 +880,5 @@ async def get(db: AsyncSession, repo: AIRepository, user: CurrentUser,
                      for c in found.content.get("corrections", [])],
         suggestions=[HistorySearchSuggestion.model_validate(c)
                      for c in found.content.get("suggestions", [])],
+        suggested_questions=[str(s) for s in found.content.get("suggestedQuestions", [])][:3],
         ai_generated=True, generated_by=made[0], created_at=made[1])

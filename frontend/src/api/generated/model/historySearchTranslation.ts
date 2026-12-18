@@ -45,6 +45,12 @@ export interface HistorySearchTranslation {
      * @maxItems 10
      */
   suggestions: HistorySearchSuggestion[];
+  /**
+     * Two or three questions that work, when part of the text could not be searched (#635). Empty or absent otherwise.
+     * @maxItems 3
+     * @items.maxLength 200
+     */
+  suggestedQuestions?: string[];
   /** Always true: label it as AI output. */
   aiGenerated: true;
   /** Model, prompt and pipeline versions. */
