@@ -15,7 +15,9 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type { AiGeneratedBy } from './aiGeneratedBy';
+import type { HistorySearchCorrection } from './historySearchCorrection';
 import type { HistorySearchFilter } from './historySearchFilter';
+import type { HistorySearchSuggestion } from './historySearchSuggestion';
 import type { HistorySearchUnmapped } from './historySearchUnmapped';
 import type { Id } from './id';
 import type { Timestamp } from './timestamp';
@@ -34,11 +36,21 @@ export interface HistorySearchTranslation {
      */
   unmapped: HistorySearchUnmapped[];
   /**
+     * Terms read differently from how they were typed, each with what it was understood as; empty when none.
+     * @maxItems 10
+     */
+  corrections: HistorySearchCorrection[];
+  /**
+     * Uncertain matches for the clinician to confirm; not in the filter. Empty when none.
+     * @maxItems 10
+     */
+  suggestions: HistorySearchSuggestion[];
+  /**
      * Two or three questions that work, when part of the text could not be searched (#635). Empty or absent otherwise.
      * @maxItems 3
      * @items.maxLength 200
      */
-  suggestions?: string[];
+  suggestedQuestions?: string[];
   /** Always true: label it as AI output. */
   aiGenerated: true;
   /** Model, prompt and pipeline versions. */
