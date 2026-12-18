@@ -116,6 +116,12 @@ NOTE_TEMPLATES: tuple[tuple[str, str, str, tuple[tuple[str, str, bool], ...]], .
         ("61150-9", "Subjective", True), ("61149-1", "Objective", True),
         ("51848-0", "Assessment", True), ("18776-5", "Plan", True),
         ("69730-0", "Patient instructions", False))),
+    # The radiology report a clinician dictates (#635 W13, Vimal on #85 7733580614): a note of
+    # type diagnostic imaging study. Last, so the earlier templates keep their seed IDs.
+    ("RADIOLOGY", "Radiology report", "18748-4", (
+        ("55111-9", "Exam", True), ("18785-6", "Reason for study", False),
+        ("18834-2", "Comparison", False), ("18782-3", "Findings", True),
+        ("19005-8", "Impression", True))),
 )
 
 PAYER_ID = sid(PAYER, 1)

@@ -16,6 +16,7 @@
  */
 import type { CursorParameter } from './cursorParameter';
 import type { FlowsheetKind } from './flowsheetKind';
+import type { Id } from './id';
 import type { LimitParameter } from './limitParameter';
 import type { Timestamp } from './timestamp';
 
@@ -40,4 +41,12 @@ flowsheet: FlowsheetKind;
  * Only entries at or after this time.
  */
 from?: Timestamp;
+/**
+ * Only this visit's entries.
+ */
+encounterId?: Id;
+/**
+ * True for the history: corrected and entered-in-error entries too, each with its reason, who and when.
+ */
+includeEnteredInError?: boolean;
 };

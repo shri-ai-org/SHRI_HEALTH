@@ -128,6 +128,8 @@ TAGS: dict[str, str] = {
     "consent_requirement": P0,
     "note_template": P0,
     "note_template_section": P0,
+    "order_batch": P0,
+    "order_batch_order": P0,
     "order_set": P0,
     "order_set_item": P0,
     "prescription_favorite": P0,
@@ -198,6 +200,7 @@ TAGS: dict[str, str] = {
     "medication_statement": P1,
     # fhir.orders
     "diagnostic_report": P0,
+    "imaging_study": P1,       # the DICOM viewer (D132), after the pilot's P0 set
     "service_request": P0,
     "specimen": P0,
     # fhir.records

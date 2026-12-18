@@ -17,12 +17,13 @@
 import type { FlowsheetEntryStatus } from './flowsheetEntryStatus';
 import type { FlowsheetItem } from './flowsheetItem';
 import type { FlowsheetKind } from './flowsheetKind';
+import type { FlowsheetVerification } from './flowsheetVerification';
 import type { Id } from './id';
 import type { StaffRef } from './staffRef';
 import type { Timestamp } from './timestamp';
 
 /**
- * A recorded NIHSS or GCS assessment (#635 W8).
+ * A recorded NIHSS or GCS assessment (#635 W8). **An MA's entry is `pending` until an RN, MD or APP verifies it;** an RN's, MD's or APP's is verified when it's saved. It is never changed: a correction is a new entry that points to the one it replaces, and the old one stays, `entered-in-error`, with the reason, who and when.
  */
 export interface FlowsheetEntry {
   /** Entry ID. */
@@ -35,7 +36,7 @@ export interface FlowsheetEntry {
   /** When it was assessed. */
   effectiveAt: Timestamp;
   /**
-     * The total.
+     * The sum of the scored items.
      * @minimum 0
      * @maximum 42
      */
@@ -44,7 +45,7 @@ export interface FlowsheetEntry {
      * The items, when recorded.
      * @maxItems 15
      */
-  items?: FlowsheetItem[];
+  items: FlowsheetItem[];
   /** Who recorded it. */
   recordedBy: StaffRef;
   /** Its status. */
@@ -55,4 +56,27 @@ export interface FlowsheetEntry {
      * @pattern ^"[^"]{1,126}"$
      */
   version: string;
+  /** False when an item was not testable: the total leaves it out, so it can read too low (GCS) and must be shown as incomplete, for example "10, 1 not testable", never as a plain total. */
+  totalComplete: boolean;
+  /** The earlier entry this one corrects. Absent for a first entry. */
+  correctsEntryId?: Id;
+  /** The entry that corrects this one. Only on a corrected entry. */
+  correctedByEntryId?: Id;
+  /**
+     * Why it was corrected or marked entered in error.
+     * @maxLength 500
+     */
+  statusReason?: string;
+  /** When it was corrected or marked entered in error. */
+  statusChangedAt?: Timestamp;
+  /** Who corrected it or marked it entered in error. */
+  statusChangedBy?: StaffRef;
+  /** `pending` or `verified`. Screens mark a pending entry, and draw it hollow on the chart. */
+  verification: FlowsheetVerification;
+  /** Who verified it: for an entry by an RN, MD or APP, the one who recorded it. Absent while pending. */
+  verifiedBy?: StaffRef;
+  /** When it was verified. Absent while pending. */
+  verifiedAt?: Timestamp;
+  /** False when the visit has an earlier total of this scale, but none with the same items tested: show "not comparable (different items tested)" instead of a change. Such a total never raises or hides a warning. True for the first total. Absent for a corrected or entered-in-error entry. */
+  comparable?: boolean;
 }

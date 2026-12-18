@@ -38,6 +38,8 @@ export const ProblemCode = {
   'booking-conflict': 'booking-conflict',
   'possible-duplicate': 'possible-duplicate',
   'duplicate-order': 'duplicate-order',
+  'patient-mismatch': 'patient-mismatch',
+  'duplicate-study': 'duplicate-study',
   'patient-merged': 'patient-merged',
   'idempotency-request-in-progress': 'idempotency-request-in-progress',
   'feature-disabled': 'feature-disabled',

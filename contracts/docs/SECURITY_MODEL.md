@@ -133,14 +133,15 @@ The per-endpoint assignment is in [ENDPOINT_INVENTORY.md](ENDPOINT_INVENTORY.md)
 | Eligibility (Vimal) | `eligibility-checks:read`, `eligibility-checks:create` |
 | Encounters and notes (Vimal) | `encounters:read`, `encounters:create`, `encounters:update`, `encounters:close`, `encounters:entered-in-error`, `vitals:read`, `vitals:create`, `vitals:entered-in-error`, `diagnoses:create`, `diagnoses:remove`, `diagnoses:entered-in-error`, `codes:read`, `notes:read`, `notes:create`, `notes:update`, `notes:sign`, `notes:cosign`, `notes:entered-in-error`, `note-addenda:create`, `favorites:read`, `favorites:update`, `after-visit-summaries:create`, `cosign-rules:read`, `cosign-rules:create`, `cosign-rules:update` |
 | History (Vimal) | `problems:read\|create\|update\|entered-in-error`, `allergies:read\|create\|update\|entered-in-error`, `family-history:read\|create\|entered-in-error`, `social-history:read\|create\|entered-in-error`, `surgical-history:read\|create\|entered-in-error` |
-| AI (Vimal) | `encounter-audio:create`, `transcriptions:read`, `transcriptions:create`, `note-drafts:create`, `chart-summaries:read`, `chart-summaries:create`, `ai-suggestions:decision`, `ai-settings:read`, `ai-settings:update`, `chart-questions:create`, `imaging-analyses:read\|create` (stroke CT, research use only; D133) |
+| AI (Vimal) | `encounter-audio:create`, `transcriptions:read`, `transcriptions:create`, `note-drafts:create`, `chart-summaries:read`, `chart-summaries:create`, `ai-suggestions:decision`, `ai-settings:read`, `ai-settings:update`, `chart-questions:create` |
 | Medications (Thulasi) | `medications:read`, `medications:create`, `medications:discontinue`, `medication-reconciliations:create`, `prescriptions:read`, `prescriptions:create`, `prescriptions:update` (drafts only, T31), `prescriptions:entered-in-error` (drafts only, T13/T34), `prescriptions:safety-check`, `prescriptions:sign-and-send`, `prescriptions:cancel`, `prescriptions:change`, `alerts:override`, `refill-requests:read`, `refill-requests:respond`, `pharmacies:read`, `medication-history:fetch` |
-| Orders and results (Thulasi) | `lab-compendium:read`, `orders:read`, `orders:create`, `orders:medical-necessity-check`, `orders:sign-and-send`, `orders:cancel`, `orders:entered-in-error` (T13), `results:read`, `results:acknowledge`, `unmatched-results:read`, `unmatched-results:match`, `unmatched-results:reject` (T13/T34), `in-office-results:create`, `order-sets:read`, `nurse-communications:create\|read\|complete` (D135) |
+| Orders and results (Thulasi) | `lab-compendium:read`, `orders:read`, `orders:create`, `orders:medical-necessity-check`, `orders:sign-and-send`, `orders:cancel`, `orders:entered-in-error` (T13), `results:read`, `results:acknowledge`, `unmatched-results:read`, `unmatched-results:match`, `unmatched-results:reject` (T13/T34), `in-office-results:create` |
+| Imaging studies (Vimal, D132) | `imaging-studies:read`, `imaging-studies:import`, `imaging-studies:entered-in-error` |
 | Files, setup, billing, documents (Anand) | `files:create`, `files:read`, `practice-setup:read\|create\|update`, `payers:read` (payer directory, read-only; added 2026-10-23), `lab-providers:read` (lab providers, read-only; D48), `consent-requirements:read` (D59), `provider-schedules:create\|update` (D66), `note-templates:read\|create-personal` (D73, A46), `onboarding:import`, `superbills:read\|update`, `claims:read\|create\|scrub\|submit\|status-check\|correct\|void`, `payments:create`, `payments:card-session`, `remittances:read\|post`, `billing-reports:read`, `documents:read\|create\|update`, `faxes:create`, `fax-inbox:read`, `fax-inbox:file`, `ccda:import`, `ccda:export`, `inbox:read\|update\|complete`, `messages:create`, `exports:read\|create` |
 | Communications and dashboard (Minalini) | `message-templates:read\|create\|update`, `communication-preferences:read\|update`, `communications:read`, `operations-dashboard:read` |
 | Pre-registration (Vimal, D96) | `pre-registrations:read`, `pre-registrations:accept`, `pre-registrations:reject` (FD, ADM; T47, in §4.3 with core since #110) |
 | Patient portal, B8a (Vimal; sign-in, enrollment and factor reset Thulasi; D84, D89) | Role `PAT` only: `portal-profile:read`, `portal-profile:request-change`, `portal-appointments:read\|create\|cancel\|reschedule`, `portal-booking:read`, `portal-records:read\|export`, `portal-messages:create` (#398; core's `PATIENT_PERMISSIONS`, #409), and `portal-refill-requests:create` (#400; core grants it with #415). `portal-records:read` covers the B8b reads too: visit summaries, lab results, medications, refill requests, the patient's own files and messages. Staff: `portal-accounts:read`, `portal-invitations:create\|revoke`, `portal-accounts:reset-factors`, `portal-accounts:disable\|enable` (ADM; D92). Proposed grants in NOTE_FOR_THULASI T45; they join §4.3 in the same change as core, as for T42 |
-| Check-out and follow-up (Vimal, D98) | `appointments:check-out` (FD, ADM), `follow-ups:decline` (FD, ADM), `follow-ups:book` (MD, APP; D136), `after-visit-summaries:read` (FD, MA, RN, MD, APP, ADM; read the latest after-visit summary to print it). Proposed in NOTE_FOR_THULASI T50; in §4.3 and core since T50 |
+| Check-out and follow-up (Vimal, D98) | `appointments:check-out` (FD, ADM), `follow-ups:decline` (FD, ADM), `after-visit-summaries:read` (FD, MA, RN, MD, APP, ADM; read the latest after-visit summary to print it). Proposed in NOTE_FOR_THULASI T50; in §4.3 and core since T50 |
 
 ### 4.3 Draft role-to-permission matrix
 
@@ -177,9 +178,8 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | `appointments:create\|update\|cancel\|check-in` (D67: clinicians are read-only on appointments and request changes through inbox tasks) | ✓ | – | – | – | – | – | ✓ | – | – | – |
 | `appointments:undo-check-in`, `appointments:reschedule` (D55, D61; in core since #21) | ✓ | – | – | – | – | – | ✓ | – | – | – |
 | `appointments:check-out`, `follow-ups:decline` (D98, T50: check-out at the desk; the clinician withdraws a follow-up instead, D67) | ✓ | – | – | – | – | – | ✓ | – | – | – |
-| `follow-ups:book` (D136: the clinician books the follow-up of **their own visit** only; being the visit's clinician is a rule inside the service; every other booking stays with FD and ADM, D67) ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
 | `after-visit-summaries:read` (D98, T50: print the latest summary without creating one) | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | – | – | – |
-| `appointments:status` (roomed, with provider, checked out; **with provider is MD and APP only**, through `startConsultation` or the status step, a rule inside the service, while RN and MA room the patient; Vimal, 15 Dec, #655) ‡ | ✓ (checked out) | ✓ (roomed) | ✓ | ✓ | ✓ | – | – | – | – | – |
+| `appointments:status` (roomed, with provider, checked out) ‡ | ✓ (checked out) | ✓ (roomed) | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `timeline:read`, `encounters:read`, `notes:read`, `vitals:read`, history `:read` ‡ | – | ✓ | ✓ | ✓ | ✓ | R (signed notes, diagnoses) | – | R (investigations) | – | – |
 | `vitals:create`, `allergies:create\|update` ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
 | ‡ `encounters:create\|update\|close`, `diagnoses:*`, `notes:create\|update\|sign`, `note-addenda:create`, `after-visit-summaries:create`, other history writes | – | – | R (`notes:create\|update\|sign`, `note-addenda:create` for nursing notes; T42) | ✓ | ✓ | – | – | – | – | – |
@@ -193,8 +193,6 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | `note-templates:create-personal` (a clinician's own templates; D73, A46; in core since T42) ‡ | – | – | ✓ | ✓ | ✓ | – | – | – | – | – |
 | AI clinical: `encounter-audio:create`, `transcriptions:*`, `note-drafts:create`, `chart-summaries:*`, `ai-suggestions:decision` ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
 | `chart-questions:create` (the AI bubble: ask about a chart, read one's own answers, suggested questions; the front desk gets scheduling answers only, and each role's answers use only the records it may already read, 2026-11-10) | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
-| `imaging-analyses:create` (run a stroke CT analysis and acknowledge its research-use notice; D133. A role with the `imaging-analysis` switch off gets `403` and sees nothing, D125) ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
-| `imaging-analyses:read` (read the results; RN reads but neither runs nor acknowledges; the same switch applies) ‡ | – | – | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `ai-settings:read\|update`, `cosign-rules:*`, `practice-setup:*`, `onboarding:import`, `message-templates:*` | – | – | – | – | – | – | ✓ | R | – | – |
 | `users:*`, `roles:read`, `user-roles:update` | – | – | – | – | – | – | ✓ | R | R | – |
 | Medications and prescriptions: read ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
@@ -202,10 +200,10 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | `prescriptions:sign-and-send\|cancel\|change`, `alerts:override`, `refill-requests:respond`, `medications:discontinue` ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
 | Orders: `orders:create\|entered-in-error` (drafts), `in-office-results:create` ‡ | – | ✓ (point-of-care results) | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `orders:sign-and-send\|cancel`, `results:acknowledge` ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
-| `order-sets:read` (D135: reference data, no patient; applying a set uses `orders:create`) ‡ | – | – | ✓ | ✓ | ✓ | – | – | – | – | – |
-| `nurse-communications:create` (D135) ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
-| `nurse-communications:read\|complete` (D135) ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `unmatched-results:*` ‡ | – | – | ✓ | ✓ | – | – | – | – | – | – |
+| `imaging-studies:read` (D132: open a study in the viewer; each viewing is audited) ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
+| `imaging-studies:import` (D132; FD files the studies patients bring, without viewing them) ‡ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
+| `imaging-studies:entered-in-error` (D132, D14) ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
 | Billing: `superbills:*`, `claims:*`, `remittances:*`, `billing-reports:read` | – | – | – | R (`superbills:read`) | R (`superbills:read`) | ✓ | R | – | – | – |
 | `payments:create\|card-session` (batch 1 since D58) | ✓ | – | – | – | – | ✓ | – | – | – | – |
 | `payers:read` (payer directory; added 2026-10-23, in core since PR #7) | ✓ | – | – | – | – | ✓ | ✓ | – | – | – |
@@ -241,7 +239,7 @@ Notes on the matrix:
 - 2026-10-26 (T42; batch 2 plan Q2–Q4, D73): RN signs and writes addenda for nursing notes only; the notes service refuses other note types for RN (DATA_OWNERSHIP §5.3). `note-templates:read` lets clinicians pick a practice or personal template (the D49 pattern); practice templates are still written under `practice-setup:create|update`. A personal template is created with `note-templates:create-personal`; the server sets the owner, and only the owner edits it.
 - 2026-11-02 (D110): prescriptions are MD and APP only in the MVP. RN keeps medication reconciliation, recording a medication and fetching medication history, but no longer drafts, updates, safety-checks or marks a prescription entered-in-error. Pending the clinical advisors (Q21).
 - 2026-11-02 (T50, D98): `appointments:check-out` and `follow-ups:decline` (FD, ADM) and `after-visit-summaries:read` (FD, MA, RN, MD, APP, ADM) join the matrix, with core.
-- 2026-12-15 (Vimal; #635 W2, W3, W7, W17): `follow-ups:book` (D136), `order-sets:read`, `nurse-communications:*` (D135) and `imaging-analyses:*` (D133) join the matrix, with core. "With provider" is MD and APP only (#655). ‡ rows wait for the clinical advisors (Q21).
+- 2026-12-15 (Vimal; D132): `imaging-studies:read|import|entered-in-error` join the matrix, with core. ‡ rows wait for the clinical advisors (Q21).
 
 ### 4.4 Matrix gaps filled in core — gap, pending clinical advisors
 
@@ -319,7 +317,7 @@ x-audit:
 | `security` | Login, logout, failed login, permission and CSRF denials, break-glass, restriction changes, role changes | Yes |
 | `ai` | AI requests (metadata only), and accept, edit, reject decisions | Yes (FRS §3.4) |
 | `admin` | Practice setup, AI settings, templates, co-sign rules | Yes |
-| `none` | Only: health checks, the pre-registration form's bot-check challenge (`GET /portal/bot-challenge`, public, nothing about a person; D96), code search, a user's own favorites (`GET /me/favorites`; batch 2 plan Q9), pharmacy directory, payer directory, lab providers, lab compendium, slots, the booking reference lists (D49) and the portal's (`/portal/booking/*`, `/portal/me/slots`), inbox badge counts (`GET /inbox/summary`, counts only; D77), session reads (`GET /auth/session`, `GET /portal/auth/session`, `/me`, the event stream), and a user's own operations (`GET /operations/{operationId}` and its cancel: IDs and status only) | No |
+| `none` | Only: health checks, the pre-registration form's bot-check challenge (`GET /portal/bot-challenge`, public, nothing about a person; D96), code search, a user's own favorites (`GET /me/favorites`; batch 2 plan Q9), pharmacy directory, payer directory, lab providers, lab compendium, slots, the booking reference lists (D49) and the portal's (`/portal/booking/*`, `/portal/me/slots`), inbox badge counts (`GET /inbox/summary`, counts only; D77), session reads (`GET /auth/session`, `GET /portal/auth/session`, `/me`, the event stream), a viewing's DICOMweb requests (the proxy serves them only within a viewing that an audited `getImagingStudy` opened; D132), and a user's own operations (`GET /operations/{operationId}` and its cancel: IDs and status only) | No |
 
 Partner callbacks (`/hooks/*`) carry PHI, so they are audited as `phi-write` with the **partner as actor** (agreed, T37).
 

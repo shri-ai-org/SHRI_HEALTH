@@ -26,14 +26,15 @@ export interface FlowsheetEntryCreate {
   /** When it was assessed. */
   effectiveAt: Timestamp;
   /**
-     * The total (NIHSS 0–42, GCS 3–15).
+     * The total: the sum of the scored items (NIHSS 0–42, GCS 3–15). With items not testable it is the sum of the others, and the entry's `totalComplete` is false.
      * @minimum 0
      * @maximum 42
      */
   total: number;
   /**
-     * Optional items, each at most once; their sum must equal the total. An NIHSS item left out counts as 0 (an untestable item is left out). GCS takes all three items or none.
+     * Every item of the scale, once each (15 for NIHSS, 3 for GCS): its score or why it couldn't be tested. The scored ones add up to the total, and at least one is scored.
+     * @minItems 3
      * @maxItems 15
      */
-  items?: FlowsheetItem[];
+  items: FlowsheetItem[];
 }

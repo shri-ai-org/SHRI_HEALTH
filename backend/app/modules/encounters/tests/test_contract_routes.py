@@ -7,6 +7,7 @@ from app.core.permissions import is_known_permission
 from app.modules.patients.tests.contract_routes import progress_problems
 
 from ..api import PENDING_PERMISSIONS
+from ..flowsheets_api import PENDING_PERMISSIONS as FLOWSHEET_PERMISSIONS
 from ..workspace_api import PENDING_PERMISSIONS as WORKSPACE_PERMISSIONS
 
 MODULE = "encounters"
@@ -67,9 +68,19 @@ WORKSPACE = frozenset({"getVisitWorkspace", "startConsultation", "wrapUpEncounte
 WORKSPACE_PENDING = frozenset(operation for operation, permission in WORKSPACE_PERMISSIONS.items()
                               if not is_known_permission(permission))
 
+# The stroke flowsheet (#635 W8). Verifying and acknowledging wait for core's permissions.
+FLOWSHEET = frozenset({"listFlowsheetEntries", "recordFlowsheetEntry", "correctFlowsheetEntry",
+                       "markFlowsheetEntryEnteredInError", "verifyFlowsheetEntry",
+                       "getNeuroChecks", "setNeuroChecks", "stopNeuroChecks",
+                       "acknowledgeFlowsheetWarning"})
+FLOWSHEET_PENDING = frozenset(operation for operation, permission in FLOWSHEET_PERMISSIONS.items()
+                              if not is_known_permission(permission))
+
 
 def test_rooming_notes_and_check_out_operations_are_built_or_pending() -> None:
-    built = ROOMING | NOTES | CHECK_OUT | FAVORITES | COSIGN_RULES | PORTAL_B8A | WORKSPACE
-    pending = PENDING | NOTES_PENDING | CHECK_OUT_PENDING | PORTAL_PENDING | WORKSPACE_PENDING
+    built = (ROOMING | NOTES | CHECK_OUT | FAVORITES | COSIGN_RULES | PORTAL_B8A | WORKSPACE
+             | FLOWSHEET)
+    pending = (PENDING | NOTES_PENDING | CHECK_OUT_PENDING | PORTAL_PENDING | WORKSPACE_PENDING
+               | FLOWSHEET_PENDING)
     assert progress_problems(MODULE, built, pending) == []
 
