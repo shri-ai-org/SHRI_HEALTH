@@ -60,29 +60,49 @@ def _history(client: Client, user: str, question: str) -> dict[str, Any]:
 def test_the_doctor_finds_robert_with_chips_and_the_honest_line(
         client: Client, claude_server: StubClaudeServer) -> None:
     claude_server.reply = json.dumps({"conditions": [{"term": "type 2 diabetes"}],
-                                      "other": ["over 65"]})
-    answer = _history(client, "doctor", "diabetics over 65")
+                                      "other": ["seen by Dr. Quillfeather401"]})
+    answer = _history(client, "doctor", "diabetics seen by Dr. Quillfeather401")
     kinds = [b["type"] for b in answer["blocks"]]
     assert kinds == ["criteria", "text", "patients"], answer
     criteria = answer["blocks"][0]
     assert [c["code"][:3] for c in criteria["filter"]["conditions"]] == ["E11"]
-    assert criteria["unmapped"] == [{"term": "over 65 (age)", "kind": "other"}]
+    assert [u["kind"] for u in criteria["unmapped"]] == ["other"]
+    assert criteria["unmapped"][0]["term"].startswith("seen by Dr. Quillfeather401")
     cards = answer["blocks"][2]["patients"]
     assert str(ROBERT) in {c["patientId"] for c in cards}
     assert all("_patient" not in c for c in cards)              # the private key never leaves
+    # The text says how many matched, and what could not be applied.
     assert "match" in answer["blocks"][1]["text"]
+    assert "Not applied: seen by Dr. Quillfeather401" in answer["blocks"][1]["text"]
     sent = json.dumps(claude_server.requests[-1]["messages"])
-    assert "diabetics over 65" in sent and str(ROBERT) not in sent  # the AI sees the text only
+    assert "diabetics seen by Dr. Quillfeather401" in sent and str(ROBERT) not in sent
 
 
 @pytest.mark.usefixtures("seeded", "loaded")
-def test_nothing_searchable_searches_nothing(client: Client,
-                                            claude_server: StubClaudeServer) -> None:
+def test_a_question_the_rules_read_fully_needs_no_model(
+        client: Client, claude_server: StubClaudeServer) -> None:
+    """#635 0.1: typos and shorthand, read by the reviewed rules; nothing goes to the model."""
+    before = len(claude_server.requests)
+    answer = _history(client, "doctor", "which patients have uncontroled diabeties")
+    assert len(claude_server.requests) == before
+    criteria = answer["blocks"][0]
+    assert criteria["type"] == "criteria" and criteria["unmapped"] == []
+    assert [c["code"] for c in criteria["filter"]["conditions"]] == ["E11"]
+    assert [(x["code"], x["comparator"], x["value"], x.get("latestOnly"))
+            for x in criteria["filter"]["labs"]] == [("4548-4", "ge", "9", True)]
+    assert answer["blocks"][1]["type"] == "text"
+    assert answer["blocks"][-1]["type"] in ("patients", "list")   # cards, or questions to try
+
+
+@pytest.mark.usefixtures("seeded", "loaded")
+def test_nothing_searchable_says_so_and_offers_questions(
+        client: Client, claude_server: StubClaudeServer) -> None:
     claude_server.reply = json.dumps({"other": ["missed appointments"]})
     answer = _history(client, "doctor", "missed appointments")
-    assert [b["type"] for b in answer["blocks"]] == ["criteria"]
-    assert answer["blocks"][0]["unmapped"] == [
-        {"term": "missed appointments (appointments)", "kind": "other"}]
+    # Never an empty criteria block (the screen's dead end): a line and questions that work.
+    assert [b["type"] for b in answer["blocks"]] == ["text", "list"]
+    assert "missed appointments" in answer["blocks"][0]["text"]
+    assert 2 <= len(answer["blocks"][1]["items"]) <= 3
 
 
 @pytest.mark.usefixtures("seeded")

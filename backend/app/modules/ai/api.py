@@ -76,6 +76,7 @@ from . import differentials as ddx
 from . import drafts as rules
 from . import flowsheet_summaries as trends
 from . import history_translation as ht
+from . import history_understanding as hu
 from . import morning_briefs as briefs
 from . import settings as ai_settings
 from . import summary as summary_lines
@@ -730,32 +731,53 @@ def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(re
             translation = await ht.translate(db, repo, ai_model, ht.code_tables(db),
                                              text.strip()[:_TEXT_MAX], today)
         except (BudgetReached, ModelUnavailable, OutputRejected):
-            return assistant.HistoryRead(unavailable=("history search (the AI is unavailable)",))
+            # Nothing the rules could read, and no model: questions that work (#635 0.1).
+            return assistant.HistoryRead(blocks=[
+                {"type": "text", "text": "I couldn't read that as a search of your patients."},
+                assistant.suggestions_block(hu.DEFAULT_SUGGESTIONS)])
         found = await repo.suggestion(db, translation)
         content = found.content if found is not None else {}
         filt, unmapped = dict(content.get("filter", {})), list(content.get("unmapped", []))
+        tips = [str(s) for s in content.get("suggestions", [])][:3] or list(
+            hu.DEFAULT_SUGGESTIONS)
         criteria: dict[str, Any] = {"type": "criteria", "title": "Searched for", "filter": filt,
                                     "unmapped": unmapped[:10]}
-        if not any(filt.get(k) for k in _CLINICAL):   # nothing searchable: say so, search nothing
-            return assistant.HistoryRead(blocks=[criteria])
+        not_applied = ("Not applied: " + "; ".join(str(u["term"]) for u in unmapped[:5]) + "."
+                       if unmapped else "")
+        either = [c for alt in filt.get("anyOf", []) for c in alt.get("conditions", [])]
+        if either:   # the concept's coded alternative (#635 0.1), said as the chips can't
+            not_applied = ("Also included: patients diagnosed with " + " or ".join(
+                f"{c.get('display', c['code'])} ({c['code']})" for c in either) + ". "
+                + not_applied).strip()
+        if not any(filt.get(k) for k in _CLINICAL):   # nothing searchable: say so, offer more
+            return assistant.HistoryRead(blocks=[
+                {"type": "text", "text": ("I couldn't turn that into a search. " + not_applied
+                                          ).strip()[:2000]},
+                assistant.suggestions_block(tips)])
         try:
             searched = await patients_history.search(
                 db, HelperBackend(), SqlPatientRepository(), clinic_on, user,
                 HistorySearchRequest.model_validate({"filter": filt, "limit": _BUBBLE_CARDS}))
         except AppError:
-            return assistant.HistoryRead(blocks=[criteria], unavailable=(
+            return assistant.HistoryRead(blocks=[
+                criteria, {"type": "text", "text": "These criteria could not be searched."},
+                assistant.suggestions_block(tips)], unavailable=(
                 "history search (these criteria could not be searched)",))
         core_audit.audit_detail(request, action="read", reason=searched.audit_reason)
         page = searched.result
         if not page.items:
-            return assistant.HistoryRead(blocks=[criteria])
+            return assistant.HistoryRead(blocks=[
+                criteria, {"type": "text", "text": ("No patients match all of these. "
+                                                    + not_applied).strip()[:2000]},
+                assistant.suggestions_block(tips)])
         cards = [{"patientId": str(p.id), "displayName": _name(p), "mrn": p.mrn,
                   "_patient": str(p.id)} for p in page.items]
         shown = (f"{page.count} patient{'s' if page.count != 1 else ''} match"
                  f"{'es' if page.count == 1 else ''}"
-                 + (f"; the first {len(cards)} are below." if page.count > len(cards) else "."))
+                 + (f"; the first {len(cards)} are below." if page.count > len(cards) else ".")
+                 + (" " + not_applied if not_applied else ""))
         return assistant.HistoryRead(blocks=[
-            criteria, {"type": "text", "text": shown},
+            criteria, {"type": "text", "text": shown[:2000]},
             {"type": "patients", "title": "Patients", "patients": cards}])
     return read
 
@@ -926,7 +948,8 @@ async def create_assistant_question(
         db, repo, ai_model, check, visits, pending, today, user, body,
         lambda ids: _audit(request, audit, [*ids, *([body.patient_id] if body.patient_id
                                                      else [])]),
-        prepare_chart=prepare_chart, answer_chart=answer_chart, history=history)
+        prepare_chart=prepare_chart, answer_chart=answer_chart, history=history,
+        gaps=care_gap_reader.list_care_gaps if user.can("problems:read") else None)
     return accepted(operation)
 
 

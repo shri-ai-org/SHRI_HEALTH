@@ -33,6 +33,12 @@ export interface HistorySearchTranslation {
      * @maxItems 10
      */
   unmapped: HistorySearchUnmapped[];
+  /**
+     * Two or three questions that work, when part of the text could not be searched (#635). Empty or absent otherwise.
+     * @maxItems 3
+     * @items.maxLength 200
+     */
+  suggestions?: string[];
   /** Always true: label it as AI output. */
   aiGenerated: true;
   /** Model, prompt and pipeline versions. */

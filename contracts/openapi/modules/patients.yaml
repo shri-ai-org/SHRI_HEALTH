@@ -4277,7 +4277,8 @@ components:
           description: True to match every code under it (E11 matches E11.9).
           x-phi: none
     HistorySearchMedication:
-      description: A medication, by RxNorm ingredient (D125); any product with that ingredient matches.
+      description: 'A medication, by RxNorm ingredient (D125); any product with that ingredient matches. A medicine class
+        (`anyOf`, #635) matches any one of its ingredients.'
       type: object
       additionalProperties: false
       required:
@@ -4298,6 +4299,33 @@ components:
           type: boolean
           default: false
           description: True for active medications only.
+          x-phi: none
+        anyOf:
+          type: array
+          minItems: 2
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/HistorySearchMedicationAlternative'
+          description: 'A medicine class (statins, blood thinners and so on, from the reviewed concept table): any one of
+            these ingredients matches. `code` is the first of them. A filter runs at most 24 combinations of its classes.'
+          x-phi: none
+    HistorySearchMedicationAlternative:
+      description: 'One ingredient of a medicine class (#635).'
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          pattern: ^[0-9]{1,10}$
+          maxLength: 10
+          description: The RxNorm ingredient (RXCUI), from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name.
           x-phi: none
     HistorySearchLab:
       description: 'A lab result, by LOINC code (D125), optionally with a comparison and a date window. A comparison needs
@@ -4361,6 +4389,21 @@ components:
         comparator:
         - value
         - unit
+    HistorySearchAlternative:
+      description: 'One alternative of a history filter (#635): every diagnosis listed must match.'
+      type: object
+      additionalProperties: false
+      required:
+      - conditions
+      properties:
+        conditions:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/HistorySearchCondition'
+          description: Diagnoses, by ICD-10-CM code from our code table.
+          x-phi: clinical
     HistorySearchFilter:
       description: 'The structured filter (D125): every listed condition must match. At least one condition, medication, lab
         or visit reason in all: age and legal sex narrow those and never stand alone (no list of every patient, D65). The
@@ -4427,6 +4470,16 @@ components:
           description: The chart's legal sex (`Patient.gender`, administrative gender). A chart stored as `unknown` matches
             only `unknown`.
           x-phi: none
+        anyOf:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/HistorySearchAlternative'
+          description: 'Or any of these (#635): a patient matches the items above, or all the diagnoses of one alternative
+            (a concept''s coded form, such as E11.65 for uncontrolled diabetes). Each alternative runs with this filter''s
+            age and legal sex; the results are joined and counted once. Show each as an "or" chip.'
+          x-phi: clinical
     HistorySearchRequest:
       description: A history search (D125).
       type: object

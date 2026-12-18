@@ -491,6 +491,8 @@ class HistorySearchTranslation(Out):
     #: code tables; history_translation.map_terms).
     filter: dict[str, Any]
     unmapped: list[HistorySearchUnmapped]
+    #: Two or three questions that work, when part of the text couldn't be searched (0.1).
+    suggestions: list[str] = []
     ai_generated: Literal[True] = True
     generated_by: AiGeneratedBy
     created_at: datetime

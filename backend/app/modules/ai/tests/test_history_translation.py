@@ -99,16 +99,31 @@ def test_a_typed_unit_wins_over_the_table() -> None:
     assert mapped.filter["labs"][0]["unit"] == "mmol/L"
 
 
-def test_a_drug_class_goes_back_with_one_medicine_to_try() -> None:
+def test_a_drug_class_becomes_any_of_its_ingredients_or_goes_back() -> None:
+    """#635 0.1: a class in the reviewed concept table is searched as any of its ingredients;
+    here the table has none of the statins or insulins, so each class goes back, named."""
     mapped = _map({"medications": [{"term": "statin"}, {"term": "Insulin"},
                                    {"term": "metformin"}]})
     assert mapped.filter["medications"] == [{"code": "6809", "display": "metformin",
                                              "activeOnly": False}]
-    assert mapped.unmapped == [
-        {"term": "statin (drug class: try atorvastatin)",
-         "kind": "medication"},
-        {"term": "Insulin (drug class: try insulin glargine)",
-         "kind": "medication"}]
+    assert mapped.unmapped == [{"term": "statins", "kind": "medication"},
+                               {"term": "insulin", "kind": "medication"}]
+    assert mapped.concepts == ["statins", "insulin"]
+
+
+def test_a_class_with_two_ingredients_in_our_tables_is_any_of_them() -> None:
+    TABLE[("rxnorm-ingredient", "atorvastatin")] = ht.CodeHit("83367", "atorvastatin")
+    TABLE[("rxnorm-ingredient", "rosuvastatin")] = ht.CodeHit("301542", "rosuvastatin")
+    try:
+        mapped = _map({"medications": [{"term": "statins"}]})
+    finally:
+        del TABLE[("rxnorm-ingredient", "atorvastatin")]
+        del TABLE[("rxnorm-ingredient", "rosuvastatin")]
+    assert mapped.filter["medications"] == [{
+        "code": "83367", "display": "statins (any of: atorvastatin, rosuvastatin)",
+        "activeOnly": True, "anyOf": [{"code": "83367", "display": "atorvastatin"},
+                                      {"code": "301542", "display": "rosuvastatin"}]}]
+    assert mapped.unmapped == []
 
 
 def test_a_medication_term_must_name_the_ingredient() -> None:
