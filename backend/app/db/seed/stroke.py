@@ -586,8 +586,9 @@ def _lorraine(a: dt.date) -> StrokePatient:
     blood pressure that was high and untreated, seen here the morning it began and sent to the
     hospital; executive-function problems and mild left arm weakness afterwards; depression;
     smoking, a relapse and quitting with varenicline. No antithrombotic and no statin. Her CT is
-    Vimal's case-1 (#85 7763122647): one solid clot inside the brain on the right, about 4 x 6 x
-    6 cm (38 mL), so the report says no more than that."""
+    Vimal's case-1 (#85 7763122647): one solid clot in the right temporal region, about 4 x 6 x
+    6 cm (38 mL); the report uses Vimal's wording (7766174291), which doesn't say whether it is in
+    the brain tissue, and the hospital's diagnosis stays an intracerebral hemorrhage."""
     visits = (
         Visit(D(2021, 6, 21), "Sudden severe headache",
               "A sudden, severe headache an hour ago at work, with vomiting twice, and her left "
