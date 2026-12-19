@@ -331,6 +331,10 @@ def test_the_server_check_counts_lorraines_three_ct_images(
            and s.code == stroke.CT_HEAD and s.done[0] == dt.date(2021, 6, 21)]
     [line] = [c for c in sc.demo_checks(demo.DEMO_DAY) if c.name.startswith("real images")]
     with admin_engine.connect() as c:
+        # The images go with a report as it is written (a final report's attachments are frozen),
+        # so this test adds them to the seeded report with the triggers off, for this
+        # transaction only (it is rolled back), as Friday's seed run would have written them.
+        c.execute(text("SET LOCAL session_replication_role = replica"))
         for i in range(3):
             file_id = sid(99, 900 + i)          # a kind no seed row uses; rolled back below
             c.execute(text(
