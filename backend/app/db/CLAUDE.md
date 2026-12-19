@@ -901,13 +901,14 @@ The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
 (orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
 the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind.
-Gerald (n 20) also gets an inpatient stay in progress on the demo day (`seed/stroke_stay.py`, #635
-W8 flowsheet, no appointment, so no schedule count changes): a "Neuro checks" order every 30
+Gerald (n 20) also gets an ambulatory visit under observation, in progress on the demo day
+(`seed/stroke_stay.py`, #635 W8 flowsheet; no appointment, so no schedule count changes): a "Neuro checks" order every 30
 minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one acknowledged
 `nihss-rise` warning. Its times are set through private, seed-only variants that take the time:
 `fhir_store._verify_assessment(db, id, if_version, at)` and
 `neuro_warnings._raise_neuro_warning(..., at)` / `_acknowledge_neuro_warning(db, id, at)`,
-never after the transaction's time. The stay is found by its class (`IMP`); no new kind.
+never after the transaction's time. The visit is Gerald's only one without an appointment; no
+new kind.
 
 66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
 to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and their past visits

@@ -1,14 +1,16 @@
-"""Gerald Whitaker's stay for the stroke flowsheet (#635 W8, Plan v2 Stage 1; proposed on #85
-7859987060, Anand agreed 19 Dec).
+"""Gerald Whitaker's visit under observation for the stroke flowsheet (#635 W8, Plan v2 Stage 1;
+proposed on #85 7859987060, Anand agreed 19 Dec; Vimal's provisional yes 7862409156).
 
 **Synthetic demo data** (D12, D112), like the rest of the stroke seed: a story that fits Gerald's
 chart (``seed/stroke.py``: a left putaminal hemorrhage in 2022, mild dysarthria and right arm and
 leg weakness since), not clinical advice or a clinician's review. NIHSS and GCS items are the
 service's own (``modules.encounters.flowsheets_rules.SCALES``).
 
-- **The stay:** an inpatient visit (class ``IMP``) at the main office, in progress, with
-  demo.doctor attending: new left-sided weakness, admitted for watching. **No appointment**, so
-  no schedule, "Patients today", My Day or the server check's visit counts change.
+- **The visit:** an ambulatory visit (class ``AMB``; the contract allows only ``AMB`` and ``VR``,
+  and inpatient flowsheets are out of #635's scope) at the main office, in progress, with
+  demo.doctor attending: new left-sided weakness, kept under observation. **No appointment**, so
+  no schedule, "Patients today", My Day or the server check's visit counts change; the doctors'
+  portal opens it by its ID.
 - **The neuro-check order:** checks every 30 minutes, signed by demo.doctor as the stay starts
   (the shape ``flowsheets_store.set_interval`` signs: a "Neuro checks" order with
   ``ext_repeat_minutes``, never sent anywhere).
@@ -18,9 +20,10 @@ service's own (``modules.encounters.flowsheets_rules.SCALES``).
   minutes after the fifth (one late check) and finds the NIHSS 4 above the stay's best, so it
   raises the ``nihss-rise`` warning, which demo.doctor acknowledges ten minutes later.
 
-Everything is timed back from ``now``, the seed's clock: on a reset at 00:05 in San Jose the stay
-starts the evening before the demo day and is still in progress on it. Written once: a second
-run finds the stay and writes nothing.
+Everything is timed back from ``now``, the seed's clock: on a reset at 00:05 in San Jose the visit
+starts the evening before the demo day and is still in progress on it, and the next check shows
+as overdue until someone enters one (Vimal: the demo's next step). Written once: a second run
+finds the visit (Gerald's only one without an appointment) and writes nothing.
 """
 from __future__ import annotations
 
@@ -47,7 +50,7 @@ STAY_STARTS = dt.timedelta(minutes=250)
 ORDER_SIGNED = dt.timedelta(minutes=245)
 INTERVAL_MINUTES = 30
 ORDER_NAME = "Neuro checks"  # flowsheets_store.ORDER_NAME
-REASON = "New left-sided weakness; admitted for neuro checks"
+REASON = "New left-sided weakness; under observation with neuro checks"
 
 #: NIHSS items by code: his lasting deficits (dysarthria 1, right arm 1, right leg 1) and the new
 #: left-sided ones. Every other item is 0.
@@ -105,20 +108,22 @@ def _gcs(state: str) -> tuple[fs.ScoreIn, tuple[fs.ScoreIn, ...]]:
 
 
 async def _stay(db: AsyncSession) -> uuid.UUID | None:
+    """Gerald's visit under observation: his only visit without an appointment."""
     found: uuid.UUID | None = (await db.execute(text(
-        "SELECT id FROM clinical.encounter WHERE subject_patient_id = :p AND class = 'IMP' "
-        "AND status <> 'entered-in-error'"), {"p": sid(PATIENT, GERALD)})).scalar_one_or_none()
+        "SELECT id FROM clinical.encounter WHERE subject_patient_id = :p "
+        "AND appointment_id IS NULL AND status <> 'entered-in-error'"),
+        {"p": sid(PATIENT, GERALD)})).scalar_one_or_none()
     return found
 
 
 async def load_stay(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime) -> int:
-    """Writes the stay, its order, its checks and the warning once; returns how many records it
-    wrote (0 when the stay exists). The session is the stroke seed's, as demo.doctor."""
+    """Writes the visit, its order, its checks and the warning once; returns how many records it
+    wrote (0 when the visit exists). The session is the stroke seed's, as demo.doctor."""
     if await _stay(db) is not None:
         return 0
     patient = sid(PATIENT, GERALD)
     stay = await store.create_encounter(db, fs.EncounterIn(
-        patient_id=patient, facility_id=FACILITY_A, class_code="IMP", status="in-progress",
+        patient_id=patient, facility_id=FACILITY_A, class_code="AMB", status="in-progress",
         started_at=now - STAY_STARTS, reasons=(fs.Coded(text=REASON),),
         participants=(fs.ParticipantIn(practitioner_id=DOCTOR, role="ATND"),)))
     signed = now - ORDER_SIGNED

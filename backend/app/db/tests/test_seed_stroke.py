@@ -351,7 +351,7 @@ def test_geralds_chart_is_written_once_text_only_and_reviewed(
     assert load_stroke() == 0                            # a second run writes nothing
 
 
-# ------------------------------------------------------------- Gerald's stay (W8 flowsheet)
+# ------------------------------------------------- Gerald's visit under observation (W8 flowsheet)
 def test_geralds_checks_are_every_20_to_30_minutes_but_one_late_and_raise_one_warning() -> None:
     """#85 7859987060: over the 4 hours before the seed runs; one check 45 minutes after the one
     before; the NIHSS rises 4 from the stay's best exactly once; the GCS never falls 2."""
@@ -379,8 +379,9 @@ def test_geralds_stay_has_its_order_checks_and_acknowledged_warning_and_no_booki
     patient = sid(demo.PATIENT, GERALD)
     with admin_engine.connect() as c:
         stay = c.execute(text(
-            "SELECT id, status, class, period_start, appointment_id FROM clinical.encounter "
-            "WHERE subject_patient_id = :p AND class = 'IMP'"), {"p": patient}).one()
+            "SELECT id, status, class AS visit_class, period_start, appointment_id FROM "
+            "clinical.encounter WHERE subject_patient_id = :p AND appointment_id IS NULL"),
+            {"p": patient}).one()
         order = c.execute(text(
             "SELECT status, ext_repeat_minutes, ext_signed_at, ext_signed_by_user_id "
             "FROM clinical.service_request WHERE encounter_id = :e"), {"e": stay.id}).one()
@@ -396,7 +397,7 @@ def test_geralds_stay_has_its_order_checks_and_acknowledged_warning_and_no_booki
             "ON i.detected_issue_id = d.id JOIN clinical.observation o ON o.id = "
             "i.observation_id WHERE o.encounter_id = :e GROUP BY d.id, m.id"),
             {"e": stay.id}).all()
-    assert (stay.status, stay.appointment_id) == ("in-progress", None)
+    assert (stay.status, stay.visit_class, stay.appointment_id) == ("in-progress", "AMB", None)
     assert (order.status, order.ext_repeat_minutes) == ("active", 30)
     assert order.ext_signed_by_user_id == history.DOCTOR_USER
     assert stay.period_start < order.ext_signed_at < entries[0].effective_date_time
