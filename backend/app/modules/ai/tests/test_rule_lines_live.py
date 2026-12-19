@@ -20,6 +20,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -45,6 +46,8 @@ pytestmark = [
 API = "/api/v1"
 Client = Callable[[str], TestClient]
 ROBERT = sid(demo.PATIENT, 2)
+#: A facility of the demo clinic none of Robert Miller's visits were at.
+ELSEWHERE = uuid4()
 NOTHING_SAID = json.dumps({"statements": [], "insufficientEvidence": True})
 CHECKED = ("Checked: no concerns found by metformin-egfr, acei-arb-potassium, "
            "acei-arb-egfr-fall, using their records (metformin-egfr: MedicationRequest ")
@@ -70,14 +73,15 @@ class _NoResults(CurrentUser):
 
 @pytest.fixture
 def users() -> dict[str, CurrentUser]:
-    """The seed's demo doctor, the same doctor without results:read, and the dev administrator
-    who turns the switches on."""
-    def doctor(kind: type[CurrentUser]) -> CurrentUser:
+    """The seed's demo doctor, the same doctor without results:read, the same doctor working
+    only at another facility of the clinic, and the dev administrator who turns the switches
+    on."""
+    def doctor(kind: type[CurrentUser], facility: UUID = FACILITY_A) -> CurrentUser:
         return kind(id=sid(demo.DEMO_USER, 3), organization_id=CLINIC_A,
-                    roles=frozenset({"MD"}), facility_ids=frozenset({FACILITY_A}),
+                    roles=frozenset({"MD"}), facility_ids=frozenset({facility}),
                     display_name="Rowan318 Halvorsen64")
     return {"doctor": doctor(CurrentUser), "no-results": doctor(_NoResults),
-            "adm": DEV_USERS["adm"]}
+            "elsewhere": doctor(CurrentUser, ELSEWHERE), "adm": DEV_USERS["adm"]}
 
 
 @pytest.fixture
@@ -204,6 +208,47 @@ def test_without_results_read_only_the_rules_whose_records_are_readable_are_sent
     chart = _sent(claude_server)
     assert set(_rule_lines(chart)) == {"influenza-vaccine"}, chart  # lab and exam rules: out
     assert GAPS_LEFT_OUT in chart and "Checked:" not in chart
+
+
+def test_a_doctor_at_another_facility_gets_no_gap_resting_on_robert_millers_visits(
+        client: Client, seeded: None, claude_server: StubClaudeServer,
+        migrator_engine: Engine) -> None:  # noqa: F811
+    """The facility rule (SECURITY_MODEL §5.1, D37): Robert Miller's visits are all at the
+    demo facility, so a doctor of the same clinic who works only elsewhere is sent no care gap
+    that cites a record from one of them, and the list says some were left out."""
+    with migrator_engine.connect() as db:                  # row security: the clinic first
+        db.execute(text("SELECT set_config('app.current_tenant_id', :t, false)"),
+                   {"t": str(CLINIC_A)})
+        on_visits = {str(r[0]) for r in db.execute(text("""
+            SELECT r.id FROM (SELECT id, encounter_id, subject_patient_id FROM clinical.condition
+                              UNION ALL SELECT id, encounter_id, subject_patient_id
+                                          FROM clinical.observation
+                              UNION ALL SELECT id, encounter_id, subject_patient_id
+                                          FROM clinical.procedure
+                              UNION ALL SELECT id, encounter_id, patient_id
+                                          FROM clinical.immunization) r
+             WHERE r.subject_patient_id = :p AND r.encounter_id IS NOT NULL"""),
+            {"p": ROBERT})}
+    def cited(user: str) -> tuple[set[str], str]:
+        """The rules sent for ``user``, and the records they rest on (each line cited once)."""
+        claude_server.reply = NOTHING_SAID
+        _chart_question(client, user, intent="care-gaps")
+        chart = _sent(claude_server)
+        lines = _rule_lines(chart)
+        if not lines:
+            return set(), chart
+        claude_server.reply = json.dumps({"statements": [
+            {"text": f"Rule {rule}.", "sources": [line]} for rule, line in lines.items()],
+            "insufficientEvidence": False})
+        answer = _chart_question(client, user, intent="care-gaps")
+        return {s["resourceId"] for st in answer["statements"] for s in st["sources"]}, chart
+
+    here, chart = cited("doctor")
+    assert set(_rule_lines(chart)) == ROBERT_GAPS
+    assert here & on_visits, (here, on_visits)        # his gaps rest on records of his visits
+    there, chart = cited("elsewhere")
+    assert set(_rule_lines(chart)) < ROBERT_GAPS and GAPS_LEFT_OUT in chart, chart
+    assert not there & on_visits, there
 
 
 def test_the_bubbles_patient_mode_reads_both_kinds(

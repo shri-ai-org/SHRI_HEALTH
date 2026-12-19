@@ -15,7 +15,14 @@ what the contract says that operation does, as the asker:
   timeline), ``vital-each-visit`` (``vitals:read``), plus the rule's alternative measure. A rule
   code this module doesn't know (a clinic's own rule) is left out too, and the list is partial.
 - ``problems:read`` (the operation's own permission, for the Conditions that put the patient in
-  scope) is checked by rule_lines.reader before this is called.
+  scope) is checked by rule_lines.reader before this is called;
+- **the facility rule** (SECURITY_MODEL §5.1, D37): a gap that cites a record made on a visit at
+  a facility that isn't the user's, or that counts the patient's visits (``vital-each-visit``)
+  while the patient has a visit at such a facility, is left out too, and the list is partial.
+  A record with no visit is the patient's own and counts clinic-wide.
+
+``visible_gaps`` is the one list every caller uses: ``listCareGaps`` here, the Copilot's rule
+lines and today's care gaps through it, and the visit workspace's open-care-gaps count.
 
 When the history module's ``listCareGaps`` service exists, ``api.rules_reader`` should call it
 instead, and this module goes (a note for Anand in #541).
@@ -33,6 +40,8 @@ from app.core import access as core_access
 from app.core.deps import CurrentUser
 from app.db import care_gaps as db_care_gaps
 from app.db.models.admin.practice import PLATFORM_CARE_GAP_RULES
+
+from . import care_gap_repository
 
 #: The read permissions each measure kind's records need (admin.care_gap_rule.measure_kind).
 KIND_PERMISSIONS: dict[str, tuple[str, ...]] = {
@@ -60,17 +69,46 @@ def _refs(refs: tuple[db_care_gaps.RecordRef, ...]) -> list[dict[str, str]]:
     return [{"resourceType": r.resource_type, "resourceId": str(r.resource_id)} for r in refs]
 
 
+async def visible_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID
+                       ) -> tuple[list[db_care_gaps.CareGap], bool]:
+    """The patient's care gaps the user may see (the module's rules), and whether any was left
+    out. The caller has checked the chart (``ensure_chart_access``)."""
+    found = await db_care_gaps.care_gaps(db, patient_id)
+    kept = [g for g in found if readable(user, g.rule_code)]
+    facilities = sorted(user.facility_ids)
+    cited = {r.resource_id for g in kept for r in (*g.evidence, *g.population_evidence)}
+    outside = await care_gap_repository.records_outside(db, sorted(cited), facilities)
+    counts_visits = [g for g in kept if "vital-each-visit" in RULE_KINDS.get(g.rule_code, ())]
+    elsewhere = bool(counts_visits) and await care_gap_repository.visit_elsewhere(
+        db, patient_id, facilities)
+
+    def shown(g: db_care_gaps.CareGap) -> bool:
+        refs = (*g.evidence, *g.population_evidence)
+        if any(r.resource_type not in care_gap_repository.VISIT_BOUND
+               or r.resource_id in outside for r in refs):
+            return False
+        return not (elsewhere and "vital-each-visit" in RULE_KINDS.get(g.rule_code, ()))
+
+    kept = [g for g in kept if shown(g)]
+    return kept, len(kept) < len(found)
+
+
+async def open_gap_count(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> int:
+    """Open (due or overdue) gaps among ``visible_gaps``: the visit workspace's count."""
+    kept, _ = await visible_gaps(db, user, patient_id)
+    return sum(1 for g in kept if g.status in ("due", "overdue"))
+
+
 async def list_care_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID
                          ) -> dict[str, Any]:
     """``CareGapList`` for one patient, as the asker (see the module's rules)."""
     await core_access.ensure_chart_access(db, user, patient_id)
-    found = await db_care_gaps.care_gaps(db, patient_id)
-    kept = [g for g in found if readable(user, g.rule_code)]
+    kept, partial = await visible_gaps(db, user, patient_id)
     order = {"overdue": 0, "due": 1, "unknown": 2, "met": 3}       # the contract's order
     kept.sort(key=lambda g: (order.get(g.status, 4), g.rule_code))
     return {
         "patientId": str(patient_id), "evaluatedAt": datetime.now(UTC).isoformat(),
-        "partial": len(kept) < len(found),
+        "partial": partial,
         "gaps": [{
             "ruleId": g.rule_code, "title": g.rule_name, "status": g.status,
             "statusReason": g.status_reason,

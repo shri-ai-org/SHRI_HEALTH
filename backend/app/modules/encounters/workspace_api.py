@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import CurrentUser, require
 from app.core.permissions import is_known_permission
-from app.db import care_gaps as db_care_gaps
 
 from ..ai import care_gap_reader
 from ..history import schemas as history_schemas
@@ -59,13 +58,12 @@ async def _problems(db: AsyncSession, patient_id: UUID) -> list[history_schemas.
 
 
 async def _care_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> int | None:
-    """Open (due or overdue) care gaps, by the rules whose records the user may read
-    (care_gap_reader's rule); None when the role reads none of them."""
+    """Open (due or overdue) care gaps, from care_gap_reader's one list (the rules whose records
+    the user may read, under the facility rule); None when the role reads none of them."""
     if not user.can("problems:read") or not any(
             care_gap_reader.readable(user, code) for code in care_gap_reader.RULE_KINDS):
         return None
-    return sum(1 for g in await db_care_gaps.care_gaps(db, patient_id)
-               if g.status in ("due", "overdue") and care_gap_reader.readable(user, g.rule_code))
+    return await care_gap_reader.open_gap_count(db, user, patient_id)
 
 
 def workspace_parts(repo: Repo, nrepo: NRepo, drepo: DRepo,
