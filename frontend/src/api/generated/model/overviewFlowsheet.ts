@@ -21,7 +21,7 @@ import type { Timestamp } from './timestamp';
  * Whether the stroke flowsheet card applies to this patient (#682, #635 W17).
  */
 export interface OverviewFlowsheet {
-  /** True when the patient has an active cerebrovascular problem (ICD-10 I60–I69 or G45) or a flowsheet entry in the last 30 days (provisional, Vimal to confirm). */
+  /** True when the patient has an active cerebrovascular problem (ICD-10 I60–I69 or G45) or a flowsheet entry in the last 30 days (provisional, Vimal to confirm). The whole part is returned only to a caller with both `problems:read` and `vitals:read`. */
   relevant: boolean;
   /** The latest flowsheet entry, when there is one. */
   lastEntryAt?: Timestamp;

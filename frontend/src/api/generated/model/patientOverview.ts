@@ -65,10 +65,12 @@ export interface PatientOverview {
      */
   results?: OverviewResult[];
   /**
-     * Open care gaps from the fixed rules (D127), as `listCareGaps` returns them.
+     * Open care gaps from the fixed rules (D127), as `listCareGaps` returns them, under its read rule.
      * @maxItems 50
      */
   careGaps?: CareGap[];
+  /** True when some care-gap rules were not run because the caller may not read their inputs (`listCareGaps`' `partial`). Absent with `careGaps`. */
+  careGapsPartial?: boolean;
   strokeFlowsheet?: OverviewFlowsheet;
   /**
      * The parts left out because the role may not read them. Empty when nothing was left out.
