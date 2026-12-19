@@ -16,12 +16,10 @@ what the contract says that operation does, as the asker:
   code this module doesn't know (a clinic's own rule) is left out too, and the list is partial.
 - ``problems:read`` (the operation's own permission, for the Conditions that put the patient in
   scope) is checked by rule_lines.reader before this is called;
-- **the facility rule** (SECURITY_MODEL §5.1, D37): a gap that cites a record made on a visit at
-  a facility that isn't the user's is left out too, and the list is partial. So is a gap whose
-  status may rest on records it doesn't cite, while the patient has a visit at such a facility:
-  one that counts the patient's visits (``vital-each-visit``), and an ``unknown`` one (a
-  matching record with no readable date, which ``admin.care_gaps()`` doesn't cite). A record
-  with no visit is the patient's own and counts clinic-wide.
+- **the whole chart** (D138): access is decided per patient by the chart check; once the user
+  may open the patient, every gap uses the whole chart, whichever of the clinic's facilities its
+  records were made at. A list across patients (today's care gaps) asks only for patients the
+  user may open: the asker's own appointments, read with their facility scope.
 
 ``visible_gaps`` is the one list every caller uses: ``listCareGaps`` here, the Copilot's rule
 lines and today's care gaps through it, and the visit workspace's open-care-gaps count.
@@ -42,8 +40,6 @@ from app.core import access as core_access
 from app.core.deps import CurrentUser
 from app.db import care_gaps as db_care_gaps
 from app.db.models.admin.practice import PLATFORM_CARE_GAP_RULES
-
-from . import care_gap_repository
 
 #: The read permissions each measure kind's records need (admin.care_gap_rule.measure_kind).
 KIND_PERMISSIONS: dict[str, tuple[str, ...]] = {
@@ -73,28 +69,10 @@ def _refs(refs: tuple[db_care_gaps.RecordRef, ...]) -> list[dict[str, str]]:
 
 async def visible_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID
                        ) -> tuple[list[db_care_gaps.CareGap], bool]:
-    """The patient's care gaps the user may see (the module's rules), and whether any was left
+    """The patient's care gaps the user may read (the module's rules), and whether any was left
     out. The caller has checked the chart (``ensure_chart_access``)."""
     found = await db_care_gaps.care_gaps(db, patient_id)
     kept = [g for g in found if readable(user, g.rule_code)]
-    facilities = sorted(user.facility_ids)
-    cited = {r.resource_id for g in kept for r in (*g.evidence, *g.population_evidence)}
-    outside = await care_gap_repository.records_outside(db, sorted(cited), facilities)
-    def uncited(g: db_care_gaps.CareGap) -> bool:
-        """Whether the gap's status may rest on records it doesn't cite."""
-        return g.status == "unknown" or "vital-each-visit" in RULE_KINDS.get(g.rule_code, ())
-
-    elsewhere = any(uncited(g) for g in kept) and await care_gap_repository.visit_elsewhere(
-        db, patient_id, facilities)
-
-    def shown(g: db_care_gaps.CareGap) -> bool:
-        refs = (*g.evidence, *g.population_evidence)
-        if any(r.resource_type not in care_gap_repository.VISIT_BOUND
-               or r.resource_id in outside for r in refs):
-            return False
-        return not (elsewhere and uncited(g))
-
-    kept = [g for g in kept if shown(g)]
     return kept, len(kept) < len(found)
 
 
