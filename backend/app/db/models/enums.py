@@ -562,6 +562,7 @@ class ConsentKind(StrEnum):             # Shri consent categories (local CodeSys
     RESEARCH = "research"
     INFORMATION_SHARING = "information-sharing"
     FINANCIAL = "financial"
+    PROCEDURE = "procedure"             # one per planned procedure (#635 W9; migration 0046)
 
 
 class SignatureMethod(StrEnum):
