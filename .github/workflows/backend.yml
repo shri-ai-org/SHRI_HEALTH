@@ -24,9 +24,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    # The suite takes 11-14 minutes (#311 was cancelled at 15 while still running); 30 leaves
-    # room without letting a hung job burn the month's minutes (D106 rule 8).
-    timeout-minutes: 30
+    # The suite now takes 20-30 minutes (main at 892d2f30 and #681 were cancelled at 30 while
+    # still running, 18 Dec); 45 leaves room and still stops a hung job (D106 rule 8, D122).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
