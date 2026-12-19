@@ -3948,6 +3948,11 @@ components:
           description: The patient's primary provider (FHIR `Patient.generalPractitioner`), chosen from `GET /booking/providers`
             (D49). Absent when none is chosen.
           x-phi: internal-id
+        homeFacilityId:
+          $ref: ../components/schemas/Id.yaml
+          description: "The facility where the patient was registered: their home facility (D138). Absent only for a patient registered before it was recorded and not yet backfilled."
+          readOnly: true
+          x-phi: internal-id
         restricted:
           type: boolean
           description: True when the chart is restricted (sensitive or VIP); opening it needs break-glass unless the user
@@ -3998,6 +4003,10 @@ components:
         address: *id037
         employer: *id038
         generalPractitionerId: *idgp
+        homeFacilityId:
+          $ref: ../components/schemas/Id.yaml
+          description: "The facility where the patient is registered: their home facility (D138). It must be one of the user's facilities (`404` otherwise, API_STANDARDS §12). Omitted: the user's only facility; a user with several facilities must send it (`422`). A newly registered patient with no appointment or visit is at this facility only."
+          x-phi: internal-id
         identifiers:
           type: array
           maxItems: 10
