@@ -45,6 +45,7 @@ CATALOGUE: frozenset[str] = _expand(
     "slots:read", "status-board:read",
     "appointments:read|create|update|cancel|check-in|undo-check-in|reschedule|status",  # D55, D61
     "appointments:check-out", "follow-ups:decline",  # check-out at the desk (D98, T50)
+    "follow-ups:book",  # the clinician books their own visit's revisit (D136, #639)
     "scheduling-reference:read",  # booking reference lists (D49, T41)
     "eligibility-checks:read|create",
     # Encounters and notes (Vimal)
@@ -61,6 +62,7 @@ CATALOGUE: frozenset[str] = _expand(
     "encounter-audio:create", "transcriptions:read|create", "note-drafts:create",
     "chart-summaries:read|create", "ai-suggestions:decision", "ai-settings:read|update",
     "chart-questions:create",  # the AI bubble (#306-308); the front desk gets scheduling only
+    "imaging-analyses:read|create",  # stroke CT analyses, research use only (D133, #647)
     # Imaging studies (Vimal; D132): view in the DICOM viewer, import into a chart, and mark one
     # imported by mistake entered-in-error (no DELETE, D14).
     "imaging-studies:read|import|entered-in-error",
@@ -73,6 +75,8 @@ CATALOGUE: frozenset[str] = _expand(
     "lab-compendium:read",
     "orders:read|create|medical-necessity-check|sign-and-send|cancel|entered-in-error",
     "results:read|acknowledge", "unmatched-results:read|match|reject", "in-office-results:create",
+    "order-sets:read",  # order sets, reference data (D135, #640)
+    "nurse-communications:read|create|complete",  # nurse communication orders (D135, #640)
     # Files, setup, billing, documents (Anand)
     "files:create|read", "practice-setup:read|create|update", "onboarding:import",
     # T38: the payer directory (GET /payers, #230–231), read-only, for the roles that add insurance
@@ -136,10 +140,14 @@ _RX_PRESCRIBE = _expand("prescriptions:sign-and-send|cancel|change", "alerts:ove
 # entered-in-error are not in the draft matrix; they follow the order-create row.
 _ORDER_READ = _expand("orders:read", "results:read", "lab-compendium:read", "lab-providers:read")
 _ORDER_DRAFT = _ORDER_READ | _expand(
-    "orders:create|medical-necessity-check|entered-in-error", "in-office-results:create"
+    "orders:create|medical-necessity-check|entered-in-error", "in-office-results:create",
+    "order-sets:read",  # applying a set makes draft orders (D135)
 )
 _ORDER_SIGN = _expand("orders:sign-and-send|cancel", "results:acknowledge")
 _UNMATCHED = _expand("unmatched-results:read|match|reject")
+# D135: the nurse and MA queue reads and completes nurse communication orders; only MD and APP
+# write them (nurse-communications:create, in _MD).
+_NURSE_COMMS = _expand("nurse-communications:read|complete")
 _DOCUMENTS = _expand("documents:read|create|update", "fax-inbox:read|file", "faxes:create")
 _INBOX = _expand("inbox:read|update|complete", "messages:create", "todo-notes:read|create|update")
 _COMMS = _expand("communication-preferences:read|update", "communications:read")
@@ -166,8 +174,12 @@ _MD = frozenset().union(
     _CLINICIAN_WRITE,
     _ROOMING, _AI_CLINICAL,
     _CLINICAL_ENTERED_IN_ERROR, _MED_READ, _RX_DRAFT, _RX_PRESCRIBE, _ORDER_DRAFT, _ORDER_SIGN,
-    _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _IMAGING_READ, _IMAGING_IMPORT,
+    _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _NURSE_COMMS, _IMAGING_READ,
+    _IMAGING_IMPORT,
     _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
+            "nurse-communications:create",  # D135
+            "follow-ups:book",  # D136: only their own visit's revisit (the scheduling service)
+            "imaging-analyses:read|create",  # D133; the per-role imaging-analysis switch (D125)
             "imaging-studies:entered-in-error",  # D132
             "encounters:entered-in-error", "codes:read", "favorites:read|update",
             "superbills:read", "ccda:import|export", "patients:break-glass",
@@ -195,7 +207,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "MA": frozenset().union(
         _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ,
         _ROOMING, _MED_READ,
-        _ORDER_READ, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _IMAGING_READ,
+        _ORDER_READ, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _NURSE_COMMS, _IMAGING_READ,
         _IMAGING_IMPORT,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 "codes:read", "medication-reconciliations:create", "medications:create",
@@ -207,11 +219,12 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _ROOMING,
         _CLINICAL_ENTERED_IN_ERROR,
         _MED_READ, _MED_RECORD, _ORDER_DRAFT, _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES,
-        _AVS_READ, _IMAGING_READ, _IMAGING_IMPORT,
+        _AVS_READ, _NURSE_COMMS, _IMAGING_READ, _IMAGING_IMPORT,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 # Nursing notes only: the notes service refuses other note types for RN (T42).
                 "notes:create|update|sign", "note-addenda:create",
                 "note-templates:read|create-personal",
+                "imaging-analyses:read",  # D133: reads results; never runs or acknowledges
                 "codes:read", "favorites:read|update",
                 "ccda:import|export", "patients:break-glass", "operations-dashboard:read",
                 "chart-questions:create"),

@@ -237,3 +237,27 @@ def test_history_search_is_for_the_clinical_roles_only() -> None:
     holders = {role for role, granted in ROLE_PERMISSIONS.items()
                if "patients:history-search" in granted}
     assert holders == {"MD", "APP", "RN", "MA"}
+
+
+# D135 and D136 (#635 W2, W3, W17): exactly these roles, every role checked, not samples.
+NEW_IN_D135_D136 = {
+    "order-sets:read": {"MD", "APP", "RN"},
+    "nurse-communications:create": {"MD", "APP"},
+    "nurse-communications:read": {"MD", "APP", "RN", "MA"},
+    "nurse-communications:complete": {"MD", "APP", "RN", "MA"},
+    "follow-ups:book": {"MD", "APP"},
+    "imaging-analyses:create": {"MD", "APP"},  # D133: run and acknowledge the notice
+    "imaging-analyses:read": {"MD", "APP", "RN"},  # D133: RN reads only
+}
+
+
+@pytest.mark.parametrize("permission", sorted(NEW_IN_D135_D136))
+def test_order_sets_nurse_communications_and_follow_up_booking_rows(permission: str) -> None:
+    holders = {role for role, granted in ROLE_PERMISSIONS.items() if permission in granted}
+    assert holders == NEW_IN_D135_D136[permission]
+
+
+def test_clinicians_still_book_nothing_but_their_own_follow_up() -> None:
+    """D136 adds follow-ups:book only; D67's appointment writes stay with FD and ADM."""
+    for role in ("MD", "APP", "RN", "MA"):
+        assert not any(roles_allow({role}, p) for p in SCHEDULE_WRITES), role

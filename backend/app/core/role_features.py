@@ -59,6 +59,9 @@ FEATURE_DEFAULTS: dict[str, frozenset[str]] = {
     # billing only when the clinic's admin switches it on for them. (FD keeps
     # chart-questions:create for createChartQuestion's scheduling answers.)
     "assistant": frozenset({"MD", "APP", "RN", "MA"}),
+    # Stroke CT analyses, research use only (D133, #647): the roles that hold imaging-analyses:*.
+    # A role switched off gets 403 and sees nothing (D125).
+    "imaging-analysis": frozenset({"MD", "APP", "RN"}),
 }
 
 #: Uses per user per hour, for the features that have a limit (D125: 30 history searches).
