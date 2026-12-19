@@ -393,7 +393,10 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   against the manifest in `SEED_IMAGES_DIR` (`seed/images.py`: at most 512 KiB each, the orders
   API's limit; an optional `studyDate` picks one of a patient's reports with the same code); it
   is never scanned, so no upload may name that purpose, and it is attached through
-  `diagnostic_report_presented_form` and read with `results:read`.
+  `diagnostic_report_presented_form` and read with `results:read`. A `dicom-import` file (0045,
+  D132) is one uploaded DICOM file an imaging study's import reads (`application/dicom`, up to
+  512 MiB): scanned like any upload, linked to its study through
+  `imaging_study_source_file`, and never given a download link.
   `wrapped_data_key` is the file's data key as core wraps it, kept only once the file is
   clean, and every clean file has one: its stored bytes are AES-256-GCM ciphertext
   (`app.modules.files.crypto`), and `size_bytes` and `sha256` are the plaintext's. An upload's row is written `pending-upload` in bucket `quarantine` with the declared
@@ -550,7 +553,7 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   (status `cancelled`: who and when are that version's `updated_by_user_id` and
   `meta_last_updated`; it stays in the list) and `neuro_warnings(db, encounter_id)` (newest first,
   withdrawn ones included). A withdrawn warning can't be acknowledged.
-- **Order sets and batches (D135, #640 W2, migration 0044, provisional number):** an `admin.order_set_item` orders
+- **Order sets and batches (D135, #640 W2, migration 0044):** an `admin.order_set_item` orders
   one thing by `kind`: `laboratory` or `imaging` (`compendium_test_id`, the contract's
   `testId`, or a coded order), `referral` (`referral_specialty`, the contract's `specialty`) or
   `nurse-communication` (`instruction`); `default_priority`, `default_reason` and
@@ -590,6 +593,24 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   `409 duplicate-study`; `InvalidInput` naming the field) and
   `imaging_study_entered_in_error(db, id, reason, if_version=)` (NULLIFY Provenance). Neither
   reads Orthanc or the files' bytes: the imaging service does, before calling.
+- **Stroke CT analyses (D133, #647 W7, migration 0045, provisional number):**
+  `admin.imaging_analysis`, one `bleed` or `perfusion` analysis of an imaging study (0042) and
+  that study's patient (a same-patient key). The contract's `requestedAt` is `created_at` and
+  `requestedBy` `requested_by_user_id`; `model` is `model_name`, `model_version` and
+  `model_license`; `findings` are `bleed_volume_ml` (bleed) or `core_volume_ml` and
+  `at_risk_volume_ml` (perfusion), only once `succeeded`; `failureReason` is `failure_reason`,
+  only once `failed`; `completedAt` is set exactly when finished. The `researchUseNotice` is the
+  contract's fixed text, not stored. Status moves forward only (queued, running, succeeded or
+  failed); a finished analysis keeps its result, and `acknowledged_at` and
+  `acknowledged_by_user_id` are recorded once, on a result (`shri_imaging_analysis_guard`). The
+  study, patient, kind and requester never change. shri_app: SELECT, INSERT, and UPDATE of the
+  status, result and acknowledgement columns; never DELETE; no other role. `operation_id` is the
+  202's operation, a plain reference with no foreign key, so the 7-day operation purge never
+  touches the analysis; the study's facility (`imaging_study.facility_id`) is read through the
+  study. `admin.imaging_analysis_precomputed` holds a result computed ahead of time per study and
+  kind (D133), loaded by the seed and read-only for shri_app; "Run" makes an ordinary analysis
+  from it, marked `precomputed`. `imaging-analysis` is an AI feature (its switch, per
+  role, D125).
 - **Online booking (A50 (3)):** `admin.online_booking_setting`, one per practice, `version` the
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.
   `admin.online_bookable_type` holds the visit types bookable at each facility; delete a row to

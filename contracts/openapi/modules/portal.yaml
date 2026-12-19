@@ -2945,7 +2945,7 @@ paths:
                     domain: video.example.test
                     roomName: room-example
                     token: example-token
-                    expiresAt: 2027-12-18T17:02:00Z
+                    expiresAt: 2035-12-18T17:02:00Z
                     role: participant
         "401":
           $ref: ../components/responses/Unauthorized.yaml
