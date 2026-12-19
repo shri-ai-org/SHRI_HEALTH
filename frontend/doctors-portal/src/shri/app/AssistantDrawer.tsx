@@ -26,7 +26,7 @@ import { useShri } from '../state/store'
 import { useIsPhone } from '../ui/frames'
 import { useFocusTrap } from '../ui/hooks'
 import { AssistantIcon } from '../ui/AssistantIcon'
-import { RealAssistantBody } from '../assistant/RealAssistant'
+import { RealAssistantBody, useChartContext } from '../assistant/RealAssistant'
 
 /** With the SHRI_HEALTH API the panel asks the chart (RealAssistant), never the sample's answers. */
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
@@ -55,6 +55,8 @@ export function AssistantDrawer() {
 
 function Panel({ onClose }: { onClose: () => void }) {
   const context = useAskContext()
+  // With no chart open the API assistant is in dashboard mode (#508), so the subtitle says so.
+  const chartOpen = Boolean(useChartContext().patientId)
   const phone = useIsPhone()
   // On a phone the sheet would cover the page a citation opens, so it gets out of the way.
   const openSource = useOpenSource(phone ? onClose : undefined)
@@ -104,7 +106,7 @@ function Panel({ onClose }: { onClose: () => void }) {
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-medium text-sh-text">Assistant</span>
           {/* The scope of every answer: the Z3 patient and the calling screen. */}
-          <span className="block truncate text-[12px] text-sh-text-3">{REAL_API ? 'Answers from this patient’s chart, with sources' : p ? `${p.name} · ${context.spec?.name ?? 'this screen'}` : (context.spec?.name ?? 'This screen')}</span>
+          <span className="block truncate text-[12px] text-sh-text-3">{REAL_API ? (chartOpen ? 'Answers from this patient’s chart, with sources' : 'Answers about your patients and clinic, with sources') : p ? `${p.name} · ${context.spec?.name ?? 'this screen'}` : (context.spec?.name ?? 'This screen')}</span>
         </span>
         <RoundButton icon={X} label="Close assistant" size={38} onClick={onClose} />
       </header>
