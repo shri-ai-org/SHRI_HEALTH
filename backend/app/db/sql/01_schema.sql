@@ -160,7 +160,7 @@ CREATE TABLE admin.prompt_template (
 	CONSTRAINT uq_prompt_template_tenant_id_code_version UNIQUE NULLS NOT DISTINCT (tenant_id, code, version), 
 	CONSTRAINT ck_prompt_template_version CHECK (version >= 1), 
 	CONSTRAINT fk_prompt_template_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_prompt_template_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search', 'assistant'))
+	CONSTRAINT ck_prompt_template_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search', 'assistant', 'imaging-analysis'))
 );
 
 CREATE INDEX ix_prompt_template_tenant_id ON admin.prompt_template (tenant_id);
@@ -349,7 +349,7 @@ CREATE TABLE admin.ai_feature_setting (
 	CONSTRAINT fk_ai_feature_setting_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_ai_feature_setting_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_ai_feature_setting_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_ai_feature_setting_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search', 'assistant'))
+	CONSTRAINT ck_ai_feature_setting_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search', 'assistant', 'imaging-analysis'))
 );
 
 CREATE INDEX ix_ai_feature_setting_tenant_id ON admin.ai_feature_setting (tenant_id);
@@ -386,7 +386,7 @@ CREATE TABLE admin.binary_object (
 	CONSTRAINT fk_binary_object_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_binary_object_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT ck_binary_object_scan_status_codes CHECK (scan_status IN ('pending', 'clean', 'infected', 'error')), 
-	CONSTRAINT ck_binary_object_purpose_codes CHECK (purpose IN ('insurance-card', 'identity', 'receipt', 'encounter-audio', 'after-visit-summary', 'document', 'fax', 'ccda', 'export', 'onboarding-import', 'imaging')), 
+	CONSTRAINT ck_binary_object_purpose_codes CHECK (purpose IN ('insurance-card', 'identity', 'receipt', 'encounter-audio', 'after-visit-summary', 'document', 'fax', 'ccda', 'export', 'onboarding-import', 'imaging', 'dicom-import')), 
 	CONSTRAINT ck_binary_object_state_codes CHECK (state IN ('pending-upload', 'quarantined', 'clean', 'rejected')), 
 	CONSTRAINT uq_binary_object_tenant_id_id UNIQUE (tenant_id, id)
 );
@@ -571,6 +571,31 @@ CREATE INDEX ix_app_session_tenant_id ON admin.app_session (tenant_id);
 
 CREATE INDEX ix_app_session_user ON admin.app_session (tenant_id, user_id);
 
+CREATE TABLE admin.fhir_client (
+	name VARCHAR(200) NOT NULL, 
+	token_hash VARCHAR(64) NOT NULL, 
+	scopes VARCHAR(100)[] NOT NULL, 
+	expires_at TIMESTAMP WITH TIME ZONE, 
+	revoked_at TIMESTAMP WITH TIME ZONE, 
+	last_used_at TIMESTAMP WITH TIME ZONE, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_fhir_client PRIMARY KEY (id), 
+	CONSTRAINT uq_fhir_client_token_hash UNIQUE (token_hash), 
+	CONSTRAINT ck_fhir_client_token_hash_format CHECK (token_hash ~ '^[0-9a-f]{64}$'), 
+	CONSTRAINT ck_fhir_client_name_given CHECK (length(trim(name)) >= 1), 
+	CONSTRAINT ck_fhir_client_scopes_given CHECK (cardinality(scopes) >= 1 AND array_position(scopes, NULL) IS NULL), 
+	CONSTRAINT fk_fhir_client_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_fhir_client_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_fhir_client_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_fhir_client_tenant_id ON admin.fhir_client (tenant_id);
+
 CREATE TABLE admin.operation (
 	created_by_user_id UUID NOT NULL, 
 	kind VARCHAR(64) NOT NULL, 
@@ -679,6 +704,8 @@ CREATE TABLE admin.order_set (
 	code VARCHAR(60) NOT NULL, 
 	name VARCHAR(200) NOT NULL, 
 	is_active BOOLEAN NOT NULL, 
+	description VARCHAR(1000), 
+	specialty VARCHAR(60), 
 	id UUID NOT NULL, 
 	tenant_id UUID NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
@@ -2639,6 +2666,12 @@ CREATE TABLE admin.order_set_item (
 	code_system VARCHAR(300), 
 	code VARCHAR(64), 
 	display VARCHAR(500), 
+	kind VARCHAR(40) DEFAULT 'laboratory' NOT NULL, 
+	referral_specialty VARCHAR(40), 
+	instruction VARCHAR(1000), 
+	default_priority VARCHAR(40) DEFAULT 'routine' NOT NULL, 
+	default_reason VARCHAR(500), 
+	selected_by_default BOOLEAN DEFAULT true NOT NULL, 
 	id UUID NOT NULL, 
 	tenant_id UUID NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
@@ -2647,14 +2680,18 @@ CREATE TABLE admin.order_set_item (
 	updated_by_user_id UUID, 
 	CONSTRAINT pk_order_set_item PRIMARY KEY (id), 
 	CONSTRAINT uq_order_set_item_order_set_id_sequence UNIQUE (order_set_id, sequence), 
-	CONSTRAINT ck_order_set_item_one_orderable CHECK (num_nonnulls(compendium_test_id, code) = 1), 
+	CONSTRAINT ck_order_set_item_one_orderable CHECK (CASE kind WHEN 'referral' THEN referral_specialty IS NOT NULL AND num_nonnulls(compendium_test_id, code, instruction) = 0 WHEN 'nurse-communication' THEN instruction IS NOT NULL AND num_nonnulls(compendium_test_id, code, referral_specialty) = 0 ELSE num_nonnulls(compendium_test_id, code) = 1 AND num_nonnulls(referral_specialty, instruction) = 0 END), 
 	CONSTRAINT ck_order_set_item_coding_pair CHECK ((code IS NULL) = (code_system IS NULL)), 
+	CONSTRAINT ck_order_set_item_instruction_given CHECK (instruction IS NULL OR btrim(instruction) <> ''), 
 	CONSTRAINT fk_order_set_item_order_set_id_order_set FOREIGN KEY(order_set_id) REFERENCES admin.order_set (id) ON DELETE CASCADE, 
 	CONSTRAINT fk_order_set_item_compendium_test_id_compendium_test FOREIGN KEY(compendium_test_id) REFERENCES admin.compendium_test (id), 
 	CONSTRAINT fk_order_set_item_code_system_code_system FOREIGN KEY(code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
 	CONSTRAINT fk_order_set_item_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_order_set_item_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_order_set_item_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+	CONSTRAINT fk_order_set_item_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_order_set_item_kind_codes CHECK (kind IN ('laboratory', 'imaging', 'referral', 'nurse-communication')), 
+	CONSTRAINT ck_order_set_item_default_priority_codes CHECK (default_priority IN ('routine', 'urgent', 'asap', 'stat')), 
+	CONSTRAINT uq_order_set_item_tenant_id_id UNIQUE (tenant_id, id)
 );
 
 CREATE INDEX ix_order_set_item_tenant_id ON admin.order_set_item (tenant_id);
@@ -3743,7 +3780,7 @@ CREATE TABLE admin.ai_request (
 	CONSTRAINT fk_ai_request_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_ai_request_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_ai_request_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_ai_request_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search', 'assistant')), 
+	CONSTRAINT ck_ai_request_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search', 'assistant', 'imaging-analysis')), 
 	CONSTRAINT ck_ai_request_status_codes CHECK (status IN ('completed', 'failed', 'blocked', 'disabled', 'timeout')), 
 	CONSTRAINT uq_ai_request_tenant_id_id UNIQUE (tenant_id, id), 
 	CONSTRAINT uq_ai_request_patient_id_id UNIQUE (patient_id, id)
@@ -3776,6 +3813,39 @@ CREATE TABLE admin.outbound_communication_param (
 );
 
 CREATE INDEX ix_outbound_communication_param_tenant_id ON admin.outbound_communication_param (tenant_id);
+
+CREATE TABLE admin.order_batch (
+	order_set_id UUID NOT NULL, 
+	patient_id UUID NOT NULL, 
+	encounter_id UUID NOT NULL, 
+	status VARCHAR(40) DEFAULT 'draft' NOT NULL, 
+	signed_at TIMESTAMP WITH TIME ZONE, 
+	signed_by_user_id UUID, 
+	status_reason VARCHAR(500), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	version INTEGER DEFAULT 1 NOT NULL, 
+	CONSTRAINT pk_order_batch PRIMARY KEY (id), 
+	CONSTRAINT ck_order_batch_signed_has_signer CHECK ((status = 'signed') = (signed_at IS NOT NULL AND signed_by_user_id IS NOT NULL)), 
+	CONSTRAINT ck_order_batch_entered_in_error_has_reason CHECK (status <> 'entered-in-error' OR btrim(coalesce(status_reason, '')) <> ''), 
+	CONSTRAINT fk_order_batch_order_set_id_order_set FOREIGN KEY(order_set_id) REFERENCES admin.order_set (id), 
+	CONSTRAINT fk_order_batch_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_order_batch_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
+	CONSTRAINT fk_order_batch_signed_by_user_id_app_user FOREIGN KEY(signed_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_order_batch_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_order_batch_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_order_batch_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_order_batch_status_codes CHECK (status IN ('draft', 'signed', 'entered-in-error')), 
+	CONSTRAINT uq_order_batch_tenant_id_id UNIQUE (tenant_id, id)
+);
+
+CREATE INDEX ix_order_batch_patient ON admin.order_batch (patient_id, created_at);
+
+CREATE INDEX ix_order_batch_tenant_id ON admin.order_batch (tenant_id);
 
 CREATE TABLE admin.eligibility_check (
 	coverage_id UUID NOT NULL, 
@@ -4714,7 +4784,7 @@ CREATE TABLE admin.ai_suggestion (
 	CONSTRAINT fk_ai_suggestion_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_ai_suggestion_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_ai_suggestion_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_ai_suggestion_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search', 'assistant')), 
+	CONSTRAINT ck_ai_suggestion_feature_codes CHECK (feature IN ('ambient-documentation', 'chart-summary', 'decision-support', 'coding-suggestion', 'order-suggestion', 'medication-assistance', 'document-extraction', 'insurance-card-ocr', 'history-search', 'assistant', 'imaging-analysis')), 
 	CONSTRAINT ck_ai_suggestion_confidence_codes CHECK (confidence IN ('high', 'medium', 'low')), 
 	CONSTRAINT ck_ai_suggestion_decision_codes CHECK (decision IN ('pending', 'accepted', 'edited', 'rejected', 'expired')), 
 	CONSTRAINT uq_ai_suggestion_tenant_id_id UNIQUE (tenant_id, id), 
@@ -5500,6 +5570,155 @@ CREATE INDEX ix_diagnostic_report_presented_form_diagnostic_report_id ON clinica
 
 CREATE INDEX ix_diagnostic_report_presented_form_tenant_id ON clinical.diagnostic_report_presented_form (tenant_id);
 
+CREATE TABLE clinical.imaging_study (
+	status VARCHAR(40) NOT NULL, 
+	subject_patient_id UUID NOT NULL, 
+	started TIMESTAMP WITH TIME ZONE, 
+	number_of_series INTEGER, 
+	number_of_instances INTEGER, 
+	description VARCHAR(200), 
+	facility_id UUID NOT NULL, 
+	store_study_instance_uid VARCHAR(64) NOT NULL, 
+	original_study_instance_uid VARCHAR(64) NOT NULL, 
+	modalities VARCHAR(16)[] DEFAULT '{}' NOT NULL, 
+	diagnostic_report_id UUID, 
+	imported_by_user_id UUID, 
+	imported_at TIMESTAMP WITH TIME ZONE, 
+	mismatch_reason VARCHAR(500), 
+	attribution JSONB, 
+	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
+	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	meta_txid BIGINT, 
+	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
+	extension JSONB DEFAULT '[]' NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_imaging_study PRIMARY KEY (id), 
+	CONSTRAINT ck_imaging_study_store_uid_format CHECK (store_study_instance_uid ~ '^[0-9]+(\.[0-9]+)*$' AND length(store_study_instance_uid) <= 64), 
+	CONSTRAINT ck_imaging_study_original_uid_format CHECK (original_study_instance_uid ~ '^[0-9]+(\.[0-9]+)*$' AND length(original_study_instance_uid) <= 64), 
+	CONSTRAINT ck_imaging_study_modalities_upper CHECK (array_position(modalities, NULL) IS NULL AND array_to_string(modalities, ',') ~ '^[A-Z0-9]*(,[A-Z0-9]+)*$'), 
+	CONSTRAINT ck_imaging_study_series_count_not_negative CHECK (number_of_series IS NULL OR number_of_series >= 0), 
+	CONSTRAINT ck_imaging_study_instance_count_not_negative CHECK (number_of_instances IS NULL OR number_of_instances >= 0), 
+	CONSTRAINT ck_imaging_study_mismatch_reason_given CHECK (mismatch_reason IS NULL OR btrim(mismatch_reason) <> ''), 
+	CONSTRAINT ck_imaging_study_attribution_is_object CHECK (attribution IS NULL OR jsonb_typeof(attribution) = 'object'), 
+	CONSTRAINT uq_imaging_study_store_uid UNIQUE (store_study_instance_uid), 
+	CONSTRAINT ck_imaging_study_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
+	CONSTRAINT ck_imaging_study_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
+	CONSTRAINT fk_imaging_study_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_imaging_study_facility_id_facility FOREIGN KEY(facility_id) REFERENCES admin.facility (id), 
+	CONSTRAINT fk_imaging_study_diagnostic_report_id_diagnostic_report FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id), 
+	CONSTRAINT fk_imaging_study_imported_by_user_id_app_user FOREIGN KEY(imported_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_imaging_study_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_imaging_study_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_imaging_study_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_imaging_study_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_imaging_study_status_codes CHECK (status IN ('registered', 'available', 'cancelled', 'entered-in-error', 'unknown')), 
+	CONSTRAINT ck_imaging_study_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT uq_imaging_study_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT uq_imaging_study_subject_patient_id_id UNIQUE (subject_patient_id, id), 
+	CONSTRAINT ck_imaging_study_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_imaging_study_patient_started ON clinical.imaging_study (subject_patient_id, started);
+
+CREATE INDEX ix_imaging_study_tenant_id ON clinical.imaging_study (tenant_id);
+
+CREATE UNIQUE INDEX uq_imaging_study_live_original_uid ON clinical.imaging_study (tenant_id, original_study_instance_uid) WHERE status <> 'entered-in-error';
+
+CREATE TABLE admin.imaging_analysis (
+	imaging_study_id UUID NOT NULL, 
+	patient_id UUID NOT NULL, 
+	kind VARCHAR(40) NOT NULL, 
+	status VARCHAR(40) DEFAULT 'queued' NOT NULL, 
+	precomputed BOOLEAN DEFAULT false NOT NULL, 
+	requested_by_user_id UUID NOT NULL, 
+	operation_id UUID NOT NULL, 
+	completed_at TIMESTAMP WITH TIME ZONE, 
+	model_name VARCHAR(120), 
+	model_version VARCHAR(40), 
+	model_license VARCHAR(60), 
+	runtime_seconds INTEGER, 
+	bleed_volume_ml NUMERIC(7, 2), 
+	core_volume_ml NUMERIC(7, 2), 
+	at_risk_volume_ml NUMERIC(7, 2), 
+	overlay_series_uid VARCHAR(64), 
+	failure_reason VARCHAR(200), 
+	acknowledged_at TIMESTAMP WITH TIME ZONE, 
+	acknowledged_by_user_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_imaging_analysis PRIMARY KEY (id), 
+	CONSTRAINT ck_imaging_analysis_succeeded_has_model CHECK ((status = 'succeeded') = (model_name IS NOT NULL AND model_version IS NOT NULL AND model_license IS NOT NULL)), 
+	CONSTRAINT ck_imaging_analysis_completed_when_final CHECK ((status IN ('succeeded', 'failed')) = (completed_at IS NOT NULL)), 
+	CONSTRAINT ck_imaging_analysis_failed_has_reason CHECK ((status = 'failed') = (failure_reason IS NOT NULL)), 
+	CONSTRAINT ck_imaging_analysis_findings_by_kind CHECK (CASE WHEN status <> 'succeeded' THEN num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, overlay_series_uid) = 0 WHEN kind = 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND bleed_volume_ml IS NULL END), 
+	CONSTRAINT ck_imaging_analysis_volumes CHECK (bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 AND at_risk_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_runtime CHECK (runtime_seconds BETWEEN 0 AND 86400), 
+	CONSTRAINT ck_imaging_analysis_acknowledged_with_who CHECK ((acknowledged_at IS NULL) = (acknowledged_by_user_id IS NULL)), 
+	CONSTRAINT ck_imaging_analysis_acknowledged_result_only CHECK (acknowledged_at IS NULL OR status = 'succeeded'), 
+	CONSTRAINT ck_imaging_analysis_failure_reason_given CHECK (failure_reason IS NULL OR btrim(failure_reason) <> ''), 
+	CONSTRAINT fk_imaging_analysis_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id), 
+	CONSTRAINT fk_imaging_analysis_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_imaging_analysis_requested_by_user_id_app_user FOREIGN KEY(requested_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_imaging_analysis_acknowledged_by_user_id_app_user FOREIGN KEY(acknowledged_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_imaging_analysis_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_imaging_analysis_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_imaging_analysis_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_imaging_analysis_kind_codes CHECK (kind IN ('bleed', 'perfusion')), 
+	CONSTRAINT ck_imaging_analysis_status_codes CHECK (status IN ('queued', 'running', 'succeeded', 'failed'))
+);
+
+CREATE INDEX ix_imaging_analysis_study ON admin.imaging_analysis (tenant_id, imaging_study_id, created_at);
+
+CREATE INDEX ix_imaging_analysis_tenant_id ON admin.imaging_analysis (tenant_id);
+
+CREATE TABLE admin.imaging_analysis_precomputed (
+	imaging_study_id UUID NOT NULL, 
+	patient_id UUID NOT NULL, 
+	kind VARCHAR(40) NOT NULL, 
+	model_name VARCHAR(120) NOT NULL, 
+	model_version VARCHAR(40) NOT NULL, 
+	model_license VARCHAR(60) NOT NULL, 
+	runtime_seconds INTEGER, 
+	bleed_volume_ml NUMERIC(7, 2), 
+	core_volume_ml NUMERIC(7, 2), 
+	at_risk_volume_ml NUMERIC(7, 2), 
+	overlay_series_uid VARCHAR(64), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_imaging_analysis_precomputed PRIMARY KEY (id), 
+	CONSTRAINT uq_imaging_analysis_precomputed_tenant_id_imaging_study_id_kind UNIQUE (tenant_id, imaging_study_id, kind), 
+	CONSTRAINT ck_imaging_analysis_precomputed_findings_by_kind CHECK (CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND bleed_volume_ml IS NULL END), 
+	CONSTRAINT ck_imaging_analysis_precomputed_volumes CHECK (bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 AND at_risk_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_precomputed_runtime CHECK (runtime_seconds BETWEEN 0 AND 86400), 
+	CONSTRAINT fk_imaging_analysis_precomputed_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id), 
+	CONSTRAINT fk_imaging_analysis_precomputed_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_imaging_analysis_precomputed_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_imaging_analysis_precomputed_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_imaging_analysis_precomputed_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_imaging_analysis_precomputed_kind_codes CHECK (kind IN ('bleed', 'perfusion'))
+);
+
+CREATE INDEX ix_imaging_analysis_precomputed_tenant_id ON admin.imaging_analysis_precomputed (tenant_id);
+
 CREATE TABLE admin.ai_suggestion_evidence (
 	ai_suggestion_id UUID NOT NULL, 
 	sequence SMALLINT NOT NULL, 
@@ -6153,6 +6372,26 @@ CREATE INDEX ix_consent_patient_kind ON clinical.consent (patient_id, ext_kind, 
 
 CREATE INDEX ix_consent_tenant_id ON clinical.consent (tenant_id);
 
+CREATE TABLE clinical.imaging_study_source_file (
+	imaging_study_id UUID NOT NULL, 
+	binary_object_id UUID NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_imaging_study_source_file PRIMARY KEY (id), 
+	CONSTRAINT uq_imaging_study_source_file UNIQUE (imaging_study_id, binary_object_id), 
+	CONSTRAINT fk_imaging_study_source_file_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_imaging_study_source_file_binary_object_id_binary_object FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id), 
+	CONSTRAINT fk_imaging_study_source_file_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_imaging_study_source_file_binary_object_id ON clinical.imaging_study_source_file (binary_object_id);
+
+CREATE INDEX ix_imaging_study_source_file_imaging_study_id ON clinical.imaging_study_source_file (imaging_study_id);
+
+CREATE INDEX ix_imaging_study_source_file_tenant_id ON clinical.imaging_study_source_file (tenant_id);
+
 CREATE TABLE admin.audio_recording (
 	encounter_id UUID NOT NULL, 
 	patient_id UUID NOT NULL, 
@@ -6432,6 +6671,7 @@ CREATE TABLE clinical.service_request (
 	ext_cancel_reason VARCHAR(500), 
 	ext_duplicate_override_reason VARCHAR(500), 
 	ext_idempotency_key VARCHAR(100), 
+	ext_repeat_minutes SMALLINT, 
 	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
 	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	meta_txid BIGINT, 
@@ -6453,6 +6693,7 @@ CREATE TABLE clinical.service_request (
 	CONSTRAINT ck_service_request_active_requires_signature CHECK (status IN ('draft', 'revoked', 'entered-in-error') OR entry_source IN ('imported', 'interface') OR (ext_signed_at IS NOT NULL AND ext_signed_by_practitioner_id IS NOT NULL)), 
 	CONSTRAINT ck_service_request_revoked_has_reason CHECK (status <> 'revoked' OR ext_cancel_reason IS NOT NULL), 
 	CONSTRAINT ck_service_request_duplicate_override_reason CHECK (ext_duplicate_override_reason IS NULL OR length(trim(ext_duplicate_override_reason)) >= 3), 
+	CONSTRAINT ck_service_request_repeat_minutes CHECK (ext_repeat_minutes IN (15, 20, 30, 60)), 
 	CONSTRAINT uq_service_request_tenant_id_ext_idempotency_key UNIQUE (tenant_id, ext_idempotency_key), 
 	CONSTRAINT ck_service_request_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
 	CONSTRAINT ck_service_request_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
@@ -6666,6 +6907,30 @@ CREATE TABLE admin.unmatched_result (
 CREATE INDEX ix_unmatched_result_open ON admin.unmatched_result (tenant_id, status);
 
 CREATE INDEX ix_unmatched_result_tenant_id ON admin.unmatched_result (tenant_id);
+
+CREATE TABLE admin.order_batch_order (
+	order_batch_id UUID NOT NULL, 
+	service_request_id UUID NOT NULL, 
+	order_set_item_id UUID NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_order_batch_order PRIMARY KEY (id), 
+	CONSTRAINT uq_order_batch_order_service_request_id UNIQUE (service_request_id), 
+	CONSTRAINT fk_order_batch_order_order_batch_id_order_batch FOREIGN KEY(order_batch_id) REFERENCES admin.order_batch (id), 
+	CONSTRAINT fk_order_batch_order_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
+	CONSTRAINT fk_order_batch_order_order_set_item_id_order_set_item FOREIGN KEY(order_set_item_id) REFERENCES admin.order_set_item (id), 
+	CONSTRAINT fk_order_batch_order_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_order_batch_order_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_order_batch_order_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_order_batch_order_order_batch_id ON admin.order_batch_order (order_batch_id);
+
+CREATE INDEX ix_order_batch_order_tenant_id ON admin.order_batch_order (tenant_id);
 
 CREATE TABLE clinical.observation (
 	status VARCHAR(40) NOT NULL, 
@@ -7186,7 +7451,7 @@ CREATE TABLE admin.work_item (
 	CONSTRAINT fk_work_item_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_work_item_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_work_item_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_work_item_item_type_codes CHECK (item_type IN ('result-review', 'refill-request', 'message', 'task', 'document-review', 'unsigned-note', 'cosign', 'fax-indexing', 'unmatched-result', 'eligibility', 'claim-rejection', 'rooming', 'patient-message')), 
+	CONSTRAINT ck_work_item_item_type_codes CHECK (item_type IN ('result-review', 'refill-request', 'message', 'task', 'document-review', 'unsigned-note', 'cosign', 'fax-indexing', 'unmatched-result', 'eligibility', 'claim-rejection', 'rooming', 'patient-message', 'nurse-communication')), 
 	CONSTRAINT ck_work_item_status_codes CHECK (status IN ('open', 'in-progress', 'on-hold', 'completed', 'cancelled')), 
 	CONSTRAINT uq_work_item_tenant_id_id UNIQUE (tenant_id, id), 
 	CONSTRAINT uq_work_item_patient_id_id UNIQUE (patient_id, id)
@@ -8358,6 +8623,18 @@ ALTER TABLE admin.fee_schedule_item ADD CONSTRAINT fk_fee_schedule_item_fee_sche
 
 ALTER TABLE admin.idempotency_record ADD CONSTRAINT fk_idempotency_record_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
 
+ALTER TABLE admin.imaging_analysis ADD CONSTRAINT fk_imaging_analysis_imaging_study_id_same_patient FOREIGN KEY(patient_id, imaging_study_id) REFERENCES clinical.imaging_study (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.imaging_analysis ADD CONSTRAINT fk_imaging_analysis_imaging_study_id_tenant FOREIGN KEY(tenant_id, imaging_study_id) REFERENCES clinical.imaging_study (tenant_id, id);
+
+ALTER TABLE admin.imaging_analysis ADD CONSTRAINT fk_imaging_analysis_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE admin.imaging_analysis_precomputed ADD CONSTRAINT fk_imaging_analysis_precomputed_imaging_study_id_same_patient FOREIGN KEY(patient_id, imaging_study_id) REFERENCES clinical.imaging_study (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.imaging_analysis_precomputed ADD CONSTRAINT fk_imaging_analysis_precomputed_imaging_study_id_tenant FOREIGN KEY(tenant_id, imaging_study_id) REFERENCES clinical.imaging_study (tenant_id, id);
+
+ALTER TABLE admin.imaging_analysis_precomputed ADD CONSTRAINT fk_imaging_analysis_precomputed_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
+
 ALTER TABLE admin.integration_endpoint_setting ADD CONSTRAINT fk_integration_endpoint_setting_endpoint_id_tenant FOREIGN KEY(tenant_id, endpoint_id) REFERENCES admin.integration_endpoint (tenant_id, id);
 
 ALTER TABLE admin.integration_message ADD CONSTRAINT fk_integration_message_endpoint_id_tenant FOREIGN KEY(tenant_id, endpoint_id) REFERENCES admin.integration_endpoint (tenant_id, id);
@@ -8419,6 +8696,20 @@ ALTER TABLE admin.note_template_section ADD CONSTRAINT fk_note_template_section_
 ALTER TABLE admin.online_bookable_type ADD CONSTRAINT fk_online_bookable_type_appointment_type_id_tenant FOREIGN KEY(tenant_id, appointment_type_id) REFERENCES admin.appointment_type (tenant_id, id);
 
 ALTER TABLE admin.online_bookable_type ADD CONSTRAINT fk_online_bookable_type_facility_id_tenant FOREIGN KEY(tenant_id, facility_id) REFERENCES admin.facility (tenant_id, id);
+
+ALTER TABLE admin.order_batch ADD CONSTRAINT fk_order_batch_encounter_id_same_patient FOREIGN KEY(patient_id, encounter_id) REFERENCES clinical.encounter (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.order_batch ADD CONSTRAINT fk_order_batch_encounter_id_tenant FOREIGN KEY(tenant_id, encounter_id) REFERENCES clinical.encounter (tenant_id, id);
+
+ALTER TABLE admin.order_batch ADD CONSTRAINT fk_order_batch_order_set_id_tenant FOREIGN KEY(tenant_id, order_set_id) REFERENCES admin.order_set (tenant_id, id);
+
+ALTER TABLE admin.order_batch ADD CONSTRAINT fk_order_batch_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE admin.order_batch_order ADD CONSTRAINT fk_order_batch_order_order_batch_id_tenant FOREIGN KEY(tenant_id, order_batch_id) REFERENCES admin.order_batch (tenant_id, id);
+
+ALTER TABLE admin.order_batch_order ADD CONSTRAINT fk_order_batch_order_order_set_item_id_tenant FOREIGN KEY(tenant_id, order_set_item_id) REFERENCES admin.order_set_item (tenant_id, id);
+
+ALTER TABLE admin.order_batch_order ADD CONSTRAINT fk_order_batch_order_service_request_id_tenant FOREIGN KEY(tenant_id, service_request_id) REFERENCES clinical.service_request (tenant_id, id);
 
 ALTER TABLE admin.order_set_item ADD CONSTRAINT fk_order_set_item_compendium_test_id_tenant FOREIGN KEY(tenant_id, compendium_test_id) REFERENCES admin.compendium_test (tenant_id, id);
 
@@ -9133,6 +9424,24 @@ ALTER TABLE clinical.identifier ADD CONSTRAINT fk_identifier_related_person_id_t
 ALTER TABLE clinical.identifier ADD CONSTRAINT fk_identifier_supporting_document_id_same_patient FOREIGN KEY(patient_id, supporting_document_id) REFERENCES clinical.document_reference (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE clinical.identifier ADD CONSTRAINT fk_identifier_supporting_document_id_tenant FOREIGN KEY(tenant_id, supporting_document_id) REFERENCES clinical.document_reference (tenant_id, id);
+
+ALTER TABLE clinical.imaging_study ADD CONSTRAINT fk_imaging_study_ai_suggestion_id_ai_suggestion FOREIGN KEY(ai_suggestion_id) REFERENCES admin.ai_suggestion (id) ON DELETE RESTRICT;
+
+ALTER TABLE clinical.imaging_study ADD CONSTRAINT fk_imaging_study_ai_suggestion_id_same_patient FOREIGN KEY(subject_patient_id, ai_suggestion_id) REFERENCES admin.ai_suggestion (patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE clinical.imaging_study ADD CONSTRAINT fk_imaging_study_ai_suggestion_id_tenant FOREIGN KEY(tenant_id, ai_suggestion_id) REFERENCES admin.ai_suggestion (tenant_id, id);
+
+ALTER TABLE clinical.imaging_study ADD CONSTRAINT fk_imaging_study_diagnostic_report_id_same_patient FOREIGN KEY(subject_patient_id, diagnostic_report_id) REFERENCES clinical.diagnostic_report (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE clinical.imaging_study ADD CONSTRAINT fk_imaging_study_diagnostic_report_id_tenant FOREIGN KEY(tenant_id, diagnostic_report_id) REFERENCES clinical.diagnostic_report (tenant_id, id);
+
+ALTER TABLE clinical.imaging_study ADD CONSTRAINT fk_imaging_study_facility_id_tenant FOREIGN KEY(tenant_id, facility_id) REFERENCES admin.facility (tenant_id, id);
+
+ALTER TABLE clinical.imaging_study ADD CONSTRAINT fk_imaging_study_subject_patient_id_tenant FOREIGN KEY(tenant_id, subject_patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE clinical.imaging_study_source_file ADD CONSTRAINT fk_imaging_study_source_file_binary_object_id_tenant FOREIGN KEY(tenant_id, binary_object_id) REFERENCES admin.binary_object (tenant_id, id);
+
+ALTER TABLE clinical.imaging_study_source_file ADD CONSTRAINT fk_imaging_study_source_file_imaging_study_id_tenant FOREIGN KEY(tenant_id, imaging_study_id) REFERENCES clinical.imaging_study (tenant_id, id);
 
 ALTER TABLE clinical.immunization ADD CONSTRAINT fk_immunization_ai_suggestion_id_ai_suggestion FOREIGN KEY(ai_suggestion_id) REFERENCES admin.ai_suggestion (id) ON DELETE RESTRICT;
 

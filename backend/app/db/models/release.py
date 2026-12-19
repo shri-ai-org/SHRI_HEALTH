@@ -13,7 +13,8 @@ The calls not named in P0_SCHEMA_SCOPE.md:
 ``consumed_logout_token`` is P0 (staff back-channel logout, D94, a security control);
 ``openemr_column_map`` is P0, since it is FR-MIG-00's column-level mapping, which FRS §5 keeps
 in P0, while the migration runs, record maps and issues stay P1 (Vimal on #251, 10 Nov 2026);
-``ai_request_retrieved_chunk`` is P1 with RAG. ``pre_registration`` and the portal tables are
+``ai_request_retrieved_chunk`` is P1 with RAG; ``fhir_client`` is P1 with outside systems on
+/fhir (#554, after the demo). ``pre_registration`` and the portal tables are
 P1 (FRS §3.8, D89, D108; Vimal on #85 and #251).
 """
 from __future__ import annotations
@@ -41,6 +42,8 @@ TAGS: dict[str, str] = {
     "ai_suggestion_evidence": P0,
     "ai_suggestion_unknown": P0,
     "audio_recording": P0,
+    "imaging_analysis": P1,
+    "imaging_analysis_precomputed": P1,
     "knowledge_chunk": P1,
     "knowledge_source": P1,
     "knowledge_source_role": P1,
@@ -111,6 +114,7 @@ TAGS: dict[str, str] = {
     "patient_merge": P0,
     # admin.portal
     "consumed_logout_token": P0,
+    "fhir_client": P1,
     "online_bookable_type": P1,
     "online_booking_setting": P1,
     "portal_account": P1,
@@ -126,6 +130,8 @@ TAGS: dict[str, str] = {
     "consent_requirement": P0,
     "note_template": P0,
     "note_template_section": P0,
+    "order_batch": P0,
+    "order_batch_order": P0,
     "order_set": P0,
     "order_set_item": P0,
     "prescription_favorite": P0,
@@ -196,6 +202,7 @@ TAGS: dict[str, str] = {
     "medication_statement": P1,
     # fhir.orders
     "diagnostic_report": P0,
+    "imaging_study": P1,       # the DICOM viewer (D132), after the pilot's P0 set
     "service_request": P0,
     "specimen": P0,
     # fhir.records

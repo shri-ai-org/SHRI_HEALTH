@@ -407,6 +407,26 @@ async def record_denial(request: Request, user: "CurrentUser", permission: str) 
         log_failure(log, "Could not audit a permission denial (request %s)", current_request_id())
 
 
+_READ_RECENTLY = text(
+    "SELECT EXISTS (SELECT 1 FROM audit.audit_event WHERE tenant_id = :tenant "
+    "AND actor_user_id = :user_id AND entity_type = :entity_type AND entity_id = :entity_id "
+    "AND action = 'read' AND outcome = 'success' "
+    "AND recorded_at > now() - make_interval(secs => :within_s))")
+
+
+async def read_recently(session: AsyncSession, user: "CurrentUser", entity_type: str,
+                        entity_id: str, within_s: int) -> bool:
+    """True when this user's own successful, audited read of the record (entity type and ID as
+    `entity()` names them) is at most `within_s` seconds old. For work that rides on an audited
+    open instead of auditing itself: the DICOMweb proxy (D132) serves a study's frames only
+    within a viewing that `getImagingStudy` opened. Run in the caller's tenant session, so row
+    security keeps other clinics' rows out as well."""
+    found = await session.execute(_READ_RECENTLY, {
+        "tenant": user.organization_id, "user_id": user.id, "entity_type": entity_type,
+        "entity_id": entity_id, "within_s": within_s})
+    return bool(found.scalar_one())
+
+
 class AuditMiddleware:
     """Writes a successful request's audit rows before its response starts, if the endpoint's
     own commit has not; if they cannot be written, the client gets a 500 instead."""

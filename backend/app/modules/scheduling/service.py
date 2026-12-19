@@ -661,12 +661,12 @@ async def undo_check_in(db: AsyncSession, user: CurrentUser, appointment_id: UUI
 # --------------------------------------------------------------------------------- visit steps
 #: Who may record each visit step. appointments:status is held by FD, MA, RN, MD and APP, so the
 #: split is the service's (DATA_OWNERSHIP §5.1: arrived and noshow by the front desk; §5.2:
-#: roomed by MA and RN, with-provider by MD, APP and RN).
+#: roomed by MA and RN; with-provider by MD and APP only, Vimal, 15 Dec, #635 W17).
 VISIT_STEP_ROLES: dict[str, frozenset[str]] = {
     "arrived": frozenset({"FD"}),
     "noshow": frozenset({"FD"}),
     "roomed": frozenset({"MA", "RN"}),
-    "with-provider": frozenset({"MD", "APP", "RN"}),
+    "with-provider": frozenset({"MD", "APP"}),
 }
 
 
@@ -678,7 +678,7 @@ async def record_status(db: AsyncSession, ref: PracticeSetupReads, user: Current
     - ``noshow``: booked → noshow, once the start time has passed (kept in the history);
     - ``roomed``: a checked-in visit's encounter becomes ``triaged`` and is put in the room,
       which must be in the appointment's facility; a second ``roomed`` moves it (A42);
-    - ``with-provider``: the encounter becomes ``in-progress``;
+    - ``with-provider``: the encounter becomes ``in-progress`` (as Start consultation does);
     - ``checked-out`` is its own action (D98): 409 naming ``/status``.
     Each step is limited to the roles in VISIT_STEP_ROLES (403 otherwise), checked before any
     write.

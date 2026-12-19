@@ -56,8 +56,9 @@ TEAM = frozenset({"anand", "minalini", "rajesh", "sena", "thulasi", "vimal"})
 #: Surnames never given to a background patient: those of everyone the demo shows by name,
 #: so no background patient looks like their relative or turns up when one is searched by
 #: surname. The demo staff and providers (app.db.seed.demo DEMO_USERS, starter.PROVIDERS), the
-#: 11 shown patients (demo.SHOWN_PATIENTS), and the history-search patients of demo pack 2
-#: (#517). A new named person's surname is added here; a test checks the seeded ones are.
+#: 11 shown patients (demo.SHOWN_PATIENTS), the history-search patients of demo pack 2 (#517)
+#: and the stroke patients (#635). A new named person's surname is added here; a test checks
+#: the seeded ones are.
 RESERVED_SURNAMES = frozenset({
     # demo staff and providers, and the portal patient
     "Bennett", "Reyes", "Tran", "Mitchell", "Price", "Greene", "Okafor", "Bradley", "Sullivan",
@@ -66,6 +67,8 @@ RESERVED_SURNAMES = frozenset({
     # the 11 shown patients
     "Miller", "Thompson", "Wilson", "Davis", "Nguyen", "Gonzalez", "Carter", "Brooks",
     "Ramirez", "Chen", "Johnson",
+    # the stroke patients (#635, seed/stroke.py)
+    "Whitaker", "Haskins", "Harrington",
 })
 
 
