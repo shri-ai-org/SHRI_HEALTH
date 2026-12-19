@@ -116,6 +116,11 @@ def test_the_threads_are_stored_as_the_portal_stores_them_once(
     assert _rows(admin_engine) == rows
 
 
+#: The demo staff's names (demo.DEMO_USERS, D112's realistic invented names since 3 Dec).
+NAMES = {n: name for n, _, _, name, _, _ in demo.DEMO_USERS}
+MA_NAME, DOCTOR_NAME = NAMES[2], NAMES[3]
+
+
 @pytest.mark.db
 @SKIP_WITHOUT_DATABASE
 def test_the_portal_lists_exactly_the_threads_and_never_the_staff_note(
@@ -137,9 +142,9 @@ def test_the_portal_lists_exactly_the_threads_and_never_the_staff_note(
     assert NOTE.body not in {m.body for m in seen}
     assert sid(messages.MESSAGE_REPLY, 32) not in {m.message_id for m in seen}
     assert [(m.author, m.author_name) for m in threads[noted]] == [
-        ("patient", None), ("clinic", "Tobias289 Lindqvist45")]
+        ("patient", None), ("clinic", MA_NAME)]
     assert [(m.author, m.author_name) for m in threads[first]] == [
-        ("patient", None), ("clinic", "Rowan318 Halvorsen64")]
+        ("patient", None), ("clinic", DOCTOR_NAME)]
     assert [m.author for m in threads[unanswered]] == ["patient"]
 
 
@@ -155,8 +160,7 @@ def test_the_staff_read_the_note_in_the_inbox(
         replies = c.execute(text("SELECT * FROM admin.inbox_replies(:i)"),
                             {"i": sid(messages.MESSAGE_THREAD, 3)}).all()
     assert [(r.from_patient, r.to_patient, r.author_name) for r in replies] == [
-        (True, True, None), (False, False, "Rowan318 Halvorsen64"),
-        (False, True, "Tobias289 Lindqvist45")]
+        (True, True, None), (False, False, DOCTOR_NAME), (False, True, MA_NAME)]
 
 
 @pytest.mark.db
