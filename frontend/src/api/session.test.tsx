@@ -219,6 +219,16 @@ describe('SessionProvider', () => {
     expect(assign).not.toHaveBeenCalled()
   })
 
+  it('draws the signed-out page on its own card, whatever the app’s stylesheet (#635 0.3)', async () => {
+    serve({ 'GET /api/v1/auth/session': [() => ok(session(-0.1)), () => problem(401, 'session-expired')] })
+    render(<SessionProvider><Who /></SessionProvider>)
+    const heading = await screen.findByRole('heading', { name: 'You were signed out' })
+    // The card's and the button's colours are sessionPages.css's own (sessionPages.test.ts checks them).
+    expect(heading).toHaveClass('shri-ended-title')
+    expect(heading.parentElement).toHaveClass('shri-ended-card')
+    expect(screen.getByRole('button', { name: 'Sign in' })).toHaveClass('shri-ended-button')
+  })
+
   it('times the warning by the server clock when the browser clock is behind', async () => {
     // Server time is 14.5 minutes ahead; its idleExpiresAt is 15 minutes from browser time,
     // so by the server's clock only 30 seconds are left and the 60-second warning is due.

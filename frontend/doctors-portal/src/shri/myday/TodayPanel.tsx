@@ -20,7 +20,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { clinicDate, clinicNow } from '../../../shri-health/format'
-import { useProviderDay, type ProviderDay } from '../../../shri-health/myday'
+import { dayPatients, useProviderDay, type ProviderDay } from '../../../shri-health/myday'
 import { summaryPatient } from '../../../shri-health/kit'
 import type { DayBlock } from '@/data/myday'
 
@@ -456,10 +456,7 @@ function apiDayModel(day: ProviderDay, isToday: boolean): DayModel {
 
 function ProviderSchedule({ day, isToday, onOpen }: { day: ProviderDay; isToday: boolean; onOpen: (to: string) => void }) {
   // The status board has the visit statuses; another day's bookings come from the appointment list.
-  const items: StatusBoardItem[] =
-    day.items.length > 0
-      ? day.items
-      : day.appointments.map((a) => ({ appointmentId: a.id, patient: a.patient, initials: '', provider: a.provider, startAt: a.startAt, status: a.status, visitStatus: a.visitStatus, appointmentType: a.appointmentType, reasonForVisit: a.reasonForVisit }))
+  const items: StatusBoardItem[] = dayPatients(day)
   const seen = items.filter((i) => visitWords(i) === 'Seen').length
   const now = Date.now()
   const ahead = day.slots.filter((s) => !s.overbook && new Date(s.startAt).getTime() > now).length
