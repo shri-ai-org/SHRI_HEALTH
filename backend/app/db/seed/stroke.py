@@ -48,7 +48,7 @@ from app.core.deps import CLINIC_A
 from app.db import fhir_store as fs
 from app.db.models import MAPPERS, systems
 from app.db.models.admin.orders import ResultAcknowledgement
-from app.db.seed import cohort, demo, results, starter
+from app.db.seed import cohort, demo, results, starter, stroke_stay
 from app.db.seed.cohort import (
     AFTER,
     COHORT_ORDER,
@@ -935,6 +935,7 @@ async def load_stroke(engine: AsyncEngine, files: SeedFiles | None = None,
         written += await _labs(store, db, now, anchor)
         written += await _scans(store, db, files, listed, now, anchor)
         written += await _acknowledge(db, now)
+        written += await stroke_stay.load_stay(store, db, now)   # Gerald's stay (W8 flowsheet)
     return written
 
 

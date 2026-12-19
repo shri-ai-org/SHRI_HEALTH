@@ -18,7 +18,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.core.deps import CLINIC_A
-from app.db.seed import cohort, demo, images, results, stroke
+from app.db.seed import cohort, demo, history, images, results, stroke, stroke_stay
 from app.db.seed.starter import sid
 from app.db.tests import seed_images
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
@@ -393,6 +393,68 @@ def test_geralds_chart_is_written_once_text_only_and_reviewed(
     assert performer == stroke.HOSPITAL_NAME and tenant == CLINIC_A
     with Session(migrator_engine) as db, db.begin():
         stroke._register(db)
+    assert load_stroke() == 0                            # a second run writes nothing
+
+
+# ------------------------------------------------- Gerald's visit under observation (W8 flowsheet)
+def test_geralds_checks_are_every_20_to_30_minutes_but_one_late_and_raise_one_warning() -> None:
+    """#85 7859987060: over the 4 hours before the seed runs; one check 45 minutes after the one
+    before; the NIHSS rises 4 from the stay's best exactly once; the GCS never falls 2."""
+    checks = stroke_stay.CHECKS
+    gaps = [a.before - b.before for a, b in zip(checks, checks[1:], strict=False)]
+    assert checks[0].before == 240 and all(c.before > 0 for c in checks)
+    assert sorted(gaps)[:-1] == sorted(g for g in gaps if 20 <= g <= 30)
+    assert max(gaps) == 45 and gaps.index(45) == stroke_stay.WORSE - 1
+    totals = [stroke_stay.nihss_total(c.nihss) for c in checks]
+    risen = [i for i in range(1, len(totals)) if totals[i] - min(totals[:i]) >= 4]
+    assert risen[0] == stroke_stay.WORSE == 5 and totals[5] - min(totals[:5]) == 4
+    gcs = [sum(stroke_stay.GCS[c.gcs]) for c in checks]
+    assert all(max(gcs[:i]) - gcs[i] < 2 for i in range(1, len(gcs)))
+    assert [c.pending for c in checks].count(True) == 1 and checks[-1].pending
+    assert checks[-1].by == "ma" and {c.by for c in checks} == {"ma", "rn"}
+    # His lasting deficits stay in every score (mild dysarthria, right arm and leg).
+    assert all(stroke_stay.NIHSS[c.nihss][code] == 1 for c in checks
+               for code in ("70967-5", "70968-3", "70195-3"))
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
+def test_geralds_stay_has_its_order_checks_and_acknowledged_warning_and_no_booking(
+        seeded: None, admin_engine: Engine) -> None:
+    patient = sid(demo.PATIENT, GERALD)
+    with admin_engine.connect() as c:
+        stay = c.execute(text(
+            "SELECT id, status, class AS visit_class, period_start, appointment_id FROM "
+            "clinical.encounter WHERE subject_patient_id = :p AND appointment_id IS NULL"),
+            {"p": patient}).one()
+        order = c.execute(text(
+            "SELECT status, ext_repeat_minutes, ext_signed_at, ext_signed_by_user_id "
+            "FROM clinical.service_request WHERE encounter_id = :e"), {"e": stay.id}).one()
+        entries = c.execute(text(
+            "SELECT status, code_code, effective_date_time, created_by_user_id, "
+            "verified_by_user_id, verified_at FROM clinical.observation "
+            "WHERE encounter_id = :e ORDER BY effective_date_time, code_code"),
+            {"e": stay.id}).all()
+        warning = c.execute(text(
+            "SELECT d.identified_date_time, d.detail, m.date AS seen_at, m.author_practitioner_id "
+            "FROM clinical.detected_issue d JOIN clinical.detected_issue_mitigation m "
+            "ON m.detected_issue_id = d.id JOIN clinical.detected_issue_implicated i "
+            "ON i.detected_issue_id = d.id JOIN clinical.observation o ON o.id = "
+            "i.observation_id WHERE o.encounter_id = :e GROUP BY d.id, m.id"),
+            {"e": stay.id}).all()
+    assert (stay.status, stay.visit_class, stay.appointment_id) == ("in-progress", "AMB", None)
+    assert (order.status, order.ext_repeat_minutes) == ("active", 30)
+    assert order.ext_signed_by_user_id == history.DOCTOR_USER
+    assert stay.period_start < order.ext_signed_at < entries[0].effective_date_time
+    assert len(entries) == 2 * len(stroke_stay.CHECKS)
+    pending = [e for e in entries if e.status == "preliminary"]
+    assert len(pending) == 2 and {e.created_by_user_id for e in pending} == {history.MA_USER}
+    assert all(e.verified_by_user_id == stroke_stay.RN_USER and e.verified_at is not None
+               and e.verified_at >= e.effective_date_time for e in entries
+               if e.status == "final")
+    [w] = warning
+    assert w.detail == "NIHSS from 6 to 10" and w.author_practitioner_id == history.DOCTOR
+    assert w.seen_at - w.identified_date_time == stroke_stay.ACKNOWLEDGED_AFTER
     assert load_stroke() == 0                            # a second run writes nothing
 
 
