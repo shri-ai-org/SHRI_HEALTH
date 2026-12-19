@@ -116,6 +116,16 @@ APP_PRIVS = {
     # deleted.
     "order_batch": ["SELECT", "INSERT", "UPDATE (status, signed_at, signed_by_user_id, "
                     "status_reason, updated_at, updated_by_user_id)"],
+    # Migration 0045 (D133, #647 W7): the API queues an analysis and records the clinician's
+    # acknowledgement; the imaging job records the run and its result. What was asked for never
+    # changes (GUARDS), and nothing is deleted.
+    "imaging_analysis": ["SELECT", "INSERT", "UPDATE (status, precomputed, "
+                         "completed_at, model_name, model_version, model_license, "
+                         "runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml, "
+                         "overlay_series_uid, failure_reason, acknowledged_at, "
+                         "acknowledged_by_user_id, updated_at, updated_by_user_id)"],
+    # The seed loads results computed ahead of time (D133); the API only reads them.
+    "imaging_analysis_precomputed": ["SELECT"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -259,6 +269,13 @@ GUARDS = {
                     ("guard", "BEFORE UPDATE", "shri_order_batch_guard()")],
     # ... and takes orders only while a draft, of its own patient, visit and set.
     "order_batch_order": [("guard", "BEFORE INSERT", "shri_order_batch_order_guard()")],
+    # Migration 0045 (D133): an analysis keeps its study, patient, kind and requester; it moves
+    # queued, running, then succeeded or failed, and a finished one changes only to record its
+    # acknowledgement, once.
+    "imaging_analysis": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('imaging_study_id', "
+                          "'patient_id', 'kind', 'requested_by_user_id', 'operation_id', "
+                          "'created_at')"),
+                         ("guard", "BEFORE UPDATE", "shri_imaging_analysis_guard()")],
 }
 DEFERRED = {
     "composition": ("signed", "shri_composition_signed_check()"),
