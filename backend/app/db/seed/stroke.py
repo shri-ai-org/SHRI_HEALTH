@@ -98,6 +98,7 @@ Z86_73 = icd("Z86.73", "Personal history of transient ischemic attack (TIA), and
 I16_1 = icd("I16.1", "Hypertensive emergency")
 R47_81 = icd("R47.81", "Slurred speech")
 I61_0 = icd("I61.0", "Nontraumatic intracerebral hemorrhage in hemisphere, subcortical")
+I61_1 = icd("I61.1", "Nontraumatic intracerebral hemorrhage in hemisphere, cortical")
 I69_151 = icd("I69.151", "Hemiplegia and hemiparesis following nontraumatic intracerebral "
                          "hemorrhage affecting right dominant side")
 I69_122 = icd("I69.122", "Dysarthria following nontraumatic intracerebral hemorrhage")
@@ -114,13 +115,10 @@ S06_5X0D = icd("S06.5X0D", "Traumatic subdural hemorrhage without loss of consci
                            "subsequent encounter")
 D68_32 = icd("D68.32", "Hemorrhagic disorder due to extrinsic circulating anticoagulants")
 T45_515D = icd("T45.515D", "Adverse effect of anticoagulants, subsequent encounter")
-I60_11 = icd("I60.11", "Nontraumatic subarachnoid hemorrhage from right middle cerebral artery")
-I67_848 = icd("I67.848", "Other cerebrovascular vasospasm and vasoconstriction")
-I63_89 = icd("I63.89", "Other cerebral infarction")
-I69_014 = icd("I69.014", "Frontal lobe and executive function deficit following nontraumatic "
-                         "subarachnoid hemorrhage")
-I69_334 = icd("I69.334", "Monoplegia of upper limb following cerebral infarction affecting "
-                         "left non-dominant side")
+I69_114 = icd("I69.114", "Frontal lobe and executive function deficit following nontraumatic "
+                         "intracerebral hemorrhage")
+I69_134 = icd("I69.134", "Monoplegia of upper limb following nontraumatic intracerebral "
+                         "hemorrhage affecting left non-dominant side")
 F32_A = icd("F32.A", "Depression, unspecified")
 F17_210 = icd("F17.210", "Nicotine dependence, cigarettes, uncomplicated")
 Z87_891 = icd("Z87.891", "Personal history of nicotine dependence")
@@ -136,11 +134,10 @@ APIXABAN_5 = rx("1364445", "apixaban 5 MG Oral Tablet")                     # 13
 METOPROLOL_ER_50 = rx("866436", "24 HR metoprolol succinate 50 MG Extended Release Oral "
                                 "Tablet")                                   # 6918
 LISINOPRIL_10 = rx("314076", "lisinopril 10 MG Oral Tablet")                # 29046
-NIMODIPINE_30 = rx("198037", "nimodipine 30 MG Oral Capsule")               # 7426
 SERTRALINE_50 = rx("312941", "sertraline 50 MG Oral Tablet")                # 36437
 VARENICLINE_1 = rx("636676", "varenicline 1 MG Oral Tablet")                # 591622
 ACETAMINOPHEN_500 = rx("198440", "acetaminophen 500 MG Oral Tablet")        # 161
-CT_HEAD, CTA_HEAD_NECK, MR_BRAIN, MRA_HEAD = "30799-1", "37498-3", "30657-1", "36881-1"
+CT_HEAD, CTA_HEAD_NECK, MR_BRAIN = "30799-1", "37498-3", "30657-1"
 INR = "6301-6"
 
 
@@ -585,21 +582,22 @@ def _leonard(a: dt.date) -> StrokePatient:
 
 
 def _lorraine(a: dt.date) -> StrokePatient:
-    """22 Lorraine Harrington, 60: an aneurysmal subarachnoid hemorrhage in June 2021 (a right
-    middle cerebral artery aneurysm, coiled), seen here the morning it began and sent to the
-    hospital, with vasospasm and a right frontal infarct; executive-function problems and mild
-    left arm weakness; depression; smoking, a relapse and quitting with varenicline. No
-    antithrombotic and no statin. The bleed on her CT is all on the right, centred on the right
-    Sylvian fissure (Vimal's case-1, #85 7760139929), so the report says no more than that."""
+    """22 Lorraine Harrington, 60: a right temporal intracerebral hemorrhage in June 2021, from
+    blood pressure that was high and untreated, seen here the morning it began and sent to the
+    hospital; executive-function problems and mild left arm weakness afterwards; depression;
+    smoking, a relapse and quitting with varenicline. No antithrombotic and no statin. Her CT is
+    Vimal's case-1 (#85 7763122647): one solid clot in the right temporal region, about 4 x 6 x
+    6 cm (38 mL); the report uses Vimal's wording (7766174291), which doesn't say whether it is in
+    the brain tissue, and the hospital's diagnosis stays an intracerebral hemorrhage."""
     visits = (
         Visit(D(2021, 6, 21), "Sudden severe headache",
-              "A sudden, severe headache an hour ago at work, the worst of her life, with "
-              "vomiting twice and a stiff neck. No weakness. Smokes 20 cigarettes a day. Not "
+              "A sudden, severe headache an hour ago at work, with vomiting twice, and her left "
+              "hand feels clumsy. Smokes 20 cigarettes a day. Not "
               "known to have high blood pressure.",
-              "Blood pressure 188/104. In pain; alert and oriented. Neck stiff. No weakness; "
+              "Blood pressure 188/104. In pain; alert and oriented. Mild left arm weakness; "
               "speech normal.",
-              "Sudden worst-ever headache with a stiff neck: a subarachnoid hemorrhage until "
-              "shown otherwise.",
+              "Sudden severe headache with left arm weakness and very high blood pressure: a "
+              "brain hemorrhage until shown otherwise.",
               "Sent by ambulance to the emergency department of "
               f"{HOSPITAL_NAME} for a head CT and CT angiography today. The practice will "
               "follow the hospital stay.",
@@ -608,67 +606,67 @@ def _lorraine(a: dt.date) -> StrokePatient:
         Visit(D(2021, 7, 27), "Hospital follow-up after a brain hemorrhage",
               "Outside records reviewed: the discharge summary of "
               f"{HOSPITAL_NAME} (21 June to 16 July 2021), where she was sent from here on "
-              "21 June. CT showed subarachnoid blood on the right, around the right Sylvian "
-              "fissure, and CT angiography a 6 mm right middle cerebral artery aneurysm, "
-              "coiled the same day. Vasospasm on day 7 with a small right frontal infarct on "
-              "MRI. Nimodipine for 21 days, finished in hospital. Slower to plan and organize; "
-              "left arm weaker.",
+              "21 June. CT showed a large hemorrhage inside the brain in the right temporal "
+              "region, about 4 x 6 x 6 cm; CT angiography showed no aneurysm or other vascular "
+              "cause. Treated in intensive care with blood pressure lowering, without surgery; "
+              "put down to high blood pressure, untreated until then. Slower to plan and "
+              "organize; left arm weaker.",
               "Blood pressure 142/90. Mild left arm weakness 4/5; slow on a trail-making "
               "task. Smokes 10 cigarettes a day, down from 20.",
-              "Aneurysmal subarachnoid hemorrhage, coiled, with vasospasm and a right frontal "
-              "infarct. Hypertension. Cigarette smoking.",
-              "Amlodipine 5 mg started. Acetaminophen for headache, no NSAIDs. No aspirin: none "
-              "is needed for this infarct, which came from vasospasm. Stop-smoking support "
+              "Right temporal intracerebral hemorrhage from hypertension. Hypertension. "
+              "Cigarette smoking.",
+              "Amlodipine 5 mg started. Acetaminophen for headache, no NSAIDs. No aspirin or "
+              "other blood thinner after a brain hemorrhage. Stop-smoking support "
               "offered. Outpatient rehabilitation. Kidney function and blood count after the "
               "visit. Revisit in 3 months.",
               "Take amlodipine every morning. Use acetaminophen for headaches, not ibuprofen. "
               "Call 911 for a sudden severe headache.",
-              (I60_11, I67_848, I63_89, I10), ("142/90", 80, "158", "98.4", 16)),
+              (I61_1, I10), ("142/90", 80, "158", "98.4", 16)),
         Visit(D(2021, 10, 26), "Brain hemorrhage follow-up",
               "Back at work part time. Forgets steps at work; uses lists. Has not smoked "
               "since discharge.",
               "Blood pressure 130/82. Left arm 4+/5.",
-              "Executive-function problems and left arm weakness after the subarachnoid "
+              "Executive-function problems and left arm weakness after the brain "
               "hemorrhage. Hypertension controlled.",
               "Continue amlodipine 5 mg. Occupational therapy for planning strategies. "
-              "Follow-up MR angiography of the coil at one year. Revisit in 8 months.",
+              "Follow-up brain MRI at one year. Revisit in 8 months.",
               "Same medicine. Keep using lists and a calendar.",
-              (I69_014, I69_334, I10), ("130/82", 76, "156", "98.3", 16), revisit_months=8),
-        Visit(D(2022, 6, 14), "One-year follow-up after the coiled aneurysm",
+              (I69_114, I69_134, I10), ("130/82", 76, "156", "98.3", 16), revisit_months=8),
+        Visit(D(2022, 6, 14), "One-year follow-up after the brain hemorrhage",
               "Working full time again. No headaches. Still not smoking.",
               "Blood pressure 128/80. Left arm normal strength.",
-              "Executive-function problems after the subarachnoid hemorrhage, improving. "
+              "Executive-function problems after the brain hemorrhage, improving. "
               "Hypertension controlled.",
-              "MR angiography of the head without contrast to check the coil. Revisit in 9 "
+              "Brain MRI to check the healing and look for any other cause. Revisit in 9 "
               "months.",
               "Same medicine. The imaging center will call you.",
-              (I69_014, I10), ("128/80", 74, "154", "98.2", 16), revisit_months=9),
+              (I69_114, I10), ("128/80", 74, "154", "98.2", 16), revisit_months=9),
         Visit(D(2023, 3, 21), "Follow-up; started smoking again",
               "Started smoking again in January, about 8 cigarettes a day, during a hard time "
-              "at work. MR angiography last June showed the coil stable.",
+              "at work. Brain MRI last June: healing, no other cause found.",
               "Blood pressure 134/84. Normal exam.",
               "Cigarette smoking again, nicotine dependence. Executive-function problems after "
-              "the subarachnoid hemorrhage, stable.",
-              "Smoking raises the risk of a new aneurysm or regrowth: advised to quit; she "
+              "the brain hemorrhage, stable.",
+              "Smoking raises the risk of another stroke: advised to quit; she "
               "isn't ready. Quitline information given. Revisit in 11 months.",
               "Call the quitline when you are ready; we can help with medicine.",
-              (F17_210, I69_014), ("134/84", 78, "155", "98.4", 16), revisit_months=11),
+              (F17_210, I69_114), ("134/84", 78, "155", "98.4", 16), revisit_months=11),
         Visit(D(2024, 2, 13), "Low mood and follow-up",
               "Low mood for 3 months, poor sleep, less interest in things. No thoughts of "
               "self-harm. Still smoking.",
               "Blood pressure 132/84. Depression questionnaire score in the moderate range.",
               "Depression. Cigarette smoking. Executive-function problems after the "
-              "subarachnoid hemorrhage. Hypertension.",
-              "Sertraline 50 mg started; counseling referral. MR angiography of the coil "
+              "brain hemorrhage. Hypertension.",
+              "Sertraline 50 mg started; counseling referral. brain MRI "
               "again. Lipid panel and HbA1c after the visit. Revisit in 6 weeks by phone, "
               "then in a year.",
               "Take sertraline every morning; it takes a few weeks to help. Call us at once "
               "if you have thoughts of harming yourself.",
-              (F32_A, F17_210, I69_014, I10), ("132/84", 80, "157", "98.3", 16),
+              (F32_A, F17_210, I69_114, I10), ("132/84", 80, "157", "98.3", 16),
               revisit_months=12),
         Visit(D(2025, 3, 18), "Ready to quit smoking",
-              "Mood much better on sertraline. Wants to quit smoking now. MR angiography last "
-              "February: coil stable. LDL 128 mg/dL (February 2024), untreated.",
+              "Mood much better on sertraline. Wants to quit smoking now. Brain MRI last "
+              "February: stable. LDL 128 mg/dL (February 2024), untreated.",
               "Blood pressure 128/80. Normal exam.",
               "Nicotine dependence, ready to quit. Depression improving. LDL 128 mg/dL with no "
               "statin indication from the hemorrhage alone.",
@@ -685,24 +683,24 @@ def _lorraine(a: dt.date) -> StrokePatient:
               "Revisit in 4 months.",
               "Same medicines. Call us if you feel the urge to smoke again.",
               (Z87_891, F32_A), ("126/78", 74, "160", "98.4", 16), revisit_months=4),
-        Visit(-63, "Follow-up; coil imaging due",
+        Visit(-63, "Follow-up; brain MRI due",
               "Still not smoking. No headaches. Working full time.",
               "Blood pressure 124/78. Normal exam.",
-              "Executive-function problems after the subarachnoid hemorrhage, stable. "
+              "Executive-function problems after the brain hemorrhage, stable. "
               "Hypertension controlled. Depression in remission.",
-              "MR angiography of the coil due (2 years since the last); booked for next month "
+              "Brain MRI due (2 years since the last); booked for next month "
               "with a revisit after it. Same medicines. Kidney function after the visit.",
               "Same medicines. The imaging center will call you.",
-              (I69_014, I10, F32_A), ("124/78", 72, "159", "98.3", 16)),
+              (I69_114, I10, F32_A), ("124/78", 72, "159", "98.3", 16)),
     )
     chart = CohortPatient(
         cohort._person(22, "Lorraine", "Harrington", BORN[22], "female", 1, "D", demo.WHITE,
                        demo.NOT_HISPANIC, "Office manager", "Professional, scientific and "
                        "technical services", "Example Engineering Group (synthetic)"),
         Decimal("65"), visits,
-        (Lab(1, 1, "24321-2", AFTER, "After the subarachnoid hemorrhage",
+        (Lab(1, 1, "24321-2", AFTER, "After the brain hemorrhage",
              _bmp(22, D(2021, 7, 27), "94", "14", "0.78", "4.1")),
-         Lab(1, 1, "58410-2", AFTER, "After the subarachnoid hemorrhage",
+         Lab(1, 1, "58410-2", AFTER, "After the brain hemorrhage",
              _cbc("6.9", "4.4", "13.2", "40", "90", "248")),
          Lab(5, 5, "24331-1", AFTER, "Cardiovascular risk",
              results._lipids("214", "52", "128", "170")),
@@ -711,19 +709,15 @@ def _lorraine(a: dt.date) -> StrokePatient:
              _bmp(22, a - dt.timedelta(days=63), "92", "13", "0.80", "4.2"))),
         problems=(
             Problem(I10, "2021", "On amlodipine 5 mg since July 2021."),
-            Problem(I69_014, "2021-06", "After an aneurysmal subarachnoid hemorrhage, 21 June "
-                                        "2021 (right middle cerebral artery, coiled)."),
-            Problem(I69_334, "2021-06", "Left arm, after a right frontal infarct from "
-                                        "vasospasm, June 2021."),
+            Problem(I69_114, "2021-06", "After a right temporal intracerebral hemorrhage, 21 "
+                                        "June 2021."),
+            Problem(I69_134, "2021-06", "Left arm, after the right temporal hemorrhage, June "
+                                        "2021."),
             Problem(F32_A, "2024-02", "On sertraline 50 mg since February 2024.", at=5),
             Problem(F17_210, "2023-01", "Smoked again from January 2023.", at=4,
                     abatement="2025-03"),
             Problem(Z87_891, "2025-03", "Quit in March 2025 with varenicline.", at=7)),
         medications=(
-            ListMedication(NIMODIPINE_30, "60 mg (2 capsules) by mouth every 4 hours for 21 "
-                           "days", D(2021, 6, 21), f"{HOSPITAL_NAME}",
-                           "After the aneurysmal subarachnoid hemorrhage (FDA label).",
-                           ended=D(2021, 7, 12), stop_reason="21-day course completed."),
             ListMedication(AMLODIPINE_5, "5 mg (1 tablet) by mouth once daily",
                            D(2021, 7, 27), DR_GREENE, "For hypertension."),
             ListMedication(ACETAMINOPHEN_500, "500 to 1,000 mg by mouth every 6 hours as "
@@ -734,42 +728,34 @@ def _lorraine(a: dt.date) -> StrokePatient:
             ListMedication(VARENICLINE_1, "1 mg (1 tablet) by mouth twice daily after the "
                            "first week", D(2025, 3, 18), DR_GREENE, "To quit smoking.",
                            ended=D(2025, 6, 17), stop_reason="12-week course completed.")),
-        booking=(35, "Coil follow-up after MR angiography"),
+        booking=(35, "Follow-up after brain MRI"),
         smoking=EX_SMOKER)
     scans = (
         Scan(0, CT_HEAD, (D(2021, 6, 21), T(11, 30)), dt.timedelta(minutes=30),
-             "Sudden worst-ever headache with a stiff neck",
+             "Sudden severe headache with left arm weakness",
              ("Technique: axial images of the head without contrast.",
-              "Findings: acute subarachnoid blood on the right only, filling the right Sylvian "
-              "fissure and the right basal cisterns, in the middle third of the brain from "
-              "front to back and its lower half, about 38 mL. No blood on the left and no "
-              "intraventricular blood. Ventricles normal in size. No midline shift."),
-             "Acute right-sided subarachnoid hemorrhage centred on the right Sylvian fissure, "
-             "suggesting a ruptured right middle cerebral artery aneurysm. CT angiography "
-             "advised now.", HOSPITAL),
+              "Findings: One large, solid acute blood clot in the right temporal region, "
+              "about 4 × 6 × 6 cm (38 mL), on the right only."),
+             "Large acute hematoma, right temporal region.", HOSPITAL),
         Scan(0, CTA_HEAD_NECK, (D(2021, 6, 21), T(11, 45)), dt.timedelta(minutes=30),
-             "Right-sided subarachnoid hemorrhage: look for an aneurysm",
+             "Right temporal intracerebral hemorrhage: look for a vascular cause",
              ("Technique: CT angiography of the head and neck vessels with intravenous "
               "contrast.",
-              "Findings: a 6 mm saccular aneurysm at the right middle cerebral artery "
-              "bifurcation, pointing outward. No other aneurysm. The neck vessels are "
-              "normal."),
-             "A 6 mm right middle cerebral artery bifurcation aneurysm, the likely source of "
-             "the hemorrhage.", HOSPITAL),
-        Scan(3, MRA_HEAD, (D(2022, 6, 28), T(8, 0)), dt.timedelta(hours=6),
-             "One year after coiling of a right middle cerebral artery aneurysm",
-             ("Technique: time-of-flight MR angiography of the head without contrast.",
-              "Findings: coils at the right middle cerebral artery bifurcation with no flow "
-              "in the aneurysm sac and no neck remnant. No new aneurysm. The branches are "
-              "patent."),
-             "Stable, completely occluded right middle cerebral artery aneurysm. No new "
-             "aneurysm."),
-        Scan(5, MRA_HEAD, (D(2024, 2, 27), T(8, 0)), dt.timedelta(hours=6),
-             "Follow-up of the coiled aneurysm; smoking",
-             ("Technique: time-of-flight MR angiography of the head without contrast.",
-              "Findings: the coiled aneurysm remains occluded without recanalization. No new "
-              "aneurysm. An old small right frontal infarct is seen on the localizer images."),
-             "Stable coiled aneurysm without recanalization; no new aneurysm."),
+              "Findings: no aneurysm, arteriovenous malformation or other vascular cause. The "
+              "neck vessels are normal."),
+             "No vascular cause of the right temporal hemorrhage is seen.", HOSPITAL),
+        Scan(3, MR_BRAIN, (D(2022, 6, 28), T(8, 0)), dt.timedelta(hours=6),
+             "One year after a right temporal intracerebral hemorrhage",
+             ("Technique: brain MRI without contrast, with susceptibility-weighted images.",
+              "Findings: a healed cavity with old blood products in the right temporal lobe. "
+              "No other hemorrhage, no microbleeds and no mass or vascular malformation."),
+             "Healed right temporal hemorrhage; no other cause found."),
+        Scan(5, MR_BRAIN, (D(2024, 2, 27), T(8, 0)), dt.timedelta(hours=6),
+             "Follow-up after the brain hemorrhage; smoking",
+             ("Technique: brain MRI without contrast, with susceptibility-weighted images.",
+              "Findings: the old right temporal hemorrhage cavity is unchanged. No new "
+              "hemorrhage or infarct."),
+             "Stable old right temporal hemorrhage; nothing new."),
     )
     return StrokePatient(chart, scans)
 
