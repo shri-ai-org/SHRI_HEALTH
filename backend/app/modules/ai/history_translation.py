@@ -39,12 +39,15 @@ from app.db.terminology import search as code_search
 from app.modules.codes import synonyms
 
 from . import budget
+from . import clinical_concepts as cc
 from .model_client import ModelClient, ModelError, ModelReply
 from .output import DROP, prune
 from .prompts import system_message
 from .repository import AIRepository, RequestRecord, SuggestionRecord, loinc_units
 from .schemas import (
     PIPELINE_VERSION,
+    HistorySearchCorrection,
+    HistorySearchSuggestion,
     HistorySearchTranslation,
     HistorySearchTranslationCreate,
     HistorySearchUnmapped,
@@ -54,7 +57,7 @@ from .service import BudgetReached, ModelUnavailable, OutputRejected, ensure_ena
 log = logging.getLogger("app.modules.ai.gateway")
 
 PROMPT_CODE = "history-search-translation"
-PROMPT_VERSION = 3
+PROMPT_VERSION = 4
 FEATURE_CODE = "history-search"
 TRANSLATION = "HistorySearchTranslation"          # ai_suggestion.target_resource_type
 TRANSLATION_KIND = "ai.history-search-translation"
@@ -77,15 +80,18 @@ TERMS_SCHEMA: dict[str, Any] = {
     "properties": {
         "conditions": {"type": "array", "maxItems": 10, "items": {
             "type": "object", "additionalProperties": False, "required": ["term"],
-            "properties": {"term": {"type": "string", "minLength": 2, "maxLength": 200}}}},
+            "properties": {"term": {"type": "string", "minLength": 2, "maxLength": 200},
+                           "typed": {"type": "string", "maxLength": 200}}}},
         "medications": {"type": "array", "maxItems": 10, "items": {
             "type": "object", "additionalProperties": False, "required": ["term"],
             "properties": {"term": {"type": "string", "minLength": 2, "maxLength": 200},
+                           "typed": {"type": "string", "maxLength": 200},
                            "activeOnly": {"type": "boolean"}}}},
         "labs": {"type": "array", "maxItems": 10, "items": {
             "type": "object", "additionalProperties": False, "required": ["term"],
             "properties": {
                 "term": {"type": "string", "minLength": 2, "maxLength": 200},
+                "typed": {"type": "string", "maxLength": 200},
                 "comparator": {"type": "string", "enum": list(_COMPARATORS)},
                 "value": {"type": "string", "maxLength": 17},
                 "unit": {"type": "string", "maxLength": 32},
@@ -115,8 +121,16 @@ TRANSLATE_V1 = "\n".join((
     '"ageTo": 80, "sex": "female", "other": []}',
     "Rules:",
     "- Use plain clinical names for terms (a diagnosis, a drug ingredient, a lab test); never "
-    "a code. Correct misspellings and expand abbreviations (DM2: type 2 diabetes; high BP: "
-    "hypertension).",
+    "a code.",
+    "- Correct obvious spelling mistakes, run-together or split words and abbreviations, and "
+    "map lay words to the clinical concept. Examples: HP a1c, hba1c, A1C, hemoglobin a1c, "
+    "glycated, sugar levels: hemoglobin A1c; diabtes, DM2, type 2 sugar: type 2 diabetes; "
+    "metfromin: metformin; egfr, kidney function: eGFR; BP or hypertention as a condition: "
+    "hypertension (BP with a number is systolic blood pressure, a lab).",
+    "- When you changed the words, put the words as typed in typed: {\"term\": \"hemoglobin "
+    "A1c\", \"typed\": \"HP a1c\"}. Leave typed out when you kept them.",
+    "- When you are not sure what a word means, put it in other word for word; never guess a "
+    "meaning.",
     "- A drug class (a statin, insulin, an ACE inhibitor) stays as the class name, as typed.",
     "- A lab's unit is the usual US unit when the text gives none (HbA1c %, eGFR "
     "mL/min/{1.73_m2}, LDL mg/dL).",
@@ -139,20 +153,36 @@ TRANSLATE_V1 = "\n".join((
 @dataclass(frozen=True)
 class CodeHit:
     """The best match in a code table: its code and name (a medication's ingredient), and for a
-    lab the units our table gives for it (none until the LOINC table carries them)."""
+    lab the units our table gives for it (none until the LOINC table carries them). ``name`` is
+    the short clinical name of a known term (HbA1c for "hp a1c"), so the chip can say what was
+    understood; ``sure`` is False for a near-miss spelling the clinician confirms first ("Did
+    you mean HbA1c?"), which never goes into the filter on its own."""
     code: str
     display: str
     units: tuple[str, ...] = ()
+    name: str | None = None
+    sure: bool = True
 
 
 #: (system, term) -> the best match, or None. The API passes the codes module's search.
 CodeLookup = Callable[[str, str], Awaitable[CodeHit | None]]
+#: Systems for a code itself (the concept table's ICD-10-CM category or LOINC code), checked
+#: in our tables exactly; never a code from the model.
+EXACT_ICD, EXACT_LOINC = "icd-10-cm#code", "loinc#code"
 
 
 @dataclass
 class Mapped:
     filter: dict[str, Any] = field(default_factory=dict)
     unmapped: list[dict[str, str]] = field(default_factory=list)
+    #: The concepts applied (clinical_concepts keys), for the answer's plain line.
+    concepts: list[str] = field(default_factory=list)
+    #: Or any of these (the filter's ``anyOf``): each a set of conditions, from a concept.
+    alternatives: list[dict[str, Any]] = field(default_factory=list)
+    #: Terms read differently from how they were typed (HistorySearchCorrection).
+    corrections: list[dict[str, str]] = field(default_factory=list)
+    #: Near misses for the clinician to confirm, with their criterion (HistorySearchSuggestion).
+    suggestions: list[dict[str, Any]] = field(default_factory=list)
 
 
 #: How many products to look through for a medication's single ingredient.
@@ -167,11 +197,14 @@ _PRODUCTS = 5
 COMMON_CONDITIONS: dict[str, str] = {
     **dict.fromkeys(("diabetes", "diabetes mellitus", "diabetic", "diabetics", "dm",
                      "type 2 diabetes", "type 2 diabetes mellitus", "type ii diabetes",
-                     "diabetes type 2", "t2dm", "dm2", "type 2 dm", "niddm"), "E11"),
+                     "diabetes type 2", "t2dm", "dm2", "type 2 dm", "niddm", "t2d",
+                     "dm ii", "type two diabetes", "type 2 sugar", "sugar",
+                     "sugar disease"), "E11"),
     **dict.fromkeys(("type 1 diabetes", "type 1 diabetes mellitus", "t1dm", "dm1",
                      "diabetes type 1", "iddm"), "E10"),
     **dict.fromkeys(("hypertension", "essential hypertension", "high blood pressure",
-                     "high bp", "htn", "hypertensive"), "I10"),
+                     "high bp", "htn", "hypertensive", "bp", "raised bp",
+                     "elevated blood pressure"), "I10"),
     **dict.fromkeys(("chronic kidney disease", "ckd", "kidney disease",
                      "chronic renal disease", "chronic renal failure"), "N18"),
     **dict.fromkeys(("copd", "chronic obstructive pulmonary disease"), "J44"),
@@ -195,9 +228,12 @@ COMMON_CONDITIONS: dict[str, str] = {
 COMMON_LABS: dict[str, tuple[str, str]] = {
     **dict.fromkeys(("hemoglobin a1c", "haemoglobin a1c", "hba1c", "a1c", "hb a1c",
                      "glycated hemoglobin", "glycosylated hemoglobin", "glycohemoglobin",
-                     "sugar control"), ("4548-4", "%")),
+                     "sugar control", "hp a1c", "hga1c", "hgb a1c", "glycated",
+                     "glycosylated", "glycated haemoglobin", "sugar levels", "sugar level",
+                     "a1c level", "a1c levels", "diabetic control"), ("4548-4", "%")),
     **dict.fromkeys(("egfr", "estimated glomerular filtration rate", "gfr", "estimated gfr",
-                     "glomerular filtration rate", "kidney function"),
+                     "glomerular filtration rate", "kidney function",
+                     "kidney function test", "renal function"),
                     ("98979-8", "mL/min/{1.73_m2}")),
     **dict.fromkeys(("ldl", "ldl cholesterol", "ldl-c", "low density lipoprotein",
                      "low-density lipoprotein cholesterol", "bad cholesterol"),
@@ -228,7 +264,39 @@ COMMON_LABS: dict[str, tuple[str, str]] = {
     **dict.fromkeys(("diastolic blood pressure", "diastolic bp", "diastolic"),
                     ("8462-4", "mm[Hg]")),
     **dict.fromkeys(("heart rate", "pulse"), ("8867-4", "/min")),
+    **dict.fromkeys(("bmi", "body mass index"), ("39156-5", "kg/m2")),
 }
+
+#: The short clinical name of each listed code, for the chip ("HbA1c > 9 %").
+SHORT_NAMES: dict[str, str] = {
+    "E11": "Type 2 diabetes", "E10": "Type 1 diabetes", "I10": "Hypertension",
+    "N18": "Chronic kidney disease", "J44": "COPD", "J45": "Asthma", "E78": "High cholesterol",
+    "I50": "Heart failure", "I48": "Atrial fibrillation", "I25": "Coronary artery disease",
+    "E03": "Hypothyroidism", "E66": "Obesity", "G43": "Migraine", "K21": "GERD",
+    "M17": "Knee osteoarthritis", "R73.03": "Prediabetes", "C50": "Breast cancer",
+    "4548-4": "HbA1c", "98979-8": "eGFR", "13457-7": "LDL cholesterol",
+    "2085-9": "HDL cholesterol", "2093-3": "Total cholesterol", "2571-8": "Triglycerides",
+    "2160-0": "Creatinine", "2823-3": "Potassium", "2951-2": "Sodium", "2345-7": "Glucose",
+    "9318-7": "Urine albumin/creatinine ratio", "3094-0": "BUN", "718-7": "Hemoglobin",
+    "777-3": "Platelets", "6690-2": "White blood cells", "3016-3": "TSH", "1742-6": "ALT",
+    "1920-8": "AST", "2857-1": "PSA", "29463-7": "Weight", "8480-6": "Systolic blood pressure",
+    "8462-4": "Diastolic blood pressure", "8867-4": "Heart rate",
+}
+
+#: Medicines a US clinic prescribes often: names only, for a near-miss spelling ("metfromin").
+#: The code always comes from the RxNorm table's search with the corrected name.
+COMMON_MEDICINES: tuple[str, ...] = (
+    "metformin", "lisinopril", "atorvastatin", "amlodipine", "losartan", "metoprolol",
+    "simvastatin", "rosuvastatin", "pravastatin", "hydrochlorothiazide", "chlorthalidone",
+    "omeprazole", "pantoprazole", "levothyroxine", "gabapentin", "sertraline", "escitalopram",
+    "fluoxetine", "bupropion", "trazodone", "albuterol", "montelukast", "fluticasone",
+    "empagliflozin", "dapagliflozin", "semaglutide", "dulaglutide", "liraglutide",
+    "sitagliptin", "glipizide", "glimepiride", "pioglitazone", "apixaban", "rivaroxaban",
+    "warfarin", "clopidogrel", "aspirin", "furosemide", "spironolactone", "carvedilol",
+    "prednisone", "amoxicillin", "azithromycin", "doxycycline", "cephalexin", "ibuprofen",
+    "naproxen", "acetaminophen", "tramadol", "oxycodone", "codeine", "tamsulosin",
+    "finasteride", "allopurinol", "colchicine", "alendronate", "cyclobenzaprine",
+)
 
 #: Common unit spellings -> UCUM. A unit not listed is used as typed.
 UNITS: dict[str, str] = {
@@ -302,13 +370,75 @@ def _ucum(unit: str) -> str:
 
 
 def _edits(a: str, b: str) -> int:
-    """Levenshtein distance (small words only)."""
-    row = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        prev, row[0] = row[0], i
-        for j, cb in enumerate(b, 1):
-            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
-    return row[-1]
+    """Edit distance with a swap of two neighbouring letters as one edit (optimal string
+    alignment: "metfromin" is one edit from metformin). Small words only."""
+    prev2: list[int] = []
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        row = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            row[j] = min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                row[j] = min(row[j], prev2[j - 2] + 1)
+        prev2, prev = prev, row
+    return prev[-1]
+
+
+def _squash(term: str) -> str:
+    """Letters and digits only, lower case: "HbA1c", "Hb A1c" and "hba1c" are one name, and so
+    are "DM 2" and "dm2"."""
+    return re.sub(r"[^0-9a-z]", "", _norm(term))
+
+
+#: Fuzzy matching (D125, 11 Dec): only names of at least this many letters and digits are
+#: matched by spelling; shorter ones (hdl, ldl, tsh, egfr) only exactly, since one letter
+#: changes their meaning.
+FUZZY_MIN = 5
+#: Two edits are sure only on a name this long or longer; on a shorter one they are a "Did you
+#: mean ...?" for the clinician. One edit is sure.
+SURE_TWO_EDITS = 9
+
+
+def _index(names: dict[str, Any]) -> dict[str, Any]:
+    return {_squash(k): v for k, v in names.items()}
+
+
+def closest(term: str, index: dict[str, Any]) -> tuple[Any, bool] | None:
+    """The value of the known name a term is spelt as, or nearly as, and whether that is sure:
+    the same letters (sure); one edit on a name of FUZZY_MIN or more (sure); two edits (sure
+    from SURE_TWO_EDITS letters, else to be confirmed). Names at the same distance that lead to
+    different values are a tie, so nothing is chosen. Never more than two edits."""
+    t = _squash(term)
+    if not t:
+        return None
+    if t in index:
+        return index[t], True
+    best, found = 3, []
+    for name, value in index.items():
+        if len(name) < FUZZY_MIN or abs(len(name) - len(t)) > 2:
+            continue
+        d = _edits(t, name)
+        if d < best:
+            best, found = d, [(name, value)]
+        elif d == best:
+            found.append((name, value))
+    if best > 2 or len({repr(v) for _, v in found}) != 1:
+        return None
+    return found[0][1], best == 1 or min(len(n) for n, _ in found) >= SURE_TWO_EDITS
+
+
+_CONDITION_INDEX = _index(COMMON_CONDITIONS)
+_LAB_INDEX = _index(COMMON_LABS)
+_MEDICINE_INDEX = _index({name: name for name in COMMON_MEDICINES})
+
+
+def _names_words(term: str, display: str) -> bool:
+    """True when every word of the term is a word of the table's name for the code: then the
+    table's own match is what was typed ("hypotension" stays hypotension, not a near-miss of
+    hypertension)."""
+    words = set(re.findall(r"[0-9a-z]+", _norm(display)))
+    typed = re.findall(r"[0-9a-z]+", _norm(term))
+    return bool(typed) and set(typed) <= words
 
 
 def _names_ingredient(term: str, name: str) -> bool:
@@ -316,11 +446,19 @@ def _names_ingredient(term: str, name: str) -> bool:
     term ("metformin hydrochloride" names metformin; "statin" doesn't name nystatin, nor
     "insulin" insulin lispro), or a one-word term is a near-miss spelling of a one-word
     ingredient (at most two edits, lengths within one, six letters or more: "metfromin")."""
+    return _ingredient_edits(term, name) is not None
+
+
+def _ingredient_edits(term: str, name: str) -> int | None:
+    """0 when the term names the ingredient word for word, the edits of a one-word near miss
+    (see _names_ingredient), else None."""
     t, n = _norm(term).split(), _norm(name).split()
     if n and set(n) <= set(t):
-        return True
-    return (len(t) == len(n) == 1 and len(t[0]) >= 6 and abs(len(t[0]) - len(n[0])) <= 1
-            and _edits(t[0], n[0]) <= 2)
+        return 0
+    if (len(t) == len(n) == 1 and len(t[0]) >= 6 and abs(len(t[0]) - len(n[0])) <= 1
+            and (d := _edits(t[0], n[0])) <= 2):
+        return d
+    return None
 
 
 def code_tables(db: AsyncSession) -> CodeLookup:
@@ -334,21 +472,52 @@ def code_tables(db: AsyncSession) -> CodeLookup:
         return CodeHit(found[0].code, found[0].display) if found and found[0].code == code \
             else None
 
+    async def ingredient(term: str) -> CodeHit | None:
+        found, _ = await code_search.search(db, "rxnorm", term, limit=_PRODUCTS)
+        single = [m.drug.ingredients[0] for m in found
+                  if m.drug is not None and len(m.drug.ingredients) == 1]
+        for i in single:
+            if (d := _ingredient_edits(term, i.name)) is not None:
+                # A near-miss spelling names the ingredient for the chip; two edits on a short
+                # name wait for the clinician's yes.
+                return CodeHit(i.rxcui, i.name) if d == 0 else CodeHit(
+                    i.rxcui, i.name, name=i.name,
+                    sure=d == 1 or len(_squash(i.name)) >= SURE_TWO_EDITS)
+        return None
+
+    async def listed(system: str, value: Any, sure: bool) -> CodeHit | None:
+        code, units = (value, ()) if system == "icd-10-cm" else (value[0], (value[1],))
+        hit = await exact(system, code)
+        return None if hit is None else CodeHit(hit.code, hit.display, units,
+                                                name=SHORT_NAMES.get(code), sure=sure)
+
     async def lookup(system: str, term: str) -> CodeHit | None:
+        if system in (EXACT_ICD, EXACT_LOINC):   # a code from the reviewed concept table
+            return await exact(system.split("#")[0], term)
         if system == "rxnorm-ingredient":
-            found, _ = await code_search.search(db, "rxnorm", term, limit=_PRODUCTS)
-            single = [m.drug.ingredients[0] for m in found
-                      if m.drug is not None and len(m.drug.ingredients) == 1]
-            best = next((i for i in single if _names_ingredient(term, i.name)), None)
-            return CodeHit(best.rxcui, best.name) if best else None
-        if system == "icd-10-cm" and (code := COMMON_CONDITIONS.get(_norm(term))):
-            if (hit := await exact(system, code)) is not None:
+            if (hit := await ingredient(term)) is not None:
                 return hit
-        if system == "loinc" and (common := COMMON_LABS.get(_norm(term))):
-            if (hit := await exact(system, common[0])) is not None:
-                return CodeHit(hit.code, hit.display, (common[1],))
+            if (near := closest(term, _MEDICINE_INDEX)) is None:
+                return None
+            hit = await ingredient(near[0])
+            return None if hit is None else CodeHit(hit.code, hit.display, name=hit.display,
+                                                    sure=near[1] and hit.sure)
+        index = {"icd-10-cm": _CONDITION_INDEX, "loinc": _LAB_INDEX}.get(system, {})
+        # 1. A name, abbreviation or lay word we list, however it is spaced or capitalised.
+        if (value := index.get(_squash(term))) is not None:
+            if (hit := await listed(system, value, True)) is not None:
+                return hit
+        # 2. The table's own match, when its name has every word typed.
         found, _ = await code_search.search(db, system, term,
                                             also=synonyms.expand(system, term), limit=1)
+        if found and _names_words(term, found[0].display):
+            units = await loinc_units(db, found[0].code) if system == "loinc" else ()
+            return CodeHit(found[0].code, found[0].display, units)
+        # 3. A near-miss spelling of a name we list ("diabtes", "hypertention").
+        if (near := closest(term, index)) is not None:
+            if (hit := await listed(system, near[0], near[1])) is not None:
+                return hit
+        # 4. The table's best match, as before.
         if not found:
             return None
         units = await loinc_units(db, found[0].code) if system == "loinc" else ()
@@ -376,29 +545,133 @@ def _date(value: Any) -> str | None:
         return None
 
 
+def _concept_of(term: str) -> cc.Concept | None:
+    """The reviewed concept a term names, read as the rules read text (spelling fixed)."""
+    from .history_understanding import concept_named
+    return concept_named(term)
+
+
+async def _expand(concept: cc.Concept, lookup: CodeLookup, out: Mapped,
+                  conditions: list[dict[str, Any]], medications: list[dict[str, Any]],
+                  labs: list[dict[str, Any]]) -> None:
+    """A concept's criteria, every code checked in our tables (clinical_concepts)."""
+    out.concepts.append(concept.key)
+    for code in concept.conditions:
+        hit = await lookup(EXACT_ICD, code)
+        if hit is None:
+            out.unmapped.append({"term": f"{concept.label} ({code} is not in our code table)"
+                                 [:200], "kind": "condition"})
+            continue
+        conditions.append({"code": hit.code, "display": hit.display,
+                           "includeDescendants": True})
+    for rule in concept.labs:
+        hit = await lookup(EXACT_LOINC, rule.loinc)
+        if hit is None:
+            out.unmapped.append({"term": f"{concept.label} ({rule.loinc} is not in our code "
+                                 "table)"[:200], "kind": "lab"})
+            continue
+        lab: dict[str, Any] = {"code": hit.code, "display": hit.display,
+                               "comparator": rule.comparator, "value": rule.value,
+                               "unit": rule.unit}
+        if rule.latest_only:
+            lab["latestOnly"] = True
+        labs.append(lab)
+    if concept.ingredients:
+        found: list[dict[str, str]] = []
+        for name in concept.ingredients:
+            hit = await lookup("rxnorm-ingredient", name)
+            if hit is not None and all(f["code"] != hit.code for f in found):
+                found.append({"code": hit.code, "display": hit.display})
+        if not found:
+            out.unmapped.append({"term": concept.label, "kind": "medication"})
+        elif len(found) == 1:
+            medications.append({**found[0], "activeOnly": True})
+        else:
+            names = ", ".join(f["display"] for f in found)
+            medications.append({"code": found[0]["code"],
+                                "display": f"{concept.label} (any of: {names})"[:200],
+                                "activeOnly": True, "anyOf": found[:12]})
+    for code in concept.or_conditions:
+        hit = await lookup(EXACT_ICD, code)
+        if hit is not None and all(a["conditions"][0]["code"] != hit.code
+                                   for a in out.alternatives):
+            out.alternatives.append({"conditions": [{"code": hit.code, "display": hit.display,
+                                                     "includeDescendants": True}]})
+    for part in concept.not_applied:
+        out.unmapped.append({"term": f"{concept.label}: {part}"[:200], "kind": "other"})
+
+
+def _said(item: dict[str, Any]) -> str:
+    """The words as typed: the model's ``typed`` when it corrected them, else its term."""
+    typed = item.get("typed")
+    return typed.strip() if isinstance(typed, str) and typed.strip() else item["term"]
+
+
+def _place(out: Mapped, kind: str, said: str, hit: CodeHit, criterion: dict[str, Any],
+           corrected: bool) -> bool:
+    """Where a matched term goes: True for the filter, with a correction when it was read
+    differently from how it was typed; False for a near miss, kept as a "Did you mean ...?"
+    suggestion with its criterion (never searched until the clinician says yes)."""
+    understood = hit.name or (hit.display if corrected else None)
+    if not hit.sure:
+        out.suggestions.append({"term": said[:200], "didYouMean": (understood or hit.display)[:200],
+                                "kind": kind, kind: criterion})
+        return False
+    if understood and _squash(said) not in (_squash(understood), _squash(hit.display)):
+        out.corrections.append({"term": said[:200], "understoodAs": understood[:200],
+                                "kind": kind, "code": hit.code})
+    return True
+
+
 async def map_terms(found: dict[str, Any], lookup: CodeLookup) -> Mapped:
-    """Each term to a code from our tables; a term without one is unmapped. Never a model code."""
+    """Each term to a code from our tables; a term without one is unmapped. Never a model code.
+    A term read differently from how it was typed (a misspelling, an abbreviation, a lay word)
+    is listed in corrections; a near miss to confirm is a suggestion, not a criterion. A reviewed
+    concept (the rules' ``concepts``, or a term that names one) becomes its criteria
+    (clinical_concepts)."""
     out = Mapped()
-    conditions, medications, labs = [], [], []
+    conditions: list[dict[str, Any]] = []
+    medications: list[dict[str, Any]] = []
+    labs: list[dict[str, Any]] = []
+    found = dict(found)
+    keys = list(found.get("concepts", []))
+    for kind in ("conditions", "medications", "labs"):
+        kept = []
+        for item in found.get(kind, []):
+            named = _concept_of(item["term"]) if isinstance(item, dict) else None
+            if named is not None and not item.get("comparator"):
+                keys.append(named.key)
+            else:
+                kept.append(item)
+        found[kind] = kept
+    for key in dict.fromkeys(keys):
+        if (concept := cc.BY_KEY.get(key)) is not None:
+            await _expand(concept, lookup, out, conditions, medications, labs)
     for item in found.get("conditions", []):
+        said, corrected = _said(item), _said(item) != item["term"]
         hit = await lookup("icd-10-cm", item["term"])
         if hit is None:
             out.unmapped.append({"term": item["term"], "kind": "condition"})
             continue
-        conditions.append({"code": hit.code, "display": hit.display,
-                           "includeDescendants": True})
+        condition = {"code": hit.code, "display": hit.display, "includeDescendants": True}
+        if _place(out, "condition", said, hit, condition, corrected):
+            conditions.append(condition)
     for item in found.get("medications", []):
         if (example := DRUG_CLASSES.get(_norm(item["term"]))) is not None:
             out.unmapped.append({"term": drug_class(item["term"], example),
                                  "kind": "medication"})
             continue
+        said, corrected = _said(item), _said(item) != item["term"]
         hit = await lookup("rxnorm-ingredient", item["term"])
         if hit is None:
             out.unmapped.append({"term": item["term"], "kind": "medication"})
             continue
-        medications.append({"code": hit.code, "display": hit.display,
-                            "activeOnly": bool(item.get("activeOnly", False))})
+        medication = {"code": hit.code, "display": hit.display,
+                      "activeOnly": bool(item.get("activeOnly", False))}
+        if _place(out, "medication", said, hit, medication, corrected):
+            medications.append(medication)
     for item in found.get("labs", []):
+        said, corrected = _said(item), _said(item) != item["term"]
         hit = await lookup("loinc", item["term"])
         if hit is None:
             out.unmapped.append({"term": item["term"], "kind": "lab"})
@@ -420,7 +693,8 @@ async def map_terms(found: dict[str, Any], lookup: CodeLookup) -> Mapped:
                 lab[key] = day
         if item.get("latestOnly"):
             lab["latestOnly"] = True
-        labs.append(lab)
+        if _place(out, "lab", said, hit, lab, corrected):
+            labs.append(lab)
     out.unmapped += [{"term": f"{t} ({_why_not(t)})"[:200], "kind": "other"}
                      for t in found.get("other", [])]
     # Age and legal sex (#577): the database search applies them (Anand's #584, test
@@ -449,6 +723,11 @@ async def map_terms(found: dict[str, Any], lookup: CodeLookup) -> Mapped:
             if day is not None:
                 out.filter[key] = day
     out.unmapped = out.unmapped[:10]
+    if out.alternatives and any(out.filter.get(k) for k in ("conditions", "medications",
+                                                            "labs")):
+        out.filter["anyOf"] = out.alternatives[:3]
+    out.corrections = _unique(out.corrections)[:10]
+    out.suggestions = _unique(out.suggestions)[:10]
     return out
 
 
@@ -501,26 +780,56 @@ async def translate(db: AsyncSession, repo: AIRepository, model: ModelClient,
                  reply.completion_tokens if reply else "-", current_request_id() or "-")
         return request_id
 
-    if budget.price(model.model) is not None and budget.estimate(
-            await repo.month_usage(db)) >= budget.limit():
-        raise BudgetReached(await record(AIRequestStatus.BLOCKED, None,
-                                         "budget-reached: the month's AI budget is used up"))
-    try:
-        reply = await model.complete(render(text, today), max_tokens=MAX_OUTPUT_TOKENS,
-                                     schema=TERMS_SCHEMA)
-    except ModelError as err:
-        status = AIRequestStatus.TIMEOUT if err.kind == "timeout" else AIRequestStatus.FAILED
-        raise ModelUnavailable(await record(status, None, err)) from None
-    found = terms(parse(reply.content))
-    if found is None:
-        raise OutputRejected(await record(AIRequestStatus.FAILED, reply,
-                                          "output-rejected: nothing matched the schema"))
+    from . import history_understanding as hu
+    rules = await hu.understand(text, today, lookup)
+    if rules.complete:
+        # Every word placed by the rules: no model call (#635 Plan v2 0.1).
+        found = rules.terms
+        request_id = await record(AIRequestStatus.COMPLETED, None,
+                                  "no-call: understood by the rules (clinical_concepts "
+                                  f"{cc.CONCEPTS_VERSION})")
+    else:
+        try:
+            if budget.price(model.model) is not None and budget.estimate(
+                    await repo.month_usage(db)) >= budget.limit():
+                raise BudgetReached(await record(
+                    AIRequestStatus.BLOCKED, None,
+                    "budget-reached: the month's AI budget is used up"))
+            try:
+                reply = await model.complete(render(text, today), max_tokens=MAX_OUTPUT_TOKENS,
+                                             schema=TERMS_SCHEMA)
+            except ModelError as err:
+                status = (AIRequestStatus.TIMEOUT if err.kind == "timeout"
+                          else AIRequestStatus.FAILED)
+                raise ModelUnavailable(await record(status, None, err)) from None
+            from_model = terms(parse(reply.content))
+            if from_model is None:
+                raise OutputRejected(await record(
+                    AIRequestStatus.FAILED, reply,
+                    "output-rejected: nothing matched the schema"))
+            found = hu.merge(from_model, rules.terms)
+            request_id = await record(AIRequestStatus.COMPLETED, reply, None)
+        except (ModelUnavailable, OutputRejected) as failed:
+            # No model: what the rules understood still searches, and the rest is named.
+            if not rules.has_criteria:
+                raise
+            found = dict(rules.terms)
+            if rules.leftover:
+                found["other"] = [" ".join(rules.leftover)[:200]]
+            request_id = failed.request_id
     mapped = await map_terms(found, lookup)
-    request_id = await record(AIRequestStatus.COMPLETED, reply, None)
+    searchable = any(mapped.filter.get(k) for k in ("conditions", "medications", "labs",
+                                                     "visitReasons"))
+    content: dict[str, Any] = {"filter": mapped.filter, "unmapped": mapped.unmapped,
+                               "corrections": mapped.corrections,
+                               "suggestions": mapped.suggestions,
+                               "concepts": mapped.concepts,
+                               "conceptsVersion": cc.CONCEPTS_VERSION}
+    if not searchable or mapped.unmapped:
+        content["suggestedQuestions"] = hu.suggestions(rules.leftover, searchable)
     return await repo.record_suggestion(db, SuggestionRecord(
         request_id=request_id, feature=which, patient_id=None, encounter_id=None,
-        target_resource_type=TRANSLATION,
-        content={"filter": mapped.filter, "unmapped": mapped.unmapped},
+        target_resource_type=TRANSLATION, content=content,
         confidence=(AIConfidence.LOW.value if mapped.unmapped or not mapped.filter
                     else AIConfidence.MEDIUM.value),
         rationale=RATIONALE, unknowns=()))
@@ -567,4 +876,9 @@ async def get(db: AsyncSession, repo: AIRepository, user: CurrentUser,
         id=translation_id, filter=dict(found.content.get("filter", {})),
         unmapped=[HistorySearchUnmapped.model_validate(u)
                   for u in found.content.get("unmapped", [])],
+        corrections=[HistorySearchCorrection.model_validate(c)
+                     for c in found.content.get("corrections", [])],
+        suggestions=[HistorySearchSuggestion.model_validate(c)
+                     for c in found.content.get("suggestions", [])],
+        suggested_questions=[str(s) for s in found.content.get("suggestedQuestions", [])][:3],
         ai_generated=True, generated_by=made[0], created_at=made[1])
