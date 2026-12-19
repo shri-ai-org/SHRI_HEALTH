@@ -1,5 +1,7 @@
 """Public forms (D96; core/public_form.py): online pre-registration and its bot check."""
 
+from typing import Literal
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings
 
@@ -15,6 +17,9 @@ class PublicFormFields(BaseSettings):
     # never in code. Either unset: public forms answer 503.
     portal_origin: str | None = None
     public_form_secret: SecretStr | None = None
+    # Where rate limits and used bot-check answers are kept (core/shared_limits.py): "memory"
+    # (one process) until Anand's functions land, then "postgres" (shared by every process).
+    shared_limits: Literal["memory", "postgres"] = "memory"
     public_form_ip_limit: int = 20  # requests per IP per window
     public_form_ip_window_seconds: int = 3600
     bot_challenge_ip_limit: int = 60  # GET /portal/bot-challenge, per IP per hour (its own budget)

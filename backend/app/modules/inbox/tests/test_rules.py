@@ -13,8 +13,15 @@ import pytest
 from app.core.deps import CurrentUser
 from app.core.errors import PreconditionFailed, PreconditionRequired
 
-from .. import service
-from ..repository import PRIORITY_STORED, EventRow, ItemRow, ReplyRow, priority_code, version_of
+from .. import items_service as service
+from ..items_repository import (
+    PRIORITY_STORED,
+    EventRow,
+    ItemRow,
+    ReplyRow,
+    priority_code,
+    version_of,
+)
 
 T0 = dt.datetime(2026, 11, 20, 15, 0, tzinfo=dt.UTC)
 MD, RN, FD = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()

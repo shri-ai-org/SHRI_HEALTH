@@ -40,6 +40,7 @@ from app.db.models.enums import AIConfidence, AIFeature, AIRequestStatus
 
 from . import calls
 from .output import DROP, prune
+from .prompts import system_message
 from .repository import AIRepository, SuggestionRecord
 from .schemas import (
     AiSourceLink,
@@ -147,7 +148,7 @@ def render(day: date, sent: Sequence[Chart]) -> list[dict[str, str]]:
                 f"{chart.visit.type_name}" + (f", {chart.context}" if chart.context else ""))
         blocks.append("\n".join([head] + [f"P{p}-S{i}: {line.text}"
                                           for i, line in enumerate(chart.lines, 1)]))
-    return [{"role": "system", "content": BRIEF_V1},
+    return [system_message(BRIEF_V1),
             {"role": "user", "content": f"Day: {day.isoformat()}.\n\n" + "\n\n".join(blocks)}]
 
 

@@ -1,7 +1,7 @@
 import { Smartphone } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import type { PortalSession } from '../../../../api/generated/model'
-import { Alert, Button, DateInput, Field, problemCopy, TextInput } from '../../../../design-system'
+import { Alert, Button, DateOfBirthInput, Field, problemCopy, TextInput } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem } from '../../api/useResource'
 import { ErrorSummary } from '../../ui'
@@ -41,7 +41,9 @@ export function DemoSignInForm({ onSignedIn }: { onSignedIn: (session: PortalSes
       onSignedIn(await api.demoSignIn({ mobileNumber: mobile.trim(), birthDate }))
     } catch (err) {
       const p = toProblem(err)
-      if (p.status === 422) setErrors([{ fieldId: 'demo-mobile', message: COULD_NOT }])
+      // Every refusal is the one 401 (#458, #461); 422 is kept for a server that still answers it, so
+      // the two can merge in either order. Neither says which detail was wrong.
+      if (p.status === 401 || p.status === 422) setErrors([{ fieldId: 'demo-mobile', message: COULD_NOT }])
       else if (p.status === 429) setFailure('Too many attempts. Wait a few minutes, then try again.')
       else setFailure(problemCopy(p).message)
     } finally {
@@ -67,7 +69,7 @@ export function DemoSignInForm({ onSignedIn }: { onSignedIn: (session: PortalSes
           {(p) => <TextInput {...p} type="tel" inputMode="tel" autoComplete="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} />}
         </Field>
         <Field id="demo-birth-date" label="Date of birth" hint="MM/DD/YYYY" required error={err('demo-birth-date')}>
-          {(p) => <DateInput {...p} value="" onValueChange={setBirthDate} />}
+          {(p) => <DateOfBirthInput label="Date of birth" {...p} value="" onValueChange={setBirthDate} />}
         </Field>
         <Button type="submit" loading={busy} className="w-full" size="lg">
           Sign in with my mobile number

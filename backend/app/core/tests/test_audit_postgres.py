@@ -16,7 +16,7 @@ from sqlalchemy import Engine, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.core.audit import audit_patients
+from app.core.audit import audit_patients, read_recently
 from app.core.config import Settings
 from app.core.deps import CurrentUser, current_user, require, tenant_db
 from app.core.routing import API_PREFIX
@@ -159,6 +159,32 @@ def test_a_read_is_audited_and_its_uncommitted_writes_are_dropped(
     assert row.correlation_id == REQUEST_ID
     assert row.chain_seq is not None  # the hash chain trigger ran
     assert _active(admin_engine, pt)
+
+
+def _read_recently(client: TestClient, user: CurrentUser, entity_id: str, within_s: int) -> bool:
+    app_db = client.app.state.db  # type: ignore[attr-defined]
+
+    async def run() -> bool:
+        async with app_db.tenant_session(user.organization_id, user.id, REQUEST_ID) as session:
+            return await read_recently(session, user, "patients", entity_id, within_s)
+
+    assert client.portal is not None
+    return client.portal.call(run)
+
+
+def test_read_recently_needs_this_users_own_audited_read_within_the_window(
+        client: TestClient, chart: dict[str, Any],
+        signed_in: dict[str, CurrentUser]) -> None:
+    """D132: the DICOMweb proxy serves frames only within a viewing that an audited read opened."""
+    pt, user = chart["patient"], signed_in["user"]
+    assert not _read_recently(client, user, str(pt), 3600)  # never opened
+    assert client.get(f"{API_PREFIX}/patients/{pt}").status_code == 200
+    assert _read_recently(client, user, str(pt), 3600)
+    assert not _read_recently(client, user, str(uuid4()), 3600)  # another record
+    other = CurrentUser(id=uuid4(), organization_id=user.organization_id,
+                        roles=user.roles, display_name="Kaia401 Lindgren118")
+    assert not _read_recently(client, other, str(pt), 3600)  # another user
+    assert not _read_recently(client, user, str(pt), 0)  # the window has passed
 
 
 def test_a_write_and_its_audit_row_commit_together(

@@ -1,5 +1,6 @@
-"""Partner callbacks (contract operations receiveClearinghouseMessage, receivePharmacyMessage;
-API_STANDARDS §16.1, D25): POST /hooks/clearinghouse and POST /hooks/erx, outside /api/v1.
+"""Partner callbacks (contract operations receiveClearinghouseMessage, receivePharmacyMessage,
+receiveLabMessage; API_STANDARDS §16.1, D25): POST /hooks/clearinghouse, /hooks/erx and
+/hooks/lab, outside /api/v1.
 
 Each request, in order:
 1. **Verify** the signature, timestamp and clinic (core/partner_hooks.py) before anything else.
@@ -18,9 +19,14 @@ Each request, in order:
    the audit row records the failure.
 
 The partner always gets the same empty 200 once the message is recorded: nothing about the
-outcome leaves. If filing never finished (the database went away mid-request), the row stays
-`received` and the partner's retry with the same `webhook-id` files it then; a filed or refused
-message is never filed again. Modules register their handlers when they are imported:
+outcome leaves. **The one exception is the lab** (receiveLabMessage): a message for an unknown or
+cancelled order (`unknown-correlation`, `order-cancelled`) answers `409 invalid-state-transition`,
+so the lab stops retrying it, every time it is sent again; nothing is filed. The handler can find
+the inbound row's ID with `inbound_message_id(db)` to link what it files to the message.
+
+If filing never finished (the database went away mid-request), the row stays `received` and the
+partner's retry with the same `webhook-id` files it then; a filed or refused message is never
+filed again. Modules register their handlers when they are imported:
 
     from app.integration.inbound import Rejected, handles
 
@@ -53,7 +59,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import audit
 from app.core.config import Settings
 from app.core.db import Database
-from app.core.errors import AppError, NotFound, ServiceUnavailable, Unauthorized, ValidationFailed
+from app.core.errors import (
+    AppError,
+    Conflict,
+    NotFound,
+    ServiceUnavailable,
+    Unauthorized,
+    ValidationFailed,
+)
 from app.core.partner_hooks import MAX_BODY_BYTES, VerifiedHook, verify
 from app.core.request_id import current_request_id
 from app.core.safe_logging import log_failure
@@ -63,7 +76,14 @@ log = logging.getLogger(__name__)
 Handler = Callable[[AsyncSession, dict[str, Any], dict[str, Any]], Awaitable[object]]
 MESSAGE_TYPES: dict[str, frozenset[str]] = {
     "clearinghouse": frozenset({"271"}), "erx": frozenset({"RxStatus"}),
+    "lab": frozenset({"LabOrderStatus", "LabResult"}),
 }
+#: Refusals the partner hears as `409 invalid-state-transition` (the contract's receiveLabMessage);
+#: every other outcome is the same empty 200.
+CONFLICTS: dict[str, frozenset[str]] = {
+    "lab": frozenset({"unknown-correlation", "order-cancelled"}),
+}
+INBOUND_MESSAGE_ID = "shri.inbound_message_id"  # session.info key, set while a handler runs
 MAX_BENEFIT_LINES = 200  # the clearinghouse partner schema's limit
 _HANDLERS: dict[tuple[str, str], Handler] = {}
 
@@ -100,7 +120,8 @@ class PartnerMessage(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    message_type: Literal["271", "RxStatus"] = Field(alias="messageType")
+    message_type: Literal["271", "RxStatus", "LabOrderStatus", "LabResult"] = Field(
+        alias="messageType")
     schema_version: str = Field(alias="schemaVersion", max_length=10, pattern=r"^[0-9]+\.[0-9]+$")
     correlation_id: UUID = Field(alias="correlationId")
     response_id: str = Field(alias="responseId", min_length=1, max_length=60)
@@ -109,8 +130,18 @@ class PartnerMessage(BaseModel):
     plan: dict[str, Any] | None = Field(default=None, max_length=20)
     benefits: list[dict[str, Any]] | None = Field(default=None, max_length=MAX_BENEFIT_LINES)
     errors: list[dict[str, Any]] | None = Field(default=None, max_length=20)
-    status: Literal["accepted", "rejected"] | None = None
+    status: Literal["accepted", "rejected", "received", "cancelled"] | None = None
     rejection: dict[str, Any] | None = Field(default=None, max_length=10)
+    filler_order_number: str | None = Field(default=None, alias="fillerOrderNumber",
+                                            max_length=60, pattern=r"^[A-Za-z0-9._:-]{1,60}$")
+    category: Literal["laboratory", "imaging"] | None = None
+    report: dict[str, Any] | None = Field(default=None, max_length=20)
+
+
+def inbound_message_id(db: AsyncSession) -> UUID | None:
+    """The inbound row of the message a handler is filing (None outside a handler)."""
+    found = db.info.get(INBOUND_MESSAGE_ID)
+    return found if isinstance(found, UUID) else None
 
 
 _ENDPOINT = text("SELECT id FROM admin.integration_endpoint WHERE kind = :kind AND is_active "
@@ -122,7 +153,8 @@ _RECORD = text(
     "now(), 0, 1) ON CONFLICT (endpoint_id, direction, control_id) DO NOTHING RETURNING id")
 _EXISTING = text("SELECT id FROM admin.integration_message WHERE endpoint_id = :endpoint "
                  "AND direction = 'inbound' AND control_id = :control")
-_LOCK = text("SELECT status FROM admin.integration_message WHERE id = :id FOR UPDATE")
+_LOCK = text("SELECT status, last_error FROM admin.integration_message WHERE id = :id "
+             "FOR UPDATE")
 # Our request this answers: an outbound message of this clinic (RLS) to this partner whose
 # payload holds the correlation ID among its IDs. A scan of that clinic's messages to the
 # partner, fine at demo scale; later, match on an indexed key instead (#186 review).
@@ -194,12 +226,14 @@ def _patient(result: object) -> UUID | None:
 
 
 async def _file(request: Request, db: Database, hook: VerifiedHook, message_id: UUID,
-                message: dict[str, Any]) -> None:
-    """Files a received message once (see the module docstring)."""
+                message: dict[str, Any]) -> str | None:
+    """Files a received message once (see the module docstring); returns the refusal's code,
+    or None when it was filed (now or before)."""
     async with db.system_session(hook.clinic_id, current_request_id()) as s:
-        if (await s.execute(_LOCK, {"id": message_id})).scalar_one() != "received":
+        row = (await s.execute(_LOCK, {"id": message_id})).one()
+        if row.status != "received":  # already filed or refused: a repeat changes nothing
             await s.rollback()
-            return  # already filed or refused: a repeat changes nothing
+            return None if row.status == "processed" else str(row.last_error or row.status)
         status, error, patient = "processed", None, None
         ours = (await s.execute(_REQUEST, {"kind": hook.partner,
                                            "c": message["correlationId"]})).scalar_one_or_none()
@@ -209,6 +243,7 @@ async def _file(request: Request, db: Database, hook: VerifiedHook, message_id: 
         elif handler is None:
             status, error = "dead-letter", "no-handler"
         else:
+            s.info[INBOUND_MESSAGE_ID] = message_id
             try:
                 async with s.begin_nested():  # a refusal undoes the handler's writes only
                     patient = _patient(await handler(s, message, dict(ours)))
@@ -222,6 +257,8 @@ async def _file(request: Request, db: Database, hook: VerifiedHook, message_id: 
                 log_failure(log, "Partner message %s (%s %s) could not be filed", message_id,
                             hook.partner, message["messageType"])
                 status, error = "failed", "internal-error"
+            finally:
+                s.info.pop(INBOUND_MESSAGE_ID, None)
         if error is None:
             await s.execute(_PROCESSED, {"id": message_id})
         else:
@@ -231,6 +268,7 @@ async def _file(request: Request, db: Database, hook: VerifiedHook, message_id: 
     if error is not None:
         log.warning("Partner message %s (%s %s) not filed: %s", message_id, hook.partner,
                     message["messageType"], error)
+    return error
 
 
 async def receive(request: Request, partner: str) -> Response:
@@ -243,7 +281,9 @@ async def receive(request: Request, partner: str) -> Response:
     hook = verify(request.app.state.settings, partner, request.headers, body)
     message = _message(body, partner)
     message_id = await _record(db, hook, message)
-    await _file(request, db, hook, message_id, message)
+    refused = await _file(request, db, hook, message_id, message)
+    if refused is not None and refused in CONFLICTS.get(partner, frozenset()):
+        raise Conflict()
     return Response(status_code=200, headers={"Cache-Control": "no-store"})
 
 
@@ -259,6 +299,11 @@ async def receive_clearinghouse_message(request: Request) -> Response:
 @router.post("/hooks/erx", operation_id="receivePharmacyMessage", include_in_schema=False)
 async def receive_pharmacy_message(request: Request) -> Response:
     return await receive(request, "erx")
+
+
+@router.post("/hooks/lab", operation_id="receiveLabMessage", include_in_schema=False)
+async def receive_lab_message(request: Request) -> Response:
+    return await receive(request, "lab")
 
 
 def register(app: FastAPI, settings: Settings) -> None:

@@ -175,8 +175,9 @@ def test_the_audit_trail_with_break_glass(client: Any, practice: Practice,
                 {"dateFrom": "2026-10-01", "dateTo": "2026-11-20"},           # over 31 days
                 {**window, "outcome": "error"}, {"dateFrom": "2026-11-01"}):  # no dateTo
         assert co.get(f"{API_PREFIX}/audit-events", params=bad).status_code == 422, bad
-    assert client("adm").get(f"{API_PREFIX}/audit-events",
-                             params=window).json()["code"] == "permission-denied"
+    assert client("adm").get(f"{API_PREFIX}/audit-events", params=window).status_code == 200
+    assert client("md").get(f"{API_PREFIX}/audit-events",
+                            params=window).json()["code"] == "permission-denied"
 
 
 def test_another_clinics_audit_events_never_show(client: Any, practice: Practice) -> None:

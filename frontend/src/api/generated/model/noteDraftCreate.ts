@@ -17,7 +17,7 @@
 import type { Id } from './id';
 
 /**
- * Body to draft a note (inventory #110), from a transcription or from dictated text. Send exactly one: `transcriptionId`, or `encounterId` with `dictation`.
+ * Body to draft a note (inventory #110), from a transcription or from dictated text. Send exactly one: `transcriptionId`, or `encounterId` with `dictation`. "Prepare today's note" (D127, as Vimal defined it on 3 Dec) is a draft of **today's** consultation: from the transcription or the dictated text of this visit, with `includeChartHistory: true` adding the patient's chart (recent signed notes, results, medications, diagnoses) as **context only**. Every statement about today comes from today's transcript or dictation; the chart only informs it, and each section cites what it rests on. The doctor reviews, edits and signs it; AI never signs.
  */
 export interface NoteDraftCreate {
   /** The transcription; the draft goes on its encounter. Not with `encounterId` or `dictation`. */
@@ -32,4 +32,6 @@ export interface NoteDraftCreate {
   dictation?: string;
   /** A practice or personal note template (`/note-templates`); the model fills its sections. */
   templateId: Id;
+  /** True to give the model the patient's chart (recent signed notes, results, medications, diagnoses) as context for today's draft (D127). Today's content still comes only from `transcriptionId` or `dictation`, one of which is required as always. Every chart source is read within the caller's own request, through its own module's service, with the caller's permissions, facility scope and restricted-chart check (D37); a source the caller may not read is never read, and each read is audited as `ai`. Needs the `chart-summary` switch as well as `ambient-documentation`. */
+  includeChartHistory?: boolean;
 }

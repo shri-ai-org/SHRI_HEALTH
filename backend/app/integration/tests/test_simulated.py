@@ -1,9 +1,10 @@
-"""The simulated payer and pharmacy (integration/simulated.py): their fixed answers, and that a
-send builds through the module's builder and posts a reply our receivers accept. No database;
+"""The simulated payer, pharmacy and lab (integration/simulated.py): their fixed answers, and that
+a send builds through the module's builder and posts a reply our receivers accept. No database;
 synthetic data only (the names follow the seed's digits rule)."""
 
 import json
 import secrets
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -18,11 +19,14 @@ from app.integration import outbound
 from app.integration.inbound import PartnerMessage
 from app.integration.simulated import (
     SimulatedPartner,
+    lab_result,
+    lab_status,
     payer_answer,
     pharmacy_answer,
     simulated_adapters,
 )
 from app.integration.worker import DeliveryError, OutboundMessage
+from app.modules.eligibility.tests.schema_check import errors
 
 CORRELATION = str(uuid4())
 
@@ -44,9 +48,26 @@ def _settings(**overrides: object) -> Settings:
         "environment": "test", "simulated_partners": True,
         "simulated_partner_callback_url": "http://api.test",
         "hook_secret_clearinghouse": SecretStr(secrets.token_hex(32)),
-        "hook_secret_erx": SecretStr(secrets.token_hex(32))}
+        "hook_secret_erx": SecretStr(secrets.token_hex(32)),
+        "hook_secret_lab": SecretStr(secrets.token_hex(32))}
     values.update(overrides)
     return Settings(**values)  # type: ignore[arg-type]
+
+
+LAB_SCHEMAS = Path(__file__).resolve().parents[4] / "contracts" / "partners" / "lab"
+
+
+def _lab_schema(name: str) -> dict[str, Any]:
+    found: dict[str, Any] = json.loads((LAB_SCHEMAS / name).read_text(encoding="utf-8"))
+    return found
+
+
+def _lab_order(name: str, category: str = "laboratory", loinc: str = "4548-4",
+               control: str = "NW") -> dict[str, Any]:
+    return {"messageType": "LabOrder", "schemaVersion": "1.0", "orderControl": control,
+            "correlationId": CORRELATION, "category": category,
+            "performer": {"code": "SIM-LAB", "name": "Example Reference Laboratory (synthetic)"},
+            "test": {"loinc": loinc, "name": name, "performerTestCode": "SIM-T1"}}
 
 
 def _amounts(reply: dict[str, Any]) -> dict[tuple[str, str], str]:
@@ -92,7 +113,129 @@ def test_the_pharmacy_accepts_or_rejects() -> None:
 
 def test_adapters_exist_only_when_enabled() -> None:
     assert simulated_adapters(Settings(environment="test")) == {}
-    assert set(simulated_adapters(_settings())) == {"simulated-clearinghouse", "simulated-erx"}
+    assert set(simulated_adapters(_settings())) == {"simulated-clearinghouse", "simulated-erx",
+                                                    "simulated-lab"}
+
+
+@pytest.mark.parametrize(("name", "value", "flag"), [
+    ("Hemoglobin A1c", "5.4", "N"),
+    ("Hemoglobin A1c ABNORMAL (synthetic)", "6.4", "H"),
+    ("Hemoglobin A1c CRITICAL (synthetic)", "14.2", "HH"),
+])
+def test_the_lab_answers_a_lab_test_by_its_name(name: str, value: str, flag: str) -> None:
+    request = _lab_order(name)
+    reply = lab_result(request, "SIM-L-0001")
+    assert errors(_lab_schema("lab-result.schema.json"), reply) == []
+    PartnerMessage.model_validate(reply)
+    [result] = reply["report"]["results"]
+    assert (reply["correlationId"], reply["category"], reply["fillerOrderNumber"]) == (
+        CORRELATION, "laboratory", "SIM-L-0001")
+    assert (result["loinc"], result["value"], result["interpretation"]) == (
+        "4548-4", {"value": value, "unit": "%"}, flag)
+    assert result["referenceRange"] == {"low": "4.0", "high": "5.6", "unit": "%"}
+    assert reply["report"]["collectedAt"] < reply["report"]["issuedAt"]
+
+
+def test_an_unknown_test_gets_the_default_analyte() -> None:
+    [result] = lab_result(_lab_order("Ferritin", loinc="2276-4"), "SIM-L-2")["report"]["results"]
+    assert (result["value"], result["interpretation"]) == ({"value": "1.0", "unit": "1"}, "N")
+
+
+@pytest.mark.parametrize("critical", [False, True])
+def test_the_lab_answers_an_imaging_study_with_a_narrative(critical: bool) -> None:
+    name = "Chest X-ray CRITICAL (synthetic)" if critical else "Chest X-ray, two views"
+    reply = lab_result(_lab_order(name, "imaging", "36643-5"), "SIM-R-0001")
+    assert errors(_lab_schema("lab-result.schema.json"), reply) == []
+    [result] = reply["report"]["results"]
+    assert (reply["category"], result["loinc"], "value" in result) == (
+        "imaging", "18782-3", False)
+    assert result.get("interpretation") == ("A" if critical else None)
+    assert reply["report"]["conclusion"].startswith("Critical" if critical else "No acute")
+
+
+def test_the_lab_acknowledges_and_answers_cancels() -> None:
+    received = lab_status(_lab_order("Hemoglobin A1c"), "received", "SIM-L-0001")
+    cancelled = lab_status(_lab_order("Hemoglobin A1c", control="CA"), "cancelled")
+    for reply in (received, cancelled):
+        assert errors(_lab_schema("lab-order-status.schema.json"), reply) == []
+        PartnerMessage.model_validate(reply)
+    assert "fillerOrderNumber" not in cancelled
+
+
+def _lab_message(control: str = "NW") -> OutboundMessage:
+    return OutboundMessage(id=uuid4(), tenant_id=uuid4(), endpoint_id=uuid4(),
+                           adapter="simulated-lab", message_type="ORM^O01",
+                           payload={"orderId": CORRELATION, "orderControl": control},
+                           idempotency_key=None, ordering_key=None, attempts=1,
+                           max_attempts=8, correlation_id=None, partner="lab")
+
+
+async def _lab_send(monkeypatch: pytest.MonkeyPatch, built: dict[str, Any], settings: Settings,
+                    status: int = 200) -> tuple[Any, list[httpx.Request], OutboundMessage]:
+    posted: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        posted.append(request)
+        return httpx.Response(status)
+
+    async def build_order(db: Any, payload: dict[str, Any]) -> dict[str, Any]:
+        assert payload["orderId"] == CORRELATION
+        return built
+
+    monkeypatch.setitem(outbound._BUILDERS, ("lab", "ORM^O01"), build_order)
+    lab = SimulatedPartner(settings, "lab", delay=0,
+                           client=httpx.AsyncClient(transport=httpx.MockTransport(answer)))
+    message = _lab_message(built["orderControl"])
+    try:
+        delivered = await lab.send(message, session=None)  # type: ignore[arg-type]
+    finally:
+        await lab.aclose()  # waits for the replies
+    return delivered, posted, message
+
+
+async def test_the_lab_acknowledges_a_new_order_then_posts_its_result(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = _settings()
+    delivered, posted, message = await _lab_send(monkeypatch, _lab_order("Hemoglobin A1c"),
+                                                 settings)
+    assert delivered.control_id is not None and delivered.control_id.startswith("SIM-LAB-")
+    ack, result = (json.loads(p.read()) for p in posted)
+    assert (ack["status"], result["messageType"]) == ("received", "LabResult")
+    assert result["fillerOrderNumber"] == ack["fillerOrderNumber"]
+    assert ack["fillerOrderNumber"].startswith("SIM-L-")
+    for request, reply in zip(posted, (ack, result), strict=True):
+        assert str(request.url) == "http://api.test/hooks/lab"
+        hook = verify(settings, "lab", Headers(dict(request.headers)), request.read())
+        assert (hook.clinic_id, hook.message_id) == (message.tenant_id, reply["responseId"])
+
+
+async def test_the_lab_answers_a_cancel_with_cancelled_only(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    _, posted, _ = await _lab_send(monkeypatch, _lab_order("Hemoglobin A1c", control="CA"),
+                                   _settings())
+    assert [json.loads(p.read())["status"] for p in posted] == ["cancelled"]
+
+
+async def test_no_result_follows_an_acknowledgement_we_refused(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    _, posted, _ = await _lab_send(monkeypatch, _lab_order("Hemoglobin A1c"), _settings(),
+                                   status=409)
+    assert [json.loads(p.read())["messageType"] for p in posted] == ["LabOrderStatus"]
+
+
+async def test_the_lab_posts_nothing_without_its_hook_secret(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    delivered, posted, _ = await _lab_send(monkeypatch, _lab_order("Hemoglobin A1c"),
+                                           _settings(hook_secret_lab=None))
+    assert delivered.control_id is not None  # the order itself is still sent
+    assert posted == []
+
+
+async def test_anything_not_a_lab_order_is_a_permanent_failure(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(DeliveryError) as refused:
+        await _lab_send(monkeypatch, _lab_order("x") | {"messageType": "NewRx"}, _settings())
+    assert (refused.value.code, refused.value.permanent) == ("invalid-message", True)
 
 
 def _message(message_type: str) -> OutboundMessage:

@@ -37,4 +37,10 @@ export interface ChartAnswerStatement {
      * @maxItems 20
      */
   sources: AiSourceLink[];
+  /**
+     * For `medication-concerns` and `care-gaps`: the fixed rule whose result this statement explains (D99, D127), as in the rule's own response.
+     * @maxLength 64
+     * @pattern ^[a-z0-9][a-z0-9-]{1,63}$
+     */
+  ruleId?: string;
 }

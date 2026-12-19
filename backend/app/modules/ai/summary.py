@@ -42,6 +42,7 @@ from app.db.models.enums import AIConfidence, AIFeature, AIRequestStatus
 from . import budget
 from .model_client import ModelClient, ModelError, ModelReply
 from .output import DROP, prune
+from .prompts import system_message
 from .repository import AIRepository, RequestRecord, SuggestionRecord
 from .schemas import PIPELINE_VERSION, PromptRef, SourceRef
 from .service import BudgetReached, ModelUnavailable, OutputRejected, parse
@@ -163,7 +164,7 @@ def render(request: SummaryRequest) -> list[dict[str, str]]:
              "Chart:\n" + (lines or "(nothing recorded)"),
              "Not available: " + "; ".join(request.chart.unavailable) + "."
              if request.chart.unavailable else ""]
-    return [{"role": "system", "content": PROMPT.template},
+    return [system_message(PROMPT.template),
             {"role": "user", "content": "\n".join(p for p in parts if p)}]
 
 
