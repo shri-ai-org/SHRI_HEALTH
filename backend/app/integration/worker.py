@@ -209,6 +209,7 @@ def adapters(settings: Settings) -> dict[str, Adapter]:
     pharmacy and lab, when enabled (simulated.py; never in production), and the email sender,
     when it has somewhere to send (mail.py: Brevo for the team's addresses, Mailpit for the
     rest)."""
+    from app.integration import portal_invitation_email  # noqa: F401 (registers its builder)
     from app.integration.mail import email_adapters  # both build on this module
     from app.integration.simulated import simulated_adapters
 
