@@ -140,8 +140,9 @@ def test_a_translation_carries_our_codes_and_only_its_requester_reads_it(
     body = got.json()
     # The model's code is never used: E11 comes from our ICD-10-CM table.
     assert body["filter"]["conditions"][0]["code"].startswith("E11")
+    # "on amoxicillin" is read by the rules (#635 0.1): active medicines only.
     assert body["filter"]["medications"] == [
-        {"code": "723", "display": "amoxicillin", "activeOnly": False}]
+        {"code": "723", "display": "amoxicillin", "activeOnly": True}]
     assert body["unmapped"] == [
         {"term": "seen by Dr. Quillfeather401 (not understood)", "kind": "other"}]
     assert body["aiGenerated"] is True and body["generatedBy"]["modelName"]

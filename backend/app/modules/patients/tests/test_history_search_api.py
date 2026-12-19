@@ -236,3 +236,81 @@ def test_the_audit_reason_stays_within_the_row(client: Client) -> None:
     assert len(long) <= AUDIT_REASON and long.endswith("[truncated]")
     assert audit_reason({"conditions": [{"code": "E11"}], "labs": []}) == (
         '{"conditions":[{"code":"E11"}]}')
+
+
+@dataclass
+class ByMedicine(FakeBackend):
+    """Each ingredient's own matches (a medicine class runs one search per ingredient)."""
+    on: dict[str, list[UUID]] = field(default_factory=dict)
+
+    async def search(self, db: Any, f: schemas.HistorySearchFilter, *, user: Any, limit: int,
+                     offset: int) -> HistoryFound:
+        self.calls.append((limit, offset))
+        found = self.on.get(f.medications[0].code, [])
+        return HistoryFound(len(found), tuple(found[offset:offset + limit]),
+                            {"medications": [{"code": m.code} for m in f.medications]})
+
+
+def test_a_medicine_class_matches_any_of_its_ingredients_in_name_order(
+        client: Client, mounted: FastAPI, world: World) -> None:
+    module = importlib.import_module("app.modules.patients.history_search_api")
+    a, b, c = (_registered(client, n) for n in (3, 1, 2))   # Testfamily304, 104, 204
+    backend = ByMedicine(on={"83367": [a, b], "301542": [b, c], "36567": []})
+    mounted.dependency_overrides[module.backend] = lambda: backend
+    statins = {"filter": {"medications": [{
+        "code": "83367", "display": "statins", "activeOnly": True,
+        "anyOf": [{"code": "83367", "display": "atorvastatin"},
+                  {"code": "301542", "display": "rosuvastatin"},
+                  {"code": "36567", "display": "simvastatin"}]}]}}
+    found = client("md").post(URL, json=statins | {"limit": 2})
+    assert found.status_code == 200, found.text
+    page = found.json()
+    # Each patient once, by family name (104, 204, 304), counted once.
+    assert page["count"] == 3 and [i["id"] for i in page["items"]] == [str(b), str(c)]
+    rest = client("md").post(URL, json=statins | {"limit": 2, "cursor": page["nextCursor"]})
+    assert [i["id"] for i in rest.json()["items"]] == [str(a)]
+    # The audit names the page's patients and every ingredient searched.
+    assert world.audited[-1] == [a]
+    assert "\"medicationAnyOf\":[\"301542\",\"36567\",\"83367\"]" in str(world.details[-1][1])
+
+
+def test_too_many_class_combinations_are_refused(client: Client) -> None:
+    def cls(base: int) -> dict[str, Any]:
+        return {"code": str(base), "anyOf": [{"code": str(base + i)} for i in range(5)]}
+    many = {"filter": {"medications": [cls(100), cls(200)]}}   # 25 searches > 24
+    refused = client("md").post(URL, json=many)
+    assert refused.status_code == 422 and problem_code(refused) == "business-rule-violation"
+    one = {"filter": {"medications": [{"code": "100", "anyOf": [{"code": "100"}]}]}}
+    assert client("md").post(URL, json=one).status_code == 422   # a class has two or more
+
+
+@dataclass
+class ByCondition(FakeBackend):
+    """Each filter's first condition's own matches."""
+    on: dict[str, list[UUID]] = field(default_factory=dict)
+    seen: list[tuple[list[str], int | None]] = field(default_factory=list)
+
+    async def search(self, db: Any, f: schemas.HistorySearchFilter, *, user: Any, limit: int,
+                     offset: int) -> HistoryFound:
+        self.seen.append(([c.code for c in f.conditions], f.age_from))
+        found = self.on.get(f.conditions[0].code, [])
+        return HistoryFound(len(found), tuple(found[offset:offset + limit]), {})
+
+
+def test_an_or_alternative_joins_its_matches_with_the_filters_age(
+        client: Client, mounted: FastAPI) -> None:
+    module = importlib.import_module("app.modules.patients.history_search_api")
+    a, b = (_registered(client, n) for n in (5, 6))
+    backend = ByCondition(on={"E11": [a], "E11.65": [a, b]})
+    mounted.dependency_overrides[module.backend] = lambda: backend
+    body = {"filter": {"conditions": [{"code": "E11"}],
+                       "labs": [{"code": "4548-4", "comparator": "ge", "value": "9",
+                                 "unit": "%", "latestOnly": True}],
+                       "ageFrom": 40,
+                       "anyOf": [{"conditions": [{"code": "E11.65"}]}]}}
+    found = client("md").post(URL, json=body)
+    assert found.status_code == 200, found.text
+    assert found.json()["count"] == 2
+    assert {i["id"] for i in found.json()["items"]} == {str(a), str(b)}
+    # The alternative ran on its own diagnoses, with the filter's age.
+    assert (["E11.65"], 40) in backend.seen and (["E11"], 40) in backend.seen
