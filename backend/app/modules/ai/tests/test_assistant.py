@@ -88,3 +88,46 @@ def test_a_patient_no_longer_readable_is_left_out_of_a_stored_block() -> None:
         {"cells": ["10:00"], "_patient": str(LINDA)}]}
     shown = a._public(block, lambda p: p == str(ROBERT))
     assert shown is not None and shown["rows"] == [{"cells": ["09:00"]}]
+
+
+def test_care_gaps_today_lists_open_gaps_with_due_dates_and_leaves_out_closed_charts() -> None:
+    import asyncio
+
+    from app.core.errors import Forbidden
+    hidden = uuid4()
+    gaps = {ROBERT: [{"title": "Diabetic eye exam", "status": "overdue",
+                      "nextDueDate": "2026-10-01"},
+                     {"title": "Influenza vaccine", "status": "met"}],
+            LINDA: [{"title": "Mammogram", "status": "due", "nextDueDate": "2027-01-10"}]}
+
+    async def reader(db: object, user: object, patient_id: object) -> dict[str, object]:
+        if patient_id == hidden:
+            raise Forbidden("restricted")
+        return {"gaps": gaps[patient_id]}   # type: ignore[index]
+
+    visits = (*VISITS, a.Visit(uuid4(), hidden, "Restricted Person",
+                               dt.datetime(2026, 12, 15, 18, 0, tzinfo=UTC), "10:00",
+                               "Follow-up", "booked"))
+    out, unavailable = asyncio.run(a.gaps_today(None, None, visits, reader))  # type: ignore[arg-type]
+    text, table = out
+    assert "2 open care gaps among today's 3 patients" in text["text"]
+    assert table["columns"] == ["Patient", "Care gap", "Status", "Due"]
+    # Overdue first; a met gap is not listed; the closed chart is counted, never named.
+    assert [r["cells"] for r in table["rows"]] == [
+        ["Robert Miller", "Diabetic eye exam", "overdue", "2026-10-01"],
+        ["Linda Thompson", "Mammogram", "due", "2027-01-10"]]
+    assert table["rows"][0]["link"] == {"resourceType": "Patient", "resourceId": str(ROBERT)}
+    assert table["rows"][0]["_patient"] == str(ROBERT)
+    assert unavailable == ["1 chart you can't open"]
+    assert "Restricted Person" not in str(out)
+
+
+def test_no_gaps_today_says_so_and_offers_questions() -> None:
+    import asyncio
+
+    async def reader(db: object, user: object, patient_id: object) -> dict[str, object]:
+        return {"gaps": [{"title": "Mammogram", "status": "met"}]}
+
+    out, _ = asyncio.run(a.gaps_today(None, None, VISITS, reader))  # type: ignore[arg-type]
+    assert out[0]["text"] == "No overdue or due care gaps among today's 2 patients."
+    assert out[1]["type"] == "list" and len(out[1]["items"]) == 3
