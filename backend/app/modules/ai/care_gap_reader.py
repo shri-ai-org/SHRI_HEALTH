@@ -17,9 +17,11 @@ what the contract says that operation does, as the asker:
 - ``problems:read`` (the operation's own permission, for the Conditions that put the patient in
   scope) is checked by rule_lines.reader before this is called;
 - **the facility rule** (SECURITY_MODEL §5.1, D37): a gap that cites a record made on a visit at
-  a facility that isn't the user's, or that counts the patient's visits (``vital-each-visit``)
-  while the patient has a visit at such a facility, is left out too, and the list is partial.
-  A record with no visit is the patient's own and counts clinic-wide.
+  a facility that isn't the user's is left out too, and the list is partial. So is a gap whose
+  status may rest on records it doesn't cite, while the patient has a visit at such a facility:
+  one that counts the patient's visits (``vital-each-visit``), and an ``unknown`` one (a
+  matching record with no readable date, which ``admin.care_gaps()`` doesn't cite). A record
+  with no visit is the patient's own and counts clinic-wide.
 
 ``visible_gaps`` is the one list every caller uses: ``listCareGaps`` here, the Copilot's rule
 lines and today's care gaps through it, and the visit workspace's open-care-gaps count.
@@ -78,8 +80,11 @@ async def visible_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID
     facilities = sorted(user.facility_ids)
     cited = {r.resource_id for g in kept for r in (*g.evidence, *g.population_evidence)}
     outside = await care_gap_repository.records_outside(db, sorted(cited), facilities)
-    counts_visits = [g for g in kept if "vital-each-visit" in RULE_KINDS.get(g.rule_code, ())]
-    elsewhere = bool(counts_visits) and await care_gap_repository.visit_elsewhere(
+    def uncited(g: db_care_gaps.CareGap) -> bool:
+        """Whether the gap's status may rest on records it doesn't cite."""
+        return g.status == "unknown" or "vital-each-visit" in RULE_KINDS.get(g.rule_code, ())
+
+    elsewhere = any(uncited(g) for g in kept) and await care_gap_repository.visit_elsewhere(
         db, patient_id, facilities)
 
     def shown(g: db_care_gaps.CareGap) -> bool:
@@ -87,7 +92,7 @@ async def visible_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID
         if any(r.resource_type not in care_gap_repository.VISIT_BOUND
                or r.resource_id in outside for r in refs):
             return False
-        return not (elsewhere and "vital-each-visit" in RULE_KINDS.get(g.rule_code, ()))
+        return not (elsewhere and uncited(g))
 
     kept = [g for g in kept if shown(g)]
     return kept, len(kept) < len(found)

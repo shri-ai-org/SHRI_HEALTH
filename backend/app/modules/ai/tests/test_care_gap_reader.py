@@ -120,6 +120,20 @@ async def test_a_gap_that_counts_visits_is_shown_only_without_a_visit_elsewhere(
     assert bool(listed["gaps"]) is shown and listed["partial"] is (not shown)
 
 
+@pytest.mark.parametrize("visit_there,shown", [(False, True), (True, False)])
+async def test_an_unknown_gap_is_shown_only_without_a_visit_elsewhere(
+        chart: dict[str, Any], visit_there: bool, shown: bool) -> None:
+    """``unknown`` rests on a matching record with no readable date, which the function doesn't
+    cite, so the gap can't say where that record was made."""
+    chart["gaps"] = [gap("diabetes-eye-exam", status="unknown"),
+                     gap("diabetes-foot-exam", evidence=(EYE_EXAM,))]
+    chart["visit_there"] = visit_there
+    listed = await care_gap_reader.list_care_gaps(None, DOCTOR, PATIENT)  # type: ignore[arg-type]
+    assert [g["ruleId"] for g in listed["gaps"]] == (
+        ["diabetes-foot-exam", "diabetes-eye-exam"] if shown else ["diabetes-foot-exam"])
+    assert listed["partial"] is (not shown)
+
+
 async def test_a_record_type_the_reader_does_not_know_is_never_shown(
         chart: dict[str, Any]) -> None:
     chart["gaps"] = [gap("diabetes-eye-exam", evidence=(EYE_EXAM,), kind="DiagnosticReport")]
