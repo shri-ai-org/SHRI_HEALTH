@@ -59,7 +59,7 @@ async def _problems(db: AsyncSession, patient_id: UUID) -> list[history_schemas.
 
 async def _care_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> int | None:
     """Open (due or overdue) care gaps, from care_gap_reader's one list (the rules whose records
-    the user may read, under the facility rule); None when the role reads none of them."""
+    the user may read, over the whole chart, D138); None when the role reads none of them."""
     if not user.can("problems:read") or not any(
             care_gap_reader.readable(user, code) for code in care_gap_reader.RULE_KINDS):
         return None
