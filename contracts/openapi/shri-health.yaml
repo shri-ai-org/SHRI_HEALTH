@@ -93,6 +93,9 @@ tags:
   description: Patient portal, under /portal (P1; D83-D89). The patient comes from the portal session, never the request;
     each operation keeps its owning module's x-owner.
   x-owner: vimal
+- name: imaging
+  description: Imaging studies (DICOM) on the chart, their import, and the DICOMweb proxy the viewer reads (D132).
+  x-owner: vimal
 paths:
   /auth/login:
     $ref: 'modules/platform.yaml#/paths/~1auth~1login'
@@ -104,6 +107,10 @@ paths:
     $ref: 'modules/platform.yaml#/paths/~1auth~1logout'
   /auth/session:
     $ref: 'modules/platform.yaml#/paths/~1auth~1session'
+  /auth/password-help:
+    $ref: 'modules/platform.yaml#/paths/~1auth~1password-help'
+  /auth/password-help/status:
+    $ref: 'modules/platform.yaml#/paths/~1auth~1password-help~1status'
   /me:
     $ref: 'modules/platform.yaml#/paths/~1me'
   /events/stream:
@@ -126,6 +133,12 @@ paths:
     $ref: 'modules/platform.yaml#/paths/~1roles'
   /users:
     $ref: 'modules/platform.yaml#/paths/~1users'
+  /password-reset-requests:
+    $ref: 'modules/platform.yaml#/paths/~1password-reset-requests'
+  /password-reset-requests/{resetRequestId}/approve:
+    $ref: 'modules/platform.yaml#/paths/~1password-reset-requests~1{resetRequestId}~1approve'
+  /password-reset-requests/{resetRequestId}/decline:
+    $ref: 'modules/platform.yaml#/paths/~1password-reset-requests~1{resetRequestId}~1decline'
   /audit-events:
     $ref: 'modules/platform.yaml#/paths/~1audit-events'
   /integration-messages:
@@ -142,6 +155,8 @@ paths:
     $ref: 'modules/files.yaml#/paths/~1files~1{fileId}~1content'
   /patients/search:
     $ref: 'modules/patients.yaml#/paths/~1patients~1search'
+  /patients/history-search:
+    $ref: 'modules/patients.yaml#/paths/~1patients~1history-search'
   /patients:
     $ref: 'modules/patients.yaml#/paths/~1patients'
   /patients/{patientId}:
@@ -230,6 +245,12 @@ paths:
     $ref: 'modules/scheduling.yaml#/paths/~1appointments~1{appointmentId}~1reschedule'
   /appointments/{appointmentId}/undo-check-in:
     $ref: 'modules/scheduling.yaml#/paths/~1appointments~1{appointmentId}~1undo-check-in'
+  /appointments/{appointmentId}/video-visit:
+    $ref: 'modules/scheduling.yaml#/paths/~1appointments~1{appointmentId}~1video-visit'
+  /video-visits/{videoVisitId}/join:
+    $ref: 'modules/scheduling.yaml#/paths/~1video-visits~1{videoVisitId}~1join'
+  /video-visits/{videoVisitId}/end:
+    $ref: 'modules/scheduling.yaml#/paths/~1video-visits~1{videoVisitId}~1end'
   /eligibility-checks:
     $ref: 'modules/eligibility.yaml#/paths/~1eligibility-checks'
   /eligibility-checks/{eligibilityCheckId}:
@@ -250,6 +271,16 @@ paths:
     $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1follow-up~1decline'
   /encounters/{encounterId}/follow-up/withdraw:
     $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1follow-up~1withdraw'
+  /encounters/{encounterId}/follow-up/book:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1follow-up~1book'
+  /encounters/{encounterId}/workspace:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1workspace'
+  /encounters/{encounterId}/start-consultation:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1start-consultation'
+  /encounters/{encounterId}/wrap-up:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1wrap-up'
+  /encounters/{encounterId}/sign-and-finish:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1sign-and-finish'
   /encounters/{encounterId}/entered-in-error:
     $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1entered-in-error'
   /encounters/{encounterId}/vitals:
@@ -280,6 +311,10 @@ paths:
     $ref: 'modules/encounters.yaml#/paths/~1notes~1{noteId}~1versions'
   /notes/{noteId}/entered-in-error:
     $ref: 'modules/encounters.yaml#/paths/~1notes~1{noteId}~1entered-in-error'
+  /me/todo-notes:
+    $ref: 'modules/inbox.yaml#/paths/~1me~1todo-notes'
+  /me/todo-notes/{todoNoteId}:
+    $ref: 'modules/inbox.yaml#/paths/~1me~1todo-notes~1{todoNoteId}'
   /me/favorites:
     $ref: 'modules/encounters.yaml#/paths/~1me~1favorites'
   /encounters/{encounterId}/after-visit-summary:
@@ -290,8 +325,28 @@ paths:
     $ref: 'modules/encounters.yaml#/paths/~1cosign-rules'
   /cosign-rules/{cosignRuleId}:
     $ref: 'modules/encounters.yaml#/paths/~1cosign-rules~1{cosignRuleId}'
+  /patients/{patientId}/notes:
+    $ref: 'modules/encounters.yaml#/paths/~1patients~1{patientId}~1notes'
+  /patients/{patientId}/flowsheet-entries:
+    $ref: 'modules/encounters.yaml#/paths/~1patients~1{patientId}~1flowsheet-entries'
+  /encounters/{encounterId}/flowsheet-entries:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1flowsheet-entries'
+  /flowsheet-entries/{entryId}/entered-in-error:
+    $ref: 'modules/encounters.yaml#/paths/~1flowsheet-entries~1{entryId}~1entered-in-error'
+  /flowsheet-entries/{entryId}/correct:
+    $ref: 'modules/encounters.yaml#/paths/~1flowsheet-entries~1{entryId}~1correct'
+  /flowsheet-entries/{entryId}/verify:
+    $ref: 'modules/encounters.yaml#/paths/~1flowsheet-entries~1{entryId}~1verify'
+  /encounters/{encounterId}/neuro-checks:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1neuro-checks'
+  /encounters/{encounterId}/neuro-checks/stop:
+    $ref: 'modules/encounters.yaml#/paths/~1encounters~1{encounterId}~1neuro-checks~1stop'
+  /flowsheet-warnings/{warningId}/acknowledge:
+    $ref: 'modules/encounters.yaml#/paths/~1flowsheet-warnings~1{warningId}~1acknowledge'
   /patients/{patientId}/timeline:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1timeline'
+  /patients/{patientId}/care-gaps:
+    $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1care-gaps'
   /patients/{patientId}/problems:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1problems'
   /patients/{patientId}/problems/{problemId}:
@@ -318,6 +373,48 @@ paths:
     $ref: 'modules/orders.yaml#/paths/~1referrals'
   /referrals/{referralId}/status:
     $ref: 'modules/orders.yaml#/paths/~1referrals~1{referralId}~1status'
+  /order-sets:
+    $ref: 'modules/orders.yaml#/paths/~1order-sets'
+  /order-sets/{orderSetId}:
+    $ref: 'modules/orders.yaml#/paths/~1order-sets~1{orderSetId}'
+  /order-sets/{orderSetId}/apply:
+    $ref: 'modules/orders.yaml#/paths/~1order-sets~1{orderSetId}~1apply'
+  /order-batches/{orderBatchId}:
+    $ref: 'modules/orders.yaml#/paths/~1order-batches~1{orderBatchId}'
+  /order-batches/{orderBatchId}/sign-and-send:
+    $ref: 'modules/orders.yaml#/paths/~1order-batches~1{orderBatchId}~1sign-and-send'
+  /orderables:
+    $ref: 'modules/orders.yaml#/paths/~1orderables'
+  /nurse-communications:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications'
+  /nurse-communications/{nurseCommunicationId}:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}'
+  /patients/{patientId}/nurse-communications:
+    $ref: 'modules/orders.yaml#/paths/~1patients~1{patientId}~1nurse-communications'
+  /nurse-communications/{nurseCommunicationId}/complete:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}~1complete'
+  /nurse-communications/{nurseCommunicationId}/cancel:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}~1cancel'
+  /nurse-communications/{nurseCommunicationId}/entered-in-error:
+    $ref: 'modules/orders.yaml#/paths/~1nurse-communications~1{nurseCommunicationId}~1entered-in-error'
+  /patients/{patientId}/results-comparison:
+    $ref: 'modules/orders.yaml#/paths/~1patients~1{patientId}~1results-comparison'
+  /patients/{patientId}/imaging-studies:
+    $ref: 'modules/imaging.yaml#/paths/~1patients~1{patientId}~1imaging-studies'
+  /patients/{patientId}/imaging-study-imports:
+    $ref: 'modules/imaging.yaml#/paths/~1patients~1{patientId}~1imaging-study-imports'
+  /imaging-studies/{imagingStudyId}:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}'
+  /imaging-studies/{imagingStudyId}/entered-in-error:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1entered-in-error'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies~1{studyInstanceUid}~1series'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/metadata:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies~1{studyInstanceUid}~1series~1{seriesInstanceUid}~1metadata'
+  /imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/instances/{sopInstanceUid}/frames/{frameList}:
+    $ref: 'modules/imaging.yaml#/paths/~1imaging-studies~1{imagingStudyId}~1dicomweb~1studies~1{studyInstanceUid}~1series~1{seriesInstanceUid}~1instances~1{sopInstanceUid}~1frames~1{frameList}'
   /patients/{patientId}/allergies:
     $ref: 'modules/history.yaml#/paths/~1patients~1{patientId}~1allergies'
   /patients/{patientId}/allergies/{allergyId}:
@@ -348,6 +445,14 @@ paths:
     $ref: 'modules/ai.yaml#/paths/~1ai~1chart-summaries'
   /ai/chart-summaries/{chartSummaryId}:
     $ref: 'modules/ai.yaml#/paths/~1ai~1chart-summaries~1{chartSummaryId}'
+  /ai/assistant-questions:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1assistant-questions'
+  /ai/assistant-answers/{assistantAnswerId}:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1assistant-answers~1{assistantAnswerId}'
+  /ai/history-search-translations:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1history-search-translations'
+  /ai/history-search-translations/{translationId}:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1history-search-translations~1{translationId}'
   /ai/chart-questions:
     $ref: 'modules/ai.yaml#/paths/~1ai~1chart-questions'
   /ai/chart-answers/{chartAnswerId}:
@@ -368,6 +473,10 @@ paths:
     $ref: 'modules/ai.yaml#/paths/~1ai~1visit-summaries~1{visitSummaryId}'
   /ai/visit-summaries/{visitSummaryId}/decision:
     $ref: 'modules/ai.yaml#/paths/~1ai~1visit-summaries~1{visitSummaryId}~1decision'
+  /ai/flowsheet-summaries:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1flowsheet-summaries'
+  /ai/flowsheet-summaries/{flowsheetSummaryId}:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1flowsheet-summaries~1{flowsheetSummaryId}'
   /ai/coding-suggestions:
     $ref: 'modules/ai.yaml#/paths/~1ai~1coding-suggestions'
   /ai/coding-suggestions/{codingSuggestionId}:
@@ -378,6 +487,12 @@ paths:
     $ref: 'modules/ai.yaml#/paths/~1ai~1suggestions~1{suggestionId}~1decision'
   /ai-settings:
     $ref: 'modules/ai.yaml#/paths/~1ai-settings'
+  /ai/imaging-analyses:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1imaging-analyses'
+  /ai/imaging-analyses/{imagingAnalysisId}:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1imaging-analyses~1{imagingAnalysisId}'
+  /ai/imaging-analyses/{imagingAnalysisId}/acknowledge:
+    $ref: 'modules/ai.yaml#/paths/~1ai~1imaging-analyses~1{imagingAnalysisId}~1acknowledge'
   /facilities:
     $ref: 'modules/practice-setup.yaml#/paths/~1facilities'
   /facilities/{facilityId}:
@@ -432,6 +547,8 @@ paths:
     $ref: 'modules/medications.yaml#/paths/~1pharmacies'
   /patients/{patientId}/medications:
     $ref: 'modules/medications.yaml#/paths/~1patients~1{patientId}~1medications'
+  /patients/{patientId}/medication-alerts:
+    $ref: 'modules/medications.yaml#/paths/~1patients~1{patientId}~1medication-alerts'
   /encounters/{encounterId}/prescriptions:
     $ref: 'modules/medications.yaml#/paths/~1encounters~1{encounterId}~1prescriptions'
   /prescriptions:
@@ -480,6 +597,10 @@ paths:
     $ref: 'modules/portal.yaml#/paths/~1portal~1auth~1logout'
   /portal/enrollments:
     $ref: 'modules/portal.yaml#/paths/~1portal~1enrollments'
+  /portal/password-help:
+    $ref: 'modules/portal.yaml#/paths/~1portal~1password-help'
+  /portal/password-help/status:
+    $ref: 'modules/portal.yaml#/paths/~1portal~1password-help~1status'
   /portal/auth/demo-sign-in:
     $ref: 'modules/portal.yaml#/paths/~1portal~1auth~1demo-sign-in'
   /portal/me:
@@ -494,6 +615,8 @@ paths:
     $ref: 'modules/portal.yaml#/paths/~1portal~1me~1appointments~1{appointmentId}~1cancel'
   /portal/me/appointments/{appointmentId}/reschedule:
     $ref: 'modules/portal.yaml#/paths/~1portal~1me~1appointments~1{appointmentId}~1reschedule'
+  /portal/me/appointments/{appointmentId}/video-visit/join:
+    $ref: 'modules/portal.yaml#/paths/~1portal~1me~1appointments~1{appointmentId}~1video-visit~1join'
   /portal/booking/facilities:
     $ref: 'modules/portal.yaml#/paths/~1portal~1booking~1facilities'
   /portal/booking/appointment-types:
@@ -685,6 +808,10 @@ components:
       $ref: 'components/examples/ProblemInvalidCursor.yaml'
     ProblemPatientMerged:
       $ref: 'components/examples/ProblemPatientMerged.yaml'
+    ProblemPatientMismatch:
+      $ref: 'components/examples/ProblemPatientMismatch.yaml'
+    ProblemDuplicateStudy:
+      $ref: 'components/examples/ProblemDuplicateStudy.yaml'
     ProblemBreakGlassRequired:
       $ref: 'components/examples/ProblemBreakGlassRequired.yaml'
     ProblemConflictPossibleDuplicate:

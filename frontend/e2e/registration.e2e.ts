@@ -12,7 +12,7 @@ async function fillPatient(page: Page, family: string, born: string) {
   await page.goto('/patients/new')
   await page.getByLabel('First name').fill('Ana')
   await page.getByLabel('Last name').fill(family)
-  await page.getByLabel('Date of birth').fill(born)
+  await page.getByRole('textbox', { name: 'Date of birth' }).fill(born)
 }
 
 test('registers a patient, shows the new MRN and opens the chart', async ({ page }) => {

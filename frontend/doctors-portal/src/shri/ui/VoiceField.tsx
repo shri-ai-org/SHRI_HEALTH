@@ -28,10 +28,39 @@
  * listens. The words still being heard show faintly under it, and each phrase
  * joins the end of the text once it is settled — so the doctor's own typing is
  * never written over.
+ *
+ * `mic` (D126) says which rule shows the mic:
+ *   ai   — the default, as above: a form's mic shows with the clinic's AI on.
+ *   flag — a field that gained its mic for D126. It shows only in a build with
+ *          VITE_FEATURE_DICTATION_FIELDS=on (demo and development, until Q37);
+ *          without it the field is exactly what it was (`box` as given, or
+ *          the box without a mic). With it, the words go in AT THE CURSOR,
+ *          the take stops when focus leaves the field, "no speech" is said,
+ *          and a screen reader hears when it listens and when words land.
+ *          `box` keeps a screen's own input or textarea (a single line or
+ *          many) and its look; the mic sits beside it.
+ *   none — never a mic (D126: no mic on any prescription field).
+ * Nothing is stored or sent by the box itself: the words go only into the field.
  */
 
 import { Loader, Mic, MicOff, PenLine, Square } from 'lucide-react'
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import {
+  cloneElement,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FocusEvent,
+  type InputHTMLAttributes,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+  type SyntheticEvent,
+  type Ref,
+  type TextareaHTMLAttributes,
+} from 'react'
 
 import type { ConfidenceBand } from '@/atlas/confidence'
 import { tidyText } from '@/data/abbreviations'
@@ -45,10 +74,11 @@ import { useUI } from '@/store/ui'
 import { cn } from '../lib/cn'
 import { STREAM_MODEL } from '../logic/asrStream'
 import { dictationWhy, useVoiceArbiter, type DictationPhase, type DictationRun, type DictationState } from '../logic/dictation'
+import { dictationFieldsOn, insertSpoken } from '../logic/dictationFields'
 import { useVoiceEngine } from '../logic/voiceEngine'
 import { useAiActive } from '../state/ai'
 
-import { TextArea } from './forms'
+import { TextArea, TextInput } from './forms'
 import { useTypewriter } from '../logic/typewriter'
 import { ConfidenceMark, Diamond, Icon, Pill, RoundButton } from './primitives'
 
@@ -77,7 +107,21 @@ function asSentence(existing: string, spoken: string): string {
   return `${a}${/[.!?]$/.test(a) ? '' : '.'} ${b}`
 }
 
-export function VoiceField({
+/** A screen's own box that a D126 mic sits beside (`mic="flag"`). */
+type OwnBox = ReactElement<(InputHTMLAttributes<HTMLInputElement> | TextareaHTMLAttributes<HTMLTextAreaElement>) & { ref?: Ref<HTMLInputElement | HTMLTextAreaElement> }>
+
+/** Said in the field when a take ends with nothing heard. */
+export const NO_SPEECH = 'No speech was heard. Press the microphone and speak, or type instead.'
+
+type VoiceFieldProps = Parameters<typeof VoiceFieldBody>[0]
+
+export function VoiceField(props: VoiceFieldProps) {
+  // D126: without the flag, a field that gained its mic for D126 is exactly what it was.
+  if (props.mic === 'flag' && !dictationFieldsOn()) return props.box ?? <VoiceFieldBody {...props} mic="none" />
+  return <VoiceFieldBody {...props} />
+}
+
+function VoiceFieldBody({
   id,
   label,
   layout = 'field',
@@ -100,6 +144,10 @@ export function VoiceField({
   labelExtra,
   tidy = true,
   handle,
+  mic = 'ai',
+  box,
+  singleLine = false,
+  maxLength,
 }: {
   id: string
   /** The field's name — its visible label, or (layout `note`) the box's accessible name. */
@@ -133,8 +181,18 @@ export function VoiceField({
   /** AI-104 tidy-up under a field with text (layout `field` only). */
   tidy?: boolean
   handle?: Ref<VoiceFieldHandle>
+  /** Which rule shows the mic (D126; see the top of this file). */
+  mic?: 'ai' | 'flag' | 'none'
+  /** `mic="flag"`: the screen's own input or textarea, kept as it is; its label stays the screen's (`label` names the mic). */
+  box?: OwnBox
+  /** One line (an input) instead of a textarea, for the box drawn here. */
+  singleLine?: boolean
+  /** The most characters the field holds; spoken words past it are left out, and the field says so. */
+  maxLength?: number
 }) {
   const note = layout === 'note'
+  /** A field that gained its mic for D126 (the flag is on, or `VoiceField` would not have drawn this). */
+  const d126 = mic === 'flag'
   const aiActive = useAiActive()
   const recordDisposition = useAI((s) => s.record)
   const openExplain = useUI((s) => s.openExplain)
@@ -145,7 +203,16 @@ export function VoiceField({
   /** What was in the box when recording started. Non-null exactly while a take is open. */
   const base = useRef<string | null>(null)
   const valueRef = useRef(value)
-  const boxRef = useRef<HTMLTextAreaElement>(null)
+  const boxRef = useRef<HTMLTextAreaElement | HTMLInputElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  /** D126: where the cursor was in the box (the last selection seen), and where this take's words go. */
+  const caret = useRef<number | null>(null)
+  const insertAt = useRef(0)
+  /** D126: "no speech" or "didn't fit", said under the box until the next take or keystroke. */
+  const [fieldNotice, setFieldNotice] = useState<string | null>(null)
+  /** D126: what a screen reader hears — listening, and words landing. */
+  const [announce, setAnnounce] = useState('')
+  const max = maxLength ?? box?.props.maxLength
   const [dictatedMeta, setDictatedMeta] = useState<DictatedMeta | null>(null)
   /** The doctor's own change since the last take landed. */
   const [edited, setEdited] = useState(false)
@@ -161,6 +228,31 @@ export function VoiceField({
     const was = base.current
     base.current = null
     if (was === null) return
+    if (d126) {
+      // D126: the words go in at the cursor, as plain editable text; the doctor reviews them.
+      const spoken = run.text.trim()
+      const put = insertSpoken(was, insertAt.current, spoken, max)
+      if (put.text !== was) {
+        onChange(put.text, 'dictation')
+        const meta: DictatedMeta = { text: put.text, model: run.model, band: run.band, confidence: run.confidence, scored: run.scored, words: spoken.split(/\s+/).length }
+        setDictatedMeta(meta)
+        onDictated?.(meta)
+        setAnnounce(`Dictation added to ${label.toLowerCase()}. Review it before you save.`)
+      } else if (valueRef.current !== was) {
+        onChange(was)
+      }
+      if (put.clipped) setFieldNotice(`Some words didn’t fit: this field holds up to ${max!.toLocaleString('en-US')} characters.`)
+      else if (spoken === '' && !run.notice) setFieldNotice(NO_SPEECH)
+      if (spoken === '') setAnnounce('')
+      caret.current = put.end
+      window.setTimeout(() => {
+        const el = boxRef.current
+        if (!el || !wrapRef.current?.contains(document.activeElement ?? null)) return
+        el.focus()
+        el.setSelectionRange(put.end, put.end)
+      }, 0)
+      return
+    }
     if (typeAlong) {
       // What the doctor typed stays; only the words not yet in the box join its end.
       const spoken = run.text.trim()
@@ -223,7 +315,7 @@ export function VoiceField({
   }, [typeAlong, recording, processing, d.settled])
   useEffect(() => {
     if (typeAlong || !(recording || processing) || base.current === null || typed === '') return
-    const next = join(base.current, typed)
+    const next = d126 ? insertSpoken(base.current, insertAt.current, typed, max).text : join(base.current, typed)
     if (next !== valueRef.current) onChange(next, 'dictation')
     // `onChange` and `join` are stable in meaning; the words are what drive this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -233,7 +325,38 @@ export function VoiceField({
     base.current = value
     fed.current = ''
     setBeforeTidy(null)
+    if (d126) {
+      insertAt.current = Math.min(caret.current ?? value.length, value.length)
+      setFieldNotice(null)
+      setAnnounce('')
+      // Focus stays in the field while it listens (some browsers do not focus a pressed button), so leaving it stops the take.
+      boxRef.current?.focus({ preventScroll: true })
+    }
     d.start()
+  }
+
+  // D126: a screen reader hears when the field starts listening.
+  useEffect(() => {
+    if (d126 && recording) setAnnounce(`Listening for ${label.toLowerCase()}. Press Stop or Escape when you’re done.`)
+  }, [d126, recording, label])
+
+  /** D126: the take stops when focus leaves the field — but not for the browser's own permission prompt, which takes the window's focus. */
+  function leave(e: FocusEvent<HTMLDivElement>) {
+    onBlur?.()
+    if (!d126 || !listening) return
+    const next = e.relatedTarget as Node | null
+    if (next && e.currentTarget.contains(next)) return
+    window.setTimeout(() => {
+      if (document.hasFocus() && !wrapRef.current?.contains(document.activeElement)) d.stop()
+    }, 0)
+  }
+
+  /** D126: Escape stops a take, as the Stop button does. */
+  function onKey(e: KeyboardEvent<HTMLDivElement>) {
+    if (!d126 || !listening || e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopPropagation()
+    d.stop()
   }
 
   // Opened from a microphone, it is already listening; opened from a plus, the box is ready to type.
@@ -247,13 +370,21 @@ export function VoiceField({
   }, [])
 
   // A form's mic is an AI-101 affordance: absent with AI off. The note's is absent only where the browser cannot listen.
-  const hasMic = !disabled && (note ? d.supportNotice === null : aiActive)
+  // A D126 field's mic shows with the flag (it says why if the browser cannot listen); `none` never has one.
+  const hasMic = !disabled && mic !== 'none' && (d126 || (note ? d.supportNotice === null : aiActive))
   const someoneElse = activeId !== null && activeId !== id
   const hasText = value.trim() !== ''
   const tidied = useMemo(() => tidyText(value), [value])
-  const canTidy = !note && tidy && aiActive && !disabled && !listening && hasText && tidied.text !== value
+  // A D126 field gains a mic and nothing else: no tidy-up.
+  const canTidy = !note && !d126 && tidy && aiActive && !disabled && !listening && hasText && tidied.text !== value
   const notice = note ? (d.notice ?? d.supportNotice) : d.notice
   const micLabel = note ? (dictatedMeta ? 'Dictate more' : 'Dictate') : `Dictate into ${label.toLowerCase()}`
+  /** D126: where the cursor is, so the next take's words go there. */
+  const track = (el: HTMLInputElement | HTMLTextAreaElement) => {
+    if (d126) caret.current = el.selectionStart
+  }
+  /** A single line: the screen's own input, or `singleLine`. */
+  const oneLine = box ? box.type === 'input' : singleLine
   const langLabel = LANGUAGES.find((l) => l.code === language)?.label
 
   const why = (meta: DictatedMeta) =>
@@ -268,37 +399,81 @@ export function VoiceField({
       }),
     )
 
-  const box = (
-    <TextArea
-      id={id}
-      ref={boxRef}
-      rows={rows}
-      value={value}
-      disabled={disabled}
-      readOnly={!typeAlong && (recording || processing)}
-      aria-busy={recording || processing}
-      aria-label={note ? label : undefined}
-      data-autofocus={autoFocus ? 'true' : undefined}
-      aria-describedby={hint ? `${id}-hint` : undefined}
-      onChange={(e) => {
-        setEdited(true)
-        onChange(e.target.value)
+  const ownBox = box
+    ? cloneElement(box, {
+        ref: (el: HTMLInputElement | HTMLTextAreaElement | null) => {
+          boxRef.current = el
+          const r = box.props.ref
+          if (typeof r === 'function') r(el)
+          else if (r) (r as { current: typeof el }).current = el
+        },
+        readOnly: box.props.readOnly || recording || processing,
+        'aria-busy': recording || processing || undefined,
+        onChange: (e: ChangeEvent<HTMLInputElement & HTMLTextAreaElement>) => {
+          setFieldNotice(null)
+          box.props.onChange?.(e)
+        },
+        onSelect: (e: SyntheticEvent<HTMLInputElement & HTMLTextAreaElement>) => {
+          track(e.currentTarget)
+          box.props.onSelect?.(e)
+        },
+        className: cn(box.props.className, oneLine ? 'min-w-0 flex-1' : 'pr-[52px]', (recording || processing) && 'inset-ring-2 inset-ring-sh-accent'),
+      })
+    : null
+
+  const boxProps = {
+    id,
+    value,
+    disabled,
+    readOnly: !typeAlong && (recording || processing),
+    'aria-busy': recording || processing,
+    'aria-label': note ? label : undefined,
+    'data-autofocus': autoFocus ? 'true' : undefined,
+    'aria-describedby': hint ? `${id}-hint` : undefined,
+    maxLength,
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      setEdited(true)
+      setFieldNotice(null)
+      onChange(e.target.value)
+    },
+    onSelect: (e: SyntheticEvent<HTMLInputElement | HTMLTextAreaElement>) => track(e.currentTarget),
+    placeholder:
+      recording ? 'Listening…' : processing ? 'Processing…' : hasMic ? (placeholder ?? `Type the ${label.toLowerCase()}, or press the microphone…`) : (typedPlaceholder ?? `Type the ${label.toLowerCase()}…`),
+  }
+  const ownClass = cn(
+    hasMic && (note ? 'pb-[58px]' : oneLine ? 'pr-[56px]' : 'pr-[52px]'),
+    note && 'min-h-0 resize-none rounded-[18px] border border-sh-line bg-(--note-box-bg) hover:bg-(--note-box-bg)',
+    (recording || processing) && 'inset-ring-2 inset-ring-sh-accent',
+    boxClassName,
+  )
+  const drawnBox = ownBox ?? (oneLine ? (
+    <TextInput {...boxProps} ref={boxRef as Ref<HTMLInputElement>} className={ownClass} />
+  ) : (
+    <TextArea {...boxProps} ref={boxRef as Ref<HTMLTextAreaElement>} rows={rows} className={ownClass} />
+  ))
+
+  /** D126: one button that starts and stops, so focus stays on it through the take (and Stop-on-leave works). */
+  const d126Mic = (
+    <RoundButton
+      icon={listening ? Square : Mic}
+      size={36}
+      iconSize={listening ? 14 : 16}
+      variant={listening ? 'primary' : 'accent'}
+      label={listening ? `Stop dictating into ${label.toLowerCase()}` : someoneElse ? 'Another field is listening' : micLabel}
+      aria-label={listening ? `Stop dictating into ${label.toLowerCase()}` : micLabel}
+      aria-disabled={(someoneElse && !listening) || processing || undefined}
+      onClick={() => {
+        if (processing || (someoneElse && !listening)) return
+        if (listening) d.stop()
+        else start()
       }}
-      placeholder={
-        recording ? 'Listening…' : processing ? 'Processing…' : hasMic ? (placeholder ?? `Type the ${label.toLowerCase()}, or press the microphone…`) : (typedPlaceholder ?? `Type the ${label.toLowerCase()}…`)
-      }
-      className={cn(
-        hasMic && (note ? 'pb-[58px]' : 'pr-[52px]'),
-        note && 'min-h-0 resize-none rounded-[18px] border border-sh-line bg-(--note-box-bg) hover:bg-(--note-box-bg)',
-        (recording || processing) && 'inset-ring-2 inset-ring-sh-accent',
-        boxClassName,
-      )}
+      className={cn('shrink-0', ((someoneElse && !listening) || processing) && 'cursor-not-allowed opacity-50')}
     />
   )
 
   return (
-    <div className={cn('min-w-0', className)} onBlur={onBlur}>
-      {!note && (
+    <div ref={wrapRef} className={cn('min-w-0', className)} onBlur={leave} onKeyDown={onKey}>
+      {!note && !box && (
         <div className="mb-[6px] flex flex-wrap items-center justify-between gap-[8px]">
           <label htmlFor={id} className="flex items-center gap-[6px] text-[13px] font-medium text-sh-text-2">
             {label}
@@ -315,10 +490,18 @@ export function VoiceField({
         </div>
       )}
 
-      {/* One box, the microphone inside it. */}
-      <div className={cn('relative', note && 'flex min-h-0 flex-1 flex-col')}>
-        {box}
+      {/* One box, the microphone inside it (a single line: beside it). */}
+      <div className={cn('relative', note && 'flex min-h-0 flex-1 flex-col', d126 && oneLine && box && 'flex items-center gap-[6px]', d126 && !oneLine && box && 'grid')}>
+        {drawnBox}
+        {hasMic && d126 ? (
+          box && oneLine ? (
+            d126Mic
+          ) : (
+            <div className={cn('absolute right-[8px]', oneLine ? 'top-1/2 -translate-y-1/2' : 'bottom-[8px]')}>{d126Mic}</div>
+          )
+        ) : null}
         {hasMic &&
+          !d126 &&
           (note ? (
             <div className="absolute bottom-[10px] left-[10px] right-[10px] flex items-center gap-[10px]">
               {processing ? (
@@ -391,15 +574,22 @@ export function VoiceField({
 
       {/* Why the microphone could not be used, said plainly. The box above stays typeable. */}
       {notice && !recording && <DictationNotice className="mt-[10px]">{notice}</DictationNotice>}
+      {d126 && fieldNotice && !listening && !notice && <DictationNotice className="mt-[10px]">{fieldNotice}</DictationNotice>}
+      {/* D126: what a screen reader hears as the take starts and as its words land. */}
+      {d126 && (
+        <p role="status" className="sr-only">
+          {announce}
+        </p>
+      )}
 
-      {/* One quiet provenance line under dictated text. */}
-      {!listening && hasText && dictatedMeta && dictatedMeta.model === STREAM_MODEL && note && edited && (
+      {/* One quiet provenance line under dictated text (not on a D126 field: it gains a mic and nothing else). */}
+      {!d126 && !listening && hasText && dictatedMeta && dictatedMeta.model === STREAM_MODEL && note && edited && (
         <p className="mt-[8px] inline-flex items-center gap-[5px] text-[12px] font-medium text-sh-norm-fg">
           <Icon icon={PenLine} size={12} />
           edited by you
         </p>
       )}
-      {!listening && hasText && dictatedMeta && dictatedMeta.model !== STREAM_MODEL && (
+      {!d126 && !listening && hasText && dictatedMeta && dictatedMeta.model !== STREAM_MODEL && (
         <div className="mt-[8px] flex flex-wrap items-center gap-x-[10px] gap-y-[4px] text-[12px] text-sh-text-2">
           <span className="inline-flex min-w-0 items-center gap-[5px]">
             <Diamond />

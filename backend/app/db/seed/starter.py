@@ -73,14 +73,18 @@ PRACTICES = (
                ("300 Sample Avenue", "Denver", "CO", "80202")),)),
 )
 
-#: (dev user who is this provider, family, given, prefix, suffix, NPI not in NPPES). Names with
-#: digits, Synthea style, so they can never match a real clinician.
+#: (dev user who is this provider, family, given, prefix, suffix, NPI not in NPPES). Realistic
+#: invented names (D112 as amended: what demos show has realistic invented names); the NPIs are
+#: outside NPPES, so a provider can never be taken for a real clinician's record.
 PROVIDERS = (
-    ("md", "Lindqvist58", "Avery401", "Dr.", "MD", "1999999901"),
-    ("app", "Okonkwo73", "Jordan552", None, "NP", "1999999919"),
+    ("md", "Greene", "Thomas", "Dr.", "MD", "1999999901"),
+    ("app", "Okafor", "Grace", None, "NP", "1999999919"),
     # The demo doctor's (app.db.seed.demo): no dev user, since a practitioner has one user.
-    # Named as the demo.doctor Keycloak account is (#152, D112).
-    ("demo", "Halvorsen64", "Rowan318", "Dr.", "MD", "1999999927"),
+    # Named as the demo.doctor Keycloak account is (#152, D112): Dr. Rachel Bennett, MD.
+    ("demo", "Bennett", "Rachel", "Dr.", "MD", "1999999927"),
+    # demo.app's own practitioner (Vimal, #85 7312486435; Anand's choice on #513, 7377526674):
+    # the dev user "app" is already Grace Okafor's user, and a practitioner has one user.
+    ("demo-app", "Sullivan", "Maya", None, "NP", "1999999935"),
 )
 
 #: (code, name, minutes, new patient, telehealth, note template code)
@@ -112,6 +116,12 @@ NOTE_TEMPLATES: tuple[tuple[str, str, str, tuple[tuple[str, str, bool], ...]], .
         ("61150-9", "Subjective", True), ("61149-1", "Objective", True),
         ("51848-0", "Assessment", True), ("18776-5", "Plan", True),
         ("69730-0", "Patient instructions", False))),
+    # The radiology report a clinician dictates (#635 W13, Vimal on #85 7733580614): a note of
+    # type diagnostic imaging study. Last, so the earlier templates keep their seed IDs.
+    ("RADIOLOGY", "Radiology report", "18748-4", (
+        ("55111-9", "Exam", True), ("18785-6", "Reason for study", False),
+        ("18834-2", "Comparison", False), ("18782-3", "Findings", True),
+        ("19005-8", "Impression", True))),
 )
 
 PAYER_ID = sid(PAYER, 1)

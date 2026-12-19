@@ -1,8 +1,8 @@
 """Linda Thompson's secure messages (Sena's demo plan, D119: the portal's secure messaging; the
-storage is migration 0031): three threads, so the portal's messages and the medical assistants'
+storage is migration 0039): three threads, so the portal's messages and the medical assistants'
 inbox have something to show after every reset.
 
-One table, ``THREADS``, easy to edit. Each thread is stored as the portal stores one (0031's
+One table, ``THREADS``, easy to edit. Each thread is stored as the portal stores one (0039's
 docstring): an ``admin.work_item`` of type ``patient-message`` for Linda, the subject as its
 title, no body, routed to the medical assistants (the platform role ``MA``) at the main office,
 priority 4 (routine), open; its ``created`` event; and its messages as ``admin.work_item_reply``
@@ -20,7 +20,7 @@ All three stay open, so the portal can reply on any of them in the demo. The tim
 clinic's clock on the days before the demo day (``demo.DEMO_DAY``, or today when that is
 later), in order, so the portal's "latest activity first" lists thread 2, then 3, then 1.
 
-The seed writes the rows itself, as shri_migrator (0031's guard lets only that role make a
+The seed writes the rows itself, as shri_migrator (0039's guard lets only that role make a
 ``patient-message`` item), rather than through ``admin.portal_create_message``, because it
 needs fixed IDs and past times. It writes no ``event_log`` row: notifications are runtime, and
 these are days old. Replies are insert-only, so each row is skipped when its fixed ID exists: a

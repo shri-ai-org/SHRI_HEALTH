@@ -15,6 +15,7 @@ export {
   type MoneyInputProps,
   type TextareaProps,
 } from './components/inputs'
+export { DateOfBirthInput, dobText, dobValue, maskDob, type DateOfBirthInputProps } from './components/DateOfBirthInput'
 export { ConfirmDialog, Modal, type ModalProps } from './components/Modal'
 export { Tabs, type TabItem } from './components/Tabs'
 export { ToastProvider, useToast } from './components/Toast'

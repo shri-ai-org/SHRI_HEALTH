@@ -3,8 +3,9 @@ import { useState } from 'react'
 import type { PortalSession } from '../../../../api/generated/model'
 import { Alert, Button } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
-import { Link } from '../../router'
 import { demoSignInOn } from '../../features'
+import { PASSWORD_HELP_PATH, passwordHelpOn } from '../../passwordHelp'
+import { Link } from '../../router'
 import { AuthLayout } from './AuthLayout'
 import { DemoSignInForm } from './DemoSignInForm'
 
@@ -29,7 +30,7 @@ export function SignInPage({ reason, onDemoSignIn }: { reason?: SignedOutReason 
   return (
     <AuthLayout title="Sign in" intro="Welcome. Sign in to see your health information.">
       <div className="space-y-4">
-        {reason === 'expired' ? <Alert tone="info" title="You were signed out after 15 minutes without activity, to protect your information." /> : null}
+        {reason === 'expired' ? <Alert tone="info" title="For your privacy, you were signed out after a period of inactivity or at the end of your session." /> : null}
         {reason === 'ended' ? <Alert tone="info" title="Your session has ended. Please sign in again." /> : null}
         {reason === 'signed-out' ? <Alert tone="success" title="You have signed out." /> : null}
 
@@ -53,15 +54,20 @@ export function SignInPage({ reason, onDemoSignIn }: { reason?: SignedOutReason 
         >
           Sign in
         </Button>
-        <p className="text-sm text-ink-muted">Forgot your password? Choose "Forgot password" on the sign-in page.</p>
+        {passwordHelpOn() ? (
+          // Demo servers (#85): the sign-in service's own reset is off there, so the clinic resets it.
+          <Link to={PASSWORD_HELP_PATH} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-700 underline-offset-2 hover:underline">
+            Forgot your password?
+          </Link>
+        ) : (
+          <p className="text-sm text-ink-muted">Forgot your password? Choose "Forgot password" on the sign-in page.</p>
+        )}
       </div>
 
       <div className="mt-6 border-t border-border-soft pt-5 text-sm text-ink-muted">
         <p className="font-semibold text-ink">New to the portal?</p>
-        <p className="mt-1">Ask your clinic's front desk for an invitation code. They'll check your ID first.</p>
-        <Link to="/set-up-account" className="mt-1 inline-flex min-h-11 items-center font-semibold text-primary-700 underline-offset-2 hover:underline">
-          Set up your account
-        </Link>
+        {/* Invitations come by email (D124): the account is set up from the emailed link, so there is no set-up link here. */}
+        <p className="mt-1">Ask your clinic's front desk to email you an invitation. They'll check your ID first. Then open the link in that email to set up your account.</p>
       </div>
     </AuthLayout>
   )

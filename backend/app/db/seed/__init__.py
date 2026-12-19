@@ -7,7 +7,8 @@ Layers, each building on the one before, through the same insert-if-missing buil
 - ``starter`` (this package today): the practices the dev users of core's ``X-Dev-User`` sign in
   to (``CLINIC_A``, ``CLINIC_B``), facilities, providers, schedules, visit types, a payer, note
   templates, the MRN counter (as onboarding creates it) and an ``app_user`` row per dev user;
-- ``demo``: the starter layer plus a pharmacy, more payers, the consent requirements, and
+- ``demo``: the starter layer plus a pharmacy, the simulated lab with its tests and
+  connection, more payers, the consent requirements, and
   synthetic patients with coverage, a preferred pharmacy and appointments on the demo day
   (the reset day, or ``SHRI_DEMO_DAY``; the demo is Fri 20 Nov). The demo clinic's two AI
   features are on. The demo users linked to Keycloak come with Thulasi's demo realm. Then, in a

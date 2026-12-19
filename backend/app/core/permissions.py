@@ -33,8 +33,10 @@ CATALOGUE: frozenset[str] = _expand(
     # Platform (Thulasi)
     "users:read|create|update", "roles:read", "user-roles:update", "audit-events:read",
     "chart-access-reports:read", "patients:break-glass", "integration-messages:read|replay",
+    "password-resets:read|approve",  # demo-only password help (D123): ADM
     # Patients (Vimal)
     "patients:search|read|create|update|restrict",
+    "patients:history-search",  # D125: search by history; MD, APP, RN and MA only
     "coverages:read|create|update|entered-in-error",  # entered-in-error: D45 (T40)
     "consents:read|create", "timeline:read", "duplicates:read|merge|dismiss",  # dismiss: D46
     "patient-merges:read|undo",  # read: D51 (T41)
@@ -59,6 +61,9 @@ CATALOGUE: frozenset[str] = _expand(
     "encounter-audio:create", "transcriptions:read|create", "note-drafts:create",
     "chart-summaries:read|create", "ai-suggestions:decision", "ai-settings:read|update",
     "chart-questions:create",  # the AI bubble (#306-308); the front desk gets scheduling only
+    # Imaging studies (Vimal; D132): view in the DICOM viewer, import into a chart, and mark one
+    # imported by mistake entered-in-error (no DELETE, D14).
+    "imaging-studies:read|import|entered-in-error",
     # Medications (Thulasi)
     "medications:read|create|discontinue", "medication-reconciliations:create",
     "prescriptions:read|create|update|safety-check|sign-and-send|cancel|change|entered-in-error",
@@ -84,6 +89,8 @@ CATALOGUE: frozenset[str] = _expand(
     "payments:create|card-session", "remittances:read|post", "billing-reports:read",
     "documents:read|create|update", "faxes:create", "fax-inbox:read|file", "ccda:import|export",
     "inbox:read|update|complete", "messages:create", "exports:read|create",
+    # The assistant bubble's to-do notes on the server (D128, #508): the same roles as inbox:*.
+    "todo-notes:read|create|update",
     # Communications and dashboard (Minalini)
     "message-templates:read|create|update", "communication-preferences:read|update",
     "communications:read", "operations-dashboard:read",
@@ -91,6 +98,9 @@ CATALOGUE: frozenset[str] = _expand(
 
 # Reusable groups from the matrix rows.
 _PATIENT_LOOKUP = _expand("patients:search|read")
+# D125: patient search by history, the clinical roles only (and core's per-role switch,
+# role_features.py, with 30 searches an hour).
+_HISTORY_SEARCH = _expand("patients:history-search")
 _SCHEDULE_READ = _expand("slots:read", "appointments:read", "status-board:read")
 # FD, MA, RN, MD, APP, BIL, ADM (D49, amended 13 Nov)
 _BOOKING_REFERENCE = _expand("scheduling-reference:read")
@@ -131,9 +141,13 @@ _ORDER_DRAFT = _ORDER_READ | _expand(
 _ORDER_SIGN = _expand("orders:sign-and-send|cancel", "results:acknowledge")
 _UNMATCHED = _expand("unmatched-results:read|match|reject")
 _DOCUMENTS = _expand("documents:read|create|update", "fax-inbox:read|file", "faxes:create")
-_INBOX = _expand("inbox:read|update|complete", "messages:create")
+_INBOX = _expand("inbox:read|update|complete", "messages:create", "todo-notes:read|create|update")
 _COMMS = _expand("communication-preferences:read|update", "communications:read")
 _FILES = _expand("files:create|read")  # gap: not in the draft matrix
+# D132: MD, APP, RN and MA view imaging studies; FD, MA, RN, MD and APP import them (through
+# quarantine and the file scanner); MD and APP mark one entered-in-error.
+_IMAGING_READ = _expand("imaging-studies:read")
+_IMAGING_IMPORT = _expand("imaging-studies:import")
 _CLINICIAN_WRITE = _expand(
     "encounters:create|update|close", "diagnoses:create|remove", "notes:create|update|sign",
     "note-addenda:create", "after-visit-summaries:create", "problems:create|update",
@@ -148,11 +162,13 @@ _ROOMING = _expand("vitals:create", "allergies:create|update", "appointments:sta
                    "encounters:update")
 
 _MD = frozenset().union(
-    _PATIENT_LOOKUP, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _CLINICIAN_WRITE,
+    _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ,
+    _CLINICIAN_WRITE,
     _ROOMING, _AI_CLINICAL,
     _CLINICAL_ENTERED_IN_ERROR, _MED_READ, _RX_DRAFT, _RX_PRESCRIBE, _ORDER_DRAFT, _ORDER_SIGN,
-    _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ,
+    _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _IMAGING_READ, _IMAGING_IMPORT,
     _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
+            "imaging-studies:entered-in-error",  # D132
             "encounters:entered-in-error", "codes:read", "favorites:read|update",
             "superbills:read", "ccda:import|export", "patients:break-glass",
             "operations-dashboard:read", "notes:cosign",
@@ -163,7 +179,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     # Front desk
     "FD": frozenset().union(
         _PATIENT_LOOKUP, _SCHEDULE_READ, _BOOKING_REFERENCE, _SCHEDULE_DESK, _DOCUMENTS,
-        _INBOX, _COMMS, _FILES,
+        _INBOX, _COMMS, _FILES, _IMAGING_IMPORT,  # D132: import only, never view
         # No duplicates:read (D64): duplicate review is in the admin portal; the front desk only
         # sees the 409 possible-duplicate warning when registering.
         _expand("patients:create|update", "coverages:read|create|update|entered-in-error",
@@ -177,8 +193,10 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     ),
     # Medical assistant (rooming). Orders: point-of-care results only, as in §4.3; no order entry.
     "MA": frozenset().union(
-        _PATIENT_LOOKUP, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _ROOMING, _MED_READ,
-        _ORDER_READ, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ,
+        _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ,
+        _ROOMING, _MED_READ,
+        _ORDER_READ, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _IMAGING_READ,
+        _IMAGING_IMPORT,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 "codes:read", "medication-reconciliations:create", "medications:create",
                 "medication-history:fetch", "in-office-results:create", "patients:break-glass",
@@ -186,10 +204,10 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     ),
     # Nurse
     "RN": frozenset().union(
-        _PATIENT_LOOKUP, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _ROOMING,
+        _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _ROOMING,
         _CLINICAL_ENTERED_IN_ERROR,
         _MED_READ, _MED_RECORD, _ORDER_DRAFT, _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES,
-        _AVS_READ,
+        _AVS_READ, _IMAGING_READ, _IMAGING_IMPORT,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 # Nursing notes only: the notes service refuses other note types for RN (T42).
                 "notes:create|update|sign", "note-addenda:create",
@@ -228,8 +246,10 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
                 "onboarding:import",
                 "message-templates:read|create|update", "users:read|create|update",
                 "roles:read", "user-roles:update", "superbills:read", "claims:read",
+                "password-resets:read|approve",  # demo-only password help (D123)
                 "remittances:read", "billing-reports:read", "exports:read|create",
                 "integration-messages:read|replay", "operations-dashboard:read",
+                "audit-events:read",  # the admin area's Audit trail tab (Vimal, 2026-11-20)
                 # gap: upload the onboarding import file and download exports; the file
                 # service limits which file purposes each role may use.
                 "files:create|read"),

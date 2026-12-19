@@ -148,7 +148,7 @@ interface NoteState {
   setSectionText: (encounterId: string, key: string, text: string, provenance?: SectionProvenance) => void
   applyScribeDraft: (encounterId: string, keys: string[], drafts?: Partial<Record<string, string>>) => string[]
   /** "Draft with AI" (AI-01): the dictated text to createNoteDraft; resolves with the drafted section keys. */
-  draftWithAi: (encounterId: string, transcript: string) => Promise<string[]>
+  draftWithAi: (encounterId: string, transcript: string, opts?: { includeChartHistory?: boolean }) => Promise<string[]>
   /**
    * The AI visit summary's decision (#406), in the note's queue so no save sends an old ETag:
    * accepted or edited saves the note first and reads it again after; rejected only decides
@@ -884,14 +884,14 @@ export const useClinical = create<NoteState>()((set, get) => {
       )
     },
 
-    draftWithAi: async (encounterId, transcript) => {
+    draftWithAi: async (encounterId, transcript, opts) => {
       if (get().note(encounterId).status !== 'draft') return []
       const templates = (await listNoteTemplates({ limit: 100 })).data as NoteTemplateList
       const soap = templates.items.find((t) => t.code === SOAP_TEMPLATE_CODE)
       if (!soap) throw new Error('The practice has no SOAP note template (see SCREEN_PORT.md, gap 2).')
       let op: Operation
       try {
-        const res = await createNoteDraft({ encounterId, dictation: transcript, templateId: soap.id }, { 'Idempotency-Key': newIdempotencyKey() })
+        const res = await createNoteDraft({ encounterId, dictation: transcript, templateId: soap.id, ...(opts?.includeChartHistory ? { includeChartHistory: true } : {}) }, { 'Idempotency-Key': newIdempotencyKey() })
         op = res.data as Operation
       } catch (error) {
         if (error instanceof ApiError && (error.code === 'feature-disabled' || error.status === 503)) throw new AiFeatureDown(problemCopy(error.problem).message)

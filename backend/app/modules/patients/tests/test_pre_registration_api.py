@@ -50,10 +50,10 @@ OPERATIONS = {
         "path": "/api/v1/portal/practices/{practiceLinkId}/pre-registrations",
         "permission": "public"},
     "listPreRegistrations": {
-        "audit": {"action": "R", "category": "phi-read"}, "method": "GET",
+        "audit": {"action": "R", "category": "phi-read", "patient": "result"}, "method": "GET",
         "path": "/api/v1/pre-registrations", "permission": "pre-registrations:read"},
     "getPreRegistration": {
-        "audit": {"action": "R", "category": "phi-read"}, "method": "GET",
+        "audit": {"action": "R", "category": "phi-read", "patient": "result"}, "method": "GET",
         "path": "/api/v1/pre-registrations/{preRegistrationId}",
         "permission": "pre-registrations:read"},
     "acceptPreRegistration": {
@@ -432,6 +432,76 @@ def test_accept_needs_the_identity_check_and_the_permission(
     again = staff("adm").post(path, json=ACCEPT)
     assert again.status_code == 409 and again.json()["code"] == "invalid-state-transition"
     assert again.json()["currentState"] == "accepted"
+
+
+# ---------------------------------------------- restricted charts (D37, SECURITY_MODEL §5.2 rule 2)
+def _accepted(public: TestClient, staff: Client, table: FakePreRegistrations) -> tuple[UUID, UUID]:
+    pre_id = _submitted(public, table)
+    r = staff("fd").post(f"{QUEUE}/{pre_id}/accept", json=ACCEPT)
+    assert r.status_code == 200, r.text
+    return pre_id, UUID(r.json()["patientId"])
+
+
+def _restrict(world: World, patient_id: UUID) -> None:
+    world.clinic(FakeSession(CLINIC_A))[patient_id].labels.add("R")
+
+
+def test_an_accepted_request_reads_back_in_full_and_is_audited_with_its_patient(
+        public: TestClient, staff: Client, world: World, table: FakePreRegistrations) -> None:
+    pre_id, patient_id = _accepted(public, staff, table)
+    got = staff("fd").get(f"{QUEUE}/{pre_id}")
+    assert got.status_code == 200, got.text
+    body = got.json()
+    assert body["restricted"] is False and "patient" not in body
+    assert body["details"]["insurance"]["memberId"] == "TEST-MEMBER-042"
+    assert world.audited[-1] == [patient_id]  # x-audit patient "result"
+    listed = staff("fd").get(QUEUE, params={"status": "accepted"})
+    assert listed.status_code == 200 and listed.json()["items"][0]["details"]["name"]["family"] \
+        == "Lindqvist58"
+    assert world.audited[-1] == [patient_id]
+    assert staff("fd").get(QUEUE).json()["items"] == []
+    assert world.audited[-1] == []  # a pending request names no patient
+
+
+def test_a_restricted_chart_shows_the_front_desk_its_summary_fields_only(
+        public: TestClient, staff: Client, world: World, table: FakePreRegistrations) -> None:
+    pre_id, patient_id = _accepted(public, staff, table)
+    _restrict(world, patient_id)
+    for r in (staff("fd").get(f"{QUEUE}/{pre_id}"),
+              staff("fd").get(QUEUE, params={"status": "accepted"})):
+        assert r.status_code == 200, r.text  # no break-glass asked of the front desk
+        item = r.json()["items"][0] if "items" in r.json() else r.json()
+        assert item["restricted"] is True and "details" not in item
+        assert item["patientId"] == str(patient_id) and item["status"] == "accepted"
+        assert set(item["patient"]) <= {"id", "name", "birthDate", "gender", "mrn", "phoneLast4",
+                                        "restricted", "active"}
+        assert item["patient"]["id"] == str(patient_id) and item["patient"]["restricted"] is True
+        assert "TEST-MEMBER-042" not in r.text and "annual checkup" not in r.text
+        assert "saga.lindqvist@example.com" not in r.text and "Sample Avenue" not in r.text
+        assert world.audited[-1] == [patient_id]
+
+
+def test_the_care_team_and_a_break_glass_grant_see_the_full_request(
+        public: TestClient, staff: Client, world: World, table: FakePreRegistrations) -> None:
+    pre_id, patient_id = _accepted(public, staff, table)
+    _restrict(world, patient_id)
+    world.care_team.add((DEV_USERS["fd"].id, patient_id))
+    world.grants.add((DEV_USERS["adm"].id, patient_id))
+    for name in ("fd", "adm"):
+        got = staff(name).get(f"{QUEUE}/{pre_id}").json()
+        assert got["restricted"] is True and "patient" not in got
+        assert got["details"]["insurance"]["memberId"] == "TEST-MEMBER-042"
+        assert world.audited[-1] == [patient_id]
+
+
+def test_reading_the_queue_needs_the_permission(
+        public: TestClient, staff: Client, world: World, table: FakePreRegistrations) -> None:
+    pre_id, _ = _accepted(public, staff, table)
+    before = len(world.audited)
+    for name in ("md", "ma", "bil"):
+        assert staff(name).get(f"{QUEUE}/{pre_id}").json()["code"] == "permission-denied"
+        assert staff(name).get(QUEUE, params={"status": "accepted"}).status_code == 403
+    assert len(world.audited) == before  # nothing read, no patient named
 
 
 def test_reject_with_a_reason(public: TestClient, staff: Client,

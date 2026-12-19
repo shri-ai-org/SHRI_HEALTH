@@ -1,5 +1,6 @@
-"""Partner callback signatures (API_STANDARDS §16.1; contract operations receiveClearinghouseMessage
-and receivePharmacyMessage): Standard Webhooks v1, with the clinic covered by the signature.
+"""Partner callback signatures (API_STANDARDS §16.1; contract operations
+receiveClearinghouseMessage, receivePharmacyMessage and receiveLabMessage): Standard Webhooks v1,
+with the clinic covered by the signature.
 
     signed content  = webhook-id "." webhook-timestamp "." Shri-Clinic-Id "." raw body
     webhook-signature = "v1," base64(HMAC-SHA256(partner secret, signed content)), space-separated
@@ -26,7 +27,8 @@ from app.core.errors import ServiceUnavailable, Unauthorized
 TOLERANCE_SECONDS = 300
 MAX_BODY_BYTES = 64 * 1024
 CLINIC_HEADER = "Shri-Clinic-Id"
-SECRETS = {"clearinghouse": "hook_secret_clearinghouse", "erx": "hook_secret_erx"}
+SECRETS = {"clearinghouse": "hook_secret_clearinghouse", "erx": "hook_secret_erx",
+           "lab": "hook_secret_lab"}
 
 _MESSAGE_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,60}$")
 _TIMESTAMP = re.compile(r"^[0-9]{1,12}$")
