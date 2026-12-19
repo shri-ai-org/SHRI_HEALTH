@@ -573,10 +573,19 @@ class HistorySearchCondition(Closed):
     include_descendants: bool = True
 
 
+class HistorySearchMedicationAlternative(Closed):
+    code: RxCui
+    display: Annotated[str, _text(200)] | None = None
+
+
 class HistorySearchMedication(Closed):
     code: RxCui
     display: Annotated[str, _text(200)] | None = None
     active_only: bool = False
+    #: A medicine class (#635 Plan v2 0.1): any one of these ingredients matches; ``code`` is
+    #: the first of them. At least two; at most 12.
+    any_of: Annotated[list[HistorySearchMedicationAlternative],
+                      Field(min_length=2, max_length=12)] | None = None
 
 
 class HistorySearchLab(Closed):
@@ -588,6 +597,11 @@ class HistorySearchLab(Closed):
     date_from: date | None = Field(default=None, alias="from")
     date_to: date | None = Field(default=None, alias="to")
     latest_only: bool = False
+
+
+class HistorySearchAlternative(Closed):
+    """Or these (#635 0.1): a patient matches the filter's items, or all of these."""
+    conditions: Annotated[list[HistorySearchCondition], Field(min_length=1, max_length=3)]
 
 
 class HistorySearchFilter(Closed):
@@ -603,6 +617,10 @@ class HistorySearchFilter(Closed):
     age_from: Annotated[int, Field(ge=0, le=130)] | None = None
     age_to: Annotated[int, Field(ge=0, le=130)] | None = None
     gender: Gender | None = None
+    #: Or any of these (a concept's coded alternative, such as E11.65 for uncontrolled
+    #: diabetes; #635 0.1): each runs with this filter's age and legal sex; results are joined.
+    any_of: Annotated[list[HistorySearchAlternative], Field(min_length=1, max_length=3)] | None \
+        = None
 
 
 class HistorySearchRequest(Closed):

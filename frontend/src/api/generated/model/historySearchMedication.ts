@@ -14,9 +14,10 @@
  *
  * OpenAPI spec version: 1.0.0-draft.1
  */
+import type { HistorySearchMedicationAlternative } from './historySearchMedicationAlternative';
 
 /**
- * A medication, by RxNorm ingredient (D125); any product with that ingredient matches.
+ * A medication, by RxNorm ingredient (D125); any product with that ingredient matches. A medicine class (`anyOf`, #635) matches any one of its ingredients.
  */
 export interface HistorySearchMedication {
   /**
@@ -32,4 +33,10 @@ export interface HistorySearchMedication {
   display?: string;
   /** True for active medications only. */
   activeOnly?: boolean;
+  /**
+     * A medicine class (statins, blood thinners and so on, from the reviewed concept table): any one of these ingredients matches. `code` is the first of them. A filter runs at most 24 combinations of its classes.
+     * @minItems 2
+     * @maxItems 12
+     */
+  anyOf?: HistorySearchMedicationAlternative[];
 }

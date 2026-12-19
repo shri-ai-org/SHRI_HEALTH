@@ -38,11 +38,12 @@ from app.db import timeline as db_timeline
 from app.db.fhir_store import SqlFhirStore
 from app.db.models import systems
 from app.modules.encounters import diagnoses_service as encounter_diagnoses
-from app.modules.encounters import notes_service
+from app.modules.encounters import flowsheets_service, notes_service
 from app.modules.encounters import service as encounters_service
 from app.modules.encounters.ai_drafts import EncounterNoteDrafts
 from app.modules.encounters.diagnoses_repository import SqlDiagnosisRepository
 from app.modules.encounters.diagnoses_schemas import DiagnosisCreate
+from app.modules.encounters.flowsheets_repository import SqlFlowsheetRepository
 from app.modules.encounters.notes_repository import SqlNoteRepository
 from app.modules.encounters.repository import EncounterHead, SqlEncounterRepository
 from app.modules.encounters.schemas import Coding
@@ -73,7 +74,9 @@ from . import chart_summaries as summaries
 from . import coding_suggestions as coding
 from . import differentials as ddx
 from . import drafts as rules
+from . import flowsheet_summaries as trends
 from . import history_translation as ht
+from . import history_understanding as hu
 from . import morning_briefs as briefs
 from . import settings as ai_settings
 from . import summary as summary_lines
@@ -96,6 +99,8 @@ from .schemas import (
     CodingSuggestionCreate,
     Differential,
     DifferentialCreate,
+    FlowsheetSummary,
+    FlowsheetSummaryCreate,
     LabTrend,
     LabTrendPoint,
     MorningBrief,
@@ -377,6 +382,22 @@ def differential_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
                         SourceRef("Composition", note.id), f"{note.title}, {section.title}"))
         return ddx.VisitChart(patient_id=visit.patient_id, visit=tuple(lines),
                               chart=await chart(db, user, visit.patient_id))
+
+    return read
+
+
+def trend_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]) -> trends.TrendReader:
+    """The visit's verified NIHSS and GCS totals (#635 W8), read as the clinician through the
+    encounters' service: never a pending one, and nothing else of the chart."""
+    async def read(db: AsyncSession, user: CurrentUser, encounter_id: UUID) -> trends.Trend:
+        if not user.can("vitals:read"):
+            raise Forbidden(code="permission-denied")
+        visit = (await encounters_service.get(db, SqlEncounterRepository(), check, user,
+                                              encounter_id)).value
+        entries = await flowsheets_service.verified_totals(
+            db, SqlFlowsheetRepository(), visit.patient_id, encounter_id, trends.MAX_ENTRIES)
+        return trends.Trend(visit.patient_id, visit.time_zone, tuple(
+            trends.VerifiedTotal(e.id, e.flowsheet, e.total, e.effective_at) for e in entries))
 
     return read
 
@@ -677,6 +698,18 @@ def _name(p: Any) -> str:
     return " ".join([*(p.name.given or []), p.name.family]).strip()[:200]
 
 
+async def _try_again(db: AsyncSession, repo: AIRepository, limited: AppError) -> str:
+    """The hourly limit's line, with the time it opens again in the clinic's time zone (from
+    Retry-After); the limit itself is core's (role_features), so no number is written here."""
+    try:
+        wait = int((limited.headers or {}).get("Retry-After", ""))
+    except ValueError:
+        return "history search (the hourly limit is reached: try again later)"
+    at = datetime.now(ZoneInfo(await repo.clinic_time_zone(db))) + timedelta(seconds=wait)
+    return (f"history search (the hourly limit is reached: try again at "
+            f"{at.strftime('%I:%M %p').lstrip('0')})")
+
+
 def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(repository)],
                       ai_model: Annotated[ModelClient, Depends(model)]) -> assistant.HistoryReader:
     """History search in the bubble (D125, D128), with the search bar's own rules: the
@@ -695,9 +728,8 @@ def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(re
             return assistant.HistoryRead(unavailable=("history search (not for your role)",))
         try:
             await gate(request, user)
-        except FeatureRateLimited:
-            return assistant.HistoryRead(unavailable=(
-                "history search (30 an hour: try again later)",))
+        except FeatureRateLimited as limited:
+            return assistant.HistoryRead(unavailable=(await _try_again(db, repo, limited),))
         except Forbidden:
             return assistant.HistoryRead(unavailable=("history search (off for your role)",))
         try:
@@ -710,32 +742,56 @@ def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(re
             translation = await ht.translate(db, repo, ai_model, ht.code_tables(db),
                                              text.strip()[:_TEXT_MAX], today)
         except (BudgetReached, ModelUnavailable, OutputRejected):
-            return assistant.HistoryRead(unavailable=("history search (the AI is unavailable)",))
+            # Nothing the rules could read, and no model: questions that work (#635 0.1).
+            return assistant.HistoryRead(blocks=[
+                {"type": "text", "text": "I couldn't read that as a search of your patients."},
+                assistant.suggestions_block(hu.DEFAULT_SUGGESTIONS)])
         found = await repo.suggestion(db, translation)
         content = found.content if found is not None else {}
         filt, unmapped = dict(content.get("filter", {})), list(content.get("unmapped", []))
+        tips = [str(s) for s in content.get("suggestedQuestions", [])][:3] or list(
+            hu.DEFAULT_SUGGESTIONS)
+        # A near miss is never searched without the clinician's yes (D125): the bubble says it.
+        unmapped += [{"term": f"{s['term']} (did you mean {s['didYouMean']}?)"[:200],
+                      "kind": s["kind"]} for s in content.get("suggestions", [])]
         criteria: dict[str, Any] = {"type": "criteria", "title": "Searched for", "filter": filt,
                                     "unmapped": unmapped[:10]}
-        if not any(filt.get(k) for k in _CLINICAL):   # nothing searchable: say so, search nothing
-            return assistant.HistoryRead(blocks=[criteria])
+        not_applied = ("Not applied: " + "; ".join(str(u["term"]) for u in unmapped[:5]) + "."
+                       if unmapped else "")
+        either = [c for alt in filt.get("anyOf", []) for c in alt.get("conditions", [])]
+        if either:   # the concept's coded alternative (#635 0.1), said as the chips can't
+            not_applied = ("Also included: patients diagnosed with " + " or ".join(
+                f"{c.get('display', c['code'])} ({c['code']})" for c in either) + ". "
+                + not_applied).strip()
+        if not any(filt.get(k) for k in _CLINICAL):   # nothing searchable: say so, offer more
+            return assistant.HistoryRead(blocks=[
+                {"type": "text", "text": ("I couldn't turn that into a search. " + not_applied
+                                          ).strip()[:2000]},
+                assistant.suggestions_block(tips)])
         try:
             searched = await patients_history.search(
                 db, HelperBackend(), SqlPatientRepository(), clinic_on, user,
                 HistorySearchRequest.model_validate({"filter": filt, "limit": _BUBBLE_CARDS}))
         except AppError:
-            return assistant.HistoryRead(blocks=[criteria], unavailable=(
+            return assistant.HistoryRead(blocks=[
+                criteria, {"type": "text", "text": "These criteria could not be searched."},
+                assistant.suggestions_block(tips)], unavailable=(
                 "history search (these criteria could not be searched)",))
         core_audit.audit_detail(request, action="read", reason=searched.audit_reason)
         page = searched.result
         if not page.items:
-            return assistant.HistoryRead(blocks=[criteria])
+            return assistant.HistoryRead(blocks=[
+                criteria, {"type": "text", "text": ("No patients match all of these. "
+                                                    + not_applied).strip()[:2000]},
+                assistant.suggestions_block(tips)])
         cards = [{"patientId": str(p.id), "displayName": _name(p), "mrn": p.mrn,
                   "_patient": str(p.id)} for p in page.items]
         shown = (f"{page.count} patient{'s' if page.count != 1 else ''} match"
                  f"{'es' if page.count == 1 else ''}"
-                 + (f"; the first {len(cards)} are below." if page.count > len(cards) else "."))
+                 + (f"; the first {len(cards)} are below." if page.count > len(cards) else ".")
+                 + (" " + not_applied if not_applied else ""))
         return assistant.HistoryRead(blocks=[
-            criteria, {"type": "text", "text": shown},
+            criteria, {"type": "text", "text": shown[:2000]},
             {"type": "patients", "title": "Patients", "patients": cards}])
     return read
 
@@ -746,6 +802,7 @@ VisitReader = Annotated[summaries.VisitOf, Depends(visit_of)]
 IfMatch = Annotated[str | None, Header(alias="If-Match", max_length=128)]
 DayReader = Annotated[briefs.DayReader, Depends(day_reader)]
 DifferentialReader = Annotated[ddx.VisitReader, Depends(differential_reader)]
+FlowsheetTrend = Annotated[trends.TrendReader, Depends(trend_reader)]
 
 
 def coding_reader(visit: DifferentialReader) -> coding.CodingReader:
@@ -905,7 +962,8 @@ async def create_assistant_question(
         db, repo, ai_model, check, visits, pending, today, user, body,
         lambda ids: _audit(request, audit, [*ids, *([body.patient_id] if body.patient_id
                                                      else [])]),
-        prepare_chart=prepare_chart, answer_chart=answer_chart, history=history)
+        prepare_chart=prepare_chart, answer_chart=answer_chart, history=history,
+        gaps=care_gap_reader.list_care_gaps if user.can("problems:read") else None)
     return accepted(operation)
 
 
@@ -1001,6 +1059,31 @@ async def get_visit_summary(
     repo: Repo, check: Check, audit: Audit,
 ) -> VisitSummary:
     found = await visits_ai.get(db, repo, check, user, summary_id)
+    _audit(request, audit, [found.patient_id])
+    return found
+
+
+@router.post("/ai/flowsheet-summaries", operation_id="createFlowsheetSummary", status_code=202,
+             responses={202: {"description": "The operation (core's Operation)."}})
+async def create_flowsheet_summary(
+    user: Annotated[CurrentUser, Depends(require("chart-summaries:create"))],
+    body: FlowsheetSummaryCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
+    audit: Audit, trend: FlowsheetTrend,
+) -> JSONResponse:
+    """The stroke flowsheet's trend in words (#635 W8), from the verified scores only."""
+    operation = await trends.create(db, repo, ai_model, trend, user, body,
+                                    lambda ids: _audit(request, audit, ids))
+    return accepted(operation)
+
+
+@router.get("/ai/flowsheet-summaries/{flowsheetSummaryId}", operation_id="getFlowsheetSummary",
+            response_model=FlowsheetSummary, response_model_exclude_none=True)
+async def get_flowsheet_summary(
+    user: Annotated[CurrentUser, Depends(require("chart-summaries:read"))],
+    summary_id: Annotated[UUID, Path(alias="flowsheetSummaryId")], request: Request, db: DB,
+    repo: Repo, check: Check, audit: Audit,
+) -> FlowsheetSummary:
+    found = await trends.get(db, repo, check, user, summary_id)
     _audit(request, audit, [found.patient_id])
     return found
 

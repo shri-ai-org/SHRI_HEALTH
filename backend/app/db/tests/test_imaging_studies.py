@@ -43,7 +43,7 @@ def _file(admin_engine: Engine, tenant: uuid.UUID, state: str = "clean") -> uuid
         c.execute(text(
             "INSERT INTO admin.binary_object (id, tenant_id, bucket, storage_key, content_type, "
             "size_bytes, sha256, purpose, state, scan_status, scanned_at, wrapped_data_key) "
-            "VALUES (:i, :t, :b, :k, 'application/dicom', 4096, :h, 'document', :s, :scan, "
+            "VALUES (:i, :t, :b, :k, 'application/dicom', 4096, :h, 'dicom-import', :s, :scan, "
             "CAST(:at AS timestamptz), :w)"),
             {"i": file_id, "t": tenant, "b": "clean" if state == "clean" else "quarantine",
              "k": f"{tenant}/{file_id}", "h": "c" * 64, "s": state,
@@ -260,3 +260,19 @@ async def test_one_clinic_never_sees_anothers_studies(
         found = (await s.execute(text("SELECT id FROM clinical.imaging_study WHERE id = :i"),
                                  {"i": w.id})).scalars().all()
     assert found == []
+
+
+def test_a_dicom_import_file_is_clean_only_after_a_clean_scan(admin_engine: Engine,
+                                                              chart: dict[str, Any]) -> None:
+    """`dicom-import` (0045, #629) is an upload like any other: never clean without a scan."""
+    _file(admin_engine, chart["tenant"])                          # clean, scanned clean
+    _file(admin_engine, chart["tenant"], state="quarantined")
+    with pytest.raises(DBAPIError) as caught, admin_engine.begin() as c:
+        c.execute(text(
+            "INSERT INTO admin.binary_object (id, tenant_id, bucket, storage_key, content_type, "
+            "size_bytes, sha256, purpose, state, scan_status, wrapped_data_key) VALUES "
+            "(:i, :t, 'clean', :k, 'application/dicom', 4096, :h, 'dicom-import', 'clean', "
+            "'pending', 'vault:v1:test-wrapped-key')"),
+            {"i": uuid.uuid4(), "t": chart["tenant"], "k": f"{chart['tenant']}/x", "h": "d" * 64})
+    assert caught.value.orig.diag.constraint_name == (  # type: ignore[union-attr]
+        "ck_binary_object_clean_when_scanned")
