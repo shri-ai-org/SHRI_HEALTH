@@ -46,10 +46,10 @@ The contract has no endpoint without `x-permission` (lint rule, CONTRACT_GOVERNA
 | `Secure` | yes | HTTPS only |
 | `SameSite` | `Strict` | Not sent on cross-site requests; possible because Keycloak is same-origin at `/kc/` |
 | Login-state cookie | `__Host-shri_login`, `SameSite=Lax`, 10 minutes | Holds only a key to the server-side PKCE state |
-| Idle timeout | 15 minutes (**pending clinical advisors**) | Automatic logoff on shared clinic workstations (TA §9) |
+| Idle timeout | **30 minutes** without activity, staff and patient sessions (D129 as amended 10 Dec, answers Q20); Keycloak's SSO idle is 30 + 5 minutes in both realms | Automatic logoff on shared clinic workstations (TA §9) |
 | Absolute lifetime | 12 hours | One clinic day |
-| What resets the idle timer | **Only user-initiated requests.** The SSE stream, its keep-alives, `/operations` polling and `GET /auth/session` never reset it; otherwise no one would ever time out, and a tab re-reading the session before its idle warning would keep it alive | T9; Thulasi on #29 |
-| Idle warning | Shown at **13 minutes**, two minutes before logout, timed from `idleExpiresAt` returned by `GET /auth/session` (not a browser-only timer, so activity in another tab counts). A "Stay signed in" button calls `POST /auth/refresh` and counts as user activity | M15; confirmed by Thulasi (issue #3) |
+| What resets the idle timer | **Only user-initiated requests.** The SSE stream, its keep-alives, `/operations` polling and `GET /auth/session` never reset it; otherwise no one would ever time out, and a tab re-reading the session before its idle warning would keep it alive. Activity in the app (mouse, keys, click, scroll, touch) is a user action, reported through `POST /auth/refresh` at most once a minute and never inside the warning (D129) | T9; Thulasi on #29; D129 |
+| Idle warning | Shown at **29 minutes**, 60 seconds before logout (D129), timed from `idleExpiresAt` returned by `GET /auth/session` (not a browser-only timer, so activity in another tab counts). A "Stay signed in" button calls `POST /auth/refresh` and counts as user activity | M15; confirmed by Thulasi (issue #3) |
 | Absolute-limit notice | Shown before the 12-hour absolute limit (`expiresAt` from `GET /auth/session`), which **cannot be extended**, so people can save their work | Thulasi (issue #3) |
 | Refresh | `POST /auth/refresh` extends the idle timer (a user action) | CAT |
 | Logout | `POST /auth/logout` deletes the server session **and ends the user's Keycloak login session** (Keycloak's logout endpoint over the back channel, with the stored refresh token); returns `204` | CAT; Thulasi on #29 |
@@ -136,6 +136,7 @@ The per-endpoint assignment is in [ENDPOINT_INVENTORY.md](ENDPOINT_INVENTORY.md)
 | AI (Vimal) | `encounter-audio:create`, `transcriptions:read`, `transcriptions:create`, `note-drafts:create`, `chart-summaries:read`, `chart-summaries:create`, `ai-suggestions:decision`, `ai-settings:read`, `ai-settings:update`, `chart-questions:create` |
 | Medications (Thulasi) | `medications:read`, `medications:create`, `medications:discontinue`, `medication-reconciliations:create`, `prescriptions:read`, `prescriptions:create`, `prescriptions:update` (drafts only, T31), `prescriptions:entered-in-error` (drafts only, T13/T34), `prescriptions:safety-check`, `prescriptions:sign-and-send`, `prescriptions:cancel`, `prescriptions:change`, `alerts:override`, `refill-requests:read`, `refill-requests:respond`, `pharmacies:read`, `medication-history:fetch` |
 | Orders and results (Thulasi) | `lab-compendium:read`, `orders:read`, `orders:create`, `orders:medical-necessity-check`, `orders:sign-and-send`, `orders:cancel`, `orders:entered-in-error` (T13), `results:read`, `results:acknowledge`, `unmatched-results:read`, `unmatched-results:match`, `unmatched-results:reject` (T13/T34), `in-office-results:create` |
+| Imaging studies (Vimal, D132) | `imaging-studies:read`, `imaging-studies:import`, `imaging-studies:entered-in-error` |
 | Files, setup, billing, documents (Anand) | `files:create`, `files:read`, `practice-setup:read\|create\|update`, `payers:read` (payer directory, read-only; added 2026-10-23), `lab-providers:read` (lab providers, read-only; D48), `consent-requirements:read` (D59), `provider-schedules:create\|update` (D66), `note-templates:read\|create-personal` (D73, A46), `onboarding:import`, `superbills:read\|update`, `claims:read\|create\|scrub\|submit\|status-check\|correct\|void`, `payments:create`, `payments:card-session`, `remittances:read\|post`, `billing-reports:read`, `documents:read\|create\|update`, `faxes:create`, `fax-inbox:read`, `fax-inbox:file`, `ccda:import`, `ccda:export`, `inbox:read\|update\|complete`, `messages:create`, `exports:read\|create` |
 | Communications and dashboard (Minalini) | `message-templates:read\|create\|update`, `communication-preferences:read\|update`, `communications:read`, `operations-dashboard:read` |
 | Pre-registration (Vimal, D96) | `pre-registrations:read`, `pre-registrations:accept`, `pre-registrations:reject` (FD, ADM; T47, in §4.3 with core since #110) |
@@ -200,6 +201,9 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | Orders: `orders:create\|entered-in-error` (drafts), `in-office-results:create` ‡ | – | ✓ (point-of-care results) | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `orders:sign-and-send\|cancel`, `results:acknowledge` ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
 | `unmatched-results:*` ‡ | – | – | ✓ | ✓ | – | – | – | – | – | – |
+| `imaging-studies:read` (D132: open a study in the viewer; each viewing is audited) ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
+| `imaging-studies:import` (D132; FD files the studies patients bring, without viewing them) ‡ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
+| `imaging-studies:entered-in-error` (D132, D14) ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
 | Billing: `superbills:*`, `claims:*`, `remittances:*`, `billing-reports:read` | – | – | – | R (`superbills:read`) | R (`superbills:read`) | ✓ | R | – | – | – |
 | `payments:create\|card-session` (batch 1 since D58) | ✓ | – | – | – | – | ✓ | – | – | – | – |
 | `payers:read` (payer directory; added 2026-10-23, in core since PR #7) | ✓ | – | – | – | – | ✓ | ✓ | – | – | – |
@@ -235,6 +239,7 @@ Notes on the matrix:
 - 2026-10-26 (T42; batch 2 plan Q2–Q4, D73): RN signs and writes addenda for nursing notes only; the notes service refuses other note types for RN (DATA_OWNERSHIP §5.3). `note-templates:read` lets clinicians pick a practice or personal template (the D49 pattern); practice templates are still written under `practice-setup:create|update`. A personal template is created with `note-templates:create-personal`; the server sets the owner, and only the owner edits it.
 - 2026-11-02 (D110): prescriptions are MD and APP only in the MVP. RN keeps medication reconciliation, recording a medication and fetching medication history, but no longer drafts, updates, safety-checks or marks a prescription entered-in-error. Pending the clinical advisors (Q21).
 - 2026-11-02 (T50, D98): `appointments:check-out` and `follow-ups:decline` (FD, ADM) and `after-visit-summaries:read` (FD, MA, RN, MD, APP, ADM) join the matrix, with core.
+- 2026-12-15 (Vimal; D132): `imaging-studies:read|import|entered-in-error` join the matrix, with core. ‡ rows wait for the clinical advisors (Q21).
 
 ### 4.4 Matrix gaps filled in core — gap, pending clinical advisors
 
@@ -312,7 +317,7 @@ x-audit:
 | `security` | Login, logout, failed login, permission and CSRF denials, break-glass, restriction changes, role changes | Yes |
 | `ai` | AI requests (metadata only), and accept, edit, reject decisions | Yes (FRS §3.4) |
 | `admin` | Practice setup, AI settings, templates, co-sign rules | Yes |
-| `none` | Only: health checks, the pre-registration form's bot-check challenge (`GET /portal/bot-challenge`, public, nothing about a person; D96), code search, a user's own favorites (`GET /me/favorites`; batch 2 plan Q9), pharmacy directory, payer directory, lab providers, lab compendium, slots, the booking reference lists (D49) and the portal's (`/portal/booking/*`, `/portal/me/slots`), inbox badge counts (`GET /inbox/summary`, counts only; D77), session reads (`GET /auth/session`, `GET /portal/auth/session`, `/me`, the event stream), and a user's own operations (`GET /operations/{operationId}` and its cancel: IDs and status only) | No |
+| `none` | Only: health checks, the pre-registration form's bot-check challenge (`GET /portal/bot-challenge`, public, nothing about a person; D96), code search, a user's own favorites (`GET /me/favorites`; batch 2 plan Q9), pharmacy directory, payer directory, lab providers, lab compendium, slots, the booking reference lists (D49) and the portal's (`/portal/booking/*`, `/portal/me/slots`), inbox badge counts (`GET /inbox/summary`, counts only; D77), session reads (`GET /auth/session`, `GET /portal/auth/session`, `/me`, the event stream), a viewing's DICOMweb requests (the proxy serves them only within a viewing that an audited `getImagingStudy` opened; D132), and a user's own operations (`GET /operations/{operationId}` and its cancel: IDs and status only) | No |
 
 Partner callbacks (`/hooks/*`) carry PHI, so they are audited as `phi-write` with the **partner as actor** (agreed, T37).
 
@@ -401,7 +406,7 @@ Thulasi signed off this document on issue #3 (2026-10-22). Remaining:
 
 | Item | Pending | Status / proposed answer |
 |---|---|---|
-| Idle timeout value (15 minutes) | Clinical advisors | Agreed by Thulasi; pending clinical advisors (§2.1) |
+| ~~Idle timeout value (15 minutes)~~ | — | **Decided (D129, amended 10 Dec):** 30 minutes without activity, staff and patients; warning at 29 minutes (§2.1) |
 | Clinical rows of the role matrix (‡) | Clinical advisors | §4.3 |
 | ~~HAPI partition design and the shared-resource question (T30, A33); how `/fhir` clients get their partition~~ | — | **Resolved by ADR-0011:** no HAPI partitions; clinic isolation is §5.3; `/fhir` clients get their clinic from the machine token (D22) |
 | ~~Care-team relationship restrictions are P1~~ | — | **Decided (D37):** MVP access by role and facility, break-glass for restricted charts except care-team members, all access audited; P1 practice setting limits all charts to the care team (§5.1, §5.2) |

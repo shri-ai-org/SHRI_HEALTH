@@ -11,18 +11,20 @@ who already has their first report, so a second run changes nothing and every re
   and an ``H`` or ``L`` flag outside it.
 - **Imaging reports:** a ``DiagnosticReport`` (category ``RAD``) with the impression in
   ``conclusion`` and the technique and findings as narrative ``Observation`` rows (LOINC 18782-3,
-  ``value_string``). A report listed in ``images/manifest.json`` also carries its illustrative
-  image (``seed/images.py``): stored encrypted through the file service, purpose ``imaging``,
+  ``value_string``). A report listed in the image folder's manifest (``SEED_IMAGES_DIR``,
+  ``seed/images.py``) also carries its images, at most three, each titled with its caption and
+  attribution: stored encrypted through the file service, purpose ``imaging``,
   and attached as the report's ``presentedForm``, in the report's transaction. The others stay
   text only. No ImagingStudy, no link, no placeholder.
 - **Codes:** every LOINC code below was checked against NLM's LOINC data (the Clinical Table
-  Search Service, 13 Nov 2026). The two order categories are US Core's SNOMED CT codes, which
-  can't be checked here (Q8).
+  Search Service, 13 Nov 2026; the D131 studies' codes on 11 Dec). The two order categories are
+  US Core's SNOMED CT codes, which can't be checked here (Q8).
 
 Synthetic data only: invented values that fit each patient's problems, medicines, vitals and
 signed notes; nothing from real or de-identified records or any dataset under a data-use
-agreement. The one exception is the illustrative images: real, de-identified people's images
-under CC0, with the source recorded (issue #386; the D12 amendment is Vimal's). David Nguyen's
+agreement. The one exception is the images (D131, amending D12): real, de-identified images from
+open public archives, attached to these fictional charts, with each source, licence and
+attribution in Vimal's manifest; the reports' text matches them (Vimal, 7617216886). David Nguyen's
 chart is restricted, so his results and reports are too (D22, D37).
 """
 from __future__ import annotations
@@ -50,13 +52,14 @@ from app.modules.files.storage import store_generated
 M = MAPPERS
 #: Kinds of fixed ID (app/db/CLAUDE.md's table): an order, its report, and the two performers.
 LAB_ORDER, LAB_REPORT, RESULT_ORG = range(63, 66)
-LAB, RADIOLOGY = sid(RESULT_ORG, 1), sid(RESULT_ORG, 2)
+LAB, RADIOLOGY, EYE_PRACTICE = sid(RESULT_ORG, 1), sid(RESULT_ORG, 2), sid(RESULT_ORG, 3)
 PERFORMERS = ((LAB, "Example Reference Laboratory (synthetic)"),
-              (RADIOLOGY, "Example Radiology Group (synthetic)"))
+              (RADIOLOGY, "Example Radiology Group (synthetic)"),
+              (EYE_PRACTICE, "Example Eye Associates (synthetic)"))
 #: The demo practice itself (the starter's organization 1), which does point-of-care tests.
 PRACTICE = sid(ORG, 1)
 
-#: Every LOINC code used, with its name as NLM's LOINC data gives it (checked 13 Nov 2026).
+#: Every LOINC code used, with its name as NLM's LOINC data gives it (checked 13 Nov, 11 Dec 2026).
 LOINC = {
     "4548-4": "Hemoglobin A1c/Hemoglobin.total in Blood",
     "24331-1": "Lipid 1996 panel - Serum or Plasma",
@@ -113,7 +116,17 @@ LOINC = {
     "30657-1": "MR Brain WO contrast",
     "26346-7": "MG Breast - bilateral Diagnostic",
     "38268-9": "DXA Skeletal system Views for bone density",
-    "36310-1": "XR Knee - bilateral 3 Views",
+    "26360-8": "XR Knee - right AP W standing",
+    "104212-6": "Views screening for diabetic retinopathy of Eyes",
+    "79086-5": "CT Chest for screening WO contrast",
+    "37699-6": "XR Foot - right 3 Views",
+    "43774-9": "US Kidney - bilateral",
+    # the stroke patients' head imaging (seed/stroke.py; NLM's service, 14 Dec 2026)
+    "30799-1": "CT Head WO contrast",
+    "36881-1": "MRA Head vessels WO contrast",
+    "6301-6": "INR in Platelet poor plasma by Coagulation assay",
+    "5902-2": "Prothrombin time (PT)",
+    "37498-3": "CTA Head vessels and Neck vessels W contrast IV",
 }
 #: The clinical short name of each code, the CodeableConcept's `text`, which the screens show
 #: (Vimal's A6 on #85); the coding keeps the LOINC code and NLM's long name above as `display`.
@@ -172,7 +185,16 @@ SHORT = {
     "30657-1": "MR brain without contrast",
     "26346-7": "Mammogram, bilateral, diagnostic",
     "38268-9": "DXA bone density",
-    "36310-1": "XR knees, bilateral, 3 views",
+    "26360-8": "XR right knee, AP standing",
+    "104212-6": "Retinal photos, retinopathy screening",
+    "79086-5": "Low-dose CT chest, lung cancer screening",
+    "37699-6": "XR right foot, 3 views",
+    "43774-9": "US kidneys, bilateral",
+    "30799-1": "CT head without contrast",
+    "36881-1": "MR angiography, head",
+    "6301-6": "INR",
+    "5902-2": "Prothrombin time",
+    "37498-3": "CT angiography, head and neck",
 }
 
 
@@ -209,6 +231,7 @@ RANGES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
     ("19926-5", ""): ("%", "70", None), ("20152-5", ""): ("%", "80", None),
     ("20155-8", ""): ("L", None, None), ("69970-2", ""): ("%", "70", None),
     ("19935-6", ""): ("L/min", None, None),
+    ("6301-6", ""): ("{INR}", "0.8", "1.2"), ("5902-2", ""): ("s", "11.0", "13.5"),
 }
 
 
@@ -231,6 +254,8 @@ class Study:
     #: reported within half an hour: a result that visit's signed note quotes is reported before
     #: the note is signed (Robert Miller's June 2025, December 2025, June and September 2026).
     before_visit: bool = False
+    #: Done outside the radiology group (Robert Miller's retinal photographs, at an eye practice).
+    performer: uuid.UUID | None = None
 
     @property
     def category(self) -> str:
@@ -376,13 +401,11 @@ STUDIES: tuple[Study, ...] = (
     Study(5, D(2026, 1, 13), "26346-7", (D(2026, 4, 7), T(9, 0)),
           "Personal history of left breast cancer: yearly surveillance",
           findings=("Technique: bilateral diagnostic mammogram, craniocaudal and mediolateral "
-                    "oblique views, with digital breast tomosynthesis.",
-                    "Findings: scattered areas of fibroglandular density. Post-lumpectomy "
-                    "architectural distortion and surgical clips in the upper outer left "
-                    "breast, unchanged from the prior study. No suspicious mass, "
-                    "calcifications or new distortion in either breast."),
-          impression="Benign post-treatment changes in the left breast. BI-RADS 2: benign. "
-                     "Yearly mammogram."),
+                    "oblique views; the left CC and MLO views are shown.",
+                    "Findings: scattered areas of fibroglandular density. Scattered "
+                    "benign-appearing punctate calcifications. No mass, suspicious "
+                    "calcifications or architectural distortion in either breast."),
+          impression="Benign findings. BI-RADS 2: benign. Yearly mammogram."),
     Study(5, D(2026, 4, 21), "38268-9", (D(2026, 7, 9), T(9, 0)),
           "Bone density on an aromatase inhibitor (anastrozole)",
           findings=("Technique: DXA of the lumbar spine (L1-L4) and both hips.",
@@ -420,19 +443,18 @@ STUDIES: tuple[Study, ...] = (
     Study(7, D(2025, 11, 25), "81459-0", (D(2025, 11, 25), T(10, 30)), "COPD",
           _spiro("1.18", "2.12", "56", "57", "1.24", "57")),
     Study(7, D(2025, 11, 25), "36643-5", (D(2025, 11, 25), T(14, 0)), "COPD",
-          findings=("Technique: PA and lateral views of the chest.",
+          findings=("Technique: AP and lateral views of the chest.",
                     "Findings: hyperinflated lungs with flattened hemidiaphragms and an "
                     "increased retrosternal air space. No consolidation, effusion or "
-                    "pneumothorax. Normal heart size."),
+                    "pneumothorax. Normal heart size. ECG electrodes overlie the chest."),
           impression="Hyperinflation in keeping with COPD. No acute cardiopulmonary disease."),
-    Study(7, D(2026, 2, 17), "36310-1", (D(2026, 2, 19), T(10, 0)),
-          "Bilateral knee pain, primary osteoarthritis",
-          findings=("Technique: AP standing, lateral and sunrise views of both knees.",
-                    "Findings: moderate narrowing of the medial tibiofemoral joint space in "
-                    "both knees, worse on the right, with marginal osteophytes and "
-                    "subchondral sclerosis. Mild patellofemoral narrowing. No fracture or "
-                    "effusion."),
-          impression="Moderate bilateral knee osteoarthritis, medial compartment predominant."),
+    Study(7, D(2026, 2, 17), "26360-8", (D(2026, 2, 19), T(10, 0)),
+          "Knee pain, worse on the right; primary osteoarthritis",
+          findings=("Technique: one AP weight-bearing view of the right knee.",
+                    "Findings: mild narrowing of the medial tibiofemoral joint space with "
+                    "small marginal osteophytes. Normal alignment and mineralization. No "
+                    "fracture or effusion."),
+          impression="Mild degenerative change of the right knee, medial compartment."),
     Study(7, D(2026, 9, 8), "81459-0", (D(2026, 9, 8), T(10, 30)), "COPD",
           _spiro("1.15", "2.08", "55", "56", "1.21", "57")),
     # ------------- 3 Linda Thompson: series for the graphs (16 Nov), appended to keep the IDs
@@ -498,6 +520,41 @@ STUDIES: tuple[Study, ...] = (
           _bmp("146", "18", "1.01", "140", "4.5", "102", "26", "9.3", "82"), before_visit=True),
     Study(2, D(2024, 11, 19), "9318-7", (D(2025, 6, 10), EARLY), "Diabetes: kidney screen",
           (("9318-7", "17"),), before_visit=True),
+    # ----- D131 (11 Dec), appended to keep the IDs: the reports that go with the real images.
+    # Robert Miller's diabetic eye exam at the outside eye practice on 24 Sep 2024, as his
+    # November 2024 note and his problem list say; the eye-exam care gap stays open (it reads
+    # procedures, and the photographs are more than a year old).
+    Study(2, D(2024, 5, 21), "104212-6", (D(2024, 9, 24), T(10, 0)),
+          "Type 2 diabetes: yearly diabetic eye exam",
+          findings=("Technique: color fundus photographs of both eyes, after dilation.",
+                    "Findings: normal optic discs, maculae and vessels in both eyes. No "
+                    "microaneurysms, hemorrhages or exudates."),
+          impression="No diabetic retinopathy in either eye.", performer=EYE_PRACTICE),
+    # Maria Gonzalez, 72, quit in 2012 after about 40 pack-years: in the USPSTF 2021
+    # population (50 to 80, 20 pack-years, quit within 15 years), ordered at her September visit.
+    Study(7, D(2026, 9, 8), "79086-5", (D(2026, 9, 22), T(11, 0)),
+          "Lung cancer screening: 40 pack-years, quit 2012",
+          findings=("Technique: low-dose CT of the chest without contrast; upper, mid and "
+                    "lower chest images shown.",
+                    "Findings: the lungs are clear. No emphysema evident. No pulmonary nodule. "
+                    "No consolidation or pleural effusion."),
+          impression="Lung-RADS 1: negative. Continue yearly screening."),
+    # Robert Miller's kidney ultrasound at his November 2024 review (Vimal's option (a), 12 Dec:
+    # his labs stay as they are, eGFR 78 to 86, so the metformin rule sees nothing) and his
+    # right foot X-ray for the forefoot ache in his June 2025 note.
+    Study(2, D(2024, 11, 19), "43774-9", (D(2024, 12, 3), T(10, 0)),
+          "Diabetes and hypertension: kidney imaging",
+          findings=("Technique: ultrasound of both kidneys.",
+                    "Findings: both kidneys are normal in size. Mildly increased cortical "
+                    "echogenicity relative to the liver. No hydronephrosis, stone or mass."),
+          impression="Mildly increased cortical echogenicity, nonspecific; kidney function "
+                     "normal."),
+    Study(2, D(2025, 6, 10), "37699-6", (D(2025, 6, 12), T(10, 0)),
+          "Right forefoot pain on walking; diabetes",
+          findings=("Technique: AP, oblique and lateral views of the right foot.",
+                    "Findings: normal alignment and mineralization. Joint spaces preserved. No "
+                    "fracture, erosion, periosteal reaction or Charcot changes."),
+          impression="Normal right foot."),
 )
 
 
@@ -569,11 +626,11 @@ async def _images(db: AsyncSession, files: SeedFiles, s: Study,
     generated file)."""
     stored = []
     for image in listed:
-        if (image.patient, image.study_loinc) != (s.patient, s.code):
+        if not image.fits(s.patient, s.code, s.done[0]):
             continue
         file_id = await store_generated(db, files.store, files.crypto, purpose="imaging",
                                         data=image.data, content_type=image.content_type)
-        stored.append(fs.ImageIn(file_id, image.content_type, image.caption))
+        stored.append(fs.ImageIn(file_id, image.content_type, image.title))
     return tuple(stored)
 
 
@@ -581,10 +638,12 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
     """Writes the studies of each history patient who has none yet; returns how many patients
     it wrote to. As shri_migrator, in the demo clinic, as the demo doctor. The manifest is
     checked before anything is written (``ManifestMismatch``)."""
+    from app.db.seed import stroke  # the later layer, which imports this one
+
     store, written, listed = fs.SqlFhirStore(), set(), manifest()
     for i in listed:
-        if not any((s.patient, s.code, s.category) == (i.patient, i.study_loinc, "RAD")
-                   for s in STUDIES):
+        if not any(s.category == "RAD" and i.fits(s.patient, s.code, s.done[0])
+                   for s in STUDIES) and not stroke.has_report_for(i):
             raise ManifestMismatch(f"{i.file}: no imaging report of patient {i.patient} "
                                    f"with LOINC {i.study_loinc}")
     async with AsyncSession(engine, expire_on_commit=False) as db, db.begin():
@@ -621,7 +680,7 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
                 id=sid(LAB_REPORT, k), patient_id=sid(PATIENT, s.patient),
                 encounter_id=encounter, order_id=sid(LAB_ORDER, k), category=s.category,
                 code=loinc(s.code), effective=performed(s), issued=issued(s),
-                performer_organization_id=(RADIOLOGY if s.findings else PRACTICE
+                performer_organization_id=(s.performer or RADIOLOGY if s.findings else PRACTICE
                                            if s.point_of_care else LAB),
                 results=results, conclusion=s.impression,
                 images=await _images(db, files, s, listed)))

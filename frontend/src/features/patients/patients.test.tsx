@@ -100,7 +100,7 @@ describe('PatientSearchPage', () => {
     })
     renderAt('/patients/search')
     await user.type(screen.getByLabelText('Last name'), 'Testperson')
-    await user.type(screen.getByLabelText(/Date of birth/), '07/19/1984')
+    await user.type(screen.getByRole('textbox', { name: /Date of birth/ }), '07/19/1984')
     await user.click(screen.getByRole('button', { name: 'Search' }))
 
     const table = await screen.findByRole('table', { name: /Search results: 2\+ patients/ })
@@ -130,13 +130,13 @@ describe('PatientSearchPage', () => {
     serve({})
     const router = renderAt('/patients/search')
     await user.type(screen.getByLabelText('Last name'), 'Testperson')
-    await user.type(screen.getByLabelText(/Date of birth/), '07/19/1984')
+    await user.type(screen.getByRole('textbox', { name: /Date of birth/ }), '07/19/1984')
     await user.click(screen.getByRole('button', { name: 'Register new patient' }))
     expect(router.state.location.pathname).toBe('/patients/new')
     expect(router.state.location.search).toBe('')
     expect(router.state.location.state).toBeNull()
     expect(screen.getByLabelText(/Last name/)).toHaveValue('Testperson')
-    expect(screen.getByLabelText(/Date of birth/)).toHaveValue('07/19/1984')
+    expect(screen.getByRole('textbox', { name: /Date of birth/ })).toHaveValue('07/19/1984')
 
     // Used once: opening the form again starts empty.
     await act(() => router.navigate('/patients/search'))
@@ -160,7 +160,7 @@ describe('RegisterPatientPage', () => {
   async function fillRequired(user: ReturnType<typeof userEvent.setup>, agree = true) {
     await user.type(screen.getByLabelText(/First name/), 'Ana')
     await user.type(screen.getByLabelText(/Last name/), 'Testperson')
-    await user.type(screen.getByLabelText(/Date of birth/), '07/19/1984')
+    await user.type(screen.getByRole('textbox', { name: /Date of birth/ }), '07/19/1984')
     if (agree) await user.click(await screen.findByRole('checkbox', { name: WORDING }))
   }
 
@@ -172,7 +172,7 @@ describe('RegisterPatientPage', () => {
     await user.click(screen.getByRole('button', { name: 'Register patient' }))
     expect(screen.getByLabelText(/First name/)).toBeInvalid()
     expect(screen.getByLabelText(/Last name/)).toBeInvalid()
-    expect(screen.getByLabelText(/Date of birth/)).toBeInvalid()
+    expect(screen.getByRole('textbox', { name: /Date of birth/ })).toBeInvalid()
     expect(server.calls()).toEqual([CONSENTS_KEY])
     expect(await axeViolations()).toEqual([])
   })
@@ -289,7 +289,7 @@ describe('RegisterPatientPage', () => {
     await fillRequired(user)
     await user.click(screen.getByRole('button', { name: 'Register patient' }))
     expect(await screen.findByText('Date of birth:')).toBeInTheDocument()
-    expect(screen.getByLabelText(/Date of birth/)).toBeInvalid()
+    expect(screen.getByRole('textbox', { name: /Date of birth/ })).toBeInvalid()
   })
 })
 
@@ -323,7 +323,7 @@ describe('RegisterPatientPage demographics (D39)', () => {
     renderAt('/patients/new')
     await user.type(screen.getByLabelText(/First name/), 'Ana')
     await user.type(screen.getByLabelText(/Last name/), 'Testperson')
-    await user.type(screen.getByLabelText(/Date of birth/), '07/19/1984')
+    await user.type(screen.getByRole('textbox', { name: /Date of birth/ }), '07/19/1984')
     await user.selectOptions(screen.getByLabelText(/Sex assigned at birth/), 'F')
     await user.selectOptions(screen.getByLabelText(/Gender identity/), 'Nonbinary')
     await user.click(await screen.findByRole('checkbox', { name: WORDING }))

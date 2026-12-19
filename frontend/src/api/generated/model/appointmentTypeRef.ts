@@ -32,4 +32,6 @@ export interface AppointmentTypeRef {
      * @maxLength 120
      */
   name: string;
+  /** A telehealth (video) visit type (D134), as the practice's appointment type says. */
+  telehealth?: boolean;
 }

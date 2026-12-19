@@ -2,7 +2,7 @@
 each, pass or fail, after ``deploy.sh up`` or ``reset``.
 
     SERVER_CHECK_DATABASE_URL=postgresql+psycopg://postgres:…@host:5432/shri \\
-        python -m app.db.tools.server_check --patients 519
+        python -m app.db.tools.server_check --patients 522
 
 It connects as the master user, read-only: the patient count needs a role that row security
 doesn't hide rows from, and nothing here writes. The URL comes from the environment and is
@@ -23,10 +23,10 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0038"
-#: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500 and demo data pack 2's seven
-#: (app.db.seed.cohort; a test checks it).
-PATIENTS = 519
+HEAD = "0046"
+#: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500, demo data pack 2's seven
+#: (app.db.seed.cohort) and the stroke patients (app.db.seed.stroke; a test checks it).
+PATIENTS = 522
 PGVECTOR = "0.8.2"   # RDS's version (D31); the server image pins it
 #: What a failed demo line needs. The seed's rows come back only with a reset: `deploy.sh up`
 #: adds missing rows and never changes existing ones (the zone, today's visits).
@@ -38,6 +38,11 @@ CARE_GAPS_ON = dt.date(2026, 12, 15)
 #: admin.care_gaps() comes with migration 0034 (#484); before it, its line is not applicable.
 CARE_GAPS = ("SELECT to_regprocedure('admin.care_gaps(uuid,date)') IS NOT NULL",
              "n/a: care_gaps not installed (#484)")
+#: The real, de-identified images on the history patients' reports (D131), by patient: Vimal's
+#: manifest on the demo server's image folder (#628), stored by a reset.
+IMAGES = {2: 6, 3: 1, 4: 2, 5: 2, 6: 1, 7: 6}
+IMAGES_FIX = ("copy the image folder, set SHRI_SEED_IMAGES (#628), then reset (D131; Vimal's "
+              "manifest, Anand's seed)")
 
 
 @dataclass(frozen=True)
@@ -73,7 +78,7 @@ UNFORCED = ("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.re
             "AND NOT (c.relrowsecurity AND c.relforcerowsecurity)")
 
 
-# Who may create objects in our four schemas: only their owner, shri_migrator. Since 0038 no
+# Who may create objects in our four schemas: only their owner, shri_migrator. Since 0046 no
 # trigger or definer function resolves a name through them (the line below), but the service
 # roles' own search_path still names them, so another service role, or PUBLIC, with CREATE
 # there could shadow a table; each (schema, role) pair counts, and PUBLIC counts as one.
@@ -87,7 +92,7 @@ SCHEMA_CREATORS = (
     "WHERE n.nspname IN ('clinical', 'admin', 'audit', 'public') "
     "AND a.grantee = 0 AND a.privilege_type = 'CREATE')")
 
-#: The only search_path a trigger function or a SECURITY DEFINER function may run with (0038).
+#: The only search_path a trigger function or a SECURITY DEFINER function may run with (0046).
 PINNED_SEARCH_PATH = "search_path=pg_catalog, pg_temp"
 
 # Trigger functions and SECURITY DEFINER functions in our four schemas that don't run with
@@ -230,6 +235,14 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
         Check("history patients short of their imaging reports",
               short_of(studies("RAD"), "diagnostic_report_category", "RAD",
                        "AND r.status = 'final' "), "0", fix=RESET),
+        Check("real images on the history patients' reports (D131; patient:count)",
+              "SELECT string_agg(p.n || ':' || (SELECT count(*) FROM "
+              "clinical.diagnostic_report_presented_form f JOIN clinical.diagnostic_report r "
+              "ON r.id = f.diagnostic_report_id WHERE r.subject_patient_id = "
+              "('5eed0017-0000-4000-8000-' || lpad(to_hex(p.n), 12, '0'))::uuid AND r.id::text "
+              f"LIKE '{str(sid(results.LAB_REPORT, 0))[:9]}%'), ' ' ORDER BY p.n) FROM (VALUES "
+              + ", ".join(f"({n})" for n in IMAGES) + ") p(n)",
+              " ".join(f"{n}:{c}" for n, c in IMAGES.items()), fix=IMAGES_FIX),
         Check("history patients short of their vital signs",
               short_of(vitals, "observation_category", "vital-signs"), "0", fix=RESET),
         Check("the alert scenarios (James aspirin; Robert amoxicillin and metformin)",

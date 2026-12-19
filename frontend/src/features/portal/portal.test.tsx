@@ -135,7 +135,7 @@ describe('sign-in', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
     // A 401 can mean a disabled account or a session ended elsewhere, so the message names no cause.
     expect(screen.getByText('Your session has ended. Please sign in again.')).toBeInTheDocument()
-    expect(screen.queryByText(/15 minutes without activity/)).toBeNull()
+    expect(screen.queryByText(/signed out after a period of inactivity/)).toBeNull()
   })
 })
 
@@ -432,8 +432,8 @@ describe('set up your account from the emailed invitation (D124)', () => {
   }
 
   async function confirm(user: ReturnType<typeof userEvent.setup>, birthDate: string) {
-    await user.clear(screen.getByLabelText(/Date of birth/))
-    if (birthDate) await user.type(screen.getByLabelText(/Date of birth/), birthDate)
+    await user.clear(screen.getByRole('textbox', { name: /Date of birth/ }))
+    if (birthDate) await user.type(screen.getByRole('textbox', { name: /Date of birth/ }), birthDate)
     await user.click(screen.getByRole('button', { name: 'Continue' }))
   }
 
@@ -467,7 +467,7 @@ describe('set up your account from the emailed invitation (D124)', () => {
   it('gives the same answer for a wrong date of birth or a link that can\'t be used', async () => {
     const { user, openSetPassword } = await toInvite('#t=not-a-real-token')
     await confirm(user, '07/19/1984')
-    await waitFor(() => expect(screen.getByLabelText(/Date of birth/)).toHaveAccessibleDescription(/We couldn't use this invitation/))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /Date of birth/ })).toHaveAccessibleDescription(/We couldn't use this invitation/))
     expect(openSetPassword).not.toHaveBeenCalled()
   })
 

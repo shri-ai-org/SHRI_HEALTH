@@ -326,7 +326,10 @@ paths:
         `includeChartHistory` (D127, "prepare today''s note") the model also gets the patient''s chart as context for today''s
         draft, each source read through its own module''s service with the caller''s permissions, facility scope and restricted-chart
         check, never more than the caller may read; today''s content still comes only from the transcript or dictation, and
-        it then also needs `chart-summary` on.'
+        it then also needs `chart-summary` on. **A radiology report** (a template of note type LOINC 18748-4, #635 W13) is
+        drafted from the clinician''s dictated reading with stricter rules: only dictated findings, with their numbers and
+        sides as said, and an impression that adds nothing to them. A number or side that wasn''t dictated makes its section
+        `low`, and the rationale names it.'
       tags:
       - ai
       x-owner: vimal
@@ -1242,7 +1245,7 @@ paths:
                 $ref: '#/components/schemas/HistorySearchTranslation'
               examples:
                 hba1c:
-                  summary: Two chips, nothing unmapped
+                  summary: Two chips, a misspelling read as HbA1c, nothing unmapped
                   value:
                     id: 6f7a8b9c-0d1e-4f2a-9b3c-5d6e7f8a9b0d
                     filter:
@@ -1259,6 +1262,12 @@ paths:
                         from: '2025-01-01'
                         to: '2025-12-31'
                     unmapped: []
+                    corrections:
+                    - term: HP a1c
+                      understoodAs: HbA1c
+                      kind: lab
+                      code: 4548-4
+                    suggestions: []
                     aiGenerated: true
                     generatedBy:
                       modelName: claude-sonnet-5-5
@@ -2543,6 +2552,549 @@ paths:
         '500':
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /ai/imaging-analyses:
+    post:
+      tags: &a1
+      - ai
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P1
+      operationId: createImagingAnalysis
+      summary: Run a stroke CT analysis
+      description: '"Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and
+        gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. **Research
+        use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`);
+        nothing is written to the chart, a note or an order. The models run only in the separate `shri-imaging-ai` container
+        (CPU, one job at a time); the job is queued and `Location` points to its operation. On the demo host a case that takes
+        over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is
+        in place, and the screen then labels it "Precomputed", never as a live run. Every run is audited (`ai`). Governed
+        by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the
+        screens hide the action and the results from it. Without the container, or without its model for the `kind` asked
+        for, `503`.'
+      x-permission: imaging-analyses:create
+      x-audit:
+        action: C
+        category: ai
+        patient: result
+      x-idempotency: supported
+      x-async: true
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImagingAnalysisCreate"
+            examples:
+              bleed:
+                summary: Bleed analysis of a head CT
+                value:
+                  imagingStudyId: 4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f
+                  kind: bleed
+      responses:
+        "202":
+          description: 202. Accepted; runs in the background. Poll `Location` after `Retry-After` seconds, or wait for `operation.completed`
+            on the event stream (API_STANDARDS §13).
+          headers:
+            Location:
+              $ref: ../components/headers/Location.yaml
+            Retry-After:
+              $ref: ../components/headers/RetryAfter.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/Operation.yaml
+              examples:
+                queued:
+                  summary: Queued
+                  value:
+                    id: 7b8c9d0e-1f2a-4b3c-9d4e-5f6a7b8c9d0e
+                    kind: ai.imaging-analysis
+                    status: queued
+                    createdAt: 2026-11-03T15:34:00Z
+                    updatedAt: 2026-11-03T15:34:00Z
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        "401": &a2
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:create`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such imaging study in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (the study isn't a head CT, or `perfusion` on a study without a perfusion
+            series); `feature-disabled` (the research imaging feature is off for the clinic); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field is invalid); `idempotency-key-reused` (the Idempotency-Key was
+            used with a different body).
+        "429": &a3
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500": &a4
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+        "503":
+          $ref: ../components/responses/ServiceUnavailable.yaml
+          description: 503. `service-unavailable` (the imaging analysis container isn't configured on this server, or has
+            no model for this `kind` yet).
+    get:
+      tags: *a1
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P1
+      operationId: listImagingAnalyses
+      summary: List a study's analyses
+      description: The stroke CT analyses of one imaging study, newest first (D133). Not shown to a role `imaging-analysis`
+        is switched off for (D125). Each carries the research-use notice.
+      x-permission: imaging-analyses:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: ../components/parameters/Limit.yaml
+      - $ref: ../components/parameters/Cursor.yaml
+      - name: imagingStudyId
+        in: query
+        required: true
+        description: The imaging study.
+        schema:
+          $ref: ../components/schemas/Id.yaml
+      responses:
+        "200":
+          description: One page of analyses.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImagingAnalysisList"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    items:
+                    - id: 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+                      imagingStudyId: 4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      kind: bleed
+                      status: succeeded
+                      precomputed: true
+                      requestedAt: 2026-12-18T17:30:00Z
+                      requestedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      completedAt: 2026-12-18T17:30:05Z
+                      model:
+                        name: TotalSegmentator cerebral_bleed
+                        version: 2.18.0
+                        license: Apache-2.0
+                      runtimeSeconds: 913
+                      findings:
+                        bleedVolumeMl: 0
+                      researchUseNotice: Research use only, not for diagnosis.
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `invalid-cursor` (the cursor is malformed or expired); `malformed-request` (no `imagingStudyId`).
+        "401": *a2
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:read`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such imaging study in this clinic or the user's facilities).
+        "429": *a3
+        "500": *a4
+  /ai/imaging-analyses/{imagingAnalysisId}:
+    parameters:
+    - name: imagingAnalysisId
+      in: path
+      required: true
+      description: Imaging analysis ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      tags:
+      - ai
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P1
+      operationId: getImagingAnalysis
+      summary: Get a stroke CT analysis
+      description: One stroke CT analysis with its provenance (model, version, license, runtime), its findings, the viewer
+        overlay and the research-use notice (D133). Not shown to a role `imaging-analysis` is switched off for (D125).
+      x-permission: imaging-analyses:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      security:
+      - sessionCookie: []
+      responses:
+        "200":
+          description: The analysis. The `ETag` is its version.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImagingAnalysis"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+                    imagingStudyId: 4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    kind: bleed
+                    status: succeeded
+                    precomputed: true
+                    requestedAt: 2026-12-18T17:30:00Z
+                    requestedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    completedAt: 2026-12-18T17:30:05Z
+                    model:
+                      name: TotalSegmentator cerebral_bleed
+                      version: 2.18.0
+                      license: Apache-2.0
+                    runtimeSeconds: 913
+                    findings:
+                      bleedVolumeMl: 0
+                    researchUseNotice: Research use only, not for diagnosis.
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:read`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such analysis in this clinic or the user's facilities).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /ai/imaging-analyses/{imagingAnalysisId}/acknowledge:
+    parameters:
+    - name: imagingAnalysisId
+      in: path
+      required: true
+      description: Imaging analysis ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      tags:
+      - ai
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P1
+      operationId: acknowledgeImagingAnalysis
+      summary: Acknowledge the research-use notice
+      description: The clinician acknowledges that the result is research use only, not for diagnosis (D133), with the time
+        and the user. Acknowledging again changes nothing.
+      x-permission: imaging-analyses:create
+      x-audit:
+        action: E
+        category: ai
+        patient: result
+      x-idempotency: supported
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      responses:
+        "200":
+          description: The analysis, acknowledged.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImagingAnalysis"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a
+                    imagingStudyId: 4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    kind: bleed
+                    status: succeeded
+                    precomputed: true
+                    requestedAt: 2026-12-18T17:30:00Z
+                    requestedBy: &a5
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    completedAt: 2026-12-18T17:30:05Z
+                    model:
+                      name: TotalSegmentator cerebral_bleed
+                      version: 2.18.0
+                      license: Apache-2.0
+                    runtimeSeconds: 913
+                    findings:
+                      bleedVolumeMl: 0
+                    researchUseNotice: Research use only, not for diagnosis.
+                    acknowledgedAt: 2026-12-18T17:31:00Z
+                    acknowledgedBy: *a5
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `imaging-analyses:create`, or `imaging-analysis` is switched
+            off for it, D125); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership,
+            D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such analysis in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (the analysis hasn't succeeded); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /ai/flowsheet-summaries:
+    post:
+      operationId: createFlowsheetSummary
+      summary: Summarize the flowsheet trend
+      description: "A short AI summary of the visit's NIHSS and GCS trend (#635 W8): two or three sentences, such as \"NIHSS improved from 14 at 10:05 to 9 at 11:10, but rose to 11 at 11:40.\" Returns `202` and an operation of kind `ai.flowsheet-summary`; its result is the summary (`GET /ai/flowsheet-summaries/{flowsheetSummaryId}`). The screen asks again after each `flowsheet.entry-verified`; with no newer verified entry the earlier summary is returned and the model isn't called. **It uses verified entries only,** and the model sees their totals and times, nothing else of the chart. **Every total and time in a sentence is checked by the server against the entries it cites; a sentence with a value, a claim of a diagnosis or a cause that isn't in them is dropped.** It never raises, changes or hides a warning: those are fixed rules (D99). Governed by the `chart-summary` switch and the per-role switch (D125): refused with `409 feature-disabled` while either is off, and hidden then. The operation fails with `ai-unavailable` or `ai-output-rejected`. Synthetic data only (D12)."
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: chart-summaries:create
+      x-audit:
+        action: C
+        category: ai
+        patient: result
+      x-idempotency: supported
+      x-async: true
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlowsheetSummaryCreate"
+            examples:
+              visit:
+                summary: This visit's trend
+                value:
+                  encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+      responses:
+        "202":
+          description: 202. Accepted; runs in the background. Poll `Location` after `Retry-After` seconds, or wait for `operation.completed`
+            on the event stream (API_STANDARDS §13).
+          headers:
+            Location:
+              $ref: ../components/headers/Location.yaml
+            Retry-After:
+              $ref: ../components/headers/RetryAfter.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/Operation.yaml
+              examples:
+                queued:
+                  summary: Trend summary queued
+                  value:
+                    id: 7a8b9c0d-1e2f-4a3b-8c4d-6e7f8a9b0c1d
+                    kind: ai.flowsheet-summary
+                    status: queued
+                    createdAt: 2026-11-20T15:20:00Z
+                    updatedAt: 2026-11-20T15:20:00Z
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `chart-summaries:create`); `csrf-check-failed` (missing or
+            wrong CSRF header or Origin); `break-glass-required` (the patient's chart is restricted and the user holds no
+            break-glass grant and is not on the care team (D37)).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `feature-disabled`
+            (AI or `chart-summary` is off for the clinic or the user's role; the problem carries `feature`).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field or a parameter is invalid); `idempotency-key-reused` (the Idempotency-Key
+            was used with a different body).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /ai/flowsheet-summaries/{flowsheetSummaryId}:
+    parameters:
+    - name: flowsheetSummaryId
+      in: path
+      required: true
+      description: Trend summary ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: getFlowsheetSummary
+      summary: Get a flowsheet trend summary
+      description: "The result of `POST /ai/flowsheet-summaries` (#635 W8): the sentences with the readings each rests on, or `insufficientEvidence`. Show `label` with it. Readable by its requester only, who must still be able to read the chart (D37); anyone else gets `404`."
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: chart-summaries:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: admin
+      x-release: P0
+      responses:
+        "200":
+          description: The trend summary.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlowsheetSummary"
+              examples:
+                trend:
+                  summary: Better, then worse
+                  value:
+                    id: 8b9c0d1e-2f3a-4b4c-9d5e-7f8a9b0c1d2f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    statements:
+                    - text: NIHSS improved from 14 at 10:05 to 9 at 11:10.
+                      readings:
+                      - entryId: 0d1c2b3a-4f5e-4d6c-8b7a-9f8e7d6c5b4a
+                        total: 14
+                        effectiveAt: 2026-12-17T18:05:00Z
+                        verification: verified
+                      - entryId: 1c2b3a4f-5e4d-4c6b-8a7f-8e7d6c5b4a3f
+                        total: 9
+                        effectiveAt: 2026-12-17T19:10:00Z
+                        verification: verified
+                    - text: It then rose to 11 at 11:40.
+                      readings:
+                      - entryId: 2b3a4f5e-4d6c-4b7a-8f9e-7d6c5b4a3f2e
+                        total: 11
+                        effectiveAt: 2026-12-17T19:40:00Z
+                        verification: verified
+                    insufficientEvidence: false
+                    latestVerifiedAt: 2026-12-17T19:40:00Z
+                    aiGenerated: true
+                    label: AI summary — research use only
+                    generatedBy:
+                      modelName: claude-sonnet-5-5
+                      promptCode: flowsheet-summary
+                      promptVersion: 1
+                      pipelineVersion: gateway/2
+                    createdAt: 2026-12-17T19:41:10Z
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `chart-summaries:read`); `break-glass-required` (the patient's
+            chart is restricted and the user holds no break-glass grant and is not on the care team (D37)).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such trend summary in this clinic, or another user's).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field or a parameter is invalid).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
 components:
   schemas:
     ClinicianRef:
@@ -2566,8 +3118,8 @@ components:
         draft), `chart-summary` (AI-02 and the Copilot), `medication-assistance` (the Copilot''s medication explanations,
         D127) and `order-suggestion` (its suggested investigations, referrals and follow-ups, D127). `history-search` (patient
         search by history, D125: the translation and the search). `assistant` (the assistant bubble, D128; set per role).
-        An extensible enum (API_STANDARDS §6.5): the P1 batches add their features (D68), so screens show an unknown value
-        as it is.'
+        `imaging-analysis` (stroke CT analysis, research use only, D133; set per role). An extensible enum (API_STANDARDS
+        §6.5): the P1 batches add their features (D68), so screens show an unknown value as it is.'
       type: string
       maxLength: 64
       x-extensible-enum:
@@ -2577,6 +3129,7 @@ components:
       - order-suggestion
       - history-search
       - assistant
+      - imaging-analysis
     AiConfidence:
       description: 'The qualitative confidence band every AI output carries (FRS §3.4; D70): `high`, `medium` or `low`. Never
         a number.'
@@ -3274,6 +3827,7 @@ components:
           - order-suggestion
           - history-search
           - assistant
+          - imaging-analysis
           description: The feature.
           x-phi: none
         enabled:
@@ -3295,9 +3849,9 @@ components:
             type: string
             pattern: ^[A-Z]{2,4}$
             maxLength: 4
-          description: The roles to turn the feature on for (D125, D128). For `history-search` and `assistant`; when absent
-            the current roles are kept. At least one role (to turn the feature off for everyone, set `enabled` to false, with
-            a reason). A role left out is off for it; the server enforces it on every request.
+          description: The roles to turn the feature on for (D125, D128). For `history-search`, `assistant` and `imaging-analysis`;
+            when absent the current roles are kept. At least one role (to turn the feature off for everyone, set `enabled`
+            to false, with a reason). A role left out is off for it; the server enforces it on every request.
           x-phi: none
     AiSettingsUpdate:
       description: 'Body to change the AI settings (inventory #115). Features left out keep their setting.'
@@ -3319,8 +3873,9 @@ components:
           x-phi: none
     AssistantIntent:
       description: 'What the bubble is asked (D128). Dashboard mode: `summarize-my-day`, `pending-for-me`, `consultations`,
-        `history-search`. Patient mode: the D127 intents (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`,
-        `investigations`, `follow-up-plan`) and `free-text`. An extensible enum: screens show an unknown value as free text.'
+        `history-search`, `care-gaps-today` (today''s patients with their overdue or due care gaps, from the fixed rules;
+        #635). Patient mode: the D127 intents (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`,
+        `follow-up-plan`) and `free-text`. An extensible enum: screens show an unknown value as free text.'
       type: string
       maxLength: 32
       x-extensible-enum:
@@ -3328,6 +3883,7 @@ components:
       - pending-for-me
       - consultations
       - history-search
+      - care-gaps-today
       - history-summary
       - lab-trend
       - medication-concerns
@@ -3666,6 +4222,81 @@ components:
           - other
           description: What it seemed to be.
           x-phi: none
+    HistorySearchCorrection:
+      description: A term read differently from how it was typed (a misspelling, an abbreviation or a lay word), so the criteria
+        chip can say what was understood (D125). Its criterion is in the filter.
+      type: object
+      required:
+      - term
+      - understoodAs
+      - kind
+      - code
+      properties:
+        term:
+          type: string
+          maxLength: 200
+          description: The term as typed.
+          x-phi: clinical
+        understoodAs:
+          type: string
+          maxLength: 200
+          description: What it was read as, a short clinical name (for example HbA1c).
+          x-phi: clinical
+        kind:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+          - condition
+          - medication
+          - lab
+          description: Which filter list its criterion is in.
+          x-phi: none
+        code:
+          type: string
+          maxLength: 32
+          description: The code of its criterion in the filter, from our code tables.
+          x-phi: none
+    HistorySearchSuggestion:
+      description: 'An uncertain match ("Did you mean HbA1c?"): not in the filter. The screen adds its criterion to the filter
+        only when the clinician says yes (D125: never a silent guess). Exactly one of condition, medication or lab is present,
+        as kind says.'
+      type: object
+      required:
+      - term
+      - didYouMean
+      - kind
+      properties:
+        term:
+          type: string
+          maxLength: 200
+          description: The term as typed.
+          x-phi: clinical
+        didYouMean:
+          type: string
+          maxLength: 200
+          description: The likely meaning, a short clinical name.
+          x-phi: clinical
+        kind:
+          type: string
+          maxLength: 16
+          x-extensible-enum:
+          - condition
+          - medication
+          - lab
+          description: Which filter list its criterion goes in.
+          x-phi: none
+        condition:
+          $ref: ./patients.yaml#/components/schemas/HistorySearchCondition
+          description: The criterion when kind is condition.
+          x-phi: clinical
+        medication:
+          $ref: ./patients.yaml#/components/schemas/HistorySearchMedication
+          description: The criterion when kind is medication.
+          x-phi: clinical
+        lab:
+          $ref: ./patients.yaml#/components/schemas/HistorySearchLab
+          description: The criterion when kind is lab.
+          x-phi: clinical
     HistorySearchTranslation:
       description: An AI translation of typed text into a history-search filter (D125). Readable by its requester only.
       type: object
@@ -3673,6 +4304,8 @@ components:
       - id
       - filter
       - unmapped
+      - corrections
+      - suggestions
       - aiGenerated
       - generatedBy
       - createdAt
@@ -3692,6 +4325,29 @@ components:
             $ref: '#/components/schemas/HistorySearchUnmapped'
           description: Terms that could not be mapped; empty when everything was.
           x-phi: clinical
+        corrections:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchCorrection'
+          description: Terms read differently from how they were typed, each with what it was understood as; empty when none.
+          x-phi: clinical
+        suggestions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/HistorySearchSuggestion'
+          description: Uncertain matches for the clinician to confirm; not in the filter. Empty when none.
+          x-phi: clinical
+        suggestedQuestions:
+          type: array
+          maxItems: 3
+          items:
+            type: string
+            maxLength: 200
+          description: 'Two or three questions that work, when part of the text could not be searched (#635). Empty or absent
+            otherwise.'
+          x-phi: none
         aiGenerated:
           type: boolean
           const: true
@@ -4543,3 +5199,269 @@ components:
           maxLength: 500
           description: Why it was rejected. Required for `rejected`; not allowed otherwise.
           x-phi: clinical
+    ImagingAnalysisKind:
+      description: What a stroke CT analysis computes (D133).
+      type: string
+      enum:
+      - bleed
+      - perfusion
+    ImagingAnalysisCreate:
+      description: A stroke CT analysis request (D133).
+      type: object
+      additionalProperties: false
+      required:
+      - imagingStudyId
+      - kind
+      properties:
+        imagingStudyId:
+          $ref: ../components/schemas/Id.yaml
+          description: The head CT study (D132).
+          x-phi: internal-id
+        kind:
+          $ref: "#/components/schemas/ImagingAnalysisKind"
+          x-phi: none
+    ImagingAnalysis:
+      description: "A stroke CT analysis (D133): research use only, not for diagnosis."
+      type: object
+      required:
+      - id
+      - imagingStudyId
+      - patientId
+      - kind
+      - status
+      - precomputed
+      - requestedAt
+      - requestedBy
+      - researchUseNotice
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Analysis ID.
+          x-phi: internal-id
+        imagingStudyId:
+          $ref: ../components/schemas/Id.yaml
+          description: The study.
+          x-phi: internal-id
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient ID.
+          x-phi: internal-id
+        kind:
+          $ref: "#/components/schemas/ImagingAnalysisKind"
+          x-phi: none
+        status:
+          type: string
+          enum:
+          - queued
+          - running
+          - succeeded
+          - failed
+          description: Where the job stands.
+          x-phi: none
+        precomputed:
+          type: boolean
+          description: True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). The screen
+            labels it "Precomputed".
+          x-phi: none
+        requestedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was asked for.
+          x-phi: clinical
+        requestedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who asked.
+          x-phi: none
+        completedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it finished.
+          x-phi: clinical
+        model:
+          type: object
+          additionalProperties: false
+          required:
+          - name
+          - version
+          - license
+          description: "Provenance: the model that produced it."
+          x-phi: none
+          properties:
+            name:
+              type: string
+              maxLength: 120
+              description: Model name.
+              x-phi: none
+            version:
+              type: string
+              maxLength: 40
+              description: Model version.
+              x-phi: none
+            license:
+              type: string
+              maxLength: 60
+              description: Its license (SPDX).
+              x-phi: none
+        runtimeSeconds:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 86400
+          description: How long the model ran.
+          x-phi: none
+        findings:
+          type: object
+          additionalProperties: false
+          description: Volumes, by kind; absent until it succeeds.
+          x-phi: clinical
+          properties:
+            bleedVolumeMl:
+              type: number
+              format: double
+              minimum: 0
+              maximum: 5000
+              description: Bleed volume (bleed).
+              x-phi: clinical
+            coreVolumeMl:
+              type: number
+              format: double
+              minimum: 0
+              maximum: 5000
+              description: Infarct core volume (perfusion).
+              x-phi: clinical
+            atRiskVolumeMl:
+              type: number
+              format: double
+              minimum: 0
+              maximum: 5000
+              description: At-risk tissue volume (perfusion).
+              x-phi: clinical
+        overlaySeriesUid:
+          type: string
+          maxLength: 64
+          description: The overlay's DICOM series (a segmentation) in the study, for the viewer.
+          x-phi: internal-id
+        failureReason:
+          type: string
+          maxLength: 200
+          description: Why it failed, in plain words; never patient data.
+          x-phi: none
+        researchUseNotice:
+          type: string
+          enum:
+          - Research use only, not for diagnosis.
+          description: Shown with every result.
+          x-phi: none
+        acknowledgedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the clinician acknowledged the notice.
+          x-phi: clinical
+        acknowledgedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who acknowledged it.
+          x-phi: none
+    ImagingAnalysisList:
+      description: One page of a study's analyses, newest first.
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ImagingAnalysis"
+          description: The items on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    FlowsheetSummaryCreate:
+      description: The visit whose flowsheet trend to summarize.
+      type: object
+      additionalProperties: false
+      required:
+      - encounterId
+      properties:
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit.
+          x-phi: internal-id
+    FlowsheetSummaryStatement:
+      description: One sentence and the readings it rests on.
+      type: object
+      required:
+      - text
+      - readings
+      properties:
+        text:
+          type: string
+          maxLength: 400
+          description: The sentence. Every total and time in it is one of `readings`.
+          x-phi: clinical
+        readings:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            $ref: ./encounters.yaml#/components/schemas/FlowsheetReading
+          description: The verified totals it cites, with their times.
+          x-phi: clinical
+    FlowsheetSummary:
+      description: "An AI summary of a visit's NIHSS and GCS trend (#635 W8): what the verified totals did, with each value and its time. Never part of the chart, and never a diagnosis."
+      type: object
+      required:
+      - id
+      - patientId
+      - encounterId
+      - statements
+      - insufficientEvidence
+      - aiGenerated
+      - label
+      - generatedBy
+      - createdAt
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Summary ID.
+          x-phi: internal-id
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: The patient.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit.
+          x-phi: internal-id
+        statements:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/FlowsheetSummaryStatement"
+          description: Two or three sentences in order. Empty when there is too little to compare.
+          x-phi: clinical
+        insufficientEvidence:
+          type: boolean
+          description: True with fewer than two verified totals of the same scale, or when no sentence passed the check.
+          x-phi: none
+        latestVerifiedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: The time of the newest verified entry it used. Ask for a new summary when a later one is verified.
+          x-phi: clinical
+        aiGenerated:
+          type: boolean
+          const: true
+          description: "Always true: label it as AI output."
+          x-phi: none
+        label:
+          type: string
+          const: AI summary — research use only
+          description: Shown with the text, word for word.
+          x-phi: none
+        generatedBy:
+          $ref: "#/components/schemas/AiGeneratedBy"
+          description: Model, prompt and pipeline versions.
+          x-phi: none
+        createdAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was made.
+          x-phi: none

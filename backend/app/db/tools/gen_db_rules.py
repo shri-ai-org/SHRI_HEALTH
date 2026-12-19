@@ -67,7 +67,10 @@ INSERT_ONLY = {
     "claim_status_event", "service_request_status_event", "visit_flow_event",
     "ai_suggestion_evidence", "ai_suggestion_unknown",
     "detected_issue_mitigation", "composition_attester", "provenance", "provenance_agent",
-    "provenance_entity", "provenance_signature", "eligibility_benefit",
+    "provenance_entity", "provenance_signature", "eligibility_benefit", "work_item_reply",
+    # The files an imaging import read (D132, migration 0042): written with the study.
+    "imaging_study_source_file",
+    "order_batch_order",
 }
 # Written only by SECURITY DEFINER functions.
 NO_APP_WRITE = {"fhir_resource_history"}
@@ -79,6 +82,11 @@ WRITE_ONCE = {"event_log"}
 #: Platform-wide tables no service role may read or write; only a SECURITY DEFINER function
 #: touches them. consumed_logout_token (D94, migration 0011): end_backchannel_sessions().
 NO_ROLE_ACCESS = {"consumed_logout_token"}
+#: Clinic tables no service role may read or write, under the usual clinic policy: only their
+#: owner's SECURITY DEFINER functions do. work_item_reply (0039): the portal's and the staff's
+#: message functions, so neither side can write as the other. fhir_client (#554, migration
+#: 0041): lookup_fhir_client(), for shri_fhir_reader's token check.
+DEFINER_ONLY = {"fhir_client", "work_item_reply"}
 #: shri_app privileges that replace the defaults below. pre_registration (D96, A51): rows come
 #: only from admin.submit_pre_registration() (shri_public, migration 0009); the front desk
 #: reads the queue and records its decision, nothing else.
@@ -98,6 +106,26 @@ APP_PRIVS = {
     # Migration 0034: the care-gap rules are platform reference rows. Every clinic reads them
     # (admin.care_gaps() runs as the caller); no role writes one, a reviewed migration does.
     "care_gap_rule": ["SELECT"],
+    # Migration 0042 (D132): an import writes the study and its source files; afterwards only
+    # entered-in-error changes it (its status; the version columns move with it, and a source
+    # file's insert touches meta_last_updated). Nothing is deleted.
+    "imaging_study": ["SELECT", "INSERT", "UPDATE (status, meta_last_updated, updated_at, "
+                      "updated_by_user_id)"],
+    "imaging_study_source_file": ["SELECT", "INSERT"],
+    # Migration 0044 (D135, #640 W2): an applied order set is signed or withdrawn, never
+    # deleted.
+    "order_batch": ["SELECT", "INSERT", "UPDATE (status, signed_at, signed_by_user_id, "
+                    "status_reason, updated_at, updated_by_user_id)"],
+    # Migration 0045 (D133, #647 W7): the API queues an analysis and records the clinician's
+    # acknowledgement; the imaging job records the run and its result. What was asked for never
+    # changes (GUARDS), and nothing is deleted.
+    "imaging_analysis": ["SELECT", "INSERT", "UPDATE (status, precomputed, "
+                         "completed_at, model_name, model_version, model_license, "
+                         "runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml, "
+                         "overlay_series_uid, failure_reason, acknowledged_at, "
+                         "acknowledged_by_user_id, updated_at, updated_by_user_id)"],
+    # The seed loads results computed ahead of time (D133); the API only reads them.
+    "imaging_analysis_precomputed": ["SELECT"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -231,6 +259,23 @@ GUARDS = {
                                 "shri_composition_content_guard()")],
     # Migration 0037 (D128): a to-do note never changes hands, nor when it was written.
     "todo_note": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('user_id', 'created_at')")],
+    # Migration 0042 (D132): available -> entered-in-error, once; nothing else of a study
+    # changes after its import.
+    "imaging_study": [("guard", "BEFORE UPDATE", "shri_imaging_study_guard()")],
+    # Migration 0044 (D135): a batch keeps its set, patient and visit, and a signed or withdrawn
+    # batch is final.
+    "order_batch": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('order_set_id', "
+                     "'patient_id', 'encounter_id', 'created_at')"),
+                    ("guard", "BEFORE UPDATE", "shri_order_batch_guard()")],
+    # ... and takes orders only while a draft, of its own patient, visit and set.
+    "order_batch_order": [("guard", "BEFORE INSERT", "shri_order_batch_order_guard()")],
+    # Migration 0045 (D133): an analysis keeps its study, patient, kind and requester; it moves
+    # queued, running, then succeeded or failed, and a finished one changes only to record its
+    # acknowledgement, once.
+    "imaging_analysis": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('imaging_study_id', "
+                          "'patient_id', 'kind', 'requested_by_user_id', 'operation_id', "
+                          "'created_at')"),
+                         ("guard", "BEFORE UPDATE", "shri_imaging_analysis_guard()")],
 }
 DEFERRED = {
     "composition": ("signed", "shri_composition_signed_check()"),
@@ -239,11 +284,12 @@ DEFERRED = {
 #: Admin tables with VersionedMixin (A41/issue #13): practice-setup resources and
 #: patient_pharmacy, none of which have a FHIR meta_version_id of their own; tenant_setting for
 #: PATCH /practice-settings (A49, migration 0007); consent_requirement (D59, migration 0008);
-#: todo_note for PATCH /me/todo-notes/{id} (D128, migration 0037).
+#: todo_note for PATCH /me/todo-notes/{id} (D128, migration 0037); order_batch for
+#: signAndSendOrderBatch's If-Match (D135, migration 0044).
 VERSIONED_TABLES = {"facility", "appointment_type", "note_template", "lab_provider",
                     "lab_account", "patient_pharmacy", "payer", "fee_schedule",
                     "practice_payer", "tenant_setting", "consent_requirement",
-                    "online_booking_setting", "todo_note"}
+                    "online_booking_setting", "todo_note", "order_batch"}
 # child table -> (fk column, parent table, editable parent statuses)
 FROZEN_CHILDREN = {
     "dosage": ("medication_request_id", "medication_request", "draft"),
@@ -467,6 +513,12 @@ def rls_sql(only: set[str] | None = None) -> str:
             out += [f"ALTER TABLE {qt} ENABLE ROW LEVEL SECURITY;",
                     f"ALTER TABLE {qt} FORCE ROW LEVEL SECURITY;", ""]
             continue
+        if name in DEFINER_ONLY:
+            out += [f"ALTER TABLE {qt} ENABLE ROW LEVEL SECURITY;",
+                    f"ALTER TABLE {qt} FORCE ROW LEVEL SECURITY;",
+                    f"CREATE POLICY tenant_isolation ON {qt} USING ({own}) "
+                    f"WITH CHECK ({own});", ""]
+            continue
         if name in GLOBAL_TABLES:
             out.append(f"GRANT SELECT ON {qt} TO shri_app;")
             continue
@@ -595,7 +647,9 @@ PORTAL_PATIENT = "NULLIF(current_setting('app.current_patient_id', true), '')::u
 PORTAL_NEVER = {"fhir_resource_history", "provenance", "provenance_agent", "provenance_entity",
                 "provenance_signature", "detected_issue", "detected_issue_implicated",
                 "detected_issue_mitigation", "annotation", "practitioner_qualification",
-                "patient_link"}
+                "patient_link",
+                # The DICOM viewer is staff-only until a portal contract covers it (D132).
+                "imaging_study", "imaging_study_source_file"}
 #: Shared practice data the portal reads by clinic only: who and where (booking, the names on
 #: a visit), never a chart.
 PORTAL_REFERENCE = {"location", "organization", "practitioner", "practitioner_role", "schedule",
@@ -828,7 +882,7 @@ def fhir_lookup_denied_sql() -> str:
 -- same 404 either way (D22). Restricted: a security event (access denied). Not found: an
 -- ordinary failed read, so the compliance officer's security log holds only restricted hits.
 -- Every name in the body is schema-qualified, so search_path is pinned to pg_catalog, pg_temp
--- like every definer function (migration 0038; 0006 created it with pg_catalog, clinical, audit).
+-- like every definer function (migration 0046; 0006 created it with pg_catalog, clinical, audit).
 CREATE FUNCTION audit.record_fhir_lookup_denied(p_resource_type text, p_resource_id uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
