@@ -1545,6 +1545,21 @@ async def _record_assessment(db: AsyncSession, patient_id: uuid.UUID, encounter_
     return await _written(db, obs)
 
 
+async def _verify_assessment(db: AsyncSession, entry_id: uuid.UUID, if_version: int | None,
+                             at: datetime) -> Written:
+    """``verify_assessment`` at ``at``: the transaction's time there; only the demo seed's
+    stroke stay passes an earlier one (``seed/stroke_stay.py``), never after the transaction."""
+    entry = await _assessment(db, entry_id, if_version)
+    if entry.status != "preliminary":
+        raise InvalidTransition(entry.status)
+    if at > await _db_now(db):
+        raise InvalidInput("a verification is never in the future")
+    entry.status = "final"
+    entry.verified_by_user_id = (await _current_user(db)).id
+    entry.verified_at = at
+    return await _written(db, entry)
+
+
 def replaced_entry_id(entry: Observation) -> uuid.UUID | None:
     """The entry a correction replaces (the contract's ``correctsEntryId``), from its
     ``observation-replaces`` extension; None for an entry that corrects nothing."""
@@ -1903,13 +1918,7 @@ class SqlFhirStore:
         current user and the transaction's time as who and when; its scores don't change.
         ``InvalidTransition`` with its status for one that isn't pending (already verified, or
         entered in error); ``ResourceNotFound`` for anything but a visit's assessment."""
-        entry = await _assessment(db, entry_id, if_version)
-        if entry.status != "preliminary":
-            raise InvalidTransition(entry.status)
-        entry.status = "final"
-        entry.verified_by_user_id = (await _current_user(db)).id
-        entry.verified_at = await _db_now(db)
-        return await _written(db, entry)
+        return await _verify_assessment(db, entry_id, if_version, await _db_now(db))
 
     async def correct_assessment(self, db: AsyncSession, entry_id: uuid.UUID, reason: Reason,
                                  total: ScoreIn, items: tuple[ScoreIn, ...] = (), *,
