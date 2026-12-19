@@ -15,6 +15,7 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type { Id } from './id';
+import type { NoteDraftCreateMode } from './noteDraftCreateMode';
 
 /**
  * Body to draft a note (inventory #110), from a transcription or from dictated text. Send exactly one: `transcriptionId`, or `encounterId` with `dictation`. "Prepare today's note" (D127, as Vimal defined it on 3 Dec) is a draft of **today's** consultation: from the transcription or the dictated text of this visit, with `includeChartHistory: true` adding the patient's chart (recent signed notes, results, medications, diagnoses) as **context only**. Every statement about today comes from today's transcript or dictation; the chart only informs it, and each section cites what it rests on. The doctor reviews, edits and signs it; AI never signs.
@@ -34,4 +35,8 @@ export interface NoteDraftCreate {
   templateId: Id;
   /** True to give the model the patient's chart (recent signed notes, results, medications, diagnoses) as context for today's draft (D127). Today's content still comes only from `transcriptionId` or `dictation`, one of which is required as always. Every chart source is read within the caller's own request, through its own module's service, with the caller's permissions, facility scope and restricted-chart check (D37); a source the caller may not read is never read, and each read is audited as `ai`. Needs the `chart-summary` switch as well as `ambient-documentation`. */
   includeChartHistory?: boolean;
+  /** `dictation`: the clinician dictated or typed the visit. `ambient`: the text is the visit's conversation as listened to (#635 Stage 2); it then needs `recordingConsentId`, fills the note's sections and the patient instructions, and suggests diagnoses, prescriptions, orders and a follow-up interval (`listAmbientSuggestions`). It never signs anything. */
+  mode?: NoteDraftCreateMode;
+  /** Ambient mode only, and then required: the patient's current consent for the same visit (`createRecordingConsent`). Missing, withdrawn or for another visit: `409 recording-consent-required`. */
+  recordingConsentId?: Id;
 }
