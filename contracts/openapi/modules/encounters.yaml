@@ -5786,6 +5786,117 @@ paths:
         "500":
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /encounters/{encounterId}/follow-up/slots:
+    parameters:
+    - name: encounterId
+      in: path
+      required: true
+      description: Encounter ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: listFollowUpSlots
+      summary: Suggest free times for the revisit
+      description: "The next free times for this visit's revisit (#635 Stage 2: 1 wk / 2 wks / 1 mo / 3 mo / custom, then book in one click with `bookFollowUp`). The target date is the visit's date in the facility's time zone plus the interval (D98, D40); the times are on or after it, earliest first, always with the visit's provider at the visit's facility, under the same rules as `POST /appointments` (the provider's schedule and blocks, conflicts); overbook times are never suggested. The search covers 60 days from the target date. The same callers as `bookFollowUp` (D136): MD and APP, and only the visit's attending clinician."
+      tags:
+      - encounters
+      x-owner: vimal
+      x-permission: follow-ups:book
+      x-audit:
+        action: R
+        category: none
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: intervalValue
+        in: query
+        required: true
+        description: How many days, weeks or months after the visit.
+        schema:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 365
+      - name: intervalUnit
+        in: query
+        required: true
+        description: The interval's unit.
+        schema:
+          type: string
+          enum:
+          - day
+          - week
+          - month
+      - name: appointmentTypeId
+        in: query
+        required: false
+        description: "The revisit's visit type, whose length sets the length of each time. Default: the visit's own type."
+        schema:
+          $ref: ../components/schemas/Id.yaml
+      - $ref: ../components/parameters/Limit.yaml
+      - $ref: ../components/parameters/Cursor.yaml
+      responses:
+        "200":
+          description: Free times, earliest first. Empty when the provider has none in the 60 days searched.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FollowUpSlotList"
+              examples:
+                twoWeeks:
+                  summary: Two weeks after the visit
+                  value:
+                    targetDate: 2027-01-04
+                    timeZone: America/Los_Angeles
+                    providerId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    facilityId: 8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e
+                    items:
+                    - startAt: 2027-01-04T17:00:00Z
+                      endAt: 2027-01-04T17:20:00Z
+                      providerId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      facilityId: 8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e
+                      locationId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f
+                      overbook: false
+                    - startAt: 2027-01-04T17:40:00Z
+                      endAt: 2027-01-04T18:00:00Z
+                      providerId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      facilityId: 8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e
+                      locationId: 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f
+                      overbook: false
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the request could not be read).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `follow-ups:book`, or the user isn't the visit's attending
+            clinician); `break-glass-required` (a restricted chart, D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a parameter is invalid); `business-rule-violation` (the visit type isn't
+            bookable with this provider; field code `invalid-reference`).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
 components:
   schemas:
     ClinicianRef:
@@ -7745,6 +7856,23 @@ components:
           $ref: "#/components/schemas/FollowUpBooking"
           description: Book the revisit in the same transaction (D136; needs `follow-ups:book` and the attending clinician).
           x-phi: clinical
+        prescriptions:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/SignAndFinishItem"
+          description: "This visit's draft prescriptions to sign and send in the same transaction (#635 Stage 2), each under `signAndSendPrescription`'s rules: MD and APP only (D110), a safety check on the current version with every `high` alert overridden (D97, D99), and sending through the outbox (D25). Needs `prescriptions:sign-and-send` as well. A refusal names the prescription in `errors` and nothing is signed."
+          x-phi: internal-id
+        orders:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/SignAndFinishItem"
+          description: This visit's draft orders to sign and send in the same transaction (#635 Stage 2), each under `signAndSendOrder`'s
+            rules. Needs `orders:sign-and-send` as well. A refusal names the order in `errors` and nothing is signed.
+          x-phi: internal-id
     SignAndFinishResult:
       description: The finished visit (#635 W17).
       type: object
@@ -7780,6 +7908,21 @@ components:
             patientId:
               $ref: ../components/schemas/Id.yaml
               x-phi: internal-id
+        prescriptions:
+          type: array
+          maxItems: 20
+          items:
+            $ref: ./medications.yaml#/components/schemas/Prescription
+          description: The prescriptions signed in this transaction, each with its `transmission` queued. Absent when none
+            were given.
+          x-phi: clinical
+        orders:
+          type: array
+          maxItems: 50
+          items:
+            $ref: ./orders.yaml#/components/schemas/Order
+          description: The orders signed in this transaction. Absent when none were given.
+          x-phi: clinical
     NoteKind:
       description: "A note's kind for the previous-notes filter (#635 W4): progress 11506-3, history and physical 34117-2, procedure 28570-0, discharge 18842-5, nursing 34746-8, or a record from outside."
       type: string
@@ -8457,3 +8600,64 @@ components:
           $ref: ../components/schemas/Timestamp.yaml
           description: When it was withdrawn. It no longer shows in red, and stays in the list.
           x-phi: clinical
+    FollowUpSlotList:
+      description: Suggested times for a visit's revisit (`listFollowUpSlots`).
+      type: object
+      additionalProperties: false
+      required:
+      - targetDate
+      - timeZone
+      - providerId
+      - facilityId
+      - items
+      properties:
+        targetDate:
+          type: string
+          format: date
+          maxLength: 10
+          description: The visit's date plus the interval, in the facility's time zone.
+          x-phi: none
+        timeZone:
+          type: string
+          maxLength: 64
+          description: The facility's IANA time zone; times are shown in it (D40).
+          x-phi: none
+        providerId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit's provider.
+          x-phi: internal-id
+        facilityId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit's facility.
+          x-phi: internal-id
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: ./scheduling.yaml#/components/schemas/Slot
+          description: Free times, earliest first; pass one's `startAt` to `bookFollowUp` or to `signAndFinishEncounter`'s
+            `followUp`. The screen shows the first few (`limit`, default 25) and pages on for later ones.
+          x-phi: none
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for later times. Absent on the last page.
+          x-phi: none
+    SignAndFinishItem:
+      description: A draft prescription or order to sign with the note, at the version the clinician saw.
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - version
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: The prescription or order; it must be a draft of this visit.
+          x-phi: internal-id
+        version:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Its `ETag` as last read. A newer version refuses the whole request with `412` naming it, so nothing
+            is signed that the clinician didn't see.
+          x-phi: none
