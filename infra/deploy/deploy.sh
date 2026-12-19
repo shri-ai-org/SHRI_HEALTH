@@ -121,6 +121,11 @@ SHRI_EMAIL_FROM_ADDRESS=
 # set, or later rehearsals get an empty list. Only with SHRI_DEMO=true; passed to the seed only
 # when set.
 SHRI_DEMO_DAY=
+# Demo hosts only (D131): the host folder with the demo's medical images and their manifest.json,
+# copied there by hand, never through git (the repository is public). Mounted read-only into the
+# seed's runs only (never the running API) as /seed-images, with SEED_IMAGES_DIR pointing at it.
+# An absolute path, e.g. /etc/shri/seed-images; empty: the seed's own default.
+SHRI_SEED_IMAGES=
 # self-signed (a local hostname) or provided (TLS_CERT_FILE and TLS_KEY_FILE, the real certificate).
 TLS_MODE=self-signed
 TLS_CERT_FILE=
@@ -248,11 +253,9 @@ load_env() {
     # search bar, the server's to-do notes, Administration > AI features, "Prepare today's note"
     # on the consultation): built "on" only with SHRI_DEMO=true (D130), "off" everywhere else.
     # Set here, never in the settings file.
-    # The server's to-do notes stay "off" even on demo hosts until their routes are on main
-    # (Anand's storage, then /me/todo-notes): the panel would otherwise show a read error.
     if [ "${SHRI_DEMO:-false}" = true ]; then
         export SHRI_WEB_LAB_ORDERS=on SHRI_WEB_REFILL_REQUESTS=on SHRI_WEB_HISTORY_SEARCH=on \
-               SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=on SHRI_WEB_PREPARE_NOTE=on
+               SHRI_WEB_TODO_NOTES=on SHRI_WEB_ADMIN_AI_SETTINGS=on SHRI_WEB_PREPARE_NOTE=on
     else
         export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
                SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off
@@ -267,6 +270,16 @@ load_env() {
         DEMO_DAY_ARGS=(-e "SHRI_DEMO_DAY=$SHRI_DEMO_DAY")
     else
         DEMO_DAY_ARGS=()   # unset: the seed's own default, the day it runs
+    fi
+    SHRI_SEED_IMAGES="${SHRI_SEED_IMAGES:-}"
+    if [ -n "$SHRI_SEED_IMAGES" ]; then
+        # D131: real, de-identified images, kept outside the repository; demo hosts only.
+        [ "${SHRI_DEMO:-false}" = true ] || die "SHRI_SEED_IMAGES needs SHRI_DEMO=true (D131: demo images)"
+        [[ "$SHRI_SEED_IMAGES" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "SHRI_SEED_IMAGES is an absolute path"
+        [ -f "$SHRI_SEED_IMAGES/manifest.json" ] || die "SHRI_SEED_IMAGES has no manifest.json: $SHRI_SEED_IMAGES"
+        SEED_IMAGE_ARGS=(-v "$SHRI_SEED_IMAGES:/seed-images:ro" -e SEED_IMAGES_DIR=/seed-images)
+    else
+        SEED_IMAGE_ARGS=()  # unset: the seed's own default
     fi
     PROJECT="${SHRI_PROJECT:-shri-deploy}"
     [[ "$PROJECT" =~ ^shri-[a-z0-9-]+$ ]] || die "SHRI_PROJECT must start with shri- (lower case, digits, -)"
@@ -325,6 +338,13 @@ load_env() {
     chmod 600 "$SHRI_STATE_DIR/hook-secret-lab"
     SHRI_HOOK_SECRET_LAB="$(cat "$SHRI_STATE_DIR/hook-secret-lab")"
     export SHRI_HOOK_SECRET_LAB
+    # Orthanc's one user, the API (D132): made once, never printed; Orthanc and the API only.
+    if [ ! -s "$SHRI_STATE_DIR/orthanc-password" ]; then
+        (umask 077; secret >"$SHRI_STATE_DIR/orthanc-password")
+    fi
+    chmod 600 "$SHRI_STATE_DIR/orthanc-password"
+    ORTHANC_PASSWORD="$(cat "$SHRI_STATE_DIR/orthanc-password")"
+    export ORTHANC_PASSWORD
     if [ ! -s "$SHRI_STATE_DIR/openbao-worker-token" ]; then
         (umask 077; secret >"$SHRI_STATE_DIR/openbao-worker-token")
     fi
@@ -428,7 +448,7 @@ demo_reset() {
     # This host holds synthetic data only, and the demo never runs in production (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" --entrypoint python api -m app.db.seed demo
+        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
 }
 
 load_codes() {
@@ -480,7 +500,7 @@ reset() {
     # SEED_ALLOW_STAGING=1 (#159); this host is a demo host (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" --entrypoint python api -m app.db.seed reset
+        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
     load_codes
     say "Demo accounts (Keycloak, fixed IDs)"
     KC_URL="http://127.0.0.1:${SHRI_KC_ADMIN_PORT:-8081}/kc" KC_ADMIN="$KEYCLOAK_ADMIN" \
@@ -783,8 +803,19 @@ host_nginx() {
     cat >"$dir/log-format.conf" <<'EOF'
 # Shri Health: the host's access log without query strings (deploy.sh host-nginx). Install once
 # at http level, /etc/nginx/conf.d/shri-log-format.conf; the same file for every Shri project.
-log_format shri_no_query '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" '
-                         '$status $body_bytes_sent "$http_referer" "$http_user_agent"';
+# D132, D13: the DICOMweb proxy's study, series and instance UIDs never reach the log (the path
+# ends at /dicomweb/...), nor does any page's query string through the Referer (the viewer's page
+# URL names studies). The capture names are prefixed: map captures are global variables.
+map $uri $shri_log_uri {
+    "~^(?<shri_log_keep>.*/dicomweb)/" "${shri_log_keep}/...";
+    default $uri;
+}
+map $http_referer $shri_log_referer {
+    "~^(?<shri_log_ref>[^?]*)" $shri_log_ref;
+    default "";
+}
+log_format shri_no_query '$remote_addr - $remote_user [$time_local] "$request_method $shri_log_uri $server_protocol" '
+                         '$status $body_bytes_sent "$shri_log_referer" "$http_user_agent"';
 EOF
     local proxy
     proxy="$(cat <<EOF

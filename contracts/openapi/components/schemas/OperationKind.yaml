@@ -9,6 +9,7 @@ x-extensible-enum:
   - ai.transcription
   - ai.note-draft
   - ai.chart-summary
+  - ai.imaging-analysis
   - eligibility.check
   - encounter.after-visit-summary
   - export
@@ -17,3 +18,4 @@ x-extensible-enum:
   - onboarding.import
   - medication-history.fetch
   - file.scan
+  - imaging.import

@@ -7,9 +7,11 @@ One interface, two stores, picked in one place (`limit_store`):
 - **postgres** (`SHARED_LIMITS=postgres`): Anand's functions, so counts and used answers hold
   across processes and restarts. **STAND-IN SIGNATURES** until his migration lands (#85,
   7432430607): `admin.rate_limit_hit(bucket, key_hash, max_hits, window_s) RETURNS int` (seconds
-  to wait, 0 when allowed) and `admin.claim_once(kind, key_hash, owner, expires_at) RETURNS
-  boolean` (true when new, or already claimed by the same owner). Both SECURITY DEFINER, with
-  no clinic set; set the setting only once they exist.
+  to wait, 0 when allowed; a refused hit is not counted), `admin.rate_limit_peek(bucket,
+  key_hash, max_hits, window_s) RETURNS int` (the same answer without counting) and
+  `admin.claim_once(kind, key_hash, owner, expires_at) RETURNS boolean` (true when new, or
+  already claimed by the same owner). All SECURITY DEFINER, with no clinic set; set the setting
+  only once they exist.
 
 Keys are never typed values: callers pass HMACs, signatures or IDs, so no login, email or
 number reaches the table.
@@ -36,7 +38,12 @@ MAX_TRACKED = 100_000  # the memory store's counters and claims at most; the old
 
 class LimitStore(Protocol):
     async def hit(self, scope: str, key: str, limit: int, window_s: int) -> int | None:
-        """Counts one use in a fixed window; None within the limit, else seconds to wait."""
+        """Counts one use in a fixed window; None within the limit, else seconds to wait. A
+        refused use is not counted."""
+        ...
+
+    async def peek(self, scope: str, key: str, limit: int, window_s: int) -> int | None:
+        """Like `hit` without counting: None while the window has room for one more use."""
         ...
 
     async def claim_once(self, kind: str, key: str, owner: str | None,
@@ -52,19 +59,26 @@ class MemoryLimitStore:
         self._windows: OrderedDict[tuple[str, str], tuple[float, int]] = OrderedDict()
         self._claims: OrderedDict[tuple[str, str], tuple[float, str | None]] = OrderedDict()
 
-    async def hit(self, scope: str, key: str, limit: int, window_s: int) -> int | None:
+    def _window(self, scope: str, key: str, window_s: int) -> tuple[float, float, int]:
         now = self._clock()
         started, count = self._windows.get((scope, key), (now, 0))
         if now - started >= window_s:
             started, count = now, 0
-        count += 1
-        self._windows[(scope, key)] = (started, count)
+        return now, started, count
+
+    async def hit(self, scope: str, key: str, limit: int, window_s: int) -> int | None:
+        now, started, count = self._window(scope, key, window_s)
+        if count >= limit:  # refused: not counted
+            return max(1, int(started + window_s - now + 0.999))
+        self._windows[(scope, key)] = (started, count + 1)
         self._windows.move_to_end((scope, key))
         while len(self._windows) > MAX_TRACKED:
             self._windows.popitem(last=False)
-        if count > limit:
-            return max(1, int(started + window_s - now + 0.999))
         return None
+
+    async def peek(self, scope: str, key: str, limit: int, window_s: int) -> int | None:
+        now, started, count = self._window(scope, key, window_s)
+        return max(1, int(started + window_s - now + 0.999)) if count >= limit else None
 
     async def claim_once(self, kind: str, key: str, owner: str | None,
                          expires_at: float) -> bool:
@@ -83,6 +97,7 @@ class MemoryLimitStore:
 
 
 _HIT = text("SELECT admin.rate_limit_hit(:bucket, :key_hash, :max_hits, :window_s)")
+_PEEK = text("SELECT admin.rate_limit_peek(:bucket, :key_hash, :max_hits, :window_s)")
 _CLAIM = text("SELECT admin.claim_once(:kind, :key_hash, :owner, :expires_at)")
 
 
@@ -98,6 +113,13 @@ class SqlLimitStore:
                                            "max_hits": limit, "window_s": window_s})
                     ).scalar_one()
             await s.commit()
+        return int(wait) if wait else None
+
+    async def peek(self, scope: str, key: str, limit: int, window_s: int) -> int | None:
+        async with self._db.sessions() as s:
+            wait = (await s.execute(_PEEK, {"bucket": scope, "key_hash": key,
+                                            "max_hits": limit, "window_s": window_s})
+                    ).scalar_one()
         return int(wait) if wait else None
 
     async def claim_once(self, kind: str, key: str, owner: str | None,

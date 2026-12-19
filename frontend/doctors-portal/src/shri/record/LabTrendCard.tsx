@@ -15,7 +15,7 @@ import { formatDate } from '../../../shri-health/format'
 import type { LabReport } from '../../../shri-health/results'
 import { cn } from '../lib/cn'
 import { FLAG_WORD, formatValue, labSeries, rangeLine, trendSummary, type LabReading, type LabSeries } from '../logic/labTrends'
-import { Card, Icon } from '../ui/primitives'
+import { SectionCard } from './recordUi'
 
 import { domainOf, smoothPath, ticks } from './TrendCard'
 
@@ -39,17 +39,13 @@ export function LabTrendCard({ reports }: { reports: LabReport[] }) {
   const single = series.filter((s) => s.readings.length === 1)
   if (trended.length === 0) return null
   return (
-    <Card
+    <SectionCard
       aria-label="Trends"
-      titleSize="sm"
-      title={
-        <span className="inline-flex items-center gap-[10px]">
-          <Icon icon={ChartLine} size={16} className="text-sh-text-2" />
-          Trends
-        </span>
-      }
+      title="Trends"
+      icon={ChartLine}
+      tone="warn"
     >
-      <p className="-mt-[6px] mb-[12px] text-[12px] text-sh-text-3">Each test with two or more results, oldest to newest. The shaded band is the reference range.</p>
+      <p className="-mt-[6px] mb-[12px] text-[13px] text-sh-text-2">Each test with two or more results, oldest to newest. The shaded band is the reference range.</p>
       <ul className="grid grid-cols-1 gap-[12px] lg:grid-cols-2" aria-label="Tests over time">
         {trended.map((s) => (
           <li key={s.key}>
@@ -59,12 +55,12 @@ export function LabTrendCard({ reports }: { reports: LabReport[] }) {
       </ul>
       {single.length > 0 && (
         <div className="mt-[14px]">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">One result so far</p>
+          <p className="text-[13px] font-semibold text-sh-text-2">One result so far</p>
           <ul className="mt-[6px] flex flex-wrap gap-[8px]" aria-label="Tests with one result">
             {single.map((s) => {
               const r = s.readings[0]
               return (
-                <li key={s.key} className="rounded-[12px] bg-sh-inner px-[10px] py-[6px] text-[12px] text-sh-text-2">
+                <li key={s.key} className="rounded-[12px] bg-sh-inner px-[10px] py-[6px] text-[13px] text-sh-text-2">
                   <span className="font-medium text-sh-text">{s.name}</span> {formatValue(r.value)}
                   {unitOf(s)}
                   {r.flag && <span className="font-semibold text-sh-text"> · {FLAG_WORD[r.flag]}</span>}
@@ -74,7 +70,7 @@ export function LabTrendCard({ reports }: { reports: LabReport[] }) {
           </ul>
         </div>
       )}
-    </Card>
+    </SectionCard>
   )
 }
 
@@ -87,11 +83,11 @@ export function TrendPanel({ s }: { s: LabSeries }) {
         <h3 className="text-[14px] font-semibold text-sh-text">{s.name}</h3>
         <p className="tabular-nums">
           <span className="text-[17px] font-semibold text-sh-text">{formatValue(latest.value)}</span>
-          {s.unit && <span className="ml-[4px] text-[12px] text-sh-text-3">{s.unit}</span>}
-          <span className="ml-[6px] text-[11px] text-sh-text-3">latest, {day(latest.at)}</span>
+          {s.unit && <span className="ml-[4px] text-[13px] text-sh-text-2">{s.unit}</span>}
+          <span className="ml-[6px] text-[13px] text-sh-text-2">latest, {day(latest.at)}</span>
         </p>
       </div>
-      <p className={cn('mt-[2px] text-[12px] font-medium', latest.flag ? 'text-sh-text' : 'text-sh-text-2')}>{rangeLine(s)}</p>
+      <p className={cn('mt-[2px] text-[13px] font-medium', latest.flag ? 'text-sh-text' : 'text-sh-text-2')}>{rangeLine(s)}</p>
       <TrendGraph s={s} />
     </section>
   )
@@ -139,7 +135,7 @@ function TrendGraph({ s }: { s: LabSeries }) {
             {ticks(lo, hi).map((t) => (
               <g key={t} aria-hidden="true">
                 <line x1={PAD_L} x2={w - PAD_R} y1={y(t)} y2={y(t)} stroke="var(--line-strong)" strokeWidth="1" />
-                <text x={PAD_L - 8} y={y(t)} dy="0.32em" textAnchor="end" fontSize="10" fill="var(--muted)" className="tabular-nums">
+                <text x={PAD_L - 8} y={y(t)} dy="0.32em" textAnchor="end" fontSize="13" fill="var(--muted)" className="tabular-nums">
                   {formatValue(t)}
                 </text>
               </g>
@@ -187,7 +183,7 @@ function TrendGraph({ s }: { s: LabSeries }) {
         {w > 0 && (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-full bg-sh-primary px-[9px] py-[4px] text-[11px]/none font-semibold tabular-nums text-sh-on-primary"
+            className="pointer-events-none absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-full bg-sh-primary px-[9px] py-[4px] text-[13px]/none font-semibold tabular-nums text-sh-on-primary"
             style={{ left: clamp(xs[shown], 70), top: ys[shown] - 10 }}
           >
             {active === null ? formatValue(pts[shown].value) : `${day(pts[shown].at)} · ${formatValue(pts[shown].value)}${unitOf(s)}`}
@@ -195,7 +191,7 @@ function TrendGraph({ s }: { s: LabSeries }) {
           </span>
         )}
       </div>
-      <div className="mt-[4px] flex justify-between text-[10px]/none tabular-nums text-sh-text-3" aria-hidden="true">
+      <div className="mt-[4px] flex justify-between text-[13px]/none tabular-nums text-sh-text-2" aria-hidden="true">
         <span style={{ marginLeft: PAD_L }}>{day(pts[0].at)}</span>
         <span>{day(pts[pts.length - 1].at)}</span>
       </div>

@@ -19,6 +19,7 @@ to whichever one pytest imported first (pyproject.toml sets ``pythonpath = ["."]
 import os
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -28,6 +29,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 import app.db.session  # noqa: F401  (registers the tenant default hook)
+from app.db.seed.images import FOLDER_VARIABLE
+from app.db.tests.seed_images import write_folder
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 APP_ROLE = "shri_app"
@@ -86,6 +89,16 @@ def switch_to_role(engine: Engine, role: str, *, require_search_path: bool = Tru
 
 def switch_to_app_role(engine: Engine) -> None:
     switch_to_role(engine, APP_ROLE)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def seed_images_folder(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """Every seed run in these tests reads the synthetic image folder (``seed_images``), so the
+    reports carry images whichever test loads them first (D131: no real image in the repo)."""
+    folder = write_folder(tmp_path_factory.mktemp("seed-images"))
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv(FOLDER_VARIABLE, str(folder))
+        yield folder
 
 
 @pytest.fixture(scope="session")

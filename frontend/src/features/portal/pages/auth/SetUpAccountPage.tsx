@@ -1,7 +1,7 @@
 import { MailQuestion } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { newIdempotencyKey } from '../../../../api/client'
-import { Alert, Button, DateInput, Field, problemCopy } from '../../../../design-system'
+import { Alert, Button, DateOfBirthInput, Field, problemCopy } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem } from '../../api/useResource'
 import { Link } from '../../router'
@@ -95,7 +95,7 @@ export function SetUpAccountPage() {
         {failure ? <Alert tone="critical" title="Couldn't set up your account">{failure}</Alert> : null}
         <Field id="birth-date" label="Date of birth" hint="MM/DD/YYYY" required error={err('birth-date')}>
           {(p) => (
-            <DateInput
+            <DateOfBirthInput label="Date of birth"
               {...p}
               value=""
               onValueChange={(v) => {

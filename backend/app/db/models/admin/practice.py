@@ -41,6 +41,9 @@ from app.db.models.enums import (
     DaysOfWeek,
     DetectedIssueSeverity,
     FavoriteKind,
+    OrderBatchStatus,
+    OrderSetItemKind,
+    RequestPriority,
     RuleSource,
     VisitFlowStep,
     WorkItemStatus,
@@ -217,6 +220,9 @@ class SmartPhrase(Base, AdminMixin):
 
 
 class OrderSet(Base, AdminMixin):
+    """A bundle of orders the clinician applies at a visit (D135, #640 W2): reference data with
+    no patient, the clinic's own (``owner_user_id`` NULL) or one user's. Editing sets is P1, so
+    for now they come from the seed (migration 0044)."""
     __tablename__ = "order_set"
     __table_args__ = (UniqueConstraint("tenant_id", "owner_user_id", "code",
                                        postgresql_nulls_not_distinct=True),)
@@ -226,15 +232,29 @@ class OrderSet(Base, AdminMixin):
     code: Mapped[str] = mapped_column(String(60), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    description: Mapped[str | None] = mapped_column(String(1000))
+    specialty: Mapped[str | None] = mapped_column(String(60))
 
 
 class OrderSetItem(Base, AdminMixin):
-    """A lab test from a compendium, or a coded non-lab order (imaging, procedure, referral)."""
+    """One item of an order set (D135, #640 W2), by ``kind``: a laboratory or imaging test from
+    the compendium, a referral to a specialty, or a nurse communication with its instruction.
+    A coded order without a compendium test (``code_system``, ``code``) stays allowed for a
+    laboratory or imaging item, as before migration 0044."""
     __tablename__ = "order_set_item"
     __table_args__ = (
         UniqueConstraint("order_set_id", "sequence"),
-        CheckConstraint("num_nonnulls(compendium_test_id, code) = 1", name="one_orderable"),
+        CheckConstraint(
+            "CASE kind WHEN 'referral' THEN referral_specialty IS NOT NULL "
+            "AND num_nonnulls(compendium_test_id, code, instruction) = 0 "
+            "WHEN 'nurse-communication' THEN instruction IS NOT NULL "
+            "AND num_nonnulls(compendium_test_id, code, referral_specialty) = 0 "
+            "ELSE num_nonnulls(compendium_test_id, code) = 1 "
+            "AND num_nonnulls(referral_specialty, instruction) = 0 END",
+            name="one_orderable"),
         CheckConstraint("(code IS NULL) = (code_system IS NULL)", name="coding_pair"),
+        CheckConstraint("instruction IS NULL OR btrim(instruction) <> ''",
+                        name="instruction_given"),
     )
 
     order_set_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.order_set.id",
@@ -247,6 +267,61 @@ class OrderSetItem(Base, AdminMixin):
                                                                onupdate="CASCADE"))
     code: Mapped[str | None] = mapped_column(String(64))
     display: Mapped[str | None] = mapped_column(String(500))
+    kind: Mapped[str] = mapped_column(enum_type(OrderSetItemKind), nullable=False,
+                                      default=OrderSetItemKind.LABORATORY.value,
+                                      server_default=OrderSetItemKind.LABORATORY.value)
+    #: The contract's ReferralSpecialty, for a referral item.
+    referral_specialty: Mapped[str | None] = mapped_column(String(40))
+    #: A nurse communication's text. Clinical words: never logged.
+    instruction: Mapped[str | None] = mapped_column(String(1000))
+    default_priority: Mapped[str] = mapped_column(enum_type(RequestPriority), nullable=False,
+                                                  default=RequestPriority.ROUTINE.value,
+                                                  server_default=RequestPriority.ROUTINE.value)
+    default_reason: Mapped[str | None] = mapped_column(String(500))
+    selected_by_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True,
+                                                      server_default=text("true"))
+
+
+class OrderBatch(Base, AdminMixin, VersionedMixin):
+    """The drafts one application of an order set made (D135, #640 W2): applied all or none,
+    signed all or none. ``draft`` until signed; ``entered-in-error`` withdraws it. The orders
+    themselves are ServiceRequests, linked by ``order_batch_order``. ``version`` is the ETag
+    that signing's ``If-Match`` checks (A41)."""
+    __tablename__ = "order_batch"
+    __table_args__ = (
+        CheckConstraint("(status = 'signed') = (signed_at IS NOT NULL AND "
+                        "signed_by_user_id IS NOT NULL)", name="signed_has_signer"),
+        CheckConstraint("status <> 'entered-in-error' OR btrim(coalesce(status_reason, '')) "
+                        "<> ''", name="entered_in_error_has_reason"),
+        Index("ix_order_batch_patient", "patient_id", "created_at"),
+    )
+
+    order_set_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.order_set.id"),
+                                                    nullable=False)
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.patient.id"),
+                                                  nullable=False)
+    encounter_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.encounter.id"),
+                                                    nullable=False)
+    status: Mapped[str] = mapped_column(enum_type(OrderBatchStatus), nullable=False,
+                                        default=OrderBatchStatus.DRAFT.value,
+                                        server_default=OrderBatchStatus.DRAFT.value)
+    signed_at: Mapped[datetime | None]
+    signed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("admin.app_user.id"))
+    status_reason: Mapped[str | None] = mapped_column(String(500))
+
+
+class OrderBatchOrder(Base, AdminMixin):
+    """An order in a batch: one ServiceRequest belongs to at most one batch. Insert-only."""
+    __tablename__ = "order_batch_order"
+    __table_args__ = (UniqueConstraint("service_request_id"),)
+
+    order_batch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.order_batch.id"),
+                                                      nullable=False, index=True)
+    service_request_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("clinical.service_request.id"), nullable=False)
+    order_set_item_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("admin.order_set_item.id"), nullable=False)
 
 
 class PrescriptionFavorite(Base, AdminMixin):
@@ -317,6 +392,12 @@ PLATFORM_CDS_RULES = [
     ("allergy", "Allergy to an ingredient of the drug", "allergy", "high", True, False),
     ("duplicate-medication", "Active medication with the same ingredient",
      "duplicate-medication", "moderate", False, False),
+    # The stroke flowsheet's deterioration warnings (#635 W8, #670): the encounters service
+    # decides when one holds (D99); an acknowledgement takes no reason.
+    ("nihss-rise", "NIHSS rising from the visit's best", "neuro-deterioration", "high", False,
+     False),
+    ("gcs-fall", "GCS falling from the visit's best", "neuro-deterioration", "high", False,
+     False),
 ]
 
 
@@ -611,6 +692,15 @@ class WorkItem(Base, AdminMixin):
                         name="completed_has_time"),
         CheckConstraint("num_nonnulls(assigned_user_id, assigned_role_id) <= 1",
                         name="one_assignee"),
+        # A portal thread (0039): the patient's, its subject as the title, its text in
+        # work_item_reply (never changed), about no other record.
+        CheckConstraint(
+            "item_type <> 'patient-message' OR (patient_id IS NOT NULL AND body IS NULL "
+            "AND char_length(title) >= 3 AND title ~ '[^[:space:]]' AND encounter_id IS NULL "
+            "AND num_nonnulls("
+            "diagnostic_report_id, composition_id, document_reference_id, medication_request_id, "
+            "service_request_id, appointment_id, unmatched_result_id, claim_id, "
+            "fax_transmission_id) = 0)", name="patient_message"),
         Index("ix_work_item_open", "tenant_id", "assigned_user_id", "status", "priority",
               postgresql_where=text("status IN ('open', 'in-progress', 'on-hold')")),
         Index("ix_work_item_role_open", "tenant_id", "assigned_role_id", "status",
@@ -652,6 +742,38 @@ class WorkItem(Base, AdminMixin):
         ForeignKey("admin.fax_transmission.id"))
 
 
+class WorkItemReply(Base, AdminMixin):
+    """A reply on an inbox item's thread (#254, D38; 0039): a staff member's, or on a
+    `patient-message` item the patient's own from the portal. Insert-only; no service role
+    holds a privilege on it: the portal's and the staff's SECURITY DEFINER functions write and
+    read it (0039). Only `to_patient` replies, and the patient's own, reach the portal."""
+    __tablename__ = "work_item_reply"
+    __table_args__ = (
+        CheckConstraint("num_nonnulls(author_user_id, author_patient_id) = 1", name="one_author"),
+        CheckConstraint("char_length(body) BETWEEN 1 AND 4000 AND body ~ '[^[:space:]]'",
+                        name="body"),
+        CheckConstraint("author_patient_id IS NULL OR to_patient", name="patient_sees_own"),
+        # The same clinic's item; a patient's reply only on her own item.
+        ForeignKeyConstraint(["tenant_id", "work_item_id"],
+                             ["admin.work_item.tenant_id", "admin.work_item.id"],
+                             name="fk_work_item_reply_item_same_tenant"),
+        ForeignKeyConstraint(["author_patient_id", "work_item_id"],
+                             ["admin.work_item.patient_id", "admin.work_item.id"],
+                             name="fk_work_item_reply_patient_own_item"),
+        Index("ix_work_item_reply_thread", "tenant_id", "work_item_id", "created_at"),
+        Index("ix_work_item_reply_patient_recent", "tenant_id", "author_patient_id",
+              "created_at", postgresql_where=text("author_patient_id IS NOT NULL")),
+    )
+
+    work_item_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    author_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("admin.app_user.id"))
+    author_patient_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("clinical.patient.id"))
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    to_patient: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
+                                             server_default=text("false"))
+
+
 class WorkItemEvent(Base, AdminMixin):
     """Assignment, escalation and status history of a work item (insert-only)."""
     __tablename__ = "work_item_event"
@@ -669,3 +791,30 @@ class WorkItemEvent(Base, AdminMixin):
     comment: Mapped[str | None] = mapped_column(Text)
     occurred_at: Mapped[datetime] = mapped_column(nullable=False)
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("admin.app_user.id"))
+
+
+#: ``text`` is a column name in TodoNote, so its class body can't call sqlalchemy's text().
+_FALSE = text("false")
+
+
+class TodoNote(Base, UUIDPKMixin, TenantMixin, TimestampMixin, VersionedMixin):
+    """A signed-in user's own to-do note (D128; #508's listTodoNotes, createTodoNote,
+    updateTodoNote; migration 0037). Free text that may hold clinical words: only its owner
+    reads or writes it, through the RESTRICTIVE policy ``owner_only`` for shri_app
+    (``gen_db_rules.OWNER_ONLY``), so no other user, ADM included, sees it. Never logged.
+    Nothing is deleted (no DELETE privilege): a done note leaves the open list. ``done_at`` is
+    when it was ticked off, set exactly while ``done``; ``version`` is the ETag for ``If-Match``,
+    bumped by the database on every update (A41). The owner never changes."""
+    __tablename__ = "todo_note"
+    __table_args__ = (
+        CheckConstraint("length(trim(text)) >= 1", name="text_given"),
+        CheckConstraint("done = (done_at IS NOT NULL)", name="done_has_time"),
+        Index("ix_todo_note_user_id_done_due_date", "user_id", "done", "due_date"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.app_user.id"), nullable=False)
+    text: Mapped[str] = mapped_column(String(500), nullable=False)
+    due_date: Mapped[date | None]
+    done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
+                                       server_default=_FALSE)
+    done_at: Mapped[datetime | None]

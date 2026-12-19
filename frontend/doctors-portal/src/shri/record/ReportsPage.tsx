@@ -8,7 +8,7 @@
  */
 
 import {
-  Activity, Camera, ChevronDown, ChevronRight, DoorOpen, FileText, Gavel, HeartPulse, Radio, ScanLine, ScrollText, Syringe, type LucideIcon,
+  Activity, Camera, ChevronDown, ChevronRight, DoorOpen, FileText, Gavel, HeartPulse, Radio, ScanLine, Syringe, type LucideIcon,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -17,8 +17,8 @@ import { formatDate, formatTime } from '@/data/format'
 import type { Patient } from '@/data/kit'
 import { reportsFor, type RecordReport } from '@/data/record'
 
-import { Card, Chip, CountBubble, Icon, Pill } from '../ui/primitives'
-import { EmptyState } from '../ui/EmptyState'
+import { Card, Chip, Icon, Pill } from '../ui/primitives'
+import { CountBadge, RecordEmpty } from './recordUi'
 import { Segmented } from '../ui/Segmented'
 
 import { ApiReports } from './ApiResults'
@@ -65,7 +65,7 @@ function Reports({ patient: p }: { patient: Patient }) {
       title={
         <span className="inline-flex items-center gap-[10px]">
           Imaging reports
-          <CountBubble className="bg-sh-control">{all.length}</CountBubble>
+          <CountBadge n={all.length} tone="accent" />
         </span>
       }
       right={
@@ -83,14 +83,13 @@ function Reports({ patient: p }: { patient: Patient }) {
       headerClassName="flex-wrap gap-y-[10px]"
     >
       {shown.length === 0 ? (
-        <EmptyState
-          icon={ScrollText}
-          why={
+        <RecordEmpty>
+          {
             all.length === 0
               ? `No reports are on ${p.name}’s record yet. A scan, an ECG or a discharge summary would appear here once reported.`
               : 'Nothing in this group. Choose All to see every report.'
           }
-        />
+        </RecordEmpty>
       ) : (
         <ul className="flex flex-col">
           {shown.map((r, i) => (
@@ -120,7 +119,7 @@ function ReportRow({ report: r, first }: { report: RecordReport; first: boolean 
             {r.kind === 'Imaging' && r.by === 'Awaiting radiologist' && <Chip word="Awaiting report" tone="warn" />}
           </p>
           <p className="mt-[4px] text-[14px]/[1.5] text-sh-text-2">{r.summary}</p>
-          <p className="mt-[4px] text-[12px] tabular-nums text-sh-text-3">
+          <p className="mt-[4px] text-[13px] tabular-nums text-sh-text-2">
             {formatDate(r.at)} {formatTime(r.at)} · {r.by}
           </p>
           {open && hasBody && (
