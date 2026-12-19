@@ -102,8 +102,11 @@ function forgetAutoSignIn(): void {
   }
 }
 
-/** The idle warning shows 60 seconds before the server's idle expiry (`idleExpiresAt`; D129). */
-const WARN_BEFORE_MS = 60_000
+/** The idle warning shows 2 minutes before the server's idle expiry (`idleExpiresAt`; D129, Plan v2 0.2). */
+const WARN_BEFORE_MS = 120_000
+
+/** A tab hidden or unfocused for this long reads the session once when it comes back. */
+const WAKE_AFTER_MS = 60_000
 
 export interface SessionProviderProps {
   children: ReactNode
@@ -192,6 +195,35 @@ export function SessionProvider({ children, signedOut, reloadDelayMs = 1000 }: S
       window.clearTimeout(timer.current)
     }
   }, [reload, reloadDelayMs])
+
+  // A tab coming back (shown again, or its window focused) after a minute away reads the session
+  // once. After a quiet minute the fetch wrapper sends that read alone, so the server refreshes the
+  // sign-in tokens on it before the screens' own re-reads go out (#635 Plan v2 0.2). It never
+  // counts as activity, and a session that ended meanwhile shows its prompt at once.
+  const signedInNow = state.status === 'signed-in'
+  useEffect(() => {
+    if (!signedInNow) return
+    let awaySince: number | null = document.hidden ? Date.now() : null
+    const away = () => {
+      awaySince ??= Date.now()
+    }
+    const back = () => {
+      if (document.hidden) return away()
+      const since = awaySince
+      awaySince = null
+      if (since !== null && Date.now() - since >= WAKE_AFTER_MS) void reload()
+    }
+    const onVisibility = () => (document.hidden ? away() : back())
+    // Capture on the window: this runs before the screens' own `visibilitychange` listeners.
+    window.addEventListener('visibilitychange', onVisibility, { capture: true })
+    window.addEventListener('blur', away)
+    window.addEventListener('focus', back, { capture: true })
+    return () => {
+      window.removeEventListener('visibilitychange', onVisibility, { capture: true })
+      window.removeEventListener('blur', away)
+      window.removeEventListener('focus', back, { capture: true })
+    }
+  }, [signedInNow, reload])
 
   // Any call answered 401 (user or background): the server has ended the session.
   useEffect(
