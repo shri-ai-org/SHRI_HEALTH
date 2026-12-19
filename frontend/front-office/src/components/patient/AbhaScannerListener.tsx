@@ -112,6 +112,12 @@ export function AbhaScannerListener() {
     }
 
     function onKeyDown(event: KeyboardEvent) {
+      // A field marked data-no-scan (the date of birth) is only ever typed into: fast typing
+      // there (autofill, a script) is never a scan, so its keys always reach the field.
+      if (document.activeElement?.matches('input[data-no-scan], textarea[data-no-scan], select[data-no-scan]')) {
+        burst = emptyBurst()
+        return
+      }
       if (event.key === 'Shift' || event.key === 'CapsLock') return
       if (event.key === 'Enter') {
         if (burst.scanning) {

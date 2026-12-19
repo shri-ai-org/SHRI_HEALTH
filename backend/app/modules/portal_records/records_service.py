@@ -14,7 +14,7 @@
    one was cut (Anand on #480). A PDF over ``MAX_PDF_BYTES`` (4 MiB) is refused with ``422
    business-rule-violation`` naming ``format`` (``out-of-range``), and nothing is stored.
 4. **Store.** The file service's envelope encryption (a fresh data key, wrapped by core) under
-   ``<clinic>/<file>`` in the clean bucket, then ``admin.portal_record_export()`` (0032) records
+   ``<clinic>/<file>`` in the clean bucket, then ``admin.portal_record_export()`` (0046) records
    the file (purpose ``export``) and its export row, served for 15 minutes and purged 24 hours
    after that. If the record is refused, the stored bytes are removed again. More than 10
    exports in an hour is ``429 rate-limited``.
@@ -61,7 +61,7 @@ PAGE = 100
 NOT_A_VISIT = frozenset({"cancelled", "noshow"})
 VITALS_WINDOW = timedelta(days=366)
 FORMATS = ("pdf", "fhir-r4")
-#: The function's per-patient limit window (0032), for the client's Retry-After.
+#: The function's per-patient limit window (0046), for the client's Retry-After.
 RETRY_AFTER_SECONDS = 3600
 ACTIVE_PROBLEM = frozenset({"active", "recurrence", "relapse"})
 

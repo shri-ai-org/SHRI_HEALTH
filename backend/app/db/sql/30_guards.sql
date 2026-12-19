@@ -21,9 +21,15 @@ CREATE TRIGGER trg_encounter_follow_up_fixed BEFORE UPDATE ON clinical.encounter
 CREATE TRIGGER trg_encounter_follow_up_guard BEFORE UPDATE ON clinical.encounter_follow_up FOR EACH ROW EXECUTE FUNCTION shri_follow_up_guard();
 CREATE TRIGGER trg_erx_transaction_order_only BEFORE INSERT OR UPDATE OF medication_request_id ON admin.erx_transaction FOR EACH ROW EXECUTE FUNCTION shri_erx_order_only();
 CREATE TRIGGER trg_facility_timezone BEFORE INSERT OR UPDATE OF timezone ON admin.facility FOR EACH ROW EXECUTE FUNCTION shri_timezone_check();
+CREATE TRIGGER trg_imaging_analysis_fixed BEFORE UPDATE ON admin.imaging_analysis FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('imaging_study_id', 'patient_id', 'kind', 'requested_by_user_id', 'operation_id', 'created_at');
+CREATE TRIGGER trg_imaging_analysis_guard BEFORE UPDATE ON admin.imaging_analysis FOR EACH ROW EXECUTE FUNCTION shri_imaging_analysis_guard();
+CREATE TRIGGER trg_imaging_study_guard BEFORE UPDATE ON clinical.imaging_study FOR EACH ROW EXECUTE FUNCTION shri_imaging_study_guard();
 CREATE TRIGGER trg_medication_request_guard BEFORE UPDATE ON clinical.medication_request FOR EACH ROW EXECUTE FUNCTION shri_medication_request_guard();
 CREATE TRIGGER trg_mrn_counter_guard BEFORE UPDATE ON admin.mrn_counter FOR EACH ROW EXECUTE FUNCTION shri_mrn_counter_guard();
 CREATE TRIGGER trg_observation_guard BEFORE UPDATE ON clinical.observation FOR EACH ROW EXECUTE FUNCTION shri_final_result_guard();
+CREATE TRIGGER trg_order_batch_fixed BEFORE UPDATE ON admin.order_batch FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('order_set_id', 'patient_id', 'encounter_id', 'created_at');
+CREATE TRIGGER trg_order_batch_guard BEFORE UPDATE ON admin.order_batch FOR EACH ROW EXECUTE FUNCTION shri_order_batch_guard();
+CREATE TRIGGER trg_order_batch_order_guard BEFORE INSERT ON admin.order_batch_order FOR EACH ROW EXECUTE FUNCTION shri_order_batch_order_guard();
 CREATE TRIGGER trg_patient_merge_guard BEFORE UPDATE ON admin.patient_merge FOR EACH ROW EXECUTE FUNCTION shri_patient_merge_guard();
 CREATE TRIGGER trg_portal_account_fixed BEFORE UPDATE ON admin.portal_account FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('keycloak_user_id', 'patient_id', 'sign_in_method');
 CREATE TRIGGER trg_portal_change_request_fixed BEFORE UPDATE ON admin.portal_change_request FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('patient_id', 'changes', 'note');
@@ -36,6 +42,7 @@ CREATE TRIGGER trg_release_hold_fixed BEFORE UPDATE ON admin.release_hold FOR EA
 CREATE TRIGGER trg_release_hold_lifted BEFORE UPDATE ON admin.release_hold FOR EACH ROW EXECUTE FUNCTION shri_release_hold_guard();
 CREATE TRIGGER trg_service_request_guard BEFORE UPDATE ON clinical.service_request FOR EACH ROW EXECUTE FUNCTION shri_service_request_guard();
 CREATE TRIGGER trg_tenant_timezone BEFORE INSERT OR UPDATE OF timezone ON admin.tenant FOR EACH ROW EXECUTE FUNCTION shri_timezone_check();
+CREATE TRIGGER trg_todo_note_fixed BEFORE UPDATE ON admin.todo_note FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('user_id', 'created_at');
 CREATE CONSTRAINT TRIGGER trg_composition_signed AFTER INSERT OR UPDATE ON clinical.composition DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shri_composition_signed_check();
 CREATE CONSTRAINT TRIGGER trg_medication_request_alerts AFTER INSERT OR UPDATE ON clinical.medication_request DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shri_medication_request_alert_check();
 CREATE TRIGGER trg_charge_frozen BEFORE INSERT OR UPDATE OR DELETE ON admin.charge FOR EACH ROW EXECUTE FUNCTION shri_child_frozen_guard('superbill_id', 'superbill', 'status', 'draft,ready-for-review');
@@ -71,6 +78,8 @@ CREATE TRIGGER trg_composition_attester_insert_only BEFORE UPDATE OR DELETE ON c
 CREATE TRIGGER trg_detected_issue_mitigation_insert_only BEFORE UPDATE OR DELETE ON clinical.detected_issue_mitigation FOR EACH ROW EXECUTE FUNCTION shri_forbid_change();
 CREATE TRIGGER trg_eligibility_benefit_insert_only BEFORE UPDATE OR DELETE ON admin.eligibility_benefit FOR EACH ROW EXECUTE FUNCTION shri_forbid_change();
 CREATE TRIGGER trg_fhir_resource_history_insert_only BEFORE UPDATE OR DELETE ON clinical.fhir_resource_history FOR EACH ROW EXECUTE FUNCTION shri_forbid_change();
+CREATE TRIGGER trg_imaging_study_source_file_insert_only BEFORE UPDATE OR DELETE ON clinical.imaging_study_source_file FOR EACH ROW EXECUTE FUNCTION shri_forbid_change();
+CREATE TRIGGER trg_order_batch_order_insert_only BEFORE UPDATE OR DELETE ON admin.order_batch_order FOR EACH ROW EXECUTE FUNCTION shri_forbid_change();
 CREATE TRIGGER trg_provenance_insert_only BEFORE UPDATE OR DELETE ON clinical.provenance FOR EACH ROW EXECUTE FUNCTION shri_forbid_change();
 CREATE TRIGGER trg_provenance_agent_insert_only BEFORE UPDATE OR DELETE ON clinical.provenance_agent FOR EACH ROW EXECUTE FUNCTION shri_forbid_change();
 CREATE TRIGGER trg_provenance_entity_insert_only BEFORE UPDATE OR DELETE ON clinical.provenance_entity FOR EACH ROW EXECUTE FUNCTION shri_forbid_change();
@@ -88,10 +97,12 @@ CREATE TRIGGER trg_lab_account_version BEFORE UPDATE ON admin.lab_account FOR EA
 CREATE TRIGGER trg_lab_provider_version BEFORE UPDATE ON admin.lab_provider FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_note_template_version BEFORE UPDATE ON admin.note_template FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_online_booking_setting_version BEFORE UPDATE ON admin.online_booking_setting FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
+CREATE TRIGGER trg_order_batch_version BEFORE UPDATE ON admin.order_batch FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_patient_pharmacy_version BEFORE UPDATE ON admin.patient_pharmacy FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_payer_version BEFORE UPDATE ON admin.payer FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_practice_payer_version BEFORE UPDATE ON admin.practice_payer FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_tenant_setting_version BEFORE UPDATE ON admin.tenant_setting FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
+CREATE TRIGGER trg_todo_note_version BEFORE UPDATE ON admin.todo_note FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_allergy_intolerance_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.allergy_intolerance FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_charge_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON admin.charge FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_composition_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.composition FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
@@ -104,6 +115,7 @@ CREATE TRIGGER trg_diagnostic_report_ai_provenance BEFORE INSERT OR UPDATE OF en
 CREATE TRIGGER trg_document_reference_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.document_reference FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_encounter_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.encounter FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_family_member_history_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.family_member_history FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
+CREATE TRIGGER trg_imaging_study_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.imaging_study FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_immunization_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.immunization FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_medication_dispense_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.medication_dispense FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_medication_request_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.medication_request FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();

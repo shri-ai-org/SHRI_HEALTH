@@ -248,7 +248,7 @@ async def test_the_functions_check_their_arguments_and_their_callers(
 
 async def _export(admin: Engine, store: LocalFileStore, tenant: UUID, patient: UUID, *,
                   past_expiry: timedelta) -> UUID:
-    """A patient's "My records" export (0032) that expired ``past_expiry`` ago, stored."""
+    """A patient's "My records" export (0046) that expired ``past_expiry`` ago, stored."""
     file_id = uuid.uuid4()
     key = f"{tenant}/{file_id}"
     await store.put(key, DATA, "application/pdf", bucket=CLEAN_BUCKET)
@@ -272,7 +272,7 @@ async def _export(admin: Engine, store: LocalFileStore, tenant: UUID, patient: U
 
 async def test_exports_go_a_day_after_they_expire_and_nothing_else(
         admin: Engine, maintenance: AsyncEngine, store: LocalFileStore) -> None:
-    assert purge.EXPORT_PURGE_AFTER == timedelta(hours=24)  # the window 0032 fixes
+    assert purge.EXPORT_PURGE_AFTER == timedelta(hours=24)  # the window 0046 fixes
     tenant = make_tenant(admin)
     app_engine = create_engine(sync_url(), poolclass=NullPool)
     switch_to_role(app_engine, "shri_app")

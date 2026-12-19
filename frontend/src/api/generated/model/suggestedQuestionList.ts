@@ -15,6 +15,7 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type { ChartQuestionPageType } from './chartQuestionPageType';
+import type { SuggestedQuestionListSuggestionsItem } from './suggestedQuestionListSuggestionsItem';
 
 /**
  * Suggested questions for a page (a fixed rule table).
@@ -28,4 +29,9 @@ export interface SuggestedQuestionList {
      * @items.maxLength 200
      */
   questions: string[];
+  /**
+     * The same questions with their Copilot intent (D127), in order.
+     * @maxItems 10
+     */
+  suggestions?: SuggestedQuestionListSuggestionsItem[];
 }

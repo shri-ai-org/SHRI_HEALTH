@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Copy, Link2, Pencil } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { Alert } from '../ui/Alert'
@@ -13,8 +14,8 @@ import { abhaError, addressError, ageError, ageNeedsConfirmation, emailError, mo
 import { cn } from '../../utils/cn'
 import { AgeConfirm, FieldError } from './AgeConfirm'
 import { CreateAbhaLink } from './CreateAbhaLink'
-import { REAL_API, problemMessage } from '../../../shri-health/client'
-import { isApiPatientId, updatePatientOnServer, type DemographicsChange } from '../../../shri-health/patients'
+import { REAL_API } from '../../../shri-health/client'
+import { detailsSaveProblem, isApiPatientId, updatePatientOnServer, type DemographicsChange } from '../../../shri-health/patients'
 import type { Patient, Sex } from '../../types/patient'
 import { errorClass, inputClass } from '../../utils/formClasses'
 
@@ -32,10 +33,26 @@ interface Draft {
 /** The patient's contact and identity details, in the profile header under the
  *  name — each one copies on click. Edited in place with the same checks as
  *  registration; ABHA is linked (or created) from here too. */
+function draftFrom(patient: Patient): Draft {
+  return {
+    name: patient.name,
+    age: patient.age != null ? String(patient.age) : '',
+    sex: patient.sex,
+    mobile: toEditableMobile(patient.mobile),
+    email: patient.email ?? '',
+    address: patient.address ?? '',
+    ageConfirmed: false,
+  }
+}
+
 export function PatientDetailsStrip({ patient }: { patient: Patient }) {
   const { notify } = useToast()
   const connectivity = useStoreValue(getConnectivity)
-  const [draft, setDraft] = useState<Draft | null>(null)
+  // "Edit details" after a registration (Vimal's review, 8 Dec) opens the profile with the edit open.
+  const editOnOpen = (useLocation().state as { editDetails?: boolean } | null)?.editDetails === true
+  const [draft, setDraft] = useState<Draft | null>(() => (editOnOpen ? draftFrom(patient) : null))
+  // A 412: someone else saved first, so the desk reloads before trying again.
+  const [stale, setStale] = useState(false)
   const [abha, setAbha] = useState('')
   const [abhaTouched, setAbhaTouched] = useState(false)
   // Link ABHA opens a single field for the number; Create ABHA goes to the ABDM site.
@@ -46,15 +63,8 @@ export function PatientDetailsStrip({ patient }: { patient: Patient }) {
 
   function startEditing() {
     setError(null)
-    setDraft({
-      name: patient.name,
-      age: patient.age != null ? String(patient.age) : '',
-      sex: patient.sex,
-      mobile: toEditableMobile(patient.mobile),
-      email: patient.email ?? '',
-      address: patient.address ?? '',
-      ageConfirmed: false,
-    })
+    setStale(false)
+    setDraft(draftFrom(patient))
   }
 
   const draftErrors = draft
@@ -107,12 +117,15 @@ export function PatientDetailsStrip({ patient }: { patient: Patient }) {
       return
     }
     setSaving(true)
+    setStale(false)
     try {
       await updatePatientOnServer(patient.patientId, change)
       notify('Details updated', { detail: patient.uhid })
       setDraft(null)
     } catch (err) {
-      setError(problemMessage(err))
+      const problem = detailsSaveProblem(err)
+      setError(problem.text)
+      setStale(problem.reload)
     } finally {
       setSaving(false)
     }
@@ -148,7 +161,16 @@ export function PatientDetailsStrip({ patient }: { patient: Patient }) {
 
   return (
     <div className="mt-3 flex flex-col gap-3 border-t border-border-soft pt-3">
-      {error ? <Alert tone="critical">{error}</Alert> : null}
+      {error ? (
+        <Alert tone="critical">
+          {error}
+          {stale ? (
+            <Button size="sm" variant="outline" className="mt-2" onClick={() => window.location.reload()}>
+              Reload
+            </Button>
+          ) : null}
+        </Alert>
+      ) : null}
 
       {draft && draftErrors ? (
         <form onSubmit={save} noValidate className="grid max-w-3xl grid-cols-1 gap-3 sm:grid-cols-2">

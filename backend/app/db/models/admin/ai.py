@@ -25,9 +25,10 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.permissions import ROLE_PERMISSIONS
 from app.db.base import (
     AdminMixin,
     Base,
@@ -43,6 +44,8 @@ from app.db.models.enums import (
     AIRequestStatus,
     AudioMode,
     AudioStatus,
+    ImagingAnalysisKind,
+    ImagingAnalysisStatus,
     KnowledgeApprovalStatus,
 )
 
@@ -50,16 +53,28 @@ EMBEDDING_DIM = 1024   # Qwen3-Embedding-0.6B
 RESOURCE_TYPE = "resource_type ~ '^[A-Z][A-Za-z]{2,63}$'"
 
 
+#: The staff role codes a feature can be switched on for: exactly core's (ROLE_PERMISSIONS).
+#: A new role code needs a migration that rewrites ck_ai_feature_setting_roles_codes (0035).
+STAFF_ROLE_CODES = tuple(sorted(ROLE_PERMISSIONS))
+
+
 class AIFeatureSetting(Base, AdminMixin):
-    """Feature-level kill switch (the tenant-level switch is tenant.ai_enabled)."""
+    """Feature-level kill switch (the tenant-level switch is tenant.ai_enabled). ``roles`` is the
+    contract's AiFeatureSetting.roles (D125, migration 0035): the staff roles the feature is on
+    for; empty means not set per role (the API applies the feature's default)."""
     __tablename__ = "ai_feature_setting"
     __table_args__ = (UniqueConstraint("tenant_id", "feature"),
                       CheckConstraint("is_enabled OR reason IS NOT NULL",
-                                      name="disabled_has_reason"))
+                                      name="disabled_has_reason"),
+                      CheckConstraint("roles <@ ARRAY[" + ", ".join(
+                          f"'{c}'" for c in STAFF_ROLE_CODES) + "]::varchar[]",
+                                      name="roles_codes"))
 
     feature: Mapped[AIFeature] = mapped_column(enum_type(AIFeature), nullable=False)
     is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     reason: Mapped[str | None] = mapped_column(String(500))
+    roles: Mapped[list[str]] = mapped_column(ARRAY(String(10)), nullable=False, default=list,
+                                             server_default=text("'{}'"))
 
 
 class PromptTemplate(Base, UUIDPKMixin, OptionalTenantMixin, TimestampMixin):
@@ -79,6 +94,104 @@ class PromptTemplate(Base, UUIDPKMixin, OptionalTenantMixin, TimestampMixin):
     output_schema: Mapped[dict[str, Any] | None] = mapped_column(JSONB)   # JSON Schema doc
     mlflow_run_id: Mapped[str | None] = mapped_column(String(64))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class ImagingAnalysis(Base, AdminMixin):
+    """A stroke CT analysis of one imaging study (D133, #647 W7): research use only, never
+    written to the chart. Queued by the API, run in the separate imaging container, which records
+    the result: the model's provenance, its runtime, the volumes for its kind and the overlay's
+    DICOM series, or why it failed. ``precomputed`` marks a demo result computed ahead of time.
+    The clinician acknowledges the research-use notice once, on a result."""
+    __tablename__ = "imaging_analysis"
+    __table_args__ = (
+        CheckConstraint(
+            "(status = 'succeeded') = (model_name IS NOT NULL AND model_version IS NOT NULL "
+            "AND model_license IS NOT NULL)", name="succeeded_has_model"),
+        CheckConstraint("(status IN ('succeeded', 'failed')) = (completed_at IS NOT NULL)",
+                        name="completed_when_final"),
+        CheckConstraint("(status = 'failed') = (failure_reason IS NOT NULL)",
+                        name="failed_has_reason"),
+        CheckConstraint(
+            "CASE WHEN status <> 'succeeded' THEN num_nonnulls(bleed_volume_ml, "
+            "core_volume_ml, at_risk_volume_ml, overlay_series_uid) = 0 "
+            "WHEN kind = 'bleed' THEN bleed_volume_ml IS NOT NULL "
+            "AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 "
+            "ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL "
+            "AND bleed_volume_ml IS NULL END", name="findings_by_kind"),
+        CheckConstraint("bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 "
+                        "AND at_risk_volume_ml BETWEEN 0 AND 5000", name="volumes"),
+        CheckConstraint("runtime_seconds BETWEEN 0 AND 86400", name="runtime"),
+        CheckConstraint("(acknowledged_at IS NULL) = (acknowledged_by_user_id IS NULL)",
+                        name="acknowledged_with_who"),
+        CheckConstraint("acknowledged_at IS NULL OR status = 'succeeded'",
+                        name="acknowledged_result_only"),
+        CheckConstraint("failure_reason IS NULL OR btrim(failure_reason) <> ''",
+                        name="failure_reason_given"),
+        Index("ix_imaging_analysis_study", "tenant_id", "imaging_study_id", "created_at"),
+    )
+
+    imaging_study_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("clinical.imaging_study.id"), nullable=False)
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.patient.id"),
+                                                  nullable=False)
+    kind: Mapped[str] = mapped_column(enum_type(ImagingAnalysisKind), nullable=False)
+    status: Mapped[str] = mapped_column(enum_type(ImagingAnalysisStatus), nullable=False,
+                                        default=ImagingAnalysisStatus.QUEUED.value,
+                                        server_default=ImagingAnalysisStatus.QUEUED.value)
+    precomputed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
+                                              server_default=text("false"))
+    #: The contract's requestedBy; requestedAt is created_at.
+    requested_by_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.app_user.id"),
+                                                            nullable=False)
+    #: The 202's operation (Vimal's list on #85, 7733147568). A plain reference with no foreign
+    #: key: finished operations are purged after 7 days, and the analysis outlives them.
+    operation_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    completed_at: Mapped[datetime | None]
+    model_name: Mapped[str | None] = mapped_column(String(120))
+    model_version: Mapped[str | None] = mapped_column(String(40))
+    model_license: Mapped[str | None] = mapped_column(String(60))      # SPDX
+    runtime_seconds: Mapped[int | None] = mapped_column(Integer)
+    bleed_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    core_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    at_risk_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    overlay_series_uid: Mapped[str | None] = mapped_column(String(64))
+    #: Plain words, never patient data.
+    failure_reason: Mapped[str | None] = mapped_column(String(200))
+    acknowledged_at: Mapped[datetime | None]
+    acknowledged_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("admin.app_user.id"))
+
+
+class ImagingAnalysisPrecomputed(Base, AdminMixin):
+    """A stroke CT result computed ahead of time for one study and kind (D133: a case over 10
+    minutes on the demo host), loaded by the seed. Pressing "Run" then makes an ordinary
+    `imaging_analysis` from it, marked `precomputed`. Read-only for the API."""
+    __tablename__ = "imaging_analysis_precomputed"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "imaging_study_id", "kind"),
+        CheckConstraint(
+            "CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL "
+            "AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 "
+            "ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL "
+            "AND bleed_volume_ml IS NULL END", name="findings_by_kind"),
+        CheckConstraint("bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 "
+                        "AND at_risk_volume_ml BETWEEN 0 AND 5000", name="volumes"),
+        CheckConstraint("runtime_seconds BETWEEN 0 AND 86400", name="runtime"),
+    )
+
+    imaging_study_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("clinical.imaging_study.id"), nullable=False)
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.patient.id"),
+                                                  nullable=False)
+    kind: Mapped[str] = mapped_column(enum_type(ImagingAnalysisKind), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    model_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    model_license: Mapped[str] = mapped_column(String(60), nullable=False)      # SPDX
+    runtime_seconds: Mapped[int | None] = mapped_column(Integer)
+    bleed_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    core_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    at_risk_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    overlay_series_uid: Mapped[str | None] = mapped_column(String(64))
 
 
 class AIRequest(Base, AdminMixin):

@@ -121,6 +121,11 @@ SHRI_EMAIL_FROM_ADDRESS=
 # set, or later rehearsals get an empty list. Only with SHRI_DEMO=true; passed to the seed only
 # when set.
 SHRI_DEMO_DAY=
+# Demo hosts only (D131): the host folder with the demo's medical images and their manifest.json,
+# copied there by hand, never through git (the repository is public). Mounted read-only into the
+# seed's runs only (never the running API) as /seed-images, with SEED_IMAGES_DIR pointing at it.
+# An absolute path, e.g. /etc/shri/seed-images; empty: the seed's own default.
+SHRI_SEED_IMAGES=
 # self-signed (a local hostname) or provided (TLS_CERT_FILE and TLS_KEY_FILE, the real certificate).
 TLS_MODE=self-signed
 TLS_CERT_FILE=
@@ -237,6 +242,24 @@ load_env() {
         unset COMPOSE_PROFILES
         export SHRI_WEB_PASSWORD_HELP=off
     fi
+    # The D126 dictation fields (browser speech recognition, until Q37): demo hosts only, built
+    # "on" with SHRI_DEMO=true and "off" everywhere else. Set here, never in the settings file.
+    if [ "${SHRI_DEMO:-false}" = true ]; then
+        export SHRI_WEB_DICTATION_FIELDS=on
+    else
+        export SHRI_WEB_DICTATION_FIELDS=off
+    fi
+    # The demo's screen flags (lab orders, the portal's refill requests, history search in the
+    # search bar, the server's to-do notes, Administration > AI features, "Prepare today's note"
+    # on the consultation): built "on" only with SHRI_DEMO=true (D130), "off" everywhere else.
+    # Set here, never in the settings file.
+    if [ "${SHRI_DEMO:-false}" = true ]; then
+        export SHRI_WEB_LAB_ORDERS=on SHRI_WEB_REFILL_REQUESTS=on SHRI_WEB_HISTORY_SEARCH=on \
+               SHRI_WEB_TODO_NOTES=on SHRI_WEB_ADMIN_AI_SETTINGS=on SHRI_WEB_PREPARE_NOTE=on
+    else
+        export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
+               SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off
+    fi
     SHRI_MAILPIT_UI_PORT="${SHRI_MAILPIT_UI_PORT:-8025}"
     [[ "$SHRI_MAILPIT_UI_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || die "SHRI_MAILPIT_UI_PORT is a port number"
     SHRI_DEMO_DAY="${SHRI_DEMO_DAY:-}"
@@ -247,6 +270,16 @@ load_env() {
         DEMO_DAY_ARGS=(-e "SHRI_DEMO_DAY=$SHRI_DEMO_DAY")
     else
         DEMO_DAY_ARGS=()   # unset: the seed's own default, the day it runs
+    fi
+    SHRI_SEED_IMAGES="${SHRI_SEED_IMAGES:-}"
+    if [ -n "$SHRI_SEED_IMAGES" ]; then
+        # D131: real, de-identified images, kept outside the repository; demo hosts only.
+        [ "${SHRI_DEMO:-false}" = true ] || die "SHRI_SEED_IMAGES needs SHRI_DEMO=true (D131: demo images)"
+        [[ "$SHRI_SEED_IMAGES" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "SHRI_SEED_IMAGES is an absolute path"
+        [ -f "$SHRI_SEED_IMAGES/manifest.json" ] || die "SHRI_SEED_IMAGES has no manifest.json: $SHRI_SEED_IMAGES"
+        SEED_IMAGE_ARGS=(-v "$SHRI_SEED_IMAGES:/seed-images:ro" -e SEED_IMAGES_DIR=/seed-images)
+    else
+        SEED_IMAGE_ARGS=()  # unset: the seed's own default
     fi
     PROJECT="${SHRI_PROJECT:-shri-deploy}"
     [[ "$PROJECT" =~ ^shri-[a-z0-9-]+$ ]] || die "SHRI_PROJECT must start with shri- (lower case, digits, -)"
@@ -297,6 +330,21 @@ load_env() {
     export SHRI_MAILPIT_UI_PORT SHRI_MAILPIT_WEBROOT SHRI_MAILPIT_AUTH_FILE
     # The partner worker's OpenBao token (read secret/shri-health/api only, for BREVO_API_KEY):
     # made once in the state dir (mode 600), never in the settings file or on a command line.
+    # The lab callback's signing secret (/hooks/lab; the simulated lab signs with it too): made once
+    # in the state dir (mode 600), like the worker's token, so a host set up before it needs nothing.
+    if [ ! -s "$SHRI_STATE_DIR/hook-secret-lab" ]; then
+        (umask 077; secret >"$SHRI_STATE_DIR/hook-secret-lab")
+    fi
+    chmod 600 "$SHRI_STATE_DIR/hook-secret-lab"
+    SHRI_HOOK_SECRET_LAB="$(cat "$SHRI_STATE_DIR/hook-secret-lab")"
+    export SHRI_HOOK_SECRET_LAB
+    # Orthanc's one user, the API (D132): made once, never printed; Orthanc and the API only.
+    if [ ! -s "$SHRI_STATE_DIR/orthanc-password" ]; then
+        (umask 077; secret >"$SHRI_STATE_DIR/orthanc-password")
+    fi
+    chmod 600 "$SHRI_STATE_DIR/orthanc-password"
+    ORTHANC_PASSWORD="$(cat "$SHRI_STATE_DIR/orthanc-password")"
+    export ORTHANC_PASSWORD
     if [ ! -s "$SHRI_STATE_DIR/openbao-worker-token" ]; then
         (umask 077; secret >"$SHRI_STATE_DIR/openbao-worker-token")
     fi
@@ -342,6 +390,45 @@ unseal() {
     fi
 }
 
+# The scheduled purges, as shri_maintenance (it may only EXECUTE the purge functions; D23): the files
+# purge (unusable uploads, and expired My records exports once 0032 lands), then core's runtime
+# purge (0005). One one-shot container from the API's image; the role's login travels in the
+# environment, never on a command line. An hourly host timer runs it (deploy.sh maintenance-timer).
+maintain() {
+    MAINTENANCE_DATABASE_URL="postgresql+asyncpg://shri_maintenance:${SHRI_MAINTENANCE_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
+        $DC run --rm --no-deps -T -e MAINTENANCE_DATABASE_URL --entrypoint sh api \
+        -c 'python -m app.modules.files.purge && python -m app.core.maintenance'
+}
+
+# Writes the hourly timer for `maintain` as systemd user units in SHRI_STATE_DIR/systemd/, with this
+# host's paths. Installing them needs no sudo (README: the scheduled purges).
+maintenance_timer() {
+    local dir="$SHRI_STATE_DIR/systemd" unit="$PROJECT-maintenance"
+    mkdir -p "$dir"
+    cat >"$dir/$unit.service" <<EOF
+[Unit]
+Description=Shri Health scheduled purges ($PROJECT, as shri_maintenance)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $DEPLOY/deploy.sh maintain $ENV_FILE
+EOF
+    cat >"$dir/$unit.timer" <<EOF
+[Unit]
+Description=Shri Health scheduled purges, hourly ($PROJECT)
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+    say "Wrote $dir/$unit.service and $unit.timer (README: the scheduled purges)"
+}
+
 migrate() {
     # The extensions need the master user (as on RDS); then Alembic as shri_migrator only.
     $DC exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
@@ -361,13 +448,15 @@ demo_reset() {
     # This host holds synthetic data only, and the demo never runs in production (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" --entrypoint python api -m app.db.seed demo
+        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
 }
 
 load_codes() {
     # Diagnosis and drug search need the code releases: Anand's loader fetches the pinned
     # ICD-10-CM and RxNorm releases (SHA-256-checked, public with no licence, D75) and loads them
-    # as shri_migrator. The downloads are kept in a volume, so a host fetches each release once;
+    # as shri_migrator. The downloads are kept in a volume, so a host fetches each release once.
+    # LOINC (licensed, never downloaded) loads too when its zip has been copied into the volume
+    # once (Loinc_2.83.zip, checked by MD5 and SHA-256);
     # the API image runs as uid 10001, so the volume is handed to it first (the only root step).
     # It runs as the code-loader service: the API has no internet (egress/nginx.conf).
     say "Diagnosis and drug codes (python -m app.db.terminology all, as shri_migrator)"
@@ -411,7 +500,7 @@ reset() {
     # SEED_ALLOW_STAGING=1 (#159); this host is a demo host (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" --entrypoint python api -m app.db.seed reset
+        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
     load_codes
     say "Demo accounts (Keycloak, fixed IDs)"
     KC_URL="http://127.0.0.1:${SHRI_KC_ADMIN_PORT:-8081}/kc" KC_ADMIN="$KEYCLOAK_ADMIN" \
@@ -574,10 +663,18 @@ check() {
             DEMO_EVENTS_CHECK_ONLY=1 sh "$REPO/infra/keycloak/reset-demo-users.sh" \
             || die "the authenticator code is skipped, but sign-in events aren't stored in both realms"
     fi
-    # The screens' build stamp names this release, never "commit unknown".
+    # The release, as signed-in users see it (Q31: GET /auth/session's build, never before sign-in):
+    # the API's own stamp, read inside its container, names this release.
+    local stamp
+    stamp="$($DC exec -T api python -c 'from app.core.config import get_settings; print(get_settings().build_commit_short or "")' 2>/dev/null | tr -d '\r')"
+    case "$SHRI_RELEASE" in "$stamp"*) [ -n "$stamp" ] ;; *) false ;; esac \
+        || die "the API's build stamp (GET /auth/session) is '${stamp:-none}', not release $SHRI_RELEASE"
+    # Q31: the commit is shown to signed-in users only. The screens' bundles load before sign-in, so
+    # they shouldn't carry it; warn (not fail) until they read it from /auth/session (Minalini).
     for app in front-office clinician; do
-        $DC exec -T nginx sh -c "grep -q 'commit $SHRI_RELEASE' /srv/shri-web/$app/assets/*.js" \
-            || die "the $app screens don't show this release in their build stamp"
+        if $DC exec -T nginx sh -c "grep -q 'commit $SHRI_RELEASE' /srv/shri-web/$app/assets/*.js"; then
+            say "Q31: the $app screens carry the release commit before sign-in; they should read it from GET /auth/session"
+        fi
     done
     # Nothing of ours listens beyond 127.0.0.1, except our edge on a host of our own.
     local mapping
@@ -653,7 +750,40 @@ check() {
             say "Public address $P not reachable yet: the host's Nginx site isn't in place (deploy.sh host-nginx, README)"
         fi
     fi
+    clamd_check
     say "All checks passed: $P (release $SHRI_RELEASE, ${SHRI_ENVIRONMENT:-staging}, demo ${SHRI_DEMO:-false})"
+}
+
+# The upload scanner: clamd answers PING, and VERSION names a signature database (ClamAV x.y/N/date),
+# asked from the API's container on the address it scans with (CLAMD_ADDRESS). clamd loads its
+# signatures for a minute or two after a start, so this waits up to 3 minutes.
+clamd_check() {
+    local probe='import os, socket, sys
+host, _, port = os.environ.get("CLAMD_ADDRESS", "").rpartition(":")
+def ask(cmd):
+    with socket.create_connection((host, int(port)), timeout=10) as s:
+        s.sendall(b"z" + cmd + b"\0")
+        out = b""
+        while not out.endswith(b"\0"):
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            out += chunk
+        return out.rstrip(b"\0").decode()
+if ask(b"PING") != "PONG":
+    sys.exit("no PONG")
+version = ask(b"VERSION")
+parts = version.split("/")
+if len(parts) < 3 or not parts[1].isdigit():
+    sys.exit("no signature database")
+print(version)'
+    local out=""
+    for _ in $(seq 1 36); do
+        out="$($DC exec -T api python -c "$probe" 2>/dev/null)" && break
+        out=""; sleep 5
+    done
+    [ -n "$out" ] || die "the upload scanner (clamd at CLAMD_ADDRESS) did not answer PING with a signature database: no upload can become clean"
+    say "Upload scanner: $out"
 }
 
 # Behind a shared host's Nginx: writes the site file for it into SHRI_STATE_DIR/host-nginx/, with
@@ -673,8 +803,19 @@ host_nginx() {
     cat >"$dir/log-format.conf" <<'EOF'
 # Shri Health: the host's access log without query strings (deploy.sh host-nginx). Install once
 # at http level, /etc/nginx/conf.d/shri-log-format.conf; the same file for every Shri project.
-log_format shri_no_query '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" '
-                         '$status $body_bytes_sent "$http_referer" "$http_user_agent"';
+# D132, D13: the DICOMweb proxy's study, series and instance UIDs never reach the log (the path
+# ends at /dicomweb/...), nor does any page's query string through the Referer (the viewer's page
+# URL names studies). The capture names are prefixed: map captures are global variables.
+map $uri $shri_log_uri {
+    "~^(?<shri_log_keep>.*/dicomweb)/" "${shri_log_keep}/...";
+    default $uri;
+}
+map $http_referer $shri_log_referer {
+    "~^(?<shri_log_ref>[^?]*)" $shri_log_ref;
+    default "";
+}
+log_format shri_no_query '$remote_addr - $remote_user [$time_local] "$request_method $shri_log_uri $server_protocol" '
+                         '$status $body_bytes_sent "$shri_log_referer" "$http_user_agent"';
 EOF
     local proxy
     proxy="$(cat <<EOF
@@ -865,7 +1006,39 @@ up() {
     check
 }
 
-[ $# -eq 2 ] || die "usage: deploy.sh {init-env|up|check|reset|down|host-nginx} SETTINGS_FILE"
+restore_check() {
+    # A restore drill without touching the live database: the newest dump of $POSTGRES_DB (or
+    # the one given) into a throwaway database, Anand's restore_db.sh, his server_check against
+    # it, then the throwaway database is dropped, whatever happened. Read-only for the live data.
+    local dump="${1:-}" dir="${SHRI_BACKUP_DIR:-$SHRI_STATE_DIR/backups}"
+    local target="shri_restore_check_$(date +%s)" rc=0
+    if [ -z "$dump" ]; then
+        dump="$(ls -1t "$dir/$POSTGRES_DB"-*.dump 2>/dev/null | head -n 1 || true)"
+    fi
+    [ -n "$dump" ] && [ -s "$dump" ] \
+        || die "no backup to check (looked in $dir); make one with backend/app/db/tools/backup_db.sh"
+    say "Restore check: $(basename "$dump") into the throwaway database $target"
+    PGPASSWORD="$POSTGRES_PASSWORD" RESTORE_CONFIRM="$target" \
+        PSQL="$DC exec -T -e PGPASSWORD postgres psql" \
+        PG_RESTORE="$DC exec -T -e PGPASSWORD postgres pg_restore" \
+        bash "$REPO/backend/app/db/tools/restore_db.sh" -U "$POSTGRES_USER" "$dump" "$target" || rc=$?
+    if [ "$rc" = 0 ]; then
+        SERVER_CHECK_DATABASE_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${target}" \
+            $DC run --rm --no-deps -T -e SERVER_CHECK_DATABASE_URL --entrypoint python api \
+            -m app.db.tools.server_check ${SERVER_CHECK_PATIENTS:+--patients "$SERVER_CHECK_PATIENTS"} || rc=$?
+    fi
+    $DC exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -q -h 127.0.0.1 -U "$POSTGRES_USER" -d postgres -c "DROP DATABASE IF EXISTS \"$1\" WITH (FORCE)"' _ "$target" \
+        || die "could not drop the throwaway database $target: drop it by hand"
+    [ "$rc" = 0 ] || die "restore check FAILED (exit $rc): the backup doesn't restore cleanly"
+    say "Restore check passed: $(basename "$dump") restores and passes server_check ($target dropped)"
+}
+
+USAGE="usage: deploy.sh {init-env|up|check|reset|down|host-nginx|maintain|maintenance-timer} SETTINGS_FILE, or deploy.sh restore-check SETTINGS_FILE [DUMP]"
+if [ "${1:-}" = restore-check ]; then
+    [ $# -eq 2 ] || [ $# -eq 3 ] || die "$USAGE"
+    load_env "$2"; restore_check "${3:-}"; exit 0
+fi
+[ $# -eq 2 ] || die "$USAGE"
 case "$1" in
     init-env) init_env "$2" ;;
     up) load_env "$2"; up ;;
@@ -873,5 +1046,7 @@ case "$1" in
     reset) load_env "$2"; reset ;;
     down) load_env "$2"; $DC down ;;
     host-nginx) load_env "$2"; host_nginx ;;
-    *) die "usage: deploy.sh {init-env|up|check|reset|down|host-nginx} SETTINGS_FILE" ;;
+    maintain) load_env "$2"; maintain ;;
+    maintenance-timer) load_env "$2"; maintenance_timer ;;
+    *) die "$USAGE" ;;
 esac

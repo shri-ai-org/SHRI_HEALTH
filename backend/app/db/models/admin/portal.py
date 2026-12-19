@@ -298,7 +298,7 @@ class ReleaseHold(Base, AdminMixin):
 
 
 class PortalRecordExport(Base, AdminMixin):
-    """A patient's "My records" download (getPortalRecordDownloadUrl, D105; 0032): which file
+    """A patient's "My records" download (getPortalRecordDownloadUrl, D105; 0046): which file
     holds it, whose it is, its format and until when the portal serves it (15 minutes). The
     file is an ``admin.binary_object`` with purpose ``export``, made by the server, encrypted
     like every stored file. Only ``admin.portal_record_export()`` writes a row (shri_portal has

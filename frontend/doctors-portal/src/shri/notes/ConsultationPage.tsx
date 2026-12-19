@@ -27,6 +27,7 @@ import { ScreenHeader } from '../app/ScreenHeader'
 import { AI_DIFFERENTIAL_ON } from '../logic/assistant'
 import { differentialsFor, type Differential } from '../logic/differentials'
 import { maybeEncounter } from '../../../shri-health/encounter'
+import { showOrdersLink } from '../../../shri-health/labOrders'
 import { hasPermission } from '../../../shri-health/opd'
 import { RecordDoors } from '../record/RecordDoors'
 import { useAiActive } from '../state/ai'
@@ -50,6 +51,14 @@ const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
  * Off until the AI endpoint is ready; the four SOAP boxes keep the browser's own dictation.
  */
 const AI_NOTE_DRAFT_ON = import.meta.env.VITE_FEATURE_AI_NOTE_DRAFT === 'on'
+
+/**
+ * "Prepare today's note" (D127, #583): the same scribe, but the draft also gets the patient's chart
+ * as background (`includeChartHistory`). Today's content still comes only from the dictation; the
+ * doctor reviews each section and signs. With the API only, behind VITE_FEATURE_PREPARE_NOTE=on, and
+ * only while chart summaries work here (the server needs that switch too).
+ */
+const PREPARE_NOTE_ON = AI_NOTE_DRAFT_ON && REAL_API && import.meta.env.VITE_FEATURE_PREPARE_NOTE === 'on'
 
 export function ConsultationPage() {
   const { id } = useParams()
@@ -82,11 +91,14 @@ function Consultation({ encounterId }: { encounterId: string }) {
   const admissions = useAdmissions((s) => s.admissions)
   const openAdmit = useShri((s) => s.openAdmit)
   const [scribeOpen, setScribeOpen] = useState(false)
+  /** True when the scribe was opened by "Prepare today's note": the draft includes the chart. */
+  const [withChart, setWithChart] = useState(false)
   /** With the API: an AI draft queued or running on the server; the page says so until it lands. */
   const [drafting, setDrafting] = useState(false)
   /** With the API: false once AI drafting was refused (AI off, unavailable, over budget). */
   const draftUp = useAiFeatureUp('note-draft')
   const ddxUp = useAiFeatureUp('differential')
+  const summaryUp = useAiFeatureUp('chart-summary')
   const aiActive = useAiActive()
   // MD and APP only (D116): the differential needs chart-summaries:create and diagnoses:create.
   const realDdx = AI_DIFFERENTIAL_ON && ddxUp && aiActive && hasPermission('chart-summaries:create') && hasPermission('diagnoses:create')
@@ -106,6 +118,8 @@ function Consultation({ encounterId }: { encounterId: string }) {
   const differentials = differentialsFor(p.id)
   const rx = `/encounter/${enc.id}/rx`
   const order = `/encounter/${enc.id}/orders/new`
+  // The visit's lab orders with the API, behind VITE_FEATURE_LAB_ORDERS and orders:read.
+  const orders = `/encounter/${enc.id}/orders`
   // Vimal's follow-up request screen (#272, S-06-19); shown once that route exists.
   const followUp = `/encounter/${enc.id}/follow-up`
 
@@ -118,7 +132,14 @@ function Consultation({ encounterId }: { encounterId: string }) {
         seeds={seeds}
         scribeModel="scribe v5.1.2"
         onSigned={() => navigate('/')}
-        onDraftAll={AI_NOTE_DRAFT_ON && !drafting && (!REAL_API || (draftUp && hasPermission('note-drafts:create'))) ? () => setScribeOpen(true) : undefined}
+        onDraftAll={AI_NOTE_DRAFT_ON && !drafting && (!REAL_API || (draftUp && hasPermission('note-drafts:create'))) ? () => {
+          setWithChart(false)
+          setScribeOpen(true)
+        } : undefined}
+        onPrepareNote={PREPARE_NOTE_ON && !drafting && draftUp && summaryUp && hasPermission('note-drafts:create') ? () => {
+          setWithChart(true)
+          setScribeOpen(true)
+        } : undefined}
         headerActions={
           <>
             {may(rx) && (
@@ -137,6 +158,11 @@ function Consultation({ encounterId }: { encounterId: string }) {
                 Order
               </Pill>
             )}
+            {REAL_API && showOrdersLink() && (
+              <Pill variant="card" size="xl" icon={ClipboardList} iconSize={17} onClick={() => navigate(orders)}>
+                Orders
+              </Pill>
+            )}
             {!REAL_API && canAdmit(p, admissions) && (
               <Pill variant="card" size="xl" icon={BedDouble} iconSize={17} onClick={() => openAdmit(p.id)}>
                 Admit
@@ -150,7 +176,7 @@ function Consultation({ encounterId }: { encounterId: string }) {
             {drafting && (
               <p role="status" className="mb-[10px] flex items-center gap-[8px] text-[14px] font-medium text-sh-ai">
                 <Sparkles size={15} aria-hidden />
-                Drafting… the AI is writing the note from your dictation.
+                {withChart ? 'Preparing today’s note… the AI is writing it from your dictation, with the chart as background.' : 'Drafting… the AI is writing the note from your dictation.'}
               </p>
             )}
             <RecordDoors patient={p} />
@@ -182,7 +208,7 @@ function Consultation({ encounterId }: { encounterId: string }) {
               setDrafting(true)
               useClinical
                 .getState()
-                .draftWithAi(enc.id, transcript)
+                .draftWithAi(enc.id, transcript, { includeChartHistory: withChart })
                 .then((done) =>
                   toast({
                     tone: 'info',
@@ -192,6 +218,15 @@ function Consultation({ encounterId }: { encounterId: string }) {
                 )
                 .catch((error: unknown) => {
                   const down = aiDownReason(error)
+                  if (withChart) {
+                    // The chart's switch may be what is off: Draft with AI may still work, so it stays.
+                    toast({
+                      tone: 'caution',
+                      title: down ? 'Prepare today’s note is unavailable' : 'The prepared note did not arrive',
+                      detail: `${down ?? (error instanceof Error ? error.message : '')} Use Draft with AI, or dictate or type each section.`.trim(),
+                    })
+                    return
+                  }
                   if (down) useAiStatus.getState().markDown('note-draft', down)
                   toast({
                     tone: 'caution',

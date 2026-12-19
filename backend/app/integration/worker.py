@@ -205,9 +205,10 @@ async def _notify(event: str, message: OutboundMessage, session: AsyncSession, d
 
 
 def adapters(settings: Settings) -> dict[str, Adapter]:
-    """The partner adapters by name (admin.integration_endpoint.adapter): the simulated payer and
-    pharmacy, when enabled (simulated.py; never in production), and the email sender, when it
-    has somewhere to send (mail.py: Brevo for the team's addresses, Mailpit for the rest)."""
+    """The partner adapters by name (admin.integration_endpoint.adapter): the simulated payer,
+    pharmacy and lab, when enabled (simulated.py; never in production), and the email sender,
+    when it has somewhere to send (mail.py: Brevo for the team's addresses, Mailpit for the
+    rest)."""
     from app.integration.mail import email_adapters  # both build on this module
     from app.integration.simulated import simulated_adapters
 

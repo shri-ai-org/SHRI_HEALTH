@@ -11,9 +11,10 @@ class OutboxFields(BaseSettings):
     # partner, at least 32 characters. Unset, that partner's /hooks route answers 503.
     hook_secret_clearinghouse: SecretStr | None = None
     hook_secret_erx: SecretStr | None = None
+    hook_secret_lab: SecretStr | None = None
 
-    # The simulated payer and pharmacy for the demo (app/integration/simulated.py): the worker
-    # answers clearinghouse and erx messages itself and posts the signed reply to
+    # The simulated payer, pharmacy and lab for the demo (app/integration/simulated.py): the
+    # worker answers clearinghouse, erx and lab messages itself and posts the signed reply to
     # {simulated_partner_callback_url}/hooks/<partner>. Never in production.
     simulated_partners: bool = False
     simulated_partner_callback_url: str | None = None

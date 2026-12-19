@@ -92,7 +92,8 @@ class FakeAIRepository:
         return Switches(clinic=self.clinic_on, feature=feature in self.features_on)
 
     async def set_feature(self, db: AsyncSession, feature: AIFeature, enabled: bool,
-                          reason: str | None = None) -> None:
+                          reason: str | None = None,
+                          roles: tuple[str, ...] | None = None) -> None:
         (self.features_on.add if enabled else self.features_on.discard)(feature)
 
     async def active_prompt(self, db: AsyncSession, code: str) -> PromptRef | None:
@@ -138,6 +139,13 @@ class FakeAIRepository:
                               rec.encounter_id, rec.content, decision.value,
                               self.requested_by.get(suggestion_id))
 
+    async def latest_own(self, db: AsyncSession, user_id: UUID, encounter_id: UUID,
+                         target_resource_type: str) -> SuggestionHead | None:
+        mine = [i for i, rec in self.suggestions.items() if rec.encounter_id == encounter_id
+                and rec.target_resource_type == target_resource_type
+                and self.requested_by.get(i) == user_id]
+        return await self.suggestion(db, mine[-1]) if mine else None
+
     async def suggestion_views(self, db: AsyncSession, ids: Any) -> dict[UUID, AiSuggestion]:
         return {}
 
@@ -172,6 +180,9 @@ class FakeAIRepository:
 
     async def month_usage(self, db: AsyncSession) -> list[Usage]:
         return list(self.usage)
+
+    async def clinic_time_zone(self, db: AsyncSession) -> str:
+        return "America/Los_Angeles"
 
     async def decision_record(self, db: AsyncSession, suggestion_id: UUID
                               ) -> DecisionRecord | None:

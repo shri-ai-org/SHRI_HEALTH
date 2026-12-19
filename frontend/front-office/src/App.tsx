@@ -4,6 +4,7 @@ import { AppLayout } from './layouts/AppLayout'
 import { ThemeProvider } from './contexts/ThemeProvider'
 import { ToastProvider } from './components/ui/ToastProvider'
 import { FrontOfficeHomePage } from './pages/FrontOfficeHomePage'
+import { DictationPreviewPage } from './pages/dev/DictationPreviewPage'
 import { PatientsPage } from './pages/PatientsPage'
 import { RegisterFromPortalPage } from './pages/register/RegisterFromPortalPage'
 import { PatientProfilePage } from './pages/PatientProfilePage'
@@ -172,6 +173,8 @@ function App() {
 
             {/* Anything else: say so, inside the shell, instead of silently
                 landing on the dashboard. */}
+            {/* DEV ONLY: the dictation field preview (D126); never in a build. */}
+            {import.meta.env.DEV ? <Route path="/dev/dictation-preview" element={<DictationPreviewPage />} /> : null}
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>

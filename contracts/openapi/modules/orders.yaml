@@ -497,9 +497,9 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `orders:create`); `break-glass-required` (the patient's chart
-            is restricted and the user holds no break-glass grant and is not on the care team (D37)); `csrf-check-failed`
-            (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `orders:create`, or sends `aiChartAnswerId` without being
+            MD or APP, D127); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass
+            grant and is not on the care team (D37)); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '404':
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such patient, encounter or test in this clinic or the user's facilities).
@@ -1144,9 +1144,9 @@ paths:
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
         '403':
           $ref: ../components/responses/Forbidden.yaml
-          description: 403. `permission-denied` (the role lacks `orders:sign-and-send`); `break-glass-required` (the patient's
-            chart is restricted and the user holds no break-glass grant and is not on the care team (D37)); `csrf-check-failed`
-            (missing or wrong CSRF header or Origin).
+          description: 403. `permission-denied` (the role lacks `orders:sign-and-send`, or sends `aiChartAnswerId` without
+            being MD or APP, D127); `break-glass-required` (the patient's chart is restricted and the user holds no break-glass
+            grant and is not on the care team (D37)); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '404':
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such patient or encounter in this clinic or the user's facilities).
@@ -1287,6 +1287,1336 @@ paths:
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).
         '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /order-sets:
+    get:
+      operationId: listOrderSets
+      summary: List order sets
+      description: "The practice's active order sets (D135; #635 W2): reference data with no patient, seeded for now (editing them is P1). `q` matches a word of the name starting with it, ignoring case. Not audited (reference data); the query text is never logged."
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: order-sets:read
+      x-audit:
+        action: R
+        category: none
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: ../components/parameters/Limit.yaml
+      - $ref: ../components/parameters/Cursor.yaml
+      - name: q
+        in: query
+        required: false
+        description: Sets whose name has a word starting with this text. Ignores case.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+      responses:
+        "200":
+          description: One page of order sets.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderSetList"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    items:
+                    - id: 3f1a2b3c-4d5e-4f6a-8b7c-9d0e1f2a3b4c
+                      name: Stroke admission
+                      description: First orders for a suspected acute stroke.
+                      specialty: neurology
+                      itemCount: 2
+                      active: true
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `invalid-cursor` (the cursor is malformed or expired).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `order-sets:read`).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (not used for a list).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /order-sets/{orderSetId}:
+    parameters:
+    - name: orderSetId
+      in: path
+      required: true
+      description: Order set ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: getOrderSet
+      summary: Get an order set
+      description: One order set with its items (D135). Medications are never in an order set (D97, D110). Not audited (reference
+        data).
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: order-sets:read
+      x-audit:
+        action: R
+        category: none
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      responses:
+        "200":
+          description: The order set.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderSet"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 3f1a2b3c-4d5e-4f6a-8b7c-9d0e1f2a3b4c
+                    name: Stroke admission
+                    description: First orders for a suspected acute stroke.
+                    specialty: neurology
+                    itemCount: 2
+                    active: true
+                    items:
+                    - id: 0b6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f80
+                      kind: imaging
+                      testId: 7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a
+                      display: CT head without contrast
+                      defaultPriority: stat
+                      selectedByDefault: true
+                    - id: 1c7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a91
+                      kind: nurse-communication
+                      instruction: Neuro checks every 15 minutes for 1 hour.
+                      display: Neuro checks
+                      defaultPriority: stat
+                      selectedByDefault: true
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `order-sets:read`).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such active order set in this clinic).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /order-sets/{orderSetId}/apply:
+    parameters:
+    - name: orderSetId
+      in: path
+      required: true
+      description: Order set ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: applyOrderSet
+      summary: Apply an order set
+      description: "Creates the chosen items as ordinary **draft orders** in one transaction, all or none, grouped as an order batch (D135). The items left out are simply not sent (\"untick\"). Each draft follows `createOrder`'s rules: the 7-day duplicate check (an override needs a reason) and the D24 diagnosis rule; a nurse-communication item becomes a draft nurse communication of the batch. Signing is `signAndSendOrderBatch`. Audited as one create for the batch plus each order, naming the patient."
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: orders:create
+      x-audit:
+        action: C
+        category: phi-write
+        patient: body:/patientId
+      x-idempotency: required
+      x-storage: clinical
+      x-events:
+      - orders.changed
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderSetApply"
+            examples:
+              example:
+                summary: Two items, one as STAT
+                value:
+                  patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                  encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                  items:
+                  - itemId: 0b6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f80
+                    priority: stat
+                  - itemId: 1c7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a91
+      responses:
+        "201":
+          description: The batch of draft orders.
+          headers:
+            Location:
+              $ref: ../components/headers/Location.yaml
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderBatch"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d
+                    orderSetId: 3f1a2b3c-4d5e-4f6a-8b7c-9d0e1f2a3b4c
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    status: draft
+                    orders:
+                    - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      category: laboratory
+                      code:
+                        codings:
+                        - system: http://loinc.org
+                          code: 4548-4
+                          display: Hemoglobin A1c/Hemoglobin.total in Blood
+                      display: Hemoglobin A1c
+                      priority: routine
+                      status: active
+                      trackingStatus: sent
+                      orderedAt: 2026-11-20T15:24:00Z
+                      orderedBy:
+                        id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                        displayName: Dr. Lowe58
+                      performerName: Example Reference Laboratory (synthetic)
+                      reason: Follow-up of type 2 diabetes.
+                      trackingUpdatedAt: 2026-11-20T15:24:30Z
+                    createdAt: 2026-12-18T17:10:00Z
+                    createdBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
+            header).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `orders:create`); `break-glass-required` (a restricted chart,
+            without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or
+            Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (the set, patient or encounter is not in this clinic).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `duplicate-order` (an item repeats an order of the last 7 days without an override reason; `errors`
+            names `/items/{i}/itemId`, and nothing is created); `patient-merged` (the patient was merged into another record);
+            `invalid-state-transition` (the encounter is closed or entered in error); `idempotency-request-in-progress` (a
+            request with this Idempotency-Key is still running).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (an `itemId` not in the set, an item twice, or no items); `idempotency-key-reused`
+            (the Idempotency-Key was used with a different body).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /order-batches/{orderBatchId}:
+    parameters:
+    - name: orderBatchId
+      in: path
+      required: true
+      description: Order batch ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: getOrderBatch
+      summary: Get an order batch
+      description: A batch made by `applyOrderSet`, with its orders as `getOrder` returns them (D135).
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: orders:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      responses:
+        "200":
+          description: The batch.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderBatch"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d
+                    orderSetId: 3f1a2b3c-4d5e-4f6a-8b7c-9d0e1f2a3b4c
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    status: draft
+                    orders:
+                    - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      category: laboratory
+                      code:
+                        codings:
+                        - system: http://loinc.org
+                          code: 4548-4
+                          display: Hemoglobin A1c/Hemoglobin.total in Blood
+                      display: Hemoglobin A1c
+                      priority: routine
+                      status: active
+                      trackingStatus: sent
+                      orderedAt: 2026-11-20T15:24:00Z
+                      orderedBy:
+                        id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                        displayName: Dr. Lowe58
+                      performerName: Example Reference Laboratory (synthetic)
+                      reason: Follow-up of type 2 diabetes.
+                      trackingUpdatedAt: 2026-11-20T15:24:30Z
+                    createdAt: 2026-12-18T17:10:00Z
+                    createdBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `orders:read`); `break-glass-required` (a restricted chart,
+            without a break-glass grant or care-team membership, D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such batch in this clinic).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /order-batches/{orderBatchId}/sign-and-send:
+    parameters:
+    - name: orderBatchId
+      in: path
+      required: true
+      description: Order batch ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: signAndSendOrderBatch
+      summary: Sign and send an order batch
+      description: "**Sign once** (D135): signs and sends every draft order of the batch in one transaction, all or none, under `signAndSendOrder`'s rules. Each order gets its own Provenance (D8), each lab order queues its outbox message (D25), and each is audited as a signature naming the patient."
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: orders:sign-and-send
+      x-audit:
+        action: E
+        category: sign
+        patient: result
+      x-concurrency: if-match-required
+      x-idempotency: required
+      x-storage: clinical
+      x-events:
+      - orders.changed
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IfMatch.yaml
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      responses:
+        "200":
+          description: "The batch, signed: every order active and `ordered`."
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderBatch"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d
+                    orderSetId: 3f1a2b3c-4d5e-4f6a-8b7c-9d0e1f2a3b4c
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    status: signed
+                    orders:
+                    - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      category: laboratory
+                      code:
+                        codings:
+                        - system: http://loinc.org
+                          code: 4548-4
+                          display: Hemoglobin A1c/Hemoglobin.total in Blood
+                      display: Hemoglobin A1c
+                      priority: routine
+                      status: active
+                      trackingStatus: sent
+                      orderedAt: 2026-11-20T15:24:00Z
+                      orderedBy:
+                        id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                        displayName: Dr. Lowe58
+                      performerName: Example Reference Laboratory (synthetic)
+                      reason: Follow-up of type 2 diabetes.
+                      trackingUpdatedAt: 2026-11-20T15:24:30Z
+                    createdAt: 2026-12-18T17:10:00Z
+                    createdBy: &a1
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    signedAt: 2026-12-18T17:15:00Z
+                    signedBy: *a1
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `idempotency-key-missing` (no Idempotency-Key header).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `orders:sign-and-send`); `break-glass-required` (a restricted
+            chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header
+            or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such batch in this clinic).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (already signed, or an order in it is no longer a draft); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).
+        "412":
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: "412. `precondition-failed` (it changed since it was read: read it again)."
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `business-rule-violation` (an order's diagnosis is entered in error, D24); `idempotency-key-reused`
+            (the Idempotency-Key was used with a different body).
+        "428":
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: 428. `precondition-required` (no If-Match header).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /orderables:
+    get:
+      operationId: searchOrderables
+      summary: Search everything orderable
+      description: "One search across lab and imaging tests, referral specialties, nurse-communication templates and order sets (#635 W2), ordered by kind, then name. `q` matches a word starting with it, or a code prefix, ignoring case, as `/lab-compendium` does. Reference data: not audited, and the query text is never logged."
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: lab-compendium:read
+      x-audit:
+        action: R
+        category: none
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: ../components/parameters/Limit.yaml
+      - $ref: ../components/parameters/Cursor.yaml
+      - name: q
+        in: query
+        required: true
+        description: A word start or a code prefix. Ignores case.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+      - name: kind
+        in: query
+        required: false
+        description: Only one kind.
+        schema:
+          $ref: "#/components/schemas/OrderableKind"
+      responses:
+        "200":
+          description: One page of orderables.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderableList"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    items:
+                    - kind: order-set
+                      id: 3f1a2b3c-4d5e-4f6a-8b7c-9d0e1f2a3b4c
+                      display: Stroke admission
+                    - kind: imaging
+                      id: 7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a
+                      display: CT head without contrast
+                      code: 30799-1
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `invalid-cursor` (the cursor is malformed or expired); `malformed-request` (no `q`).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `lab-compendium:read`).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (not used for a search).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /nurse-communications:
+    post:
+      operationId: createNurseCommunication
+      summary: Write a nurse communication
+      description: "A nurse communication is an order (D135): a FHIR `ServiceRequest` with category `nurse-communication`, linked to the patient and the visit, signed on create (Provenance, D8; no draft step). In the same transaction it makes one inbox item, kind `nurse-communication`, for the assignee (RN or MA, or one user who may complete it at the visit's facility, D77). `stat` sorts first and sets the urgent badge; notifications outside the app say only that a new item arrived (D81). The item is completed only by `completeNurseCommunication` (D77). The instruction is never logged."
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: nurse-communications:create
+      x-audit:
+        action: C
+        category: sign
+        patient: body:/patientId
+      x-idempotency: required
+      x-storage: clinical
+      x-events:
+      - orders.changed
+      - inbox.changed
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NurseCommunicationCreate"
+            examples:
+              example:
+                summary: STAT neuro checks for the RN
+                value:
+                  patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                  encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                  instruction: Neuro checks every 15 minutes for 1 hour; call if GCS drops by 2 or more.
+                  priority: stat
+                  assignee: &a2
+                    type: role
+                    id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+      responses:
+        "201":
+          description: The nurse communication.
+          headers:
+            Location:
+              $ref: ../components/headers/Location.yaml
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NurseCommunication"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 6c7d8e9f-0a1b-4c2d-8e3f-4a5b6c7d8e9f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    instruction: Neuro checks every 15 minutes for 1 hour; call if GCS drops by 2 or more.
+                    priority: stat
+                    assignee: *a2
+                    status: active
+                    orderedAt: 2026-12-18T17:12:00Z
+                    orderedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    inboxItemId: 8e9f0a1b-2c3d-4e4f-9a5b-6c7d8e9f0a1b
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
+            header).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `nurse-communications:create`); `break-glass-required` (a
+            restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong
+            CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (the patient, encounter or assignee user is not in this clinic).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `patient-merged` (the patient was merged into another record); `invalid-state-transition` (the
+            encounter is closed or entered in error); `idempotency-request-in-progress` (a request with this Idempotency-Key
+            is still running).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (a role other than RN
+            or MA, or an assignee who can't complete it at the visit's facility; field code `invalid-reference`); `idempotency-key-reused`
+            (the Idempotency-Key was used with a different body).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /nurse-communications/{nurseCommunicationId}:
+    parameters:
+    - name: nurseCommunicationId
+      in: path
+      required: true
+      description: Nurse communication ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: getNurseCommunication
+      summary: Get a nurse communication
+      description: One nurse communication (D135). On a restricted chart, a user without a grant who isn't on the care team
+        gets `403 break-glass-required` (D37); the queue shows such an item without the patient or the text (D77).
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: nurse-communications:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      responses:
+        "200":
+          description: The nurse communication.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NurseCommunication"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 6c7d8e9f-0a1b-4c2d-8e3f-4a5b6c7d8e9f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    instruction: Neuro checks every 15 minutes for 1 hour; call if GCS drops by 2 or more.
+                    priority: stat
+                    assignee:
+                      type: role
+                      id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+                    status: active
+                    orderedAt: 2026-12-18T17:12:00Z
+                    orderedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    inboxItemId: 8e9f0a1b-2c3d-4e4f-9a5b-6c7d8e9f0a1b
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `nurse-communications:read`); `break-glass-required` (a restricted
+            chart, without a break-glass grant or care-team membership, D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such nurse communication in this clinic).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /patients/{patientId}/nurse-communications:
+    parameters:
+    - name: patientId
+      in: path
+      required: true
+      description: Patient ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: listPatientNurseCommunications
+      summary: List a patient's nurse communications
+      description: A patient's nurse communications, newest first (D135). The nurse and MA queue itself is the inbox (`GET
+        /inbox` with kind `nurse-communication`).
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: nurse-communications:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: patientId
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: ../components/parameters/Limit.yaml
+      - $ref: ../components/parameters/Cursor.yaml
+      - name: status
+        in: query
+        required: false
+        description: Only this status.
+        schema:
+          $ref: "#/components/schemas/NurseCommunicationStatus"
+      responses:
+        "200":
+          description: One page of nurse communications.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NurseCommunicationList"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    items:
+                    - id: 6c7d8e9f-0a1b-4c2d-8e3f-4a5b6c7d8e9f
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      instruction: Neuro checks every 15 minutes for 1 hour; call if GCS drops by 2 or more.
+                      priority: stat
+                      assignee:
+                        type: role
+                        id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+                      status: active
+                      orderedAt: 2026-12-18T17:12:00Z
+                      orderedBy:
+                        id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                        displayName: Dr. Rachel Bennett
+                      inboxItemId: 8e9f0a1b-2c3d-4e4f-9a5b-6c7d8e9f0a1b
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `invalid-cursor` (the cursor is malformed or expired).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `nurse-communications:read`); `break-glass-required` (a restricted
+            chart, without a break-glass grant or care-team membership, D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such patient in this clinic).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /nurse-communications/{nurseCommunicationId}/complete:
+    parameters:
+    - name: nurseCommunicationId
+      in: path
+      required: true
+      description: Nurse communication ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: completeNurseCommunication
+      summary: Mark a nurse communication done
+      description: Done, with the time and the user, and an optional note (D135). **Only its assignee may complete it:** the
+        assigned user, or a user who holds the assigned role at the item's facility, the same rule as completing an inbox
+        item (D77); anyone else gets `403 permission-denied`. Completes its inbox item in the same transaction; the inbox's
+        own complete refuses this kind (D77).
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: nurse-communications:complete
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-concurrency: if-match-required
+      x-idempotency: supported
+      x-storage: clinical
+      x-events:
+      - orders.changed
+      - inbox.changed
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IfMatch.yaml
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NurseCommunicationComplete"
+            examples:
+              example:
+                summary: Done
+                value:
+                  note: Neuro checks done; GCS 15 throughout.
+      responses:
+        "200":
+          description: The nurse communication, completed.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NurseCommunication"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 6c7d8e9f-0a1b-4c2d-8e3f-4a5b6c7d8e9f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    instruction: Neuro checks every 15 minutes for 1 hour; call if GCS drops by 2 or more.
+                    priority: stat
+                    assignee:
+                      type: role
+                      id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+                    status: completed
+                    orderedAt: 2026-12-18T17:12:00Z
+                    orderedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    inboxItemId: 8e9f0a1b-2c3d-4e4f-9a5b-6c7d8e9f0a1b
+                    completedAt: 2026-12-18T18:15:00Z
+                    completedBy:
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f
+                      displayName: Kevin Tran, MA
+                    completionNote: Neuro checks done; GCS 15 throughout.
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: "403. `permission-denied` (the role lacks `nurse-communications:complete`, or the user isn't its assignee: neither the assigned user nor holding the assigned role at the item's facility); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin)."
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such nurse communication in this clinic).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (it isn't active); `idempotency-request-in-progress` (a request with
+            this Idempotency-Key is still running).
+        "412":
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: "412. `precondition-failed` (it changed since it was read: read it again)."
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (the note is too long); `idempotency-key-reused` (the Idempotency-Key was
+            used with a different body).
+        "428":
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: 428. `precondition-required` (no If-Match header).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /nurse-communications/{nurseCommunicationId}/cancel:
+    parameters:
+    - name: nurseCommunicationId
+      in: path
+      required: true
+      description: Nurse communication ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: cancelNurseCommunication
+      summary: Cancel a nurse communication
+      description: The ordering clinician withdraws it with a reason (status `revoked`), as `cancelOrder` does; its inbox
+        item is cancelled in the same transaction. Nothing is deleted (D14).
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: orders:cancel
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-concurrency: if-match-required
+      x-idempotency: supported
+      x-storage: clinical
+      x-events:
+      - orders.changed
+      - inbox.changed
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IfMatch.yaml
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NurseCommunicationCancel"
+            examples:
+              example:
+                summary: No longer needed
+                value:
+                  reason: Patient transferred to the stroke unit.
+      responses:
+        "200":
+          description: The nurse communication, cancelled.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NurseCommunication"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 6c7d8e9f-0a1b-4c2d-8e3f-4a5b6c7d8e9f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    instruction: Neuro checks every 15 minutes for 1 hour; call if GCS drops by 2 or more.
+                    priority: stat
+                    assignee:
+                      type: role
+                      id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+                    status: revoked
+                    orderedAt: 2026-12-18T17:12:00Z
+                    orderedBy: &a3
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    inboxItemId: 8e9f0a1b-2c3d-4e4f-9a5b-6c7d8e9f0a1b
+                    cancelledAt: 2026-12-18T17:30:00Z
+                    cancelledBy: *a3
+                    cancelReason: Patient transferred to the stroke unit.
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `orders:cancel`, or the user isn't the ordering clinician);
+            `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37); `csrf-check-failed`
+            (missing or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such nurse communication in this clinic).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (it isn't active); `idempotency-request-in-progress` (a request with
+            this Idempotency-Key is still running).
+        "412":
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: "412. `precondition-failed` (it changed since it was read: read it again)."
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (no reason, or too long); `idempotency-key-reused` (the Idempotency-Key was
+            used with a different body).
+        "428":
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: 428. `precondition-required` (no If-Match header).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /nurse-communications/{nurseCommunicationId}/entered-in-error:
+    parameters:
+    - name: nurseCommunicationId
+      in: path
+      required: true
+      description: Nurse communication ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: markNurseCommunicationEnteredInError
+      summary: Mark a nurse communication entered in error
+      description: A nurse communication written by mistake (wrong patient) is marked entered-in-error with a reason and a
+        Provenance; its inbox item is cancelled in the same transaction. **Only the ordering clinician may do it**, as for
+        cancel; anyone else gets `403 permission-denied`. It is allowed whether the item is active, completed or cancelled.
+        Nothing is deleted (D14).
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: orders:entered-in-error
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-concurrency: if-match-required
+      x-idempotency: required
+      x-storage: clinical
+      x-events:
+      - orders.changed
+      - inbox.changed
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IfMatch.yaml
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NurseCommunicationEnteredInError"
+            examples:
+              example:
+                summary: Wrong patient
+                value:
+                  reason: Written on the wrong patient.
+      responses:
+        "200":
+          description: The nurse communication, entered in error.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NurseCommunication"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 6c7d8e9f-0a1b-4c2d-8e3f-4a5b6c7d8e9f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                    instruction: Neuro checks every 15 minutes for 1 hour; call if GCS drops by 2 or more.
+                    priority: stat
+                    assignee:
+                      type: role
+                      id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+                    status: entered-in-error
+                    orderedAt: 2026-12-18T17:12:00Z
+                    orderedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    inboxItemId: 8e9f0a1b-2c3d-4e4f-9a5b-6c7d8e9f0a1b
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON); `idempotency-key-missing` (no Idempotency-Key
+            header).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `orders:entered-in-error`, or the user isn't the ordering
+            clinician); `break-glass-required` (a restricted chart, without a break-glass grant or care-team membership, D37);
+            `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such nurse communication in this clinic).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (already entered in error); `idempotency-request-in-progress` (a request
+            with this Idempotency-Key is still running).
+        "412":
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: "412. `precondition-failed` (it changed since it was read: read it again)."
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (no reason, or too long); `idempotency-key-reused` (the Idempotency-Key was
+            used with a different body).
+        "428":
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: 428. `precondition-required` (no If-Match header).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /patients/{patientId}/results-comparison:
+    parameters:
+    - name: patientId
+      in: path
+      required: true
+      description: Patient ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: getResultsComparison
+      summary: Compare results over time
+      description: "A ready-made grid for results review (#635 W5): groups (hematology, chemistry, other lab, imaging), one row per analyte or imaging study type, one column per collection date in the facility's time zone (D40), newest first. The grouping comes from each LOINC code's class, fixed in code with a test. The same visibility as the lab and imaging lists: final, amended, corrected and appended only (D24); restricted charts follow D37. Units are never converted (D69): a cell in another unit than its row says so. An imaging cell links to its report, and to its study when one is on file (D132). Audited as one chart read naming the reports read; values and impressions are never logged."
+      tags:
+      - orders
+      x-owner: thulasi
+      x-permission: results:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: patientId
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: groups
+        in: query
+        required: false
+        description: Only these groups; default all.
+        style: form
+        explode: false
+        schema:
+          type: array
+          maxItems: 4
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ResultGroupKind"
+      - name: columns
+        in: query
+        required: false
+        description: How many collection dates, newest first (1 to 12, default 6).
+        schema:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 12
+          default: 6
+      - name: before
+        in: query
+        required: false
+        description: The cursor from `nextColumns`, for older dates.
+        schema:
+          $ref: ../components/schemas/Cursor.yaml
+      responses:
+        "200":
+          description: The comparison grid.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResultsComparison"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    columns:
+                    - key: c1
+                      collectedOn: 2026-12-10
+                      collectedAt: 2026-12-10T16:05:00Z
+                    - key: c2
+                      collectedOn: 2026-11-02
+                      collectedAt: 2026-11-02T15:40:00Z
+                    groups:
+                    - group: hematology
+                      label: Hematology
+                      rows:
+                      - code:
+                          system: http://loinc.org
+                          code: 718-7
+                          display: Hemoglobin [Mass/volume] in Blood
+                        unit: g/dL
+                        cells:
+                        - columnKey: c1
+                          observationId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f81
+                          reportId: 6e7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a92
+                          value:
+                            value: 11.2
+                            unit: g/dL
+                          interpretation: L
+                          status: final
+                          unitDiffers: false
+                        - columnKey: c2
+                          observationId: 7f8a9b0c-1d2e-4f3a-8b4c-5d6e7f8a9b03
+                          reportId: 8a9b0c1d-2e3f-4a4b-9c5d-6e7f8a9b0c14
+                          value:
+                            value: 12.9
+                            unit: g/dL
+                          interpretation: N
+                          status: final
+                          unitDiffers: false
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (an unknown group, or `columns` outside 1 to 12); `invalid-cursor` (the cursor
+            is malformed or expired).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `results:read`); `break-glass-required` (a restricted chart,
+            without a break-glass grant or care-team membership, D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such patient in this clinic).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
 components:
@@ -1798,6 +3128,12 @@ components:
           maxLength: 500
           description: A note for the lab or imaging center.
           x-phi: clinical
+        aiChartAnswerId:
+          $ref: ../components/schemas/Id.yaml
+          description: 'The Copilot answer whose suggested action this draft confirms (D127), kept on the draft as its provenance.
+            Only MD and APP may send it; anyone else gets `403 permission-denied`. The answer must be the caller''s own and
+            about the same patient, otherwise `422 validation-failed`.'
+          x-phi: internal-id
         duplicateOverrideReason:
           type: string
           minLength: 3
@@ -1986,6 +3322,12 @@ components:
           maxLength: 500
           description: A note for the specialist.
           x-phi: clinical
+        aiChartAnswerId:
+          $ref: ../components/schemas/Id.yaml
+          description: 'The Copilot answer whose suggested action this draft confirms (D127), kept on the draft as its provenance.
+            Only MD and APP may send it; anyone else gets `403 permission-denied`. The answer must be the caller''s own and
+            about the same patient, otherwise `422 validation-failed`.'
+          x-phi: internal-id
     ReferralStatusUpdate:
       description: Body to move a referral on. `note` is required with `cancelled`.
       type: object
@@ -2006,3 +3348,665 @@ components:
           maxLength: 500
           description: What happened (for example the appointment date). Required to cancel.
           x-phi: clinical
+    OrderSetItemKind:
+      description: What an order-set item orders (D135).
+      type: string
+      enum:
+      - laboratory
+      - imaging
+      - referral
+      - nurse-communication
+    OrderSetSummary:
+      description: An order set, without its items (D135).
+      type: object
+      required:
+      - id
+      - name
+      - itemCount
+      - active
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Order set ID.
+          x-phi: internal-id
+        name:
+          type: string
+          maxLength: 200
+          description: Name as shown.
+          x-phi: none
+        description:
+          type: string
+          maxLength: 1000
+          description: What it is for.
+          x-phi: none
+        specialty:
+          type: string
+          maxLength: 60
+          description: Specialty it belongs to, e.g. `neurology`.
+          x-phi: none
+        itemCount:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 50
+          description: Number of items.
+          x-phi: none
+        active:
+          type: boolean
+          description: Lists return active sets only.
+          x-phi: none
+    OrderSetItem:
+      description: One item of an order set (D135). Medications are never items (D97, D110).
+      type: object
+      required:
+      - id
+      - kind
+      - display
+      - defaultPriority
+      - selectedByDefault
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Item ID.
+          x-phi: internal-id
+        kind:
+          $ref: "#/components/schemas/OrderSetItemKind"
+          x-phi: none
+        testId:
+          $ref: ../components/schemas/Id.yaml
+          description: Laboratory or imaging test (`/lab-compendium`).
+          x-phi: internal-id
+        specialty:
+          $ref: "#/components/schemas/ReferralSpecialty"
+          description: Referral specialty.
+          x-phi: none
+        instruction:
+          type: string
+          maxLength: 1000
+          description: Nurse-communication text.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: The item's name as shown.
+          x-phi: none
+        defaultPriority:
+          $ref: "#/components/schemas/OrderPriority"
+          description: Priority unless changed.
+          x-phi: none
+        defaultReason:
+          type: string
+          maxLength: 500
+          description: Reason unless changed.
+          x-phi: none
+        selectedByDefault:
+          type: boolean
+          description: Ticked when the set opens.
+          x-phi: none
+    OrderSet:
+      description: An order set with its items (D135).
+      allOf:
+      - $ref: "#/components/schemas/OrderSetSummary"
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            maxItems: 50
+            items:
+              $ref: "#/components/schemas/OrderSetItem"
+            description: The items, in display order.
+            x-phi: none
+    OrderSetList:
+      description: One page of order sets.
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/OrderSetSummary"
+          description: The items on this page.
+          x-phi: none
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    OrderSetApplyItem:
+      description: One chosen item, with optional changes.
+      type: object
+      additionalProperties: false
+      required:
+      - itemId
+      properties:
+        itemId:
+          $ref: ../components/schemas/Id.yaml
+          description: Item of the set.
+          x-phi: internal-id
+        priority:
+          $ref: "#/components/schemas/OrderPriority"
+          description: Overrides the default priority.
+          x-phi: clinical
+        reason:
+          type: string
+          maxLength: 500
+          description: Overrides the default reason.
+          x-phi: clinical
+        duplicateOverrideReason:
+          type: string
+          maxLength: 500
+          description: Why to order it again within 7 days.
+          x-phi: clinical
+    OrderSetApply:
+      description: "Applying an order set: the items left out are not ordered (D135)."
+      type: object
+      additionalProperties: false
+      required:
+      - patientId
+      - encounterId
+      - items
+      properties:
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit.
+          x-phi: internal-id
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/OrderSetApplyItem"
+          description: The chosen items.
+          x-phi: clinical
+    OrderBatchStatus:
+      description: An order batch's state.
+      type: string
+      enum:
+      - draft
+      - signed
+      - entered-in-error
+    OrderBatch:
+      description: The draft orders made from one order set, signed once (D135).
+      type: object
+      required:
+      - id
+      - orderSetId
+      - patientId
+      - encounterId
+      - status
+      - orders
+      - createdAt
+      - createdBy
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Batch ID.
+          x-phi: internal-id
+        orderSetId:
+          $ref: ../components/schemas/Id.yaml
+          description: The order set.
+          x-phi: internal-id
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit.
+          x-phi: internal-id
+        status:
+          $ref: "#/components/schemas/OrderBatchStatus"
+          x-phi: none
+        orders:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/Order"
+          description: The orders, as `getOrder` returns them.
+          x-phi: clinical
+        createdAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was applied.
+          x-phi: clinical
+        createdBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who applied it.
+          x-phi: none
+        signedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was signed.
+          x-phi: clinical
+        signedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who signed it.
+          x-phi: none
+    OrderableKind:
+      description: What a search result is.
+      type: string
+      enum:
+      - laboratory
+      - imaging
+      - referral
+      - nurse-communication
+      - order-set
+    Orderable:
+      description: One search result (#635 W2).
+      type: object
+      required:
+      - kind
+      - id
+      - display
+      properties:
+        kind:
+          $ref: "#/components/schemas/OrderableKind"
+          x-phi: none
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Test, specialty, template or order set ID.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Name as shown.
+          x-phi: none
+        code:
+          type: string
+          maxLength: 40
+          description: Its code (LOINC, or a CPT placeholder), when it has one.
+          x-phi: none
+        category:
+          type: string
+          maxLength: 60
+          description: Its category, when it has one.
+          x-phi: none
+    OrderableList:
+      description: One page of orderables.
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Orderable"
+          description: The items on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    NurseCommunicationStatus:
+      description: A nurse communication's state (FHIR request status).
+      type: string
+      enum:
+      - active
+      - completed
+      - revoked
+      - entered-in-error
+    NurseCommunicationCreate:
+      description: A new nurse communication (D135).
+      type: object
+      additionalProperties: false
+      required:
+      - patientId
+      - encounterId
+      - instruction
+      - assignee
+      properties:
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit.
+          x-phi: internal-id
+        instruction:
+          type: string
+          maxLength: 1000
+          description: What to do. Never logged.
+          x-phi: clinical
+          minLength: 3
+        priority:
+          $ref: "#/components/schemas/OrderPriority"
+          description: Default `routine`; `stat` sorts first.
+          x-phi: clinical
+          default: routine
+        assignee:
+          $ref: ./inbox.yaml#/components/schemas/InboxAssigneeInput
+          description: The RN or MA role, or one user who may complete it at the visit's facility.
+          x-phi: internal-id
+        dueAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it is due.
+          x-phi: clinical
+    NurseCommunication:
+      description: "A nurse communication (D135): an order of category `nurse-communication`."
+      type: object
+      required:
+      - id
+      - patientId
+      - encounterId
+      - instruction
+      - priority
+      - assignee
+      - status
+      - orderedAt
+      - orderedBy
+      - inboxItemId
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Nurse communication ID.
+          x-phi: internal-id
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit.
+          x-phi: internal-id
+        instruction:
+          type: string
+          maxLength: 1000
+          description: What to do. Never logged.
+          x-phi: clinical
+        priority:
+          $ref: "#/components/schemas/OrderPriority"
+          x-phi: clinical
+        assignee:
+          $ref: ./inbox.yaml#/components/schemas/InboxAssigneeInput
+          description: Who has it.
+          x-phi: internal-id
+        dueAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it is due.
+          x-phi: clinical
+        status:
+          $ref: "#/components/schemas/NurseCommunicationStatus"
+          x-phi: none
+        orderedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was written (and signed).
+          x-phi: clinical
+        orderedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who wrote it.
+          x-phi: none
+        completedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was done.
+          x-phi: clinical
+        completedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who did it.
+          x-phi: none
+        completionNote:
+          type: string
+          maxLength: 500
+          description: Note on completion. Never logged.
+          x-phi: clinical
+        cancelledAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was cancelled.
+          x-phi: clinical
+        cancelledBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who cancelled it.
+          x-phi: none
+        cancelReason:
+          type: string
+          maxLength: 500
+          description: Why.
+          x-phi: clinical
+        inboxItemId:
+          $ref: ../components/schemas/Id.yaml
+          description: Its inbox item.
+          x-phi: internal-id
+    NurseCommunicationList:
+      description: One page of nurse communications, newest first.
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/NurseCommunication"
+          description: The items on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    NurseCommunicationComplete:
+      description: Completing a nurse communication.
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          maxLength: 500
+          description: Optional note. Never logged.
+          x-phi: clinical
+    NurseCommunicationCancel:
+      description: Cancelling a nurse communication.
+      type: object
+      additionalProperties: false
+      required:
+      - reason
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          description: Why.
+          x-phi: clinical
+          minLength: 3
+    NurseCommunicationEnteredInError:
+      description: Marking a nurse communication entered in error.
+      type: object
+      additionalProperties: false
+      required:
+      - reason
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          description: Why.
+          x-phi: clinical
+          minLength: 3
+    ResultGroupKind:
+      description: A results group (#635 W5), from the LOINC class.
+      type: string
+      enum:
+      - hematology
+      - chemistry
+      - other-lab
+      - imaging
+    ResultColumn:
+      description: One collection date.
+      type: object
+      required:
+      - key
+      - collectedOn
+      - collectedAt
+      properties:
+        key:
+          type: string
+          maxLength: 40
+          description: Opaque key the cells refer to.
+          x-phi: none
+        collectedOn:
+          $ref: ../components/schemas/Date.yaml
+          description: The date in the facility's time zone (D40).
+          x-phi: clinical
+        collectedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: The earliest collection that day, in UTC.
+          x-phi: clinical
+    ResultCell:
+      description: "One cell: a lab value, or an imaging report of that day. An empty cell is left out."
+      type: object
+      required:
+      - columnKey
+      - reportId
+      properties:
+        columnKey:
+          type: string
+          maxLength: 40
+          description: Its column.
+          x-phi: none
+        reportId:
+          $ref: ../components/schemas/Id.yaml
+          description: The report.
+          x-phi: internal-id
+        observationId:
+          $ref: ../components/schemas/Id.yaml
+          description: The lab observation (lab rows).
+          x-phi: internal-id
+        value:
+          $ref: ../components/schemas/Quantity.yaml
+          description: A numeric value, in its own unit.
+          x-phi: clinical
+        valueText:
+          type: string
+          maxLength: 200
+          description: A text value.
+          x-phi: clinical
+        interpretation:
+          type: string
+          enum:
+          - H
+          - L
+          - N
+          - A
+          - HH
+          - LL
+          description: Flag, as on the lab observation.
+          x-phi: clinical
+        status:
+          type: string
+          enum:
+          - final
+          - amended
+          - corrected
+          - appended
+          description: The result's status.
+          x-phi: none
+        unitDiffers:
+          type: boolean
+          description: "True when this unit isn't the row's: shown as entered, never converted (D69)."
+          x-phi: none
+        moreOnDay:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 50
+          description: Further values that day (the latest is shown).
+          x-phi: clinical
+        impression:
+          type: string
+          maxLength: 200
+          description: "Imaging: the impression's first line."
+          x-phi: clinical
+        imagingStudyId:
+          $ref: ../components/schemas/Id.yaml
+          description: 'Imaging: the study on file, for "Show images" (D132).'
+          x-phi: internal-id
+        imageCount:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 3
+          description: "Imaging: illustrative images on the report (D131)."
+          x-phi: none
+    ResultRow:
+      description: One analyte or imaging study type.
+      type: object
+      required:
+      - code
+      - cells
+      properties:
+        code:
+          $ref: ../components/schemas/Coding.yaml
+          description: LOINC code.
+          x-phi: clinical
+        unit:
+          type: string
+          maxLength: 40
+          description: The row's most recent unit (UCUM).
+          x-phi: none
+        referenceRange:
+          $ref: "#/components/schemas/ReferenceRange"
+          description: The most recent reference range.
+          x-phi: clinical
+        cells:
+          type: array
+          maxItems: 12
+          items:
+            $ref: "#/components/schemas/ResultCell"
+          description: One per column that has a value, in column order.
+          x-phi: clinical
+    ResultGroup:
+      description: One group of rows.
+      type: object
+      required:
+      - group
+      - label
+      - rows
+      properties:
+        group:
+          $ref: "#/components/schemas/ResultGroupKind"
+          x-phi: none
+        label:
+          type: string
+          maxLength: 60
+          description: Heading, e.g. "Hematology".
+          x-phi: none
+        rows:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/ResultRow"
+          description: The rows.
+          x-phi: clinical
+    ResultsComparison:
+      description: The results comparison grid (#635 W5).
+      type: object
+      required:
+      - patientId
+      - columns
+      - groups
+      properties:
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient ID.
+          x-phi: internal-id
+        columns:
+          type: array
+          maxItems: 12
+          items:
+            $ref: "#/components/schemas/ResultColumn"
+          description: Newest first.
+          x-phi: clinical
+        groups:
+          type: array
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/ResultGroup"
+          description: The groups asked for that have rows.
+          x-phi: clinical
+        nextColumns:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for older dates; absent when there are none.
+          x-phi: none

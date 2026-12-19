@@ -18,7 +18,7 @@ database, at any point) leaves at most a row whose object is already gone, which
 removes (deleting a missing object is not an error). A skipped row keeps its object. Batches
 repeat while a full batch deleted something.
 
-**Expired exports (migration 0032).** A patient's "My records" export is served for 15
+**Expired exports (migration 0046).** A patient's "My records" export is served for 15
 minutes; ``EXPORT_PURGE_AFTER`` (24 hours) after that, ``admin.list_expired_exports(batch)`` and
 ``admin.delete_expired_exports(ids)`` remove it, in the other order: the stored objects first
 (an object already gone counts as deleted), then, in one transaction, the export rows and their
@@ -65,7 +65,7 @@ PURGE_AFTER = timedelta(hours=24)
 MAINTENANCE_DATABASE_URL_ENV = "MAINTENANCE_DATABASE_URL"
 BATCH = 500
 
-#: How long an export is kept after it stops being served; fixed in migration 0032's functions.
+#: How long an export is kept after it stops being served; fixed in migration 0046's functions.
 EXPORT_PURGE_AFTER = timedelta(hours=24)
 
 

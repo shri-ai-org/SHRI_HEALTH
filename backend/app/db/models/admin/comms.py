@@ -44,13 +44,13 @@ class BinaryObject(Base, AdminMixin):
     → ``clean`` or ``rejected``. Only a clean file is attached or downloaded. A file the server
     makes itself (a receipt, an after-visit summary, an imaging report's illustrative image from
     the demo seed, a patient's "My records" export) is never uploaded, so it is clean from the
-    start (0023, 0032). ``wrapped_data_key``
+    start (0023, 0046). ``wrapped_data_key``
     is the file's data key, encrypted by core (envelope encryption); it is set once the file is
     clean, never before. A file that is not clean 24 hours after its
     last change (an upload never completed, a stuck scan, a rejected file) goes, row and stored
     bytes, through ``admin.list_unusable_files`` and ``admin.delete_unusable_files`` (migration
     0014; a row still referenced is kept), and an export 24 hours after it expired through
-    ``admin.list_expired_exports`` and ``admin.delete_expired_exports`` (0032): the only ways a
+    ``admin.list_expired_exports`` and ``admin.delete_expired_exports`` (0046): the only ways a
     row leaves this table."""
     __tablename__ = "binary_object"
     __table_args__ = (
