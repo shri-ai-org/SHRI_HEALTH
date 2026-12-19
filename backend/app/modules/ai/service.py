@@ -52,11 +52,11 @@ from app.core.errors import Conflict, InternalError, ServiceUnavailable
 from app.core.request_id import current_request_id
 from app.db.models.enums import AIConfidence, AIFeature, AIRequestStatus
 
-from . import budget
+from . import budget, radiology
 from .config import features_on_by_default
 from .model_client import ModelClient, ModelError, ModelReply
 from .output import DROP, SchemaError, check_schema, prune
-from .prompts import NOT_DISCUSSED, NOTE_DRAFT_V2
+from .prompts import NOT_DISCUSSED, NOTE_DRAFT_V2, system_message
 from .repository import AIRepository, RequestRecord, SuggestionRecord
 from .schemas import (
     NOTE_DRAFT_PROMPT,
@@ -86,6 +86,11 @@ DICTATION_RATIONALE = ("Drafted by AI from the clinician's dictation. Review, ed
 DEFAULT_PROMPT = PromptRef(id=None, code=NOTE_DRAFT_PROMPT, version=3,
                            feature=AIFeature.AMBIENT_DOCUMENTATION, template=NOTE_DRAFT_V2,
                            output_schema=None)
+#: The same for a radiology report (#635 W13), whose rules are stricter (radiology.py).
+RADIOLOGY_PROMPT = PromptRef(id=None, code=radiology.PROMPT_CODE, version=1,
+                             feature=AIFeature.AMBIENT_DOCUMENTATION,
+                             template=radiology.PROMPT_V1, output_schema=None)
+DEFAULT_PROMPTS = {p.code: p for p in (DEFAULT_PROMPT, RADIOLOGY_PROMPT)}
 NO_SOURCE_RATIONALE = ("Drafted by AI, but no transcript segment shares its words: check it "
                        "against the visit before accepting it.")
 
@@ -141,8 +146,7 @@ def render(prompt: PromptRef, request: NoteDraftRequest) -> list[dict[str, str]]
     patient = f"Patient: {request.patient_context}.\n" if request.patient_context else ""
     chart = f"Chart (background only):\n{request.chart}\n" if request.chart else ""
     visit = "Dictation" if request.dictated else "Transcript"
-    return [{"role": "system",
-             "content": Template(prompt.template).safe_substitute(sections=sections)},
+    return [system_message(Template(prompt.template).safe_substitute(sections=sections)),
             {"role": "user", "content": f"{patient}{chart}{visit}:\n{request.transcript}"}]
 
 
@@ -212,8 +216,8 @@ class Gateway:
 
     async def _prompt(self, db: AsyncSession, code: str) -> PromptRef:
         prompt = await self.repo.active_prompt(db, code)
-        if prompt is None and code == NOTE_DRAFT_PROMPT:
-            return DEFAULT_PROMPT
+        if prompt is None and code in DEFAULT_PROMPTS:
+            return DEFAULT_PROMPTS[code]
         if prompt is None:
             raise ServiceUnavailable("No active prompt version for this AI feature")
         return prompt
@@ -249,7 +253,8 @@ class Gateway:
         """AI-01: an unsigned, AI-marked draft note on the encounter (see the module notes)."""
         feature = AIFeature.AMBIENT_DOCUMENTATION
         await self._enabled(db, feature)
-        prompt = await self._prompt(db, NOTE_DRAFT_PROMPT)
+        prompt = await self._prompt(db, radiology.PROMPT_CODE if _is_radiology(request)
+                                    else NOTE_DRAFT_PROMPT)
         messages = render(prompt, request)
         digest = _sha256(messages)
         schema = prompt.output_schema or NOTE_DRAFT_SCHEMA
@@ -314,6 +319,10 @@ class Gateway:
                 sources=_sources(request)))
 
 
+def _is_radiology(request: NoteDraftRequest) -> bool:
+    return request.note_type_loinc == radiology.NOTE_TYPE
+
+
 def _section_suggestion(request: NoteDraftRequest, code: str, title: str, text: str,
                         band: str, unknowns: list[str]) -> tuple[dict[str, Any], str, str]:
     """One section's suggestion: its content (the AI text, its source links and the draft's
@@ -331,7 +340,9 @@ def _section_suggestion(request: NoteDraftRequest, code: str, title: str, text: 
                "sourceStatus": "sourced" if sources else "no-source", "sources": sources,
                "unknowns": list(unknowns)}
     if request.dictated:
-        return content, DICTATION_RATIONALE, band
+        extra = (radiology.undictated(text, request.transcript) if _is_radiology(request) else ())
+        return (content, radiology.rationale(extra, DICTATION_RATIONALE),
+                AIConfidence.LOW.value if extra else band)
     if request.segments and not sources:
         return content, NO_SOURCE_RATIONALE, AIConfidence.LOW.value
     if sources:

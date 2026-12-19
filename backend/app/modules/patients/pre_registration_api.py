@@ -17,7 +17,15 @@ from app.core.request_id import current_request_id
 
 from . import pre_registration_service as rules
 from . import schemas
-from .access import AuditHooks, ChartCheck, audit_hooks, chart_check, fhir_store
+from .access import (
+    AuditHooks,
+    ChartCheck,
+    ChartView,
+    audit_hooks,
+    chart_check,
+    chart_view,
+    fhir_store,
+)
 from .api import repository as patient_repository
 from .pre_registration_repository import PreRegistrationRepository, SqlPreRegistrationRepository
 from .public_form import FieldCipher, PublicFormGuards, field_cipher, public_form_guards
@@ -41,6 +49,7 @@ Repo = Annotated[PreRegistrationRepository, Depends(pre_registrations)]
 Patients = Annotated[PatientRepository, Depends(patient_repository)]
 Store = Annotated[FhirStore, Depends(fhir_store)]
 Check = Annotated[ChartCheck, Depends(chart_check)]
+View = Annotated[ChartView, Depends(chart_view)]
 Audit = Annotated[AuditHooks, Depends(audit_hooks)]
 Guards = Annotated[PublicFormGuards, Depends(public_form_guards)]
 Cipher = Annotated[FieldCipher, Depends(field_cipher)]
@@ -92,21 +101,28 @@ async def submit_pre_registration(
             response_model=schemas.PreRegistrationList, response_model_exclude_none=True)
 async def list_pre_registrations(
     user: Annotated[CurrentUser, Depends(require("pre-registrations:read"))],
-    db: DB, repo: Repo, cipher: Cipher,
+    request: Request, db: DB, repo: Repo, patients: Patients, view: View, cipher: Cipher,
+    audit: Audit,
     status_filter: Annotated[schemas.PreRegistrationStatus, Query(alias="status")] = "pending",
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     cursor: Annotated[str | None, Query(max_length=512, pattern=r"^[A-Za-z0-9_-]+$")] = None,
 ) -> schemas.PreRegistrationList:
-    return await rules.listing(db, repo, cipher, status_filter, limit, cursor)
+    found = await rules.listing(db, repo, cipher, patients, view, user, status_filter, limit,
+                                cursor)
+    audit.patients(request, rules.patients_shown(found.items))  # x-audit patient "result"
+    return found
 
 
 @router.get(ITEM, operation_id="getPreRegistration", response_model=schemas.PreRegistration,
             response_model_exclude_none=True)
 async def get_pre_registration(
     user: Annotated[CurrentUser, Depends(require("pre-registrations:read"))],
-    pre_registration_id: PreRegistrationId, db: DB, repo: Repo, cipher: Cipher,
+    pre_registration_id: PreRegistrationId, request: Request, db: DB, repo: Repo,
+    patients: Patients, view: View, cipher: Cipher, audit: Audit,
 ) -> schemas.PreRegistration:
-    return await rules.read(db, repo, cipher, pre_registration_id)
+    found = await rules.read(db, repo, cipher, patients, view, user, pre_registration_id)
+    audit.patients(request, rules.patients_shown([found]))  # x-audit patient "result"
+    return found
 
 
 @router.post(f"{ITEM}/accept", operation_id="acceptPreRegistration",
@@ -115,7 +131,7 @@ async def accept_pre_registration(
     user: Annotated[CurrentUser, Depends(require("pre-registrations:accept"))],
     pre_registration_id: PreRegistrationId, body: schemas.PreRegistrationAccept,
     request: Request, db: DB, repo: Repo, patients: Patients, store: Store, check: Check,
-    cipher: Cipher, audit: Audit,
+    view: View, cipher: Cipher, audit: Audit,
 ) -> schemas.PreRegistration:
     if (body.patient_id is None and body.duplicate_check == "override"
             and body.duplicate_override_reason):  # only a created chart has an override (#105)
@@ -124,7 +140,7 @@ async def accept_pre_registration(
                                     pre_registration_id, body, today=datetime.now(UTC).date())
     audit.patients(request, [patient_id])  # x-audit patient "result"; commits with the decision
     await db.commit()
-    return await rules.read(db, repo, cipher, pre_registration_id)
+    return await rules.read(db, repo, cipher, patients, view, user, pre_registration_id)
 
 
 @router.post(f"{ITEM}/reject", operation_id="rejectPreRegistration",
@@ -132,7 +148,7 @@ async def accept_pre_registration(
 async def reject_pre_registration(
     user: Annotated[CurrentUser, Depends(require("pre-registrations:reject"))],
     pre_registration_id: PreRegistrationId, body: schemas.PreRegistrationReject, db: DB,
-    repo: Repo, cipher: Cipher,
+    repo: Repo, patients: Patients, view: View, cipher: Cipher,
 ) -> schemas.PreRegistration:
     await rules.reject(db, repo, user, pre_registration_id, body)
-    return await rules.read(db, repo, cipher, pre_registration_id)
+    return await rules.read(db, repo, cipher, patients, view, user, pre_registration_id)

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useLayoutEffect } from 'react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -70,6 +70,25 @@ describe('SessionProvider', () => {
     render(<SessionProvider><Who /></SessionProvider>)
     expect(await screen.findByText('Signed in at Test Clinic')).toBeInTheDocument()
     expect(server.calls()).toEqual(['GET /api/v1/auth/session'])
+  })
+
+  it('reports activity to the server with the session refresh, at most once a minute (D129)', async () => {
+    const server = serve({
+      'GET /api/v1/auth/session': [() => ok(session(10))],
+      'POST /api/v1/auth/refresh': [() => ok(session(10))],
+    })
+    render(<SessionProvider reloadDelayMs={60 * 60_000}><Who /></SessionProvider>)
+    await screen.findByText('Signed in at Test Clinic')
+    // Activity until the keep-alive is listening (on a slow CI runner it may attach after the
+    // first paint); however many events, the throttle sends one refresh in the first minute.
+    const refreshes = () => server.calls().filter((c) => c === 'POST /api/v1/auth/refresh')
+    await waitFor(() => {
+      fireEvent.mouseMove(window)
+      fireEvent.keyDown(window)
+      fireEvent.scroll(window)
+      expect(refreshes().length).toBeGreaterThan(0)
+    }, { timeout: 3000 })
+    expect(refreshes()).toHaveLength(1)
   })
 
   it('goes straight to the sign-in form when nobody is signed in, with no prompt of its own', async () => {
@@ -201,9 +220,9 @@ describe('SessionProvider', () => {
   })
 
   it('times the warning by the server clock when the browser clock is behind', async () => {
-    // Server time is 14 minutes ahead; its idleExpiresAt is 15 minutes from browser time,
-    // so by the server's clock only 1 minute is left and the warning is due.
-    const serverDate = () => new Date(Date.now() + 14 * 60_000).toUTCString()
+    // Server time is 14.5 minutes ahead; its idleExpiresAt is 15 minutes from browser time,
+    // so by the server's clock only 30 seconds are left and the 60-second warning is due.
+    const serverDate = () => new Date(Date.now() + 14.5 * 60_000).toUTCString()
     const body = session(15)
     serve({
       'GET /api/v1/auth/session': [

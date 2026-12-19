@@ -36,7 +36,7 @@ The staff realm, imported at startup with `start-dev --import-realm` (compose, C
 | Passwords | At least 12 characters, not the username or email, last 5 not reused | |
 | Password reset | **No self-service "Forgot password".** ADM resets a staff password in the admin console (*Credentials → Reset password*, **Temporary** on); the next sign-in still needs the password and the one-time code, then asks for a new password. Don't use *Send email → Update password* instead: CI cannot test that emailed path | Keycloak's reset flow asks for the code only if one is set, so a user without one could reset and be signed in (#72) |
 | Brute force | 5 failures, then waits up to 15 minutes; **no** permanent lockout | Nobody can lock a colleague out |
-| SSO idle / maximum | 20 minutes / 12 hours 5 minutes | Our 15-minute and 12-hour limits plus 5 minutes, so ours always apply first (#35) |
+| SSO idle / maximum | 35 minutes / 12 hours 5 minutes | Our 30-minute idle (D129, amended 10 Dec) and 12-hour limits plus 5 minutes, so ours always apply first (#35); existing realms get the idle on every `up` (sync-client-urls.py) |
 | Access token | 5 minutes; refresh tokens rotate, no reuse | Keep-alive refreshes server-side (#35) |
 | Remember me | Off | Shared clinic workstations |
 | Events | Logins, failures, refreshes and credential changes kept 90 days; admin events without details | Audit; details can carry user data |

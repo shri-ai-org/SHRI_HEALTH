@@ -15,14 +15,18 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type {
+  AcknowledgeFlowsheetWarningHeaders,
   AddEncounterDiagnosisHeaders,
   AddNoteAddendumHeaders,
   AddendumCreate,
   AfterVisitSummaryLink,
   AfterVisitSummaryRequest,
   BadRequestResponse,
+  BookFollowUpHeaders,
   CodeMatchList,
   ConflictResponse,
+  ConsultationStart,
+  CorrectFlowsheetEntryHeaders,
   CosignDecision,
   CosignNoteHeaders,
   CosignRule,
@@ -45,6 +49,14 @@ import type {
   EncounterPatch,
   Favorites,
   FavoritesUpdate,
+  FlowsheetEntry,
+  FlowsheetEntryCorrection,
+  FlowsheetEntryCreate,
+  FlowsheetEntryEnteredInError,
+  FlowsheetEntryList,
+  FlowsheetWarning,
+  FollowUpBooked,
+  FollowUpBooking,
   FollowUpDecline,
   FollowUpRequest,
   FollowUpRequestPut,
@@ -54,10 +66,16 @@ import type {
   InternalErrorResponse,
   ListCosignRulesParams,
   ListEncounterNotesParams,
+  ListFlowsheetEntriesParams,
   ListNoteVersionsParams,
   ListPatientEncountersParams,
+  ListPatientNotesParams,
   ListPatientVitalsParams,
+  MarkFlowsheetEntryEnteredInErrorHeaders,
   MarkVitalEnteredInErrorBody,
+  NeuroChecks,
+  NeuroChecksSet,
+  NeuroChecksStop,
   NotFoundResponse,
   Note,
   NoteCreate,
@@ -66,24 +84,35 @@ import type {
   NotePatch,
   NoteVersionList,
   Operation,
+  PatientNoteList,
   PreconditionFailedResponse,
   PreconditionRequiredResponse,
+  RecordFlowsheetEntryHeaders,
   RecordVitalsHeaders,
   ReplaceMyFavoritesHeaders,
   SearchCodesParams,
   SetFollowUpRequestHeaders,
+  SetNeuroChecksHeaders,
+  SignAndFinish,
+  SignAndFinishEncounterHeaders,
+  SignAndFinishResult,
   SignNoteHeaders,
+  StartConsultationHeaders,
+  StopNeuroChecksHeaders,
   TooManyRequestsResponse,
   UnauthorizedResponse,
   UnprocessableContentResponse,
   UpdateCosignRuleHeaders,
   UpdateEncounterHeaders,
   UpdateNoteDraftHeaders,
+  VerifyFlowsheetEntryHeaders,
+  VisitWorkspace,
   Vital,
   VitalList,
   VitalsCreate,
   VitalsRecorded,
-  WithdrawFollowUpRequestHeaders
+  WithdrawFollowUpRequestHeaders,
+  WrapUpChecklist
 } from '../../model';
 
 import { apiFetch } from '../../../client';
@@ -811,6 +840,429 @@ return apiFetch<withdrawFollowUpRequestResponse>(getWithdrawFollowUpRequestUrl(e
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(followUpWithdraw)
+  }
+);}
+
+
+export type bookFollowUpResponse201 = {
+  data: FollowUpBooked
+  status: 201
+}
+
+export type bookFollowUpResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type bookFollowUpResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type bookFollowUpResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type bookFollowUpResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type bookFollowUpResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type bookFollowUpResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type bookFollowUpResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type bookFollowUpResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type bookFollowUpResponseSuccess = (bookFollowUpResponse201) & {
+  headers: Headers;
+};
+export type bookFollowUpResponseError = (bookFollowUpResponse400 | bookFollowUpResponse401 | bookFollowUpResponse403 | bookFollowUpResponse404 | bookFollowUpResponse409 | bookFollowUpResponse422 | bookFollowUpResponse429 | bookFollowUpResponse500) & {
+  headers: Headers;
+};
+
+export type bookFollowUpResponse = (bookFollowUpResponseSuccess | bookFollowUpResponseError)
+
+export const getBookFollowUpUrl = (encounterId: Id,) => {
+
+
+
+
+  return `/encounters/${encounterId}/follow-up/book`
+}
+
+/**
+ * The clinician books the revisit of their own visit inline (D136, amending D67 and D98): MD and APP only, and only when they are the visit's attending clinician. Booking follows the same rules as `POST /appointments` (the provider's schedule and blocks, conflicts, the facility's time zone, D40), and is always with the visit's provider at the visit's facility: no other provider's calendar can be booked here. In the same transaction the visit's follow-up request becomes `booked` with `bookedAppointmentId`; if there was none, one is created from the booking. Everything else on the calendar stays with the front desk and ADM (D67).
+ * @summary Book the follow-up of my visit
+ */
+export const bookFollowUp = async (encounterId: Id,
+    followUpBooking: FollowUpBooking,
+    headers: BookFollowUpHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<bookFollowUpResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<bookFollowUpResponse>(getBookFollowUpUrl(encounterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(followUpBooking)
+  }
+);}
+
+
+export type getVisitWorkspaceResponse200 = {
+  data: VisitWorkspace
+  status: 200
+}
+
+export type getVisitWorkspaceResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getVisitWorkspaceResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getVisitWorkspaceResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getVisitWorkspaceResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getVisitWorkspaceResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getVisitWorkspaceResponseSuccess = (getVisitWorkspaceResponse200) & {
+  headers: Headers;
+};
+export type getVisitWorkspaceResponseError = (getVisitWorkspaceResponse401 | getVisitWorkspaceResponse403 | getVisitWorkspaceResponse404 | getVisitWorkspaceResponse429 | getVisitWorkspaceResponse500) & {
+  headers: Headers;
+};
+
+export type getVisitWorkspaceResponse = (getVisitWorkspaceResponseSuccess | getVisitWorkspaceResponseError)
+
+export const getGetVisitWorkspaceUrl = (encounterId: Id,) => {
+
+
+
+
+  return `/encounters/${encounterId}/workspace`
+}
+
+/**
+ * Everything the clinician visit workspace shows for one visit, in one call (#635 W17): the encounter with its diagnoses, vitals and notes summary; its appointment (absent for an unscheduled encounter); the patient banner (summary, active allergies and active problems); the visit state, the wait and the consultation start time; the current draft note; the follow-up request; and counts for the side panels. Each part keeps its own read rule: a part the user's role may not read is left out and named in `unavailable`, so the call never fails for a side permission. Audited as one chart read of the patient. A restricted chart needs a break-glass grant or care-team membership (D37). Results, images, past notes, orders and prescriptions open from their own endpoints by ID, in side panels.
+ * @summary Load the visit workspace
+ */
+export const getVisitWorkspace = async (encounterId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getVisitWorkspaceResponse> => {
+
+  return apiFetch<getVisitWorkspaceResponse>(getGetVisitWorkspaceUrl(encounterId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type startConsultationResponse200 = {
+  data: VisitWorkspace
+  status: 200
+}
+
+export type startConsultationResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type startConsultationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type startConsultationResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type startConsultationResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type startConsultationResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type startConsultationResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type startConsultationResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type startConsultationResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type startConsultationResponseSuccess = (startConsultationResponse200) & {
+  headers: Headers;
+};
+export type startConsultationResponseError = (startConsultationResponse400 | startConsultationResponse401 | startConsultationResponse403 | startConsultationResponse404 | startConsultationResponse409 | startConsultationResponse422 | startConsultationResponse429 | startConsultationResponse500) & {
+  headers: Headers;
+};
+
+export type startConsultationResponse = (startConsultationResponseSuccess | startConsultationResponseError)
+
+export const getStartConsultationUrl = (encounterId: Id,) => {
+
+
+
+
+  return `/encounters/${encounterId}/start-consultation`
+}
+
+/**
+ * The one click that replaces "Call" (#635 W17): in one transaction it calls the patient in, sets the visit to `with-provider` (**MD and APP only**, Vimal 14 Dec: RN and MA room and call in the patient with `recordVisitStatus`, but don't start the consultation), records the consultation start time, and returns the workspace. The front desk and the MA see the call-in (event `appointment.called-in`, with the room). **Telehealth (D134):** it also starts the video visit (`videoVisitId` in the response). An appointment that isn't checked in yet has no encounter, so there the same button calls `startVideoVisit` on the appointment, which checks the patient in, starts the consultation and opens the call in one transaction, and returns the `encounterId` for the workspace. Both need the patient's recorded telehealth consent: without it, `409 consent-required` with `consentType` `telehealth`, and nothing changes. Starting a consultation that has already started returns the workspace unchanged.
+ * @summary Start the consultation
+ */
+export const startConsultation = async (encounterId: Id,
+    consultationStart: ConsultationStart,
+    headers: StartConsultationHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<startConsultationResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<startConsultationResponse>(getStartConsultationUrl(encounterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(consultationStart)
+  }
+);}
+
+
+export type wrapUpEncounterResponse200 = {
+  data: WrapUpChecklist
+  status: 200
+}
+
+export type wrapUpEncounterResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type wrapUpEncounterResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type wrapUpEncounterResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type wrapUpEncounterResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type wrapUpEncounterResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type wrapUpEncounterResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type wrapUpEncounterResponseSuccess = (wrapUpEncounterResponse200) & {
+  headers: Headers;
+};
+export type wrapUpEncounterResponseError = (wrapUpEncounterResponse401 | wrapUpEncounterResponse403 | wrapUpEncounterResponse404 | wrapUpEncounterResponse409 | wrapUpEncounterResponse429 | wrapUpEncounterResponse500) & {
+  headers: Headers;
+};
+
+export type wrapUpEncounterResponse = (wrapUpEncounterResponseSuccess | wrapUpEncounterResponseError)
+
+export const getWrapUpEncounterUrl = (encounterId: Id,) => {
+
+
+
+
+  return `/encounters/${encounterId}/wrap-up`
+}
+
+/**
+ * Moves the visit to `wrapping-up` and returns what still stands between it and **Sign & finish** (#635 W17): each item names its kind, whether it blocks signing, and the record it is about. The blocking items are the note and close rules of `signNote` and the encounter (D73; Q22's proposal as the default), so the checklist never disagrees with Sign & finish. Calling it again refreshes the list; nothing else changes.
+ * @summary Wrap up the visit
+ */
+export const wrapUpEncounter = async (encounterId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<wrapUpEncounterResponse> => {
+
+  return apiFetch<wrapUpEncounterResponse>(getWrapUpEncounterUrl(encounterId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+export type signAndFinishEncounterResponse200 = {
+  data: SignAndFinishResult
+  status: 200
+}
+
+export type signAndFinishEncounterResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type signAndFinishEncounterResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type signAndFinishEncounterResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type signAndFinishEncounterResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type signAndFinishEncounterResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type signAndFinishEncounterResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type signAndFinishEncounterResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type signAndFinishEncounterResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type signAndFinishEncounterResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type signAndFinishEncounterResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type signAndFinishEncounterResponseSuccess = (signAndFinishEncounterResponse200) & {
+  headers: Headers;
+};
+export type signAndFinishEncounterResponseError = (signAndFinishEncounterResponse400 | signAndFinishEncounterResponse401 | signAndFinishEncounterResponse403 | signAndFinishEncounterResponse404 | signAndFinishEncounterResponse409 | signAndFinishEncounterResponse412 | signAndFinishEncounterResponse422 | signAndFinishEncounterResponse428 | signAndFinishEncounterResponse429 | signAndFinishEncounterResponse500) & {
+  headers: Headers;
+};
+
+export type signAndFinishEncounterResponse = (signAndFinishEncounterResponseSuccess | signAndFinishEncounterResponseError)
+
+export const getSignAndFinishEncounterUrl = (encounterId: Id,) => {
+
+
+
+
+  return `/encounters/${encounterId}/sign-and-finish`
+}
+
+/**
+ * The visit's last action (#635 W17), in **one transaction**: signs the draft note under `signNote`'s rules (D8: locked, Provenance, version kept), which releases its patient instructions to the patient portal (D86: immediately, unless a clinician hold applies, D90), books the follow-up when `followUp` is given (D136: the same rules as `bookFollowUp`: it then also needs `follow-ups:book` and the caller must be the visit's attending clinician), and finishes the encounter under its close rules. If anything refuses, nothing changes and the `409` names every refusal in `errors` (D73). The response names the next waiting patient of the clinician's day, for the waiting list to highlight. Check-out stays with the front desk (D98).
+ * @summary Sign and finish the visit
+ */
+export const signAndFinishEncounter = async (encounterId: Id,
+    signAndFinish: SignAndFinish,
+    headers: SignAndFinishEncounterHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<signAndFinishEncounterResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<signAndFinishEncounterResponse>(getSignAndFinishEncounterUrl(encounterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(signAndFinish)
   }
 );}
 
@@ -3006,6 +3458,909 @@ return apiFetch<updateCosignRuleResponse>(getUpdateCosignRuleUrl(cosignRuleId),
     method: 'PATCH',
     headers: { 'Content-Type': 'application/merge-patch+json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(cosignRulePatch)
+  }
+);}
+
+
+export type listPatientNotesResponse200 = {
+  data: PatientNoteList
+  status: 200
+}
+
+export type listPatientNotesResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listPatientNotesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listPatientNotesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listPatientNotesResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listPatientNotesResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listPatientNotesResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listPatientNotesResponseSuccess = (listPatientNotesResponse200) & {
+  headers: Headers;
+};
+export type listPatientNotesResponseError = (listPatientNotesResponse400 | listPatientNotesResponse401 | listPatientNotesResponse403 | listPatientNotesResponse404 | listPatientNotesResponse429 | listPatientNotesResponse500) & {
+  headers: Headers;
+};
+
+export type listPatientNotesResponse = (listPatientNotesResponseSuccess | listPatientNotesResponseError)
+
+export const getListPatientNotesUrl = (patientId: Id,
+    params?: ListPatientNotesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/patients/${patientId}/notes?${stringifiedParams}` : `/patients/${patientId}/notes`
+}
+
+/**
+ * The patient's notes at the user's facilities, newest first, without their text (#635 W4): the previous-notes list of the visit workspace. Filter by kind (progress, history and physical, procedure, discharge, nursing, or outside records), author, visit or status. Notes entered in error are listed only when `status` asks for them. An outside record is a clinical document received by import, fax, scan or upload; it is labelled with the organization it came from, and opens as its document. BIL sees signed notes only, and no outside records (SECURITY_MODEL §4.3, D71). A restricted chart needs a break-glass grant or care-team membership (D37).
+ * @summary List a patient's notes
+ */
+export const listPatientNotes = async (patientId: Id,
+    params?: ListPatientNotesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listPatientNotesResponse> => {
+
+  return apiFetch<listPatientNotesResponse>(getListPatientNotesUrl(patientId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listFlowsheetEntriesResponse200 = {
+  data: FlowsheetEntryList
+  status: 200
+}
+
+export type listFlowsheetEntriesResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listFlowsheetEntriesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listFlowsheetEntriesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listFlowsheetEntriesResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listFlowsheetEntriesResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listFlowsheetEntriesResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listFlowsheetEntriesResponseSuccess = (listFlowsheetEntriesResponse200) & {
+  headers: Headers;
+};
+export type listFlowsheetEntriesResponseError = (listFlowsheetEntriesResponse400 | listFlowsheetEntriesResponse401 | listFlowsheetEntriesResponse403 | listFlowsheetEntriesResponse404 | listFlowsheetEntriesResponse429 | listFlowsheetEntriesResponse500) & {
+  headers: Headers;
+};
+
+export type listFlowsheetEntriesResponse = (listFlowsheetEntriesResponseSuccess | listFlowsheetEntriesResponseError)
+
+export const getListFlowsheetEntriesUrl = (patientId: Id,
+    params: ListFlowsheetEntriesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/patients/${patientId}/flowsheet-entries?${stringifiedParams}` : `/patients/${patientId}/flowsheet-entries`
+}
+
+/**
+ * A patient's NIHSS or GCS scores over time at the user's facilities, newest first: the trend and the history of the stroke flowsheet (#635 W8). Without `encounterId` it covers every visit; `from` limits it to the last hours. Stored as Observations (LOINC 2.83: NIHSS total 72089-6; GCS total 9269-2; the items' codes are in `FlowsheetItem`). Corrected and entered-in-error entries are left out (D24) unless `includeEnteredInError` asks for them, for the history table. A restricted chart needs a break-glass grant or care-team membership (D37). **Pending entries are included**, each marked by `verification`.
+ * @summary List a flowsheet's entries
+ */
+export const listFlowsheetEntries = async (patientId: Id,
+    params: ListFlowsheetEntriesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listFlowsheetEntriesResponse> => {
+
+  return apiFetch<listFlowsheetEntriesResponse>(getListFlowsheetEntriesUrl(patientId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type recordFlowsheetEntryResponse201 = {
+  data: FlowsheetEntry
+  status: 201
+}
+
+export type recordFlowsheetEntryResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type recordFlowsheetEntryResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type recordFlowsheetEntryResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type recordFlowsheetEntryResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type recordFlowsheetEntryResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type recordFlowsheetEntryResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type recordFlowsheetEntryResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type recordFlowsheetEntryResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type recordFlowsheetEntryResponseSuccess = (recordFlowsheetEntryResponse201) & {
+  headers: Headers;
+};
+export type recordFlowsheetEntryResponseError = (recordFlowsheetEntryResponse400 | recordFlowsheetEntryResponse401 | recordFlowsheetEntryResponse403 | recordFlowsheetEntryResponse404 | recordFlowsheetEntryResponse409 | recordFlowsheetEntryResponse422 | recordFlowsheetEntryResponse429 | recordFlowsheetEntryResponse500) & {
+  headers: Headers;
+};
+
+export type recordFlowsheetEntryResponse = (recordFlowsheetEntryResponseSuccess | recordFlowsheetEntryResponseError)
+
+export const getRecordFlowsheetEntryUrl = (encounterId: Id,) => {
+
+
+
+
+  return `/encounters/${encounterId}/flowsheet-entries`
+}
+
+/**
+ * Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and every item, as an Observation in one transaction. **MA, RN, MD and APP** (`vitals:create`). **An MA's entry is saved as `pending`** until an RN, MD or APP verifies it (`verifyFlowsheetEntry`); theirs are verified when saved. The screen shows every item's score and the total for a "Confirm and save" first; there is no one-tap save. The scored items must add up to the total and stay in range (NIHSS 0–42, GCS 3–15); an item that can't be tested carries its reason instead. Only while the encounter is `arrived`, `triaged` or `in-progress`, as for vital signs; `effectiveAt` must fall within the encounter's period. A pending entry counts as a neuro check, so the next one is due an interval later, and the deterioration rules run on it at once.
+ * @summary Record a flowsheet entry
+ */
+export const recordFlowsheetEntry = async (encounterId: Id,
+    flowsheetEntryCreate: FlowsheetEntryCreate,
+    headers: RecordFlowsheetEntryHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<recordFlowsheetEntryResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<recordFlowsheetEntryResponse>(getRecordFlowsheetEntryUrl(encounterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(flowsheetEntryCreate)
+  }
+);}
+
+
+export type markFlowsheetEntryEnteredInErrorResponse200 = {
+  data: FlowsheetEntry
+  status: 200
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type markFlowsheetEntryEnteredInErrorResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type markFlowsheetEntryEnteredInErrorResponseSuccess = (markFlowsheetEntryEnteredInErrorResponse200) & {
+  headers: Headers;
+};
+export type markFlowsheetEntryEnteredInErrorResponseError = (markFlowsheetEntryEnteredInErrorResponse400 | markFlowsheetEntryEnteredInErrorResponse401 | markFlowsheetEntryEnteredInErrorResponse403 | markFlowsheetEntryEnteredInErrorResponse404 | markFlowsheetEntryEnteredInErrorResponse409 | markFlowsheetEntryEnteredInErrorResponse412 | markFlowsheetEntryEnteredInErrorResponse422 | markFlowsheetEntryEnteredInErrorResponse428 | markFlowsheetEntryEnteredInErrorResponse429 | markFlowsheetEntryEnteredInErrorResponse500) & {
+  headers: Headers;
+};
+
+export type markFlowsheetEntryEnteredInErrorResponse = (markFlowsheetEntryEnteredInErrorResponseSuccess | markFlowsheetEntryEnteredInErrorResponseError)
+
+export const getMarkFlowsheetEntryEnteredInErrorUrl = (entryId: Id,) => {
+
+
+
+
+  return `/flowsheet-entries/${entryId}/entered-in-error`
+}
+
+/**
+ * A wrong NIHSS or GCS entry is marked entered-in-error with a reason and a Provenance; nothing is deleted (D14, D24). For a wrong score use `correctFlowsheetEntry`, which records the right one in the same step; this is for an entry that shouldn't exist, such as one on the wrong patient. **RN only for their own entries,** as for vital signs; MD and APP for anyone's. The deterioration rules run again without it. Takes `If-Match`.
+ * @summary Mark a flowsheet entry entered in error
+ */
+export const markFlowsheetEntryEnteredInError = async (entryId: Id,
+    flowsheetEntryEnteredInError: FlowsheetEntryEnteredInError,
+    headers: MarkFlowsheetEntryEnteredInErrorHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<markFlowsheetEntryEnteredInErrorResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<markFlowsheetEntryEnteredInErrorResponse>(getMarkFlowsheetEntryEnteredInErrorUrl(entryId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(flowsheetEntryEnteredInError)
+  }
+);}
+
+
+export type correctFlowsheetEntryResponse201 = {
+  data: FlowsheetEntry
+  status: 201
+}
+
+export type correctFlowsheetEntryResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type correctFlowsheetEntryResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type correctFlowsheetEntryResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type correctFlowsheetEntryResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type correctFlowsheetEntryResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type correctFlowsheetEntryResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type correctFlowsheetEntryResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type correctFlowsheetEntryResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type correctFlowsheetEntryResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type correctFlowsheetEntryResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type correctFlowsheetEntryResponseSuccess = (correctFlowsheetEntryResponse201) & {
+  headers: Headers;
+};
+export type correctFlowsheetEntryResponseError = (correctFlowsheetEntryResponse400 | correctFlowsheetEntryResponse401 | correctFlowsheetEntryResponse403 | correctFlowsheetEntryResponse404 | correctFlowsheetEntryResponse409 | correctFlowsheetEntryResponse412 | correctFlowsheetEntryResponse422 | correctFlowsheetEntryResponse428 | correctFlowsheetEntryResponse429 | correctFlowsheetEntryResponse500) & {
+  headers: Headers;
+};
+
+export type correctFlowsheetEntryResponse = (correctFlowsheetEntryResponseSuccess | correctFlowsheetEntryResponseError)
+
+export const getCorrectFlowsheetEntryUrl = (entryId: Id,) => {
+
+
+
+
+  return `/flowsheet-entries/${entryId}/correct`
+}
+
+/**
+ * Records the right scores in place of a wrong entry (#635 W8), in one transaction: a new entry that points to the old one (`correctsEntryId`), while the old one stays with its scores, `entered-in-error`, with the reason, who and when. Nothing is overwritten. **Who:** an MA their own entry while it's still pending (the correction is pending too); an RN only their own entries; MD and APP anyone's. A correction by an RN, MD or APP is verified when saved. The deterioration rules run again on the corrected scores. Allowed after the visit ended too; the new `effectiveAt` must fall within the encounter's period. Takes `If-Match`, the old entry's `version`.
+ * @summary Correct a flowsheet entry
+ */
+export const correctFlowsheetEntry = async (entryId: Id,
+    flowsheetEntryCorrection: FlowsheetEntryCorrection,
+    headers: CorrectFlowsheetEntryHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<correctFlowsheetEntryResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<correctFlowsheetEntryResponse>(getCorrectFlowsheetEntryUrl(entryId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(flowsheetEntryCorrection)
+  }
+);}
+
+
+export type verifyFlowsheetEntryResponse200 = {
+  data: FlowsheetEntry
+  status: 200
+}
+
+export type verifyFlowsheetEntryResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type verifyFlowsheetEntryResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type verifyFlowsheetEntryResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type verifyFlowsheetEntryResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type verifyFlowsheetEntryResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type verifyFlowsheetEntryResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type verifyFlowsheetEntryResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type verifyFlowsheetEntryResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type verifyFlowsheetEntryResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type verifyFlowsheetEntryResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type verifyFlowsheetEntryResponseSuccess = (verifyFlowsheetEntryResponse200) & {
+  headers: Headers;
+};
+export type verifyFlowsheetEntryResponseError = (verifyFlowsheetEntryResponse400 | verifyFlowsheetEntryResponse401 | verifyFlowsheetEntryResponse403 | verifyFlowsheetEntryResponse404 | verifyFlowsheetEntryResponse409 | verifyFlowsheetEntryResponse412 | verifyFlowsheetEntryResponse422 | verifyFlowsheetEntryResponse428 | verifyFlowsheetEntryResponse429 | verifyFlowsheetEntryResponse500) & {
+  headers: Headers;
+};
+
+export type verifyFlowsheetEntryResponse = (verifyFlowsheetEntryResponseSuccess | verifyFlowsheetEntryResponseError)
+
+export const getVerifyFlowsheetEntryUrl = (entryId: Id,) => {
+
+
+
+
+  return `/flowsheet-entries/${entryId}/verify`
+}
+
+/**
+ * An RN, MD or APP stands behind a medical assistant's entry, in one tap (#635 W8): it becomes `verified`, with who and when. The scores don't change; if they're wrong, it isn't verified: the MA who recorded it, or an MD or APP, corrects it (`correctFlowsheetEntry`). **Not for MA** (`flowsheets:verify`). Allowed after the visit ended too. Takes `If-Match`, so nobody verifies an entry that changed since they read it. From then on the AI trend summary may use it, and a warning that this correction cancelled is withdrawn.
+ * @summary Verify a pending flowsheet entry
+ */
+export const verifyFlowsheetEntry = async (entryId: Id,
+    headers: VerifyFlowsheetEntryHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<verifyFlowsheetEntryResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<verifyFlowsheetEntryResponse>(getVerifyFlowsheetEntryUrl(entryId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { ...headers, ...getHeaders(options?.headers) }
+
+  }
+);}
+
+
+export type getNeuroChecksResponse200 = {
+  data: NeuroChecks
+  status: 200
+}
+
+export type getNeuroChecksResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getNeuroChecksResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getNeuroChecksResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getNeuroChecksResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getNeuroChecksResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getNeuroChecksResponseSuccess = (getNeuroChecksResponse200) & {
+  headers: Headers;
+};
+export type getNeuroChecksResponseError = (getNeuroChecksResponse401 | getNeuroChecksResponse403 | getNeuroChecksResponse404 | getNeuroChecksResponse429 | getNeuroChecksResponse500) & {
+  headers: Headers;
+};
+
+export type getNeuroChecksResponse = (getNeuroChecksResponseSuccess | getNeuroChecksResponseError)
+
+export const getGetNeuroChecksUrl = (encounterId: Id,) => {
+
+
+
+
+  return `/encounters/${encounterId}/neuro-checks`
+}
+
+/**
+ * The neuro-check interval of the visit, when the next check is due, whether it's late, and every order so far (#635 W8). Read it again when a `flowsheet.*` event of this visit arrives (or every 15 seconds while the event stream is down), and count down from `serverTime`. The status turns `late` at `nextDueAt` and `overdue` at `overdueAt`. A restricted chart needs a break-glass grant or care-team membership (D37).
+ * @summary Get the visit's neuro checks
+ */
+export const getNeuroChecks = async (encounterId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getNeuroChecksResponse> => {
+
+  return apiFetch<getNeuroChecksResponse>(getGetNeuroChecksUrl(encounterId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type setNeuroChecksResponse200 = {
+  data: NeuroChecks
+  status: 200
+}
+
+export type setNeuroChecksResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type setNeuroChecksResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type setNeuroChecksResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type setNeuroChecksResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type setNeuroChecksResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type setNeuroChecksResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type setNeuroChecksResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type setNeuroChecksResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type setNeuroChecksResponseSuccess = (setNeuroChecksResponse200) & {
+  headers: Headers;
+};
+export type setNeuroChecksResponseError = (setNeuroChecksResponse400 | setNeuroChecksResponse401 | setNeuroChecksResponse403 | setNeuroChecksResponse404 | setNeuroChecksResponse409 | setNeuroChecksResponse422 | setNeuroChecksResponse429 | setNeuroChecksResponse500) & {
+  headers: Headers;
+};
+
+export type setNeuroChecksResponse = (setNeuroChecksResponseSuccess | setNeuroChecksResponseError)
+
+export const getSetNeuroChecksUrl = (encounterId: Id,) => {
+
+
+
+
+  return `/encounters/${encounterId}/neuro-checks`
+}
+
+/**
+ * The doctor orders neuro checks for the visit, or changes how often they're done: every 15, 20, 30 or 60 minutes, 30 by default (#635 W8). **MD and APP only** (`orders:sign-and-send`). It's a signed order: a change ends the current one and signs a new one, so who changed it and when are kept. The same interval again changes nothing. Only while the encounter is `arrived`, `triaged` or `in-progress`.
+ * @summary Order neuro checks or change their interval
+ */
+export const setNeuroChecks = async (encounterId: Id,
+    neuroChecksSet: NeuroChecksSet,
+    headers: SetNeuroChecksHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<setNeuroChecksResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<setNeuroChecksResponse>(getSetNeuroChecksUrl(encounterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(neuroChecksSet)
+  }
+);}
+
+
+export type stopNeuroChecksResponse200 = {
+  data: NeuroChecks
+  status: 200
+}
+
+export type stopNeuroChecksResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type stopNeuroChecksResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type stopNeuroChecksResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type stopNeuroChecksResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type stopNeuroChecksResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type stopNeuroChecksResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type stopNeuroChecksResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type stopNeuroChecksResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type stopNeuroChecksResponseSuccess = (stopNeuroChecksResponse200) & {
+  headers: Headers;
+};
+export type stopNeuroChecksResponseError = (stopNeuroChecksResponse400 | stopNeuroChecksResponse401 | stopNeuroChecksResponse403 | stopNeuroChecksResponse404 | stopNeuroChecksResponse409 | stopNeuroChecksResponse422 | stopNeuroChecksResponse429 | stopNeuroChecksResponse500) & {
+  headers: Headers;
+};
+
+export type stopNeuroChecksResponse = (stopNeuroChecksResponseSuccess | stopNeuroChecksResponseError)
+
+export const getStopNeuroChecksUrl = (encounterId: Id,) => {
+
+
+
+
+  return `/encounters/${encounterId}/neuro-checks/stop`
+}
+
+/**
+ * The doctor stops the visit's neuro checks, with a reason (#635 W8). **MD and APP only** (`orders:sign-and-send`). Nothing is due after that. They also end by themselves with the visit.
+ * @summary Stop the neuro checks
+ */
+export const stopNeuroChecks = async (encounterId: Id,
+    neuroChecksStop: NeuroChecksStop,
+    headers: StopNeuroChecksHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<stopNeuroChecksResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<stopNeuroChecksResponse>(getStopNeuroChecksUrl(encounterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(neuroChecksStop)
+  }
+);}
+
+
+export type acknowledgeFlowsheetWarningResponse200 = {
+  data: FlowsheetWarning
+  status: 200
+}
+
+export type acknowledgeFlowsheetWarningResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type acknowledgeFlowsheetWarningResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type acknowledgeFlowsheetWarningResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type acknowledgeFlowsheetWarningResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type acknowledgeFlowsheetWarningResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type acknowledgeFlowsheetWarningResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type acknowledgeFlowsheetWarningResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type acknowledgeFlowsheetWarningResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type acknowledgeFlowsheetWarningResponseSuccess = (acknowledgeFlowsheetWarningResponse200) & {
+  headers: Headers;
+};
+export type acknowledgeFlowsheetWarningResponseError = (acknowledgeFlowsheetWarningResponse400 | acknowledgeFlowsheetWarningResponse401 | acknowledgeFlowsheetWarningResponse403 | acknowledgeFlowsheetWarningResponse404 | acknowledgeFlowsheetWarningResponse409 | acknowledgeFlowsheetWarningResponse422 | acknowledgeFlowsheetWarningResponse429 | acknowledgeFlowsheetWarningResponse500) & {
+  headers: Headers;
+};
+
+export type acknowledgeFlowsheetWarningResponse = (acknowledgeFlowsheetWarningResponseSuccess | acknowledgeFlowsheetWarningResponseError)
+
+export const getAcknowledgeFlowsheetWarningUrl = (warningId: Id,) => {
+
+
+
+
+  return `/flowsheet-warnings/${warningId}/acknowledge`
+}
+
+/**
+ * The doctor has seen a deterioration warning (#635 W8): it keeps its place in the list, with who and when, and stops showing in red. **MD and APP only** (`flowsheet-warnings:acknowledge`). Acknowledging changes no score, and a further rise or fall raises a new warning.
+ * @summary Acknowledge a deterioration warning
+ */
+export const acknowledgeFlowsheetWarning = async (warningId: Id,
+    headers: AcknowledgeFlowsheetWarningHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<acknowledgeFlowsheetWarningResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<acknowledgeFlowsheetWarningResponse>(getAcknowledgeFlowsheetWarningUrl(warningId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { ...headers, ...getHeaders(options?.headers) }
+
   }
 );}
 

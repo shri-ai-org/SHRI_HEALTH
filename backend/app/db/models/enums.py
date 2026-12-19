@@ -362,6 +362,19 @@ class MedicationDispenseStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
+class OrderSetItemKind(StrEnum):      # what an order-set item orders (D135, #640 W2)
+    LABORATORY = "laboratory"
+    IMAGING = "imaging"
+    REFERRAL = "referral"
+    NURSE_COMMUNICATION = "nurse-communication"
+
+
+class OrderBatchStatus(StrEnum):      # one applied order set's drafts (D135, #640 W2)
+    DRAFT = "draft"
+    SIGNED = "signed"
+    ENTERED_IN_ERROR = "entered-in-error"
+
+
 class RequestPriority(StrEnum):
     ROUTINE = "routine"
     URGENT = "urgent"
@@ -435,6 +448,7 @@ class OrderFulfillmentStatus(StrEnum):  # FR-ORD-01 lab workflow (extension on S
     NOT_SENT = "not-sent"
     TRANSMITTED = "transmitted"
     ACKNOWLEDGED = "acknowledged"
+    SCHEDULED = "scheduled"  # a referral the receiving service has booked (#501, 0040)
     SPECIMEN_COLLECTED = "specimen-collected"
     IN_PROCESS = "in-process"
     PARTIAL_RESULT = "partial-result"
@@ -448,6 +462,16 @@ class SpecimenStatus(StrEnum):
     UNAVAILABLE = "unavailable"
     UNSATISFACTORY = "unsatisfactory"
     ENTERED_IN_ERROR = "entered-in-error"
+
+
+class ImagingStudyStatus(StrEnum):
+    """FHIR R4 ImagingStudy.status. Our imports write ``available`` and correct with
+    ``entered-in-error`` (D132, migration 0042)."""
+    REGISTERED = "registered"
+    AVAILABLE = "available"
+    CANCELLED = "cancelled"
+    ENTERED_IN_ERROR = "entered-in-error"
+    UNKNOWN = "unknown"
 
 
 class DiagnosticReportStatus(StrEnum):
@@ -629,6 +653,8 @@ class WorkItemType(StrEnum):            # FR-ENC-05 clinician inbox + front-offi
     ELIGIBILITY = "eligibility"
     CLAIM_REJECTION = "claim-rejection"
     ROOMING = "rooming"
+    PATIENT_MESSAGE = "patient-message"   # a portal thread (#398; D77); its text is in replies
+    NURSE_COMMUNICATION = "nurse-communication"   # a nurse communication order (D135, #640 W3)
 
 
 # =========================================================================== admin: orders
@@ -919,6 +945,8 @@ class FilePurpose(StrEnum):
     EXPORT = "export"
     ONBOARDING_IMPORT = "onboarding-import"
     IMAGING = "imaging"
+    # One uploaded DICOM file an imaging study's import reads (D132, migration 0045).
+    DICOM_IMPORT = "dicom-import"
 
 
 class FileState(StrEnum):
@@ -947,6 +975,21 @@ class AIFeature(StrEnum):
     MEDICATION_ASSISTANCE = "medication-assistance"   # FR-MED-02 (P1)
     DOCUMENT_EXTRACTION = "document-extraction"
     INSURANCE_CARD_OCR = "insurance-card-ocr"
+    HISTORY_SEARCH = "history-search"                 # D125 (the translation and the search)
+    ASSISTANT = "assistant"                           # D128 (the assistant bubble, the Copilot)
+    IMAGING_ANALYSIS = "imaging-analysis"             # D133 (stroke CT analysis, #647 W7)
+
+
+class ImagingAnalysisKind(StrEnum):    # what a stroke CT analysis computes (D133, #647 W7)
+    BLEED = "bleed"
+    PERFUSION = "perfusion"
+
+
+class ImagingAnalysisStatus(StrEnum):  # where its job stands; the last two are final
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
 
 
 class AIRequestStatus(StrEnum):

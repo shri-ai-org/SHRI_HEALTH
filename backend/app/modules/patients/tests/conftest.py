@@ -19,6 +19,7 @@ from .fakes import (
     FakeStore,
     World,
     fake_chart_check,
+    fake_chart_view,
     recording_audit,
 )
 from .insurance_fakes import FakeInsuranceRepository
@@ -42,6 +43,7 @@ def app(world: World) -> Iterator[FastAPI]:
         lambda: FakeInsuranceRepository(world))
     application.dependency_overrides[access.fhir_store] = lambda: FakeStore(world)
     application.dependency_overrides[access.chart_check] = lambda: fake_chart_check(world)
+    application.dependency_overrides[access.chart_view] = lambda: fake_chart_view(world)
     application.dependency_overrides[access.audit_hooks] = lambda: recording_audit(world)
     yield application
     application.dependency_overrides.clear()
