@@ -130,7 +130,7 @@ async def _created(database: Database, clinic: dict[str, Any]) -> fs.Written:
 
 # ====================================================================== procedure details
 #: The contract's procedureDetails (#635 W9), synthetic.
-SEDATED: dict[str, object] = {"asaClass": "ASA II", "sedation": "moderate",
+SEDATED: dict[str, object] = {"asaClass": "II", "sedation": "moderate",
            "medicationsGiven": [{"name": "Midazolam", "doseText": "2 mg IV"}],
            "consentId": None}
 
