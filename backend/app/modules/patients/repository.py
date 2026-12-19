@@ -161,7 +161,7 @@ _SEARCH = text("""
 SELECT p.id
 FROM clinical.patient p
 WHERE (:include_inactive OR p.active)
-  AND (CAST(:birth_dates AS date[]) IS NULL OR p.birth_date = ANY(:birth_dates))
+  AND (CAST(:birth_date AS date[]) IS NULL OR p.birth_date = ANY(:birth_date))
   AND (CAST(:family AS text) IS NULL OR EXISTS (
         SELECT 1 FROM clinical.human_name n WHERE n.patient_id = p.id
           AND starts_with(lower(n.family), lower(:family))
@@ -405,9 +405,10 @@ class SqlPatientRepository:
     async def search(self, db: AsyncSession, criteria: schemas.SearchCriteria, *, limit: int,
                      offset: int, birth_dates: Sequence[date] = ()
                      ) -> list[schemas.PatientSummary]:
+        # :birth_date keeps its name (other callers pass it) but holds a list of dates.
         born = list(birth_dates) or ([criteria.birth_date] if criteria.birth_date else None)
         return await self.summaries(db, list((await db.execute(_SEARCH, {
-            "include_inactive": criteria.include_inactive, "birth_dates": born,
+            "include_inactive": criteria.include_inactive, "birth_date": born,
             "family": criteria.family, "given": criteria.given, "phone": criteria.phone,
             "mrn": criteria.mrn, "dl": criteria.drivers_license_number,
             "member_id": criteria.member_id, "limit": limit, "offset": offset,
