@@ -758,14 +758,17 @@ async def test_only_patients_at_the_users_facilities(database: Database, clinic:
                       user=_user(clinic, both)) == {here, there}
     assert await _ids(database, clinic, F(conditions=(C("E11"),)),
                       user=_user(clinic, frozenset())) == set()
-    # A patient in scope through one visit: a reason given at another facility doesn't count.
+    # A patient in scope through one visit: a reason given at another facility counts too,
+    # since a chart the user may open is read whole (D138 (2)).
     async with session(database, clinic) as s:
         await STORE.create_encounter(s, fs.EncounterIn(
             patient_id=there, facility_id=clinic["facility"], started_at=NOW,
             reasons=(fs.Coded(text="Annual physical"),)))
         await s.commit()
     page = await _search(database, clinic, F(visit_reasons=("back pain",)))
-    assert page.patient_ids == (here,)
+    assert set(page.patient_ids) == {here, there}
+    assert dict((h.patient_id, h.matches[0].resource_ids) for h in page.items)[there] == (
+        there_visit,)
     page = await _search(database, clinic, F(visit_reasons=("back pain",)),
                          user=_user(clinic, both))
     assert dict((h.patient_id, h.matches[0].resource_ids) for h in page.items)[there] == (

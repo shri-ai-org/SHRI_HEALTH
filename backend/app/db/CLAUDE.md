@@ -308,8 +308,9 @@ chart read. Every item carries `kind`, `resource_type`, `resource_id` and `date`
   `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't; anything labelled `PSY`.
   Lab results (the timeline's and `lab_series`) read the one sensitivity-label list
   (`app.core.sensitivity`): a result carrying a label, or in a report that does, shows only to
-  a user who may see that label on the chart (`labelled_records.sees_label`, below). Visits
-  and vitals only at the user's facilities.
+  a user who may see that label on the chart (`labelled_records.sees_label`, below). Nothing is
+  left out because it was made at another facility of the clinic (D138 (2)): whether the user
+  may open the patient is core's chart check alone (D138 (1)).
 - A merged chart reads as one (`chart_patient_ids()`, `Timeline.chart_patient_ids`).
 
 **Who sees a labelled record, `app.db.labelled_records`.** The chart reads here (history
