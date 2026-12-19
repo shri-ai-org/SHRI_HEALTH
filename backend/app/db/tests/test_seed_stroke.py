@@ -202,14 +202,19 @@ def test_lorraine_takes_no_antithrombotic_or_statin_and_quit_smoking() -> None:
     assert p.chart.smoking.code == "8517006"                   # ex-smoker (SNOMED CT)
     smoking = next(pr for pr in p.chart.problems if pr.code.code == "F17.210")
     assert smoking.abatement is not None
-    # Her bleed is one solid clot inside the brain on the right (#85 7763122647), as on the CT
-    # images that illustrate it: CT and CT angiography the day she was sent in, then brain MRIs.
+    # Her bleed is one solid clot on the right (#85 7763122647), as on the CT images that
+    # illustrate it: CT and CT angiography the day she was sent in, then brain MRIs. The CT report
+    # is Vimal's wording (7766174291), neutral on whether the clot is in the brain tissue; the
+    # hospital's diagnosis stays an intracerebral hemorrhage (I61.1).
     assert [(s.code, s.done[0]) for s in p.scans] == [
         (stroke.CT_HEAD, dt.date(2021, 6, 21)), (stroke.CTA_HEAD_NECK, dt.date(2021, 6, 21)),
         (stroke.MR_BRAIN, dt.date(2022, 6, 28)), (stroke.MR_BRAIN, dt.date(2024, 2, 27))]
     bleed = p.scans[0]
     words = " ".join((*bleed.findings, bleed.impression)).lower()
-    assert "right" in words and "4 x 6 x 6 cm" in words and "intracerebral" in words
+    assert bleed.findings[1] == ("Findings: One large, solid acute blood clot in the right "
+                                 "temporal region, about 4 × 6 × 6 cm (38 mL), on the "
+                                 "right only.")
+    assert bleed.impression == "Large acute hematoma, right temporal region."
     assert not any(w in words for w in ("subarachnoid", "sylvian", "fissure", "mass effect",
                                          "shift"))
     story = " ".join(f"{v.subjective} {v.assessment} {v.plan}" for v in p.chart.visits).lower()

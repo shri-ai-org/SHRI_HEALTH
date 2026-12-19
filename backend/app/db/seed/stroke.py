@@ -733,10 +733,9 @@ def _lorraine(a: dt.date) -> StrokePatient:
         Scan(0, CT_HEAD, (D(2021, 6, 21), T(11, 30)), dt.timedelta(minutes=30),
              "Sudden severe headache with left arm weakness",
              ("Technique: axial images of the head without contrast.",
-              "Findings: one large, solid acute blood clot inside the brain tissue of the "
-              "right temporal region, about 4 x 6 x 6 cm (38 mL), on the right only."),
-             "Large acute intracerebral hemorrhage in the right temporal region, about 4 x 6 x "
-             "6 cm (38 mL).", HOSPITAL),
+              "Findings: One large, solid acute blood clot in the right temporal region, "
+              "about 4 × 6 × 6 cm (38 mL), on the right only."),
+             "Large acute hematoma, right temporal region.", HOSPITAL),
         Scan(0, CTA_HEAD_NECK, (D(2021, 6, 21), T(11, 45)), dt.timedelta(minutes=30),
              "Right temporal intracerebral hemorrhage: look for a vascular cause",
              ("Technique: CT angiography of the head and neck vessels with intravenous "
