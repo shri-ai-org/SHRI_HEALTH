@@ -119,6 +119,16 @@ services:
       ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:?run through deploy.sh}
     restart: unless-stopped
 
+  imaging-ai:
+    # The stroke CT models (D133, research use only), on demo hosts with SHRI_IMAGING_AI=true
+    # (deploy.sh adds the profile). No network at all; the limits keep the demo responsive on
+    # dep's 4 vCPUs: half the cores at low priority, 6 GiB and no swap, one job at a time.
+    image: shri-health/imaging-ai:${SHRI_RELEASE:?run through deploy.sh}
+    restart: unless-stopped
+    environment:
+      IMAGING_AI_TIMEOUT_S: ${IMAGING_AI_TIMEOUT_S:-600}
+      IMAGING_AI_RESEARCH_DEMO: ${IMAGING_AI_RESEARCH_DEMO:-false}
+
   api:
     mem_limit: 1g
     # No route to the internet: backend only. Its one way out is the egress proxy below, and only
@@ -346,6 +356,7 @@ services:
 volumes:
   openbao:
   orthanc:
+  imaging-ai-jobs:
 
 networks:
   # SHRI_NET_A: another /24 for the default network where this one is taken (a shared host).

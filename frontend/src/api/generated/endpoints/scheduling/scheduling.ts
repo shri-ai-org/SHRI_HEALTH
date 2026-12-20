@@ -1742,7 +1742,7 @@ export const getJoinVideoVisitUrl = (videoVisitId: Id,) => {
 }
 
 /**
- * A join answer for staff (D134): the video host, the room and a **token valid for that room only, for 2 minutes**. The screen passes the token to the video client in the page, never in a URL; it is never logged, and never in an event or audit row. The clinician who started the visit joins as `moderator`, other staff as `participant`. Every token issued is audited as a chart read. At most 10 joins a minute per user.
+ * A join answer for staff (D134): the video host, the room and a **token valid for that room only, for 2 minutes**. The screen passes the token to the video client in the page; it is never in our URLs or logs, and never in an event or audit row. The clinician who started the visit joins as `moderator`, other staff as `participant`. Every token issued is audited as a chart read. At most 10 joins a minute per user.
  * @summary Join a video visit
  */
 export const joinVideoVisit = async (videoVisitId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<joinVideoVisitResponse> => {

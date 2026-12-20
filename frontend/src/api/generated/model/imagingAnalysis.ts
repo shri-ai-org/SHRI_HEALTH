@@ -20,11 +20,12 @@ import type { ImagingAnalysisKind } from './imagingAnalysisKind';
 import type { ImagingAnalysisModel } from './imagingAnalysisModel';
 import type { ImagingAnalysisResearchUseNotice } from './imagingAnalysisResearchUseNotice';
 import type { ImagingAnalysisStatus } from './imagingAnalysisStatus';
+import type { ImagingFindingsCard } from './imagingFindingsCard';
 import type { StaffRef } from './staffRef';
 import type { Timestamp } from './timestamp';
 
 /**
- * A stroke CT analysis (D133): research use only, not for diagnosis.
+ * A stroke imaging analysis (D133, D137): research use only, not for diagnosis.
  */
 export interface ImagingAnalysis {
   /** Analysis ID. */
@@ -54,6 +55,8 @@ export interface ImagingAnalysis {
   runtimeSeconds?: number;
   /** Volumes, by kind; absent until it succeeds. */
   findings?: ImagingAnalysisFindings;
+  /** The findings card; absent until it succeeds. */
+  findingsCard?: ImagingFindingsCard;
   /**
      * The overlay's DICOM series (a segmentation) in the study, for the viewer.
      * @maxLength 64
