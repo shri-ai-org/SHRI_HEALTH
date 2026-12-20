@@ -4,6 +4,7 @@
  * asks again. Pure rules; the screens and the API call use them.
  */
 import { ApiError } from '../../api/client'
+import { toProblem } from './api/useResource'
 
 /** The button opens 10 minutes before the start time. */
 export const OPENS_BEFORE_MS = 10 * 60_000
@@ -28,13 +29,17 @@ export type JoinRefusal =
   | { kind: 'failed' }
 
 export function joinRefusal(error: unknown, now: number = Date.now()): JoinRefusal {
-  if (!(error instanceof ApiError)) return { kind: 'failed' }
-  if (error.networkError) return { kind: 'offline', retryInMs: POLL_MS }
-  if (error.code === 'consent-required') return { kind: 'consent' }
-  if (error.status === 409 && error.code === 'invalid-state-transition') return { kind: 'waiting' }
-  if (error.status === 429) return { kind: 'slow-down', retryInMs: Math.max(POLL_MS, (error.retryAfterSeconds(now) ?? 0) * 1000) }
-  if (error.status === 401) return { kind: 'signed-out' }
-  if (error.status === 404) return { kind: 'not-found' }
+  if (error instanceof ApiError && error.networkError) return { kind: 'offline', retryInMs: POLL_MS }
+  const p = toProblem(error)
+  if (p.status === 0) return { kind: 'failed' }
+  if (p.code === 'consent-required') return { kind: 'consent' }
+  if (p.status === 409 && p.code === 'invalid-state-transition') return { kind: 'waiting' }
+  if (p.status === 429) {
+    const after = error instanceof ApiError ? error.retryAfterSeconds(now) : null
+    return { kind: 'slow-down', retryInMs: Math.max(POLL_MS, (after ?? 0) * 1000) }
+  }
+  if (p.status === 401) return { kind: 'signed-out' }
+  if (p.status === 404) return { kind: 'not-found' }
   return { kind: 'failed' }
 }
 

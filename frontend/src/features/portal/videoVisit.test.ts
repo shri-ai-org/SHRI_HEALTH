@@ -40,4 +40,7 @@ describe('patient video visit rules (#635 Stage 4)', () => {
     expect(joinRefusal(new Error('boom'))).toEqual({ kind: 'failed' })
     expect(nextAskInMs(joinRefusal(new ApiError(problem(0, 'network'), new Headers(), true)))).toBe(POLL_MS)
   })
+  it('reads a plain Problem the same way as an ApiError', () => {
+    expect(joinRefusal({ type: 'about:blank', title: 'x', status: 409, code: 'invalid-state-transition' })).toEqual({ kind: 'waiting' })
+  })
 })
