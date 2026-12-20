@@ -187,9 +187,12 @@ async def get(db: AsyncSession, parts: Parts, check: ChartCheck, user: CurrentUs
 # -------------------------------------------------------------------------------------- start
 async def start(db: AsyncSession, parts: Parts, check: ChartCheck, rooms: Rooms,
                 user: CurrentUser, encounter_id: UUID, body: ws.ConsultationStart,
-                name_patient: NamePatient) -> Versioned[ws.VisitWorkspace]:
+                name_patient: NamePatient, *, commit: bool = True
+                ) -> Versioned[ws.VisitWorkspace]:
     """startConsultation. The appointment is locked first, then the encounter, as
-    recordVisitStatus locks them."""
+    recordVisitStatus locks them. ``commit=False`` leaves the transaction to the caller, for a
+    start that is one step of a larger write (startVideoVisit: check-in, start and the video
+    visit in one transaction, D134)."""
     head = await readable(db, parts.encounters, check, user, encounter_id)
     if not user.roles & CLINICIANS:
         raise Forbidden("Only the clinician starts the consultation", code="permission-denied")
@@ -240,7 +243,8 @@ async def start(db: AsyncSession, parts: Parts, check: ChartCheck, rooms: Rooms,
                      {"visitStatus": "with-provider"})
     await _event(db, head, "encounter.consultation-started", f"encounter/{encounter_id}",
                  {"startedAt": at.isoformat()})
-    await db.commit()
+    if commit:
+        await db.commit()
     return await workspace(db, parts, user, await parts.encounters.head(db, encounter_id))
 
 
