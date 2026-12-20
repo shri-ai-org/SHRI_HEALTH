@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import base64
 import binascii
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access import require_facility
 from app.core.deps import CurrentUser
 from app.core.errors import (
+    AppError,
     Conflict,
     Forbidden,
     InvalidCursor,
@@ -105,8 +106,12 @@ def if_match_version(header: str | None) -> int:
     raise PreconditionFailed()  # a weak or malformed tag never matches a strong one
 
 
-def stale(version: int) -> PreconditionFailed:
-    return PreconditionFailed(headers={"ETag": etag(version)})
+def stale(version: int, record_id: UUID | None = None) -> PreconditionFailed:
+    """412 with the current ETag; ``recordId`` names the record when one request holds several
+    (Sign & finish)."""
+    if record_id is None:
+        return PreconditionFailed(headers={"ETag": etag(version)})
+    return PreconditionFailed(headers={"ETag": etag(version)}, recordId=str(record_id))
 
 
 def encode_cursor(offset: int) -> str:
@@ -603,6 +608,57 @@ async def sign_and_send(db: AsyncSession, repo: MedicationRepository, partner: P
     await partner.announce(db, TRANSMISSION_UPDATED, row.id,
                            {"transmissionStatus": "queued"}, **scope)
     return row
+
+
+# ------------------------------------------------------------- Sign & finish (#635 Stage 2)
+@dataclass(frozen=True)
+class VisitItem:
+    """One draft listed in Sign & finish: its ID and the ETag the clinician last read."""
+    id: UUID
+    version: str
+
+
+def _for_item(error: AppError, record_id: UUID, pointer: str) -> AppError:
+    """The refusal names its item: ``recordId``, and body pointers under the item's own."""
+    errors = error.extensions.get("errors")
+    if isinstance(errors, list):
+        error.extensions["errors"] = [
+            {**e, "pointer": pointer + e["pointer"]} if e.get("in") == "body" else e
+            for e in errors]
+    error.extensions["recordId"] = str(record_id)
+    return error
+
+
+async def sign_and_send_for_visit(db: AsyncSession, repo: MedicationRepository, partner: Partner,
+                                  user: CurrentUser, encounter_id: UUID, patient_id: UUID,
+                                  items: Sequence[VisitItem], *, pointer: str = "/prescriptions"
+                                  ) -> list[PrescriptionRow]:
+    """``signAndFinishEncounter`` (#706): signs and sends each listed draft of this visit under
+    the usual ``sign_and_send`` rules, in the caller's one transaction (no commit). The caller
+    has opened the chart, checked that the visit is at one of the user's facilities (D138 (2a))
+    and holds the encounter's lock; the drafts are locked here, in ID order, so the lock order
+    is always encounter, then drafts. A draft of another visit or patient (or one the clinic
+    can't see) is ``422 invalid-reference``. Every refusal names its item (``recordId``, and
+    body pointers under ``/prescriptions/{i}``); the caller rolls back, so nothing is kept."""
+    if not items:
+        return []
+    require_prescriber(user)  # D110
+    ids = [item.id for item in items]
+    repeated = [n for n, i in enumerate(ids) if i in ids[:n]]
+    if repeated:
+        raise ValidationFailed(errors=[field_error("body", f"{pointer}/{n}/id",
+                                                   "conflicting-fields") for n in repeated])
+    await repo.lock_prescriptions(db, ids)
+    signed = []
+    for n, item in enumerate(items):
+        row = await repo.prescription(db, item.id)
+        if row is None or row.encounter_id != encounter_id or row.patient_id != patient_id:
+            raise _for_item(business_rule("/id", "invalid-reference"), item.id, f"{pointer}/{n}")
+        try:
+            signed.append(await sign_and_send(db, repo, partner, user, row, item.version))
+        except AppError as error:
+            raise _for_item(error, item.id, f"{pointer}/{n}") from None
+    return signed
 
 
 # ------------------------------------------------------- the NewRx, for the erx adapter
