@@ -74,7 +74,8 @@ async def test_the_work_runs_as_the_same_clinic_and_user_inside_rls_and_is_audit
 
     async def work(session: AsyncSession) -> None:
         settings = tuple((await session.execute(text(SETTINGS))).one())
-        users = {r[0] for r in await session.execute(text("SELECT tenant_id FROM admin.app_user"))}
+        users = {r[0] for r in await session.execute(text(  # platform users (NULL) show to all
+            "SELECT tenant_id FROM admin.app_user WHERE tenant_id IS NOT NULL"))}
         clinic_b = (await session.execute(text(
             "SELECT count(*) FROM admin.app_user WHERE tenant_id = :b"), {"b": b})).scalar_one()
         seen.append((settings, users, clinic_b))
