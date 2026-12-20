@@ -1603,6 +1603,7 @@ paths:
           - research
           - information-sharing
           - financial
+          - procedure
       responses:
         '200':
           description: One page of consents.
