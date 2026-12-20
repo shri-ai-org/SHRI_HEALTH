@@ -23,11 +23,12 @@
  * (`prompt=login`), so each trip stops there. The "not signed in" page itself never shows.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, IdleTimeoutWarning } from '../design-system'
+import { IdleTimeoutWarning } from '../design-system'
 import { useActivityKeepAlive } from './activityKeepAlive'
 import { API_BASE, ApiError, onUnauthenticated, onUserRequest, setCsrfToken } from './client'
 import { getSession, logout, refreshSession } from './generated/endpoints/platform/platform'
 import type { Session } from './generated/model'
+import './sessionPages.css'
 
 /** Why nobody is signed in: shapes the words on the sign-in prompt. */
 export type SignedOutReason = 'not-signed-in' | 'expired' | 'signed-out'
@@ -359,6 +360,15 @@ function offsetFrom(headers: Headers): number | null {
   return Math.abs(offset) < 2000 ? 0 : offset
 }
 
+/** The card every page before the app sits on. */
+function EndedCard({ children }: { children: ReactNode }) {
+  return (
+    <main className="shri-ended">
+      <div className="shri-ended-card">{children}</div>
+    </main>
+  )
+}
+
 /** A session that ended here: why, and a sign-in on the user's click. Nobody signed in has no page. */
 type EndedReason = Exclude<SignedOutReason, 'not-signed-in'>
 
@@ -373,13 +383,13 @@ const PROMPT: Record<EndedReason, { title: string; text: string }> = {
 function SignInPrompt({ reason }: { reason: EndedReason }) {
   const { title, text } = PROMPT[reason]
   return (
-    <main className="mx-auto mt-24 max-w-md px-4 text-center">
-      <h1 className="text-xl font-semibold text-ink">{title}</h1>
-      <p className="mt-2 text-ink-muted">{text}</p>
-      <div className="mt-6">
-        <Button onClick={signInAgain}>Sign in</Button>
-      </div>
-    </main>
+    <EndedCard>
+      <h1 className="shri-ended-title">{title}</h1>
+      <p className="shri-ended-text">{text}</p>
+      <button type="button" className="shri-ended-button" onClick={signInAgain}>
+        Sign in
+      </button>
+    </EndedCard>
   )
 }
 
@@ -397,19 +407,19 @@ function AutoSignIn() {
   }, [leaving])
   if (!leaving) return <SignInDidNotComplete />
   return (
-    <main className="mx-auto mt-24 max-w-md px-4 text-center">
-      <p role="status" className="text-ink-muted">
+    <EndedCard>
+      <p role="status" className="shri-ended-text shri-ended-line">
         Taking you to sign in…
       </p>
-    </main>
+    </EndedCard>
   )
 }
 
 /** Back still signed out twice in a row: one line, and a link that starts the sign-in again. */
 function SignInDidNotComplete() {
   return (
-    <main className="mx-auto mt-24 max-w-md px-4 text-center">
-      <p className="text-ink">
+    <EndedCard>
+      <p className="shri-ended-line">
         Sign-in didn’t complete.{' '}
         <a
           href={`${API_BASE}/auth/login`}
@@ -417,13 +427,13 @@ function SignInDidNotComplete() {
             e.preventDefault()
             signInAgain()
           }}
-          className="font-semibold text-primary-700 underline underline-offset-2"
+          className="shri-ended-link"
         >
           Try again
         </a>
         .
       </p>
-    </main>
+    </EndedCard>
   )
 }
 
@@ -441,20 +451,19 @@ function UnreachablePrompt({ onRetry }: { onRetry: () => Promise<void> }) {
     }
   }
   return (
-    <main className="mx-auto mt-24 max-w-md px-4 text-center">
-      <h1 className="text-xl font-semibold text-ink">Can’t reach Shri Health</h1>
-      <p className="mt-2 text-ink-muted">The server didn’t answer. Check your connection, then try again.</p>
+    <EndedCard>
+      <h1 className="shri-ended-title">Can’t reach Shri Health</h1>
+      <p className="shri-ended-text">The server didn’t answer. Check your connection, then try again.</p>
       {tries > 0 ? (
-        <p role="status" className="mt-2 text-sm text-ink-muted">
+        <p role="status" className="shri-ended-note">
           Still no answer. If this keeps happening, contact your practice’s support.
         </p>
       ) : null}
-      <div className="mt-6">
-        <Button loading={busy} onClick={() => void retry()}>
-          Try again
-        </Button>
-      </div>
-    </main>
+      <button type="button" className="shri-ended-button" disabled={busy}
+              aria-busy={busy || undefined} onClick={() => void retry()}>
+        Try again
+      </button>
+    </EndedCard>
   )
 }
 
