@@ -46,7 +46,7 @@ def test_the_overview_of_a_roomed_self_pay_patient(client: Any, practice: Practi
     assert encounter in [v["id"] for v in body["visits"]] and body["visitsHasMore"] is False
     assert body["medications"]["active"] == [] and body["medications"]["hasMorePast"] is False
     assert body["strokeFlowsheet"]["relevant"] is False
-    assert body["results"] == [] and "careGaps" not in body
+    assert body["results"] == [] and body["careGapsPartial"] in (True, False)
 
 
 def test_each_part_keeps_its_own_read_rule(client: Any, practice: Practice) -> None:
@@ -57,7 +57,7 @@ def test_each_part_keeps_its_own_read_rule(client: Any, practice: Practice) -> N
     body = desk.json()
     assert "insurance" in body  # the front desk reads coverages
     for part in ("problems", "medications", "trends-vitals", "trends-labs", "results",
-                 "stroke-flowsheet"):
+                 "care-gaps", "stroke-flowsheet"):
         assert part in body["unavailable"], part
     assert body["trends"] == [] and "strokeFlowsheet" not in body and "careGaps" not in body
 

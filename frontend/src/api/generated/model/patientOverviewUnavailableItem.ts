@@ -27,5 +27,6 @@ export const PatientOverviewUnavailableItem = {
   'trends-labs': 'trends-labs',
   visits: 'visits',
   results: 'results',
+  'care-gaps': 'care-gaps',
   'stroke-flowsheet': 'stroke-flowsheet',
 } as const;
