@@ -28,6 +28,10 @@ class AuthFields(BaseSettings):
     keycloak_redirect_uri: str | None = None  # https://<host>/api/v1/auth/callback
     session_secret: SecretStr | None = None
     allowed_origins: list[str] = []
+    # D138 (1): a chart opens only for a patient at one of the user's facilities (or through
+    # break-glass). Off until the front desk can book at any facility of the clinic (Vimal's
+    # scheduling change); then on everywhere (CHART_ACCESS_BY_FACILITY=true).
+    chart_access_by_facility: bool = False
     session_idle_minutes: int = 30  # D129, amended 10 Dec; Keycloak's SSO idle is 30 + 5
     session_absolute_hours: int = 12
     token_refresh_minutes: int = 5  # D94's backstop: a disabled user's refresh fails within this
