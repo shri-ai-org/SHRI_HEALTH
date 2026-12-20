@@ -113,7 +113,9 @@ No identifier other than the MR from `admin.next_mrn()` may use the practice's M
 (`InvalidInput`), so a value the counter hasn't reached yet can't block a registration.
 
 `create_consent` makes the patient's earlier active consent of the same kind `inactive` in the
-same transaction, so the latest one of a kind is the one in force.
+same transaction, so the latest one of a kind is the one in force. A `procedure` consent
+(#635 W9, migration 0046) is the exception: each planned procedure has its own, so a second one
+never ends the first.
 
 Every resource row a helper writes records `created_by_user_id` (a new row) and
 `updated_by_user_id` from `app.current_user_id`. Times the helpers set themselves (Provenance
@@ -123,7 +125,7 @@ transaction's time, which `meta_last_updated` also uses.
 `coverage_entered_in_error` writes its Provenance (agent: the current user's practitioner, or
 their name). `create_consent` sets the FHIR scope and category from the kind, one fixed set
 per kind (agreed on #88; the caller passes no categories): `treatment`, `telehealth` and
-`financial` are scope `treatment` with LOINC `59284-0` only; `privacy-notice` is
+`financial` (and `procedure`) are scope `treatment` with LOINC `59284-0` only; `privacy-notice` is
 `patient-privacy` with `npp` and LOINC `57016-8`; `information-sharing` is `patient-privacy`
 with LOINC `64292-6` and ActCode `IDSCL`; `ambient-recording` is `patient-privacy` with ActCode
 `ICOL`; `research` is `research` with `research`.
@@ -262,7 +264,13 @@ author, `cosignStatus` is `pending`), `add_note_addendum` (a new signed Composit
 `appends`; the note becomes `amended`, and a `returned` note `pending` again), `cosign_note`
 and `return_note_to_author` (the named co-signer only, while `pending`: a professional attester
 and its Provenance, `cosigned`; or `returned` with the comment, the note still signed and
-frozen) and `note_entered_in_error`. A section's text is stored escaped in one XHTML div;
+frozen) and `note_entered_in_error`. A procedure note's details (#635 W9, migration 0046) are
+`NoteChanges.procedure_details`, a whole value (a dict replaces what's there, `None` clears it,
+`UNSET` leaves it alone; the encounters service checks its shape and merges), stored in
+`composition.ext_procedure_details` (one JSON object): every version keeps its own in the
+history (`snapshot -> 'ext_procedure_details'`), the signature covers them only when present
+(so every note signed before keeps its digest), and they are frozen once signed like the rest
+of the note. A section's text is stored escaped in one XHTML div;
 `fhir_store.section_text()` reads it back. Signatures carry the SHA-256 of the signed content
 (`_digest`: canonical JSON) in the attester and the Provenance signature.
 
@@ -901,6 +909,14 @@ The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
 (orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
 the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind.
+Gerald (n 20) also gets an ambulatory visit under observation, in progress on the demo day
+(`seed/stroke_stay.py`, #635 W8 flowsheet; no appointment, so no schedule count changes): a "Neuro checks" order every 30
+minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one acknowledged
+`nihss-rise` warning. Its times are set through private, seed-only variants that take the time:
+`fhir_store._verify_assessment(db, id, if_version, at)` and
+`neuro_warnings._raise_neuro_warning(..., at)` / `_acknowledge_neuro_warning(db, id, at)`,
+never after the transaction's time. The visit is Gerald's only one without an appointment; no
+new kind.
 
 66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
 to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and their past visits

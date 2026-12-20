@@ -1185,7 +1185,7 @@ CREATE TABLE admin.consent_requirement (
 	CONSTRAINT fk_consent_requirement_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_consent_requirement_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_consent_requirement_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_consent_requirement_kind_codes CHECK (kind IN ('treatment', 'privacy-notice', 'ambient-recording', 'telehealth', 'research', 'information-sharing', 'financial'))
+	CONSTRAINT ck_consent_requirement_kind_codes CHECK (kind IN ('treatment', 'privacy-notice', 'ambient-recording', 'telehealth', 'research', 'information-sharing', 'financial', 'procedure'))
 );
 
 CREATE INDEX ix_consent_requirement_tenant_id ON admin.consent_requirement (tenant_id);
@@ -4292,6 +4292,7 @@ CREATE TABLE clinical.composition (
 	ext_cosigner_practitioner_id UUID, 
 	ext_cosign_return_comment VARCHAR(2000), 
 	ext_cosign_returned_at TIMESTAMP WITH TIME ZONE, 
+	ext_procedure_details JSONB, 
 	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
 	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	meta_txid BIGINT, 
@@ -4314,6 +4315,7 @@ CREATE TABLE clinical.composition (
 	CONSTRAINT ck_composition_draft_not_cosigned CHECK (status <> 'preliminary' OR ext_cosign_status = 'not-required'), 
 	CONSTRAINT ck_composition_cosign_has_cosigner CHECK (ext_cosign_status = 'not-required' OR ext_cosigner_practitioner_id IS NOT NULL), 
 	CONSTRAINT ck_composition_return_comment_while_returned CHECK (CASE WHEN ext_cosign_status = 'returned' THEN coalesce(length(trim(ext_cosign_return_comment)), 0) > 0 AND ext_cosign_returned_at IS NOT NULL ELSE ext_cosign_return_comment IS NULL AND ext_cosign_returned_at IS NULL END), 
+	CONSTRAINT ck_composition_procedure_details_object CHECK (ext_procedure_details IS NULL OR jsonb_typeof(ext_procedure_details) = 'object'), 
 	CONSTRAINT ck_composition_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
 	CONSTRAINT ck_composition_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
 	CONSTRAINT fk_composition_type_system_code_system FOREIGN KEY(type_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
@@ -6353,7 +6355,7 @@ CREATE TABLE clinical.consent (
 	CONSTRAINT fk_consent_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT ck_consent_status_codes CHECK (status IN ('draft', 'proposed', 'active', 'rejected', 'inactive', 'entered-in-error')), 
 	CONSTRAINT ck_consent_provision_type_codes CHECK (provision_type IN ('deny', 'permit')), 
-	CONSTRAINT ck_consent_ext_kind_codes CHECK (ext_kind IN ('treatment', 'privacy-notice', 'ambient-recording', 'telehealth', 'research', 'information-sharing', 'financial')), 
+	CONSTRAINT ck_consent_ext_kind_codes CHECK (ext_kind IN ('treatment', 'privacy-notice', 'ambient-recording', 'telehealth', 'research', 'information-sharing', 'financial', 'procedure')), 
 	CONSTRAINT ck_consent_ext_signature_method_codes CHECK (ext_signature_method IN ('verbal', 'written', 'electronic')), 
 	CONSTRAINT ck_consent_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
 	CONSTRAINT ck_consent_fhir_scope_coding CHECK ((scope_code IS NULL) = (scope_system IS NULL)), 

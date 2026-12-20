@@ -4,10 +4,11 @@
     "MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "ISC", "Unlicense",
     "BlueOak-1.0.0", "PSF-2.0", "Python-2.0", "PostgreSQL", "MPL-2.0",
     "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
-    "GPL-3.0-only", "GPL-3.0-or-later", "AGPL-3.0-only", "AGPL-3.0-or-later"
+    "GPL-3.0-only", "GPL-3.0-or-later", "AGPL-3.0-only", "AGPL-3.0-or-later",
+    "Zlib", "BSL-1.0", "MIT-CMU", "CC0-1.0"
   ],
   "fonts_and_data": {
-    "note": "D75 allows these licences only for fonts (OFL) and for data and model weights (CC0, CC-BY, CDLA-Permissive-2.0), so they pass only for the packages listed under `packages` below.",
+    "note": "D75 allows these licences only for fonts (OFL) and for data and model weights (CC0, CC-BY, CDLA-Permissive-2.0), so they pass only for the packages listed under `packages` below. CC0-1.0 is also allowed for code since the D75 amendment of 2026-12-14 (with Zlib, BSL-1.0 and MIT-CMU).",
     "licences": ["OFL-1.1", "CC0-1.0", "CC-BY-3.0", "CC-BY-4.0", "CDLA-Permissive-2.0"]
   },
   "not_packages": {
@@ -24,6 +25,7 @@
     "Apache Software License": "Apache-2.0",
     "BSD": "BSD-3-Clause",
     "BSD License": "BSD-3-Clause",
+    "3-Clause BSD License": "BSD-3-Clause",
     "BSD license": "BSD-3-Clause",
     "ISC License (ISCL)": "ISC",
     "MIT License": "MIT",
@@ -38,6 +40,30 @@
     "AGPL-3.0": "AGPL-3.0-only"
   },
   "packages": {
+    "pypi:batchgenerators": {
+      "kind": "declared",
+      "licence": "Apache-2.0",
+      "version": "0.25.6",
+      "licenseFile": "licenses/LICENSE",
+      "sha256": "5cdcb4858c7725a732972cc1d8fb17e500c6c09555f80618723db108e90195eb",
+      "register": "LICENSE file in the 0.25.6 wheel (licenses/LICENSE): Apache License 2.0; its metadata carries the whole text, not a name (shri-imaging-ai, D133)"
+    },
+    "pypi:blast-ct": {
+      "kind": "declared",
+      "licence": "Apache-2.0",
+      "version": "2.1.0",
+      "licenseFile": "licenses/LICENSE.txt",
+      "sha256": "16f5141bbb8ce9931ed32252b0cdfb7b5023438334ca5337031490b606ccd918",
+      "register": "LICENSE file in the 2.1.0 wheel (licenses/LICENSE.txt): Apache License 2.0; its metadata carries the whole text, not a name (shri-imaging-ai, D133)"
+    },
+    "pypi:dynamic-network-architectures": {
+      "kind": "declared",
+      "licence": "Apache-2.0",
+      "version": "0.4.4",
+      "licenseFile": "licenses/LICENSE",
+      "sha256": "7b26c3dffb131e8206336ecc7680a0d0080007cf49b7de7ad64ae936e78a1ce4",
+      "register": "LICENSE file in the 0.4.4 wheel (licenses/LICENSE): Apache License 2.0; its metadata carries the whole text, not a name (shri-imaging-ai, D133)"
+    },
     "npm:@fontsource-variable/plus-jakarta-sans": {
       "kind": "font",
       "licence": "OFL-1.1",

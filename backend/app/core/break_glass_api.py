@@ -1,5 +1,6 @@
 """POST /patients/{patientId}/break-glass (contract operation breakGlass, x-owner thulasi):
-open a restricted chart for 4 hours with a stated reason (SECURITY_MODEL §5.2, D37, D53).
+open a chart for 4 hours with a stated reason: a restricted chart (SECURITY_MODEL §5.2, D37,
+D53), or a patient who isn't at any of the user's facilities (D138 (1)).
 
 The grant is for this user and this patient only and never widens permissions: it is the row
 `access.chart_access()` looks for, so `ensure_chart_access()` lets the user in until it expires.

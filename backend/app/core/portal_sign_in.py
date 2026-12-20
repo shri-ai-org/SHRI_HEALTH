@@ -395,25 +395,41 @@ async def session_from_cookie(request: Request) -> PortalSessionRow:
     # A demo-phone session (D121) has no realm tokens, so nothing to refresh; it ends at the
     # normal idle and absolute timeouts.
     if activity and stale and row.keycloak_refresh_token_enc is not None:
-        await _refresh_tokens(request, session, row.keycloak_refresh_token_enc)
+        await _refresh_tokens(request, session)
     return session
 
 
-async def _refresh_tokens(request: Request, session: PortalSessionRow, refresh_enc: str) -> None:
+async def _refresh_tokens(request: Request, session: PortalSessionRow) -> None:
+    """Refresh the realm's tokens under the session row's lock, once: the realm accepts each
+    refresh token once, so two requests at the same moment must not both send it (the second
+    would be refused and sign the patient out). A request that waited re-reads the row and finds
+    the tokens fresh. A refusal still ends the session (as for staff, session.py)."""
     keycloak: PortalKeycloak | None = getattr(request.app.state, "portal_keycloak", None)
     if keycloak is None:
         raise ServiceUnavailable("Patient sign-in is not configured")
-    refresh_token = (await decrypt_field(request.app, refresh_enc)).decode()
-    try:
-        tokens = await keycloak.refresh(refresh_token)
-    except KeycloakRefused:
-        await revoke(request, session, reason="identity-provider-refused-refresh")
-        raise Unauthorized("Your session has ended; sign in again",
-                           code="session-expired") from None
     db: Database = request.app.state.db
-    access = await encrypt_field(request.app, tokens.access_token.encode())
-    refresh = await encrypt_field(request.app, tokens.refresh_token.encode())
+    settings: Settings = request.app.state.settings
     async with _patient_session(db, session.tenant_id) as s:
+        row = (await s.execute(_READ, {"id": session.id})).one_or_none()
+        if row is None:  # revoked while this request waited
+            raise Unauthorized("Your session has ended; sign in again", code="session-expired")
+        if row.keycloak_refresh_token_enc is None or datetime.now(UTC) - row.tokens_refreshed_at \
+                <= timedelta(minutes=settings.token_refresh_minutes):
+            await s.rollback()  # another request refreshed them while this one waited
+            return
+        refresh_token = (await decrypt_field(request.app, row.keycloak_refresh_token_enc)).decode()
+        try:
+            tokens = await keycloak.refresh(refresh_token)
+        except KeycloakRefused:
+            await s.execute(_REVOKE, {"id": session.id})  # in this transaction: it holds the lock
+            await _write(s, [security_row(request, session.tenant_id, session.patient_id, "logout",
+                                          "portal-session", session.id,
+                                          reason="identity-provider-refused-refresh")])
+            await s.commit()
+            raise Unauthorized("Your session has ended; sign in again",
+                               code="session-expired") from None
+        access = await encrypt_field(request.app, tokens.access_token.encode())
+        refresh = await encrypt_field(request.app, tokens.refresh_token.encode())
         await s.execute(_NEW_TOKENS, {"id": session.id, "access": access, "refresh": refresh})
         await s.commit()
 

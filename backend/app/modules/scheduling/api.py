@@ -20,7 +20,7 @@ takes the patient from the result or the body hand those patients to core's audi
 """
 
 from datetime import UTC, date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
@@ -50,9 +50,16 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+#: The contract's ``x-facility-scope: clinic`` (D138 (1a)): a user who may book names any facility
+#: of the clinic in these operations. The service applies it (service.booking_facility); core's
+#: ``facilityId`` query check can read it from the matched route.
+CLINIC_SCOPE: dict[str, Any] = {"x-facility-scope": "clinic"}
+
+
 # ---------------------------------------------------------------- booking reference lists (D49)
 @router.get("/booking/facilities", operation_id="listBookableFacilities",
-            response_model=schemas.BookableFacilityList, response_model_exclude_none=True)
+            response_model=schemas.BookableFacilityList, response_model_exclude_none=True,
+            openapi_extra=CLINIC_SCOPE)
 async def list_bookable_facilities(
     user: Annotated[CurrentUser, Depends(require("scheduling-reference:read"))],
     db: DB, ref: Ref, limit: Limit = 50, cursor: Cursor = None,
@@ -63,7 +70,8 @@ async def list_bookable_facilities(
 
 
 @router.get("/booking/locations", operation_id="listBookableLocations",
-            response_model=schemas.BookableLocationList, response_model_exclude_none=True)
+            response_model=schemas.BookableLocationList, response_model_exclude_none=True,
+            openapi_extra=CLINIC_SCOPE)
 async def list_bookable_locations(
     user: Annotated[CurrentUser, Depends(require("scheduling-reference:read"))],
     db: DB, ref: Ref, facility_id: FacilityQuery = None, limit: Limit = 50,
@@ -76,7 +84,8 @@ async def list_bookable_locations(
 
 
 @router.get("/booking/providers", operation_id="listBookableProviders",
-            response_model=schemas.BookableProviderList, response_model_exclude_none=True)
+            response_model=schemas.BookableProviderList, response_model_exclude_none=True,
+            openapi_extra=CLINIC_SCOPE)
 async def list_bookable_providers(
     user: Annotated[CurrentUser, Depends(require("scheduling-reference:read"))],
     db: DB, ref: Ref, facility_id: FacilityQuery = None, limit: Limit = 50,
@@ -102,7 +111,7 @@ async def list_bookable_appointment_types(
 
 # ----------------------------------------------------------------------------------- free times
 @router.get("/slots", operation_id="listSlots", response_model=schemas.SlotList,
-            response_model_exclude_none=True)
+            response_model_exclude_none=True, openapi_extra=CLINIC_SCOPE)
 async def list_slots(
     user: Annotated[CurrentUser, Depends(require("slots:read"))],
     db: DB, ref: Ref, day: Annotated[date, Query(alias="date")],
@@ -159,7 +168,7 @@ async def list_patient_appointments(
 
 @router.post("/appointments", operation_id="bookAppointment",
              status_code=status.HTTP_201_CREATED, response_model=schemas.Appointment,
-             response_model_exclude_none=True)
+             response_model_exclude_none=True, openapi_extra=CLINIC_SCOPE)
 async def book_appointment(
     user: Annotated[CurrentUser, Depends(require("appointments:create"))],
     body: schemas.AppointmentCreate, request: Request, response: Response, db: DB, ref: Ref,
@@ -167,7 +176,7 @@ async def book_appointment(
     appointment_id = await service.book(db, ref, user, body, _now())
     audit_patients(request, [body.patient_id])  # x-audit patient "body:/patientId"
     await db.commit()
-    created, version = await service.one(db, user, appointment_id)
+    created, version = await service.booked(db, user, appointment_id)
     response.headers["ETag"] = service.etag(version)
     response.headers["Location"] = f"/api/v1/appointments/{appointment_id}"
     return created
@@ -203,14 +212,14 @@ async def update_appointment(
 
 @router.post(APPOINTMENT + "/reschedule", operation_id="rescheduleAppointment",
              status_code=status.HTTP_201_CREATED, response_model=schemas.Appointment,
-             response_model_exclude_none=True)
+             response_model_exclude_none=True, openapi_extra=CLINIC_SCOPE)
 async def reschedule_appointment(
     user: Annotated[CurrentUser, Depends(require("appointments:reschedule"))],
     appointment_id: AppointmentId, body: schemas.RescheduleRequest, request: Request,
     response: Response, db: DB, ref: Ref,
 ) -> schemas.Appointment:
     new_id = await service.reschedule(db, ref, user, appointment_id, body, _now())
-    created, version = await service.one(db, user, new_id)
+    created, version = await service.booked(db, user, new_id)
     audit_patients(request, [created.patient.id])  # x-audit patient "result"
     await db.commit()
     response.headers["ETag"] = service.etag(version)
