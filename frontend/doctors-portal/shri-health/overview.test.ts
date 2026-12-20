@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest'
+
+import type { PatientOverview } from '../../src/api/generated/model'
+import { conceptText, latest, overviewLines, summary } from './overview'
+
+const base: PatientOverview = { patientId: 'p1', generatedAt: '2026-12-21T17:00:00Z', trends: [], unavailable: [] }
+
+describe('patient overview lines (#635 Stage 2)', () => {
+  it('names a concept by text, then a coding display, then its code', () => {
+    expect(conceptText({ text: 'Hypertension' })).toBe('Hypertension')
+    expect(conceptText({ codings: [{ system: 's', code: 'I10' }, { system: 's', code: 'X', display: 'Essential hypertension' }] })).toBe('Essential hypertension')
+    expect(conceptText({ codings: [{ system: 's', code: 'I10' }] })).toBe('I10')
+  })
+
+  it('leaves out entered-in-error entries and marks parts the server could not read', () => {
+    const o = {
+      ...base,
+      unavailable: ['visits'],
+      problems: [
+        { id: 'a', patientId: 'p1', code: { text: 'Hypertension' }, verificationStatus: 'confirmed', entrySource: 'clinician', recordedAt: '2026-01-01T00:00:00Z' },
+        { id: 'b', patientId: 'p1', code: { text: 'Wrong' }, verificationStatus: 'entered-in-error', entrySource: 'clinician', recordedAt: '2026-01-01T00:00:00Z' },
+      ],
+    } as PatientOverview
+    const lines = overviewLines(o)
+    expect(lines.problems).toEqual(['Hypertension'])
+    expect(lines.visits).toBeUndefined()
+    expect(summary(lines.visits, 'No past visits')).toBe('Could not be loaded')
+  })
+
+  it('summarizes the first two items, then a count', () => {
+    expect(summary([], 'None recorded')).toBe('None recorded')
+    expect(summary(['A', 'B', 'C', 'D'], '')).toBe('A, B, +2')
+  })
+
+  it('shows the newest reading, with a blood pressure pair', () => {
+    const point = { source: 'vital-sign', recordId: 'r', unit: 'mmHg' } as const
+    const t = { kind: 'vital-sign', code: '85354-9', display: 'BP', unit: 'mmHg', points: [
+      { ...point, effectiveAt: '2026-06-01T00:00:00Z', value: '150', secondValue: '92' },
+      { ...point, effectiveAt: '2026-12-01T00:00:00Z', value: '142', secondValue: '88' },
+    ] } as unknown as Parameters<typeof latest>[0]
+    expect(latest(t)).toBe('142/88 mmHg')
+    expect(latest({ ...t, points: [] })).toBe('No readings')
+  })
+})

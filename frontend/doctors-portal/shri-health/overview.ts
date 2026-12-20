@@ -1,0 +1,66 @@
+/**
+ * The patient overview (#635 Stage 2): the left column of the consultation page, in one call
+ * (`GET /patients/{patientId}/overview`, #706). Read through the generated client and the
+ * suspense cache; a 403 becomes `denied` so the column can say so instead of failing.
+ */
+import { ApiError } from '../../src/api/client'
+import { getPatientOverview } from '../../src/api/generated/endpoints/patients/patients'
+import type { CodeableConcept, OverviewTrend, PatientOverview } from '../../src/api/generated/model'
+import { formatDate } from './format'
+import { read } from './resource'
+
+export type OverviewRead = { denied: true } | { denied: false; overview: PatientOverview }
+
+async function load(patientId: string): Promise<OverviewRead> {
+  try {
+    const res = await getPatientOverview(patientId)
+    if (res.status !== 200) throw new Error('The patient overview could not be read')
+    return { denied: false, overview: res.data }
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 403) return { denied: true }
+    throw e
+  }
+}
+
+export function readOverview(patientId: string): OverviewRead {
+  return read(`overview:${patientId}`, () => load(patientId))
+}
+
+export function conceptText(c: CodeableConcept | undefined): string {
+  return c?.text ?? c?.codings?.find((x) => x.display)?.display ?? c?.codings?.[0]?.code ?? 'Unnamed'
+}
+
+/** One line per card while it is closed; `undefined` when the server could not read that part. */
+export interface OverviewLines {
+  allergies: string[] | undefined
+  problems: string[] | undefined
+  medications: string[] | undefined
+  visits: string[] | undefined
+  results: string[] | undefined
+}
+
+export function overviewLines(o: PatientOverview): OverviewLines {
+  const gone = (k: PatientOverview['unavailable'][number]) => o.unavailable.includes(k)
+  return {
+    allergies: gone('allergies') ? undefined : (o.allergies ?? []).filter((a) => a.verificationStatus !== 'entered-in-error').map((a) => conceptText(a.code)),
+    problems: gone('problems') ? undefined : (o.problems ?? []).filter((p) => p.verificationStatus !== 'entered-in-error').map((p) => conceptText(p.code)),
+    medications: gone('medications') ? undefined : (o.medications?.active ?? []).map((m) => [conceptText(m.medication), m.dosageText].filter(Boolean).join(' ')),
+    visits: gone('visits') ? undefined : (o.visits ?? []).map((v) => [formatDate(v.startedAt), v.types?.[0] ? conceptText(v.types[0]) : 'Visit'].join(' · ')),
+    results: gone('results') ? undefined : (o.results ?? []).map((r) => `${r.title} ${formatDate(r.effectiveAt)}`),
+  }
+}
+
+/** The closed-card summary: the first items, then "+N". */
+export function summary(items: string[] | undefined, empty: string, max = 2): string {
+  if (items === undefined) return 'Could not be loaded'
+  if (items.length === 0) return empty
+  const head = items.slice(0, max).join(', ')
+  return items.length > max ? `${head}, +${items.length - max}` : head
+}
+
+/** Latest value of a trend as shown beside its sparkline ("142/88 mmHg"). */
+export function latest(t: OverviewTrend): string {
+  const p = t.points.at(-1)
+  if (!p) return 'No readings'
+  return `${p.value}${p.secondValue ? `/${p.secondValue}` : ''} ${p.unit}`.trim()
+}
