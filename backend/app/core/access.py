@@ -1,4 +1,5 @@
-"""Facility scope and restricted charts (SECURITY_MODEL §5, API_STANDARDS §12, D37).
+"""Facility scope, per-patient chart access and restricted charts (SECURITY_MODEL §5,
+API_STANDARDS §12, D37, D138).
 
 Facility scope. A user works at the facilities they are assigned to:
 
@@ -14,10 +15,17 @@ Restricted charts. Every patient-scoped endpoint calls, before it reads or write
     await ensure_chart_access(db, user, patient_id)
 
 It answers 404 for a patient the clinic does not have (or another clinic's), and 403
-`break-glass-required` for a restricted chart unless the user is on the patient's care team
-(D37) or holds a current break-glass grant. A refusal is audited (category security, with the
-patient) and that row is kept although the request fails. Access through a grant is marked
-on the request's own audit rows (purpose of use ETREAT).
+`break-glass-required` unless the user holds a current break-glass grant or:
+- the patient is at one of the user's facilities (D138 (1), when CHART_ACCESS_BY_FACILITY is
+  on; off by default until the front desk can book at any facility): they have an appointment
+  or a visit there. Stand-in until the patient's home facility is stored (#704, Anand's
+  migration): a patient with no appointment or visit at any facility is at every facility of
+  the clinic, as before D138; once the column lands, at their registering facility only;
+- and, for a restricted chart, the user is on the patient's care team (D37).
+Appointments and visits marked entered-in-error, and those with no facility, place no one.
+A refusal is audited (category security, with the patient and why) and that row is kept
+although the request fails. Access through a grant is marked on the request's own audit rows
+(purpose of use ETREAT).
 
 Call it first, before the endpoint reads or locks anything. The refusal row is written on a
 second connection; if the endpoint already holds a lock on the patient row (`SELECT … FOR
@@ -66,10 +74,31 @@ SELECT p.meta_security && CAST(:labels AS varchar[]) AS restricted,
          SELECT 1 FROM audit.break_glass_access g
          WHERE g.patient_id = p.id AND g.user_id = :user_id
            AND g.granted_at <= now() AND g.expires_at > now()
-       ) AS granted
+       ) AS granted,
+       EXISTS (
+         SELECT 1 FROM clinical.appointment a
+         WHERE a.subject_patient_id = p.id AND a.status <> 'entered-in-error'
+           AND a.ext_facility_id = ANY (CAST(:facilities AS uuid[]))
+         UNION ALL
+         SELECT 1 FROM clinical.encounter e
+         WHERE e.subject_patient_id = p.id AND e.status <> 'entered-in-error'
+           AND e.ext_facility_id = ANY (CAST(:facilities AS uuid[]))
+       ) AS here,
+       EXISTS (
+         SELECT 1 FROM clinical.appointment a
+         WHERE a.subject_patient_id = p.id AND a.status <> 'entered-in-error'
+           AND a.ext_facility_id IS NOT NULL
+         UNION ALL
+         SELECT 1 FROM clinical.encounter e
+         WHERE e.subject_patient_id = p.id AND e.status <> 'entered-in-error'
+           AND e.ext_facility_id IS NOT NULL
+       ) AS placed
 FROM clinical.patient p
 WHERE p.id = :patient_id
 """)
+
+RESTRICTED = "break-glass-required: restricted chart"
+ELSEWHERE = "break-glass-required: not at the user's facilities"
 
 
 class ChartAccess(enum.Enum):
@@ -77,7 +106,7 @@ class ChartAccess(enum.Enum):
     OPEN = "open"  # not restricted
     CARE_TEAM = "care-team"  # restricted, and the user is on the care team (D37)
     BREAK_GLASS = "break-glass"  # restricted, with a current grant
-    BLOCKED = "blocked"  # restricted, neither
+    BLOCKED = "blocked"  # not at the user's facilities (D138), or restricted (D37); no grant
 
     @property
     def allowed(self) -> bool:
@@ -118,26 +147,37 @@ def check_facility_query(user: CurrentUser, values: Iterable[str]) -> None:
         require_facility(user, facility_id)
 
 
-async def chart_access(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> ChartAccess:
-    """How the user may open this chart. Reads only; writes no audit row."""
+async def _decide(db: AsyncSession, user: CurrentUser,
+                  patient_id: UUID) -> tuple[ChartAccess, str]:
+    """How the user may open this chart, and the refusal reason when it is BLOCKED."""
     row = (await db.execute(_CHART, {
         "patient_id": patient_id, "user_id": user.id, "labels": list(RESTRICTED_LABELS),
+        "facilities": sorted(user.facility_ids),
     })).one_or_none()
     if row is None:
-        return ChartAccess.NOT_FOUND
-    if not row.restricted:
-        return ChartAccess.OPEN
-    if row.care_team:
-        return ChartAccess.CARE_TEAM
+        return ChartAccess.NOT_FOUND, ""
+    database = db.info.get(DATABASE_INFO_KEY)
+    by_facility = bool(database is not None and database.settings.chart_access_by_facility)
+    # Off (CHART_ACCESS_BY_FACILITY): every patient of the clinic is "here", as before D138.
+    here = not by_facility or row.here or not row.placed
+    if here and not row.restricted:
+        return ChartAccess.OPEN, ""
+    if here and row.care_team:
+        return ChartAccess.CARE_TEAM, ""
     if row.granted:
-        return ChartAccess.BREAK_GLASS
-    return ChartAccess.BLOCKED
+        return ChartAccess.BREAK_GLASS, ""
+    return ChartAccess.BLOCKED, (RESTRICTED if here else ELSEWHERE)
+
+
+async def chart_access(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> ChartAccess:
+    """How the user may open this chart. Reads only; writes no audit row."""
+    return (await _decide(db, user, patient_id))[0]
 
 
 async def ensure_chart_access(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> ChartAccess:
-    """404 for an unknown patient, 403 break-glass-required for a restricted chart the user may
-    not open (audited), otherwise how access was granted."""
-    access = await chart_access(db, user, patient_id)
+    """404 for an unknown patient, 403 break-glass-required for a chart the user may not open
+    (audited, with why), otherwise how access was granted."""
+    access, reason = await _decide(db, user, patient_id)
     if access is ChartAccess.NOT_FOUND:
         raise NotFound()
     if access is ChartAccess.BREAK_GLASS:
@@ -145,13 +185,17 @@ async def ensure_chart_access(db: AsyncSession, user: CurrentUser, patient_id: U
         if trail is not None:
             trail.purpose_of_use = "ETREAT"
     if access is ChartAccess.BLOCKED:
-        await _record_blocked(db, user, patient_id)
+        await _record_blocked(db, user, patient_id, reason)
+        if reason == ELSEWHERE:
+            raise Forbidden("This patient isn't seen at your facilities: state a reason for "
+                            "emergency access", code="break-glass-required")
         raise Forbidden("This chart is restricted: state a reason for emergency access",
                         code="break-glass-required")
     return access
 
 
-async def _record_blocked(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> None:
+async def _record_blocked(db: AsyncSession, user: CurrentUser, patient_id: UUID,
+                          reason: str) -> None:
     """In its own transaction, so the row survives the 403 and nothing the endpoint started
     is committed with it. Fails closed: if the row cannot be written, the request fails."""
     database = db.info.get(DATABASE_INFO_KEY)
@@ -165,7 +209,7 @@ async def _record_blocked(db: AsyncSession, user: CurrentUser, patient_id: UUID)
         "actor_display": user.display_name[:200] or None, "action": "access-denied",
         "outcome": "denied", "category": "security", "entity_type": entity_type,
         "entity_id": entity_id, "patient_id": patient_id, "purpose_of_use": None,
-        "reason": "break-glass-required: restricted chart",
+        "reason": reason,
         "source_ip": trail.source_ip if trail else None,
         "user_agent": trail.user_agent if trail else None,
         "correlation_id": current_request_id(),
