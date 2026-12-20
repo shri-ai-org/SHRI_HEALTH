@@ -591,12 +591,17 @@ CHECK_IN_FROM = ("booked", "arrived")  # DATA_OWNERSHIP §5.1
 
 
 async def check_in(db: AsyncSession, user: CurrentUser, appointment_id: UUID, self_pay: bool,
-                   now: datetime) -> tuple[UUID, UUID | None]:
+                   now: datetime, *, virtual: bool = False) -> tuple[UUID, UUID | None]:
     """In one transaction (ADR-0011, D16): the appointment becomes checked-in, the visit step is
     recorded, the encounter is opened (status arrived) and, unless self-pay, an eligibility check
     for the primary coverage is queued to the clearinghouse (D15; recorded as not sent when the
     practice has no connection, so check-in never fails on it). Returns the encounter and the
-    check (None for self-pay, or a type that runs no checks)."""
+    check (None for self-pay, or a type that runs no checks).
+
+    ``virtual`` is the video visit's own check-in (startVideoVisit, D134): the encounter's class
+    is ``VR``, eligibility is still queued when the patient has active coverage, and missing
+    coverage never refuses, since nobody stands at a desk to answer "self-pay?". The caller's
+    transaction decides: nothing here commits."""
     current = await repo.get(db, appointment_id)
     require_facility(user, current.facility_id)
     row = await repo.locked(db, appointment_id)
@@ -611,7 +616,7 @@ async def check_in(db: AsyncSession, user: CurrentUser, appointment_id: UUID, se
     coverage = None
     if not self_pay:
         coverage = await eligibility.primary_coverage(db, current.patient_id, today)
-        if coverage is None:  # no active coverage and not self-pay (DATA_OWNERSHIP §5.1)
+        if coverage is None and not virtual:  # no coverage, not self-pay (DATA_OWNERSHIP §5.1)
             raise business_rule("/selfPay", "required")
     at = await repo.db_now(db)
     await repo.set_status(db, row, "checked-in")
@@ -620,7 +625,8 @@ async def check_in(db: AsyncSession, user: CurrentUser, appointment_id: UUID, se
         encounter_id = await encounters.open_for_check_in(
             db, patient_id=current.patient_id, facility_id=current.facility_id,
             appointment_id=appointment_id, provider_id=current.provider_id,
-            reason_for_visit=current.reason, self_pay=self_pay, at=at)
+            reason_for_visit=current.reason, self_pay=self_pay, at=at,
+            class_code="VR" if virtual else "AMB")
     except IntegrityError as twice:  # one live encounter per appointment (A42)
         raise Conflict(code="invalid-state-transition", currentState="checked-in") from twice
     check_id = None
