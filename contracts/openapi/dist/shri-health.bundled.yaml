@@ -7933,7 +7933,7 @@ paths:
       x-release: P0
       operationId: joinVideoVisit
       summary: Join a video visit
-      description: 'A join answer for staff (D134): the video host, the room and a **token valid for that room only, for 2 minutes**. The screen passes the token to the video client in the page, never in a URL; it is never logged, and never in an event or audit row. The clinician who started the visit joins as `moderator`, other staff as `participant`. Every token issued is audited as a chart read. At most 10 joins a minute per user.'
+      description: 'A join answer for staff (D134): the video host, the room and a **token valid for that room only, for 2 minutes**. The screen passes the token to the video client in the page; it is never in our URLs or logs, and never in an event or audit row. The clinician who started the visit joins as `moderator`, other staff as `participant`. Every token issued is audited as a chart read. At most 10 joins a minute per user.'
       x-permission: video-visits:join
       x-audit:
         action: R
@@ -31977,7 +31977,7 @@ paths:
     post:
       operationId: joinMyVideoVisit
       summary: Join my video visit
-      description: 'The patient joins their own video visit from the portal (D134, D84): the appointment must be the session patient''s, otherwise `404`. Until the clinician has started the visit, `409` (the portal shows "waiting for your clinician"). The token is valid for that room only, for 2 minutes, never in a URL and never logged; the patient is shown in the call only as "Patient". Audited as a chart read with the patient as actor. At most 10 joins a minute.'
+      description: 'The patient joins their own video visit from the portal (D134, D84): the appointment must be the session patient''s, otherwise `404`. Until the clinician has started the visit, `409` (the portal shows "waiting for your clinician"). The token is valid for that room only, for 2 minutes, never in our URLs or logs; the patient is shown in the call only as "Patient". Audited as a chart read with the patient as actor. At most 10 joins a minute.'
       tags:
         - portal
       x-owner: thulasi
@@ -39986,7 +39986,7 @@ components:
           description: Who ended it.
           x-phi: none
     VideoVisitJoin:
-      description: What the video client needs to join one room (D134). Never cached, never logged.
+      description: What the video client needs to join one room (D134). Never cached; never in our URLs or logs.
       type: object
       required:
         - domain
@@ -40008,7 +40008,7 @@ components:
         token:
           type: string
           maxLength: 4096
-          description: Valid for this room only, for 2 minutes. Never logged and never in a URL.
+          description: Valid for this room only, for 2 minutes. Never in our URLs or logs.
           x-phi: none
         expiresAt:
           $ref: '#/components/schemas/Timestamp'
