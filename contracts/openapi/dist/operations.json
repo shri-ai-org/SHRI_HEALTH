@@ -771,6 +771,17 @@
    "path": "/api/v1/provider-schedules",
    "permission": "provider-schedules:create"
   },
+  "createRecordingConsent": {
+   "audit": {
+    "action": "C",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/ai/recording-consents",
+   "permission": "transcriptions:create"
+  },
   "createReferral": {
    "audit": {
     "action": "C",
@@ -833,6 +844,17 @@
    "idempotency": "supported",
    "method": "POST",
    "path": "/api/v1/ai/suggestions/{suggestionId}/decision",
+   "permission": "ai-suggestions:decision"
+  },
+  "decideAmbientSuggestion": {
+   "audit": {
+    "action": "E",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/ai/ambient-suggestions/{ambientSuggestionId}/decision",
    "permission": "ai-suggestions:decision"
   },
   "decideSuggestedCode": {
@@ -1401,6 +1423,17 @@
    "path": "/api/v1/patients/{patientId}/fhir-record",
    "permission": "patients:read"
   },
+  "getPatientOverview": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/overview",
+   "permission": "patients:read"
+  },
   "getPatientSummaries": {
    "audit": {
     "action": "R",
@@ -1756,6 +1789,17 @@
    "path": "/api/v1/patients/{patientId}/allergies",
    "permission": "allergies:read"
   },
+  "listAmbientSuggestions": {
+   "audit": {
+    "action": "R",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/encounters/{encounterId}/ambient-suggestions",
+   "permission": "note-drafts:create"
+  },
   "listAppointmentEligibilityChecks": {
    "audit": {
     "action": "R",
@@ -1965,6 +2009,16 @@
    "method": "GET",
    "path": "/api/v1/patients/{patientId}/flowsheet-entries",
    "permission": "vitals:read"
+  },
+  "listFollowUpSlots": {
+   "audit": {
+    "action": "R",
+    "category": "none"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/encounters/{encounterId}/follow-up/slots",
+   "permission": "follow-ups:book"
   },
   "listImagingAnalyses": {
    "audit": {
@@ -3652,6 +3706,17 @@
    "method": "POST",
    "path": "/api/v1/encounters/{encounterId}/follow-up/withdraw",
    "permission": "encounters:update"
+  },
+  "withdrawRecordingConsent": {
+   "audit": {
+    "action": "E",
+    "category": "ai",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/ai/recording-consents/{recordingConsentId}/withdraw",
+   "permission": "transcriptions:create"
   },
   "wrapUpEncounter": {
    "audit": {
