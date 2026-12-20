@@ -285,14 +285,13 @@ async def list_encounter_prescriptions(db: AsyncSession, repo: MedicationReposit
                                       *, limit: int, cursor: str | None
                                       ) -> tuple[schemas.PrescriptionList, UUID]:
     """A visit's prescriptions, drafts included, oldest first (gap 82). 404 for a visit the clinic
-    can't see or at a facility not the user's; 403 for a restricted chart without a grant or
-    care-team membership (D37). Returns the visit's patient too, for the audit row."""
+    can't see; 403 for a chart the user may not open (core's check: D37, D138). A read, so a
+    visit at any facility of the clinic is shown (D138 (2)). Returns the visit's patient too,
+    for the audit row."""
     offset = decode_cursor(cursor)
     encounter = await repo.encounter(db, encounter_id)
     if encounter is None:
         raise NotFound()
-    if encounter.facility_id is not None:
-        require_facility(user, encounter.facility_id)
     await check(db, user, encounter.patient_id)
     size = min(limit, PAGE_MAX)
     ids = await repo.encounter_prescriptions(db, encounter_id, limit=size + 1, offset=offset)
@@ -344,8 +343,19 @@ async def record_medication(db: AsyncSession, repo: MedicationRepository, check:
 # ------------------------------------------------------------------------ prescriptions
 async def readable(db: AsyncSession, repo: MedicationRepository, check: ChartCheck,
                    user: CurrentUser, prescription_id: UUID) -> PrescriptionRow:
-    """404 for another clinic's prescription or one written in a visit at a facility not the
-    user's; 403 for a restricted chart without a grant or care-team membership (D37)."""
+    """For reads: 404 for another clinic's prescription; 403 for a chart the user may not open
+    (core's check: D37, D138). Written at any facility of the clinic, it is shown (D138 (2))."""
+    row = await repo.prescription(db, prescription_id)
+    if row is None:
+        raise NotFound()
+    await check(db, user, row.patient_id)
+    return row
+
+
+async def writable(db: AsyncSession, repo: MedicationRepository, check: ChartCheck,
+                   user: CurrentUser, prescription_id: UUID) -> PrescriptionRow:
+    """For changes: as ``readable``, and 404 for one written in a visit at a facility not the
+    user's, since writes stay with the user's own facilities (D138 (2a))."""
     row = await repo.prescription(db, prescription_id)
     if row is None:
         raise NotFound()
@@ -365,9 +375,9 @@ def require_prescriber(user: CurrentUser) -> None:
 
 async def prescribable(db: AsyncSession, repo: MedicationRepository, check: ChartCheck,
                        user: CurrentUser, prescription_id: UUID) -> PrescriptionRow:
-    """The role rule (D110), then the prescription as ``readable`` finds it."""
+    """The role rule (D110), then the prescription as ``writable`` finds it."""
     require_prescriber(user)
-    return await readable(db, repo, check, user, prescription_id)
+    return await writable(db, repo, check, user, prescription_id)
 
 
 async def _prescriber(db: AsyncSession, repo: MedicationRepository, user: CurrentUser) -> None:
@@ -539,7 +549,7 @@ async def override(db: AsyncSession, repo: MedicationRepository, check: ChartChe
     prescription_id = await repo.alert_prescription(db, alert_id)
     if prescription_id is None:
         raise NotFound()
-    row = await readable(db, repo, check, user, prescription_id)
+    row = await writable(db, repo, check, user, prescription_id)
     if row.status != "draft":
         raise Conflict(code="invalid-state-transition", currentState=row.status)
     alert = next((a for a in row.alerts if a.id == alert_id), None)
