@@ -58,18 +58,28 @@ def _code(response: Any) -> str:
 
 
 # ------------------------------------------------------------------ booking reference lists
-def test_booking_lists_show_the_users_facilities_only(client: Any, practice: Practice) -> None:
-    fd = client("fd")
-    facilities = fd.get(f"{API}/booking/facilities").json()["items"]
-    assert [f["id"] for f in facilities] == [str(practice.facility)]
+def test_booking_lists_show_the_facilities_the_user_may_book_at(client: Any,
+                                                                practice: Practice) -> None:
+    """D138 (1a): the front desk (appointments:create) books at any facility of the clinic; a
+    clinical user lists its own facilities only."""
+    facilities = client("fd").get(f"{API}/booking/facilities").json()["items"]
+    assert [f["id"] for f in facilities] == [str(practice.facility), str(practice.other_facility)]
     assert facilities[0]["timeZone"] == ZONE
+    ma_facilities = client("ma").get(f"{API}/booking/facilities").json()["items"]
+    assert [f["id"] for f in ma_facilities] == [str(practice.facility)]
+    fd = client("fd")  # one shared test client: the user is its header, so name it again
     locations = fd.get(f"{API}/booking/locations").json()["items"]
-    assert [loc["id"] for loc in locations] == [str(practice.room)]
+    assert [loc["id"] for loc in locations] == [str(practice.room)]  # A2 has no rooms
     assert locations[0]["physicalType"] == "ro"
-    providers = fd.get(f"{API}/booking/providers").json()["items"]
-    assert [pr["id"] for pr in providers] == [str(practice.provider)]
-    assert providers[0]["displayName"] == "Dr. Avery401 Lindqvist58"
-    assert providers[0]["facilityIds"] == [str(practice.facility)]
+    providers = {pr["id"]: pr for pr in fd.get(f"{API}/booking/providers").json()["items"]}
+    assert set(providers) == {str(practice.provider), str(practice.other_provider)}
+    assert providers[str(practice.provider)]["displayName"] == "Dr. Avery401 Lindqvist58"
+    assert providers[str(practice.provider)]["facilityIds"] == [str(practice.facility)]
+    assert providers[str(practice.other_provider)]["facilityIds"] == [
+        str(practice.other_facility)]
+    ma_providers = client("ma").get(f"{API}/booking/providers").json()["items"]
+    assert [pr["id"] for pr in ma_providers] == [str(practice.provider)]
+    fd = client("fd")
     types = fd.get(f"{API}/booking/appointment-types").json()["items"]
     assert {t["code"] for t in types} == {"FU", "NEW", "OB"}
     assert next(t for t in types if t["code"] == "NEW")["defaultDurationMinutes"] == 40
@@ -215,9 +225,13 @@ def test_book_refuses(client: Any, practice: Practice) -> None:
     assert naive.status_code == 422  # a time without its offset
     unknown_field = client("fd").post(f"{API}/appointments", json=_booking(practice, roomId="x"))
     assert unknown_field.status_code == 422
+    # Booking at A2 is allowed (D138 (1a)), under A2's rules: A1's provider doesn't work there.
     elsewhere = client("fd").post(f"{API}/appointments", json=_booking(
         practice, facilityId=str(practice.other_facility)))
-    assert elsewhere.status_code == 404  # a facility the user isn't assigned to
+    assert elsewhere.status_code == 422 and _code(elsewhere) == "business-rule-violation"
+    other_clinic = client("fd").post(f"{API}/appointments", json=_booking(
+        practice, facilityId=str(practice.facility_b)))
+    assert other_clinic.status_code == 404  # never across clinics
     stranger = client("fd").post(f"{API}/appointments", json=_booking(
         practice, patientId=str(uuid.uuid4())))
     assert stranger.status_code == 404
