@@ -43,7 +43,7 @@ from ..scheduling import repository as bookings
 from ..scheduling import schemas as booking_schemas
 from ..scheduling import service as scheduling
 from ..scheduling.reference import PracticeSetupReads
-from . import notes_service
+from . import notes_service, procedure_notes
 from . import workspace_schemas as ws
 from .diagnoses_repository import DiagnosisRepository
 from .notes_repository import NoteRepository
@@ -282,6 +282,21 @@ async def _blockers(db: AsyncSession, parts: Parts, user: CurrentUser, head: Enc
     return list(unique.values()), own
 
 
+async def _procedure_consent_on_file(db: AsyncSession, parts: Parts, note_id: UUID) -> bool:
+    """False only for a procedure note whose consent is missing, or no longer active (#635 W9:
+    an emergency procedure comes before its paperwork, so the gap shows but never blocks)."""
+    note = await parts.notes.head(db, note_id)
+    if note is None or note.type_code != procedure_notes.PROCEDURE_NOTE:
+        return True
+    raw = (note.procedure_details or {}).get("consentId")
+    try:
+        consent_id = UUID(str(raw)) if raw else None
+    except ValueError:
+        consent_id = None
+    return consent_id is not None and await parts.notes.procedure_consent(
+        db, note.patient_id, consent_id)
+
+
 async def wrap_up(db: AsyncSession, parts: Parts, check: ChartCheck, user: CurrentUser,
                   encounter_id: UUID, name_patient: NamePatient) -> ws.WrapUpChecklist:
     head = await readable(db, parts.encounters, check, user, encounter_id)
@@ -305,6 +320,8 @@ async def wrap_up(db: AsyncSession, parts: Parts, check: ChartCheck, user: Curre
         note = (await parts.notes.get(db, own)).value
         if not any(s.code == INSTRUCTIONS and s.text and s.text.strip() for s in note.sections):
             reminder("no-instructions", "The note has no patient instructions.", own)
+        if not await _procedure_consent_on_file(db, parts, own):  # #635 W9: never blocks
+            reminder("consent-missing", "Procedure consent not on file.", own)
     if await parts.encounters.follow_up(db, encounter_id) is None:
         reminder("no-follow-up", "No follow-up has been asked for.")
     for kind in await parts.visits.missing_consents(db, head.patient_id):
