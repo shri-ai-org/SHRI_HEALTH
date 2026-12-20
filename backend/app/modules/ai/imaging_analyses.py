@@ -39,7 +39,15 @@ from ..imaging.orthanc import ImageStore
 from ..imaging.repository import StudyRow
 from ..patients.service import decode_cursor, page
 from . import imaging_series
-from .imaging_jobs import FAILED, BadResult, ImagingJobs, JobResult, JobsUnavailable, Kind
+from .imaging_jobs import (
+    FAILED,
+    MODEL_FOR,
+    BadResult,
+    ImagingJobs,
+    JobResult,
+    JobsUnavailable,
+    Kind,
+)
 
 log = logging.getLogger(__name__)
 
@@ -128,13 +136,16 @@ def failed_result(reason: str) -> JobResult:
 
 
 # ------------------------------------------------------------------------------------ running
-async def create(db: AsyncSession, parts: Parts, user: CurrentUser, study_id: UUID, kind: Kind,
-                 name_patient: Callable[[UUID], None]) -> Operation:
+async def create(db: AsyncSession, parts: Parts, user: CurrentUser, study_id: UUID,
+                 asked: str, name_patient: Callable[[UUID], None]) -> Operation:
     await parts.enabled(db)
     study = await parts.study_of(db, user, study_id)
     name_patient(study.patient_id)  # x-audit patient "result", before any commit
     if study.status != "available":
         raise Conflict(code="invalid-state-transition", currentState=study.status)
+    if asked not in MODEL_FOR:  # ``ischemic``: DeepISLES (D137) isn't wired to this API yet
+        raise _unavailable()
+    kind: Kind = asked  # narrowed by the check above
     ready = await parts.analyses.precomputed(db, study.id, kind)
     if ready is not None:
         operation = await create_operation(db, OPERATION_KIND)

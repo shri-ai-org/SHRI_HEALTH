@@ -94,6 +94,10 @@ def test_run_read_and_acknowledge(as_user: Client, world: World, audited: list[A
     assert found["model"] == {"name": "TotalSegmentator cerebral_bleed", "version": "2.18.0",
                               "license": "Apache-2.0"}
     assert found["overlaySeriesUid"] == "2.25.901" and found["runtimeSeconds"] == 188
+    assert found["findingsCard"]["lines"] == [{"measure": "bleed-volume", "label": "Bleed volume",
+                                               "valueMl": 12.5, "text": "Bleed volume: 12.5 mL"}]
+    assert found["findingsCard"]["largeVesselOcclusion"] == "not-assessed"
+    assert "findingsCard" not in queued
     listed = as_user("rn").get(PATH, params={"imagingStudyId": str(world.study.id)})
     assert [a["id"] for a in listed.json()["items"]] == [str(row.id)]
     assert "nextCursor" not in listed.json()
@@ -115,7 +119,9 @@ def test_a_precomputed_and_a_failed_result(as_user: Client, world: World) -> Non
     world.runner_finishes(world.only().id, {"status": "failed", "error": "model-failed"})
     failed = as_user("md").get(f"{PATH}/{world.only().id}").json()
     assert failed["status"] == "failed" and failed["failureReason"]
-    assert "findings" not in failed
+    assert "findings" not in failed and "findingsCard" not in failed
+    mri = {**body, "kind": "ischemic"}  # accepted, and 503 until DeepISLES is wired (D137)
+    assert as_user("md").post(PATH, json=mri).status_code == 503
 
 
 def test_who_may_not(as_user: Client, world: World, monkeypatch: pytest.MonkeyPatch) -> None:

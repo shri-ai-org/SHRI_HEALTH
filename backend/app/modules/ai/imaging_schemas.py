@@ -1,5 +1,6 @@
-"""Stroke CT analysis bodies (#635 W7; contracts/openapi/modules/ai.yaml: ImagingAnalysis and its
-request). Research use only, not for diagnosis (D133)."""
+"""Stroke imaging analysis bodies (#635 W7 and Stage 3; contracts/openapi/modules/ai.yaml:
+ImagingAnalysis, its findings card and its request). Research use only, not for diagnosis
+(D133, D137)."""
 
 from __future__ import annotations
 
@@ -9,13 +10,16 @@ from uuid import UUID
 
 from ..patients.schemas import StaffRef
 from .imaging_analyses import NOTICE, Analysis, Status
+from .imaging_findings_card import CardKind, ImagingFindingsCard, findings_card
 from .imaging_jobs import Kind
 from .schemas import Closed, Out
 
 
 class ImagingAnalysisCreate(Closed):
     imaging_study_id: UUID
-    kind: Kind
+    #: ``ischemic`` (MRI, DeepISLES, D137) is accepted and answered 503 until its container is
+    #: wired, as the contract says for a kind without its model.
+    kind: CardKind
 
 
 class ImagingModel(Out):
@@ -28,6 +32,7 @@ class ImagingFindings(Out):
     bleed_volume_ml: float | None = None
     core_volume_ml: float | None = None
     at_risk_volume_ml: float | None = None
+    lesion_volume_ml: float | None = None
 
 
 class ImagingAnalysis(Out):
@@ -43,6 +48,7 @@ class ImagingAnalysis(Out):
     model: ImagingModel | None = None
     runtime_seconds: int | None = None
     findings: ImagingFindings | None = None
+    findings_card: ImagingFindingsCard | None = None
     overlay_series_uid: str | None = None
     failure_reason: str | None = None
     research_use_notice: Literal["Research use only, not for diagnosis."] = NOTICE
@@ -64,6 +70,9 @@ def as_contract(a: Analysis) -> ImagingAnalysis:
     if result is not None and result.model_name and result.model_version and result.license:
         model = ImagingModel(name=result.model_name, version=result.model_version,
                              license=result.license)
+    findings = ImagingFindings(**result.volumes) if done and result is not None else None
+    card = (findings_card(a.kind, findings, model.name if model else None)
+            if findings is not None else None)
     acknowledged_by = (StaffRef(id=a.acknowledged_by_id, display_name=a.acknowledged_by_name)
                        if a.acknowledged_by_id and a.acknowledged_by_name else None)
     return ImagingAnalysis(
@@ -72,7 +81,7 @@ def as_contract(a: Analysis) -> ImagingAnalysis:
         requested_by=StaffRef(id=a.requested_by_id, display_name=a.requested_by_name),
         completed_at=a.completed_at, model=model,
         runtime_seconds=result.runtime_seconds if result is not None else None,
-        findings=ImagingFindings(**result.volumes) if done and result is not None else None,
+        findings=findings, findings_card=card,
         overlay_series_uid=result.overlay_series_uid if done and result is not None else None,
         failure_reason=result.failure_reason
         if result is not None and a.status == "failed" else None,

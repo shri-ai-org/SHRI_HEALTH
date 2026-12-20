@@ -262,6 +262,8 @@ def test_the_checks_before_anything_runs(world: World) -> None:
         world.run(container=False)
     with pytest.raises(ServiceUnavailable):
         world.run("perfusion")  # the runner didn't say it has it
+    with pytest.raises(ServiceUnavailable):
+        world.run("ischemic")  # type: ignore[arg-type]  # MRI: not on this container (D137)
     world.store.series_of = {"2.25.1": PERFUSION}
     with pytest.raises(Conflict) as wrong:
         world.run()
