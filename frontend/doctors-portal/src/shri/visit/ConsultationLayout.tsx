@@ -14,6 +14,7 @@ import { readOverview } from '../../../shri-health/overview'
 import type { WorkspaceAccess } from '../../../shri-health/visitWorkspace'
 import { signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
 import { nextState, type VisitAction, type VisitState } from '../../../shri-health/visitState'
+import { VideoVisitPanel } from '../telehealth/VideoVisitPanel'
 import { OverviewColumn } from './OverviewColumn'
 import { PatientBar } from './PatientBar'
 
@@ -80,7 +81,13 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       )}
       <div className="grid min-h-0 flex-1 grid-cols-[360px_minmax(0,1fr)] gap-[12px] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
         <OverviewColumn patientId={ws.patient.id} />
-        <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto" aria-label="Visit">{visit}</div>
+        <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto" aria-label="Visit">
+          {/* A telehealth visit has its video panel on top of the visit (Stage 4, #720; Vimal, 7368530465). */}
+          {ws.telehealth && ws.appointment && (
+            <VideoVisitPanel appointmentId={ws.appointment.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
+          )}
+          {visit}
+        </div>
       </div>
     </div>
   )
