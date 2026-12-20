@@ -34,7 +34,7 @@ export interface OverviewResult {
   /** When the specimen was taken or the study was done. */
   effectiveAt: Timestamp;
   /**
-     * The report's FHIR status as stored (`preliminary`, `final`, `amended`, `corrected`), or `available` for a study.
+     * For a report, its FHIR status: `final`, `amended`, `corrected` or `appended` (the same reports as `listLabResults` and `listImagingReports`; never registered, partial, preliminary, cancelled or entered-in-error, D24). For a study, the study's status (for example `available`).
      * @maxLength 20
      */
   status: string;

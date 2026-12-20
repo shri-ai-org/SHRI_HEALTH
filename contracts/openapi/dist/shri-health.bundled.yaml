@@ -38314,7 +38314,7 @@ components:
         status:
           type: string
           maxLength: 20
-          description: The report's FHIR status as stored (`preliminary`, `final`, `amended`, `corrected`), or `available` for a study.
+          description: 'For a report, its FHIR status: `final`, `amended`, `corrected` or `appended` (the same reports as `listLabResults` and `listImagingReports`; never registered, partial, preliminary, cancelled or entered-in-error, D24). For a study, the study''s status (for example `available`).'
           x-phi: none
         abnormal:
           type: boolean
