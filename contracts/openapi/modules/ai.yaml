@@ -4033,7 +4033,7 @@ components:
           x-phi: none
         recordingConsentId:
           $ref: ../components/schemas/Id.yaml
-          description: "Ambient mode only, and then required: the patient's current consent for the same visit (`createRecordingConsent`). Missing, withdrawn or for another visit: `409 recording-consent-required`."
+          description: "Ambient mode only, and then required: the patient's current consent for the same visit (`createRecordingConsent`). Missing, withdrawn or for another visit: `409 consent-required` with `consentType` `ambient-recording`."
           x-phi: internal-id
     ChartSummaryCreate:
       description: 'Body to summarize a chart (inventory #111).'
