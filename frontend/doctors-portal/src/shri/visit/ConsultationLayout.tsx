@@ -1,0 +1,103 @@
+/**
+ * The Stage 2 consultation page (#635; Vimal's mock decisions 7884123226 and 7884905916): one page
+ * for the whole visit. A sticky patient bar on top, the patient overview on the left, the visit on
+ * the right; each column scrolls on its own and the page itself fits 1440×900 and 1024×768.
+ * Behind VITE_FEATURE_CONSULTATION_V2 (VisitWorkspacePage picks it); the rest of the right column
+ * (diagnoses, prescriptions, orders, instructions, follow-up, the Before signing bar) follows.
+ */
+import { Component, Suspense, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
+
+import type { OverviewInsurance } from '../../../../src/api/generated/model'
+import { clinicNow } from '../../../shri-health/format'
+import { readOverview } from '../../../shri-health/overview'
+import type { WorkspaceAccess } from '../../../shri-health/visitWorkspace'
+import { signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
+import { nextState, type VisitAction, type VisitState } from '../../../shri-health/visitState'
+import { OverviewColumn } from './OverviewColumn'
+import { PatientBar } from './PatientBar'
+
+export function ConsultationLayout({ encounterId, access, visit }: { encounterId: string; access: WorkspaceAccess; visit: ReactNode }) {
+  const ws = useVisitWorkspace(encounterId)
+  const navigate = useNavigate()
+  const [state, setState] = useState<VisitState>(ws.visitState)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [blockers, setBlockers] = useState<string[]>([])
+  const unavailable = unavailableReason(ws)
+
+  async function onAction(action: VisitAction) {
+    setNotice('')
+    if (action === 'next') return navigate('/')
+    setBusy(true)
+    const result =
+      action === 'start'
+        ? await startVisit(encounterId)
+        : action === 'wrap-up'
+          ? await wrapUpVisit(encounterId)
+          : action === 'sign'
+            ? await signAndFinishVisit(encounterId, ws.draftNote?.id)
+            : { ok: false as const, message: '' }
+    setBusy(false)
+    if (!result.ok) return setNotice(result.message)
+    if (action === 'wrap-up' && result.value && 'blockers' in result.value) setBlockers(result.value.blockers)
+    // Sign & finish returns to the schedule (Stage 2); the next patient is highlighted there.
+    if (action === 'sign') return navigate('/')
+    setState(nextState(state))
+  }
+
+  const bar = (insurance?: OverviewInsurance) => (
+    <PatientBar
+      patient={ws.patient}
+      allergies={ws.unavailable.includes('allergies') ? undefined : ws.allergies}
+      problems={ws.problems}
+      insurance={insurance}
+      roomName={ws.roomName}
+      state={state}
+      waitingSince={ws.waitingSince}
+      consultationStartedAt={ws.consultationStartedAt}
+      allowed={{ start: access.start, document: access.visit, finish: access.finish }}
+      canDraft={false}
+      now={clinicNow()}
+      busy={busy || Boolean(unavailable)}
+      onAction={(a) => void onAction(a)}
+      onDraft={() => {}}
+    />
+  )
+
+  return (
+    <div data-consultation="" className="flex h-[calc(100dvh-24px)] min-h-0 w-full flex-col gap-[12px]">
+      <WithoutOnFailure fallback={bar()}>
+        <Suspense fallback={bar()}>
+          <WithInsurance patientId={ws.patient.id} render={bar} />
+        </Suspense>
+      </WithoutOnFailure>
+      {(notice || unavailable || blockers.length > 0) && (
+        <div role="status" className="rounded-[14px] bg-sh-warn-bg px-[14px] py-[8px] text-[13px] text-sh-warn-fg">
+          {notice || unavailable}
+          {blockers.length > 0 && <ul className="list-disc pl-[18px]">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
+        </div>
+      )}
+      <div className="grid min-h-0 flex-1 grid-cols-[360px_minmax(0,1fr)] gap-[12px] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
+        <OverviewColumn patientId={ws.patient.id} />
+        <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto" aria-label="Visit">{visit}</div>
+      </div>
+    </div>
+  )
+}
+
+/** The bar's insurance chip comes from the overview read; the bar never waits for it or fails with it. */
+function WithInsurance({ patientId, render }: { patientId: string; render: (insurance?: OverviewInsurance) => ReactNode }) {
+  const r = readOverview(patientId)
+  return <>{render(r.denied ? undefined : r.overview.insurance)}</>
+}
+
+class WithoutOnFailure extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}
