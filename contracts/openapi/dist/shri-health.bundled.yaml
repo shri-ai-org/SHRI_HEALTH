@@ -4921,7 +4921,7 @@ paths:
     get:
       operationId: getPatientOverview
       summary: Load the patient overview
-      description: 'The left column of the visit page (#635 Stage 2), in one call, for a patient opened from anywhere (schedule, waiting list, search), with or without a visit: insurance status, active allergies and problems, medications (active and past, with their dates), the trends behind the sparklines (blood pressure, weight, BMI, A1c, LDL, eGFR), the past visits, the latest results and imaging, and whether the stroke flowsheet applies. **Each part keeps its own read rule** (the same as its own endpoint: `coverages:read`, `allergies:read`, `problems:read`, `medications:read`, `vitals:read`, `results:read`, `encounters:read`, `imaging-studies:read`): a part the role may not read is left out and named in `unavailable`, so the call never fails for a side permission, as `getVisitWorkspace` does. **A part built from other parts needs every rule it reads:** `strokeFlowsheet` needs both `problems:read` and `vitals:read`, because whether it applies is worked out from problems and flowsheet entries; nothing in a part may reveal a record the caller could not read on its own. Entered-in-error records are never included (D24). The open care gaps are not part of it yet: the screen reads them with `listCareGaps`. The AI chart summary is not part of it either: the screen asks for it with `createChartSummary`, behind its switch. Audited as one chart read of the patient.'
+      description: 'The left column of the visit page (#635 Stage 2), in one call, for a patient opened from anywhere (schedule, waiting list, search), with or without a visit: insurance status, active allergies and problems, medications (active and past, with their dates), the trends behind the sparklines (blood pressure, weight, BMI, A1c, LDL, eGFR), the past visits, the latest results and imaging, the open care gaps and whether the stroke flowsheet applies. **Each part keeps its own read rule** (the same as its own endpoint: `coverages:read`, `allergies:read`, `problems:read`, `medications:read`, `vitals:read`, `results:read`, `encounters:read`, `imaging-studies:read`): a part the role may not read is left out and named in `unavailable`, so the call never fails for a side permission, as `getVisitWorkspace` does. **Parts built from other parts need every rule they read:** `careGaps` follows `listCareGaps` (`problems:read`; a rule whose inputs the caller may not read is not run, and `careGapsPartial` says so), and `strokeFlowsheet` needs both `problems:read` and `vitals:read`, because whether it applies is worked out from problems and flowsheet entries; nothing in a part may reveal a record the caller could not read on its own. Entered-in-error records are never included (D24). The AI chart summary is not part of it: the screen asks for it with `createChartSummary`, behind its switch. Audited as one chart read of the patient.'
       tags:
         - patients
       x-owner: vimal
@@ -5020,6 +5020,7 @@ paths:
                     visits: []
                     visitsHasMore: false
                     results: []
+                    careGaps: []
                     strokeFlowsheet:
                       relevant: false
                     unavailable: []
@@ -38383,6 +38384,111 @@ components:
           type: boolean
           description: 'Lab and imaging reports: true once a clinician has acknowledged it.'
           x-phi: none
+    CareGapRecordRef:
+      description: A chart record a care-gap result rests on (FHIR resource type and our ID).
+      type: object
+      required:
+        - resourceType
+        - resourceId
+      properties:
+        resourceType:
+          type: string
+          pattern: ^[A-Z][A-Za-z]{2,63}$
+          maxLength: 64
+          description: '`Condition`, `Observation`, `Procedure`, `Immunization`, `Encounter` or `Patient`.'
+          x-phi: none
+        resourceId:
+          $ref: '#/components/schemas/Id'
+          description: The record's ID.
+          x-phi: internal-id
+    GuidanceSource:
+      description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care. Matches the rules'' stored `source_text` and `source_citation`.'
+      type: object
+      required:
+        - text
+        - citation
+      properties:
+        text:
+          type: string
+          maxLength: 200
+          description: The source, for example "USPSTF 2021", "CDC/ACIP 2025", "NIH (NIDDK)" or "FDA label".
+          x-phi: none
+        citation:
+          type: string
+          maxLength: 300
+          description: The recommendation, schedule or label section and its date.
+          x-phi: none
+    CareGap:
+      description: One care-gap rule that applies to the patient, with its status (D99, D127), computed on read from `admin.care_gaps()` (#484).
+      type: object
+      required:
+        - ruleId
+        - title
+        - status
+        - statusReason
+        - evidence
+        - populationEvidence
+        - source
+        - reviewStatus
+      properties:
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: The rule's code, for example `diabetes-hba1c`, `diabetes-urine-acr`, `diabetes-eye-exam`, `diabetes-foot-exam`, `influenza-vaccine`.
+          x-phi: none
+        title:
+          type: string
+          maxLength: 200
+          description: The rule's name, for example "Diabetic foot exam".
+          x-phi: none
+        status:
+          type: string
+          enum:
+            - met
+            - due
+            - overdue
+            - unknown
+          description: '`met`, `due` (within 30 days of `nextDueDate`), `overdue` (after it, or never done) or `unknown` (a matching record without a readable date, or a chart without the age or sex the rule needs).'
+          x-phi: clinical
+        statusReason:
+          type: string
+          maxLength: 500
+          description: Why, in words.
+          x-phi: clinical
+        lastDoneDate:
+          $ref: '#/components/schemas/Date'
+          description: When it was last done; absent when never.
+          x-phi: clinical
+        nextDueDate:
+          $ref: '#/components/schemas/Date'
+          description: When it is next due; absent when it was never done.
+          x-phi: clinical
+        evidence:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/CareGapRecordRef'
+          description: The records that show it done (the latest first). Empty when never done.
+          x-phi: internal-id
+        populationEvidence:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/CareGapRecordRef'
+          description: The records that make the rule apply, for example the diabetes Condition. Empty for an age-only rule.
+          x-phi: internal-id
+        source:
+          $ref: '#/components/schemas/GuidanceSource'
+          description: The public-domain source the rule follows.
+          x-phi: none
+        reviewStatus:
+          type: string
+          enum:
+            - to-be-reviewed-by-a-clinician
+            - reviewed-by-a-clinician
+          description: Whether the clinical advisors have reviewed the rule (Q38). Screens label an unreviewed rule as such.
+          x-phi: none
     OverviewFlowsheet:
       description: 'Whether the stroke flowsheet card applies to this patient (#682, #635 W17).'
       type: object
@@ -38465,6 +38571,17 @@ components:
             $ref: '#/components/schemas/OverviewResult'
           description: The latest lab reports, imaging reports and imaging studies, the newest first.
           x-phi: clinical
+        careGaps:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/CareGap'
+          description: Open care gaps from the fixed rules (D127), as `listCareGaps` returns them, under its read rule.
+          x-phi: clinical
+        careGapsPartial:
+          type: boolean
+          description: True when some care-gap rules were not run because the caller may not read their inputs (`listCareGaps`' `partial`). Absent with `careGaps`.
+          x-phi: none
         strokeFlowsheet:
           $ref: '#/components/schemas/OverviewFlowsheet'
           x-phi: clinical
@@ -38483,6 +38600,7 @@ components:
               - trends-labs
               - visits
               - results
+              - care-gaps
               - stroke-flowsheet
           description: The parts left out because the role may not read them. Empty when nothing was left out.
           x-phi: none
@@ -41719,23 +41837,6 @@ components:
         - accepted
         - rejected
         - error
-    GuidanceSource:
-      description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care. Matches the rules'' stored `source_text` and `source_citation`.'
-      type: object
-      required:
-        - text
-        - citation
-      properties:
-        text:
-          type: string
-          maxLength: 200
-          description: The source, for example "USPSTF 2021", "CDC/ACIP 2025", "NIH (NIDDK)" or "FDA label".
-          x-phi: none
-        citation:
-          type: string
-          maxLength: 300
-          description: The recommendation, schedule or label section and its date.
-          x-phi: none
     SafetyAlert:
       description: One result of a safety check. The interaction kind is reserved for the drug-interaction database (Q13), not in the demo.
       type: object
@@ -43651,94 +43752,6 @@ components:
         nextCursor:
           $ref: '#/components/schemas/Cursor'
           description: Cursor for the next page. Absent on the last page.
-          x-phi: none
-    CareGapRecordRef:
-      description: A chart record a care-gap result rests on (FHIR resource type and our ID).
-      type: object
-      required:
-        - resourceType
-        - resourceId
-      properties:
-        resourceType:
-          type: string
-          pattern: ^[A-Z][A-Za-z]{2,63}$
-          maxLength: 64
-          description: '`Condition`, `Observation`, `Procedure`, `Immunization`, `Encounter` or `Patient`.'
-          x-phi: none
-        resourceId:
-          $ref: '#/components/schemas/Id'
-          description: The record's ID.
-          x-phi: internal-id
-    CareGap:
-      description: One care-gap rule that applies to the patient, with its status (D99, D127), computed on read from `admin.care_gaps()` (#484).
-      type: object
-      required:
-        - ruleId
-        - title
-        - status
-        - statusReason
-        - evidence
-        - populationEvidence
-        - source
-        - reviewStatus
-      properties:
-        ruleId:
-          type: string
-          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
-          maxLength: 64
-          description: The rule's code, for example `diabetes-hba1c`, `diabetes-urine-acr`, `diabetes-eye-exam`, `diabetes-foot-exam`, `influenza-vaccine`.
-          x-phi: none
-        title:
-          type: string
-          maxLength: 200
-          description: The rule's name, for example "Diabetic foot exam".
-          x-phi: none
-        status:
-          type: string
-          enum:
-            - met
-            - due
-            - overdue
-            - unknown
-          description: '`met`, `due` (within 30 days of `nextDueDate`), `overdue` (after it, or never done) or `unknown` (a matching record without a readable date, or a chart without the age or sex the rule needs).'
-          x-phi: clinical
-        statusReason:
-          type: string
-          maxLength: 500
-          description: Why, in words.
-          x-phi: clinical
-        lastDoneDate:
-          $ref: '#/components/schemas/Date'
-          description: When it was last done; absent when never.
-          x-phi: clinical
-        nextDueDate:
-          $ref: '#/components/schemas/Date'
-          description: When it is next due; absent when it was never done.
-          x-phi: clinical
-        evidence:
-          type: array
-          maxItems: 20
-          items:
-            $ref: '#/components/schemas/CareGapRecordRef'
-          description: The records that show it done (the latest first). Empty when never done.
-          x-phi: internal-id
-        populationEvidence:
-          type: array
-          maxItems: 10
-          items:
-            $ref: '#/components/schemas/CareGapRecordRef'
-          description: The records that make the rule apply, for example the diabetes Condition. Empty for an age-only rule.
-          x-phi: internal-id
-        source:
-          $ref: '#/components/schemas/GuidanceSource'
-          description: The public-domain source the rule follows.
-          x-phi: none
-        reviewStatus:
-          type: string
-          enum:
-            - to-be-reviewed-by-a-clinician
-            - reviewed-by-a-clinician
-          description: Whether the clinical advisors have reviewed the rule (Q38). Screens label an unreviewed rule as such.
           x-phi: none
     CareGapList:
       description: 'The care-gap rules that apply to one patient, with their status (D127): `met` rules included, so the screen can show what is up to date.'

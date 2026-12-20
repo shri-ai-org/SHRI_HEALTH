@@ -1,6 +1,6 @@
 """The patient overview's shapes (getPatientOverview; patients.yaml PatientOverview, #635
 Stage 2). Each part reuses its own module's schema (Allergy, Problem, Medication,
-EncounterSummary). The care gaps are read with listCareGaps for now."""
+EncounterSummary, CareGap)."""
 
 from __future__ import annotations
 
@@ -10,13 +10,14 @@ from uuid import UUID
 
 from pydantic import Field
 
+from ..ai.rule_lines import CareGap
 from ..history import schemas as history_schemas
 from ..medications import schemas as medication_schemas
 from .schemas import EncounterSummary, Out
 
 TrendKind = Literal["blood-pressure", "weight", "bmi", "a1c", "ldl", "egfr"]
 OverviewPart = Literal["insurance", "allergies", "problems", "medications", "trends-vitals",
-                       "trends-labs", "visits", "results", "stroke-flowsheet"]
+                       "trends-labs", "visits", "results", "care-gaps", "stroke-flowsheet"]
 
 
 class OverviewInsurance(Out):
@@ -78,5 +79,7 @@ class PatientOverview(Out):
     visits: Annotated[list[EncounterSummary], Field(max_length=20)] | None = None
     visits_has_more: bool | None = None
     results: Annotated[list[OverviewResult], Field(max_length=10)] | None = None
+    care_gaps: Annotated[list[CareGap], Field(max_length=50)] | None = None
+    care_gaps_partial: bool | None = None
     stroke_flowsheet: OverviewFlowsheet | None = None
     unavailable: list[OverviewPart]

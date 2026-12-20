@@ -8,10 +8,10 @@ Rules:
   through its own module's service, so the module's facility scope and record rules apply
   (entered-in-error never shown, D24). A part the role may not read is left out and named in
   ``unavailable``; the call never fails for a side permission (as getVisitWorkspace).
-- **A part built from other parts needs every rule it reads:** the stroke flowsheet part needs
-  ``problems:read`` and ``vitals:read``, because whether it applies comes from problems and
-  flowsheet entries.
-- The open care gaps are not part of it yet: the screen reads them with listCareGaps.
+- **A part built from other parts needs every rule it reads:** care gaps follow listCareGaps
+  (``problems:read``, and each rule only when the caller may read its inputs, else
+  ``careGapsPartial``); the stroke flowsheet part needs ``problems:read`` and ``vitals:read``,
+  because whether it applies comes from problems and flowsheet entries.
 - Trends always come in the contract's order; a readable series with no values is present with
   no points, so the layout stays stable.
 """
@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import CurrentUser
 from app.db.timeline import LabPoint
 
+from ..ai.rule_lines import CareGapList
 from ..history import schemas as history_schemas
 from ..medications import schemas as medication_schemas
 from . import overview_schemas as ov
@@ -82,6 +83,7 @@ class Parts:
     visits: Callable[[AsyncSession, CurrentUser, UUID, int],
                      Awaitable[tuple[list[EncounterSummary], bool]]]
     results: Callable[[AsyncSession, CurrentUser, UUID, int], Awaitable[list[ov.OverviewResult]]]
+    care_gaps: Callable[[AsyncSession, CurrentUser, UUID], Awaitable[CareGapList]]
     #: The newest flowsheet entry at the user's facilities: when, and its visit.
     last_flowsheet: Callable[[AsyncSession, CurrentUser, UUID],
                              Awaitable[tuple[datetime, UUID] | None]]
@@ -180,6 +182,12 @@ async def overview(db: AsyncSession, parts: Parts, user: CurrentUser, patient_id
         out.results = await parts.results(db, user, patient_id, RESULTS)
     else:
         unavailable.append("results")
+    if user.can("problems:read"):
+        gaps = await parts.care_gaps(db, user, patient_id)
+        out.care_gaps = [g for g in gaps.gaps if g.status in ("due", "overdue")]
+        out.care_gaps_partial = gaps.partial
+    else:
+        unavailable.append("care-gaps")
     if problems is not None and user.can("vitals:read"):
         last = await parts.last_flowsheet(db, user, patient_id)
         recent = last is not None and last[0] >= now - FLOWSHEET_RECENT
