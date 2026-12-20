@@ -96,6 +96,41 @@
       "use": "The imaging viewer's DICOM store (D132): Orthanc with only its DICOMweb plugin loaded (AGPL-3.0-or-later), a separate program the API reaches over the internal network; nothing is linked.",
       "source": "https://orthanc.uclouvain.be (Orthanc GPL-3.0-or-later; DICOMweb plugin AGPL-3.0-or-later; the image has no licence label); image published 2026-11-18"
     },
+    "jitsi/web": {
+      "licence": "Apache-2.0",
+      "version": "stable-11031",
+      "digest": "sha256:2183593bbbe1b5e27c368e3737efc51915ce7742de93f594e5ca7950c864c233",
+      "use": "Video visits (D134): the Jitsi web client behind token authentication; development profile `video`.",
+      "source": "https://github.com/jitsi/docker-jitsi-meet (LICENSE, Apache-2.0); image published 2026-06-08"
+    },
+    "jitsi/prosody": {
+      "licence": "Apache-2.0",
+      "version": "stable-11031",
+      "digest": "sha256:926c508c0d9198bf9d0b6adb88ce9092461e9a79e2895fb57fe4ef5f44ff3523",
+      "use": "Video visits (D134): Jitsi's XMPP server (Prosody, MIT), which checks the API's join tokens.",
+      "source": "https://github.com/jitsi/docker-jitsi-meet (LICENSE, Apache-2.0); image published 2026-06-08"
+    },
+    "jitsi/jicofo": {
+      "licence": "Apache-2.0",
+      "version": "stable-11031",
+      "digest": "sha256:1f78fb0c0548ae5efd83a2b488df6aabbae4a70bc6f64c74395b6937b3aceb98",
+      "use": "Video visits (D134): Jitsi's conference focus.",
+      "source": "https://github.com/jitsi/docker-jitsi-meet (LICENSE, Apache-2.0); image published 2026-06-08"
+    },
+    "jitsi/jvb": {
+      "licence": "Apache-2.0",
+      "version": "stable-11031",
+      "digest": "sha256:3460de3541a8f96d007b8f2b4681ea8321cae64c17387338eabf776e73cd0f51",
+      "use": "Video visits (D134): Jitsi's video bridge (media).",
+      "source": "https://github.com/jitsi/docker-jitsi-meet (LICENSE, Apache-2.0); image published 2026-06-08"
+    },
+    "coturn/coturn": {
+      "licence": "BSD-3-Clause",
+      "version": "4.19.2-debian",
+      "digest": "sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f",
+      "use": "Video visits (D134): TURN for callers behind strict NAT; shared-secret credentials, no relay to private addresses.",
+      "source": "https://github.com/coturn/coturn (LICENSE, BSD-3-Clause); image published 2026-11-19"
+    },
     "axllent/mailpit": {
       "licence": "MIT",
       "version": "v1.33.1",

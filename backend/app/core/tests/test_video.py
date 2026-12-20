@@ -39,7 +39,7 @@ def test_a_token_opens_one_room_for_two_minutes() -> None:
     claims = _claims(answer.token)
     assert (answer.domain, answer.room_name, answer.role) == ("meet.example.invalid", room,
                                                              "moderator")
-    assert claims["iss"] == "shri-health" and claims["sub"] == "meet.example.invalid"
+    assert claims["iss"] == "shri-health" and claims["sub"] == "meet.jitsi"
     assert claims["room"] == room and claims["exp"] == int(NOW.timestamp()) + 120
     assert answer.expires_at == datetime(2025, 12, 18, 17, 2, tzinfo=UTC)
     assert claims["context"] == {"user": {"name": "Dr. Avery401 Lindqvist58", "moderator": True}}

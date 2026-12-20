@@ -159,6 +159,99 @@ services:
       timeout: 3s
       retries: 20
 
+  # ------------------------------------------------------------------ video visits (D134, W1)
+  # Our own Jitsi (Apache-2.0) with coturn (BSD-3-Clause) for callers behind strict NAT: separate
+  # programs, pinned by digest (allowed.json "images"). Opt-in: docker compose --profile video up,
+  # with the VIDEO_* and JITSI_* values in infra/compose/.env (example.env); without them the
+  # API's video routes answer 503. Rooms need a token from the API (token authentication only,
+  # no guests, no lobby bypass); no recording, transcription or Etherpad; logs at warning level
+  # and never with patient data (room names are random, the patient shows as "Patient").
+  # Local only: the web client on http://localhost:8000 (a secure context for the camera), media
+  # on 10000/udp, TURN on 3478. A real server puts the web client behind its own TLS name.
+  jitsi-web:
+    profiles: ["video"]
+    image: jitsi/web:stable-11031@sha256:2183593bbbe1b5e27c368e3737efc51915ce7742de93f594e5ca7950c864c233
+    ports:
+      - "127.0.0.1:8000:80"
+    environment: &jitsi
+      PUBLIC_URL: http://localhost:8000
+      XMPP_DOMAIN: meet.jitsi
+      XMPP_AUTH_DOMAIN: auth.meet.jitsi
+      XMPP_MUC_DOMAIN: muc.meet.jitsi
+      XMPP_INTERNAL_MUC_DOMAIN: internal-muc.meet.jitsi
+      XMPP_GUEST_DOMAIN: guest.meet.jitsi
+      XMPP_SERVER: jitsi-prosody
+      XMPP_BOSH_URL_BASE: http://jitsi-prosody:5280
+      ENABLE_AUTH: "1"
+      AUTH_TYPE: jwt
+      ENABLE_GUESTS: "0"
+      JWT_APP_ID: ${VIDEO_APP_ID:-}
+      JWT_APP_SECRET: ${VIDEO_APP_SECRET:-}
+      JWT_ACCEPTED_ISSUERS: ${VIDEO_APP_ID:-}
+      JWT_ACCEPTED_AUDIENCES: jitsi
+      JWT_ALLOW_EMPTY: "0"
+      ENABLE_RECORDING: "0"
+      ENABLE_TRANSCRIPTIONS: "0"
+      ETHERPAD_URL_BASE: ""
+      ENABLE_LETSENCRYPT: "0"
+      DISABLE_HTTPS: "1"
+      ENABLE_HTTP_REDIRECT: "0"
+      ENABLE_XMPP_WEBSOCKET: "1"
+      DISABLE_DEEP_LINKING: "true"
+      ENABLE_WELCOME_PAGE: "false"
+      ENABLE_CLOSE_PAGE: "false"
+      ENABLE_STATS_ID: "false"
+      DISABLE_THIRD_PARTY_REQUESTS: "true"
+      JICOFO_AUTH_PASSWORD: ${JITSI_JICOFO_PASSWORD:-}
+      JVB_AUTH_PASSWORD: ${JITSI_JVB_PASSWORD:-}
+      TURN_CREDENTIALS: ${JITSI_TURN_SECRET:-}
+      TURN_HOST: localhost
+      TURN_PORT: "3478"
+      TURN_TRANSPORT: udp
+      LOG_LEVEL: warn
+      TZ: UTC
+    depends_on:
+      - jitsi-prosody
+
+  jitsi-prosody:
+    profiles: ["video"]
+    image: jitsi/prosody:stable-11031@sha256:926c508c0d9198bf9d0b6adb88ce9092461e9a79e2895fb57fe4ef5f44ff3523
+    expose: ["5222", "5280"]
+    # Refuses to start without the token key: rooms are opened by the API's tokens only.
+    entrypoint: ["/bin/sh", "-c", "[ -n \"$$JWT_APP_SECRET\" ] || { echo 'VIDEO_APP_SECRET is not set' >&2; exit 1; }; exec /init"]
+    environment: *jitsi
+
+  jitsi-jicofo:
+    profiles: ["video"]
+    image: jitsi/jicofo:stable-11031@sha256:1f78fb0c0548ae5efd83a2b488df6aabbae4a70bc6f64c74395b6937b3aceb98
+    environment: *jitsi
+    depends_on:
+      - jitsi-prosody
+
+  jitsi-jvb:
+    profiles: ["video"]
+    image: jitsi/jvb:stable-11031@sha256:3460de3541a8f96d007b8f2b4681ea8321cae64c17387338eabf776e73cd0f51
+    ports:
+      - "127.0.0.1:10000:10000/udp"
+    environment:
+      <<: *jitsi
+      JVB_ADVERTISE_IPS: 127.0.0.1
+      JVB_DISABLE_STUN: "true"
+    depends_on:
+      - jitsi-prosody
+
+  coturn:
+    # TURN for the video client. Time-limited credentials from the shared secret only; relaying
+    # to private and loopback addresses is refused, so the relay can't reach our own network.
+    profiles: ["video"]
+    image: coturn/coturn:4.19.2-debian@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f
+    ports:
+      - "127.0.0.1:3478:3478/udp"
+      - "127.0.0.1:3478:3478/tcp"
+    entrypoint: ["/bin/sh", "-c", "[ -n \"$$TURN_SECRET\" ] || { echo 'JITSI_TURN_SECRET is not set' >&2; exit 1; }; exec turnserver --no-cli --no-tls --no-dtls --fingerprint --use-auth-secret --static-auth-secret=\"$$TURN_SECRET\" --realm=meet.jitsi --listening-port=3478 --min-port=49160 --max-port=49200 --no-multicast-peers --no-loopback-peers --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255 --simple-log --log-file=stdout"]
+    environment:
+      TURN_SECRET: ${JITSI_TURN_SECRET:-}
+
   api:
     build:
       context: ../../backend
@@ -223,6 +316,10 @@ services:
       ORTHANC_URL: ${ORTHANC_URL:-}
       ORTHANC_USERNAME: ${ORTHANC_URL:+shri-api}
       ORTHANC_PASSWORD: ${ORTHANC_URL:+${ORTHANC_PASSWORD:-}}
+      # Video visits (D134): all three, or none (503). See jitsi-web above.
+      VIDEO_DOMAIN: ${VIDEO_DOMAIN:-}
+      VIDEO_APP_ID: ${VIDEO_APP_ID:-}
+      VIDEO_APP_SECRET: ${VIDEO_APP_SECRET:-}
     volumes:
       - filestore:/var/lib/shri/files
     depends_on:
