@@ -59,6 +59,7 @@ class Database:
     def __init__(self, settings: Settings, url: SecretStr | None = None) -> None:
         """The API's database (DATABASE_URL, shri_app), or another role's when `url` is given
         (PUBLIC_DATABASE_URL, shri_public)."""
+        self.settings = settings
         url = url or settings.database_url
         if url is None:
             raise RuntimeError("DATABASE_URL is not configured")
