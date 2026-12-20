@@ -97,10 +97,45 @@ def initials(given: str, family: str) -> str:
     return ("".join(letters).upper() or "?")[:4]
 
 
+# ------------------------------------------------------------------------- booking scope
+#: D138 (1a), the contract's ``x-facility-scope: clinic``: a user who may book (the front desk
+#: and ADM) books at any active facility of their own clinic, under that facility's own rules.
+#: Everyone else keeps to their own facilities. The clinic boundary is row-level security: another
+#: clinic's facility is never found (404).
+BOOKS_ANYWHERE = "appointments:create"
+
+
+def books_clinic_wide(user: CurrentUser) -> bool:
+    return user.can(BOOKS_ANYWHERE)
+
+
+async def booking_facility(db: AsyncSession, ref: PracticeSetupReads, user: CurrentUser,
+                           facility_id: UUID) -> FacilityRow:
+    """A facility to book at, or to list free times, rooms or providers of: any active
+    facility of the clinic for a user who may book, otherwise one of the user's (404)."""
+    if not books_clinic_wide(user):
+        require_facility(user, facility_id)
+    found = await ref.facilities(db, [facility_id])
+    if not found:
+        raise NotFound()
+    return found[0]
+
+
+async def booking_scope(db: AsyncSession, ref: PracticeSetupReads, user: CurrentUser,
+                        facility_id: UUID | None = None) -> frozenset[UUID]:
+    """The facilities a booking list covers: the one asked for (checked), or every facility
+    the user may book at."""
+    if facility_id is not None:
+        return frozenset({(await booking_facility(db, ref, user, facility_id)).id})
+    if not books_clinic_wide(user):
+        return facility_scope(user)
+    return frozenset(f.id for f in await ref.facilities(db))
+
+
 # ------------------------------------------------------------------------- reference reads
 async def bookable_facilities(db: AsyncSession, ref: PracticeSetupReads, user: CurrentUser
                               ) -> list[schemas.BookableFacility]:
-    rows = await ref.facilities(db, facility_scope(user))
+    rows = await ref.facilities(db, None if books_clinic_wide(user) else facility_scope(user))
     return [schemas.BookableFacility(id=f.id, code=f.code, name=f.name, time_zone=f.time_zone)
             for f in rows]
 
@@ -116,7 +151,7 @@ async def facility(db: AsyncSession, ref: PracticeSetupReads, user: CurrentUser,
 
 async def bookable_locations(db: AsyncSession, ref: PracticeSetupReads, user: CurrentUser,
                              facility_id: UUID | None) -> list[schemas.BookableLocation]:
-    rows = await ref.locations(db, facility_scope(user, facility_id))
+    rows = await ref.locations(db, await booking_scope(db, ref, user, facility_id))
     return [schemas.BookableLocation(
         id=loc.id, facility_id=loc.facility_id, name=loc.name,
         physical_type=loc.physical_type if loc.physical_type in ("bu", "wi", "lvl", "ro")
@@ -125,7 +160,7 @@ async def bookable_locations(db: AsyncSession, ref: PracticeSetupReads, user: Cu
 
 async def bookable_providers(db: AsyncSession, ref: PracticeSetupReads, user: CurrentUser,
                              facility_id: UUID | None) -> list[schemas.BookableProvider]:
-    scope = facility_scope(user, facility_id)
+    scope = await booking_scope(db, ref, user, facility_id)
     rows = await ref.providers(db, scope)
     return [schemas.BookableProvider(
         id=p.id, display_name=p.display_name,
@@ -151,7 +186,7 @@ async def free_times(db: AsyncSession, ref: PracticeSetupReads, user: CurrentUse
                      facility_id: UUID, day: date, provider_id: UUID | None,
                      appointment_type_id: UUID | None, now: datetime
                      ) -> tuple[FacilityRow, list[schemas.Slot]]:
-    return await free_times_at(db, ref, await facility(db, ref, user, facility_id), day,
+    return await free_times_at(db, ref, await booking_facility(db, ref, user, facility_id), day,
                                provider_id, appointment_type_id, now)
 
 
@@ -187,10 +222,11 @@ async def _validated(db: AsyncSession, ref: PracticeSetupReads, user: CurrentUse
                      minutes: int | None, overbook: bool, same_day_add_on: bool,
                      now: datetime, prefix: str = "", rescheduling: UUID | None = None
                      ) -> tuple[FacilityRow, AppointmentTypeRow, repo.NewAppointment]:
-    """The booking rules (plan §2.2), shared by book and reschedule. ``rescheduling`` is the
-    appointment being replaced: it doesn't count against the type's overbook limit."""
+    """The booking rules (plan §2.2), shared by book and reschedule, at any facility the user
+    may book at (D138 (1a)). ``rescheduling`` is the appointment being replaced: it doesn't count
+    against the type's overbook limit."""
     return await validated_at(
-        db, ref, await facility(db, ref, user, facility_id), patient_id=patient_id,
+        db, ref, await booking_facility(db, ref, user, facility_id), patient_id=patient_id,
         provider_id=provider_id, location_id=location_id, type_id=type_id, start=start,
         minutes=minutes, overbook=overbook, same_day_add_on=same_day_add_on, now=now,
         prefix=prefix, rescheduling=rescheduling)
@@ -300,7 +336,8 @@ async def reschedule(db: AsyncSession, ref: PracticeSetupReads, user: CurrentUse
                      appointment_id: UUID, body: schemas.RescheduleRequest, now: datetime
                      ) -> UUID:
     """D61: the old appointment is cancelled with the reason and the new one booked under the
-    booking rules, with rescheduledFromId, in one transaction."""
+    booking rules, with rescheduledFromId, in one transaction. The old one must be at one of the
+    user's facilities; the new one may be anywhere the user may book (D138 (1a))."""
     require_facility(user, (await repo.get(db, appointment_id)).facility_id)
     row = await repo.locked(db, appointment_id)
     old = await repo.get(db, appointment_id)  # read under the lock, so no edit is lost
@@ -471,6 +508,15 @@ async def one(db: AsyncSession, user: CurrentUser, appointment_id: UUID
               ) -> tuple[schemas.Appointment, int]:
     row = await repo.get(db, appointment_id)
     require_facility(user, row.facility_id)  # another facility's appointment: 404
+    return (await appointments_out(db, user, [row]))[0], row.version
+
+
+async def booked(db: AsyncSession, user: CurrentUser, appointment_id: UUID
+                 ) -> tuple[schemas.Appointment, int]:
+    """The answer to a booking or reschedule the user has just made. It may be at any
+    facility the user may book at (D138 (1a)), which the booking itself checked; reading it
+    again later keeps to the user's own facilities (``one``)."""
+    row = await repo.get(db, appointment_id)
     return (await appointments_out(db, user, [row]))[0], row.version
 
 
