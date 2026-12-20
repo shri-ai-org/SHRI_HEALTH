@@ -512,6 +512,8 @@ class HistorySearchTranslation(Out):
     unmapped: list[HistorySearchUnmapped]
     corrections: list[HistorySearchCorrection] = []
     suggestions: list[HistorySearchSuggestion] = []
+    #: Two or three questions that work, when part of the text couldn't be searched (#635 0.1).
+    suggested_questions: list[str] = []
     ai_generated: Literal[True] = True
     generated_by: AiGeneratedBy
     created_at: datetime

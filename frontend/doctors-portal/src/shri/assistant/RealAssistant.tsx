@@ -326,8 +326,8 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
           mic="flag"
           value={text}
           onChange={(v) => setText(v)}
-          placeholder={turns.length > 0 ? 'Ask a follow-up…' : 'Ask about this chart…'}
-          typedPlaceholder={turns.length > 0 ? 'Ask a follow-up…' : 'Ask about this chart…'}
+          placeholder={turns.length > 0 ? 'Ask a follow-up…' : dashboard ? 'Ask about your patients…' : 'Ask about this chart…'}
+          typedPlaceholder={turns.length > 0 ? 'Ask a follow-up…' : dashboard ? 'Ask about your patients…' : 'Ask about this chart…'}
           className="min-w-0 flex-1"
           boxClassName="min-h-[64px] resize-none"
         />
