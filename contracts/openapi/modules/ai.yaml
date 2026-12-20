@@ -2560,17 +2560,18 @@ paths:
       x-storage: clinical
       x-release: P1
       operationId: createImagingAnalysis
-      summary: Run a stroke CT analysis
+      summary: Run a stroke imaging analysis
       description: '"Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and
-        gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. **Research
-        use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`);
-        nothing is written to the chart, a note or an order. The models run only in the separate `shri-imaging-ai` container
-        (CPU, one job at a time); the job is queued and `Location` points to its operation. On the demo host a case that takes
-        over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is
-        in place, and the screen then labels it "Precomputed", never as a live run. Every run is audited (`ai`). Governed
-        by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the
-        screens hide the action and the results from it. Without the container, or without its model for the `kind` asked
-        for, `503`.'
+        gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. On a
+        brain MRI, `ischemic` outlines an ischemic stroke lesion from its diffusion series and gives its volume in mL (DeepISLES,
+        D137; #635 Stage 3). **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges
+        it (`acknowledgeImagingAnalysis`); nothing is written to the chart, a note or an order. The CT models run only in
+        the separate `shri-imaging-ai` container and the MRI model only in `shri-deepisles` (CPU, one imaging job at a time
+        on a host); the job is queued and `Location` points to its operation. On the demo host a case that takes over 10 minutes
+        uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is in place, and the
+        screen then labels it "Precomputed", never as a live run. Every run is audited (`ai`). Governed by the `imaging-analysis`
+        switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the screens hide the action and
+        the results from it. Without the container, or without its model for the `kind` asked for, `503`.'
       x-permission: imaging-analyses:create
       x-audit:
         action: C
@@ -2641,8 +2642,9 @@ paths:
           description: 404. `not-found` (no such imaging study in this clinic or the user's facilities).
         "409":
           $ref: ../components/responses/Conflict.yaml
-          description: 409. `invalid-state-transition` (the study isn't a head CT, or `perfusion` on a study without a perfusion
-            series); `feature-disabled` (the research imaging feature is off for the clinic); `idempotency-request-in-progress`
+          description: 409. `invalid-state-transition` (`bleed` or `perfusion` on a study that isn't a head CT, `perfusion`
+            on a study without a perfusion series, or `ischemic` on a study without a brain MRI's diffusion series, DWI and
+            ADC); `feature-disabled` (the research imaging feature is off for the clinic); `idempotency-request-in-progress`
             (a request with this Idempotency-Key is still running).
         "422":
           $ref: ../components/responses/UnprocessableContent.yaml
@@ -2722,6 +2724,19 @@ paths:
                       runtimeSeconds: 913
                       findings:
                         bleedVolumeMl: 0
+                      findingsCard:
+                        template: ct-bleed-1
+                        title: "Shri AI Stroke Pathway: CT bleed"
+                        lines:
+                        - measure: bleed-volume
+                          label: Bleed volume
+                          valueMl: 0
+                          text: "Bleed volume: 0.0 mL"
+                        largeVesselOcclusion: not-assessed
+                        limits:
+                        - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
+                        credits:
+                        - "Bleed segmentation: TotalSegmentator, open source"
                       researchUseNotice: Research use only, not for diagnosis.
         "400":
           $ref: ../components/responses/BadRequest.yaml
@@ -2752,9 +2767,10 @@ paths:
       x-storage: clinical
       x-release: P1
       operationId: getImagingAnalysis
-      summary: Get a stroke CT analysis
-      description: One stroke CT analysis with its provenance (model, version, license, runtime), its findings, the viewer
-        overlay and the research-use notice (D133). Not shown to a role `imaging-analysis` is switched off for (D125).
+      summary: Get a stroke imaging analysis
+      description: One stroke imaging analysis with its provenance (model, version, license, runtime), its findings and findings
+        card, the viewer overlay and the research-use notice (D133, D137). Not shown to a role `imaging-analysis` is switched
+        off for (D125).
       x-permission: imaging-analyses:read
       x-audit:
         action: R
@@ -2802,6 +2818,19 @@ paths:
                     runtimeSeconds: 913
                     findings:
                       bleedVolumeMl: 0
+                    findingsCard:
+                      template: ct-bleed-1
+                      title: "Shri AI Stroke Pathway: CT bleed"
+                      lines:
+                      - measure: bleed-volume
+                        label: Bleed volume
+                        valueMl: 0
+                        text: "Bleed volume: 0.0 mL"
+                      largeVesselOcclusion: not-assessed
+                      limits:
+                      - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
+                      credits:
+                      - "Bleed segmentation: TotalSegmentator, open source"
                     researchUseNotice: Research use only, not for diagnosis.
         "401":
           $ref: ../components/responses/Unauthorized.yaml
@@ -2889,6 +2918,19 @@ paths:
                     runtimeSeconds: 913
                     findings:
                       bleedVolumeMl: 0
+                    findingsCard:
+                      template: ct-bleed-1
+                      title: "Shri AI Stroke Pathway: CT bleed"
+                      lines:
+                      - measure: bleed-volume
+                        label: Bleed volume
+                        valueMl: 0
+                        text: "Bleed volume: 0.0 mL"
+                      largeVesselOcclusion: not-assessed
+                      limits:
+                      - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
+                      credits:
+                      - "Bleed segmentation: TotalSegmentator, open source"
                     researchUseNotice: Research use only, not for diagnosis.
                     acknowledgedAt: 2026-12-18T17:31:00Z
                     acknowledgedBy: *a5
@@ -5581,11 +5623,12 @@ components:
           description: Why it was rejected. Required for `rejected`; not allowed otherwise.
           x-phi: clinical
     ImagingAnalysisKind:
-      description: What a stroke CT analysis computes (D133).
+      description: What a stroke imaging analysis computes (D133 for CT, D137 for MRI).
       type: string
       enum:
       - bleed
       - perfusion
+      - ischemic
     ImagingAnalysisCreate:
       description: A stroke CT analysis request (D133).
       type: object
@@ -5596,13 +5639,13 @@ components:
       properties:
         imagingStudyId:
           $ref: ../components/schemas/Id.yaml
-          description: The head CT study (D132).
+          description: "The study: a head CT for `bleed` and `perfusion`, a brain MRI for `ischemic` (D132)."
           x-phi: internal-id
         kind:
           $ref: "#/components/schemas/ImagingAnalysisKind"
           x-phi: none
     ImagingAnalysis:
-      description: "A stroke CT analysis (D133): research use only, not for diagnosis."
+      description: "A stroke imaging analysis (D133, D137): research use only, not for diagnosis."
       type: object
       required:
       - id
@@ -5715,6 +5758,17 @@ components:
               maximum: 5000
               description: At-risk tissue volume (perfusion).
               x-phi: clinical
+            lesionVolumeMl:
+              type: number
+              format: double
+              minimum: 0
+              maximum: 5000
+              description: Ischemic lesion volume (ischemic).
+              x-phi: clinical
+        findingsCard:
+          $ref: "#/components/schemas/ImagingFindingsCard"
+          description: The findings card; absent until it succeeds.
+          x-phi: clinical
         overlaySeriesUid:
           type: string
           maxLength: 64
@@ -5739,6 +5793,100 @@ components:
           $ref: ./inbox.yaml#/components/schemas/StaffRef
           description: Who acknowledged it.
           x-phi: none
+    ImagingFindingsCard:
+      description: "The findings card (#635 Stage 3): one fixed template per model, filled only with the values the model measured. Nothing is inferred, ranked or summarized, and no AI text is added; the screen shows the lines as they are, under the research-use notice (D133, D137)."
+      type: object
+      additionalProperties: false
+      required:
+      - template
+      - title
+      - lines
+      - largeVesselOcclusion
+      - limits
+      - credits
+      properties:
+        template:
+          type: string
+          enum:
+          - ct-bleed-1
+          - ct-perfusion-1
+          - mri-ischemic-1
+          description: The fixed template and its version; any change to a template's wording is a new version.
+          x-phi: none
+        title:
+          type: string
+          maxLength: 120
+          description: The card's title, from the template.
+          x-phi: none
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/ImagingFindingsLine"
+          description: One line per measured value, in the template's order.
+          x-phi: clinical
+        largeVesselOcclusion:
+          type: string
+          enum:
+          - not-assessed
+          description: 'Always `not-assessed`: no angiography model exists (D133 keeps CT angiography a feasibility note).
+            The screen shows "Large vessel occlusion: not assessed".'
+          x-phi: none
+        limits:
+          type: array
+          maxItems: 4
+          items:
+            type: string
+            maxLength: 300
+          description: The template's fixed statements of what the model may miss (for the bleed models, the limits the W12
+            validation found).
+          x-phi: none
+        credits:
+          type: array
+          maxItems: 3
+          items:
+            type: string
+            maxLength: 200
+          description: The credit lines shown with the model's output (for DeepISLES, "Lesion segmentation powered by DeepISLES,
+            open source").
+          x-phi: none
+    ImagingFindingsLine:
+      description: One measured value on a findings card.
+      type: object
+      additionalProperties: false
+      required:
+      - measure
+      - label
+      - valueMl
+      - text
+      properties:
+        measure:
+          type: string
+          enum:
+          - bleed-volume
+          - core-volume
+          - at-risk-volume
+          - lesion-volume
+          description: What was measured; the same value as in `findings`.
+          x-phi: none
+        label:
+          type: string
+          maxLength: 60
+          description: The template's label.
+          x-phi: none
+        valueMl:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5000
+          description: The measured volume in mL.
+          x-phi: clinical
+        text:
+          type: string
+          maxLength: 120
+          description: The line as shown, from the template, the volume to one decimal place.
+          x-phi: clinical
     ImagingAnalysisList:
       description: One page of a study's analyses, newest first.
       type: object
