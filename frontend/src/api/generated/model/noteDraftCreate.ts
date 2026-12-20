@@ -37,6 +37,6 @@ export interface NoteDraftCreate {
   includeChartHistory?: boolean;
   /** `dictation`: the clinician dictated or typed the visit. `ambient`: the text is the visit's conversation as listened to (#635 Stage 2); it then needs `recordingConsentId`, fills the note's sections and the patient instructions, and suggests diagnoses, prescriptions, orders and a follow-up interval (`listAmbientSuggestions`). It never signs anything. */
   mode?: NoteDraftCreateMode;
-  /** Ambient mode only, and then required: the patient's current consent for the same visit (`createRecordingConsent`). Missing, withdrawn or for another visit: `409 recording-consent-required`. */
+  /** Ambient mode only, and then required: the patient's current consent for the same visit (`createRecordingConsent`). Missing, withdrawn or for another visit: `409 consent-required` with `consentType` `ambient-recording`. */
   recordingConsentId?: Id;
 }
