@@ -11,6 +11,7 @@
     ai           the Claude API key (from OpenBao)
     email        the partner worker's email: Brevo's key (OpenBao only), the team allowlist, Mailpit
     password_help  demo-only "Forgot password?" (D123) and its staff-realm service account
+    video        video visits on our own Jitsi (D134): host, issuer and the token key
 
 They combine into one Settings object with the same environment variable names, defaults and
 validation as before the split; `app.core.config` re-exports it, so imports don't change.
@@ -39,13 +40,14 @@ from app.core.settings.outbox import OutboxFields
 from app.core.settings.password_help import PasswordHelpFields
 from app.core.settings.portal import PortalFields
 from app.core.settings.public_form import PublicFormFields
+from app.core.settings.video import VideoFields
 
 __all__ = ["AuthMode", "Environment", "OpenBaoSource", "Settings", "get_settings"]
 
 
 class Settings(BaseFields, AuthFields, PortalFields, OpenBaoFields, PublicFormFields,
                OutboxFields, EventsFields, FilesFields, AiFields, EmailFields,
-               PasswordHelpFields):
+               PasswordHelpFields, VideoFields):
     model_config = SettingsConfigDict(env_file=None, extra="ignore", case_sensitive=False)
 
     @model_validator(mode="after")
