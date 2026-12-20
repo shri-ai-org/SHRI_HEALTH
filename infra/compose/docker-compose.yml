@@ -173,6 +173,9 @@ services:
     image: jitsi/web:stable-11031@sha256:2183593bbbe1b5e27c368e3737efc51915ce7742de93f594e5ca7950c864c233
     ports:
       - "127.0.0.1:8000:80"
+    volumes:
+      # No access log and only critical errors: join parameters never reach a log (D105).
+      - ./jitsi/no-query-logs.conf:/config/nginx-custom/no-query-logs.conf:ro
     environment: &jitsi
       PUBLIC_URL: http://localhost:8000
       XMPP_DOMAIN: meet.jitsi
