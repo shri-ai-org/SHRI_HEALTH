@@ -8,9 +8,9 @@
   ``notes_service.signing_errors`` and ``closing_errors``, the rules Sign & finish runs, so the
   list never disagrees with it.
 - **signAndFinishEncounter**: books the revisit when asked (D136), signs the note (D8) and closes
-  the visit (D73), all or nothing. Signing the visit's prescriptions and orders with it (#635
-  Stage 2) waits for the medications and orders services to sign inside this transaction: until
-  then a non-empty ``prescriptions`` or ``orders`` is refused before anything is written.
+  the visit (D73), all or nothing, and signs and sends the visit's listed draft prescriptions and
+  orders with it (#635 Stage 2) through the medications and orders services'
+  ``sign_and_send_for_visit`` (#714), under their own rules (D97, D99, D110) and permissions.
 - **bookFollowUp** (D136): the attending clinician books the revisit of their own visit, with the
   visit's provider at the visit's facility, under scheduling's own booking rules.
 - **listFollowUpSlots** (#635 Stage 2): the same callers' free times for that revisit, from the
@@ -24,9 +24,10 @@ it is read again).
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -453,21 +454,39 @@ async def book_follow_up(db: AsyncSession, parts: Parts, check: ChartCheck,
 
 
 # ------------------------------------------------------------------------------ sign & finish
+#: One kind of draft's ``sign_and_send_for_visit`` (the medications and orders services, #714),
+#: bound to its module's repository and partner: (db, user, encounter, patient, items) → the
+#: signed records as the contract shows them, in the caller's transaction (no commit).
+SignDrafts = Callable[[AsyncSession, CurrentUser, UUID, UUID, Sequence[ws.SignAndFinishItem]],
+                      Awaitable[list[Any]]]
+
+
+@dataclass(frozen=True)
+class Signers:
+    prescriptions: SignDrafts
+    orders: SignDrafts
+
+
+#: Each list needs its own sign-and-send permission as well (the contract's SignAndFinish).
+DRAFT_PERMISSIONS = (("prescriptions", "prescriptions:sign-and-send", "prescriptions"),
+                     ("orders", "orders:sign-and-send", "orders"))
+
+
 async def sign_and_finish(db: AsyncSession, parts: Parts, check: ChartCheck, store: FhirStore,
                           ref: PracticeSetupReads, user: CurrentUser, encounter_id: UUID,
                           body: ws.SignAndFinish, if_match: str | None, now: datetime,
-                          name_patient: NamePatient) -> Versioned[ws.SignAndFinishResult]:
+                          name_patient: NamePatient, *, signers: Signers
+                          ) -> Versioned[ws.SignAndFinishResult]:
     """One transaction. The booking goes first, because it takes the patient's and the provider's
-    locks before the encounter's, as ``POST /appointments`` does; nothing is kept if the signing
-    or the closing then refuses."""
+    locks before the encounter's, as ``POST /appointments`` does; the visit's draft prescriptions
+    and orders are signed once the encounter is locked (encounter, then drafts, #714). Nothing is
+    kept if the signing, the drafts or the closing then refuse."""
     head = await readable(db, parts.encounters, check, user, encounter_id)
     if not user.can("encounters:close"):
         raise Forbidden("Your role does not finish a visit", code="permission-denied")
-    not_yet = [field_error("body", f"/{name}", "not-allowed-value")
-               for name, items in (("prescriptions", body.prescriptions), ("orders", body.orders))
-               if items]
-    if not_yet:  # not signed here yet (NOTE_FOR_THULASI, #635 Stage 2)
-        raise business_rule(not_yet)
+    for field, permission, what in DRAFT_PERMISSIONS:
+        if getattr(body, field) and not user.can(permission):
+            raise Forbidden(f"Your role does not sign and send {what}", code="permission-denied")
     note = await parts.notes.head(db, body.note_id)
     if note is None or note.encounter_id != encounter_id:
         raise business_rule([field_error("body", "/noteId", "invalid-reference")])
@@ -495,6 +514,11 @@ async def sign_and_finish(db: AsyncSession, parts: Parts, check: ChartCheck, sto
     locked = await parts.encounters.head(db, encounter_id, lock=True)
     if locked.status != "in-progress":
         raise _state(locked.status)
+    # Each refusal names its draft (recordId, pointers under /prescriptions/{i} or /orders/{i});
+    # the request then rolls back, so nothing here is kept.
+    prescriptions = await signers.prescriptions(db, user, encounter_id, head.patient_id,
+                                                body.prescriptions or [])
+    orders = await signers.orders(db, user, encounter_id, head.patient_id, body.orders or [])
     left = await notes_service.closing_errors(db, parts.notes, parts.diagnoses, locked)
     if left:  # changed since the first check
         raise Conflict("Settle these before signing", code="invalid-state-transition",
@@ -510,4 +534,5 @@ async def sign_and_finish(db: AsyncSession, parts: Parts, check: ChartCheck, sto
         encounter=finished.value, note=(await parts.notes.get(db, body.note_id)).value,
         follow_up=finished.value.follow_up,
         next_patient=(ws.NextPatient(appointment_id=waiting[0], patient_id=waiting[1])
-                      if waiting else None)), finished.version)
+                      if waiting else None),
+        prescriptions=prescriptions or None, orders=orders or None), finished.version)
