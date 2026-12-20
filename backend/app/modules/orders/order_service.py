@@ -143,8 +143,19 @@ async def list_tests(db: AsyncSession, repo: OrderRepository, *, query: str | No
 # ------------------------------------------------------------------------------- reading
 async def readable(db: AsyncSession, repo: OrderRepository, check: ChartCheck,
                    user: CurrentUser, order_id: UUID) -> OrderRow:
-    """404 for another clinic's order or one written in a visit at a facility not the user's;
-    403 for a restricted chart without a grant or care-team membership (D37)."""
+    """For reads: 404 for another clinic's order; 403 for a chart the user may not open (core's
+    check: D37, D138). Written at any facility of the clinic, it is shown (D138 (2))."""
+    row = await repo.order(db, order_id)
+    if row is None:
+        raise NotFound()
+    await check(db, user, row.patient_id)
+    return row
+
+
+async def writable(db: AsyncSession, repo: OrderRepository, check: ChartCheck,
+                   user: CurrentUser, order_id: UUID) -> OrderRow:
+    """For changes: as ``readable``, and 404 for one written in a visit at a facility not the
+    user's, since writes stay with the user's own facilities (D138 (2a))."""
     row = await repo.order(db, order_id)
     if row is None:
         raise NotFound()
@@ -159,11 +170,10 @@ async def list_orders(db: AsyncSession, repo: OrderRepository, check: ChartCheck
                       ) -> schemas.OrderList:
     offset = decode_cursor(cursor)
     await check(db, user, patient_id)
-    if encounter_id is not None:
+    if encounter_id is not None:  # a read: a visit at any facility of the clinic (D138 (2))
         visit = await repo.encounter(db, encounter_id)
         if visit is None:
             raise NotFound()
-        require_facility(user, visit.facility_id)
     found = await repo.orders(db, patient_id, encounter_id=encounter_id, tracking=tracking,
                               limit=limit + 1, offset=offset)
     return schemas.OrderList(
