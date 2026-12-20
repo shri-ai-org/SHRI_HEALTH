@@ -4,15 +4,16 @@ operationId; the permission (`require`) is the first dependency. Every route che
 and the restricted chart first (D37) and names the patient for core's audit.
 
 **Waiting for core:** ``follow-ups:book`` (D136) isn't in core's permission catalogue yet, and
-``require()`` refuses an unknown name at import, so ``bookFollowUp`` is mounted only once core
-knows it (as api.py does for T50's), and Sign & finish refuses a ``followUp`` until then.
+``require()`` refuses an unknown name at import, so ``bookFollowUp`` and ``listFollowUpSlots``
+are mounted only once core knows it (as api.py does for T50's), and Sign & finish refuses a
+``followUp`` until then.
 """
 
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import CurrentUser, require
@@ -29,7 +30,19 @@ from ..scheduling.reference import PracticeSetupReads, reference
 from . import service
 from . import workspace_schemas as ws
 from . import workspace_service as wservice
-from .api import DB, ENCOUNTER, Audit, Check, EncounterId, IfMatch, Repo, Rooms, Store
+from .api import (
+    DB,
+    ENCOUNTER,
+    Audit,
+    Check,
+    Cursor,
+    EncounterId,
+    IfMatch,
+    Limit,
+    Repo,
+    Rooms,
+    Store,
+)
 from .diagnoses_api import DRepo
 from .notes_api import NRepo, _named
 from .workspace_repository import SqlWorkspaceRepository, WorkspaceRepository
@@ -134,27 +147,46 @@ async def sign_and_finish_encounter(
     return done.value
 
 
-PENDING_PERMISSIONS = {"bookFollowUp": wservice.BOOK_FOLLOW_UP}
+PENDING_PERMISSIONS = {"bookFollowUp": wservice.BOOK_FOLLOW_UP,
+                       "listFollowUpSlots": wservice.BOOK_FOLLOW_UP}
 
 
 def mount_pending_routes(target: APIRouter, exclude: frozenset[str] = frozenset()
                          ) -> frozenset[str]:
-    """Adds ``bookFollowUp`` once core knows its permission; returns what was mounted."""
-    if "bookFollowUp" in exclude or not is_known_permission(wservice.BOOK_FOLLOW_UP):
-        return frozenset()
+    """Adds ``bookFollowUp`` and ``listFollowUpSlots`` once core knows their permission; returns
+    what was mounted."""
+    mounted = frozenset(operation for operation, permission in PENDING_PERMISSIONS.items()
+                        if operation not in exclude and is_known_permission(permission))
 
-    @target.post(ENCOUNTER + "/follow-up/book", operation_id="bookFollowUp",
-                 status_code=status.HTTP_201_CREATED, response_model=ws.FollowUpBooked,
-                 response_model_exclude_none=True)
-    async def book_follow_up(
-        user: Annotated[CurrentUser, Depends(require(wservice.BOOK_FOLLOW_UP))],
-        encounter_id: EncounterId, body: ws.FollowUpBooking, request: Request, db: DB,
-        parts: Parts, check: Check, ref: Ref, audit: Audit,
-    ) -> ws.FollowUpBooked:
-        return await wservice.book_follow_up(db, parts, check, ref, user, encounter_id, body,
-                                             _now(), _named(request, audit))
+    if "bookFollowUp" in mounted:
+        @target.post(ENCOUNTER + "/follow-up/book", operation_id="bookFollowUp",
+                     status_code=status.HTTP_201_CREATED, response_model=ws.FollowUpBooked,
+                     response_model_exclude_none=True)
+        async def book_follow_up(
+            user: Annotated[CurrentUser, Depends(require(wservice.BOOK_FOLLOW_UP))],
+            encounter_id: EncounterId, body: ws.FollowUpBooking, request: Request, db: DB,
+            parts: Parts, check: Check, ref: Ref, audit: Audit,
+        ) -> ws.FollowUpBooked:
+            return await wservice.book_follow_up(db, parts, check, ref, user, encounter_id,
+                                                 body, _now(), _named(request, audit))
 
-    return frozenset({"bookFollowUp"})
+    if "listFollowUpSlots" in mounted:
+        @target.get(ENCOUNTER + "/follow-up/slots", operation_id="listFollowUpSlots",
+                    response_model=ws.FollowUpSlotList, response_model_exclude_none=True)
+        async def list_follow_up_slots(
+            user: Annotated[CurrentUser, Depends(require(wservice.BOOK_FOLLOW_UP))],
+            encounter_id: EncounterId, db: DB, parts: Parts, check: Check, ref: Ref,
+            interval_value: Annotated[int, Query(alias="intervalValue", ge=1, le=365)],
+            interval_unit: Annotated[ws.IntervalUnit, Query(alias="intervalUnit")],
+            appointment_type_id: Annotated[UUID | None, Query(alias="appointmentTypeId")] = None,
+            limit: Limit = 25, cursor: Cursor = None,
+        ) -> ws.FollowUpSlotList:
+            return await wservice.follow_up_slots(
+                db, parts, check, ref, user, encounter_id, interval_value=interval_value,
+                interval_unit=interval_unit, appointment_type_id=appointment_type_id,
+                limit=limit, cursor=cursor, now=_now())
+
+    return mounted
 
 
 #: Mounted at import once core has ``follow-ups:book``.

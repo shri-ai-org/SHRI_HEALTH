@@ -3095,6 +3095,375 @@ paths:
         "500":
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /ai/recording-consents:
+    post:
+      operationId: createRecordingConsent
+      summary: Record the patient's agreement to an ambient recording
+      description: 'Before "Draft with AI" listens to a visit (#635 Stage 2), the clinician records that the patient agreed:
+        one tap, saved with the time and the user. The clinic is in California, an all-party-consent state, so nothing is
+        recorded or transcribed in ambient mode without it: `createNoteDraft` in `ambient` mode refuses without a current
+        consent for the same visit. A consent covers one visit, and the patient may withdraw it at any time (`withdrawRecordingConsent`),
+        which stops listening at once. Behind the AI-01 switch (`note-draft`), with its rules for audio, role switches and
+        audit.'
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: transcriptions:create
+      x-audit:
+        action: C
+        category: ai
+        patient: result
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordingConsentCreate"
+            examples:
+              agreed:
+                summary: The patient agreed
+                value:
+                  encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                  patientAgreed: true
+      responses:
+        "201":
+          description: Consent recorded.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingConsent"
+              examples:
+                agreed:
+                  summary: Consent recorded
+                  value:
+                    id: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
+                    encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    agreedAt: 2026-12-21T17:03:00Z
+                    recordedBy:
+                      id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      displayName: Dr. Lowe58
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body could not be read).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `transcriptions:create`, or the AI-01 switch is off for the
+            clinic or the role); `break-glass-required` (a restricted chart, D37); `csrf-check-failed` (missing or wrong CSRF
+            header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (the visit is finished or entered in error); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field is invalid); `idempotency-key-reused` (the Idempotency-Key was
+            used with a different body).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /ai/recording-consents/{recordingConsentId}/withdraw:
+    parameters:
+    - name: recordingConsentId
+      in: path
+      required: true
+      description: Recording consent ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: withdrawRecordingConsent
+      summary: Withdraw the patient's agreement to an ambient recording
+      description: "The patient changed their mind: listening stops, nothing more is transcribed for the visit, and a new ambient draft needs a new consent. What was already drafted stays a draft for the clinician to keep or discard."
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: transcriptions:create
+      x-audit:
+        action: E
+        category: ai
+        patient: result
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      responses:
+        "200":
+          description: Consent withdrawn.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingConsent"
+              examples:
+                withdrawn:
+                  summary: Withdrawn
+                  value:
+                    id: 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d
+                    encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    agreedAt: 2026-12-21T17:03:00Z
+                    recordedBy:
+                      id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      displayName: Dr. Lowe58
+                    withdrawnAt: 2026-12-21T17:09:00Z
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `transcriptions:create`); `break-glass-required` (a restricted
+            chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such consent in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (already withdrawn).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /encounters/{encounterId}/ambient-suggestions:
+    parameters:
+    - name: encounterId
+      in: path
+      required: true
+      description: Encounter ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: listAmbientSuggestions
+      summary: List the ambient draft's suggestions for a visit
+      description: "What an ambient draft suggests for this visit (#635 Stage 2): diagnoses, prescriptions, orders and a follow-up interval, shown as accept, edit or reject chips. **Nothing is applied automatically** (D127 rule 3): accepting one with `decideAmbientSuggestion` creates only a draft, which the clinician then edits and signs as usual. Every code is one of our code tables' (ICD-10-CM, RxNorm, LOINC and the order catalog); a suggestion whose code isn't in them is dropped, never shown. AI output: readable by its requester only, like the other AI results."
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: note-drafts:create
+      x-audit:
+        action: R
+        category: ai
+        patient: result
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: decision
+        in: query
+        required: false
+        description: "Only suggestions with this decision. Default: all."
+        schema:
+          $ref: "#/components/schemas/AiDecision"
+      - $ref: ../components/parameters/Limit.yaml
+      - $ref: ../components/parameters/Cursor.yaml
+      responses:
+        "200":
+          description: The visit's ambient suggestions, pending first, then the newest first.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AmbientSuggestionList"
+              examples:
+                one:
+                  summary: A suggested diagnosis
+                  value:
+                    items:
+                    - id: 3b4c5d6e-7f8a-4b9c-8d0e-1f2a3b4c5d6e
+                      encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      kind: diagnosis
+                      proposal:
+                        code:
+                          system: http://hl7.org/fhir/sid/icd-10-cm
+                          code: I10
+                          display: Essential (primary) hypertension
+                      confidence: medium
+                      rationale: The patient described home readings above 140/90 on most days.
+                      decision: pending
+                      generatedBy:
+                        modelName: claude-sonnet-5-5
+                        promptCode: ambient-draft
+                        promptVersion: 1
+                        pipelineVersion: "1"
+                      createdAt: 2026-12-21T17:12:00Z
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `note-drafts:create`); `break-glass-required` (a restricted
+            chart, D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such encounter in this clinic or the user's facilities).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /ai/ambient-suggestions/{ambientSuggestionId}/decision:
+    parameters:
+    - name: ambientSuggestionId
+      in: path
+      required: true
+      description: Ambient suggestion ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: decideAmbientSuggestion
+      summary: Accept or reject an ambient suggestion
+      description: "The clinician's decision on one chip (#635 Stage 2). **Accepting creates only a draft**, in the same transaction, and the response names it in `createdRecord`: a `diagnosis` becomes an unsigned diagnosis on the visit (removable before signing, D24); a `prescription` a draft prescription and an `order` a draft order, for MD and APP only (D110, D127), which still need their safety check and signature; a `follow-up` sets the visit's follow-up request (D98), never a booking. To change what was suggested, accept it and edit the draft. Rejecting needs a reason and creates nothing."
+      tags:
+      - ai
+      x-owner: vimal
+      x-permission: ai-suggestions:decision
+      x-audit:
+        action: E
+        category: ai
+        patient: result
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AmbientSuggestionDecision"
+            examples:
+              accept:
+                summary: Accept
+                value:
+                  decision: accepted
+              reject:
+                summary: Reject
+                value:
+                  decision: rejected
+                  reason: Not what the patient described.
+      responses:
+        "200":
+          description: The suggestion with its decision, and the draft it created when accepted.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AmbientSuggestion"
+              examples:
+                accepted:
+                  summary: "Accepted: an unsigned diagnosis on the visit"
+                  value:
+                    id: 3b4c5d6e-7f8a-4b9c-8d0e-1f2a3b4c5d6e
+                    encounterId: 5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    kind: diagnosis
+                    proposal:
+                      code:
+                        system: http://hl7.org/fhir/sid/icd-10-cm
+                        code: I10
+                        display: Essential (primary) hypertension
+                    confidence: medium
+                    rationale: The patient described home readings above 140/90 on most days.
+                    decision: accepted
+                    generatedBy:
+                      modelName: claude-sonnet-5-5
+                      promptCode: ambient-draft
+                      promptVersion: 1
+                      pipelineVersion: "1"
+                    createdAt: 2026-12-21T17:12:00Z
+                    decidedAt: 2026-12-21T17:14:00Z
+                    decidedBy:
+                      id: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      displayName: Dr. Lowe58
+                    createdRecord:
+                      type: diagnosis
+                      id: 4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f
+        "400":
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body could not be read).
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `ai-suggestions:decision`; for a `prescription` or `order`,
+            the user has neither the MD nor the APP role, or lacks `prescriptions:create` or `orders:create`; for a `diagnosis`,
+            `diagnoses:create`; for a `follow-up`, `encounters:update`); `break-glass-required` (a restricted chart, D37);
+            `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such suggestion for this user in this clinic).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (already decided, or the visit is finished or entered in error); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field is invalid; `reason` is required to reject); `idempotency-key-reused`
+            (the Idempotency-Key was used with a different body).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
 components:
   schemas:
     ClinicianRef:
@@ -3612,6 +3981,18 @@ components:
             caller may not read is never read, and each read is audited as `ai`. Needs the `chart-summary` switch as well
             as `ambient-documentation`.'
           x-phi: none
+        mode:
+          type: string
+          enum:
+          - dictation
+          - ambient
+          default: dictation
+          description: "`dictation`: the clinician dictated or typed the visit. `ambient`: the text is the visit's conversation as listened to (#635 Stage 2); it then needs `recordingConsentId`, fills the note's sections and the patient instructions, and suggests diagnoses, prescriptions, orders and a follow-up interval (`listAmbientSuggestions`). It never signs anything."
+          x-phi: none
+        recordingConsentId:
+          $ref: ../components/schemas/Id.yaml
+          description: "Ambient mode only, and then required: the patient's current consent for the same visit (`createRecordingConsent`). Missing, withdrawn or for another visit: `409 recording-consent-required`."
+          x-phi: internal-id
     ChartSummaryCreate:
       description: 'Body to summarize a chart (inventory #111).'
       type: object
@@ -5464,4 +5845,253 @@ components:
         createdAt:
           $ref: ../components/schemas/Timestamp.yaml
           description: When it was made.
+          x-phi: none
+    RecordingConsentCreate:
+      description: Body to record the patient's agreement to an ambient recording.
+      type: object
+      additionalProperties: false
+      required:
+      - encounterId
+      - patientAgreed
+      properties:
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit to be recorded.
+          x-phi: internal-id
+        patientAgreed:
+          type: boolean
+          enum:
+          - true
+          description: "Always true: the clinician asked and the patient said yes."
+          x-phi: none
+    RecordingConsent:
+      description: A patient's agreement to an ambient recording of one visit.
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - encounterId
+      - patientId
+      - agreedAt
+      - recordedBy
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Consent ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit.
+          x-phi: internal-id
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: The patient.
+          x-phi: internal-id
+        agreedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the patient agreed.
+          x-phi: clinical
+        recordedBy:
+          $ref: "#/components/schemas/ClinicianRef"
+          description: Who recorded it.
+          x-phi: none
+        withdrawnAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the patient withdrew it; absent while it stands.
+          x-phi: clinical
+    AmbientSuggestion:
+      description: "One suggestion of an ambient draft (#635 Stage 2): a diagnosis, a prescription, an order or a follow-up interval."
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - encounterId
+      - patientId
+      - kind
+      - proposal
+      - confidence
+      - rationale
+      - decision
+      - generatedBy
+      - createdAt
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Suggestion ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit.
+          x-phi: internal-id
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: The patient.
+          x-phi: internal-id
+        noteId:
+          $ref: ../components/schemas/Id.yaml
+          description: The draft note the ambient draft filled.
+          x-phi: internal-id
+        kind:
+          type: string
+          enum:
+          - diagnosis
+          - prescription
+          - order
+          - follow-up
+          description: What is suggested.
+          x-phi: none
+        proposal:
+          $ref: "#/components/schemas/AiProposal"
+          description: What is suggested.
+          x-phi: clinical
+        confidence:
+          $ref: "#/components/schemas/AiConfidence"
+          description: Confidence band.
+          x-phi: none
+        rationale:
+          type: string
+          maxLength: 1000
+          description: Why, in a sentence or two, from what was said in the visit.
+          x-phi: clinical
+        decision:
+          $ref: "#/components/schemas/AiDecision"
+          description: "The clinician's decision: `pending`, `accepted` or `rejected` (`edited` is never used here: accept, then edit the draft)."
+          x-phi: none
+        decidedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was decided. Absent while `pending`.
+          x-phi: none
+        decidedBy:
+          $ref: "#/components/schemas/ClinicianRef"
+          description: Who decided. Absent while `pending`.
+          x-phi: none
+        rejectionReason:
+          type: string
+          maxLength: 500
+          description: Why it was rejected. Only for `rejected`.
+          x-phi: clinical
+        createdRecord:
+          $ref: "#/components/schemas/AmbientCreatedRecord"
+          x-phi: internal-id
+        generatedBy:
+          $ref: "#/components/schemas/AiGeneratedBy"
+          description: Model, prompt and pipeline versions.
+          x-phi: none
+        createdAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was made.
+          x-phi: none
+    AmbientCreatedRecord:
+      description: The draft an accepted suggestion created. Absent unless `accepted`.
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - id
+      properties:
+        type:
+          type: string
+          enum:
+          - diagnosis
+          - prescription
+          - order
+          - follow-up-request
+          description: "What was created: an encounter diagnosis, a draft prescription, a draft order, or the visit's follow-up request."
+          x-phi: none
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Its ID (for `follow-up-request`, the encounter's).
+          x-phi: internal-id
+    AmbientSuggestionDecision:
+      description: Body to accept or reject an ambient suggestion.
+      type: object
+      additionalProperties: false
+      required:
+      - decision
+      properties:
+        decision:
+          type: string
+          enum:
+          - accepted
+          - rejected
+          description: The decision.
+          x-phi: none
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: "Required to reject: why."
+          x-phi: clinical
+    AiProposal:
+      description: What an ambient draft suggests, for `diagnosis`, `prescription`, `order` and `follow-up` suggestions. Accepting
+        it creates only a draft (D127 rule 3).
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          $ref: "#/components/schemas/AiProposalCode"
+          x-phi: clinical
+        dosageText:
+          type: string
+          maxLength: 500
+          description: '`prescription`: the instructions as heard, for example "one tablet by mouth daily". Copied into the
+            draft for the prescriber to check; the safety check runs on the draft (D99).'
+          x-phi: clinical
+        orderKind:
+          type: string
+          enum:
+          - lab
+          - imaging
+          - referral
+          description: "`order`: what kind of order."
+          x-phi: none
+        interval:
+          $ref: ./encounters.yaml#/components/schemas/FollowUpInterval
+          description: "`follow-up`: when the revisit should be."
+          x-phi: clinical
+    AiProposalCode:
+      description: The suggested code, always one from our code tables.
+      type: object
+      additionalProperties: false
+      required:
+      - system
+      - code
+      - display
+      properties:
+        system:
+          type: string
+          enum:
+          - http://hl7.org/fhir/sid/icd-10-cm
+          - http://www.nlm.nih.gov/research/umls/rxnorm
+          - http://loinc.org
+          - urn:shri-health:order-catalog
+          description: ICD-10-CM for a diagnosis, RxNorm for a prescription, LOINC or the order catalog for an order.
+          x-phi: none
+        code:
+          type: string
+          maxLength: 40
+          description: The code.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 300
+          description: The code's name as our table has it.
+          x-phi: none
+    AmbientSuggestionList:
+      description: A visit's ambient suggestions.
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/AmbientSuggestion"
+          description: The suggestions.
+          x-phi: clinical
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for the next page. Absent on the last page.
           x-phi: none

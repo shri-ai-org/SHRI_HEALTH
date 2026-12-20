@@ -168,6 +168,8 @@ def _calls(user: str, nurse: str, desk: str, v: dict[str, Any], template: str, p
         rows.append(Row("bookFollowUp", user, "POST", f"{enc}/follow-up/book", 404,
                         json={"startAt": "2027-01-15T18:00:00Z"},
                         headers={"Idempotency-Key": str(uuid.uuid4())}))
+        rows.append(Row("listFollowUpSlots", user, "GET", f"{enc}/follow-up/slots", 404,
+                        params={"intervalValue": 2, "intervalUnit": "week"}))
     if mine is not None:  # the other visit's diagnosis through the user's own encounter
         rows.append(Row("removeEncounterDiagnosis", user, "POST",
                         f"{API}/encounters/{mine['encounter']}/diagnoses/{v['diagnosis']}"
@@ -213,6 +215,9 @@ def _rows(client: Any, practice: Practice, users: dict[str, CurrentUser]) -> lis
             hidden=hidden, shown=(mine["diagnosis"], mine["signed"], *mine["vitals"])),
         Row("listEncounterNotes", "md", "GET", f"{API}/encounters/{mine['encounter']}/notes",
             200, hidden=hidden, shown=(mine["signed"], mine["draft"])),
+        # --- the visit page's overview (#635 Stage 2): the A1 visit, nothing of the A2 one
+        Row("getPatientOverview", "md", "GET", f"{API}/patients/{kaia}/overview", 200,
+            hidden=hidden, shown=(mine["encounter"],)),
         # --- every by-ID operation on the A2 visit: 404, nothing changes
         *_calls("md", "ma", "fd", theirs, template, kaia, mine),
         # --- clinic B: clinic A's visit and patient are 404 (RLS)
@@ -221,6 +226,7 @@ def _rows(client: Any, practice: Practice, users: dict[str, CurrentUser]) -> lis
         Row("listPatientNotes", "md-b", "GET", f"{API}/patients/{kaia}/notes", 404),
         Row("listFlowsheetEntries", "md-b", "GET", f"{API}/patients/{kaia}/flowsheet-entries",
             404, params={"flowsheet": "nihss"}),
+        Row("getPatientOverview", "md-b", "GET", f"{API}/patients/{kaia}/overview", 404),
         # Favorites are the user's own settings, no patient or facility: clinic B's doctor
         # reads only their own (empty) list, and can't pick clinic A's template (422).
         Row("getMyFavorites", "md-b", "GET", f"{API}/me/favorites", 200,
