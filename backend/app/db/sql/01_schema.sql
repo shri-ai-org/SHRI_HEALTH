@@ -3815,6 +3815,46 @@ CREATE TABLE admin.outbound_communication_param (
 
 CREATE INDEX ix_outbound_communication_param_tenant_id ON admin.outbound_communication_param (tenant_id);
 
+CREATE TABLE admin.video_visit (
+	appointment_id UUID NOT NULL, 
+	encounter_id UUID NOT NULL, 
+	patient_id UUID NOT NULL, 
+	room_name VARCHAR(32) NOT NULL, 
+	status VARCHAR(40) DEFAULT 'waiting' NOT NULL, 
+	started_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	started_by_user_id UUID NOT NULL, 
+	patient_joined_at TIMESTAMP WITH TIME ZONE, 
+	ended_at TIMESTAMP WITH TIME ZONE, 
+	ended_by_user_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	version INTEGER DEFAULT 1 NOT NULL, 
+	CONSTRAINT pk_video_visit PRIMARY KEY (id), 
+	CONSTRAINT uq_video_visit_appointment_id UNIQUE (appointment_id), 
+	CONSTRAINT uq_video_visit_room_name UNIQUE (room_name), 
+	CONSTRAINT ck_video_visit_room_name_random CHECK (room_name ~ '^[0-9a-f]{32}$'), 
+	CONSTRAINT ck_video_visit_ended_when_ended CHECK ((status = 'ended') = (ended_at IS NOT NULL)), 
+	CONSTRAINT ck_video_visit_ended_by_when_ended CHECK (ended_by_user_id IS NULL OR ended_at IS NOT NULL), 
+	CONSTRAINT ck_video_visit_in_progress_has_joined CHECK ((status = 'in-progress') <= (patient_joined_at IS NOT NULL)), 
+	CONSTRAINT ck_video_visit_joined_after_start CHECK (patient_joined_at IS NULL OR patient_joined_at >= started_at), 
+	CONSTRAINT ck_video_visit_ended_after_start CHECK (ended_at IS NULL OR ended_at >= started_at), 
+	CONSTRAINT fk_video_visit_appointment_id_appointment FOREIGN KEY(appointment_id) REFERENCES clinical.appointment (id), 
+	CONSTRAINT fk_video_visit_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
+	CONSTRAINT fk_video_visit_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_video_visit_started_by_user_id_app_user FOREIGN KEY(started_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_video_visit_ended_by_user_id_app_user FOREIGN KEY(ended_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_video_visit_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_video_visit_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_video_visit_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_video_visit_status_codes CHECK (status IN ('waiting', 'in-progress', 'ended'))
+);
+
+CREATE INDEX ix_video_visit_tenant_id ON admin.video_visit (tenant_id);
+
 CREATE TABLE admin.order_batch (
 	order_set_id UUID NOT NULL, 
 	patient_id UUID NOT NULL, 
@@ -8875,6 +8915,16 @@ ALTER TABLE admin.user_favorite ADD CONSTRAINT fk_user_favorite_prescription_fav
 ALTER TABLE admin.user_favorite ADD CONSTRAINT fk_user_favorite_smart_phrase_id_tenant FOREIGN KEY(tenant_id, smart_phrase_id) REFERENCES admin.smart_phrase (tenant_id, id);
 
 ALTER TABLE admin.user_role ADD CONSTRAINT fk_user_role_facility_id_tenant FOREIGN KEY(tenant_id, facility_id) REFERENCES admin.facility (tenant_id, id);
+
+ALTER TABLE admin.video_visit ADD CONSTRAINT fk_video_visit_appointment_id_same_patient FOREIGN KEY(patient_id, appointment_id) REFERENCES clinical.appointment (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.video_visit ADD CONSTRAINT fk_video_visit_appointment_id_tenant FOREIGN KEY(tenant_id, appointment_id) REFERENCES clinical.appointment (tenant_id, id);
+
+ALTER TABLE admin.video_visit ADD CONSTRAINT fk_video_visit_encounter_id_same_patient FOREIGN KEY(patient_id, encounter_id) REFERENCES clinical.encounter (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.video_visit ADD CONSTRAINT fk_video_visit_encounter_id_tenant FOREIGN KEY(tenant_id, encounter_id) REFERENCES clinical.encounter (tenant_id, id);
+
+ALTER TABLE admin.video_visit ADD CONSTRAINT fk_video_visit_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
 
 ALTER TABLE admin.visit_flow_event ADD CONSTRAINT fk_visit_flow_event_appointment_id_tenant FOREIGN KEY(tenant_id, appointment_id) REFERENCES clinical.appointment (tenant_id, id);
 

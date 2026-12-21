@@ -993,6 +993,12 @@ class ImagingAnalysisStatus(StrEnum):  # where its job stands; the last two are 
     FAILED = "failed"
 
 
+class VideoVisitStatus(StrEnum):  # D134; forward only, ended is final
+    WAITING = "waiting"            # started by the clinician; the patient hasn't joined
+    IN_PROGRESS = "in-progress"    # the patient has joined
+    ENDED = "ended"
+
+
 class AIRequestStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
