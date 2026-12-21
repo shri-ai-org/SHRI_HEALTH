@@ -369,6 +369,22 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   industry,tribal_affiliation}_{system,code,display,text}`, one contract `CodedValue` each. A code
   needs its system, a registered code system (`code_system.uri`); text alone is fine. They are
   not served on `/fhir` yet.
+- **Home facility (D138 (1a), #704, migration 0047):** `patient.ext_home_facility_id`, the
+  contract's `homeFacilityId`: the facility the patient was registered at, an active facility
+  of the patient's own clinic (a clinic-carrying key). `create_patient` takes it as
+  `PatientIn.home_facility_id` and refuses another clinic's, a closed or an unknown facility
+  (`InvalidInput` at `homeFacilityId`); which facility is the registration service's rule.
+  **The lock (migration 0049):** once set, it never changes directly (`shri_home_facility_guard`,
+  P0001 `patient_home_facility_locked`); the one way to move a patient is
+  `fhir_store.move_home_facility(db, patient_id, facility_id, reason, *, if_version)`, which
+  calls `admin.move_patient_home_facility()` (SECURITY DEFINER, `shri_app` only: the request's
+  clinic and active staff user, another active facility of that clinic, a reason of 1 to 500
+  characters) and writes the Provenance with the reason. Each move is an
+  `admin.patient_home_facility_move` row (who, from, to, when, why), insert-only, read-only for
+  `shri_app`. Who may move a patient is the caller's rule. 0047 backfilled every existing patient, clinic by
+  clinic: the facility of the earliest visit or appointment (not entered-in-error, with a
+  facility), else the clinic's busiest active facility, then the first created. Core's D138
+  check (`CHART_ACCESS_BY_FACILITY`) reads it; the demo seed sets `FACILITY_A` for every patient.
 - **Employer (D38):** one `admin.employer` row per patient or related person. Clearing it
   (`employer: null`) deletes the row. Any change to it touches its patient or related person,
   so the ETag changes.
@@ -619,6 +635,17 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   kind (D133), loaded by the seed and read-only for shri_app; "Run" makes an ordinary analysis
   from it, marked `precomputed`. `imaging-analysis` is an AI feature (its switch, per
   role, D125).
+- **Video visits (D134, #635 W1, migration 0048):** `admin.video_visit`, one per telehealth
+  appointment (unique), with its visit (`encounter_id`) and patient by same-patient keys, the
+  Jitsi `room_name` (random: exactly 32 lowercase hex characters, a CHECK, so it can never hold
+  a name; unique), `status` (`waiting`, `in-progress`, `ended`), `started_at` and
+  `started_by_user_id`, `patient_joined_at`, and `ended_at` with `ended_by_user_id` (NULL when no
+  staff user ended it). In `admin`, not `clinical`, so /fhir never reads it. Forward only, the
+  join recorded once, ended final (`shri_video_visit_guard`); the visit, room, start and starter
+  never change. shri_app: SELECT, INSERT and UPDATE of the status, join and end; never DELETE.
+  shri_portal: SELECT of the session patient's own visits (never who started or ended one) and
+  UPDATE of `status` and `patient_joined_at` while the visit is open (`portal_own_update`),
+  for joinMyVideoVisit. `version` is the ETag, bumped by the database (A41).
 - **Online booking (A50 (3)):** `admin.online_booking_setting`, one per practice, `version` the
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.
   `admin.online_bookable_type` holds the visit types bookable at each facility; delete a row to
