@@ -7,6 +7,23 @@ import { forgetAll, read } from '../../../shri-health/resource'
 import { ConsultationLayout } from './ConsultationLayout'
 
 const createRecordingConsent = vi.fn()
+const listen = { start: vi.fn(), stop: vi.fn() }
+// A stand-in for the browser's recogniser: start() records, stop() ends; what it "heard" is synthetic.
+vi.mock('../logic/asrStream', async () => {
+  const { useState } = await import('react')
+  return {
+    useStreamingDictation: () => {
+      const [phase, setPhase] = useState('idle')
+      return {
+        phase, settled: 'Synthetic visit conversation.', interim: '', notice: null, supportNotice: null,
+        start: () => { listen.start(); setPhase('recording') },
+        stop: () => { listen.stop(); setPhase('idle') },
+      }
+    },
+  }
+})
+const draftWithAi = vi.fn()
+vi.mock('../../../shri-health/clinical', () => ({ useClinical: { getState: () => ({ draftWithAi }) } }))
 vi.mock('../../../../src/api/generated/endpoints/ai/ai', () => ({ createRecordingConsent: (...a: unknown[]) => createRecordingConsent(...a) }))
 vi.mock('../telehealth/VideoVisitPanel', () => ({ VideoVisitPanel: ({ appointmentId }: { appointmentId: string }) => <section aria-label="Video visit">{appointmentId}</section> }))
 
@@ -61,8 +78,26 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Patient agreed to recording' }))
     expect(await screen.findByText(/Recording consent saved at/)).toBeTruthy()
     expect(createRecordingConsent).toHaveBeenCalledWith({ encounterId: E, patientAgreed: true }, expect.objectContaining({ 'Idempotency-Key': expect.any(String) }))
+    expect(listen.start).toHaveBeenCalled()
+  })
+
+  it('shows Recording only while the recogniser records, and Stop sends what was heard as an ambient draft', async () => {
+    vi.stubEnv('VITE_FEATURE_AMBIENT_DRAFT', 'on')
+    createRecordingConsent.mockResolvedValue({ status: 201, data: { id: 'c1', encounterId: E, patientId: P, agreedAt: '2026-12-21T22:31:00Z', recordedBy: { id: 'u1' } } })
+    draftWithAi.mockResolvedValue([])
+    await show(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Patient agreed to recording' }))
+    expect(await screen.findByText('Recording')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
     expect(screen.queryByText('Recording')).toBeNull()
-    vi.unstubAllEnvs()
+    expect(screen.getByText('Paused')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    expect(await screen.findByText('Recording')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(await screen.findByText('The AI draft is in the note. Review and edit it before you sign.')).toBeTruthy()
+    expect(draftWithAi).toHaveBeenCalledWith(E, 'Synthetic visit conversation.', { ambient: { recordingConsentId: 'c1' } })
+    expect(screen.queryByText('Recording')).toBeNull()
   })
 
   it('has no Draft with AI while its flag is off', async () => {

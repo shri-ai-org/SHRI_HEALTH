@@ -5,7 +5,7 @@
  * Behind VITE_FEATURE_CONSULTATION_V2 (VisitWorkspacePage picks it); the rest of the right column
  * (diagnoses, prescriptions, orders, instructions, follow-up, the Before signing bar) follows.
  */
-import { Component, Suspense, useState, type ReactNode } from 'react'
+import { Component, Suspense, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import type { OverviewInsurance, Slot, WrapUpChecklist } from '../../../../src/api/generated/model'
@@ -17,6 +17,8 @@ import { nextState, type VisitAction, type VisitState } from '../../../shri-heal
 import { VideoVisitPanel } from '../telehealth/VideoVisitPanel'
 import { cardId } from '../../../shri-health/beforeSigning'
 import { ambientNext, recordConsent, type AmbientPhase } from '../../../shri-health/ambientDraft'
+import { useClinical } from '../../../shri-health/clinical'
+import { useStreamingDictation } from '../logic/asrStream'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { BeforeSigningBar } from './BeforeSigningBar'
 import { FollowUpCard } from './FollowUpCard'
@@ -31,19 +33,40 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
   const [notice, setNotice] = useState('')
   const [checklist, setChecklist] = useState<WrapUpChecklist | null>(null)
   const [followUp, setFollowUp] = useState<Slot | undefined>()
-  // Draft with AI (behind VITE_FEATURE_AMBIENT_DRAFT, off): the one-tap consent is saved first; the
-  // Recording chip shows only while a real capture source is running (not connected yet: part 2b).
+  // Draft with AI (behind VITE_FEATURE_AMBIENT_DRAFT, off): the one-tap consent is saved first, then
+  // the browser's speech recognition listens (Vimal 7908932154, option a: no audio is stored), and
+  // Stop sends the text to the note-draft service in ambient mode with the consent's id. The
+  // Recording chip shows only while the recogniser is really recording.
   const ambientOn = import.meta.env.VITE_FEATURE_AMBIENT_DRAFT === 'on'
   const [ambient, setAmbient] = useState<AmbientPhase>('off')
   const [consentSaving, setConsentSaving] = useState(false)
-  const capturing = false
+  const [consentId, setConsentId] = useState<string | null>(null)
+  const listen = useStreamingDictation({ arbiterId: `ambient:${encounterId}` })
+  const heard = useRef('')
+  heard.current = [listen.settled, listen.interim].filter(Boolean).join(' ').trim()
+  const capturing = listen.phase === 'recording'
   async function agree() {
     setConsentSaving(true)
     const r = await recordConsent(encounterId)
     setConsentSaving(false)
     if (!r.ok) return setNotice(r.message)
+    setConsentId(r.consent.id)
     setAmbient(ambientNext('asking-consent', 'consented'))
-    setNotice(`Recording consent saved at ${formatTime(r.consent.agreedAt)}. Listening starts once AI drafting is connected.`)
+    setNotice(`Recording consent saved at ${formatTime(r.consent.agreedAt)}.`)
+    listen.start()
+  }
+  async function stopAndDraft() {
+    listen.stop()
+    setAmbient((a) => ambientNext(a, 'stop'))
+    const text = heard.current
+    if (!text || !consentId) return setNotice('Nothing was heard, so no draft was made.')
+    setNotice('Drafting the note from the visit…')
+    try {
+      await useClinical.getState().draftWithAi(encounterId, text, { ambient: { recordingConsentId: consentId } })
+      setNotice('The AI draft is in the note. Review and edit it before you sign.')
+    } catch (error) {
+      setNotice(error instanceof Error && error.message ? error.message : 'The draft could not be made. The note is unchanged.')
+    }
   }
   const unavailable = unavailableReason(ws)
 
@@ -79,10 +102,10 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       consultationStartedAt={ws.consultationStartedAt}
       allowed={{ start: access.start, document: access.visit, finish: access.finish }}
       canDraft={ambientOn && access.finish}
-      ambient={capturing ? ambient : 'off'}
-      onPause={() => setAmbient((a) => ambientNext(a, 'pause'))}
-      onResume={() => setAmbient((a) => ambientNext(a, 'resume'))}
-      onStop={() => setAmbient((a) => ambientNext(a, 'stop'))}
+      ambient={capturing || ambient === 'paused' ? ambient : 'off'}
+      onPause={() => { listen.stop(); setAmbient((a) => ambientNext(a, 'pause')) }}
+      onResume={() => { listen.start({ resume: true }); setAmbient((a) => ambientNext(a, 'resume')) }}
+      onStop={() => void stopAndDraft()}
       now={clinicNow()}
       busy={busy || Boolean(unavailable)}
       onAction={(a) => void onAction(a)}
@@ -106,9 +129,10 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
         onConfirm={() => void agree()}
         onCancel={() => setAmbient((a) => ambientNext(a, 'cancel'))}
       />
-      {(notice || unavailable) && (
+      {(notice || unavailable || (ambient !== 'off' && (listen.supportNotice || listen.notice))) && (
         <div role="status" className="rounded-[14px] bg-sh-warn-bg px-[14px] py-[8px] text-[13px] text-sh-warn-fg">
           {notice || unavailable}
+          {ambient !== 'off' && (listen.supportNotice || listen.notice) ? ` ${listen.supportNotice ?? listen.notice}` : ''}
         </div>
       )}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-[12px] min-[1024px]:grid-cols-[360px_minmax(0,1fr)] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
