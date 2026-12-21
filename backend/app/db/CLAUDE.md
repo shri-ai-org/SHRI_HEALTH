@@ -369,6 +369,15 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   industry,tribal_affiliation}_{system,code,display,text}`, one contract `CodedValue` each. A code
   needs its system, a registered code system (`code_system.uri`); text alone is fine. They are
   not served on `/fhir` yet.
+- **Home facility (D138 (1a), #704, migration 0047):** `patient.ext_home_facility_id`, the
+  contract's `homeFacilityId`: the facility the patient was registered at, an active facility
+  of the patient's own clinic (a clinic-carrying key). `create_patient` takes it as
+  `PatientIn.home_facility_id` and refuses another clinic's, a closed or an unknown facility
+  (`InvalidInput` at `homeFacilityId`); which facility is the registration service's rule. It
+  is set once; there is no change path. 0047 backfilled every existing patient, clinic by
+  clinic: the facility of the earliest visit or appointment (not entered-in-error, with a
+  facility), else the clinic's busiest active facility, then the first created. Core's D138
+  check (`CHART_ACCESS_BY_FACILITY`) reads it; the demo seed sets `FACILITY_A` for every patient.
 - **Employer (D38):** one `admin.employer` row per patient or related person. Clearing it
   (`employer: null`) deletes the row. Any change to it touches its patient or related person,
   so the ETag changes.
