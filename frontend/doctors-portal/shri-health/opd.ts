@@ -258,10 +258,11 @@ export function encounterOfToday(patientId: string): string | undefined {
   return useBoard.getState().items.find((i) => i.patient?.id === patientId && i.encounterId)?.encounterId
 }
 
-/** Whether the user may call a patient in (with-provider: MD, APP and RN, the server's visit-status rule). */
+/** Whether the user may call a patient in (with-provider: MD and APP only, the server's visit-status
+ *  rule since Vimal's W17 amendment on #635, 15 Dec; RN and MA keep rooming). */
 export function mayCall(): boolean {
   if (typeof __SHRI_REAL_API__ === 'undefined' || !__SHRI_REAL_API__) return true
-  return signedIn?.roles.some((r) => r === 'MD' || r === 'APP' || r === 'RN') ?? false
+  return signedIn?.roles.some((r) => r === 'MD' || r === 'APP') ?? false
 }
 
 

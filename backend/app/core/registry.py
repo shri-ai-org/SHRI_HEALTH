@@ -44,6 +44,7 @@ from app.core import (
     response_headers,
     role_features,
     routing,
+    run_after,
     safe_logging,
     session,
     shared_limits,
@@ -68,6 +69,7 @@ FEATURES: tuple[tuple[str, Register], ...] = (
     ("access log", access_log.register),
     ("server error log", safe_logging.register),
     ("back-channel logout", backchannel.register),
+    ("work after the request", run_after.register),
     # Middleware, innermost first
     ("audit", audit.register),
     ("idempotency", idempotency.register),

@@ -179,6 +179,11 @@ class PharmacyRow:
     active: bool
 
 
+_LOCK_PRESCRIPTIONS = text(
+    "SELECT id FROM clinical.medication_request WHERE id = ANY(CAST(:ids AS uuid[])) "
+    "ORDER BY id FOR UPDATE")
+
+
 class MedicationRepository(Protocol):
     # reads
     async def patient(self, db: AsyncSession, patient_id: UUID) -> PatientRef | None: ...
@@ -195,6 +200,8 @@ class MedicationRepository(Protocol):
     async def medication(self, db: AsyncSession, medication_id: UUID) -> MedicationRow | None: ...
     async def prescription(self, db: AsyncSession, prescription_id: UUID
                            ) -> PrescriptionRow | None: ...
+    async def lock_prescriptions(self, db: AsyncSession, ids: Sequence[UUID]) -> None:
+        """Row locks on these prescriptions, in ID order (Sign & finish, #635 Stage 2)."""
     async def encounter_prescriptions(self, db: AsyncSession, encounter_id: UUID, *,
                                       limit: int, offset: int) -> list[UUID]:
         """The visit's prescriptions (not entered in error), oldest first, by ID."""
@@ -576,6 +583,9 @@ class SqlMedicationRepository:
     async def medication(self, db: AsyncSession, medication_id: UUID) -> MedicationRow | None:
         r = (await db.execute(_ONE_ENTRY, {"id": medication_id})).one_or_none()
         return _entry(r) if r is not None else None
+
+    async def lock_prescriptions(self, db: AsyncSession, ids: Sequence[UUID]) -> None:
+        await db.execute(_LOCK_PRESCRIPTIONS, {"ids": sorted(ids)})
 
     async def prescription(self, db: AsyncSession, prescription_id: UUID
                            ) -> PrescriptionRow | None:

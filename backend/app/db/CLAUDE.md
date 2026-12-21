@@ -113,7 +113,9 @@ No identifier other than the MR from `admin.next_mrn()` may use the practice's M
 (`InvalidInput`), so a value the counter hasn't reached yet can't block a registration.
 
 `create_consent` makes the patient's earlier active consent of the same kind `inactive` in the
-same transaction, so the latest one of a kind is the one in force.
+same transaction, so the latest one of a kind is the one in force. A `procedure` consent
+(#635 W9, migration 0046) is the exception: each planned procedure has its own, so a second one
+never ends the first.
 
 Every resource row a helper writes records `created_by_user_id` (a new row) and
 `updated_by_user_id` from `app.current_user_id`. Times the helpers set themselves (Provenance
@@ -123,7 +125,7 @@ transaction's time, which `meta_last_updated` also uses.
 `coverage_entered_in_error` writes its Provenance (agent: the current user's practitioner, or
 their name). `create_consent` sets the FHIR scope and category from the kind, one fixed set
 per kind (agreed on #88; the caller passes no categories): `treatment`, `telehealth` and
-`financial` are scope `treatment` with LOINC `59284-0` only; `privacy-notice` is
+`financial` (and `procedure`) are scope `treatment` with LOINC `59284-0` only; `privacy-notice` is
 `patient-privacy` with `npp` and LOINC `57016-8`; `information-sharing` is `patient-privacy`
 with LOINC `64292-6` and ActCode `IDSCL`; `ambient-recording` is `patient-privacy` with ActCode
 `ICOL`; `research` is `research` with `research`.
@@ -136,6 +138,27 @@ The visit helpers (batch 2), on the same rules:
   value and UCUM unit as entered (D69), blood pressure as two components; at most one per type,
   never in the future; `vital_entered_in_error` sets its status and writes the Provenance, as
   `allergy_entered_in_error` does;
+- `record_assessment(db, patient_id, encounter_id, total, items, *, effective_at, verified)`
+  (NIHSS and GCS, #635 W8; `verified` has no default, so a caller never saves an MA's entry as
+  verified by leaving it out): one Observation at the visit, category `survey` (never
+  `vital-signs`), the total's LOINC code with its score as the quantity in UCUM `{score}`, and
+  each item (`ScoreIn`: LOINC code, name, whole-number score) as a component, in the order
+  given. It refuses a score below 0 or not a whole number, an item twice, items that don't add
+  up to the total, a future time and a merged patient; the codes and ranges are the service's
+  check (the contract's `FlowsheetItem`). An item may instead be untested (`ScoreIn`'s
+  `not_testable`, #668): no score, stored as the component's data-absent-reason `not-performed`
+  with the contract's reason as its text; the total is then the sum of the scored items.
+  **Pending and verified (#670):** verified (an RN's, MD's or APP's entry) it is `final`, with the
+  current user and time in `verified_by_user_id` and `verified_at`; `verified=False` (an MA's) is
+  `preliminary` until `verify_assessment(db, entry_id, *, if_version)` makes it `final` with who
+  and when (`InvalidTransition` with its status otherwise). `correct_assessment(db, entry_id,
+  reason, total, items, *, effective_at, if_version, verified)` marks the wrong one, pending
+  or final, entered in error (NULLIFY Provenance: reason, who, when) and records the right one at
+  the same visit, in one transaction; the right one names the wrong one in FHIR's
+  `observation-replaces` extension, written when it is created (the final-result guard refuses
+  it later), and `fhir_store.replaced_entry_id(observation)` reads it back (the contract's
+  `correctsEntryId`); who may correct whose is the service's check;
+  `vital_entered_in_error` alone marks one entered in error;
 - `create_allergy`, `update_allergy`, `allergy_entered_in_error`: reactions with their
   manifestations, and a note;
 - `add_encounter_diagnosis` and `remove_encounter_diagnosis`: a Condition (category
@@ -241,7 +264,13 @@ author, `cosignStatus` is `pending`), `add_note_addendum` (a new signed Composit
 `appends`; the note becomes `amended`, and a `returned` note `pending` again), `cosign_note`
 and `return_note_to_author` (the named co-signer only, while `pending`: a professional attester
 and its Provenance, `cosigned`; or `returned` with the comment, the note still signed and
-frozen) and `note_entered_in_error`. A section's text is stored escaped in one XHTML div;
+frozen) and `note_entered_in_error`. A procedure note's details (#635 W9, migration 0046) are
+`NoteChanges.procedure_details`, a whole value (a dict replaces what's there, `None` clears it,
+`UNSET` leaves it alone; the encounters service checks its shape and merges), stored in
+`composition.ext_procedure_details` (one JSON object): every version keeps its own in the
+history (`snapshot -> 'ext_procedure_details'`), the signature covers them only when present
+(so every note signed before keeps its digest), and they are frozen once signed like the rest
+of the note. A section's text is stored escaped in one XHTML div;
 `fhir_store.section_text()` reads it back. Signatures carry the SHA-256 of the signed content
 (`_digest`: canonical JSON) in the attester and the Provenance signature.
 
@@ -369,9 +398,13 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   clean scan; a receipt, after-visit summary or imaging file, made by the server, is clean from
   the start. An `imaging` file (0023) is an image on one of the demo seed's imaging reports (D131:
   real, de-identified images from open archives, never in the repository), its bytes checked
-  against the manifest in `SEED_IMAGES_DIR` (`seed/images.py`); it is never scanned, so no upload may name
-  that purpose, and it is attached through `diagnostic_report_presented_form` and read with
-  `results:read`.
+  against the manifest in `SEED_IMAGES_DIR` (`seed/images.py`: at most 512 KiB each, the orders
+  API's limit; an optional `studyDate` picks one of a patient's reports with the same code); it
+  is never scanned, so no upload may name that purpose, and it is attached through
+  `diagnostic_report_presented_form` and read with `results:read`. A `dicom-import` file (0045,
+  D132) is one uploaded DICOM file an imaging study's import reads (`application/dicom`, up to
+  100 MiB, the virus scanner's limit, #683): scanned like any upload, linked to its study through
+  `imaging_study_source_file`, and never given a download link.
   `wrapped_data_key` is the file's data key as core wraps it, kept only once the file is
   clean, and every clean file has one: its stored bytes are AES-256-GCM ciphertext
   (`app.modules.files.crypto`), and `size_bytes` and `sha256` are the plaintext's. An upload's row is written `pending-upload` in bucket `quarantine` with the declared
@@ -507,6 +540,43 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
 - **Change requests (D91):** `admin.portal_change_request`. The patient inserts it pending; the
   front desk sets `status`, `decided_at`, `decided_by_user_id` and `decision_note`. What was
   asked never changes, and a decided request is final.
+- **Neuro checks (#635 W8, contract #668, migration 0043):** a visit's neuro
+  checks are a signed ServiceRequest of the visit with `ext_repeat_minutes` (15, 20, 30 or 60;
+  NULL on every other order). The guard freezes it once signed, so a change of interval revokes
+  the order (`ext_cancel_reason`, e.g. "Interval changed to 15 minutes") and signs a new one: the
+  orders are the contract's history (`orderedBy`/`orderedAt` from the signer and signing time;
+  `endedAt`/`endedBy`/`endReason` from the revoking change). Stopping revokes the current one with
+  the reason. `app.db.neuro_checks.neuro_check_due(db, encounter_id)` returns the active order's
+  interval, when it was signed, the last check (the latest NIHSS or GCS total of the visit, pending
+  or verified)
+  and `next_due_at` (the last check plus the interval, at once with none, never before the order)
+  and `overdue_at` (10 minutes later), or None; `waiting`, `late` or `overdue` is the service's.
+- **Deterioration warnings (#635 W8, contract #670, migration 0043):** a DetectedIssue,
+  deterministic, severity high, from the platform rule `nihss-rise` or `gcs-fall`
+  (`PLATFORM_CDS_RULES`), implicating two scores of one visit: the best total before it and the
+  one that raised it. The encounters service decides when a rule holds (D99); `app.db.neuro_warnings`
+  only stores it: `raise_neuro_warning(db, rule, best_id, latest_id, detail)`,
+  `acknowledge_neuro_warning(db, warning_id)` (a mitigation by the current user's practitioner,
+  once, no reason asked: `action_text` "Acknowledged"), `withdraw_neuro_warning(db, warning_id)`
+  (status `cancelled`: who and when are that version's `updated_by_user_id` and
+  `meta_last_updated`; it stays in the list) and `neuro_warnings(db, encounter_id)` (newest first,
+  withdrawn ones included). A withdrawn warning can't be acknowledged.
+- **Order sets and batches (D135, #640 W2, migration 0044):** an `admin.order_set_item` orders
+  one thing by `kind`: `laboratory` or `imaging` (`compendium_test_id`, the contract's
+  `testId`, or a coded order), `referral` (`referral_specialty`, the contract's `specialty`) or
+  `nurse-communication` (`instruction`); `default_priority`, `default_reason` and
+  `selected_by_default` are the contract's. Applying a set writes one `admin.order_batch`
+  (`draft`) and, for each chosen item, its draft ServiceRequest and an
+  `admin.order_batch_order` row naming the order and the item, in one transaction. A
+  ServiceRequest is in at most one batch; an order joins only a draft batch, of the batch's
+  patient and visit, from an item of the batch's own set (`shri_order_batch_order_guard`), and
+  the batch's orders are insert-only. Signing sets `status` `signed`, `signed_at` and
+  `signed_by_user_id` in one update (all three or none); `entered-in-error` needs
+  `status_reason`. Either is final (`order_batch_final`), and the set, patient, visit and
+  `created_at` never change. `version` is the ETag for signing's `If-Match`, bumped by the
+  database (A41). shri_app may update only the status, signer and reason; nothing is deleted;
+  no other role reads either table. A nurse communication's inbox item is `item_type`
+  `nurse-communication`.
 - **To-do notes (D128, migration 0037):** `admin.todo_note`, one user's own notes. Besides the
   clinic policy, a RESTRICTIVE policy `owner_only` for shri_app (`gen_db_rules.OWNER_ONLY`)
   shows and lets it write only rows whose `user_id` is `app.current_user_id`: no other user,
@@ -514,6 +584,41 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   insert and update, never delete; no other role has any privilege. `done_at` is set exactly
   while `done` (`ck_todo_note_done_has_time`); the owner and `created_at` never change; `version`
   is the ETag, bumped by the database (A41). The contract's `dueDate` is `due_date`.
+- **Imaging studies (D132, #629/#630, migration 0042, provisional number):**
+  `clinical.imaging_study`, a FHIR ImagingStudy (versioned, with its history) for a DICOM study
+  imported into Orthanc: the patient and the facility it was imported at, `status` (`available`,
+  then only `entered-in-error`, final), `store_study_instance_uid` (Orthanc's, unique
+  everywhere) and `original_study_instance_uid` (the files', unique per clinic among live
+  studies: a partial unique index), `modalities` (upper-case DICOM codes), `description`,
+  `started`, the series and instance counts, `diagnostic_report_id` (the same patient's imaging
+  report, a same-patient key), `imported_by_user_id`, `imported_at`, `mismatch_reason` and
+  `attribution` (D131). `clinical.imaging_study_source_file` links the uploaded files an import
+  read, insert-only. shri_app: SELECT and INSERT, and UPDATE of the status and version columns
+  only; never DELETE; shri_portal nothing (staff only); /fhir with 0006's restricted-chart
+  policy. `shri_imaging_study_guard` keeps every other column as the import wrote it. The
+  helpers are `app.db.imaging_studies`: `create_imaging_study(db, ImagingStudyIn)` (CREATE
+  Provenance; `DuplicateImagingStudy(existing_id)` for a live original UID, the contract's
+  `409 duplicate-study`; `InvalidInput` naming the field) and
+  `imaging_study_entered_in_error(db, id, reason, if_version=)` (NULLIFY Provenance). Neither
+  reads Orthanc or the files' bytes: the imaging service does, before calling.
+- **Stroke CT analyses (D133, #647 W7, migration 0045, provisional number):**
+  `admin.imaging_analysis`, one `bleed` or `perfusion` analysis of an imaging study (0042) and
+  that study's patient (a same-patient key). The contract's `requestedAt` is `created_at` and
+  `requestedBy` `requested_by_user_id`; `model` is `model_name`, `model_version` and
+  `model_license`; `findings` are `bleed_volume_ml` (bleed) or `core_volume_ml` and
+  `at_risk_volume_ml` (perfusion), only once `succeeded`; `failureReason` is `failure_reason`,
+  only once `failed`; `completedAt` is set exactly when finished. The `researchUseNotice` is the
+  contract's fixed text, not stored. Status moves forward only (queued, running, succeeded or
+  failed); a finished analysis keeps its result, and `acknowledged_at` and
+  `acknowledged_by_user_id` are recorded once, on a result (`shri_imaging_analysis_guard`). The
+  study, patient, kind and requester never change. shri_app: SELECT, INSERT, and UPDATE of the
+  status, result and acknowledgement columns; never DELETE; no other role. `operation_id` is the
+  202's operation, a plain reference with no foreign key, so the 7-day operation purge never
+  touches the analysis; the study's facility (`imaging_study.facility_id`) is read through the
+  study. `admin.imaging_analysis_precomputed` holds a result computed ahead of time per study and
+  kind (D133), loaded by the seed and read-only for shri_app; "Run" makes an ordinary analysis
+  from it, marked `precomputed`. `imaging-analysis` is an AI feature (its switch, per
+  role, D125).
 - **Online booking (A50 (3)):** `admin.online_booking_setting`, one per practice, `version` the
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.
   `admin.online_bookable_type` holds the visit types bookable at each facility; delete a row to
@@ -687,7 +792,7 @@ rerun, for a full-size table).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 519` runs, as the master user, read-only, the
+- `python -m app.db.tools.server_check --patients 522` runs, as the master user, read-only, the
   six database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, and the patient count. Each prints PASS or FAIL, and the exit status is 1 if any fails. The URL is
@@ -799,6 +904,19 @@ stays, as the test's only allowed overlap.
 | 81 | `WORK_ITEM` (cohort) | demo.doctor's seeded inbox item (unsigned note, result to review) | demo data pack 2 |
 | 82 | `RX_FILL` (cohort) | Robert Miller's metformin fill (RxFill) | demo data pack 2 |
 | 83 | `NOTIFICATION_ENDPOINT` (demo) | the demo clinic's email connection (notification, test) | #592 |
+
+The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
+patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
+(orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
+the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind.
+Gerald (n 20) also gets an ambulatory visit under observation, in progress on the demo day
+(`seed/stroke_stay.py`, #635 W8 flowsheet; no appointment, so no schedule count changes): a "Neuro checks" order every 30
+minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one acknowledged
+`nihss-rise` warning. Its times are set through private, seed-only variants that take the time:
+`fhir_store._verify_assessment(db, id, if_version, at)` and
+`neuro_warnings._raise_neuro_warning(..., at)` / `_acknowledge_neuro_warning(db, id, at)`,
+never after the transaction's time. The visit is Gerald's only one without an appointment; no
+new kind.
 
 66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
 to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and their past visits

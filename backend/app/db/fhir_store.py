@@ -109,6 +109,7 @@ from app.db.models.fhir.orders import (
     DiagnosticReportPerformer,
     DiagnosticReportPresentedForm,
     DiagnosticReportResult,
+    ImagingStudy,
     ServiceRequest,
     ServiceRequestCategory,
     ServiceRequestReason,
@@ -483,6 +484,17 @@ class VitalIn:
 
 
 @dataclass(frozen=True)
+class ScoreIn:
+    """One scored item of a clinical assessment, or its total (NIHSS, GCS; #635 W8): a LOINC
+    code, its name and a whole-number score, or, for an item only, why it wasn't tested (the
+    contract's ``notTestable``: ``intubated``, ``sedated-or-paralyzed``, ...) and no score."""
+    code: str
+    display: str
+    value: int | None
+    not_testable: str | None = None
+
+
+@dataclass(frozen=True)
 class ResultIn:
     """One result of a report: a LOINC analyte with a quantity (and its reference range and
     flag), or narrative text (a radiology report's technique or findings, LOINC 18782-3)."""
@@ -839,9 +851,12 @@ class SectionText:
 
 @dataclass(frozen=True)
 class NoteChanges:
-    """Autosave (NotePatch): sections are merged by id, never replaced."""
+    """Autosave (NotePatch): sections are merged by id, never replaced. ``procedure_details``
+    (#635 W9) is a whole value: a dict replaces what's there, ``None`` clears it; the encounters
+    service checks its shape and merges it."""
     title: str | _Unset = UNSET
     sections: tuple[SectionText, ...] = ()
+    procedure_details: dict[str, object] | None | _Unset = UNSET
 
 
 @dataclass(frozen=True)
@@ -923,6 +938,20 @@ class FhirStore(Protocol):
     async def record_vitals(self, db: AsyncSession, patient_id: uuid.UUID,
                             encounter_id: uuid.UUID | None, vitals: tuple[VitalIn, ...], *,
                             effective_at: datetime | None = None) -> list[Written]: ...
+
+    # A scored assessment (NIHSS, GCS; #635 W8): one survey Observation, items as components
+    async def record_assessment(self, db: AsyncSession, patient_id: uuid.UUID,
+                                encounter_id: uuid.UUID, total: ScoreIn,
+                                items: tuple[ScoreIn, ...] = (), *,
+                                effective_at: datetime, verified: bool) -> Written: ...
+
+    async def verify_assessment(self, db: AsyncSession, entry_id: uuid.UUID, *,
+                                if_version: int) -> Written: ...
+
+    async def correct_assessment(self, db: AsyncSession, entry_id: uuid.UUID, reason: Reason,
+                                 total: ScoreIn, items: tuple[ScoreIn, ...] = (), *,
+                                 effective_at: datetime, if_version: int,
+                                 verified: bool) -> Written: ...
 
     async def record_order(self, db: AsyncSession, data: OrderIn) -> Written: ...
 
@@ -1178,7 +1207,11 @@ _CONSENT_OF_KIND: dict[str, tuple[str, tuple[Coded, ...]]] = {
         Coded(system=systems.V3_ACT_CODE, code="ICOL", display="information collection"),)),
     "research": ("research", (
         Coded(system=systems.CONSENT_CATEGORY, code="research", display="Research"),)),
+    "procedure": ("treatment", (_PATIENT_CONSENT,)),
 }
+#: Kinds a patient may hold several active consents of: each planned procedure has its own, so a
+#: second one never ends the first (#635 W9).
+_CONSENT_PER_EVENT = frozenset({"procedure"})
 
 def _given[T](value: T | _Unset) -> TypeIs[T]:
     return value is not UNSET
@@ -1186,7 +1219,7 @@ def _given[T](value: T | _Unset) -> TypeIs[T]:
 
 async def _locked[R: (Patient, RelatedPerson, Coverage, Encounter, Condition, AllergyIntolerance,
                      Observation, MedicationRequest, DetectedIssue, Composition,
-                     FamilyMemberHistory, Procedure)](
+                     FamilyMemberHistory, Procedure, ImagingStudy)](
         db: AsyncSession, model: type[R], row_id: uuid.UUID, if_version: int | None) -> R:
     row = (await db.execute(select(model).where(model.id == row_id).with_for_update()
                             .execution_options(populate_existing=True))).scalar_one_or_none()
@@ -1200,7 +1233,7 @@ async def _locked[R: (Patient, RelatedPerson, Coverage, Encounter, Condition, Al
 type _Resource = (Patient | RelatedPerson | Coverage | Consent | Encounter | Condition
                   | AllergyIntolerance | Observation | MedicationRequest | DetectedIssue
                   | Composition | FamilyMemberHistory | Procedure | ServiceRequest
-                  | DiagnosticReport)
+                  | DiagnosticReport | ImagingStudy)
 
 
 async def _written(db: AsyncSession, row: _Resource) -> Written:
@@ -1381,7 +1414,8 @@ async def _user_id(db: AsyncSession) -> uuid.UUID | None:
 
 async def _new[R: (Patient, RelatedPerson, Coverage, Consent, Encounter, Condition, Observation,
                   AllergyIntolerance, MedicationRequest, DetectedIssue, Composition,
-                  FamilyMemberHistory, Procedure, ServiceRequest, DiagnosticReport)](
+                  FamilyMemberHistory, Procedure, ServiceRequest, DiagnosticReport,
+                  ImagingStudy)](
         db: AsyncSession, row: R) -> R:
     """A new resource row records who created it (``app.current_user_id``)."""
     row.created_by_user_id = await _user_id(db)
@@ -1485,6 +1519,74 @@ async def _signed_provenance(db: AsyncSession, resource_type: str, written: Writ
     activity, agent_type, signature_type = kind
     await _provenance(db, resource_type, written, activity, agent_type=agent_type,
                       signature=(signature_type, digest))
+
+
+async def _record_assessment(db: AsyncSession, patient_id: uuid.UUID, encounter_id: uuid.UUID,
+                             total: ScoreIn, items: tuple[ScoreIn, ...], *,
+                             effective_at: datetime, verified: bool,
+                             replaces: uuid.UUID | None = None) -> Written:
+    """``record_assessment``; a correction also names the entry it replaces (``replaces``), as
+    FHIR's ``observation-replaces`` extension written with the new Observation (the final-result
+    guard refuses adding it later)."""
+    await _not_merged(db, patient_id)
+    now = await _db_now(db)
+    if effective_at > now:
+        raise InvalidInput("an assessment is never made in the future", field="effectiveAt")
+    _check_scores(total, items)
+    obs = Observation(status="final" if verified else "preliminary",
+                      code_system=systems.LOINC, code_code=total.code,
+                      code_display=total.display, subject_patient_id=patient_id,
+                      encounter_id=encounter_id, effective_date_time=effective_at,
+                      issued=now)
+    if verified:
+        obs.verified_by_user_id = (await _current_user(db)).id
+        obs.verified_at = now
+    if replaces is not None:
+        obs.extension = [{"url": OBSERVATION_REPLACES,
+                          "valueReference": {"reference": f"Observation/{replaces}"}}]
+    obs.category = [ObservationCategory(category_system=systems.OBSERVATION_CATEGORY,
+                                        category_code="survey", category_display="Survey")]
+    _score_quantity(obs, total.value)  # type: ignore[arg-type]  # checked: never None
+    obs.component = [_score_component(i, s) for i, s in enumerate(items, start=1)]
+    db.add(await _new(db, obs))
+    return await _written(db, obs)
+
+
+async def _verify_assessment(db: AsyncSession, entry_id: uuid.UUID, if_version: int | None,
+                             at: datetime) -> Written:
+    """``verify_assessment`` at ``at``: the transaction's time there; only the demo seed's
+    stroke stay passes an earlier one (``seed/stroke_stay.py``), never after the transaction."""
+    entry = await _assessment(db, entry_id, if_version)
+    if entry.status != "preliminary":
+        raise InvalidTransition(entry.status)
+    if at > await _db_now(db):
+        raise InvalidInput("a verification is never in the future")
+    entry.status = "final"
+    entry.verified_by_user_id = (await _current_user(db)).id
+    entry.verified_at = at
+    return await _written(db, entry)
+
+
+def replaced_entry_id(entry: Observation) -> uuid.UUID | None:
+    """The entry a correction replaces (the contract's ``correctsEntryId``), from its
+    ``observation-replaces`` extension; None for an entry that corrects nothing."""
+    for ext in entry.extension or ():
+        if ext.get("url") == OBSERVATION_REPLACES:
+            return uuid.UUID(ext["valueReference"]["reference"].removeprefix("Observation/"))
+    return None
+
+
+async def _assessment(db: AsyncSession, entry_id: uuid.UUID, if_version: int | None
+                      ) -> Observation:
+    """A visit's scored assessment (a `survey` Observation with an encounter), locked;
+    ``ResourceNotFound`` for any other Observation."""
+    entry = await _locked(db, Observation, entry_id, if_version)
+    is_assessment = (await db.execute(select(ObservationCategory.id).where(
+        ObservationCategory.observation_id == entry.id,
+        ObservationCategory.category_code == "survey"))).first() is not None
+    if not is_assessment or entry.encounter_id is None:
+        raise ResourceNotFound
+    return entry
 
 
 async def _practitioner(db: AsyncSession) -> AppUser:
@@ -1676,7 +1778,7 @@ class SqlFhirStore:
         if data.categories and ({(c.system, c.code) for c in data.categories}
                                 != {(c.system, c.code) for c in categories}):
             raise InvalidInput(f"a {data.kind} consent's category is set by its kind")
-        if data.status == "active":
+        if data.status == "active" and data.kind not in _CONSENT_PER_EVENT:
             # The latest consent of a kind is the one in force (patients.yaml, Consent.status).
             earlier = (await db.execute(
                 select(Consent).where(Consent.patient_id == data.patient_id,
@@ -1799,6 +1901,56 @@ class SqlFhirStore:
             db.add(await _new(db, obs))
             rows.append(obs)
         return [await _written(db, obs) for obs in rows]
+
+    async def record_assessment(self, db: AsyncSession, patient_id: uuid.UUID,
+                                encounter_id: uuid.UUID, total: ScoreIn,
+                                items: tuple[ScoreIn, ...] = (), *,
+                                effective_at: datetime, verified: bool) -> Written:
+        """A scored assessment at a visit (NIHSS or GCS, #635 W8): one Observation, category
+        `survey`, the total as its quantity in `{score}` and each item as a component, in the
+        order given. Verified (an RN's, MD's or APP's entry, #670) it is `final`, with the
+        current user and the transaction's time as `verified_by_user_id` and `verified_at`;
+        otherwise (an MA's) `preliminary` until ``verify_assessment``. The service checks the
+        codes and ranges against the contract's FlowsheetItem; here only what holds for any
+        score: whole numbers from 0, each item once, and items that add up to the total. Never
+        in the future; a merged patient is refused. It is marked entered in error with
+        `vital_entered_in_error`. ``verified`` has no default (#671 review), so a caller can't
+        save an MA's entry as verified by leaving it out."""
+        return await _record_assessment(db, patient_id, encounter_id, total, items,
+                                        effective_at=effective_at, verified=verified)
+
+    async def verify_assessment(self, db: AsyncSession, entry_id: uuid.UUID, *,
+                                if_version: int) -> Written:
+        """The contract's ``verify`` (#670): a pending assessment becomes `final`, with the
+        current user and the transaction's time as who and when; its scores don't change.
+        ``InvalidTransition`` with its status for one that isn't pending (already verified, or
+        entered in error); ``ResourceNotFound`` for anything but a visit's assessment."""
+        return await _verify_assessment(db, entry_id, if_version, await _db_now(db))
+
+    async def correct_assessment(self, db: AsyncSession, entry_id: uuid.UUID, reason: Reason,
+                                 total: ScoreIn, items: tuple[ScoreIn, ...] = (), *,
+                                 effective_at: datetime, if_version: int,
+                                 verified: bool) -> Written:
+        """The contract's ``correct`` (#635 W8, #668): in one transaction the wrong entry
+        becomes entered-in-error, with its reason, who and when in its NULLIFY Provenance, and
+        the right one is recorded at the same visit, by ``record_assessment``'s rules
+        (``verified`` as there); the new one names the old one in its ``observation-replaces``
+        extension (``replaced_entry_id``). A current assessment, pending or final, can be corrected;
+        ``if_version`` is the wrong entry's. Who may correct whose is the service's check.
+        Returns the new entry."""
+        reason = _require_reason(reason)
+        old = await _assessment(db, entry_id, if_version)
+        if old.status not in ("preliminary", "final"):
+            raise InvalidTransition(old.status)
+        if total.code != old.code_code:
+            raise InvalidInput("a correction is the same assessment", field="total")
+        old.status = "entered-in-error"
+        written = await _written(db, old)
+        await _nullify_provenance(db, "Observation", written, reason)
+        return await _record_assessment(db, old.subject_patient_id,
+                                        old.encounter_id,  # type: ignore[arg-type]
+                                        total, items, effective_at=effective_at,
+                                        verified=verified, replaces=old.id)
 
     async def vital_entered_in_error(self, db: AsyncSession, observation_id: uuid.UUID,
                                      reason: Reason, *, if_version: int | None = None
@@ -2539,6 +2691,8 @@ class SqlFhirStore:
                 raise InvalidInput("a section that is not in this note")
             for column, value in _section_text(change.text).items():
                 setattr(sections[change.id], column, value)
+        if _given(changes.procedure_details):
+            note.ext_procedure_details = changes.procedure_details
         note.date = await _db_now(db)
         return await _written(db, note)
 
@@ -2649,6 +2803,52 @@ _VITALS = {
     "oxygen-saturation": ("59408-5", "Oxygen saturation by pulse oximetry"),
     "head-circumference": ("9843-4", "Head occipital-frontal circumference"),
 }
+
+
+#: The UCUM unit of a score (an arbitrary unit in curly braces).
+SCORE_UNIT = "{score}"
+#: FHIR's core extension naming the Observation a correction replaces (the contract's
+#: ``correctsEntryId``).
+OBSERVATION_REPLACES = "http://hl7.org/fhir/StructureDefinition/observation-replaces"
+
+
+def _check_scores(total: ScoreIn, items: tuple[ScoreIn, ...]) -> None:
+    """What holds for any scored assessment; the codes, ranges and which items may be left
+    untested are the service's check (the contract's ``FlowsheetItem``)."""
+    if total.not_testable is not None:
+        raise InvalidInput("a total is always a score", field="total")
+    for score, field in ((total, "total"), *((s, f"items/{i}") for i, s in enumerate(items))):
+        if not score.code.strip() or not score.display.strip():
+            raise InvalidInput("a score needs its code and name", field=field)
+        if score.not_testable is not None:
+            if score.value is not None or not score.not_testable.strip():
+                raise InvalidInput("an untested item has a reason and no score", field=field)
+        elif (isinstance(score.value, bool) or not isinstance(score.value, int)
+              or score.value < 0):
+            raise InvalidInput("a score is a whole number from 0", field=field)
+    codes = [s.code for s in items]
+    if len(set(codes)) != len(codes):
+        raise InvalidInput("each item at most once", field="items")
+    if items and sum(s.value or 0 for s in items) != total.value:
+        raise InvalidInput("the scored items must add up to the total", field="total")
+
+
+def _score_component(sequence: int, s: ScoreIn) -> ObservationComponent:
+    """An item with its score, or, untested, FHIR's data-absent-reason ``not-performed`` with
+    the contract's reason as its text, which the service reads back as ``notTestable``."""
+    if s.value is not None:
+        return _component(sequence, s.code, s.display, Measured(Decimal(s.value), SCORE_UNIT))
+    return ObservationComponent(sequence=sequence, code_system=systems.LOINC, code_code=s.code,
+                                code_display=s.display,
+                                data_absent_reason_system=systems.DATA_ABSENT_REASON,
+                                data_absent_reason_code="not-performed",
+                                data_absent_reason_text=s.not_testable)
+
+
+def _score_quantity(obs: Observation, value: int) -> None:
+    obs.value_quantity_value = Decimal(value)
+    obs.value_quantity_unit = obs.value_quantity_code = SCORE_UNIT
+    obs.value_quantity_system = systems.UCUM
 
 
 def _component(sequence: int, loinc: str, display: str, m: Measured) -> ObservationComponent:
@@ -3180,15 +3380,20 @@ def section_text(text_div: str | None) -> str:
 
 async def _note_digest(db: AsyncSession, note: Composition) -> str:
     """What is signed: the note's type, title, patient, visit and sections (their order, code,
-    title and text)."""
+    title and text), and a procedure note's details when it has them (#635 W9), so the digest of
+    every other note stays what it was."""
     sections = (await db.execute(
         select(CompositionSection.sequence, CompositionSection.code_code,
                CompositionSection.title, CompositionSection.text_div)
         .where(CompositionSection.composition_id == note.id)
         .order_by(CompositionSection.sequence))).all()
-    return _digest({"type": [note.type_system, note.type_code], "title": note.title,
-                    "patient": note.subject_patient_id, "encounter": note.encounter_id,
-                    "sections": [list(s) for s in sections]})
+    content: dict[str, object] = {
+        "type": [note.type_system, note.type_code], "title": note.title,
+        "patient": note.subject_patient_id, "encounter": note.encounter_id,
+        "sections": [list(s) for s in sections]}
+    if note.ext_procedure_details is not None:
+        content["procedureDetails"] = note.ext_procedure_details
+    return _digest(content)
 
 
 async def _authors(db: AsyncSession, note_id: uuid.UUID) -> set[uuid.UUID | None]:
@@ -3233,6 +3438,8 @@ __all__ = [
     "NoteIn", "ParticipantIn", "PatientChanges", "PatientIn", "PostalAddress",
     "PrescriptionChanges", "PrescriptionIn", "RaceOrEthnicity", "ReactionIn", "Reason",
     "RelatedPersonChanges", "RelatedPersonIn", "ResourceNotFound", "SafetyCheckWritten",
-    "SectionIn", "SectionText", "SignRefused", "SqlFhirStore", "StaleVersion", "Telecom",
-    "TransmissionWritten", "VitalIn", "Written", "prescription_alert_ids", "section_text",
+    "ScoreIn",
+    "SectionIn", "SectionText", "SignRefused", "SqlFhirStore", "StaleVersion",
+    "Telecom", "TransmissionWritten", "VitalIn", "Written", "prescription_alert_ids",
+    "replaced_entry_id", "section_text",
 ]

@@ -35,6 +35,8 @@ from app.modules.scheduling.tests.facility_scope import (
 from app.modules.scheduling.tests.test_check_in_live import _check_in
 
 from .test_doctor_visit_live import MERGE, _seeded_template, _signed_note
+from .test_flowsheets_api import fix, nihss
+from .test_flowsheets_live import _now
 from .test_notes_live import _icd, _terminology
 from .test_rooming_live import VITALS
 
@@ -68,8 +70,11 @@ def _visit(client: Any, practice: Practice, *, at_a2: bool, front_desk: str, nur
     follow_up = client(doctor).put(f"{path}/follow-up", headers={"If-Match": tag},
                                    json={"interval": {"value": 2, "unit": "week"}})
     assert follow_up.status_code == 200, follow_up.text
+    key = {"Idempotency-Key": str(uuid.uuid4())}
+    scored = client(nurse).post(f"{path}/flowsheet-entries", json=nihss(7, _now()), headers=key)
+    assert scored.status_code == 201, scored.text
     workspace = client(doctor).get(path)
-    return {"encounter": encounter, "etag": workspace.headers["ETag"],
+    return {"encounter": encounter, "entry": scored.json()["id"], "etag": workspace.headers["ETag"],
             "vitals": [v["id"] for v in vitals.json()["vitals"]],
             "diagnosis": diagnosis.json()["id"], "signed": signed["id"],
             "signed_etag": signed["etag"], "draft": draft.json()["id"],
@@ -137,10 +142,34 @@ def _calls(user: str, nurse: str, desk: str, v: dict[str, Any], template: str, p
             json={"noteId": v["draft"]},
             headers={"If-Match": v["draft_etag"], "Idempotency-Key": str(uuid.uuid4())}),
     ]
+    # The stroke flowsheet (#635 W8). A warning is scoped by its visit, like the entries.
+    entry = f"{API}/flowsheet-entries/{v['entry']}"
+    key = {"Idempotency-Key": str(uuid.uuid4())}
+    match = {"If-Match": '"1"', **key}
+    rows += [
+        Row("recordFlowsheetEntry", nurse, "POST", f"{enc}/flowsheet-entries", 404,
+            json=nihss(3, _now()), headers=key),
+        Row("correctFlowsheetEntry", user, "POST", f"{entry}/correct", 404,
+            json=fix(3, _now()), headers=match),
+        Row("markFlowsheetEntryEnteredInError", user, "POST", f"{entry}/entered-in-error", 404,
+            json={"reason": "Not mine."}, headers=match),
+        Row("getNeuroChecks", user, "GET", f"{enc}/neuro-checks", 404),
+        Row("setNeuroChecks", user, "POST", f"{enc}/neuro-checks", 404, json={}, headers=key),
+        Row("stopNeuroChecks", user, "POST", f"{enc}/neuro-checks/stop", 404,
+            json={"reason": "Not mine."}, headers=key),
+    ]
+    if is_known_permission("flowsheets:verify"):  # mounted once core has it (W8)
+        rows.append(Row("verifyFlowsheetEntry", user, "POST", f"{entry}/verify", 404,
+                        headers=match))
+    if is_known_permission("flowsheet-warnings:acknowledge"):
+        rows.append(Row("acknowledgeFlowsheetWarning", user, "POST",
+                        f"{API}/flowsheet-warnings/{uuid.uuid4()}/acknowledge", 404, headers=key))
     if is_known_permission("follow-ups:book"):  # mounted once core has it (D136)
         rows.append(Row("bookFollowUp", user, "POST", f"{enc}/follow-up/book", 404,
                         json={"startAt": "2027-01-15T18:00:00Z"},
                         headers={"Idempotency-Key": str(uuid.uuid4())}))
+        rows.append(Row("listFollowUpSlots", user, "GET", f"{enc}/follow-up/slots", 404,
+                        params={"intervalValue": 2, "intervalUnit": "week"}))
     if mine is not None:  # the other visit's diagnosis through the user's own encounter
         rows.append(Row("removeEncounterDiagnosis", user, "POST",
                         f"{API}/encounters/{mine['encounter']}/diagnoses/{v['diagnosis']}"
@@ -161,7 +190,7 @@ def _rows(client: Any, practice: Practice, users: dict[str, CurrentUser]) -> lis
     theirs = _visit(client, p, at_a2=True, front_desk="fd-a2", nurse="ma-a2", doctor="md-a2",
                     code="E11.9")
     hidden = (theirs["encounter"], *theirs["vitals"], theirs["diagnosis"], theirs["signed"],
-              theirs["draft"], str(p.other_facility))
+              theirs["entry"], theirs["draft"], str(p.other_facility))
     kaia = p.patients["kaia"]
     return [
         # --- lists: the patient's visits and vitals keep to A1
@@ -174,16 +203,33 @@ def _rows(client: Any, practice: Practice, users: dict[str, CurrentUser]) -> lis
         Row("listPatientVitals", "ma", "GET", f"{API}/patients/{kaia}/vitals", 200,
             params={"includeEnteredInError": "true"}, hidden=hidden,
             shown=tuple(mine["vitals"])),
+        Row("listFlowsheetEntries", "md", "GET", f"{API}/patients/{kaia}/flowsheet-entries", 200,
+            params={"flowsheet": "nihss", "includeEnteredInError": "true"}, hidden=hidden,
+            shown=(mine["entry"],)),
+        Row("listPatientNotes", "md", "GET", f"{API}/patients/{kaia}/notes", 200,
+            hidden=hidden, shown=(mine["signed"], mine["draft"])),
+        Row("listPatientNotes", "md", "GET", f"{API}/patients/{kaia}/notes", 200,
+            params={"encounterId": theirs["encounter"]}, hidden=hidden),
         # --- A1's own workspace shows nothing of the A2 visit
         Row("getEncounter", "md", "GET", f"{API}/encounters/{mine['encounter']}", 200,
             hidden=hidden, shown=(mine["diagnosis"], mine["signed"], *mine["vitals"])),
         Row("listEncounterNotes", "md", "GET", f"{API}/encounters/{mine['encounter']}/notes",
             200, hidden=hidden, shown=(mine["signed"], mine["draft"])),
+        # --- the visit page's overview (#635 Stage 2): the A1 visit, nothing of the A2 one
+        # Its care gaps read the whole chart once the patient may be opened (D138), so a gap
+        # may cite the A2 visit's diagnosis.
+        Row("getPatientOverview", "md", "GET", f"{API}/patients/{kaia}/overview", 200,
+            hidden=tuple(h for h in hidden if h != theirs["diagnosis"]),
+            shown=(mine["encounter"],)),
         # --- every by-ID operation on the A2 visit: 404, nothing changes
         *_calls("md", "ma", "fd", theirs, template, kaia, mine),
         # --- clinic B: clinic A's visit and patient are 404 (RLS)
         Row("listPatientEncounters", "md-b", "GET", f"{API}/patients/{kaia}/encounters", 404),
         Row("listPatientVitals", "md-b", "GET", f"{API}/patients/{kaia}/vitals", 404),
+        Row("listPatientNotes", "md-b", "GET", f"{API}/patients/{kaia}/notes", 404),
+        Row("listFlowsheetEntries", "md-b", "GET", f"{API}/patients/{kaia}/flowsheet-entries",
+            404, params={"flowsheet": "nihss"}),
+        Row("getPatientOverview", "md-b", "GET", f"{API}/patients/{kaia}/overview", 404),
         # Favorites are the user's own settings, no patient or facility: clinic B's doctor
         # reads only their own (empty) list, and can't pick clinic A's template (422).
         Row("getMyFavorites", "md-b", "GET", f"{API}/me/favorites", 200,

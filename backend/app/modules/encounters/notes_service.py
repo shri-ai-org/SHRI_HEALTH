@@ -31,7 +31,7 @@ RN writes nursing notes only (LOINC 34746-8; T42). BIL reads signed notes only: 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,7 +57,7 @@ from app.db.fhir_store import (
 from app.db.models import systems
 
 from . import notes_schemas as nschemas
-from . import schemas
+from . import procedure_notes, schemas
 from .diagnoses_repository import DiagnosisRepository
 from .notes_repository import NURSE_NOTE, NoteHead, NoteRepository
 from .repository import EncounterHead, EncounterRepository, Versioned
@@ -76,7 +76,8 @@ from .service import (
 CLOSED = ("finished", "cancelled", "entered-in-error")
 #: The note types the free-text title defaults to, when the type gives no display.
 NOTE_TYPE_NAMES = {"11506-3": "Progress note", "34746-8": "Nurse note",
-                   "34748-4": "Telephone encounter note", "34117-2": "History and physical note"}
+                   "34748-4": "Telephone encounter note", "34117-2": "History and physical note",
+                   "18748-4": "Radiology report"}
 
 
 @dataclass(frozen=True)
@@ -222,6 +223,22 @@ async def list_for_encounter(db: AsyncSession, repo: EncounterRepository, nrepo:
     return head.patient_id, items, next_cursor
 
 
+async def list_for_patient(db: AsyncSession, nrepo: NoteRepository, check: ChartCheck,
+                           user: CurrentUser, patient_id: UUID, *,
+                           kind: nschemas.NoteKind | None, author_id: UUID | None,
+                           encounter_id: UUID | None, status: str | None, limit: int,
+                           cursor: str | None) -> tuple[list[nschemas.PatientNote], str | None]:
+    """listPatientNotes (#635 W4): newest visit first, at the user's facilities only (as opening
+    one is 404 elsewhere), with the outside records on the chart."""
+    offset = decode_cursor(cursor)
+    await check(db, user, patient_id)  # 404 for an unknown patient, 403 for a restricted one
+    found = await nrepo.for_patient(
+        db, patient_id, facility_ids=sorted(user.facility_ids), kind=kind, author_id=author_id,
+        encounter_id=encounter_id, status=status, signed_only=signed_notes_only(user),
+        limit=limit + 1, offset=offset)
+    return page(found, limit, offset)
+
+
 async def versions(db: AsyncSession, repo: EncounterRepository, nrepo: NoteRepository,
                    check: ChartCheck, user: CurrentUser, note_id: UUID, *, limit: int,
                    cursor: str | None) -> tuple[UUID, list[nschemas.NoteVersion], str | None]:
@@ -258,11 +275,18 @@ async def update(db: AsyncSession, repo: EncounterRepository, nrepo: NoteReposit
               for i, s in enumerate(changes) if s.id not in known]
     if errors:
         raise business_rule(errors)
+    edit = NoteChanges(
+        title=patch.title if "title" in sent and patch.title is not None else UNSET,
+        sections=tuple(SectionText(id=s.id, text=s.text) for s in changes))
+    if "procedure_details" in sent:  # #635 W9: merged as JSON Merge Patch, checked first
+
+        async def consent(consent_id: UUID) -> bool:
+            return await nrepo.procedure_consent(db, locked.patient_id, consent_id)
+
+        edit = replace(edit, procedure_details=await procedure_notes.merged(
+            locked.type_code, locked.procedure_details, patch.procedure_details, consent))
     try:
-        await store.update_note(db, note_id, NoteChanges(
-            title=patch.title if "title" in sent and patch.title is not None else UNSET,
-            sections=tuple(SectionText(id=s.id, text=s.text) for s in changes)),
-            if_version=version)
+        await store.update_note(db, note_id, edit, if_version=version)
     except StaleVersion as stale:
         raise PreconditionFailed(headers={"ETag": etag(stale.current_version)}) from stale
     except InvalidTransition as done:

@@ -423,6 +423,34 @@ def test_purposes_not_built_yet_are_denied(as_user: Client, world: World,
     _problem(_download(as_user("adm"), record.id), 403, "permission-denied")
 
 
+def test_a_dicom_file_for_an_imaging_import() -> None:
+    """D132 (#629's `dicom-import`): one `application/dicom` file up to 100 MiB (#683), whose
+    content is checked by the "DICM" after its 128-byte preamble; it has no download link."""
+    def rule(**kw: Any) -> list[dict[str, str]]:
+        body = schemas.UploadUrlRequest(**{"purpose": "dicom-import",
+                                           "content_type": "application/dicom",
+                                           "size_bytes": 100 * 1024 * 1024, "sha256": "0" * 64,
+                                           **kw})
+        return service.upload_rule_errors(body)
+    assert rule() == []
+    assert rule(size_bytes=100 * 1024 * 1024 + 1) == [
+        {"in": "body", "pointer": "/sizeBytes", "code": "out-of-range"}]
+    assert rule(content_type="image/png") == [
+        {"in": "body", "pointer": "/contentType", "code": "not-allowed-value"}]
+    assert "dicom-import" not in service.READ_PERMISSIONS     # no download link, ever
+
+    def checked(data: bytes) -> service.Rejection | None:
+        return service.check_bytes(FileRecord(
+            id=uuid4(), tenant_id=CLINIC_A, bucket=QUARANTINE_BUCKET, storage_key="k",
+            content_type="application/dicom", size_bytes=len(data),
+            sha256=hashlib.sha256(data).hexdigest(), purpose="dicom-import",
+            state="quarantined", created_by_user_id=None), data)
+    assert checked(bytes(128) + b"DICM" + b"\x02\x00") is None
+    for wrong in (b"DICM" + bytes(130), bytes(128) + b"DICX", bytes(100)):
+        rejected = checked(wrong)
+        assert rejected is not None and "media type" in rejected.detail
+
+
 def test_a_restricted_patients_file_needs_break_glass(as_user: Client, world: World,
                                                       store: MemoryFileStore) -> None:
     record = _file(world, store, owner="fd")

@@ -19,12 +19,14 @@ paths:
       operationId: listSlots
       summary: List free slots
       description: 'Free times for a day at a facility (inventory #50): availability rules (local facility times) minus exceptions
-        and booked appointments. Reference data: no patient data, audit category `none`. A facility the user is not assigned
-        to gives `404 not-found`.'
+        and booked appointments. Reference data: no patient data, audit category `none`. A user who holds `appointments:create`
+        (the front desk and ADM) may name any active facility of their own clinic here (D138 (1a), `x-facility-scope: clinic`);
+        anyone else, only their own facilities. Another clinic''s facility is `404 not-found`, as always.'
       tags:
       - scheduling
       x-owner: vimal
       x-permission: slots:read
+      x-facility-scope: clinic
       x-audit:
         action: R
         category: none
@@ -100,7 +102,7 @@ paths:
           description: 403. `permission-denied` (the role lacks `slots:read`).
         '404':
           $ref: ../components/responses/NotFound.yaml
-          description: 404. `not-found` (the `facilityId` is not one of the user's facilities (SECURITY_MODEL §5.1)).
+          description: "404. `not-found` (the `facilityId` is not a facility the user may book at: any of the clinic's for `appointments:create`, otherwise one of the user's own (SECURITY_MODEL §5.1, D138 (1a)))."
         '422':
           $ref: ../components/responses/UnprocessableContent.yaml
           description: 422. `validation-failed` (a body field or a parameter is invalid).
@@ -241,12 +243,16 @@ paths:
       summary: Book an appointment
       description: 'Books an appointment, including a same-day add-on (inventory #51; DATA_OWNERSHIP §5.1). The provider''s
         day is locked while booking and the database refuses overlaps, so a taken slot gives `409 booking-conflict`. Overbooking
-        only where the appointment type allows it. Booking also queues an eligibility check (D15). The facility must be one
-        of the user''s, and the provider and location must belong to it.'
+        only where the appointment type allows it. Booking also queues an eligibility check (D15). The facility may be any
+        active facility of the user''s own clinic (D138 (1a), `x-facility-scope: clinic`), under that facility''s own booking
+        rules (provider schedules, appointment types, overbooking); the provider and location must belong to it. Booking there
+        makes the patient at that facility (D138 (1a)), and the booking''s audit row names, in its reason, the facilities
+        of the user who booked it. It never crosses clinics.'
       tags:
       - scheduling
       x-owner: vimal
       x-permission: appointments:create
+      x-facility-scope: clinic
       x-audit:
         action: C
         category: phi-write
@@ -334,7 +340,7 @@ paths:
             CSRF header or Origin).
         '404':
           $ref: ../components/responses/NotFound.yaml
-          description: 404. `not-found` (the facility is not one of the user's facilities).
+          description: 404. `not-found` (the facility is not one of the clinic's active facilities).
         '409':
           $ref: ../components/responses/Conflict.yaml
           description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `booking-conflict`
@@ -755,12 +761,12 @@ paths:
       summary: Record a visit step
       description: 'Records `arrived`, `roomed`, `with-provider` or `noshow` (inventory #57; DATA_OWNERSHIP §5.1, §5.2). Each
         status has its own roles, checked by the service on top of `appointments:status`: `arrived` and `noshow` FD; `roomed`
-        MA and RN; `with-provider` MD, APP and RN. Any other role gets `403 permission-denied`, and nothing changes. `roomed`
-        and `with-provider` change the encounter; the others the appointment. `arrived`, `roomed`, `with-provider` and `checked-out`
-        are kept with their time in `visit_flow_event` (insert-only; a second `roomed` is allowed, A42); `noshow` is an appointment
-        status, kept in the appointment''s `_history`. Check-out is its own action, `POST /appointments/{appointmentId}/check-out`
-        (front desk and ADM, D98); `checked-out` sent here is refused with `409 invalid-state-transition` (`errors` names
-        `/status`).'
+        MA and RN; `with-provider` MD and APP only (as `startConsultation`, #635 W17). Any other role gets `403 permission-denied`,
+        and nothing changes. `roomed` and `with-provider` change the encounter; the others the appointment. `arrived`, `roomed`,
+        `with-provider` and `checked-out` are kept with their time in `visit_flow_event` (insert-only; a second `roomed` is
+        allowed, A42); `noshow` is an appointment status, kept in the appointment''s `_history`. Check-out is its own action,
+        `POST /appointments/{appointmentId}/check-out` (front desk and ADM, D98); `checked-out` sent here is refused with
+        `409 invalid-state-transition` (`errors` names `/status`).'
       tags:
       - scheduling
       x-owner: vimal
@@ -1100,13 +1106,15 @@ paths:
     get:
       operationId: listBookableFacilities
       summary: List facilities for booking
-      description: 'The facilities a front-desk or clinical user may book at, with their time zones (new inventory row #236).
-        Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to
-        see and edit the full records (D49).'
+      description: 'The facilities the user may book at, with their time zones (new inventory row #236): every active facility
+        of the user''s clinic for a user who holds `appointments:create` (the front desk and ADM book at any of them, D138
+        (1a), `x-facility-scope: clinic`), otherwise the user''s own facilities. Read-only and active entries only; reference
+        data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).'
       tags:
       - scheduling
       x-owner: vimal
       x-permission: scheduling-reference:read
+      x-facility-scope: clinic
       x-audit: &id011
         action: R
         category: none
@@ -1162,13 +1170,17 @@ paths:
     get:
       operationId: listBookableLocations
       summary: List rooms and sites for booking
-      description: 'Rooms and sites of a facility, for booking and rooming (new inventory row #237). Read-only and active
-        entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full
-        records (D49).'
+      description: 'Rooms and sites of a facility, for booking and rooming (new inventory row #237). Without `facilityId`,
+        the facilities the user may book at (as `listBookableFacilities`). A user who holds `appointments:create` (the front
+        desk and ADM) may name any active facility of their own clinic here (D138 (1a), `x-facility-scope: clinic`); anyone
+        else, only their own facilities. Another clinic''s facility is `404 not-found`, as always. Read-only and active entries
+        only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records
+        (D49).'
       tags:
       - scheduling
       x-owner: vimal
       x-permission: scheduling-reference:read
+      x-facility-scope: clinic
       x-audit: *id011
       x-storage: clinical
       x-release: P0
@@ -1213,7 +1225,7 @@ paths:
           description: 403. `permission-denied` (the role lacks `scheduling-reference:read`).
         '404':
           $ref: ../components/responses/NotFound.yaml
-          description: 404. `not-found` (the `facilityId` is not one of the user's facilities (SECURITY_MODEL §5.1)).
+          description: "404. `not-found` (the `facilityId` is not a facility the user may book at: any of the clinic's for `appointments:create`, otherwise one of the user's own (SECURITY_MODEL §5.1, D138 (1a)))."
         '422':
           $ref: ../components/responses/UnprocessableContent.yaml
           description: 422. `validation-failed` (a body field or a parameter is invalid).
@@ -1228,12 +1240,16 @@ paths:
       operationId: listBookableProviders
       summary: List providers for booking
       description: 'Providers who can be booked, with the facilities they work at; bookable fields only, no NPI, licenses
-        or contact details (new inventory row #238). Read-only and active entries only; reference data, so not audited. `practice-setup:read`
-        (ADM, CO) stays the way to see and edit the full records (D49).'
+        or contact details (new inventory row #238). Without `facilityId`, the facilities the user may book at (as `listBookableFacilities`).
+        A user who holds `appointments:create` (the front desk and ADM) may name any active facility of their own clinic here
+        (D138 (1a), `x-facility-scope: clinic`); anyone else, only their own facilities. Another clinic''s facility is `404
+        not-found`, as always. Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM,
+        CO) stays the way to see and edit the full records (D49).'
       tags:
       - scheduling
       x-owner: vimal
       x-permission: scheduling-reference:read
+      x-facility-scope: clinic
       x-audit: *id011
       x-storage: clinical
       x-release: P0
@@ -1280,7 +1296,7 @@ paths:
           description: 403. `permission-denied` (the role lacks `scheduling-reference:read`).
         '404':
           $ref: ../components/responses/NotFound.yaml
-          description: 404. `not-found` (the `facilityId` is not one of the user's facilities (SECURITY_MODEL §5.1)).
+          description: "404. `not-found` (the `facilityId` is not a facility the user may book at: any of the clinic's for `appointments:create`, otherwise one of the user's own (SECURITY_MODEL §5.1, D138 (1a)))."
         '422':
           $ref: ../components/responses/UnprocessableContent.yaml
           description: 422. `validation-failed` (a body field or a parameter is invalid).
@@ -1363,16 +1379,18 @@ paths:
     post:
       operationId: rescheduleAppointment
       summary: Reschedule an appointment
-      description: 'Moves a `booked` or `arrived` appointment (new inventory row #243; D61). In one transaction: the old appointment
-        becomes `cancelled` with the given reason, a new one is booked under the same rules as `POST /appointments` (provider-day
-        lock, overbooking only where the type allows it), and the new one carries `rescheduledFromId`, set by the server.
-        A new date re-queues the eligibility check (D15). Returns the new appointment; the old one keeps its history. If the
-        appointment is the revisit of a follow-up request (D98), the request stays `booked` and points at the new appointment,
-        in the same transaction.'
+      description: 'Moves a `booked` or `arrived` appointment (new inventory row #243; D61). The appointment being moved must
+        be at one of the user''s own facilities; the new one may be at any active facility of the clinic, as for `bookAppointment`
+        (D138 (1a), `x-facility-scope: clinic`). In one transaction: the old appointment becomes `cancelled` with the given
+        reason, a new one is booked under the same rules as `POST /appointments` (provider-day lock, overbooking only where
+        the type allows it), and the new one carries `rescheduledFromId`, set by the server. A new date re-queues the eligibility
+        check (D15). Returns the new appointment; the old one keeps its history. If the appointment is the revisit of a follow-up
+        request (D98), the request stays `booked` and points at the new appointment, in the same transaction.'
       tags:
       - scheduling
       x-owner: vimal
       x-permission: appointments:reschedule
+      x-facility-scope: clinic
       x-audit:
         action: E
         category: phi-write
@@ -1463,8 +1481,9 @@ paths:
         '422':
           $ref: ../components/responses/UnprocessableContent.yaml
           description: 422. `validation-failed` (a body field or a parameter is invalid); `business-rule-violation` (the same
-            booking rules as `POST /appointments`; or a provider, facility or location outside the user's facilities (field
-            code `invalid-reference`)); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+            booking rules as `POST /appointments`; or a facility that is not one of the clinic's active facilities, or a provider
+            or location that does not belong to the facility (field code `invalid-reference`)); `idempotency-key-reused` (the
+            Idempotency-Key was used with a different body).
         '429':
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).
@@ -1686,6 +1705,313 @@ paths:
         '500':
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /appointments/{appointmentId}/video-visit:
+    parameters:
+    - name: appointmentId
+      in: path
+      required: true
+      description: Appointment ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      tags:
+      - scheduling
+      x-owner: thulasi
+      x-storage: clinical
+      x-release: P0
+      operationId: startVideoVisit
+      summary: Start the video visit
+      description: "Starts the video visit of a telehealth appointment (D134; #635 W1): one whose appointment type is `telehealth`. If the appointment isn't checked in yet, it checks the patient in through the encounter service in the same transaction (D16; encounter class `VR`). It also starts the consultation (`with-provider`, as `startConsultation` does), so one click does all three in one transaction (D134); `encounterId` opens the visit workspace. **The patient's recorded telehealth consent is required:** without it, `409 consent-required` (`consentType` `telehealth`) and nothing changes. The room is random (128 bits, unrelated to our IDs), its lobby is on, only the clinician admits, and nothing is recorded. On a visit that is already checked in, `startConsultation` (W17) calls the same service. Starting a visit that is already started returns it unchanged. Without the video configuration, `503`."
+      x-permission: video-visits:start
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-idempotency: supported
+      x-events:
+      - appointment.checked-in
+      - appointment.status-changed
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      responses:
+        "200":
+          description: The video visit.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoVisit"
+              examples:
+                example:
+                  summary: Example
+                  value: &a1
+                    id: 7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e
+                    appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                    encounterId: 2f3a4b5c-6d7e-4f8a-8b9c-0d1e2f3a4b5c
+                    status: waiting
+                    startedAt: 2035-12-18T17:00:00Z
+                    startedBy:
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `video-visits:start`); `break-glass-required` (a restricted
+            chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such appointment in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (not a telehealth appointment, cancelled, checked out, or its video
+            visit already ended); `consent-required` (no recorded telehealth consent; `consentType` `telehealth`); `patient-merged`
+            (the patient was merged into another record); `idempotency-request-in-progress` (a request with this Idempotency-Key
+            is still running).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+        "503":
+          $ref: ../components/responses/ServiceUnavailable.yaml
+          description: 503. `service-unavailable` (video visits aren't configured on this server).
+    get:
+      tags:
+      - scheduling
+      x-owner: thulasi
+      x-storage: clinical
+      x-release: P0
+      operationId: getVideoVisit
+      summary: Get the video visit
+      description: The appointment's video visit, if one was started (D134). The room name is never returned here, only in
+        a join answer.
+      x-permission: appointments:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      security:
+      - sessionCookie: []
+      responses:
+        "200":
+          description: The video visit.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoVisit"
+              examples:
+                example:
+                  summary: Example
+                  value: *a1
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `appointments:read`); `break-glass-required` (a restricted
+            chart, D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such appointment, or no video visit started for it).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /video-visits/{videoVisitId}/join:
+    parameters:
+    - name: videoVisitId
+      in: path
+      required: true
+      description: Video visit ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      tags:
+      - scheduling
+      x-owner: thulasi
+      x-storage: clinical
+      x-release: P0
+      operationId: joinVideoVisit
+      summary: Join a video visit
+      description: "A join answer for staff (D134): the video host, the room and a **token valid for that room only, for 2 minutes**. The screen passes the token to the video client in the page; it is never in our URLs or logs, and never in an event or audit row. The clinician who started the visit joins as `moderator`, other staff as `participant`. Every token issued is audited as a chart read. At most 10 joins a minute per user."
+      x-permission: video-visits:join
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      responses:
+        "200":
+          description: "The join answer. `Cache-Control: no-store`."
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              description: "Always `no-store`: the join answer is never cached."
+              schema:
+                type: string
+                enum:
+                - no-store
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoVisitJoin"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    domain: video.example.test
+                    roomName: room-example
+                    token: example-token
+                    expiresAt: 2035-12-18T17:02:00Z
+                    role: moderator
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `video-visits:join`); `break-glass-required` (a restricted
+            chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such video visit in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (the visit has ended).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (more than 10 joins a minute).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+        "503":
+          $ref: ../components/responses/ServiceUnavailable.yaml
+          description: 503. `service-unavailable` (video visits aren't configured on this server).
+  /video-visits/{videoVisitId}/end:
+    parameters:
+    - name: videoVisitId
+      in: path
+      required: true
+      description: Video visit ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      tags:
+      - scheduling
+      x-owner: thulasi
+      x-storage: clinical
+      x-release: P0
+      operationId: endVideoVisit
+      summary: End a video visit
+      description: "Ends the visit and closes the room for everyone (D134). The encounter goes on as any visit: Sign & finish closes it (W17)."
+      x-permission: video-visits:start
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-idempotency: supported
+      x-concurrency: if-match-required
+      x-events:
+      - appointment.status-changed
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IfMatch.yaml
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      responses:
+        "200":
+          description: The video visit, ended.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoVisit"
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    id: 7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e
+                    appointmentId: 1e2f3a4b-5c6d-4e7f-9a8b-9c0d1e2f3a4b
+                    encounterId: 2f3a4b5c-6d7e-4f8a-8b9c-0d1e2f3a4b5c
+                    status: ended
+                    startedAt: 2035-12-18T17:00:00Z
+                    startedBy: &a2
+                      id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      displayName: Dr. Rachel Bennett
+                    endedAt: 2035-12-18T17:25:00Z
+                    endedBy: *a2
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `video-visits:start`); `break-glass-required` (a restricted
+            chart, D37); `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such video visit in this clinic or the user's facilities).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (already ended); `idempotency-request-in-progress` (a request with
+            this Idempotency-Key is still running).
+        "412":
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: 412. `precondition-failed` (it changed since it was read).
+        "428":
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: 428. `precondition-required` (no If-Match header).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
 components:
   schemas:
     AppointmentStatus:
@@ -1767,6 +2093,10 @@ components:
           type: string
           maxLength: 120
           description: Name.
+          x-phi: none
+        telehealth:
+          type: boolean
+          description: A telehealth (video) visit type (D134), as the practice's appointment type says.
           x-phi: none
     Slot:
       description: A free time computed from the provider's availability rules, minus exceptions and booked appointments.
@@ -2620,4 +2950,93 @@ components:
           description: Opaque version of the request (the encounter's `ETag`). Send it unchanged as `If-Match` to decline
             the request (`POST /encounters/{encounterId}/follow-up/decline`), since the front desk can't read the encounter
             (D107).
+          x-phi: none
+    VideoVisitStatus:
+      description: A video visit's state (D134).
+      type: string
+      enum:
+      - waiting
+      - in-progress
+      - ended
+    VideoVisit:
+      description: The video visit of a telehealth appointment (D134). The room name is never here.
+      type: object
+      required:
+      - id
+      - appointmentId
+      - encounterId
+      - status
+      - startedAt
+      - startedBy
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Video visit ID.
+          x-phi: internal-id
+        appointmentId:
+          $ref: ../components/schemas/Id.yaml
+          description: The appointment.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit's encounter.
+          x-phi: internal-id
+        status:
+          $ref: "#/components/schemas/VideoVisitStatus"
+          x-phi: none
+        startedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the clinician started it.
+          x-phi: clinical
+        startedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who started it.
+          x-phi: none
+        patientJoinedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the patient first joined.
+          x-phi: clinical
+        endedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it ended.
+          x-phi: clinical
+        endedBy:
+          $ref: ./inbox.yaml#/components/schemas/StaffRef
+          description: Who ended it.
+          x-phi: none
+    VideoVisitJoin:
+      description: What the video client needs to join one room (D134). Never cached; never in our URLs or logs.
+      type: object
+      required:
+      - domain
+      - roomName
+      - token
+      - expiresAt
+      - role
+      properties:
+        domain:
+          type: string
+          maxLength: 253
+          description: The video host.
+          x-phi: none
+        roomName:
+          type: string
+          maxLength: 64
+          description: "The random room: never a patient's name or any of our IDs."
+          x-phi: none
+        token:
+          type: string
+          maxLength: 4096
+          description: Valid for this room only, for 2 minutes. Never in our URLs or logs.
+          x-phi: none
+        expiresAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the token expires.
+          x-phi: none
+        role:
+          type: string
+          enum:
+          - moderator
+          - participant
+          description: "`moderator` for the clinician who started the visit; `participant` otherwise."
           x-phi: none

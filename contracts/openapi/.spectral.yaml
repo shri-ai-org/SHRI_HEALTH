@@ -145,7 +145,7 @@ rules:
       function: falsy
 
   shri-paths-kebab:
-    description: Path segments are lowercase kebab-case; parameters are {camelCaseId} (API_STANDARDS §3).
+    description: Path segments are lowercase kebab-case; parameters are {camelCaseId}, or a DICOM {…InstanceUid} or {frameList} (DICOMweb paths, D132) (API_STANDARDS §3).
     message: "Path \"{{property}}\" must use lowercase kebab-case segments and {camelCaseId} parameters."
     severity: error
     given: "$.paths"
@@ -153,7 +153,7 @@ rules:
       field: "@key"
       function: pattern
       functionOptions:
-        match: "^(/([a-z0-9]+(-[a-z0-9]+)*|\\{[a-z][a-zA-Z0-9]*Id\\}|\\{partner\\}))+$"
+        match: "^(/([a-z0-9]+(-[a-z0-9]+)*|\\{[a-z][a-zA-Z0-9]*Id\\}|\\{partner\\}|\\{[a-z][a-zA-Z0-9]*InstanceUid\\}|\\{frameList\\}))+$"
 
   shri-properties-camel:
     description: Property and query parameter names are camelCase (API_STANDARDS §3).
@@ -202,7 +202,7 @@ rules:
         functionOptions:
           values: [platform, partner-callbacks, files, practice-setup, onboarding, patients, scheduling, eligibility,
                    encounters, history, ai, medications, orders, billing, documents, ccda, inbox, exports,
-                   communications, dashboards, portal]
+                   communications, dashboards, portal, imaging]
 
   shri-problem-responses:
     description: Every 4xx/5xx response is application/problem+json with the shared Problem schema (API_STANDARDS §9, ADR-0003).
