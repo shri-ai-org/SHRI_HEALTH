@@ -70,12 +70,14 @@ resource "aws_vpc_security_group_ingress_rule" "ssh" {
 }
 
 # Video visits (D134, W1), only with enable_video: our own Jitsi and coturn, never a public
-# meet.jit.si. In: Jitsi's media (10000/udp), TURN (3478 udp and tcp, short-lived credentials
-# from a secret in OpenBao) and coturn's relay range (49160-49200/udp, matching its
+# meet.jit.si. In: Jitsi's web client (8443/tcp, deploy.sh SHRI_VIDEO_PORT), its media
+# (10000/udp), TURN (3478 udp and tcp, short-lived credentials from a secret in OpenBao) and
+# coturn's relay range (49160-49200/udp, matching its
 # --min-port/--max-port; it relays only for peers a signed-in user's allocation permits, and
 # never to private or loopback addresses). Out: media to callers' browsers on 10000/udp.
 locals {
   video_ingress = var.enable_video ? {
+    jitsi_web = ["tcp", 8443, 8443]
     jvb_media = ["udp", 10000, 10000]
     turn_udp  = ["udp", 3478, 3478]
     turn_tcp  = ["tcp", 3478, 3478]

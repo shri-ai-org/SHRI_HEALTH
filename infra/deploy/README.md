@@ -306,7 +306,7 @@ The same commit, a settings file with `SHRI_HOSTNAME=shri.localhost`, `SHRI_HTTP
 - an encrypted gp3 disk;
 - IMDSv2 only;
 - a security group with 443 from anywhere and 22 from `admin_cidr` only;
-- with `enable_video = true` (off by default; video visits, D134): 10000/udp for Jitsi's media, 3478 udp and tcp for our TURN server, and coturn's relay range 49160-49200/udp; out, 10000/udp. Never a public meet.jit.si.
+- with `enable_video = true` (off by default; video visits, D134): 8443/tcp for Jitsi's web client (`SHRI_VIDEO_PORT`), 10000/udp for Jitsi's media, 3478 udp and tcp for our TURN server, and coturn's relay range 49160-49200/udp; out, 10000/udp. Never a public meet.jit.si.
 
 It has its own state key. **Plan only; nobody applies it until the team decides to create the server.**
 

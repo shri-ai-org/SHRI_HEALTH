@@ -79,8 +79,8 @@ run "video_opens_only_the_media_and_turn_ports" {
   }
 
   assert {
-    condition     = toset(keys(aws_vpc_security_group_ingress_rule.video)) == toset(["jvb_media", "turn_udp", "turn_tcp", "turn_lane"])
-    error_message = "enable_video opens exactly Jitsi's media port, TURN and coturn's relay range."
+    condition     = toset(keys(aws_vpc_security_group_ingress_rule.video)) == toset(["jitsi_web", "jvb_media", "turn_udp", "turn_tcp", "turn_lane"])
+    error_message = "enable_video opens exactly Jitsi's web and media ports, TURN and coturn's relay range."
   }
 
   assert {
