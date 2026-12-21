@@ -149,6 +149,61 @@ def test_search_from_one_typed_letter(as_user: Client) -> None:
     assert missing.status_code == 200 and missing.json()["items"] == []
 
 
+def _typed(as_user: Client, query: str, **criteria: Any) -> dict[str, Any]:
+    response = as_user("fd").post("/api/v1/patients/search",
+                                  json={"criteria": {"query": query, **criteria}})
+    assert response.status_code == 200, (query, response.text)
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def test_a_slip_finds_near_patients_and_says_so(as_user: Client) -> None:
+    """#635 W15. The exact match comes first and alone: near ones only when there is none."""
+    created = register(as_user)
+    family = created["name"]["family"]
+    assert "closeMatches" not in _typed(as_user, family)
+    swapped = family[0] + family[2] + family[1] + family[3:]
+    near = _typed(as_user, f"{swapped} 3/14/1990")
+    assert [i["id"] for i in near["items"]] == [created["id"]] and near["closeMatches"] is True
+    assert "nextCursor" not in near
+    nobody = _typed(as_user, "Zzyzxqqq")
+    assert nobody["items"] == [] and "closeMatches" not in nobody
+
+
+def test_a_typed_date_or_phone_narrows_the_name(as_user: Client) -> None:
+    created = register(as_user)
+    family = created["name"]["family"]
+    exact = _typed(as_user, f"{family} 3/14/90")
+    assert [i["id"] for i in exact["items"]] == [created["id"]] and "closeMatches" not in exact
+    slip = _typed(as_user, f"{family} 3/15/1990")  # one digit off: near, beside the name
+    assert [i["id"] for i in slip["items"]] == [created["id"]] and slip["closeMatches"] is True
+    assert _typed(as_user, f"{family} 6/2/1975")["items"] == []
+    apart = _typed(as_user, f"{family} 3/14/1990", birthDate="1990-03-15")
+    assert apart["items"] == []  # the two dates disagree
+
+
+def test_a_date_alone_finds_nobody_and_a_whole_phone_is_exact(as_user: Client) -> None:
+    created = register(as_user)
+    for typed in ("3/14/1990", "3/15/1990"):
+        found = _typed(as_user, typed)
+        assert found["items"] == [] and "closeMatches" not in found
+    number = created["phones"][0]["number"][2:]
+    spaced = f"({number[:3]}) {number[3:6]}-{number[6:]}"
+    assert [i["id"] for i in _typed(as_user, spaced)["items"]] == [created["id"]]
+    other = number[:-1] + str((int(number[-1]) + 1) % 10)
+    assert _typed(as_user, other)["items"] == []  # a slip alone is never near anybody
+
+
+def test_near_matches_are_five_at_most_and_have_no_next_page(as_user: Client) -> None:
+    for n in range(7):
+        register(as_user, name={"family": "Castellanos", "given": [f"Ana{n}"]},
+                 duplicateCheck="override", duplicateOverrideReason="Test patients.")
+    near = _typed(as_user, "Castelanos")
+    assert len(near["items"]) == 5 and near["closeMatches"] is True and "nextCursor" not in near
+    assert as_user("fd").post("/api/v1/patients/search", json={
+        "criteria": {"query": "Castelanos"}, "limit": 2}).json().get("nextCursor") is None
+
+
 def test_a_typed_search_needs_a_letter_and_patients_search(as_user: Client) -> None:
     for blank in ("", "   "):
         response = as_user("fd").post("/api/v1/patients/search",
