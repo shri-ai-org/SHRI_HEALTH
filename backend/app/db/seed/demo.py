@@ -444,7 +444,8 @@ def _patient(db: Session, p: DemoPatient, registered: dt.datetime | None = None)
         return row
     mrn = db.execute(text("SELECT system, value FROM admin.next_mrn()")).one()
     pt = M["patient"](id=sid(PATIENT, p.n), tenant_id=CLINIC_A, gender=p.gender,
-                      birth_date=p.birth_date, ext_birthsex="F" if p.gender == "female" else "M")
+                      birth_date=p.birth_date, ext_birthsex="F" if p.gender == "female" else "M",
+                      ext_home_facility_id=FACILITY_A)    # every demo visit is there (D138)
     if registered is not None:
         pt.created_at = registered
     elif p.history:                     # registered a week before the first past visit
