@@ -856,7 +856,7 @@ stays, as the test's only allowed overlap.
 | 30 | `C_PAYOR` (demo) | coverage payor | main (demo layer) |
 | 31 | `C_MEMBER` (demo) | coverage member ID | main (demo layer) |
 | 32 | `C_GROUP` (demo) | coverage group class | main (demo layer) |
-| 33 | `APPOINTMENT` (demo) | demo-day appointment | main (demo layer) |
+| 33 | `APPOINTMENT` (demo) | demo-day appointment (`n` = the patient); its copies on the 13 days after (`n` = YYYYMMDD * 100 + the patient, `demo.book_window`) | main (demo layer) |
 | 34 | `A_PATIENT` (demo) | its patient participant | main (demo layer) |
 | 35 | `A_PROVIDER` (demo) | its provider participant | main (demo layer) |
 | 36 | `P_PHARMACY` (demo) | patient's preferred pharmacy | main (demo layer) |

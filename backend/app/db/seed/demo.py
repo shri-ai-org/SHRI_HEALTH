@@ -612,31 +612,91 @@ def _appointment(db: Session, p: DemoPatient, visits: dict[str, uuid.UUID],
     """Today's visit, once: a rerun never moves an appointment already booked."""
     if p.visit is None or db.get(M["appointment"], sid(APPOINTMENT, p.n)) is not None:
         return
+    _book(db, p, visits, p.n, starts[p.n])
+
+
+def _book(db: Session, p: DemoPatient, visits: dict[str, uuid.UUID], n: int,
+          start: dt.datetime) -> None:
+    """``p``'s demo visit at ``start``, booked, under the fixed IDs of number ``n``."""
+    if p.visit is None:
+        raise ValueError(f"demo patient {p.n} has no visit to book")
     _, code, provider = p.visit
     minutes = _visit_minutes(p)
-    start = starts[p.n].astimezone(dt.UTC)
-    n = provider * 10 + 1                               # the provider's main-office schedule
+    start = start.astimezone(dt.UTC)
+    schedule = provider * 10 + 1                        # the provider's main-office schedule
     appt = M["appointment"](
-        id=sid(APPOINTMENT, p.n), tenant_id=CLINIC_A, status="booked",
+        id=sid(APPOINTMENT, n), tenant_id=CLINIC_A, status="booked",
         subject_patient_id=sid(PATIENT, p.n), start=start,
         end=start + dt.timedelta(minutes=minutes), minutes_duration=minutes,
         created=dt.datetime(2026, 10, 27, tzinfo=dt.UTC), ext_appointment_type_id=visits[code],
-        ext_schedule_id=sid(SCHEDULE, n), ext_facility_id=FACILITY_A)
+        ext_schedule_id=sid(SCHEDULE, schedule), ext_facility_id=FACILITY_A)
     appt.participant = [
-        M["appointment_participant"](id=sid(A_PATIENT, p.n), actor_patient_id=sid(PATIENT, p.n),
+        M["appointment_participant"](id=sid(A_PATIENT, n), actor_patient_id=sid(PATIENT, p.n),
                                      required="required", status="accepted"),
         # One actor per participant (FHIR's choice): the provider, then the room's site.
-        M["appointment_participant"](id=sid(A_PROVIDER, p.n),
+        M["appointment_participant"](id=sid(A_PROVIDER, n),
                                      actor_practitioner_id=starter.sid(starter.PRACTITIONER,
                                                                        provider),
                                      required="required", status="accepted"),
-        M["appointment_participant"](id=sid(A_LOCATION, p.n), actor_location_id=sid(SITE, 11),
+        M["appointment_participant"](id=sid(A_LOCATION, n), actor_location_id=sid(SITE, 11),
                                      required="required", status="accepted")]
     if p.n in DEMO_DAY_REASONS:
-        appt.reason = [M["appointment_reason"](id=sid(A_REASON, p.n),
+        appt.reason = [M["appointment_reason"](id=sid(A_REASON, n),
                                                reason_code_text=DEMO_DAY_REASONS[p.n])]
     db.add(appt)
     db.flush()
+
+
+#: The named demo patients' visits are booked on the demo day and on each of the next 13 days
+#: (Vimal on #85, 7888143872), so "today's visits" are there whenever dep is deployed in those
+#: two weeks, without a reset at San Jose's midnight or a daily job.
+WINDOW_DAYS = 14
+_ACTIVE = ("booked", "arrived", "checked-in", "pending")
+
+
+def window_n(day: dt.date, patient: int) -> int:
+    """A copy's number: its day (YYYYMMDD) and its patient, so each has its own fixed IDs."""
+    return int(day.strftime("%Y%m%d")) * 100 + patient
+
+
+def book_window(db: Session, now: dt.datetime | None = None) -> int:
+    """Each named demo patient's visit on each of the 13 days after the demo day: a booked copy
+    of the demo day's (same type, provider, room and reason) at the same clock time in San Jose.
+    The demo day's own visits are unchanged. Runs after every other layer, so a copy that would
+    overlap a visit its provider or patient already has (pack 2's revisits, the stroke patients'
+    bookings, a rehearsal's) is left out instead of failing the reset. A copy already booked is
+    kept, and none starts before ``now``. Returns how many it booked."""
+    now = now or dt.datetime.now(dt.UTC)
+    # As load_starter: the rule functions name tables without a schema. This transaction only.
+    db.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
+    starter._set_clinic(db, CLINIC_A)
+    visits = {code: sid(VISIT, i) for i, (code, *_) in enumerate(starter.VISIT_TYPES, start=1)}
+    booked = {p.n: p for p in PATIENTS if p.visit is not None}
+    taken = text(
+        "SELECT EXISTS (SELECT 1 FROM clinical.appointment a JOIN "
+        "clinical.appointment_participant x ON x.appointment_id = a.id WHERE a.status = ANY(:s) "
+        "AND a.start < :end AND a.\"end\" > :start AND (x.actor_practitioner_id = :provider "
+        "OR x.actor_patient_id = :patient))")
+    written = 0
+    for n in VISIT_ORDER:
+        first = db.get(M["appointment"], sid(APPOINTMENT, n))
+        p = booked[n]
+        if first is None or p.visit is None:
+            continue
+        local = first.start.astimezone(CLINIC_ZONE)
+        for k in range(1, WINDOW_DAYS):
+            day = local.date() + dt.timedelta(days=k)
+            start = dt.datetime.combine(day, local.time(), tzinfo=CLINIC_ZONE)
+            end = start + dt.timedelta(minutes=_visit_minutes(p))
+            if start <= now or db.get(M["appointment"], sid(APPOINTMENT, window_n(day, n))):
+                continue
+            if db.execute(taken, {"s": list(_ACTIVE), "start": start, "end": end,
+                                  "provider": starter.sid(starter.PRACTITIONER, p.visit[2]),
+                                  "patient": sid(PATIENT, n)}).scalar_one():
+                continue
+            _book(db, p, visits, window_n(day, n), start)
+            written += 1
+    return written
 
 
 #: Every demo provider is bookable all day, 00:00 to 23:59 every day of the week, in each

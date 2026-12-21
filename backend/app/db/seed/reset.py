@@ -13,7 +13,9 @@ The reset has two halves. Dropping and recreating the database, with its databas
    and imaging reports (``results.py``) in a third, and Linda Thompson's after-visit
    summaries and refill-ready prescription (``linda.py``) in a fourth, and demo data pack 2
    (``cohort.py``: the history-search patients, the demo doctor's consultations and pending
-   items, Robert Miller's prescription) last; the images and the summaries are stored
+   items, Robert Miller's prescription), then the stroke patients, and last the demo patients'
+   visits on the 13 days after the demo day (``demo.book_window``); the images and the
+   summaries are stored
    encrypted, so the file store and the key service must be reachable;
 5. check the result and print a short summary: the migration head, and the demo clinic's
    patients and appointments, read inside that clinic as row-level security requires. The
@@ -45,6 +47,7 @@ from app.db.seed.demo import (
     PATIENT,
     PATIENTS,
     PORTAL_USERS,
+    book_window,
     load_demo,
     population,
 )
@@ -100,6 +103,8 @@ def reset(engine: Engine) -> ResetSummary:
     linda.run(engine)
     cohort.run(engine)
     stroke.run(engine)
+    with Session(engine) as db, db.begin():
+        book_window(db)
     with Session(engine) as db, db.begin():
         found = summary(db)
         problems = verify(db, found)

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.db.seed import cohort, history, linda, results, stroke
-from app.db.seed.demo import load_demo
+from app.db.seed.demo import book_window, load_demo
 from app.db.seed.reset import NotEmpty, reset
 from app.db.seed.starter import load_starter, require_dev_environment
 
@@ -54,6 +54,8 @@ def main(argv: list[str]) -> int:
             linda.run(engine)           # Linda's summaries and refill-ready prescription
             cohort.run(engine)          # demo data pack 2: the history-search patients
             stroke.run(engine)          # the stroke patients (#635)
+            with Session(engine) as db, db.begin():
+                book_window(db)         # the demo visits on the next 13 days
     finally:
         engine.dispose()
     print(f"seeded the {argv[0]} layer", file=sys.stderr)
