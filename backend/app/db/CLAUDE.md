@@ -628,6 +628,17 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   kind (D133), loaded by the seed and read-only for shri_app; "Run" makes an ordinary analysis
   from it, marked `precomputed`. `imaging-analysis` is an AI feature (its switch, per
   role, D125).
+- **Video visits (D134, #635 W1, migration 0048):** `admin.video_visit`, one per telehealth
+  appointment (unique), with its visit (`encounter_id`) and patient by same-patient keys, the
+  Jitsi `room_name` (random: exactly 32 lowercase hex characters, a CHECK, so it can never hold
+  a name; unique), `status` (`waiting`, `in-progress`, `ended`), `started_at` and
+  `started_by_user_id`, `patient_joined_at`, and `ended_at` with `ended_by_user_id` (NULL when no
+  staff user ended it). In `admin`, not `clinical`, so /fhir never reads it. Forward only, the
+  join recorded once, ended final (`shri_video_visit_guard`); the visit, room, start and starter
+  never change. shri_app: SELECT, INSERT and UPDATE of the status, join and end; never DELETE.
+  shri_portal: SELECT of the session patient's own visits (never who started or ended one) and
+  UPDATE of `status` and `patient_joined_at` while the visit is open (`portal_own_update`),
+  for joinMyVideoVisit. `version` is the ETag, bumped by the database (A41).
 - **Online booking (A50 (3)):** `admin.online_booking_setting`, one per practice, `version` the
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.
   `admin.online_bookable_type` holds the visit types bookable at each facility; delete a row to
