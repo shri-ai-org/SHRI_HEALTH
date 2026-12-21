@@ -289,7 +289,7 @@ def test_consent_refusals(as_user: Client, world: World) -> None:
 
 def test_every_consent_kind_has_its_agreed_category() -> None:
     kinds = {"treatment", "privacy-notice", "ambient-recording", "telehealth", "research",
-             "information-sharing", "financial"}
+             "information-sharing", "financial", "procedure"}
     assert set(CATEGORIES) == kinds
     assert [c.code for c in CATEGORIES["financial"]] == ["59284-0"]  # one fixed code (#88)
     assert [c.code for c in CATEGORIES["ambient-recording"]] == ["ICOL"]

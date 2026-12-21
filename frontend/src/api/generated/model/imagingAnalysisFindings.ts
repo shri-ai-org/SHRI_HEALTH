@@ -37,4 +37,10 @@ export type ImagingAnalysisFindings = {
      * @maximum 5000
      */
   atRiskVolumeMl?: number;
+  /**
+     * Ischemic lesion volume (ischemic).
+     * @minimum 0
+     * @maximum 5000
+     */
+  lesionVolumeMl?: number;
 };
