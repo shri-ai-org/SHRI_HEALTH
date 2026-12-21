@@ -59,6 +59,7 @@ import type {
   PatientIdentifierList,
   PatientMerge,
   PatientMergeList,
+  PatientOverview,
   PatientPatch,
   PatientRestriction,
   PatientSearchRequest,
@@ -2597,6 +2598,69 @@ return apiFetch<enablePortalAccountResponse>(getEnablePortalAccountUrl(patientId
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(portalAccountStatusChange)
+  }
+);}
+
+
+export type getPatientOverviewResponse200 = {
+  data: PatientOverview
+  status: 200
+}
+
+export type getPatientOverviewResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getPatientOverviewResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getPatientOverviewResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getPatientOverviewResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getPatientOverviewResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getPatientOverviewResponseSuccess = (getPatientOverviewResponse200) & {
+  headers: Headers;
+};
+export type getPatientOverviewResponseError = (getPatientOverviewResponse401 | getPatientOverviewResponse403 | getPatientOverviewResponse404 | getPatientOverviewResponse429 | getPatientOverviewResponse500) & {
+  headers: Headers;
+};
+
+export type getPatientOverviewResponse = (getPatientOverviewResponseSuccess | getPatientOverviewResponseError)
+
+export const getGetPatientOverviewUrl = (patientId: Id,) => {
+
+
+
+
+  return `/patients/${patientId}/overview`
+}
+
+/**
+ * The left column of the visit page (#635 Stage 2), in one call, for a patient opened from anywhere (schedule, waiting list, search), with or without a visit: insurance status, active allergies and problems, medications (active and past, with their dates), the trends behind the sparklines (blood pressure, weight, BMI, A1c, LDL, eGFR), the past visits, the latest results and imaging, the open care gaps and whether the stroke flowsheet applies. **Each part keeps its own read rule** (the same as its own endpoint: `coverages:read`, `allergies:read`, `problems:read`, `medications:read`, `vitals:read`, `results:read`, `encounters:read`, `imaging-studies:read`): a part the role may not read is left out and named in `unavailable`, so the call never fails for a side permission, as `getVisitWorkspace` does. **Parts built from other parts need every rule they read:** `careGaps` follows `listCareGaps` (`problems:read`; a rule whose inputs the caller may not read is not run, and `careGapsPartial` says so), and `strokeFlowsheet` needs both `problems:read` and `vitals:read`, because whether it applies is worked out from problems and flowsheet entries; nothing in a part may reveal a record the caller could not read on its own. Entered-in-error records are never included (D24). The AI chart summary is not part of it: the screen asks for it with `createChartSummary`, behind its switch. Audited as one chart read of the patient.
+ * @summary Load the patient overview
+ */
+export const getPatientOverview = async (patientId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getPatientOverviewResponse> => {
+
+  return apiFetch<getPatientOverviewResponse>(getGetPatientOverviewUrl(patientId),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

@@ -1428,7 +1428,7 @@ export const getJoinMyVideoVisitUrl = (appointmentId: Id,) => {
 }
 
 /**
- * The patient joins their own video visit from the portal (D134, D84): the appointment must be the session patient's, otherwise `404`. Until the clinician has started the visit, `409` (the portal shows "waiting for your clinician"). The token is valid for that room only, for 2 minutes, never in a URL and never logged; the patient is shown in the call only as "Patient". Audited as a chart read with the patient as actor. At most 10 joins a minute.
+ * The patient joins their own video visit from the portal (D134, D84): the appointment must be the session patient's, otherwise `404`. Until the clinician has started the visit, `409` (the portal shows "waiting for your clinician"). The token is valid for that room only, for 2 minutes, never in our URLs or logs; the patient is shown in the call only as "Patient". Audited as a chart read with the patient as actor. At most 10 joins a minute.
  * @summary Join my video visit
  */
 export const joinMyVideoVisit = async (appointmentId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<joinMyVideoVisitResponse> => {

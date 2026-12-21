@@ -419,7 +419,7 @@ class EnteredInErrorRequest(Closed):
 
 # ----------------------------------------------------------------------------------- consents
 ConsentKind = Literal["treatment", "privacy-notice", "ambient-recording", "telehealth", "research",
-                      "information-sharing", "financial"]
+                      "information-sharing", "financial", "procedure"]
 
 
 class ConsentCreate(Closed):

@@ -126,6 +126,12 @@ SHRI_DEMO_DAY=
 # seed's runs only (never the running API) as /seed-images, with SEED_IMAGES_DIR pointing at it.
 # An absolute path, e.g. /etc/shri/seed-images; empty: the seed's own default.
 SHRI_SEED_IMAGES=
+# true: build and run shri-imaging-ai, the stroke CT models (D133, research use only): CPU only,
+# no network, a few GB of image. Only with SHRI_DEMO=true (demo and research cases only).
+SHRI_IMAGING_AI=false
+# The time limit of one stroke CT job, in seconds (60 to 7200). 600 for the live demo; longer only
+# while computing results ahead of time (D133 rule 5), then back to 600.
+SHRI_IMAGING_AI_TIMEOUT_S=600
 # self-signed (a local hostname) or provided (TLS_CERT_FILE and TLS_KEY_FILE, the real certificate).
 TLS_MODE=self-signed
 TLS_CERT_FILE=
@@ -242,6 +248,23 @@ load_env() {
         unset COMPOSE_PROFILES
         export SHRI_WEB_PASSWORD_HELP=off
     fi
+    # shri-imaging-ai (D133): research use only, so demo hosts only, and only when asked for.
+    case "${SHRI_IMAGING_AI:-false}" in
+        true) [ "${SHRI_DEMO:-false}" = true ] \
+                  || die "SHRI_IMAGING_AI=true needs SHRI_DEMO=true (D133: research use, demo cases only)"
+              case "${SHRI_IMAGING_AI_TIMEOUT_S:-600}" in
+                  ''|*[!0-9]*) die "SHRI_IMAGING_AI_TIMEOUT_S is a number of seconds" ;;
+              esac
+              [ "${SHRI_IMAGING_AI_TIMEOUT_S:-600}" -ge 60 ] && [ "${SHRI_IMAGING_AI_TIMEOUT_S:-600}" -le 7200 ] \
+                  || die "SHRI_IMAGING_AI_TIMEOUT_S is 60 to 7200 seconds"
+              export IMAGING_AI_TIMEOUT_S="${SHRI_IMAGING_AI_TIMEOUT_S:-600}"
+              # PyPeT perfusion (D75 exception): demo servers only, which this branch already is.
+              export IMAGING_AI_RESEARCH_DEMO=true
+              export SHRI_IMAGING_AI_JOBS_DIR=/var/lib/shri/imaging-ai-jobs
+              export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}imaging-ai" ;;
+        false) export IMAGING_AI_RESEARCH_DEMO=false SHRI_IMAGING_AI_JOBS_DIR= ;;
+        *) die "SHRI_IMAGING_AI is true or false" ;;
+    esac
     # The D126 dictation fields (browser speech recognition, until Q37): demo hosts only, built
     # "on" with SHRI_DEMO=true and "off" everywhere else. Set here, never in the settings file.
     if [ "${SHRI_DEMO:-false}" = true ]; then
@@ -251,14 +274,18 @@ load_env() {
     fi
     # The demo's screen flags (lab orders, the portal's refill requests, history search in the
     # search bar, the server's to-do notes, Administration > AI features, "Prepare today's note"
-    # on the consultation): built "on" only with SHRI_DEMO=true (D130), "off" everywhere else.
+    # on the consultation, the visit workspace with the stroke flowsheet panel, #635 W17, and the
+    # MA's stroke flowsheet at rooming, #682): built
+    # "on" only with SHRI_DEMO=true (D130), "off" everywhere else.
     # Set here, never in the settings file.
     if [ "${SHRI_DEMO:-false}" = true ]; then
         export SHRI_WEB_LAB_ORDERS=on SHRI_WEB_REFILL_REQUESTS=on SHRI_WEB_HISTORY_SEARCH=on \
-               SHRI_WEB_TODO_NOTES=on SHRI_WEB_ADMIN_AI_SETTINGS=on SHRI_WEB_PREPARE_NOTE=on
+               SHRI_WEB_TODO_NOTES=on SHRI_WEB_ADMIN_AI_SETTINGS=on SHRI_WEB_PREPARE_NOTE=on \
+               SHRI_WEB_VISIT_WORKSPACE=on SHRI_WEB_STROKE_FLOWSHEET=on
     else
         export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
-               SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off
+               SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off \
+               SHRI_WEB_VISIT_WORKSPACE=off SHRI_WEB_STROKE_FLOWSHEET=off
     fi
     SHRI_MAILPIT_UI_PORT="${SHRI_MAILPIT_UI_PORT:-8025}"
     [[ "$SHRI_MAILPIT_UI_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || die "SHRI_MAILPIT_UI_PORT is a port number"

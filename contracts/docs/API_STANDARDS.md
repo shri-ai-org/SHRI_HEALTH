@@ -343,7 +343,7 @@ The order of checks is fixed (**agreed by Thulasi, T11**: 401 → CSRF → 403 p
 1. **Not logged in** → `401`.
 2. **Role lacks the endpoint's `x-permission`** → `403 permission-denied`. This is checked **before** any lookup, so it is the same whether or not the record exists.
 3. **Record in another clinic (tenant)** → `404 not-found`, exactly as for a record that does not exist. Row-level security returns zero rows, so the endpoint cannot tell the difference (TA §6.1).
-4. **Record in this clinic but outside the user's facility scope** → `404 not-found`, same reasoning as clinics (agreed, T15). Lists called without `facilityId` are filtered to the user's facilities (SECURITY_MODEL §5.1).
+4. **Record in this clinic but outside the user's facility scope** → `404 not-found`, same reasoning as clinics (agreed, T15). Lists called without `facilityId` are filtered to the user's facilities (SECURITY_MODEL §5.1). **Exception, booking (D138 (1a)):** operations marked `x-facility-scope: clinic` (the booking lists, free times, `bookAppointment` and `rescheduleAppointment`) let a user who holds `appointments:create` name any active facility of their own clinic; another clinic's facility is still `404` (rule 3) (EXTENSIONS.md).
 5. **Restricted chart without a break-glass grant** → `403 break-glass-required`. The user's own clinic already knows the patient exists (they appear on schedules), and the user needs to be told how to proceed (FRS FR-PAT-01).
 6. **Allowed** → normal response.
 

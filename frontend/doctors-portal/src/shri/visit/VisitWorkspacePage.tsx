@@ -10,7 +10,7 @@
 
 import { AnimatePresence, motion } from 'framer-motion'
 import { BookOpen, FileText, Sparkles, X } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { maybeEncounter } from '../../../shri-health/encounter'
@@ -28,24 +28,36 @@ import { useModalLayer } from '../ui/layers'
 import { Card, Icon } from '../ui/primitives'
 import { Scrim } from '../ui/Scrim'
 
+import { SidePanel, SidePanelProvider, useSidePanel } from './SidePanel'
+import { StrokeFlowsheet } from './StrokeFlowsheet'
+import { VisitChartResults } from './VisitChartResults'
+import { VisitNote } from './VisitNote'
 import { VisitStateBar } from './VisitStateBar'
+import { VisitTabs, type VisitTabKey } from './VisitTabs'
 
 /** The consultation's screen in the registry: the workspace is where that visit now happens. */
 const SCREEN_ID = 'S-06-03'
 
 const WHY = {
-  chart: 'Vitals, problems, medications, allergies, results, imaging and previous notes will appear here.',
-  visit: 'The note, orders, prescriptions and plan for this visit will appear here.',
-  assist: 'The AI copilot, to-do notes, care gaps and the stroke flowsheet will appear here.',
+  chart: 'Vitals, problems, medications, allergies, imaging and previous notes will appear here.',
+  assist: 'The AI copilot, to-do notes and care gaps will appear here.',
 }
 
 type Side = 'chart' | 'assist'
 
+/** MD and APP use all four visit tabs (the visit column is theirs only, D 7693863660 as amended). */
+const ALL_TABS: VisitTabKey[] = ['note', 'orders', 'rx', 'plan']
+
 export function VisitWorkspacePage() {
   const { id } = useParams()
   // Keyed by the encounter: opening another visit starts from nothing, so no part of one patient's
-  // visit (the bar's state, its blockers, a notice) is ever kept for the next (Vimal, #635).
-  return <Workspace key={id} id={id} />
+  // visit (the bar's state, its blockers, the open side panel, the tab, a notice) is ever kept for
+  // the next, or brought back on return (Vimal, #635, 7738707728).
+  return (
+    <SidePanelProvider key={id}>
+      <Workspace id={id} />
+    </SidePanelProvider>
+  )
 }
 
 function Workspace({ id }: { id: string | undefined }) {
@@ -60,12 +72,23 @@ function Workspace({ id }: { id: string | undefined }) {
 
   const chart = (
     <Column title="Chart" icon={BookOpen} note={access.chartReadOnly ? 'Read-only' : undefined}>
-      <WorkInProgressPanel why={WHY.chart} />
+      <div className="flex flex-col gap-[16px]">
+        <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading test results…</p>}>
+          {/* A result opened from the drawer shows in the side panel, so the drawer closes. */}
+          <VisitChartResults patient={patient} onOpened={() => setDrawer(null)} />
+        </Suspense>
+        <WorkInProgressPanel why={WHY.chart} />
+      </div>
     </Column>
   )
   const assist = (
     <Column title="Assist" icon={Sparkles}>
-      <WorkInProgressPanel why={WHY.assist} />
+      <div className="flex flex-col gap-[16px]">
+        <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading the stroke flowsheet…</p>}>
+          <StrokeFlowsheet encounterId={encounter.id} />
+        </Suspense>
+        <WorkInProgressPanel why={WHY.assist} />
+      </div>
     </Column>
   )
 
@@ -97,7 +120,18 @@ function Workspace({ id }: { id: string | undefined }) {
       >
         <div className="hidden min-w-0 min-[1024px]:block">{chart}</div>
         <Column title="Visit" icon={FileText}>
-          <WorkInProgressPanel why={WHY.visit} />
+          <VisitWithPanel>
+            <VisitTabs
+              available={ALL_TABS}
+              panels={{
+                note: (
+                  <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading the note…</p>}>
+                    <VisitNote encounter={encounter} patient={patient} />
+                  </Suspense>
+                ),
+              }}
+            />
+          </VisitWithPanel>
         </Column>
         {access.assist && <div className="hidden min-w-0 min-[1440px]:block">{assist}</div>}
       </div>
@@ -109,6 +143,24 @@ function Workspace({ id }: { id: string | undefined }) {
         )}
       </AnimatePresence>
     </ScreenFrame>
+  )
+}
+
+/**
+ * The visit's tabs, with the side panel beside them when an item is open and the column is wide
+ * enough (from 880 px of its own width); below that, the panel sits above the tabs.
+ */
+function VisitWithPanel({ children }: { children: ReactNode }) {
+  const { current } = useSidePanel()
+  return (
+    <div className="@container">
+      <div className={cn('grid grid-cols-1 gap-[16px]', current && '@min-[880px]:grid-cols-[minmax(0,1fr)_minmax(0,360px)]')}>
+        <div className={cn('min-w-0', current && 'order-2 @min-[880px]:order-1')}>{children}</div>
+        <div className={cn('min-w-0', current ? 'order-1 @min-[880px]:order-2' : 'hidden')}>
+          <SidePanel />
+        </div>
+      </div>
+    </div>
   )
 }
 

@@ -7,11 +7,13 @@ depend on it. The real lookup has its own tests below, which work either way rou
 function, sign-in fails closed (503); with it, staff sign in and an inactive or unknown user is
 refused (403). Synthetic data only."""
 
+import asyncio
 import base64
 import json
 import secrets
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 from uuid import UUID, uuid4
@@ -429,3 +431,87 @@ def test_the_real_lookup_refuses_an_inactive_or_unknown_user(
     callback = _sign_in(client, keycloak)
     assert callback.status_code == 403
     assert sessions.SESSION_COOKIE not in client.cookies
+
+
+class SingleUseKeycloak(FakeKeycloak):
+    """Keycloak as the realm is set (revokeRefreshToken, refreshTokenMaxReuse 0): each refresh
+    token works once. A refresh takes a moment, so concurrent requests overlap."""
+
+    def __init__(self, subject: str) -> None:
+        super().__init__(subject)
+        self.used: set[str] = set()
+
+    async def handle(self, request: httpx.Request) -> httpx.Response:
+        form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+        if form.get("grant_type") == "refresh_token":
+            if form["refresh_token"] in self.used:
+                self.calls.append("refresh_token (reused)")
+                return httpx.Response(400, json={"error": "invalid_grant"})
+            self.used.add(form["refresh_token"])
+            await asyncio.sleep(0.3)
+        return self(request)
+
+
+def _single_use(client: TestClient, keycloak: FakeKeycloak) -> SingleUseKeycloak:
+    single = SingleUseKeycloak(keycloak.subject)
+    app: Any = client.app
+    app.state.keycloak = sessions.Keycloak(app.state.settings,
+                                           transport=httpx.MockTransport(single.handle))
+    return single
+
+
+def test_requests_at_the_same_moment_refresh_once_and_stay_signed_in(
+        client: TestClient, keycloak: FakeKeycloak, staff: dict[str, Any],
+        admin_engine: Engine) -> None:  # noqa: F811
+    # #635 0.2: two tabs (or a tab coming back) used to send the same refresh token twice; the
+    # realm refused the second and the user was signed out within minutes.
+    _sign_in(client, keycloak)
+    single = _single_use(client, keycloak)
+    _age_tokens(admin_engine, staff["tenant"])
+    before = _session_row(admin_engine, staff["tenant"]).keycloak_refresh_token_enc
+    with ThreadPoolExecutor(4) as pool:
+        codes = list(pool.map(lambda _: client.get("/api/v1/auth/session").status_code, range(4)))
+    assert codes == [200] * 4
+    assert single.calls == ["refresh_token"]  # one refresh, never a reused token
+    row = _session_row(admin_engine, staff["tenant"])
+    assert row.revoked_at is None and row.keycloak_refresh_token_enc != before
+
+
+def test_a_refresh_token_that_was_used_cannot_be_used_again(
+        client: TestClient, keycloak: FakeKeycloak, staff: dict[str, Any],
+        admin_engine: Engine) -> None:  # noqa: F811
+    # A replayed (already used) refresh token never gains access: the realm refuses it and the
+    # session ends, as for a disabled user (D94).
+    _sign_in(client, keycloak)
+    single = _single_use(client, keycloak)
+    used = _session_row(admin_engine, staff["tenant"]).keycloak_refresh_token_enc
+    _age_tokens(admin_engine, staff["tenant"])
+    assert client.get("/api/v1/auth/session").status_code == 200  # spends the stored token
+    with admin_engine.begin() as c:  # put the spent token back, as a replay would
+        c.execute(text("UPDATE admin.app_session SET keycloak_refresh_token_enc = :t, "
+                       "tokens_refreshed_at = now() - interval '6 minutes' WHERE tenant_id = :g"),
+                  {"t": used, "g": staff["tenant"]})
+    ended = client.get("/api/v1/auth/session")
+    assert ended.status_code == 401 and ended.json()["code"] == "session-expired"
+    assert single.calls[-1] == "refresh_token (reused)"
+    assert _session_row(admin_engine, staff["tenant"]).revoked_at is not None
+    assert client.get("/api/v1/auth/session").status_code == 401
+    assert _actions(admin_engine, staff["tenant"])[-1] == "logout"
+
+
+def test_an_idle_session_still_ends_while_tabs_keep_refreshing(
+        client: TestClient, keycloak: FakeKeycloak, staff: dict[str, Any],
+        admin_engine: Engine) -> None:  # noqa: F811
+    # Session reads and the event stream refresh tokens but are not input: they never keep a
+    # session alive past its 30-minute idle limit, and an idle session gets no refresh at all.
+    _sign_in(client, keycloak)
+    single = _single_use(client, keycloak)
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE admin.app_session SET idle_expires_at = now() - interval "
+                       "'1 second', tokens_refreshed_at = now() - interval '6 minutes' "
+                       "WHERE tenant_id = :t"), {"t": staff["tenant"]})
+    with ThreadPoolExecutor(3) as pool:
+        codes = list(pool.map(lambda _: client.get("/api/v1/auth/session").status_code, range(3)))
+    assert codes == [401] * 3
+    assert client.get("/api/v1/events/stream").status_code == 401
+    assert single.calls == []

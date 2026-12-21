@@ -75,6 +75,7 @@ birthDate:
 | `x-idempotency` | POST operations | `required` (reaches a partner or moves money) or `supported` | `shri-idempotency` |
 | `x-concurrency` | Actions that need a version check | `if-match-required` (PATCH and PUT always need `If-Match`) | `shri-if-match` |
 | `x-async` | Operations returning `202` | `true` | `shri-async` |
+| `x-facility-scope` | Operations that take a facility (a `facilityId` query parameter, or one in the body) | `clinic`: a user who holds `appointments:create` (the front desk and ADM) may name any active facility of their own clinic; anyone else, only their own facilities. Absent: only the user's own facilities (API_STANDARDS §12 rule 4). Only on the booking lists, free times, `bookAppointment` and `rescheduleAppointment` (D138 (1a)). Read by core's `facilityId` query check (Thulasi) and by the scheduling service for a facility in the body | not linted; reviewed |
 | `x-storage` | Operations | `clinical`, `admin`, `audit`, `files` (informational; one database, ADR-0011; DATA_OWNERSHIP) | not linted; reviewed |
 | `x-events` | Operations that publish events | List of event types (EVENTS.md §4) | not linted; reviewed |
 | `x-release` | Operations | `P0`, `P0-stretch`, `P1` (the patient portal, D89) | not linted; reviewed |

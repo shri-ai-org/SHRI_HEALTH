@@ -49,6 +49,7 @@ class NoteHead:
     template_id: UUID | None
     cosign_status: str = "not-required"
     cosigner_id: UUID | None = None  # the Practitioner the co-sign rule named when it was signed
+    procedure_details: dict[str, Any] | None = None  # procedure notes only (#635 W9)
 
 
 @dataclass(frozen=True)
@@ -96,11 +97,15 @@ class NoteRepository(Protocol):
 
     async def release_rejected_ai_sections(self, db: AsyncSession, note_id: UUID) -> int: ...
 
+    async def procedure_consent(self, db: AsyncSession, patient_id: UUID, consent_id: UUID
+                                ) -> bool: ...
+
 
 # A note, never an addendum (a Composition that appends to another).
 _HEAD = text("""
 SELECT c.id, c.encounter_id, c.subject_patient_id, c.status, c.meta_version_id, c.type_code,
        c.ext_template_id, c.ext_cosign_status, c.ext_cosigner_practitioner_id,
+       c.ext_procedure_details,
        (SELECT x.practitioner_id FROM clinical.composition_author x
          WHERE x.composition_id = c.id AND x.practitioner_id IS NOT NULL
          ORDER BY x.created_at LIMIT 1) AS author_id
@@ -112,6 +117,7 @@ WHERE c.id = :id AND c.encounter_id IS NOT NULL
 _HEAD_LOCKED = text("""
 SELECT c.id, c.encounter_id, c.subject_patient_id, c.status, c.meta_version_id, c.type_code,
        c.ext_template_id, c.ext_cosign_status, c.ext_cosigner_practitioner_id,
+       c.ext_procedure_details,
        (SELECT x.practitioner_id FROM clinical.composition_author x
          WHERE x.composition_id = c.id AND x.practitioner_id IS NOT NULL
          ORDER BY x.created_at LIMIT 1) AS author_id
@@ -126,6 +132,7 @@ SELECT c.id, c.encounter_id, c.subject_patient_id, c.type_system, c.type_code, c
        c.type_text, c.title, c.status, c.ext_cosign_status, c.ext_cosigner_practitioner_id,
        c.ext_template_id, c.ext_is_ai_assisted, c.ext_cosign_return_comment,
        c.ext_cosign_returned_at, c.created_at, c.meta_last_updated, c.meta_version_id,
+       c.ext_procedure_details,
        (SELECT x.practitioner_id FROM clinical.composition_author x
          WHERE x.composition_id = c.id AND x.practitioner_id IS NOT NULL
          ORDER BY x.created_at LIMIT 1) AS author_id
@@ -324,7 +331,8 @@ def _coded(system: str | None, code: str | None, display: str | None, txt: str |
 def _head(r: Any) -> NoteHead:
     return NoteHead(r["id"], r["encounter_id"], r["subject_patient_id"], r["status"],
                     r["meta_version_id"], r["type_code"], r["author_id"], r["ext_template_id"],
-                    r["ext_cosign_status"] or "not-required", r["ext_cosigner_practitioner_id"])
+                    r["ext_cosign_status"] or "not-required", r["ext_cosigner_practitioner_id"],
+                    r["ext_procedure_details"])
 
 
 def _entry_source(source: str | None, ai_suggestion_id: UUID | None) -> str:
@@ -344,7 +352,24 @@ WHERE s.composition_id = :note AND a.id = s.ai_suggestion_id AND a.decision = 'r
 """)
 
 
+# An active procedure consent of the patient (#635 W9; kinds from 0046), as the workspace's
+# telehealth check reads one.
+_PROCEDURE_CONSENT = text("""
+SELECT EXISTS (SELECT 1 FROM clinical.consent c
+  WHERE c.id = :consent AND c.patient_id = :patient AND c.ext_kind = 'procedure'
+    AND c.status = 'active' AND coalesce(c.provision_type, 'permit') = 'permit'
+    AND (c.provision_period_start IS NULL OR c.provision_period_start <= now())
+    AND (c.provision_period_end IS NULL OR c.provision_period_end > now()))
+""")
+
+
 class SqlNoteRepository:
+    async def procedure_consent(self, db: AsyncSession, patient_id: UUID, consent_id: UUID
+                                ) -> bool:
+        found: bool = (await db.execute(_PROCEDURE_CONSENT, {
+            "consent": consent_id, "patient": patient_id})).scalar_one()
+        return found
+
     async def release_rejected_ai_sections(self, db: AsyncSession, note_id: UUID) -> int:
         result = await db.execute(_RELEASE_REJECTED, {"note": note_id})
         return int(getattr(result, "rowcount", 0))
@@ -416,7 +441,9 @@ class SqlNoteRepository:
             cosigned_by=(_ref(names, professional["party_practitioner_id"])
                          if professional else None),
             cosign_return=cosign_return, created_at=n["created_at"],
-            updated_at=n["meta_last_updated"])
+            updated_at=n["meta_last_updated"],
+            procedure_details=(nschemas.ProcedureDetails.model_validate(
+                n["ext_procedure_details"]) if n["ext_procedure_details"] else None))
         return Versioned(note, n["meta_version_id"])
 
     async def for_encounter(self, db: AsyncSession, encounter_id: UUID, *, status: str | None,
