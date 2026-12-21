@@ -5,7 +5,7 @@
  * mounts it in its rail (wiring B2), behind VITE_FEATURE_VISIT_WORKSPACE.
  */
 import { ClipboardCheck, Timer, TriangleAlert } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { FlowsheetNotTestable, NeuroCheckInterval, type FlowsheetEntry, type FlowsheetKind, type FlowsheetWarning } from '../../../../src/api/generated/model'
 import {
@@ -29,9 +29,10 @@ import {
   type FlowsheetDefinition,
   type TimerTone,
   type TrendRange,
+  refreshNeuroChecks,
 } from '../../../shri-health/strokeFlowsheet'
 import { clinicDate, formatClinicDateTime, formatTime as clinicTime } from '../../../shri-health/format'
-import { newIdempotencyKey } from '../../../../src/api/client'
+import { ApiError, newIdempotencyKey } from '../../../../src/api/client'
 import { itemName, reasonLabel } from '../../../../src/features/flowsheet/scoring'
 import { visitWorkspaceOn } from '../../../shri-health/visitWorkspace'
 import { cn } from '../lib/cn'
@@ -62,6 +63,7 @@ export function StrokeFlowsheet({ patientId, encounterId, definitions = FLOWSHEE
     // respond to the card's own width, not the window's.
     <Card title="Stroke flowsheet" headerClassName="mb-0" className="@container h-full w-full gap-[20px] p-[20px]">
       {/* One column up to 700 px; from 700 px, Checks and Trend on the left (40%), Record a check and History on the right (60%). */}
+      <PanelBoundary patientId={patientId} encounterId={encounterId}>
       <div className="grid grid-cols-1 gap-[20px] @min-[700px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="flex min-w-0 flex-col gap-[20px]">
           <PanelSection title="Checks">
@@ -75,7 +77,7 @@ export function StrokeFlowsheet({ patientId, encounterId, definitions = FLOWSHEE
         <PanelSection title="Record a check" divided="narrow">
           <div role="group" aria-label="Score" className="grid grid-cols-2 gap-[8px]">
             {definitions.map((d) => (
-              <Pill key={d.kind} variant={d.kind === kind ? 'primary' : 'control'} size="md" className="justify-center" aria-pressed={d.kind === kind} onClick={() => setKind(d.kind)}>
+              <Pill key={d.kind} variant={d.kind === kind ? 'primary' : 'control'} size="md" className="max-[1023px]:min-h-[44px] justify-center" aria-pressed={d.kind === kind} onClick={() => setKind(d.kind)}>
                 {d.title}
               </Pill>
             ))}
@@ -88,6 +90,7 @@ export function StrokeFlowsheet({ patientId, encounterId, definitions = FLOWSHEE
         </PanelSection>
         </div>
       </div>
+      </PanelBoundary>
     </Card>
   )
 }
@@ -107,7 +110,7 @@ function PanelSection({ title, divided, children }: { title: string; divided?: '
 }
 
 /** One control height for every select and text box: the medium pill's (34 px). */
-const FIELD = 'h-[34px] rounded-full bg-sh-control px-[14px] text-[13px] text-sh-text'
+const FIELD = 'h-[34px] max-[1023px]:h-[44px] rounded-full bg-sh-control px-[14px] text-[13px] text-sh-text'
 
 /** The next check, counted down on the server's clock; MD and APP set or stop the interval here. */
 function NextCheck({ encounterId, access }: { encounterId: string; access: FlowsheetAccess }) {
@@ -174,14 +177,14 @@ function NextCheck({ encounterId, access }: { encounterId: string; access: Flows
           <Pill
             variant="control"
             size="md"
-            className={cn('min-w-0 justify-center whitespace-nowrap px-[10px]', !(running && !stopping) && '@min-[400px]:col-span-2')}
+            className={cn('max-[1023px]:min-h-[44px] min-w-0 justify-center whitespace-nowrap px-[10px]', !(running && !stopping) && '@min-[400px]:col-span-2')}
             disabled={busy}
             onClick={() => act(() => setCheckInterval(encounterId, interval))}
           >
             {running ? 'Change interval' : 'Start checks'}
           </Pill>
           {running && !stopping && (
-            <Pill variant="control" size="md" className="min-w-0 justify-center whitespace-nowrap px-[10px]" disabled={busy} onClick={() => setStopping(true)}>
+            <Pill variant="control" size="md" className="max-[1023px]:min-h-[44px] min-w-0 justify-center whitespace-nowrap px-[10px]" disabled={busy} onClick={() => setStopping(true)}>
               Stop checks
             </Pill>
           )}
@@ -193,10 +196,10 @@ function NextCheck({ encounterId, access }: { encounterId: string; access: Flows
             <span className="sr-only">Reason for stopping</span>
             <input value={reason} placeholder="Reason for stopping" onChange={(e) => setReason(e.target.value)} className={cn(FIELD, 'w-full')} />
           </label>
-          <Pill variant="primary" size="md" className="justify-center" disabled={busy || reason.trim() === ''} onClick={() => act(() => stopChecks(encounterId, reason.trim()))}>
+          <Pill variant="primary" size="md" className="max-[1023px]:min-h-[44px] justify-center" disabled={busy || reason.trim() === ''} onClick={() => act(() => stopChecks(encounterId, reason.trim()))}>
             Stop
           </Pill>
-          <Pill variant="control" size="md" className="justify-center" onClick={() => setStopping(false)}>
+          <Pill variant="control" size="md" className="max-[1023px]:min-h-[44px] justify-center" onClick={() => setStopping(false)}>
             Cancel
           </Pill>
         </div>
@@ -265,10 +268,10 @@ function QuickEntry({ patientId, encounterId, def, access }: { patientId: string
           </div>
         </dl>
         <div className="flex flex-wrap gap-[8px]">
-          <Pill variant="primary" size="md" disabled={busy} onClick={save}>
+          <Pill variant="primary" size="md" className="max-[1023px]:min-h-[44px]" disabled={busy} onClick={save}>
             Confirm and save
           </Pill>
-          <Pill variant="control" size="md" disabled={busy} onClick={() => setReviewing(false)}>
+          <Pill variant="control" size="md" className="max-[1023px]:min-h-[44px]" disabled={busy} onClick={() => setReviewing(false)}>
             Go back
           </Pill>
         </div>
@@ -291,7 +294,7 @@ function QuickEntry({ patientId, encounterId, def, access }: { patientId: string
               <span className="min-w-0 text-[14px] text-sh-text">{itemName(item.label)}</span>
               {item.notTestable && (
                 <Pill
-                  className="shrink-0 whitespace-nowrap"
+                  className="shrink-0 whitespace-nowrap max-[1023px]:min-h-[44px]"
                   variant={notTestableOn(item.code) ? 'primary' : 'control'}
                   size="sm"
                   aria-pressed={notTestableOn(item.code)}
@@ -322,7 +325,7 @@ function QuickEntry({ patientId, encounterId, def, access }: { patientId: string
                       size="md"
                       aria-pressed={on}
                       title={o.label}
-                      className="min-w-0 justify-center px-0 tabular-nums"
+                      className="max-[1023px]:min-h-[44px] min-w-0 justify-center px-0 tabular-nums"
                       onClick={() => {
                         setUntestable((x) => ({ ...x, [item.code]: false }))
                         setAnswers((x) => ({ ...x, [item.code]: { value: o.value } }))
@@ -371,7 +374,7 @@ function QuickEntry({ patientId, encounterId, def, access }: { patientId: string
         <Pill
           variant="primary"
           size="md"
-          className="shrink-0 whitespace-nowrap"
+          className="max-[1023px]:min-h-[44px] shrink-0 whitespace-nowrap"
           aria-label={`Review ${def.title}`}
           disabled={!t.allAnswered}
           onClick={() => {
@@ -439,7 +442,7 @@ function Trend({ patientId, encounterId, definitions }: { patientId: string; enc
     <div className="flex flex-col gap-[12px]">
       <div role="group" aria-label="Trend range" className="grid grid-cols-3 gap-[8px]">
         {TREND_RANGES.map((r) => (
-          <Pill key={r.range} variant={r.range === range ? 'primary' : 'control'} size="md" className="justify-center" aria-pressed={r.range === range} onClick={() => setRange(r.range)}>
+          <Pill key={r.range} variant={r.range === range ? 'primary' : 'control'} size="md" className="max-[1023px]:min-h-[44px] justify-center" aria-pressed={r.range === range} onClick={() => setRange(r.range)}>
             {r.label}
           </Pill>
         ))}
@@ -531,7 +534,7 @@ function EntryHistory({ patientId, encounterId, def, access }: { patientId: stri
               <div className="flex items-center justify-between gap-[8px] text-[14px]">
                 <span className={cn('font-semibold tabular-nums', replaced ? 'text-sh-text-3 line-through' : 'text-sh-text')}>{entryTotal(e)}</span>
                 {pending && access.verify && (
-                  <Pill variant="control" size="sm" className="shrink-0 whitespace-nowrap" disabled={busy === e.id} aria-label={`Verify the ${def.title} of ${formatClinicDateTime(e.effectiveAt)}`}
+                  <Pill variant="control" size="sm" className="shrink-0 whitespace-nowrap max-[1023px]:min-h-[44px]" disabled={busy === e.id} aria-label={`Verify the ${def.title} of ${formatClinicDateTime(e.effectiveAt)}`}
                     onClick={async () => {
                       setBusy(e.id)
                       const res = await verifyEntry(patientId, encounterId, e)
@@ -562,4 +565,27 @@ function EntryHistory({ patientId, encounterId, def, access }: { patientId: stri
       )}
     </div>
   )
+}
+
+/** A failed read in the panel says so in the card, with Try again, instead of taking down the visit page. */
+class PanelBoundary extends Component<{ patientId: string; encounterId: string; children: ReactNode }, { error: unknown }> {
+  state: { error: unknown } = { error: null }
+  static getDerivedStateFromError(error: unknown) {
+    return { error }
+  }
+  render() {
+    const { error } = this.state
+    if (!error) return this.props.children
+    const forbidden = error instanceof ApiError && error.status === 403
+    return (
+      <div role="alert" className="flex flex-col items-start gap-[8px] text-[14px] text-sh-text">
+        <p>{forbidden ? 'You don’t have access to this patient’s stroke flowsheet.' : 'The stroke flowsheet could not be loaded.'}</p>
+        {!forbidden && (
+          <Pill variant="control" size="md" className="max-[1023px]:min-h-[44px]" onClick={() => { refreshNeuroChecks(this.props.encounterId); refreshFlowsheet(this.props.patientId); this.setState({ error: null }) }}>
+            Try again
+          </Pill>
+        )}
+      </div>
+    )
+  }
 }
