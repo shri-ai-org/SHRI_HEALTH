@@ -2378,6 +2378,36 @@ CREATE INDEX ix_specimen_subject_patient_id ON clinical.specimen (subject_patien
 
 CREATE INDEX ix_specimen_tenant_id ON clinical.specimen (tenant_id);
 
+CREATE TABLE admin.patient_home_facility_move (
+	patient_id UUID NOT NULL, 
+	from_facility_id UUID, 
+	to_facility_id UUID NOT NULL, 
+	reason TEXT NOT NULL, 
+	moved_by_user_id UUID NOT NULL, 
+	moved_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	moved_in_txid BIGINT DEFAULT txid_current() NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_patient_home_facility_move PRIMARY KEY (id), 
+	CONSTRAINT ck_patient_home_facility_move_moves CHECK (from_facility_id IS DISTINCT FROM to_facility_id), 
+	CONSTRAINT ck_patient_home_facility_move_reason CHECK (length(btrim(reason)) BETWEEN 1 AND 500), 
+	CONSTRAINT fk_patient_home_facility_move_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_patient_home_facility_move_from_facility_id_facility FOREIGN KEY(from_facility_id) REFERENCES admin.facility (id), 
+	CONSTRAINT fk_patient_home_facility_move_to_facility_id_facility FOREIGN KEY(to_facility_id) REFERENCES admin.facility (id), 
+	CONSTRAINT fk_patient_home_facility_move_moved_by_user_id_app_user FOREIGN KEY(moved_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_patient_home_facility_move_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_patient_home_facility_move_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_patient_home_facility_move_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_patient_home_facility_move_patient ON admin.patient_home_facility_move (patient_id, moved_at);
+
+CREATE INDEX ix_patient_home_facility_move_tenant_id ON admin.patient_home_facility_move (tenant_id);
+
 CREATE TABLE admin.user_role (
 	user_id UUID NOT NULL, 
 	role_id UUID NOT NULL, 
@@ -8767,6 +8797,12 @@ ALTER TABLE admin.outbound_communication ADD CONSTRAINT fk_outbound_communicatio
 ALTER TABLE admin.outbound_communication ADD CONSTRAINT fk_outbound_communication_template_id_tenant FOREIGN KEY(tenant_id, template_id) REFERENCES admin.message_template (tenant_id, id);
 
 ALTER TABLE admin.outbound_communication_param ADD CONSTRAINT fk_outbound_communication_param_communication_id_tenant FOREIGN KEY(tenant_id, communication_id) REFERENCES admin.outbound_communication (tenant_id, id);
+
+ALTER TABLE admin.patient_home_facility_move ADD CONSTRAINT fk_patient_home_facility_move_from_facility_id_tenant FOREIGN KEY(tenant_id, from_facility_id) REFERENCES admin.facility (tenant_id, id);
+
+ALTER TABLE admin.patient_home_facility_move ADD CONSTRAINT fk_patient_home_facility_move_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE admin.patient_home_facility_move ADD CONSTRAINT fk_patient_home_facility_move_to_facility_id_tenant FOREIGN KEY(tenant_id, to_facility_id) REFERENCES admin.facility (tenant_id, id);
 
 ALTER TABLE admin.patient_merge ADD CONSTRAINT fk_patient_merge_duplicate_candidate_id_tenant FOREIGN KEY(tenant_id, duplicate_candidate_id) REFERENCES admin.duplicate_candidate (tenant_id, id);
 

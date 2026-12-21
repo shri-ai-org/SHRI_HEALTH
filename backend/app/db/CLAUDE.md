@@ -373,8 +373,15 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   contract's `homeFacilityId`: the facility the patient was registered at, an active facility
   of the patient's own clinic (a clinic-carrying key). `create_patient` takes it as
   `PatientIn.home_facility_id` and refuses another clinic's, a closed or an unknown facility
-  (`InvalidInput` at `homeFacilityId`); which facility is the registration service's rule. It
-  is set once; there is no change path. 0047 backfilled every existing patient, clinic by
+  (`InvalidInput` at `homeFacilityId`); which facility is the registration service's rule.
+  **The lock (migration 0049):** once set, it never changes directly (`shri_home_facility_guard`,
+  P0001 `patient_home_facility_locked`); the one way to move a patient is
+  `fhir_store.move_home_facility(db, patient_id, facility_id, reason, *, if_version)`, which
+  calls `admin.move_patient_home_facility()` (SECURITY DEFINER, `shri_app` only: the request's
+  clinic and active staff user, another active facility of that clinic, a reason of 1 to 500
+  characters) and writes the Provenance with the reason. Each move is an
+  `admin.patient_home_facility_move` row (who, from, to, when, why), insert-only, read-only for
+  `shri_app`. Who may move a patient is the caller's rule. 0047 backfilled every existing patient, clinic by
   clinic: the facility of the earliest visit or appointment (not entered-in-error, with a
   facility), else the clinic's busiest active facility, then the first created. Core's D138
   check (`CHART_ACCESS_BY_FACILITY`) reads it; the demo seed sets `FACILITY_A` for every patient.
