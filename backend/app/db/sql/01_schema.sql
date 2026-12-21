@@ -1257,6 +1257,7 @@ CREATE TABLE clinical.patient (
 	multiple_birth_boolean BOOLEAN, 
 	multiple_birth_integer INTEGER, 
 	managing_organization_id UUID, 
+	ext_home_facility_id UUID, 
 	ext_birthsex VARCHAR(40), 
 	ext_race_text VARCHAR(200), 
 	ext_ethnicity_text VARCHAR(200), 
@@ -9612,6 +9613,10 @@ ALTER TABLE clinical.organization ADD CONSTRAINT fk_organization_part_of_organiz
 ALTER TABLE clinical.patient ADD CONSTRAINT fk_patient_ai_suggestion_id_ai_suggestion FOREIGN KEY(ai_suggestion_id) REFERENCES admin.ai_suggestion (id) ON DELETE RESTRICT;
 
 ALTER TABLE clinical.patient ADD CONSTRAINT fk_patient_ai_suggestion_id_tenant FOREIGN KEY(tenant_id, ai_suggestion_id) REFERENCES admin.ai_suggestion (tenant_id, id);
+
+ALTER TABLE clinical.patient ADD CONSTRAINT fk_patient_ext_home_facility_id_facility FOREIGN KEY(ext_home_facility_id) REFERENCES admin.facility (id);
+
+ALTER TABLE clinical.patient ADD CONSTRAINT fk_patient_ext_home_facility_id_tenant FOREIGN KEY(tenant_id, ext_home_facility_id) REFERENCES admin.facility (tenant_id, id);
 
 ALTER TABLE clinical.patient ADD CONSTRAINT fk_patient_managing_organization_id_tenant FOREIGN KEY(tenant_id, managing_organization_id) REFERENCES clinical.organization (tenant_id, id);
 
