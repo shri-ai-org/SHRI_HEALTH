@@ -442,6 +442,8 @@ class ConsentIn:
     verified_with_related_person_id: uuid.UUID | None = None
     verification_date: datetime | None = None
     entry_source: str = "clinician"
+    #: The visit a recording consent covers (ambient-recording only; migration 0052).
+    encounter_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -891,6 +893,10 @@ class FhirStore(Protocol):
         With a ``reason``, also writes the change's Provenance (``UPDATE``), as a merge does for
         the labels it changes; without one, none (the API's restriction is audited by core)."""
         ...
+
+    async def move_home_facility(self, db: AsyncSession, patient_id: uuid.UUID,
+                                 facility_id: uuid.UUID, reason: Reason, *,
+                                 if_version: int | None = None) -> Written: ...
 
     async def set_preferred_pharmacy(self, db: AsyncSession, patient_id: uuid.UUID,
                                      pharmacy_id: uuid.UUID, *, if_version: int) -> Written:
@@ -1692,6 +1698,37 @@ class SqlFhirStore:
                               reason=reason)
         return written
 
+    async def move_home_facility(self, db: AsyncSession, patient_id: uuid.UUID,
+                                 facility_id: uuid.UUID, reason: Reason, *,
+                                 if_version: int | None = None) -> Written:
+        """The one way to move a patient's home facility (D138 (1a), migration 0049): through
+        admin.move_patient_home_facility(), which records who moved them, from where, to where
+        and why; then the move's Provenance, with the reason. Who may move is the caller's."""
+        await _not_merged(db, patient_id)
+        reason = _require_reason(reason)
+        await _locked(db, Patient, patient_id, if_version)
+        try:
+            async with db.begin_nested():
+                await db.execute(text("SELECT admin.move_patient_home_facility(:p, :f, :r)"),
+                                 {"p": patient_id, "f": facility_id, "r": reason.text})
+        except DBAPIError as exc:
+            detail = db_error_detail(exc)
+            constraint = detail.constraint or getattr(
+                getattr(exc.orig, "__cause__", None), "constraint_name", None)
+            if detail.sqlstate == "P0002":
+                raise ResourceNotFound from None
+            if constraint in ("home_facility_move_facility", "home_facility_move_same"):
+                raise InvalidInput("another active facility of the clinic",
+                                   field="homeFacilityId") from None
+            if constraint == "home_facility_move_reason":
+                raise InvalidInput("a reason of 1 to 500 characters", field="reason") from None
+            raise
+        pt = await db.get_one(Patient, patient_id, populate_existing=True)
+        written = await _written(db, pt)
+        await _provenance(db, "Patient", written, (systems.V3_DATA_OPERATION, "UPDATE", None),
+                          reason=reason)
+        return written
+
     async def set_preferred_pharmacy(self, db: AsyncSession, patient_id: uuid.UUID,
                                      pharmacy_id: uuid.UUID, *, if_version: int) -> Written:
         await _not_merged(db, patient_id)
@@ -1783,6 +1820,8 @@ class SqlFhirStore:
         if data.kind not in _CONSENT_OF_KIND:
             raise InvalidInput(f"unknown consent kind {data.kind!r}")
         scope, categories = _CONSENT_OF_KIND[data.kind]
+        if data.encounter_id is not None and data.kind != "ambient-recording":
+            raise InvalidInput("only a recording consent names a visit", field="encounterId")
         if data.categories and ({(c.system, c.code) for c in data.categories}
                                 != {(c.system, c.code) for c in categories}):
             raise InvalidInput(f"a {data.kind} consent's category is set by its kind")
@@ -1803,7 +1842,7 @@ class SqlFhirStore:
             ext_grantor_related_person_id=data.grantor_related_person_id,
             source_attachment_binary_object_id=data.source_attachment_binary_object_id,
             source_document_reference_id=data.source_document_reference_id,
-            entry_source=data.entry_source)
+            ext_encounter_id=data.encounter_id, entry_source=data.entry_source)
         db.add(await _new(db, consent))
         await db.flush()
         db.add_all(ConsentCategory(consent_id=consent.id, category_system=c.system,

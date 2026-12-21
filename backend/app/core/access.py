@@ -136,9 +136,31 @@ def facility_scope(user: CurrentUser, facility_id: UUID | None = None) -> frozen
     return user.facility_ids
 
 
-def check_facility_query(user: CurrentUser, values: Iterable[str]) -> None:
+CLINIC_WIDE_PERMISSION = "appointments:create"  # who books anywhere in the clinic (D138 (1a))
+FACILITY_SCOPE_KEY = "x-facility-scope"
+
+
+def route_facility_scope(route: object) -> str | None:
+    """The contract's ``x-facility-scope`` on the matched route (its ``openapi_extra``)."""
+    extra = getattr(route, "openapi_extra", None)
+    value = extra.get(FACILITY_SCOPE_KEY) if isinstance(extra, dict) else None
+    return value if isinstance(value, str) else None
+
+
+def clinic_wide(user: CurrentUser, facility_scope: str | None) -> bool:
+    """An operation marked `x-facility-scope: clinic`, called by a user who books: any facility
+    of the user's own clinic may be named (D138 (1a)). Another clinic's facility is never
+    visible (RLS), so the operation answers 404 for it, as for one that doesn't exist."""
+    return facility_scope == "clinic" and user.can(CLINIC_WIDE_PERMISSION)
+
+
+def check_facility_query(user: CurrentUser, values: Iterable[str], *,
+                         facility_scope: str | None = None) -> None:
     """tenant_db's check of the `facilityId` query parameter. A malformed value is left to
-    request validation (422), which reports it after the dependencies run."""
+    request validation (422), which reports it after the dependencies run. On a clinic-wide
+    operation a user who books may name any facility of their clinic (``clinic_wide``)."""
+    if clinic_wide(user, facility_scope):
+        return
     for value in values:
         try:
             facility_id = UUID(value)

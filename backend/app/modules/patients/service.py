@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import binascii
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import date
 from typing import Literal
 from uuid import UUID
@@ -26,7 +27,7 @@ from app.core.errors import (
     field_error,
 )
 
-from . import schemas
+from . import schemas, typed_search
 from .matching import Person, possible_duplicates
 from .repository import PatientRepository, SqlPatientRepository, Versioned
 from .store import (
@@ -148,7 +149,27 @@ def _identifier(i: schemas.PatientIdentifierCreate) -> IdentifierIn:
                         assigner_display=i.assigner, supporting_document_id=i.document_id)
 
 
-def patient_in(body: schemas.PatientCreate, entry_source: str = "clinician") -> PatientIn:
+def home_facility(facilities: frozenset[UUID], asked: UUID | None, *, required: bool = True
+                  ) -> UUID | None:
+    """The patient's home facility (D138 (1a); patients.yaml ``PatientCreate.homeFacilityId``):
+    the one asked for, which must be one of the user's (404 otherwise, as for a facility that
+    does not exist, API_STANDARDS §12); omitted, the user's only facility. A user with several
+    facilities must name one (422), unless ``required`` is off (accepting a pre-registration,
+    whose contract has no such field yet): then none is recorded. A user with no facility
+    records none."""
+    if asked is not None:
+        if asked not in facilities:
+            raise NotFound()
+        return asked
+    if len(facilities) == 1:
+        return next(iter(facilities))
+    if facilities and required:
+        raise business_rule("body", "/homeFacilityId", "required")
+    return None
+
+
+def patient_in(body: schemas.PatientCreate, entry_source: str = "clinician",
+               home_facility_id: UUID | None = None) -> PatientIn:
     """The registration for the helpers. No MR: ``create_patient`` issues it (D41, #88)."""
     names = (_name(body.name, "official"),
              *((Name(use="nickname", text=body.preferred_name),) if body.preferred_name else ()),
@@ -163,7 +184,8 @@ def patient_in(body: schemas.PatientCreate, entry_source: str = "clinician") -> 
         telecoms=_telecoms(body.phones, body.emails),
         addresses=tuple(a for a in (_address(body.address),) if a is not None),
         identifiers=tuple(_identifier(i) for i in body.identifiers),
-        employer=_employer(body.employer), entry_source=entry_source)
+        employer=_employer(body.employer), entry_source=entry_source,
+        home_facility_id=home_facility_id)
 
 
 def _relationships(codes: list[schemas.CodedValue]) -> tuple[Coded, ...]:
@@ -202,21 +224,68 @@ def related_changes(patch: schemas.RelatedPersonPatch) -> RelatedPersonChanges:
 
 
 # ---------------------------------------------------------------------------------- operations
-def check_search_criteria(c: schemas.SearchCriteria) -> None:
-    """API_STANDARDS §14.3: what was typed in a search box (``query``, D117), an exact
+def _enough(c: schemas.SearchCriteria) -> bool:
+    """API_STANDARDS §14.2: what was typed in a search box (``query``, D117), an exact
     identifier (MRN, driver's license, member ID or the full phone), or at least two of family
     name, given name and date of birth."""
-    if c.query and c.query.split():
-        return
-    if c.mrn or c.drivers_license_number or c.member_id or c.phone:
-        return
-    if sum(x is not None for x in (c.family, c.given, c.birth_date)) >= 2:
-        return
-    raise business_rule("body", "/criteria", "required")
+    return bool((c.query and c.query.split())
+                or c.mrn or c.drivers_license_number or c.member_id or c.phone
+                or sum(x is not None for x in (c.family, c.given, c.birth_date)) >= 2)
+
+
+def check_search_criteria(c: schemas.SearchCriteria) -> None:
+    if not _enough(c):
+        raise business_rule("body", "/criteria", "required")
+
+
+#: Near matches shown at most (Vimal, #635 W15).
+NEAR_LIMIT = 5
+
+
+async def search(db: AsyncSession, repo: PatientRepository, criteria: schemas.SearchCriteria, *,
+                 today: date, limit: int, offset: int
+                 ) -> tuple[list[schemas.PatientSummary], bool]:
+    """The patients that match, one more than ``limit`` when there is a next page, and whether
+    they are near matches instead (#635 W15).
+
+    What was typed may hold a date of birth and a full phone number (typed_search.read). A date
+    alone finds nobody: it isn't enough on its own (API_STANDARDS §14.2). When nobody matches as
+    typed, the first page holds the near ones, at most NEAR_LIMIT, the nearest first."""
+    if not criteria.query:
+        return await repo.search(db, criteria, limit=limit + 1, offset=offset), False
+    typed = typed_search.read(criteria.query, today)
+    if criteria.birth_date is not None:  # given apart, and typed too: both must hold
+        if typed.birth_dates and criteria.birth_date not in typed.birth_dates:
+            return [], False
+        typed = replace(typed, birth_dates=(criteria.birth_date,))
+    if criteria.phone is not None:
+        if typed.phone not in (None, criteria.phone):
+            return [], False
+        typed = replace(typed, phone=criteria.phone)
+    exact = criteria.model_copy(update={
+        "query": " ".join(typed.words) or None, "phone": typed.phone,
+        "birth_date": typed.birth_dates[0] if typed.birth_dates else None})
+    if not _enough(exact):
+        return [], False
+    found = await repo.search(db, exact, limit=limit + 1, offset=offset,
+                              birth_dates=typed.birth_dates)
+    only_typed = not (criteria.family or criteria.given or criteria.mrn or criteria.member_id
+                      or criteria.drivers_license_number)
+    if found or offset or not typed.words or not only_typed:
+        return found, False
+    near = []
+    candidates = await repo.near(db, typed.words, include_inactive=criteria.include_inactive)
+    for patient_id, who in candidates.items():
+        away = typed_search.slips(typed, who)
+        if away is not None:
+            near.append((away, who.names, str(patient_id), patient_id))
+    nearest = [patient_id for *_, patient_id in sorted(near)[:min(NEAR_LIMIT, limit)]]
+    return (await repo.summaries(db, nearest), True) if nearest else ([], False)
 
 
 async def create_registered(db: AsyncSession, repo: PatientRepository, store: FhirStore,
                             body: schemas.PatientCreate, *, today: date,
+                            facilities: frozenset[UUID], facility_required: bool = True,
                             entry_source: str = "clinician") -> UUID:
     """The registration rules (D44, D41, the duplicate check) and the write, without the commit,
     so a caller that writes more in the same transaction (accepting a pre-registration, D96)
@@ -230,6 +299,7 @@ async def create_registered(db: AsyncSession, repo: PatientRepository, store: Fh
         if mrn_system and identifier.system == mrn_system:
             # An MRN only ever comes from the practice's counter (D41).
             raise business_rule("body", f"/identifiers/{n}/system", "not-allowed-value")
+    home = home_facility(facilities, body.home_facility_id, required=facility_required)
     await check_provider(db, repo, body.general_practitioner_id)
     if body.duplicate_check == "default":
         new = Person(family=body.name.family, given=tuple(body.name.given),
@@ -244,7 +314,13 @@ async def create_registered(db: AsyncSession, repo: PatientRepository, store: Fh
                            candidateIds=[patient_id for patient_id, _ in matches])
     # Last: create_patient takes the next MRN from the practice's counter (D41), which stays
     # locked until commit.
-    written = await store.create_patient(db, patient_in(body, entry_source))
+    try:
+        written = await store.create_patient(db, patient_in(body, entry_source, home))
+    except InvalidInput as refused:
+        if refused.field != "homeFacilityId":
+            raise
+        # One of the user's facilities, but closed: the helpers refuse it (D138 (1a)).
+        raise business_rule("body", "/homeFacilityId", "invalid-reference") from refused
     if body.general_practitioner_id is not None:  # same transaction as the patient
         await repo.set_general_practitioner(db, written.id, body.general_practitioner_id)
     return written.id
@@ -252,12 +328,14 @@ async def create_registered(db: AsyncSession, repo: PatientRepository, store: Fh
 
 async def register(db: AsyncSession, repo: PatientRepository, store: FhirStore,
                    body: schemas.PatientCreate, *, today: date,
+                   facilities: frozenset[UUID],
                    name_patient: Callable[[UUID], None],
                    write_consents: Callable[[UUID], Awaitable[None]] | None = None,
                    ) -> Versioned[schemas.Patient]:
     """registerPatient. ``write_consents`` writes the body's consents[] (D120) after the patient,
     in the same transaction: a refused consent registers nothing."""
-    patient_id = await create_registered(db, repo, store, body, today=today)
+    patient_id = await create_registered(db, repo, store, body, today=today,
+                                         facilities=facilities)
     if body.consents:
         if write_consents is None:
             raise business_rule("body", "/consents", "not-allowed-value")
