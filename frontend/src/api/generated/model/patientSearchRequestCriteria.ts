@@ -22,7 +22,7 @@ import type { PhoneNumber } from './phoneNumber';
  */
 export type PatientSearchRequestCriteria = {
   /**
-     * What the user typed in a search box, from one letter (D117). Split at spaces; every word must match the start of one of the patient's names (first, middle, last, preferred or previous) or the start of the MRN, ignoring case, as literal text (no wildcards). Enough on its own; results are ordered by last name, then first name. Not a phone search: give the full `phone` for that.
+     * What the user typed in a search box, from one letter (D117). Split at spaces; every word must match the start of one of the patient's names (first, middle, last, preferred or previous) or the start of the MRN, ignoring case, as literal text (no wildcards). Enough on its own; results are ordered by last name, then first name. It may also hold a date of birth in the usual US forms (`7/19/1984`, `07-19-84`, `Jul 19 1984`) and a full phone number with any spaces or dashes; each must match too. A date alone finds nobody. **When nobody matches, near spellings count:** one slip in a word of 4 or 5 letters, two in a longer one (a letter missing, added, wrong or swapped); case, accents, apostrophes and a space inside a name never count. A date or phone with one wrong digit counts only beside a name that matches. Never part of a phone number.
      * @minLength 1
      * @maxLength 100
      * @pattern \S
