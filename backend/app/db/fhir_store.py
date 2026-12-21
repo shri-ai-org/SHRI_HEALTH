@@ -317,6 +317,9 @@ class PatientIn:
     identifiers: tuple[IdentifierIn, ...] = ()  # no MR, except the one an import supplies
     employer: EmployerIn | None = None
     entry_source: str = "clinician"
+    # D138 (1a): the facility the patient is registered at, an active one of the clinic (the
+    # contract's homeFacilityId; which one is the service's rule). Set once, at registration.
+    home_facility_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -1639,7 +1642,12 @@ class SqlFhirStore:
             row = (await db.execute(text("SELECT system, value FROM admin.next_mrn()"))).one()
             identifiers.append(IdentifierIn(system=row.system, value=row.value, type_code="MR",
                                             use="usual"))
-        pt = Patient(active=data.active, entry_source=data.entry_source)
+        if data.home_facility_id is not None and not (await db.execute(text(
+                "SELECT 1 FROM admin.facility WHERE id = :f AND is_active"),
+                {"f": data.home_facility_id})).first():
+            raise InvalidInput("not an active facility of the clinic", field="homeFacilityId")
+        pt = Patient(active=data.active, entry_source=data.entry_source,
+                     ext_home_facility_id=data.home_facility_id)
         _apply_patient_fields(pt, data)
         db.add(await _new(db, pt))
         await db.flush()
