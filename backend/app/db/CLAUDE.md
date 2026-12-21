@@ -60,14 +60,14 @@ schema changes, never for serving a request.
 | `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Since #498 (migration 0036), also `SELECT` on `admin.compendium_test`, `admin.lab_provider` and `clinical.annotation`, for the LabOrder it builds at send time; on `clinical.annotation` the RESTRICTIVE policy `integration_order_notes_only` limits it to the notes on orders (`service_request_id IS NOT NULL`), and every table keeps its clinic's `tenant_isolation`. Replies are filed as `shri_app`, by the inbound handlers |
 | `shri_reporting` | approved reports | nothing yet — no reporting views exist; grants come when they do |
 | `shri_migrator` | migrations only, and the development and test seed (`app.db.seed`; on staging only with `SEED_ALLOW_STAGING=1`, the synthetic-only test server, #187); never production onboarding, which needs its own design | owns all three schemas |
-| `shri_maintenance` | the scheduled purges only (D23) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005) and the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014), and the export purge's `admin.list_expired_exports(integer)` and `admin.delete_expired_exports(uuid[])` (0051); no table privileges |
+| `shri_maintenance` | the scheduled purges only (D23) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005) and the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014), and the export purge's `admin.list_expired_exports(integer)` and `admin.delete_expired_exports(uuid[])` (0053); no table privileges |
 | `shri_public` | the public pre-registration form (D96), the only write without a sign-in | `USAGE` on `admin` and `EXECUTE` on `admin.submit_pre_registration()`; no table privileges (0009) |
-| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply`; "My records" only through `EXECUTE` on `admin.portal_clinic()` and `admin.portal_record_export(...)` (0051), no privilege on `binary_object` or `portal_record_export` |
+| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply`; "My records" only through `EXECUTE` on `admin.portal_clinic()` and `admin.portal_record_export(...)` (0053), no privilege on `binary_object` or `portal_record_export` |
 
 `shri_app`, `shri_integration` and `shri_fhir_reader` also have `USAGE` (never `CREATE`) on
 schema `public`, where the rule functions that every trigger calls live (migration 0003). The
 database image revokes all access to `public` from PUBLIC, so without it no write could fire
-its triggers. `public.shri_qualified_table(text)` (0049) is the one rule function not left to
+its triggers. `public.shri_qualified_table(text)` (0051) is the one rule function not left to
 PUBLIC: only `shri_app`, `shri_integration` and `shri_portal` (and its owner, `shri_migrator`)
 may execute it, exactly the roles that write a table whose touch or frozen-child trigger calls
 it. A grant of writes on such a table to another role needs `EXECUTE` too, in the same
@@ -119,7 +119,11 @@ No identifier other than the MR from `admin.next_mrn()` may use the practice's M
 `create_consent` makes the patient's earlier active consent of the same kind `inactive` in the
 same transaction, so the latest one of a kind is the one in force. A `procedure` consent
 (#635 W9, migration 0046) is the exception: each planned procedure has its own, so a second one
-never ends the first.
+never ends the first. An `ambient-recording` consent may name the visit it covers
+(`ConsentIn.encounter_id`, `consent.ext_encounter_id`, a same-patient key, migration 0050; no
+other kind names one, `InvalidInput` at `encounterId`), and a recording
+(`admin.audio_recording`) is refused when its consent is a withdrawal (provision `deny`) or
+covers another visit (`shri_audio_consent_check`); a consent with no visit covers any.
 
 Every resource row a helper writes records `created_by_user_id` (a new row) and
 `updated_by_user_id` from `app.current_user_id`. Times the helpers set themselves (Provenance
@@ -377,8 +381,15 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   contract's `homeFacilityId`: the facility the patient was registered at, an active facility
   of the patient's own clinic (a clinic-carrying key). `create_patient` takes it as
   `PatientIn.home_facility_id` and refuses another clinic's, a closed or an unknown facility
-  (`InvalidInput` at `homeFacilityId`); which facility is the registration service's rule. It
-  is set once; there is no change path. 0047 backfilled every existing patient, clinic by
+  (`InvalidInput` at `homeFacilityId`); which facility is the registration service's rule.
+  **The lock (migration 0049):** once set, it never changes directly (`shri_home_facility_guard`,
+  P0001 `patient_home_facility_locked`); the one way to move a patient is
+  `fhir_store.move_home_facility(db, patient_id, facility_id, reason, *, if_version)`, which
+  calls `admin.move_patient_home_facility()` (SECURITY DEFINER, `shri_app` only: the request's
+  clinic and active staff user, another active facility of that clinic, a reason of 1 to 500
+  characters) and writes the Provenance with the reason. Each move is an
+  `admin.patient_home_facility_move` row (who, from, to, when, why), insert-only, read-only for
+  `shri_app`. Who may move a patient is the caller's rule. 0047 backfilled every existing patient, clinic by
   clinic: the facility of the earliest visit or appointment (not entered-in-error, with a
   facility), else the clinic's busiest active facility, then the first created. Core's D138
   check (`CHART_ACCESS_BY_FACILITY`) reads it; the demo seed sets `FACILITY_A` for every patient.
@@ -409,7 +420,7 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   `FilePurpose`, and `state` its file state: `pending-upload` → `quarantined` → `clean` or
   `rejected`. Only a clean file is attached or downloaded. An uploaded file is clean only after a
   clean scan; a receipt, after-visit summary, imaging file or export, made by the server, is
-  clean from the start (an `export`, 0051, is a patient's "My records" file; see below). An
+  clean from the start (an `export`, 0053, is a patient's "My records" file; see below). An
   `imaging` file (0023) is an image on one of the demo seed's imaging reports (D131:
   real, de-identified images from open archives, never in the repository), its bytes checked
   against the manifest in `SEED_IMAGES_DIR` (`seed/images.py`: at most 512 KiB each, the orders
@@ -433,7 +444,7 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
     admin.delete_unusable_files(:ids)`, which deletes only rows still unusable and old and
     skips a row another table still references; the job deletes those rows' objects before it
     commits. The 24 hours are fixed in the functions. Every update of a file sets `updated_at`.
-  - **Exports (migration 0051):** a patient's "My records" file, purpose `export`, written only
+  - **Exports (migration 0053):** a patient's "My records" file, purpose `export`, written only
     by `admin.portal_record_export()` (below) with `retention_until` 24 hours after its expiry,
     and one `admin.portal_record_export` row (clinic, patient, file, `format` `pdf` or
     `fhir-r4`, `expires_at` 15 minutes after `created_at`; no service role has any privilege
@@ -525,10 +536,10 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
     one file's storage fields (`id, bucket, storage_key, wrapped_data_key, size_bytes, sha256,
     content_type, purpose, document_reference_id`) only for a clean `after-visit-summary` file
     on a current, non-draft, non-PSY document of the session patient with no active hold;
-    otherwise no row, the same 404 either way. Since 0051 it also gives a clean `export` file of
+    otherwise no row, the same 404 either way. Since 0053 it also gives a clean `export` file of
     the session patient whose `portal_record_export` row has not expired
     (`document_reference_id` NULL). shri_portal has no privilege on `admin.binary_object` itself.
-  - **"My records" (migration 0051):** `SELECT name, timezone FROM admin.portal_clinic()` gives
+  - **"My records" (migration 0053):** `SELECT name, timezone FROM admin.portal_clinic()` gives
     the session clinic's name and zone (for the PDF's header). `SELECT
     admin.portal_record_export(:file_id, :format, :storage_key, :wrapped_data_key,
     :size_bytes, :sha256)` records the export the API has just sealed and stored under
@@ -838,7 +849,7 @@ rerun, for a full-size table).
   database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, only `shri_migrator` able to create in our four
-  schemas, every trigger and definer function pinned to `pg_catalog, pg_temp` (0049), and the
+  schemas, every trigger and definer function pinned to `pg_catalog, pg_temp` (0051), and the
   patient count. Each prints PASS or FAIL, and the exit status is 1 if any fails. The URL is
   `SERVER_CHECK_DATABASE_URL`, never printed. A laptop built with another pgvector fails that
   line by design.
@@ -982,7 +993,7 @@ fill, 87 days before the demo day), not a kind.
 - Every trigger function and every `SECURITY DEFINER` function sets `search_path =
   pg_catalog, pg_temp` and names every table, and every one of our functions, with its schema
   (`public.shri_changed_columns`, `public.digest`); a table a trigger gets by bare name in its
-  arguments goes through `public.shri_qualified_table()` (migration 0049).
+  arguments goes through `public.shri_qualified_table()` (migration 0051).
   `tests/test_search_path_pin.py` and `server_check` fail otherwise, with no exceptions.
 - Schema changes only through a new Alembic revision; never edit `sql_0001/`/`sql_0002/`.
 - Regenerate `sql/*.sql` from the models (`python -m app.db.tools.gen_db_rules`) before writing

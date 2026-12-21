@@ -3,8 +3,8 @@
 **Request an upload** (``createUploadUrl``): the purpose decides what may be uploaded. The demo's
 two uploaded purposes, ``insurance-card`` and ``identity``, take JPEG or PNG up to 10 MB
 (``MAX_IMAGE_BYTES``, 10 MiB; M13). ``receipt``, ``after-visit-summary``, ``imaging`` and
-``export`` (0051) are made by the server, never uploaded: an imaging file or an export is never
-scanned (0023, 0051), so no upload may arrive under either. ``dicom-import`` (D132) takes one
+``export`` (0053) are made by the server, never uploaded: an imaging file or an export is never
+scanned (0023, 0053), so no upload may arrive under either. ``dicom-import`` (D132) takes one
 ``application/dicom`` file up to 100 MiB (``MAX_DICOM_BYTES``, the virus scanner's limit, #683),
 scanned like any upload; it has no download link (no read permission), as only the uploader's
 own imaging-study import reads it.

@@ -1,4 +1,4 @@
-"""Migration 0051: "My records" exports. admin.portal_record_export() records the file the API
+"""Migration 0053: "My records" exports. admin.portal_record_export() records the file the API
 stored (purpose export, clean without a scan) and its export row, as shri_portal, for the session
 patient only; admin.portal_file() serves it to her until it expires; the maintenance job's two
 functions remove exports 24 hours after their expiry and nothing else. No service role holds a

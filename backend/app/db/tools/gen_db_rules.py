@@ -85,7 +85,7 @@ NO_ROLE_ACCESS = {"consumed_logout_token"}
 #: Clinic tables no service role may read or write, under the usual clinic policy: only their
 #: owner's SECURITY DEFINER functions do. work_item_reply (0039): the portal's and the staff's
 #: message functions, so neither side can write as the other. fhir_client (#554, migration
-#: 0041): lookup_fhir_client(), for shri_fhir_reader's token check. portal_record_export (0051):
+#: 0041): lookup_fhir_client(), for shri_fhir_reader's token check. portal_record_export (0053):
 #: the portal's export function, portal_file() and the maintenance job's export purge.
 DEFINER_ONLY = {"fhir_client", "portal_record_export", "work_item_reply"}
 #: shri_app privileges that replace the defaults below. pre_registration (D96, A51): rows come
@@ -131,6 +131,9 @@ APP_PRIVS = {
     # it forward (GUARDS). Which visit and room never change, and nothing is deleted.
     "video_visit": ["SELECT", "INSERT", "UPDATE (status, patient_joined_at, ended_at, "
                     "ended_by_user_id, updated_at, updated_by_user_id)"],
+    # Migration 0049 (D138 (1a), the lock on #731): a home facility's moves are written only by
+    # admin.move_patient_home_facility(); the API reads them (who moved whom, from where, why).
+    "patient_home_facility_move": ["SELECT"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -285,6 +288,10 @@ GUARDS = {
                      "'encounter_id', 'patient_id', 'room_name', 'started_at', "
                      "'started_by_user_id', 'created_at')"),
                     ("guard", "BEFORE UPDATE", "shri_video_visit_guard()")],
+    # Migration 0049 (D138 (1a)): a patient's home facility, once set, moves only with a move
+    # row of the same transaction (admin.move_patient_home_facility()).
+    "patient": [("home_facility", "BEFORE UPDATE OF ext_home_facility_id",
+                 "shri_home_facility_guard()")],
 }
 DEFERRED = {
     "composition": ("signed", "shri_composition_signed_check()"),
@@ -900,7 +907,7 @@ def fhir_lookup_denied_sql() -> str:
 -- same 404 either way (D22). Restricted: a security event (access denied). Not found: an
 -- ordinary failed read, so the compliance officer's security log holds only restricted hits.
 -- Every name in the body is schema-qualified, so search_path is pinned to pg_catalog, pg_temp
--- like every definer function (migration 0049; 0006 created it with pg_catalog, clinical, audit).
+-- like every definer function (migration 0051; 0006 created it with pg_catalog, clinical, audit).
 CREATE FUNCTION audit.record_fhir_lookup_denied(p_resource_type text, p_resource_id uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$

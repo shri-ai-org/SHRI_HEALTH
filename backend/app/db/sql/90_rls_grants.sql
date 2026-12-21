@@ -972,6 +972,11 @@ ALTER TABLE clinical.patient_general_practitioner ENABLE ROW LEVEL SECURITY;
 ALTER TABLE clinical.patient_general_practitioner FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON clinical.patient_general_practitioner USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT ON admin.patient_home_facility_move TO shri_app;
+ALTER TABLE admin.patient_home_facility_move ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.patient_home_facility_move FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.patient_home_facility_move USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
 GRANT SELECT ON clinical.patient_link TO shri_fhir_reader;
 GRANT SELECT, INSERT, UPDATE, DELETE ON clinical.patient_link TO shri_app;
 ALTER TABLE clinical.patient_link ENABLE ROW LEVEL SECURITY;

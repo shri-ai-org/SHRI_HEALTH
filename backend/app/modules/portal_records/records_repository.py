@@ -1,12 +1,12 @@
 """The reads and the one write behind "My records" (getPortalRecordDownloadUrl; D86, D90, D93,
-D105; migration 0051), in core's ``portal_db`` session: role ``shri_portal`` with the session's
+D105; migration 0053), in core's ``portal_db`` session: role ``shri_portal`` with the session's
 patient set.
 
 **The same reads as the portal's pages.** The sections the portal already shows are read by the
 pages' own readers (history's allergies, problems and vitals, medications' list, this module's
 lab results, encounters' visit summaries), so the PDF holds exactly what those pages show. The
 rest are read here, under the same own-chart policies: the clinic's name and time zone
-(``admin.portal_clinic()``, 0051: shri_portal has no privilege on ``admin.tenant``), the
+(``admin.portal_clinic()``, 0053: shri_portal has no privilege on ``admin.tenant``), the
 patient's name, date of birth and chart number, immunizations and imaging reports (the report
 text only). Visits are the portal's own past appointments (``scheduling.portal_repository``);
 this module only says which of them carry a PSY, R or V label, on the appointment or its
@@ -14,7 +14,7 @@ encounter, so the PDF leaves them out entirely. The policies hide held, draft, e
 PSY-labelled and non-final records (0011, 0022), and each query names the session patient too,
 so the rule holds twice. No note, inbox item or staff-only text is read.
 
-**The write.** ``admin.portal_record_export()`` (0051) records the file the service has just
+**The write.** ``admin.portal_record_export()`` (0053) records the file the service has just
 encrypted and stored, with the clinic and patient from the session; shri_portal has no privilege
 on ``admin.binary_object`` or ``admin.portal_record_export``. A refusal comes back as
 ``Refused`` with the function's constraint name (or ``not-found``). Nothing here logs record

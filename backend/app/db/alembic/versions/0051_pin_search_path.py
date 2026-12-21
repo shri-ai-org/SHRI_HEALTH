@@ -11,7 +11,7 @@ a caller's behalf resolves a name through a schema anyone could write to:
   qualified and pinned (CREATE OR REPLACE, the 0029 body with every table and every one of our
   functions schema-qualified, nothing else changed)
       shri_ai_provenance_guard, shri_ai_suggestion_guard, shri_appointment_sync,
-      shri_audio_consent_check, shri_audit_chain (SECURITY DEFINER; public.digest from
+      shri_audit_chain (SECURITY DEFINER; public.digest from
       pgcrypto), shri_child_frozen_guard, shri_composition_attester_guard,
       shri_composition_content_guard, shri_composition_guard, shri_composition_signed_check,
       shri_erx_order_only, shri_fhir_history (SECURITY DEFINER), shri_fhir_touch_parent,
@@ -36,18 +36,20 @@ The ten trigger functions and eighteen definer functions already pinned this way
 don't change. tests/test_search_path_pin.py fails if any trigger or definer function in
 clinical, admin, audit or public has another search_path, and server_check has the same line.
 
-Renumbered from 0030 (#463, written on 0029), then 0038 and 0046, to follow 0048. 0034 to 0048
-replaced none of the functions above (0042 and 0048 only add triggers that call some of them,
-and 0048's own guard is pinned), so their 0029 bodies are still the current ones. The pin test
-runs on this head.
+Renumbered from 0030 (#463, written on 0029), then 0038, 0046 and 0049, to follow 0050. 0034 to
+0050 replaced none of the functions above (0042 and 0048 only add triggers that call some of
+them; 0048's and 0049's own functions are pinned), so their 0029 bodies are still the current
+ones. shri_audio_consent_check is no longer in this migration: 0050 replaced it with a pinned,
+qualified body (the withdrawal and visit checks), which this migration leaves as it is. The pin
+test runs on this head.
 
-Frozen SQL in sql_0049/:
+Frozen SQL in sql_0051/:
   01_qualify_and_pin.sql  hand-written
   90_downgrade.sql        the 0029 definitions (pg_get_functiondef at 0029), the pins reset,
                           the helper dropped
 
-Revision ID: 0049
-Revises: 0048
+Revision ID: 0051
+Revises: 0050
 Create Date: 2026-11-19
 """
 from __future__ import annotations
@@ -56,12 +58,12 @@ import pathlib
 
 from alembic import op
 
-revision = "0049"
-down_revision = "0048"
+revision = "0051"
+down_revision = "0050"
 branch_labels = None
 depends_on = None
 
-SQL_DIR = pathlib.Path(__file__).with_name("sql_0049")
+SQL_DIR = pathlib.Path(__file__).with_name("sql_0051")
 
 
 def upgrade() -> None:

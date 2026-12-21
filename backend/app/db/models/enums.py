@@ -1221,6 +1221,6 @@ class HoldReason(StrEnum):              # D90: the only two reasons to hold an i
     PATIENT_REQUEST = "patient-request"
 
 
-class RecordExportFormat(StrEnum):      # getPortalRecordDownloadUrl's format (0051)
+class RecordExportFormat(StrEnum):      # getPortalRecordDownloadUrl's format (0053)
     PDF = "pdf"
     FHIR_R4 = "fhir-r4"
