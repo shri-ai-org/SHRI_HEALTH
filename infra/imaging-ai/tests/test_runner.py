@@ -302,6 +302,13 @@ class DicomSegmentation(unittest.TestCase):
             self.assertEqual(seg.SeriesInstanceUID, uid)
             self.assertEqual(seg.Modality, "SEG")
             self.assertIn("research use only", seg.SegmentSequence[0].SegmentLabel)
+            # On/off as 8-bit occupancy (0 or 255), so the store can send single frames (D132).
+            self.assertEqual(seg.SegmentationType, "FRACTIONAL")
+            self.assertEqual(seg.SegmentationFractionalType, "OCCUPANCY")
+            self.assertEqual(seg.BitsAllocated, 8)
+            pixels = seg.pixel_array
+            self.assertEqual(set(numpy.unique(pixels).tolist()), {0, 255})
+            self.assertEqual(int((pixels == 255).sum()), 1)
             sources = sorted((pydicom.dcmread(p) for p in series.iterdir()),
                              key=lambda d: d.ImagePositionPatient[2])
             frames = runner.mask_frames(sources, bleed, affine)
