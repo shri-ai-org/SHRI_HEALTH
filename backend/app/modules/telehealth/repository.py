@@ -1,8 +1,8 @@
 """Video visits' storage (D134; #635 W1): the Protocol the service uses.
 
 The table (``admin.video_visit``) is Anand's migration 0048 (asked on #85, 7884654718); the
-SQL repository below follows its columns and column grants. Rows carry only opaque IDs, the random room
-name, states and times; no patient data.
+SQL repository below follows its columns and column grants. Rows carry only opaque IDs, the
+random room name, states and times; no patient data.
 """
 
 from __future__ import annotations
