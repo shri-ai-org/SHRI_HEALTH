@@ -12,7 +12,7 @@ reports and from the visit page's scans.
 | `build.sh` | Downloads and checks both, installs OHIF's own lockfile frozen with no install scripts, checks licences, builds, trims and writes `<out>/viewer` |
 | `fetch.mjs` | Downloads one pinned file over HTTPS (GitHub source archives and the npm registry only, no redirects) and refuses it unless the hash matches |
 | `licences.mjs`, `licence-evidence.json` | The D75 check: every package the viewer ships must be under an allowed licence; build-only tools are listed. A package whose metadata names no licence is accepted only with evidence from its own files |
-| `app-config.js` | OHIF's settings: no study list, the one data source (the proxy, for the study named in the address), head CT window presets, no tour, the AI outline opening without a prompt |
+| `app-config.js` | OHIF's settings: no study list, the one data source (the proxy, for the study named in the address), CT window presets (the lung window only on a chest CT), no tour, the AI outline opening without a prompt |
 | `pluginConfig.json` | Only the extensions and modes the viewer uses |
 | `inline-scripts.mjs` | Moves OHIF's two inline scripts into files, so the page runs with no inline script allowed |
 

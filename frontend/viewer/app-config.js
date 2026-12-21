@@ -17,7 +17,7 @@
   // own "study not found" instead of reading anything else.
   var root = base + '/api/v1/imaging-studies/' + (UUID.test(id) ? id.toLowerCase() : 'not-a-study') + '/dicomweb';
 
-  window.config = {
+  var config = {
     name: 'shri-health',
     routerBasename: null,
     extensions: [],
@@ -45,8 +45,8 @@
         'cornerstone.segmentationToolbarSections': {
           LabelMapTools: { $set: ['BrushTools', 'ClickSegment', 'Shapes', 'LabelMapEditWithContour'] },
         },
-        // CT presets for head imaging first (provisional, Vimal to confirm; the clinical
-        // advisors may change them). Other modalities keep OHIF's presets.
+        // CT presets (window/level), confirmed by Vimal on 21 Dec. The lung window is added only
+        // for a chest CT (addLungForChest below), never on a head CT. Other modalities keep OHIF's.
         'cornerstone.windowLevelPresets': {
           $merge: {
             CT: [
@@ -55,7 +55,6 @@
               { id: 'ct-stroke', description: 'Stroke', window: '40', level: '40' },
               { id: 'ct-bone', description: 'Bone', window: '2800', level: '600' },
               { id: 'ct-soft-tissue', description: 'Soft tissue', window: '400', level: '40' },
-              { id: 'ct-lung', description: 'Lung', window: '1500', level: '-600' },
             ],
           },
         },
@@ -87,5 +86,41 @@
         },
       },
     ],
+  };
+
+  // The lung window (1500/-600) only on a chest CT: added once a CT series of the study shows the
+  // chest, by its DICOM Body Part Examined (CHEST, THORAX or LUNG) or its series or study
+  // description. OHIF chooses presets by modality alone, so this is decided per study here.
+  var LUNG = { id: 'ct-lung', description: 'Lung', window: '1500', level: '-600' };
+  var CHEST = /\b(chest|thorax|thoracic|lungs?)\b/i;
+  function isChestCt(displaySet) {
+    var instance = (displaySet && displaySet.instances && displaySet.instances[0]) || {};
+    return !!displaySet && displaySet.Modality === 'CT' && [instance.BodyPartExamined, displaySet.SeriesDescription, instance.StudyDescription]
+      .some(function (text) { return CHEST.test(String(text || '')); });
+  }
+  function addLungForChest(servicesManager, tries) {
+    var services = (servicesManager && servicesManager.services) || {};
+    var displaySets = services.displaySetService;
+    var customizations = services.customizationService;
+    if (!displaySets || !customizations) {
+      // OHIF registers its services just after it reads this configuration.
+      if (tries < 200) setTimeout(function () { addLungForChest(servicesManager, tries + 1); }, 50);
+      return;
+    }
+    function add(list) {
+      if (!(list || []).some(isChestCt)) return;
+      var presets = customizations.getCustomization('cornerstone.windowLevelPresets') || {};
+      var ct = presets.CT || [];
+      if (ct.some(function (preset) { return preset.id === LUNG.id; })) return;
+      customizations.setCustomizations({ 'cornerstone.windowLevelPresets': { $set: Object.assign({}, presets, { CT: ct.concat([LUNG]) }) } }, 'global');
+    }
+    displaySets.subscribe(displaySets.EVENTS.DISPLAY_SETS_ADDED, function (event) { add(event && event.displaySetsAdded); });
+    add(displaySets.getActiveDisplaySets && displaySets.getActiveDisplaySets());
+  }
+
+  // OHIF reads a configuration function once, with its services manager.
+  window.config = function (app) {
+    addLungForChest(app && app.servicesManager, 0);
+    return config;
   };
 })();
