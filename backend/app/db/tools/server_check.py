@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0047"
+HEAD = "0050"
 #: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500, demo data pack 2's seven
 #: (app.db.seed.cohort) and the stroke patients (app.db.seed.stroke; a test checks it).
 PATIENTS = 522
@@ -38,9 +38,10 @@ CARE_GAPS_ON = dt.date(2026, 12, 15)
 #: admin.care_gaps() comes with migration 0034 (#484); before it, its line is not applicable.
 CARE_GAPS = ("SELECT to_regprocedure('admin.care_gaps(uuid,date)') IS NOT NULL",
              "n/a: care_gaps not installed (#484)")
-#: The real, de-identified images on the history patients' reports (D131), by patient: Vimal's
-#: manifest on the demo server's image folder (#628), stored by a reset.
-IMAGES = {2: 6, 3: 1, 4: 2, 5: 2, 6: 1, 7: 6}
+#: The real, de-identified images on the demo patients' reports (D131), by patient: Vimal's
+#: manifest on the demo server's image folder (#628), stored by a reset. The history patients'
+#: reports, and stroke patient 22's 2021 head CT (Vimal's case-1, from Friday 18 Dec's deploy).
+IMAGES = {2: 6, 3: 1, 4: 2, 5: 2, 6: 1, 7: 6, 22: 3}
 IMAGES_FIX = ("copy the image folder, set SHRI_SEED_IMAGES (#628), then reset (D131; Vimal's "
               "manifest, Anand's seed)")
 
@@ -235,12 +236,13 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
         Check("history patients short of their imaging reports",
               short_of(studies("RAD"), "diagnostic_report_category", "RAD",
                        "AND r.status = 'final' "), "0", fix=RESET),
-        Check("real images on the history patients' reports (D131; patient:count)",
+        Check("real images on the demo patients' reports (D131; patient:count)",
               "SELECT string_agg(p.n || ':' || (SELECT count(*) FROM "
               "clinical.diagnostic_report_presented_form f JOIN clinical.diagnostic_report r "
               "ON r.id = f.diagnostic_report_id WHERE r.subject_patient_id = "
               "('5eed0017-0000-4000-8000-' || lpad(to_hex(p.n), 12, '0'))::uuid AND r.id::text "
-              f"LIKE '{str(sid(results.LAB_REPORT, 0))[:9]}%'), ' ' ORDER BY p.n) FROM (VALUES "
+              f"SIMILAR TO '({str(sid(results.LAB_REPORT, 0))[:8]}|"
+              f"{str(sid(cohort.COHORT_REPORT, 0))[:8]})-%'), ' ' ORDER BY p.n) FROM (VALUES "
               + ", ".join(f"({n})" for n in IMAGES) + ") p(n)",
               " ".join(f"{n}:{c}" for n, c in IMAGES.items()), fix=IMAGES_FIX),
         Check("history patients short of their vital signs",

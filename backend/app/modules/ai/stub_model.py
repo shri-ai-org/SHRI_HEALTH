@@ -37,6 +37,21 @@ _TEXT: dict[str, str] = {
 NOT_DISCUSSED = "Not discussed"
 
 
+#: The ambient draft's sample suggestions, as terms (ambient.py finds their codes). Synthetic.
+AMBIENT_SUGGESTIONS = [
+    {"kind": "diagnosis", "term": "essential hypertension", "confidence": "medium",
+     "rationale": f"{NOTICE} The clinician named high blood pressure."},
+    {"kind": "prescription", "term": "lisinopril 10 mg oral tablet",
+     "dosageText": "one tablet by mouth daily", "confidence": "medium",
+     "rationale": f"{NOTICE} The clinician said they would start lisinopril."},
+    {"kind": "order", "term": "basic metabolic panel", "orderKind": "lab", "confidence": "low",
+     "rationale": f"{NOTICE} The clinician asked for kidney function and potassium."},
+    {"kind": "follow-up", "term": "blood pressure check", "intervalValue": 4,
+     "intervalUnit": "week", "confidence": "medium",
+     "rationale": f"{NOTICE} The clinician asked to see the patient in four weeks."},
+]
+
+
 def note_draft(system_prompt: str) -> dict[str, Any]:
     """The fixed draft for the sections the prompt lists; a section the sample visit has
     nothing for is "Not discussed", as the real prompt asks."""
@@ -92,4 +107,7 @@ class StubModel:
             user = "\n".join(m["content"] for m in messages if m["role"] == "user")
             return ModelReply(content=json.dumps(chart_summary(user)), model=MODEL,
                               latency_ms=0)
+        if schema is not None and "suggestions" in schema.get("properties", {}):  # ambient
+            return ModelReply(content=json.dumps(note_draft(system) | {
+                "suggestions": AMBIENT_SUGGESTIONS}), model=MODEL, latency_ms=0)
         return ModelReply(content=json.dumps(note_draft(system)), model=MODEL, latency_ms=0)

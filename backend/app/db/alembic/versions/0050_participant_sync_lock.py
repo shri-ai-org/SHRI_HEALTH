@@ -12,26 +12,27 @@
       one the insert's own touch of its appointment (trg_appointment_participant_touch) took
       anyway, only later: it doesn't conflict with the KEY SHARE locks of foreign-key checks,
       and when the trigger runs from trg_appointment_sync the transaction already holds it.
-      Nothing else in the function changes; 0046's pinned definition comes back on downgrade.
+      Nothing else in the function changes; 0049's pinned definition comes back on downgrade.
 
-On #463's pinned definition (0046): the function keeps its qualified tables and its
+On #463's pinned definition (0049): the function keeps its qualified tables and its
 search_path pinned to pg_catalog, pg_temp, and the downgrade restores that definition (Thulasi's
-#482 review). Renumbered from 0033, re-parented onto #463's 0046; the number follows merge order.
+#482 review). Renumbered from 0033, re-parented onto #463's 0046, then 0049; the number
+follows merge order.
 
-Revision ID: 0047
-Revises: 0046
+Revision ID: 0050
+Revises: 0049
 Create Date: 2026-11-20
 """
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0047"
-down_revision = "0046"
+revision = "0050"
+down_revision = "0049"
 branch_labels = None
 depends_on = None
 
-# 0046's pinned function (#463, sql_0046/01_qualify_and_pin.sql), with the appointment's lock
+# 0049's pinned function (#463, sql_0049/01_qualify_and_pin.sql), with the appointment's lock
 # or without it.
 _PARTICIPANT_SYNC = """
 CREATE OR REPLACE FUNCTION public.shri_participant_sync()

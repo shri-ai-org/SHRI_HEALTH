@@ -347,7 +347,7 @@ def test_a_practitioner_added_while_the_appointment_changes_stays_in_step(
     reinstates it from cancelled to booked) and stays open; B adds Dr 2 to X and waits on A; A
     commits, then B. Then Dr 2 must be blocked at X's real time, so a booking of Dr 2 for
     another patient at that time must be refused. ``shri_participant_sync`` reads X FOR NO KEY
-    UPDATE (migration 0047), so B waits on A before it copies X's period and status; without
+    UPDATE (migration 0050), so B waits on A before it copies X's period and status; without
     that lock B's row kept X's old period / status, Dr 2 was free at 16:00 (or, for the
     reinstated appointment, not blocking at all), and the second booking committed: Dr 2 was
     booked twice for one slot."""

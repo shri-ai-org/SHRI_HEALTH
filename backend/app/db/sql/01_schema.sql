@@ -1185,7 +1185,7 @@ CREATE TABLE admin.consent_requirement (
 	CONSTRAINT fk_consent_requirement_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_consent_requirement_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_consent_requirement_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_consent_requirement_kind_codes CHECK (kind IN ('treatment', 'privacy-notice', 'ambient-recording', 'telehealth', 'research', 'information-sharing', 'financial'))
+	CONSTRAINT ck_consent_requirement_kind_codes CHECK (kind IN ('treatment', 'privacy-notice', 'ambient-recording', 'telehealth', 'research', 'information-sharing', 'financial', 'procedure'))
 );
 
 CREATE INDEX ix_consent_requirement_tenant_id ON admin.consent_requirement (tenant_id);
@@ -1257,6 +1257,7 @@ CREATE TABLE clinical.patient (
 	multiple_birth_boolean BOOLEAN, 
 	multiple_birth_integer INTEGER, 
 	managing_organization_id UUID, 
+	ext_home_facility_id UUID, 
 	ext_birthsex VARCHAR(40), 
 	ext_race_text VARCHAR(200), 
 	ext_ethnicity_text VARCHAR(200), 
@@ -3814,6 +3815,46 @@ CREATE TABLE admin.outbound_communication_param (
 
 CREATE INDEX ix_outbound_communication_param_tenant_id ON admin.outbound_communication_param (tenant_id);
 
+CREATE TABLE admin.video_visit (
+	appointment_id UUID NOT NULL, 
+	encounter_id UUID NOT NULL, 
+	patient_id UUID NOT NULL, 
+	room_name VARCHAR(32) NOT NULL, 
+	status VARCHAR(40) DEFAULT 'waiting' NOT NULL, 
+	started_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	started_by_user_id UUID NOT NULL, 
+	patient_joined_at TIMESTAMP WITH TIME ZONE, 
+	ended_at TIMESTAMP WITH TIME ZONE, 
+	ended_by_user_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	version INTEGER DEFAULT 1 NOT NULL, 
+	CONSTRAINT pk_video_visit PRIMARY KEY (id), 
+	CONSTRAINT uq_video_visit_appointment_id UNIQUE (appointment_id), 
+	CONSTRAINT uq_video_visit_room_name UNIQUE (room_name), 
+	CONSTRAINT ck_video_visit_room_name_random CHECK (room_name ~ '^[0-9a-f]{32}$'), 
+	CONSTRAINT ck_video_visit_ended_when_ended CHECK ((status = 'ended') = (ended_at IS NOT NULL)), 
+	CONSTRAINT ck_video_visit_ended_by_when_ended CHECK (ended_by_user_id IS NULL OR ended_at IS NOT NULL), 
+	CONSTRAINT ck_video_visit_in_progress_has_joined CHECK ((status = 'in-progress') <= (patient_joined_at IS NOT NULL)), 
+	CONSTRAINT ck_video_visit_joined_after_start CHECK (patient_joined_at IS NULL OR patient_joined_at >= started_at), 
+	CONSTRAINT ck_video_visit_ended_after_start CHECK (ended_at IS NULL OR ended_at >= started_at), 
+	CONSTRAINT fk_video_visit_appointment_id_appointment FOREIGN KEY(appointment_id) REFERENCES clinical.appointment (id), 
+	CONSTRAINT fk_video_visit_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
+	CONSTRAINT fk_video_visit_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_video_visit_started_by_user_id_app_user FOREIGN KEY(started_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_video_visit_ended_by_user_id_app_user FOREIGN KEY(ended_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_video_visit_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_video_visit_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_video_visit_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_video_visit_status_codes CHECK (status IN ('waiting', 'in-progress', 'ended'))
+);
+
+CREATE INDEX ix_video_visit_tenant_id ON admin.video_visit (tenant_id);
+
 CREATE TABLE admin.order_batch (
 	order_set_id UUID NOT NULL, 
 	patient_id UUID NOT NULL, 
@@ -4292,6 +4333,7 @@ CREATE TABLE clinical.composition (
 	ext_cosigner_practitioner_id UUID, 
 	ext_cosign_return_comment VARCHAR(2000), 
 	ext_cosign_returned_at TIMESTAMP WITH TIME ZONE, 
+	ext_procedure_details JSONB, 
 	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
 	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	meta_txid BIGINT, 
@@ -4314,6 +4356,7 @@ CREATE TABLE clinical.composition (
 	CONSTRAINT ck_composition_draft_not_cosigned CHECK (status <> 'preliminary' OR ext_cosign_status = 'not-required'), 
 	CONSTRAINT ck_composition_cosign_has_cosigner CHECK (ext_cosign_status = 'not-required' OR ext_cosigner_practitioner_id IS NOT NULL), 
 	CONSTRAINT ck_composition_return_comment_while_returned CHECK (CASE WHEN ext_cosign_status = 'returned' THEN coalesce(length(trim(ext_cosign_return_comment)), 0) > 0 AND ext_cosign_returned_at IS NOT NULL ELSE ext_cosign_return_comment IS NULL AND ext_cosign_returned_at IS NULL END), 
+	CONSTRAINT ck_composition_procedure_details_object CHECK (ext_procedure_details IS NULL OR jsonb_typeof(ext_procedure_details) = 'object'), 
 	CONSTRAINT ck_composition_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
 	CONSTRAINT ck_composition_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
 	CONSTRAINT fk_composition_type_system_code_system FOREIGN KEY(type_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
@@ -6353,7 +6396,7 @@ CREATE TABLE clinical.consent (
 	CONSTRAINT fk_consent_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT ck_consent_status_codes CHECK (status IN ('draft', 'proposed', 'active', 'rejected', 'inactive', 'entered-in-error')), 
 	CONSTRAINT ck_consent_provision_type_codes CHECK (provision_type IN ('deny', 'permit')), 
-	CONSTRAINT ck_consent_ext_kind_codes CHECK (ext_kind IN ('treatment', 'privacy-notice', 'ambient-recording', 'telehealth', 'research', 'information-sharing', 'financial')), 
+	CONSTRAINT ck_consent_ext_kind_codes CHECK (ext_kind IN ('treatment', 'privacy-notice', 'ambient-recording', 'telehealth', 'research', 'information-sharing', 'financial', 'procedure')), 
 	CONSTRAINT ck_consent_ext_signature_method_codes CHECK (ext_signature_method IN ('verbal', 'written', 'electronic')), 
 	CONSTRAINT ck_consent_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
 	CONSTRAINT ck_consent_fhir_scope_coding CHECK ((scope_code IS NULL) = (scope_system IS NULL)), 
@@ -8873,6 +8916,16 @@ ALTER TABLE admin.user_favorite ADD CONSTRAINT fk_user_favorite_smart_phrase_id_
 
 ALTER TABLE admin.user_role ADD CONSTRAINT fk_user_role_facility_id_tenant FOREIGN KEY(tenant_id, facility_id) REFERENCES admin.facility (tenant_id, id);
 
+ALTER TABLE admin.video_visit ADD CONSTRAINT fk_video_visit_appointment_id_same_patient FOREIGN KEY(patient_id, appointment_id) REFERENCES clinical.appointment (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.video_visit ADD CONSTRAINT fk_video_visit_appointment_id_tenant FOREIGN KEY(tenant_id, appointment_id) REFERENCES clinical.appointment (tenant_id, id);
+
+ALTER TABLE admin.video_visit ADD CONSTRAINT fk_video_visit_encounter_id_same_patient FOREIGN KEY(patient_id, encounter_id) REFERENCES clinical.encounter (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.video_visit ADD CONSTRAINT fk_video_visit_encounter_id_tenant FOREIGN KEY(tenant_id, encounter_id) REFERENCES clinical.encounter (tenant_id, id);
+
+ALTER TABLE admin.video_visit ADD CONSTRAINT fk_video_visit_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
+
 ALTER TABLE admin.visit_flow_event ADD CONSTRAINT fk_visit_flow_event_appointment_id_tenant FOREIGN KEY(tenant_id, appointment_id) REFERENCES clinical.appointment (tenant_id, id);
 
 ALTER TABLE admin.visit_flow_event ADD CONSTRAINT fk_visit_flow_event_location_id_tenant FOREIGN KEY(tenant_id, location_id) REFERENCES clinical.location (tenant_id, id);
@@ -9610,6 +9663,10 @@ ALTER TABLE clinical.organization ADD CONSTRAINT fk_organization_part_of_organiz
 ALTER TABLE clinical.patient ADD CONSTRAINT fk_patient_ai_suggestion_id_ai_suggestion FOREIGN KEY(ai_suggestion_id) REFERENCES admin.ai_suggestion (id) ON DELETE RESTRICT;
 
 ALTER TABLE clinical.patient ADD CONSTRAINT fk_patient_ai_suggestion_id_tenant FOREIGN KEY(tenant_id, ai_suggestion_id) REFERENCES admin.ai_suggestion (tenant_id, id);
+
+ALTER TABLE clinical.patient ADD CONSTRAINT fk_patient_ext_home_facility_id_facility FOREIGN KEY(ext_home_facility_id) REFERENCES admin.facility (id);
+
+ALTER TABLE clinical.patient ADD CONSTRAINT fk_patient_ext_home_facility_id_tenant FOREIGN KEY(tenant_id, ext_home_facility_id) REFERENCES admin.facility (tenant_id, id);
 
 ALTER TABLE clinical.patient ADD CONSTRAINT fk_patient_managing_organization_id_tenant FOREIGN KEY(tenant_id, managing_organization_id) REFERENCES clinical.organization (tenant_id, id);
 

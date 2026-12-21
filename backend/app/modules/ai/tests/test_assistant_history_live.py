@@ -158,5 +158,6 @@ def test_the_thirty_first_search_in_an_hour_waits(
     waits = [u for u in answer["unavailable"]
              if u.startswith("history search (the hourly limit is reached: try again at ")]
     assert len(waits) == 1 and re.search(r"at \d{1,2}:\d{2} [AP]M\)$", waits[0]), answer
-    assert "30" not in waits[0]
+    # The limit itself (30) is never named; the time it names may contain 30 (6:30 AM).
+    assert "30" not in re.sub(r"\d{1,2}:\d{2} [AP]M", "", waits[0])
     assert len(claude_server.requests) == before

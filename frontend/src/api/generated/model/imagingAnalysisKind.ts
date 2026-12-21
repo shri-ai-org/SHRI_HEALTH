@@ -16,7 +16,7 @@
  */
 
 /**
- * What a stroke CT analysis computes (D133).
+ * What a stroke imaging analysis computes (D133 for CT, D137 for MRI).
  */
 export type ImagingAnalysisKind = typeof ImagingAnalysisKind[keyof typeof ImagingAnalysisKind];
 
@@ -24,4 +24,5 @@ export type ImagingAnalysisKind = typeof ImagingAnalysisKind[keyof typeof Imagin
 export const ImagingAnalysisKind = {
   bleed: 'bleed',
   perfusion: 'perfusion',
+  ischemic: 'ischemic',
 } as const;

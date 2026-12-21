@@ -1356,6 +1356,11 @@ ALTER TABLE admin.user_role ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.user_role FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.user_role USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT, INSERT, UPDATE (status, patient_joined_at, ended_at, ended_by_user_id, updated_at, updated_by_user_id) ON admin.video_visit TO shri_app;
+ALTER TABLE admin.video_visit ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.video_visit FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.video_visit USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
 GRANT SELECT, INSERT ON admin.visit_flow_event TO shri_app;
 ALTER TABLE admin.visit_flow_event ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.visit_flow_event FORCE ROW LEVEL SECURITY;

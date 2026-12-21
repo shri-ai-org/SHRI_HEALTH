@@ -36,6 +36,10 @@ END = "<!-- permissions-table:end -->"
 # appointments:status is clinical, the rest of appointments is front-desk work). A ‡ changes
 # here, in the same reviewed PR as the permission; test_permissions_doc pins it to §4.3.
 CLINICAL_REVIEW = frozenset({
+    # D135, D136 (#635): the clinical advisors confirm these with the rest (Q21).
+    "follow-ups:book", "nurse-communications:complete", "nurse-communications:create",
+    "nurse-communications:read", "order-sets:read",
+    "imaging-analyses:create", "imaging-analyses:read",  # D133 (#647, #653)
     "after-visit-summaries:create", "ai-suggestions:decision", "alerts:override",
     "allergies:create", "allergies:entered-in-error", "allergies:read", "allergies:update",
     "appointments:status", "chart-summaries:create", "chart-summaries:read", "diagnoses:create",

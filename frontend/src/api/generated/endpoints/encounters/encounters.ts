@@ -60,6 +60,7 @@ import type {
   FollowUpDecline,
   FollowUpRequest,
   FollowUpRequestPut,
+  FollowUpSlotList,
   FollowUpWithdraw,
   ForbiddenResponse,
   Id,
@@ -67,6 +68,7 @@ import type {
   ListCosignRulesParams,
   ListEncounterNotesParams,
   ListFlowsheetEntriesParams,
+  ListFollowUpSlotsParams,
   ListNoteVersionsParams,
   ListPatientEncountersParams,
   ListPatientNotesParams,
@@ -934,6 +936,93 @@ return apiFetch<bookFollowUpResponse>(getBookFollowUpUrl(encounterId),
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(followUpBooking)
+  }
+);}
+
+
+export type listFollowUpSlotsResponse200 = {
+  data: FollowUpSlotList
+  status: 200
+}
+
+export type listFollowUpSlotsResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listFollowUpSlotsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listFollowUpSlotsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listFollowUpSlotsResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listFollowUpSlotsResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type listFollowUpSlotsResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type listFollowUpSlotsResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listFollowUpSlotsResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listFollowUpSlotsResponseSuccess = (listFollowUpSlotsResponse200) & {
+  headers: Headers;
+};
+export type listFollowUpSlotsResponseError = (listFollowUpSlotsResponse400 | listFollowUpSlotsResponse401 | listFollowUpSlotsResponse403 | listFollowUpSlotsResponse404 | listFollowUpSlotsResponse409 | listFollowUpSlotsResponse422 | listFollowUpSlotsResponse429 | listFollowUpSlotsResponse500) & {
+  headers: Headers;
+};
+
+export type listFollowUpSlotsResponse = (listFollowUpSlotsResponseSuccess | listFollowUpSlotsResponseError)
+
+export const getListFollowUpSlotsUrl = (encounterId: Id,
+    params: ListFollowUpSlotsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/encounters/${encounterId}/follow-up/slots?${stringifiedParams}` : `/encounters/${encounterId}/follow-up/slots`
+}
+
+/**
+ * The next free times for this visit's revisit (#635 Stage 2: 1 wk / 2 wks / 1 mo / 3 mo / custom, then book in one click with `bookFollowUp`). The target date is the visit's date in the facility's time zone plus the interval (D98, D40); the times are on or after it, earliest first, always with the visit's provider at the visit's facility, under the same rules as `POST /appointments` (the provider's schedule and blocks, conflicts); overbook times are never suggested. The search covers 60 days from the target date. The same callers as `bookFollowUp` (D136): MD and APP, and only the visit's attending clinician.
+ * @summary Suggest free times for the revisit
+ */
+export const listFollowUpSlots = async (encounterId: Id,
+    params: ListFollowUpSlotsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listFollowUpSlotsResponse> => {
+
+  return apiFetch<listFollowUpSlotsResponse>(getListFollowUpSlotsUrl(encounterId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

@@ -562,6 +562,7 @@ class ConsentKind(StrEnum):             # Shri consent categories (local CodeSys
     RESEARCH = "research"
     INFORMATION_SHARING = "information-sharing"
     FINANCIAL = "financial"
+    PROCEDURE = "procedure"             # one per planned procedure (#635 W9; migration 0046)
 
 
 class SignatureMethod(StrEnum):
@@ -990,6 +991,12 @@ class ImagingAnalysisStatus(StrEnum):  # where its job stands; the last two are 
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+
+
+class VideoVisitStatus(StrEnum):  # D134; forward only, ended is final
+    WAITING = "waiting"            # started by the clinician; the patient hasn't joined
+    IN_PROGRESS = "in-progress"    # the patient has joined
+    ENDED = "ended"
 
 
 class AIRequestStatus(StrEnum):
