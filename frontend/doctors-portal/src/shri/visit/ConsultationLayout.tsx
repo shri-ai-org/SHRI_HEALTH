@@ -9,13 +9,15 @@ import { Component, Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import type { OverviewInsurance, Slot, WrapUpChecklist } from '../../../../src/api/generated/model'
-import { clinicNow } from '../../../shri-health/format'
+import { clinicNow, formatTime } from '../../../shri-health/format'
 import { readOverview } from '../../../shri-health/overview'
 import type { WorkspaceAccess } from '../../../shri-health/visitWorkspace'
 import { signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
 import { nextState, type VisitAction, type VisitState } from '../../../shri-health/visitState'
 import { VideoVisitPanel } from '../telehealth/VideoVisitPanel'
 import { cardId } from '../../../shri-health/beforeSigning'
+import { ambientNext, recordConsent, type AmbientPhase } from '../../../shri-health/ambientDraft'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { BeforeSigningBar } from './BeforeSigningBar'
 import { FollowUpCard } from './FollowUpCard'
 import { OverviewColumn } from './OverviewColumn'
@@ -29,6 +31,20 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
   const [notice, setNotice] = useState('')
   const [checklist, setChecklist] = useState<WrapUpChecklist | null>(null)
   const [followUp, setFollowUp] = useState<Slot | undefined>()
+  // Draft with AI (behind VITE_FEATURE_AMBIENT_DRAFT, off): the one-tap consent is saved first; the
+  // Recording chip shows only while a real capture source is running (not connected yet: part 2b).
+  const ambientOn = import.meta.env.VITE_FEATURE_AMBIENT_DRAFT === 'on'
+  const [ambient, setAmbient] = useState<AmbientPhase>('off')
+  const [consentSaving, setConsentSaving] = useState(false)
+  const capturing = false
+  async function agree() {
+    setConsentSaving(true)
+    const r = await recordConsent(encounterId)
+    setConsentSaving(false)
+    if (!r.ok) return setNotice(r.message)
+    setAmbient(ambientNext('asking-consent', 'consented'))
+    setNotice(`Recording consent saved at ${formatTime(r.consent.agreedAt)}. Listening starts once AI drafting is connected.`)
+  }
   const unavailable = unavailableReason(ws)
 
   async function onAction(action: VisitAction) {
@@ -62,11 +78,15 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       waitingSince={ws.waitingSince}
       consultationStartedAt={ws.consultationStartedAt}
       allowed={{ start: access.start, document: access.visit, finish: access.finish }}
-      canDraft={false}
+      canDraft={ambientOn && access.finish}
+      ambient={capturing ? ambient : 'off'}
+      onPause={() => setAmbient((a) => ambientNext(a, 'pause'))}
+      onResume={() => setAmbient((a) => ambientNext(a, 'resume'))}
+      onStop={() => setAmbient((a) => ambientNext(a, 'stop'))}
       now={clinicNow()}
       busy={busy || Boolean(unavailable)}
       onAction={(a) => void onAction(a)}
-      onDraft={() => {}}
+      onDraft={() => setAmbient((a) => ambientNext(a, 'open'))}
     />
   )
 
@@ -77,6 +97,15 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           <WithInsurance patientId={ws.patient.id} render={bar} />
         </Suspense>
       </WithoutOnFailure>
+      <ConfirmDialog
+        open={ambient === 'asking-consent'}
+        title="Patient agreed to recording?"
+        consequence="Ask the patient first. Draft with AI listens to the visit to draft the note; in California everyone in the conversation must agree before anything is recorded. Your answer is saved with the time and your name."
+        confirmLabel="Patient agreed to recording"
+        confirmDisabled={consentSaving}
+        onConfirm={() => void agree()}
+        onCancel={() => setAmbient((a) => ambientNext(a, 'cancel'))}
+      />
       {(notice || unavailable) && (
         <div role="status" className="rounded-[14px] bg-sh-warn-bg px-[14px] py-[8px] text-[13px] text-sh-warn-fg">
           {notice || unavailable}

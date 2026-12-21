@@ -39,10 +39,10 @@ export function ConfirmDialog({
       tone={tone === 'destructive' ? 'crit' : 'default'}
       footer={
         <>
-          <Pill variant="control" size="lg" onClick={onCancel}>
+          <Pill variant="control" size="lg" className="max-[1023px]:h-[44px]" onClick={onCancel}>
             Cancel
           </Pill>
-          <Pill variant={tone === 'destructive' ? 'crit' : 'primary'} size="lg" disabled={confirmDisabled} className="disabled:opacity-40" onClick={onConfirm}>
+          <Pill variant={tone === 'destructive' ? 'crit' : 'primary'} size="lg" disabled={confirmDisabled} className="max-[1023px]:h-[44px] disabled:opacity-40" onClick={onConfirm}>
             {confirmLabel}
           </Pill>
         </>

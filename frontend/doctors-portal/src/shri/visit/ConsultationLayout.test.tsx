@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -6,7 +6,13 @@ import { axeViolations } from '../../../../src/test/axe'
 import { forgetAll, read } from '../../../shri-health/resource'
 import { ConsultationLayout } from './ConsultationLayout'
 
+const createRecordingConsent = vi.fn()
+vi.mock('../../../../src/api/generated/endpoints/ai/ai', () => ({ createRecordingConsent: (...a: unknown[]) => createRecordingConsent(...a) }))
 vi.mock('../telehealth/VideoVisitPanel', () => ({ VideoVisitPanel: ({ appointmentId }: { appointmentId: string }) => <section aria-label="Video visit">{appointmentId}</section> }))
+
+// jsdom has no ResizeObserver or matchMedia, which the dialog reads (its size, reduced motion).
+vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }))
 
 const E = 'e1', P = 'p1'
 const ws = (telehealth: boolean) => ({
@@ -27,6 +33,7 @@ async function show(telehealth: boolean) {
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllEnvs()
   forgetAll()
 })
 
@@ -44,5 +51,22 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
   it('has no video panel for an in-person visit', async () => {
     await show(false)
     expect(screen.queryByRole('region', { name: 'Video visit' })).toBeNull()
+  })
+  it('Draft with AI asks for the patient’s consent first and saves it, with no Recording chip until audio is captured', async () => {
+    vi.stubEnv('VITE_FEATURE_AMBIENT_DRAFT', 'on')
+    createRecordingConsent.mockResolvedValue({ status: 201, data: { id: 'c1', encounterId: E, patientId: P, agreedAt: '2026-12-21T22:31:00Z', recordedBy: { id: 'u1' } } })
+    await show(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }))
+    expect(await screen.findByRole('alertdialog', { name: 'Patient agreed to recording?' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Patient agreed to recording' }))
+    expect(await screen.findByText(/Recording consent saved at/)).toBeTruthy()
+    expect(createRecordingConsent).toHaveBeenCalledWith({ encounterId: E, patientAgreed: true }, expect.objectContaining({ 'Idempotency-Key': expect.any(String) }))
+    expect(screen.queryByText('Recording')).toBeNull()
+    vi.unstubAllEnvs()
+  })
+
+  it('has no Draft with AI while its flag is off', async () => {
+    await show(false)
+    expect(screen.queryByRole('button', { name: 'Draft with AI' })).toBeNull()
   })
 })
