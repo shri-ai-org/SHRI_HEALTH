@@ -1,40 +1,45 @@
 """Real, de-identified DICOM studies on the demo charts, with their precomputed stroke CT results
 (D131, D132, D133; Vimal's #85 7899880010).
 
-**Lorraine Harrington's 2021 head CT** is case 036 of a public head CT collection with expert
-bleed outlines (Cepeda and García-García, Zenodo 8228847, CC BY 4.0; the licence register,
-#724): one CT series of 166 slices. It is the study of her 21 June 2021 head CT report
-(``stroke.py``), and her precomputed bleed result is TotalSegmentator ``cerebral_bleed``'s
-(D133 rule 5: the card shows "Precomputed"; every result shows "Research use only, not for
-diagnosis", the contract's fixed notice).
+**Lorraine Harrington's 2021 head CT** is case-1 of the demo's bleed cases (Vimal's manifest; from
+a public head CT collection with expert bleed outlines, Cepeda and García-García, Zenodo
+8228847, CC BY 4.0; the licence register, #724): one CT series of 166 slices, and the AI's
+outline of the bleed as one more DICOM file, a segmentation in its own series (``overlay``).
+It is the study of her 21 June 2021 head CT report (``stroke.py``), and her precomputed bleed
+result is TotalSegmentator ``cerebral_bleed``'s (D133 rule 5: the card shows "Precomputed";
+every result shows "Research use only, not for diagnosis", the contract's fixed notice).
 
 **The files are never in the repository (D131).** They are in Vimal's private cases folder on
 each demo server, with its ``manifest.json``, which the deploy kit mounts read-only into the
 seed's runs as ``SEED_CASES_DIR``. The manifest lists each case: its folder, the original Study
 and Series Instance UIDs, the credit (the contract's ``ImagingAttribution``) and every file with
-its SHA-256 and size. ``case_manifest()`` reads it and refuses it, with ``ManifestMismatch``,
-when a file is missing, isn't the file the manifest pins, isn't a DICOM file of the listed
-study and series, or repeats an instance; or when a case isn't one this module knows. So a
+its SHA-256 and size, and optionally the AI outline (``overlay``: the file, its SHA-256 and
+size, and its own Series Instance UID). ``case_manifest()`` reads it and refuses it, with
+``ManifestMismatch``, when a file is missing, isn't the file the manifest pins, isn't a DICOM
+file of the listed study and series, or repeats an instance; or when a case isn't one this
+module knows. So a
 changed file never reaches a chart. With no ``SEED_CASES_DIR`` (development, CI) there are no
 studies and nothing is written.
 
 **How a case is loaded,** in one transaction, as shri_migrator in the demo clinic, as the demo
 doctor, after ``stroke``:
 
-1. every UID the files carry is replaced, in place and at the same length, as the imaging
-   import does (``dicom.reidentify``, D132: each import is stored under its own UIDs). The seed's
-   new UIDs are derived from the clinic and the original (``seed_uid``), not random, so a reset,
-   which empties the database but not the image store, stores the same instances again under
-   the same UIDs and the store keeps one copy;
-2. the instances go to the image store (Orthanc, ``ORTHANC_URL``), and the store must then hold
-   every one of them under the new study, or nothing is written;
+1. every UID the files (and the outline) carry is replaced, in place and at the same length,
+   as the imaging import does (``dicom.reidentify``, D132: each import is stored under its own
+   UIDs). The seed's new UIDs are derived from the clinic and the original (``seed_uid``), not
+   random, so a reset, which empties the database but not the image store, stores the same
+   instances again under the same UIDs and the store keeps one copy;
+2. the instances and the outline go to the image store (Orthanc, ``ORTHANC_URL``), and the store
+   must then hold every one of them under the new study, or nothing is written;
 3. each file is kept encrypted in the file store (``store_generated``, purpose ``imaging``, as
    the report images: from the vetted private folder, never uploaded or scanned), under fixed
    IDs: what an earlier reset left under those keys is removed first (no row points at it), so
    the store keeps one copy; they are the study's source files;
 4. the ``ImagingStudy`` row (``create_imaging_study``), on her report, at the main office, with
    the D132 mismatch reason (the headers carry a placeholder name, not hers) and the credit;
-5. the precomputed result (``admin.imaging_analysis_precomputed``).
+5. the precomputed result (``admin.imaging_analysis_precomputed``), with the outline's series in
+   the store as its ``overlay_series_uid`` when the case has one. The study's series and
+   instance counts are the CT's own (the outline is the result's, not an image of the study).
 
 A study already on the chart is skipped, so a second run changes nothing. The image store and
 the file store with its key service must be configured when the manifest lists a case;
@@ -122,7 +127,7 @@ class Case:
 
 #: The cases this seed knows, by the manifest's folder name.
 CASES = {
-    "lorraine-ct-036": Case(
+    "lorraine-ct-1": Case(
         1, 22, stroke.CT_HEAD, dt.date(2021, 6, 21), "CT head without contrast",
         (Precomputed("bleed", "TotalSegmentator cerebral_bleed", "2.18.0", "Apache-2.0", 776,
                      Decimal("37.55")),)),
@@ -146,6 +151,8 @@ class SeedCase:
     series_uid: str
     attribution: dict[str, str]
     files: tuple[CaseFile, ...]
+    #: The AI's outline (a segmentation in its own series), or None.
+    overlay: CaseFile | None = None
 
 
 def configured_folder() -> Path | None:
@@ -216,8 +223,20 @@ def case_manifest(folder: Path | None = None) -> tuple[SeedCase, ...]:
             if not dicom.MIN_REPLACEABLE_UID <= len(h.sop_instance_uid) <= dicom.MAX_UID:
                 raise ManifestMismatch(f"{name}/{f.file}: an instance UID it can't store")
             sops.add(h.sop_instance_uid)
+        overlay = None
+        if entry.get("overlay") is not None:
+            overlay = _file(folder / name, name, entry["overlay"])
+            h, overlay_series = overlay.header, entry["overlay"]["seriesInstanceUid"]
+            if (h.study_instance_uid, h.series_instance_uid) != (study, overlay_series) \
+                    or overlay_series == series:
+                raise ManifestMismatch(f"{name}/{overlay.file}: the outline's study or series")
+            for uid in (overlay_series, h.sop_instance_uid or ""):
+                if not dicom.MIN_REPLACEABLE_UID <= len(uid) <= dicom.MAX_UID:
+                    raise ManifestMismatch(f"{name}/{overlay.file}: a UID it can't store")
+            if h.sop_instance_uid in sops:
+                raise ManifestMismatch(f"{name}/{overlay.file}: a repeated instance UID")
         cases.append(SeedCase(name, case, study, series,
-                              _attribution(name, entry.get("attribution")), files))
+                              _attribution(name, entry.get("attribution")), files, overlay))
     return tuple(cases)
 
 
@@ -235,6 +254,9 @@ def seed_uid(old: str) -> str:
 def _mapping(case: SeedCase) -> dict[str, str]:
     olds = {case.study_uid, case.series_uid}
     olds.update(f.header.sop_instance_uid for f in case.files if f.header.sop_instance_uid)
+    if case.overlay is not None:
+        olds.update(u for u in (case.overlay.header.series_instance_uid,
+                                case.overlay.header.sop_instance_uid) if u)
     return {old: seed_uid(old) for old in sorted(olds)}
 
 
@@ -283,8 +305,9 @@ async def _load_case(db: AsyncSession, store: CaseStore, files: SeedFiles,
         await files.store.delete(storage_key(CLINIC_A, file_id))
     mapping = _mapping(seeded)
     new_study = mapping[seeded.study_uid]
-    await store.store([dicom.reidentify(f.data, mapping) for f in seeded.files])
-    if await _stored(store, new_study) != len(seeded.files):
+    instances = [*seeded.files, *([seeded.overlay] if seeded.overlay else [])]
+    await store.store([dicom.reidentify(f.data, mapping) for f in instances])
+    if await _stored(store, new_study) != len(instances):
         raise RuntimeError(f"{seeded.folder}: the image store didn't file every instance "
                            "under the study")
     for file_id, f in zip(file_ids, seeded.files, strict=True):
@@ -304,7 +327,11 @@ async def _load_case(db: AsyncSession, store: CaseStore, files: SeedFiles,
             imaging_study_id=study_id, patient_id=patient, kind=p.kind,
             model_name=p.model_name, model_version=p.model_version,
             model_license=p.model_license, runtime_seconds=p.runtime_seconds,
-            bleed_volume_ml=p.bleed_volume_ml, created_by_user_id=DOCTOR_USER,
+            bleed_volume_ml=p.bleed_volume_ml,
+            overlay_series_uid=(mapping[seeded.overlay.header.series_instance_uid]
+                                if seeded.overlay and seeded.overlay.header.series_instance_uid
+                                else None),
+            created_by_user_id=DOCTOR_USER,
             updated_by_user_id=DOCTOR_USER))
     await db.flush()
     return 1 + len(case.precomputed)

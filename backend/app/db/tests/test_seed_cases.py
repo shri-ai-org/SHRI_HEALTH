@@ -30,7 +30,7 @@ from app.modules.imaging.tests.dicom_files import Spec, build, uid
 
 __all__ = ["migrator_engine", "seeded"]      # fixtures, used by name
 LORRAINE = 22
-FOLDER = "lorraine-ct-036"
+FOLDER = "lorraine-ct-1"
 ATTRIBUTION = {"text": "Cepeda S, García-García S (2023), doi:10.5281/zenodo.8228847, CC BY 4.0",
                "license": "CC BY 4.0", "changes": "Converted to a DICOM series (test file)"}
 
@@ -65,8 +65,16 @@ def _files(n: int, base: int) -> list[bytes]:
                        description="Synthetic head CT")) for i in range(n)]
 
 
+def _overlay(base: int, series_offset: int = 2) -> bytes:
+    """A synthetic segmentation of the case's study, in its own series."""
+    return build(Spec(study=uid(base), series=uid(base + series_offset), sop=uid(base + 90),
+                      patient_name="DEMO^BLEED-1", patient_id="DEMO-CASE", modality="SEG",
+                      description="Synthetic bleed outline"))
+
+
 def _folder(tmp: Path, files: list[bytes], *, name: str = FOLDER, base: int = 3600,
-            entry: dict[str, Any] | None = None) -> Path:
+            entry: dict[str, Any] | None = None, overlay: bytes | None = None,
+            overlay_series: int = 2) -> Path:
     (tmp / name).mkdir(parents=True, exist_ok=True)
     listed = []
     for i, data in enumerate(files, start=1):
@@ -75,6 +83,11 @@ def _folder(tmp: Path, files: list[bytes], *, name: str = FOLDER, base: int = 36
                        "sizeBytes": len(data)})
     case = {"folder": name, "studyInstanceUid": uid(base), "seriesInstanceUid": uid(base + 1),
             "attribution": ATTRIBUTION, "files": listed, **(entry or {})}
+    if overlay is not None:
+        (tmp / name / "SEG0001.dcm").write_bytes(overlay)
+        case["overlay"] = {"file": "SEG0001.dcm", "sha256": hashlib.sha256(overlay).hexdigest(),
+                           "sizeBytes": len(overlay),
+                           "seriesInstanceUid": uid(base + overlay_series)}
     (tmp / "manifest.json").write_text(json.dumps({"cases": [case]}))
     return tmp
 
@@ -126,6 +139,16 @@ def test_the_credit_must_fit_the_contract(tmp_path: Path, attribution: dict[str,
     with pytest.raises(ManifestMismatch, match="attribution"):
         cases.case_manifest(_folder(tmp_path, _files(1, 3600),
                                     entry={"attribution": attribution}))
+
+
+def test_the_outline_is_read_from_overlay_in_its_own_series(tmp_path: Path) -> None:
+    [case] = cases.case_manifest(_folder(tmp_path / "a", _files(2, 3600),
+                                         overlay=_overlay(3600)))
+    assert case.overlay is not None and len(case.files) == 2
+    assert case.overlay.header.series_instance_uid == uid(3602)
+    with pytest.raises(ManifestMismatch, match="the outline's study or series"):
+        cases.case_manifest(_folder(tmp_path / "b", _files(2, 3600),
+                                    overlay=_overlay(3600, 1), overlay_series=1))
 
 
 def test_the_seeds_uids_are_its_own_the_same_length_and_the_same_every_run() -> None:
@@ -183,7 +206,7 @@ def test_a_store_that_loses_an_instance_writes_nothing(
 @pytest.mark.db
 def test_lorraines_ct_is_her_study_with_its_files_credit_and_precomputed_bleed(
         seeded: None, admin_engine: Engine, tmp_path: Path) -> None:
-    listed = cases.case_manifest(_folder(tmp_path, _files(3, 3600)))
+    listed = cases.case_manifest(_folder(tmp_path, _files(3, 3600), overlay=_overlay(3600)))
     store, files = FakeStore(), SeedFiles(MemoryFileStore(), FakeFileCrypto())
     study_id = sid(cases.CASE_STUDY, 1)
     with admin_engine.connect() as c:                # an earlier run may have written it
@@ -208,7 +231,8 @@ def test_lorraines_ct_is_her_study_with_its_files_credit_and_precomputed_bleed(
             {"s": study_id}).all()
         [result] = c.execute(text(
             "SELECT kind, model_name, model_version, model_license, runtime_seconds, "
-            "bleed_volume_ml, patient_id FROM admin.imaging_analysis_precomputed "
+            "bleed_volume_ml, patient_id, overlay_series_uid "
+            "FROM admin.imaging_analysis_precomputed "
             "WHERE imaging_study_id = :s"), {"s": study_id}).all()
     assert (study.subject_patient_id, study.facility_id, study.status) == (
         sid(demo.PATIENT, LORRAINE), FACILITY_A, "available")
@@ -222,10 +246,11 @@ def test_lorraines_ct_is_her_study_with_its_files_credit_and_precomputed_bleed(
     assert {(r.purpose, r.content_type, r.state) for r in sources} == {
         ("imaging", "application/dicom", "clean")}
     assert result == ("bleed", "TotalSegmentator cerebral_bleed", "2.18.0", "Apache-2.0", 776,
-                      Decimal("37.55"), sid(demo.PATIENT, LORRAINE))
+                      Decimal("37.55"), sid(demo.PATIENT, LORRAINE), cases.seed_uid(uid(3602)))
     if written:                                      # what this run gave the image store
         assert {h.study_instance_uid for h in store.instances.values()} == {new_uid}
-        assert set(store.instances) == {cases.seed_uid(uid(3600 + 10 + i)) for i in range(3)}
+        assert set(store.instances) == {cases.seed_uid(uid(3600 + 10 + i)) for i in range(3)} | {
+            cases.seed_uid(uid(3690))}                  # the slices and the outline
         assert len(files.store.objects) == 3          # type: ignore[attr-defined]
         assert all(v[0] != b"old" for v in files.store.objects.values())  # type: ignore[attr-defined]
 
