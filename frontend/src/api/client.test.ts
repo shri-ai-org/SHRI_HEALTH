@@ -1,5 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiFetch, etagOf, ifMatch, newIdempotencyKey, onUnauthenticated, onUserRequest, setCsrfToken } from './client'
+import {
+  ApiError,
+  apiFetch,
+  etagOf,
+  FIRST_CALL_WAIT_MS,
+  ifMatch,
+  newIdempotencyKey,
+  onUnauthenticated,
+  onUserRequest,
+  QUIET_MS,
+  resetFirstCallForTests,
+  setCsrfToken,
+} from './client'
 
 type Call = { url: string; init: RequestInit }
 
@@ -26,8 +38,94 @@ function mockFetch(...responses: Response[]) {
 }
 const header = (c: Call, name: string) => new Headers(c.init.headers).get(name)
 
-beforeEach(() => setCsrfToken(null))
-afterEach(() => vi.unstubAllGlobals())
+beforeEach(() => {
+  setCsrfToken(null)
+  resetFirstCallForTests()
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('the first call after a quiet minute (#635 Plan v2 0.2)', () => {
+  // The server refreshes the sign-in tokens on a call when they're old; Keycloak accepts each
+  // refresh token once. So after a quiet minute one call goes alone and the others follow it.
+  function heldFetch() {
+    const sent: string[] = []
+    const answers: Array<() => void> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (url: string) =>
+          new Promise<Response>((resolve) => {
+            sent.push(url)
+            answers.push(() => resolve(json(200, { ok: true })))
+          }),
+      ),
+    )
+    return { sent, answers }
+  }
+
+  it('sends the first call alone and the others once it is answered', async () => {
+    const { sent, answers } = heldFetch()
+    const all = Promise.all(['/a', '/b', '/c'].map((u) => apiFetch(u, { background: true })))
+    await vi.waitFor(() => expect(sent).toEqual(['/api/v1/a']))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(sent).toEqual(['/api/v1/a']) // the others wait
+    answers[0]!()
+    await vi.waitFor(() => expect(sent).toEqual(['/api/v1/a', '/api/v1/b', '/api/v1/c']))
+    answers.slice(1).forEach((answer) => answer())
+    await all
+  })
+
+  it('lets calls go together while calls keep coming, and alone again after a quiet minute', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-18T18:00:00Z'), toFake: ['Date'] })
+    const { sent, answers } = heldFetch()
+    const first = apiFetch('/a', { background: true })
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    answers[0]!()
+    await first
+    const busy = Promise.all(['/b', '/c'].map((u) => apiFetch(u, { background: true })))
+    await vi.waitFor(() => expect(sent).toHaveLength(3)) // not quiet: both at once
+    answers.slice(1).forEach((answer) => answer())
+    await busy
+    vi.setSystemTime(Date.now() + QUIET_MS)
+    const later = Promise.all(['/d', '/e'].map((u) => apiFetch(u, { background: true })))
+    await vi.waitFor(() => expect(sent).toHaveLength(4))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(sent).toHaveLength(4) // quiet again: /d alone
+    answers[3]!()
+    await vi.waitFor(() => expect(sent).toHaveLength(5))
+    answers[4]!()
+    await later
+  })
+
+  it('never holds the others longer than the wait limit', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { sent, answers } = heldFetch()
+    const slow = apiFetch('/slow', { background: true })
+    const next = apiFetch('/next', { background: true })
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(FIRST_CALL_WAIT_MS)
+    await vi.waitFor(() => expect(sent).toEqual(['/api/v1/slow', '/api/v1/next']))
+    answers.forEach((answer) => answer())
+    await Promise.all([slow, next])
+  })
+
+  it('opens the way when the first call fails to reach the server', async () => {
+    let n = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        n += 1
+        if (n === 1) throw new TypeError('offline')
+        return json(200, { ok: true })
+      }),
+    )
+    const results = await Promise.allSettled(['/a', '/b'].map((u) => apiFetch(u, { background: true })))
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'fulfilled'])
+  })
+})
 
 describe('apiFetch', () => {
   it('reads with the session cookie, under /api/v1, without a CSRF header', async () => {

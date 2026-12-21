@@ -11,6 +11,11 @@ import { totalOf, type Answer, type FlowsheetDefinition } from '../../src/featur
 
 import { problemMessage } from './client'
 
+/** The "Stroke flowsheet" action on the Outpatients list: behind VITE_FEATURE_STROKE_FLOWSHEET, off by default. */
+export function strokeFlowsheetOn(env: Record<string, unknown> = import.meta.env): boolean {
+  return env.VITE_FEATURE_STROKE_FLOWSHEET === 'on'
+}
+
 /** Who may record here: the roles that room patients (MA and RN), as rooming. */
 export function useMayRecordFlowsheet(): boolean {
   const { state } = useSession()

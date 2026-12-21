@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { axeViolations } from '../../src/test/axe'
 import type { FlowsheetDefinition } from '../../src/features/flowsheet/scoring'
+import { FLOW_NAMES } from '../src/flows/flowParams'
+import { FLOWS } from '../src/flows/registry'
 import { StrokeFlowsheetFlow } from '../src/flows/strokeFlowsheet/StrokeFlowsheetFlow'
+import { strokeFlowsheetOn } from './strokeFlowsheet'
 
 // W8 part D1: the medical assistant's stroke flowsheet at rooming, with mocked endpoints; nothing is
 // sent. MOCK items, not the NIHSS or GCS, except where the contract's lists are checked. Synthetic
@@ -131,6 +134,20 @@ describe('the stroke flowsheet at rooming', () => {
     const [first, second] = api.recordFlowsheetEntry.mock.calls as [string, { effectiveAt: string }, { 'Idempotency-Key': string }][]
     expect(second).toEqual(first)
     expect(first![1].effectiveAt).toBe(new Date(T0 + 5 * 60_000).toISOString())
+  })
+})
+
+// Part D2: the "Stroke flowsheet" action next to Room patient, behind its own flag.
+describe('the Stroke flowsheet action', () => {
+  it('is off by default and on only when VITE_FEATURE_STROKE_FLOWSHEET is "on"', () => {
+    expect(strokeFlowsheetOn({})).toBe(false)
+    expect(strokeFlowsheetOn({ VITE_FEATURE_STROKE_FLOWSHEET: 'true' })).toBe(false)
+    expect(strokeFlowsheetOn({ VITE_FEATURE_STROKE_FLOWSHEET: 'on' })).toBe(true)
+  })
+
+  it('opens its own flow by name, as rooming does', () => {
+    expect(FLOW_NAMES).toContain('stroke-flowsheet')
+    expect(FLOWS['stroke-flowsheet']).toBe(StrokeFlowsheetFlow)
   })
 })
 

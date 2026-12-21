@@ -317,6 +317,9 @@ class PatientIn:
     identifiers: tuple[IdentifierIn, ...] = ()  # no MR, except the one an import supplies
     employer: EmployerIn | None = None
     entry_source: str = "clinician"
+    # D138 (1a): the facility the patient is registered at, an active one of the clinic (the
+    # contract's homeFacilityId; which one is the service's rule). Set once, at registration.
+    home_facility_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -851,9 +854,12 @@ class SectionText:
 
 @dataclass(frozen=True)
 class NoteChanges:
-    """Autosave (NotePatch): sections are merged by id, never replaced."""
+    """Autosave (NotePatch): sections are merged by id, never replaced. ``procedure_details``
+    (#635 W9) is a whole value: a dict replaces what's there, ``None`` clears it; the encounters
+    service checks its shape and merges it."""
     title: str | _Unset = UNSET
     sections: tuple[SectionText, ...] = ()
+    procedure_details: dict[str, object] | None | _Unset = UNSET
 
 
 @dataclass(frozen=True)
@@ -1204,7 +1210,11 @@ _CONSENT_OF_KIND: dict[str, tuple[str, tuple[Coded, ...]]] = {
         Coded(system=systems.V3_ACT_CODE, code="ICOL", display="information collection"),)),
     "research": ("research", (
         Coded(system=systems.CONSENT_CATEGORY, code="research", display="Research"),)),
+    "procedure": ("treatment", (_PATIENT_CONSENT,)),
 }
+#: Kinds a patient may hold several active consents of: each planned procedure has its own, so a
+#: second one never ends the first (#635 W9).
+_CONSENT_PER_EVENT = frozenset({"procedure"})
 
 def _given[T](value: T | _Unset) -> TypeIs[T]:
     return value is not UNSET
@@ -1545,6 +1555,21 @@ async def _record_assessment(db: AsyncSession, patient_id: uuid.UUID, encounter_
     return await _written(db, obs)
 
 
+async def _verify_assessment(db: AsyncSession, entry_id: uuid.UUID, if_version: int | None,
+                             at: datetime) -> Written:
+    """``verify_assessment`` at ``at``: the transaction's time there; only the demo seed's
+    stroke stay passes an earlier one (``seed/stroke_stay.py``), never after the transaction."""
+    entry = await _assessment(db, entry_id, if_version)
+    if entry.status != "preliminary":
+        raise InvalidTransition(entry.status)
+    if at > await _db_now(db):
+        raise InvalidInput("a verification is never in the future")
+    entry.status = "final"
+    entry.verified_by_user_id = (await _current_user(db)).id
+    entry.verified_at = at
+    return await _written(db, entry)
+
+
 def replaced_entry_id(entry: Observation) -> uuid.UUID | None:
     """The entry a correction replaces (the contract's ``correctsEntryId``), from its
     ``observation-replaces`` extension; None for an entry that corrects nothing."""
@@ -1617,7 +1642,12 @@ class SqlFhirStore:
             row = (await db.execute(text("SELECT system, value FROM admin.next_mrn()"))).one()
             identifiers.append(IdentifierIn(system=row.system, value=row.value, type_code="MR",
                                             use="usual"))
-        pt = Patient(active=data.active, entry_source=data.entry_source)
+        if data.home_facility_id is not None and not (await db.execute(text(
+                "SELECT 1 FROM admin.facility WHERE id = :f AND is_active"),
+                {"f": data.home_facility_id})).first():
+            raise InvalidInput("not an active facility of the clinic", field="homeFacilityId")
+        pt = Patient(active=data.active, entry_source=data.entry_source,
+                     ext_home_facility_id=data.home_facility_id)
         _apply_patient_fields(pt, data)
         db.add(await _new(db, pt))
         await db.flush()
@@ -1756,7 +1786,7 @@ class SqlFhirStore:
         if data.categories and ({(c.system, c.code) for c in data.categories}
                                 != {(c.system, c.code) for c in categories}):
             raise InvalidInput(f"a {data.kind} consent's category is set by its kind")
-        if data.status == "active":
+        if data.status == "active" and data.kind not in _CONSENT_PER_EVENT:
             # The latest consent of a kind is the one in force (patients.yaml, Consent.status).
             earlier = (await db.execute(
                 select(Consent).where(Consent.patient_id == data.patient_id,
@@ -1903,13 +1933,7 @@ class SqlFhirStore:
         current user and the transaction's time as who and when; its scores don't change.
         ``InvalidTransition`` with its status for one that isn't pending (already verified, or
         entered in error); ``ResourceNotFound`` for anything but a visit's assessment."""
-        entry = await _assessment(db, entry_id, if_version)
-        if entry.status != "preliminary":
-            raise InvalidTransition(entry.status)
-        entry.status = "final"
-        entry.verified_by_user_id = (await _current_user(db)).id
-        entry.verified_at = await _db_now(db)
-        return await _written(db, entry)
+        return await _verify_assessment(db, entry_id, if_version, await _db_now(db))
 
     async def correct_assessment(self, db: AsyncSession, entry_id: uuid.UUID, reason: Reason,
                                  total: ScoreIn, items: tuple[ScoreIn, ...] = (), *,
@@ -2675,6 +2699,8 @@ class SqlFhirStore:
                 raise InvalidInput("a section that is not in this note")
             for column, value in _section_text(change.text).items():
                 setattr(sections[change.id], column, value)
+        if _given(changes.procedure_details):
+            note.ext_procedure_details = changes.procedure_details
         note.date = await _db_now(db)
         return await _written(db, note)
 
@@ -3362,15 +3388,20 @@ def section_text(text_div: str | None) -> str:
 
 async def _note_digest(db: AsyncSession, note: Composition) -> str:
     """What is signed: the note's type, title, patient, visit and sections (their order, code,
-    title and text)."""
+    title and text), and a procedure note's details when it has them (#635 W9), so the digest of
+    every other note stays what it was."""
     sections = (await db.execute(
         select(CompositionSection.sequence, CompositionSection.code_code,
                CompositionSection.title, CompositionSection.text_div)
         .where(CompositionSection.composition_id == note.id)
         .order_by(CompositionSection.sequence))).all()
-    return _digest({"type": [note.type_system, note.type_code], "title": note.title,
-                    "patient": note.subject_patient_id, "encounter": note.encounter_id,
-                    "sections": [list(s) for s in sections]})
+    content: dict[str, object] = {
+        "type": [note.type_system, note.type_code], "title": note.title,
+        "patient": note.subject_patient_id, "encounter": note.encounter_id,
+        "sections": [list(s) for s in sections]}
+    if note.ext_procedure_details is not None:
+        content["procedureDetails"] = note.ext_procedure_details
+    return _digest(content)
 
 
 async def _authors(db: AsyncSession, note_id: uuid.UUID) -> set[uuid.UUID | None]:

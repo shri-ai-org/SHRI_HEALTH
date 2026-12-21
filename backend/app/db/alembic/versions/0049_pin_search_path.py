@@ -36,17 +36,18 @@ The ten trigger functions and eighteen definer functions already pinned this way
 don't change. tests/test_search_path_pin.py fails if any trigger or definer function in
 clinical, admin, audit or public has another search_path, and server_check has the same line.
 
-Renumbered from 0030 (#463, written on 0029), then 0038, to follow 0045. 0034 to 0045 replaced
-none of the functions above (0042 only adds triggers that call three of them), so their 0029
-bodies are still the current ones. The pin test runs on this head.
+Renumbered from 0030 (#463, written on 0029), then 0038 and 0046, to follow 0048. 0034 to 0048
+replaced none of the functions above (0042 and 0048 only add triggers that call some of them,
+and 0048's own guard is pinned), so their 0029 bodies are still the current ones. The pin test
+runs on this head.
 
-Frozen SQL in sql_0046/:
+Frozen SQL in sql_0049/:
   01_qualify_and_pin.sql  hand-written
   90_downgrade.sql        the 0029 definitions (pg_get_functiondef at 0029), the pins reset,
                           the helper dropped
 
-Revision ID: 0046
-Revises: 0045
+Revision ID: 0049
+Revises: 0048
 Create Date: 2026-11-19
 """
 from __future__ import annotations
@@ -55,12 +56,12 @@ import pathlib
 
 from alembic import op
 
-revision = "0046"
-down_revision = "0045"
+revision = "0049"
+down_revision = "0048"
 branch_labels = None
 depends_on = None
 
-SQL_DIR = pathlib.Path(__file__).with_name("sql_0046")
+SQL_DIR = pathlib.Path(__file__).with_name("sql_0049")
 
 
 def upgrade() -> None:

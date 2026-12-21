@@ -44,6 +44,7 @@ TAGS: dict[str, str] = {
     "audio_recording": P0,
     "imaging_analysis": P1,
     "imaging_analysis_precomputed": P1,
+    "video_visit": P1,          # D134 telehealth (FRS §3.8), #635 W1
     "knowledge_chunk": P1,
     "knowledge_source": P1,
     "knowledge_source_role": P1,

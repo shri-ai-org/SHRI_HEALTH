@@ -63,6 +63,14 @@ async def raise_neuro_warning(db: AsyncSession, rule: str, best_id: uuid.UUID,
     """A new warning from ``rule``, implicating the best total and the latest one. Both must be
     live (pending or verified) scores of the rule's scale at the same visit, the best taken
     before the latest; ``InvalidInput`` otherwise, or for a blank ``detail``."""
+    return await _raise_neuro_warning(db, rule, best_id, latest_id, detail,
+                                      await fs._db_now(db))
+
+
+async def _raise_neuro_warning(db: AsyncSession, rule: str, best_id: uuid.UUID,
+                               latest_id: uuid.UUID, detail: str, at: datetime) -> fs.Written:
+    """``raise_neuro_warning`` at ``at``: now there; only the demo seed's stroke stay passes the
+    time of the score that raised it, which is never before that score."""
     if rule not in RULE_CODES:
         raise fs.InvalidInput(f"unknown deterioration rule: {rule!r}", field="rule")
     if not detail.strip():
@@ -77,6 +85,8 @@ async def raise_neuro_warning(db: AsyncSession, rule: str, best_id: uuid.UUID,
             or best.effective_date_time is None or latest.effective_date_time is None
             or best.effective_date_time >= latest.effective_date_time):
         raise fs.InvalidInput("a warning compares two live scores of one visit, best first")
+    if at < latest.effective_date_time or at > await fs._db_now(db):
+        raise fs.InvalidInput("a warning is raised after its latest score, never in the future")
     rule_id = (await db.execute(
         select(CdsRule.id).where(CdsRule.code == rule, CdsRule.is_active)
         .order_by(CdsRule.tenant_id.is_(None)).limit(1))).scalar_one_or_none()
@@ -84,7 +94,7 @@ async def raise_neuro_warning(db: AsyncSession, rule: str, best_id: uuid.UUID,
         raise fs.InvalidInput(f"no active CDS rule {rule!r}", field="rule")
     issue = DetectedIssue(status="final", code_text=WARNING_TEXT, severity="high",
                           patient_id=latest.subject_patient_id,
-                          identified_date_time=await fs._db_now(db), detail=detail.strip(),
+                          identified_date_time=at, detail=detail.strip(),
                           ext_rule_source="deterministic", ext_cds_rule_id=rule_id)
     db.add(await fs._new(db, issue))
     await db.flush()
@@ -96,15 +106,25 @@ async def raise_neuro_warning(db: AsyncSession, rule: str, best_id: uuid.UUID,
 async def acknowledge_neuro_warning(db: AsyncSession, warning_id: uuid.UUID) -> fs.Written:
     """The doctor has seen it: a mitigation by the current user's practitioner, now, once.
     ``InvalidTransition`` with ``withdrawn`` or ``acknowledged``."""
+    return await _acknowledge_neuro_warning(db, warning_id, await fs._db_now(db))
+
+
+async def _acknowledge_neuro_warning(db: AsyncSession, warning_id: uuid.UUID, at: datetime
+                                     ) -> fs.Written:
+    """``acknowledge_neuro_warning`` at ``at``: now there; only the demo seed's stroke stay
+    passes an earlier time, never before the warning."""
     issue = await _warning(db, warning_id)
     if issue.status == "cancelled":
         raise fs.InvalidTransition("withdrawn")
     if (await db.execute(select(DetectedIssueMitigation.id).where(
             DetectedIssueMitigation.detected_issue_id == warning_id))).first() is not None:
         raise fs.InvalidTransition("acknowledged")
+    if (issue.identified_date_time is not None and at < issue.identified_date_time) \
+            or at > await fs._db_now(db):
+        raise fs.InvalidInput("an acknowledgement follows its warning and is never in the future")
     user = await fs._practitioner(db)
     db.add(DetectedIssueMitigation(detected_issue_id=warning_id, action_text="Acknowledged",
-                                   date=await fs._db_now(db),
+                                   date=at,
                                    author_practitioner_id=user.practitioner_id,
                                    ext_reason="Seen by the clinician"))
     return await fs._written(db, issue)

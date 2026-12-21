@@ -90,6 +90,8 @@ export interface PatientCreate {
   employer?: Employer;
   /** The patient's primary provider (FHIR `Patient.generalPractitioner`), chosen from `GET /booking/providers` (D49). Absent when none is chosen. */
   generalPractitionerId?: Id;
+  /** The facility where the patient is registered: their home facility (D138). It must be one of the user's facilities (`404` otherwise, API_STANDARDS §12). Omitted: the user's only facility; a user with several facilities must send it (`422`). A newly registered patient with no appointment or visit is at this facility only. */
+  homeFacilityId?: Id;
   /**
      * Identifiers to record at registration, e.g. the driver's license number from the scan. Never the MRN.
      * @maxItems 10
