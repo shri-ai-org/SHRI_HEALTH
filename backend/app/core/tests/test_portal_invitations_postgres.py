@@ -49,12 +49,13 @@ class StandInStorage(pi.SqlInvitationStorage):
 
     def __init__(self, sent_to: str = ADDRESS) -> None:
         self.sent_to = sent_to
+        self.settings: Any = None  # the harness's, so the hash uses the app's own key
 
     async def chart_email(self, session: AsyncSession, patient_id: UUID) -> str | None:
         return ADDRESS
 
     async def sent_to_hash(self, session: AsyncSession, invitation_id: UUID) -> str | None:
-        return pi.address_hash(self.sent_to)
+        return pi.address_hash(self.settings, self.sent_to)
 
 
 def _invitation(admin: Engine, chart: dict[str, Any], token: str, *,  # noqa: F811
@@ -88,8 +89,10 @@ class _Harness:
 
     async def enroll(self, token: str, birth: date, storage: pi.InvitationStorage | None = None
                      ) -> None:
-        await pi.enroll_by_link(self.request(), token, birth,
-                                storage=storage or StandInStorage())
+        storage = storage or StandInStorage()
+        if isinstance(storage, StandInStorage):
+            storage.settings = self.settings
+        await pi.enroll_by_link(self.request(), token, birth, storage=storage)
 
 
 @pytest.fixture

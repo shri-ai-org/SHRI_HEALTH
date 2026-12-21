@@ -27,6 +27,7 @@ one class.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import secrets
 from dataclasses import dataclass
@@ -86,8 +87,19 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(b"shri-portal-invite:" + token.encode()).hexdigest()
 
 
-def address_hash(address: str) -> str:
-    return hashlib.sha256(address.strip().lower().encode()).hexdigest()
+ADDRESS_HASH_CONTEXT = b"shri-portal-invite-address:"
+
+
+def address_hash(settings: Settings, address: str) -> str:
+    """The address an invitation was sent to, as stored (``sent_to_hash``): HMAC-SHA256 under the
+    server-held invitation secret, never a plain hash, since email addresses are easy to guess
+    and a plain hash would let anyone who reads the table confirm one (as D96 keys the rate
+    limiter's email). Normalized (trimmed, lower-case) first. No secret, no hash."""
+    if settings.portal_invitation_secret is None:
+        raise ServiceUnavailable("Portal invitations are not set up on this server")
+    key = settings.portal_invitation_secret.get_secret_value().encode()
+    return hmac.new(key, ADDRESS_HASH_CONTEXT + address.strip().lower().encode(),
+                    hashlib.sha256).hexdigest()
 
 
 def mask(address: str) -> str:
@@ -194,8 +206,8 @@ async def issue_email_invitation(db: AsyncSession, settings: Settings, patient_i
     from app.integration.api import enqueue  # the outbox (D25)
 
     # Contract: 503 when not set up. The email flow needs the portal's address for the link (the
-    # worker drops the email without it); the invitation-code secret is the code flow's only.
-    if not settings.portal_invite_base_url:
+    # worker drops the email without it) and the invitation secret, which keys the address hash.
+    if not settings.portal_invite_base_url or settings.portal_invitation_secret is None:
         raise ServiceUnavailable("Portal invitations are not set up on this server")
     store = storage or SqlInvitationStorage()
     tenant_id = db.info.get(TENANT_ID_INFO_KEY)
@@ -215,7 +227,7 @@ async def issue_email_invitation(db: AsyncSession, settings: Settings, patient_i
     issued, expires = await store.replace_open(
         db, invitation_id=invitation_id, tenant_id=tenant_id, patient_id=patient_id,
         user_id=user_id, placeholder_hash=token_hash(new_token()),  # never revealed: unusable
-        sent_to_hash=address_hash(address), sent_to_masked=mask(address),
+        sent_to_hash=address_hash(settings, address), sent_to_masked=mask(address),
         hours=INVITATION_HOURS)
     await enqueue(db, PARTNER, MESSAGE_TYPE, {"invitationId": str(invitation_id)},
                   idempotency_key=f"portal-invitation:{invitation_id}")
@@ -248,7 +260,8 @@ async def enroll_by_link(request: Request, token: str, birth_date: date, *,
 
     db: Database | None = request.app.state.db
     accounts: Accounts | None = getattr(request.app.state, "patient_accounts", None)
-    if db is None or accounts is None:
+    settings: Settings = request.app.state.settings
+    if db is None or accounts is None or settings.portal_invitation_secret is None:
         raise ServiceUnavailable("Enrolment is not available")
     store = storage or SqlInvitationStorage()
     async with db.sessions() as s:
@@ -262,7 +275,8 @@ async def enroll_by_link(request: Request, token: str, birth_date: date, *,
             await s.execute(text("SELECT set_config(:n, :v, true)"), {"n": name, "v": value})
         address = await store.chart_email(s, redeemed.patient_id)
         sent_to = await store.sent_to_hash(s, redeemed.invitation_id)
-        if (address is None or sent_to is None or address_hash(address) != sent_to
+        if (address is None or sent_to is None
+                or not hmac.compare_digest(address_hash(settings, address), sent_to)
                 or await store.account_status(s, redeemed.patient_id) is not None):
             await s.rollback()  # the address changed, or the chart has an account already
             raise link_refused()

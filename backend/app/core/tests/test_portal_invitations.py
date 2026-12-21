@@ -5,6 +5,7 @@ function is test_portal_invitations_postgres.py. Synthetic data only."""
 
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -88,7 +89,7 @@ async def test_an_invitation_goes_to_the_charts_email_through_the_outbox(
     assert issued.expires_at - issued.issued_at == timedelta(days=7)
     [row] = storage.inserted
     assert row["tenant_id"] == CLINIC and row["patient_id"] == PATIENT and row["user_id"] == STAFF
-    assert row["sent_to_hash"] == pi.address_hash(ADDRESS.upper())
+    assert row["sent_to_hash"] == pi.address_hash(_settings(), ADDRESS.upper())
     assert row["sent_to_masked"] == "k•••@example.com"
     assert re.fullmatch(r"[0-9a-f]{64}", row["placeholder_hash"])  # a token nobody holds
     assert queued == [("notification", "portal-invitation", {"invitationId": str(issued.id)},
@@ -127,10 +128,25 @@ async def test_without_the_portal_address_it_is_503_and_nothing_is_queued(
     assert queued == []
 
 
-async def test_the_email_flow_needs_no_invitation_code_secret(
+async def test_without_the_invitation_secret_it_is_503_and_nothing_is_queued(
         queued: list[tuple[Any, ...]]) -> None:
-    await _issue(FakeStorage(), portal_invitation_secret=None)
-    assert len(queued) == 1
+    """The secret keys the address hash, so the email flow needs it too."""
+    with pytest.raises(ServiceUnavailable):
+        await _issue(FakeStorage(), portal_invitation_secret=None)
+    assert queued == []
+
+
+def test_the_sent_to_hash_is_keyed_never_a_plain_hash_of_the_address() -> None:
+    """An address is easy to guess: without the server's key, its stored hash confirms nothing."""
+    keyed = pi.address_hash(_settings(), ADDRESS)
+    assert re.fullmatch(r"[0-9a-f]{64}", keyed)
+    assert keyed == pi.address_hash(_settings(), f"  {ADDRESS.upper()} ")  # normalized
+    assert keyed != hashlib.sha256(ADDRESS.encode()).hexdigest()
+    assert keyed != hashlib.sha256(ADDRESS.lower().encode()).hexdigest()
+    other_key = _settings(portal_invitation_secret=SecretStr("t" * 40))
+    assert keyed != pi.address_hash(other_key, ADDRESS)
+    with pytest.raises(ServiceUnavailable):
+        pi.address_hash(_settings(portal_invitation_secret=None), ADDRESS)
 
 
 def test_the_token_is_256_bits_in_the_contracts_shape_and_only_its_hash_is_kept() -> None:
