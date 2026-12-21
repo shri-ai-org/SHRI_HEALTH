@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { PatientOverview } from '../../src/api/generated/model'
-import { conceptText, latest, overviewLines, summary } from './overview'
+import { conceptText, latest, overviewLines, summary, trendTitle, worsening } from './overview'
 
 const base: PatientOverview = { patientId: 'p1', generatedAt: '2026-12-21T17:00:00Z', trends: [], unavailable: [] }
 
@@ -40,5 +40,14 @@ describe('patient overview lines (#635 Stage 2)', () => {
     ] } as unknown as Parameters<typeof latest>[0]
     expect(latest(t)).toBe('142/88 mmHg')
     expect(latest({ ...t, points: [] })).toBe('No readings')
+  })
+  it('marks a trend that moved the bad way since the reading before, and lists dated readings newest first', () => {
+    const pt = (value: string, effectiveAt: string) => ({ value, effectiveAt, unit: '%', source: 'lab-result', recordId: 'r' })
+    const t = (code: string, a: string, b: string) => ({ kind: 'lab', code, display: code, unit: '%', points: [pt(a, '2026-06-01T17:00:00Z'), pt(b, '2026-12-01T17:00:00Z')] }) as unknown as Parameters<typeof worsening>[0]
+    expect(worsening(t('4548-4', '7.1', '7.8'))).toBe(true) // A1c up
+    expect(worsening(t('13457-7', '118', '82'))).toBe(false) // LDL down
+    expect(worsening(t('33914-3', '78', '71'))).toBe(true) // eGFR down
+    expect(worsening(t('4548-4', '7.8', '7.8'))).toBe(false)
+    expect(trendTitle(t('4548-4', '7.1', '7.8')).split('\n')[0]).toMatch(/2026: 7\.8 %$/)
   })
 })

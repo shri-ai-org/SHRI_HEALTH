@@ -9,7 +9,7 @@ import { Brain, ChevronDown, ChevronRight, ClipboardList, HeartPulse, History, I
 
 import type { OverviewTrend } from '../../../../src/api/generated/model'
 import { formatDate } from '../../../shri-health/format'
-import { conceptText, latest, overviewLines, readOverview, summary } from '../../../shri-health/overview'
+import { conceptText, latest, overviewLines, readOverview, summary, trendTitle, worsening } from '../../../shri-health/overview'
 import { forget } from '../../../shri-health/resource'
 import { EmptyState } from '../ui/EmptyState'
 import { Chip, Icon, Skeleton } from '../ui/primitives'
@@ -46,8 +46,13 @@ function TrendRow({ t }: { t: OverviewTrend }) {
   return (
     <div className="flex min-h-[36px] items-center gap-[10px] border-t border-sh-line py-[4px] first:border-t-0">
       <span className="w-[96px] shrink-0 text-sh-text-2">{t.display}</span>
-      <span className="flex-1">{latest(t)}</span>
-      <Sparkline bare label={t.display} unit={t.unit} points={points} />
+      <span className={worsening(t) ? 'flex-1 font-medium text-sh-warn-fg' : 'flex-1'}>
+        {latest(t)}
+        {worsening(t) && <span className="sr-only"> (worsening)</span>}
+      </span>
+      <span title={trendTitle(t)}>
+        <Sparkline bare label={t.display} unit={t.unit} points={points} />
+      </span>
     </div>
   )
 }

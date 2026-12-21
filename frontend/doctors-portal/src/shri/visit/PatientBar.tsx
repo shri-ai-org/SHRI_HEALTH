@@ -68,10 +68,12 @@ export function PatientBar(p: PatientBarProps) {
   const sex = SEX[p.patient.gender ?? 'unknown']
   const allergies = (p.allergies ?? []).filter((a) => a.verificationStatus !== 'entered-in-error' && a.verificationStatus !== 'refuted')
   const problems = (p.problems ?? []).filter((x) => x.verificationStatus !== 'entered-in-error' && x.clinicalStatus !== 'resolved' && x.clinicalStatus !== 'inactive')
-  // In consultation the main action is Draft with AI (Vimal, 7884905916); the state's own action otherwise.
-  const main = p.state === 'in-consultation' ? null : mainAction(p.state, p.allowed)
+  // In consultation the main action is Draft with AI when the user may use it (Vimal, 7884905916),
+  // with Wrap up quiet beside it; otherwise the state's own action (Wrap up) is the main one.
+  const drafting = p.state === 'in-consultation' && p.canDraft
+  const main = drafting ? null : mainAction(p.state, p.allowed)
   return (
-    <header aria-label="Patient" className="sticky top-0 z-10 flex flex-wrap items-center gap-x-[14px] gap-y-[6px] rounded-[20px] bg-sh-card px-[18px] py-[10px] text-sh-text">
+    <header aria-label="Patient" className="z-10 flex flex-wrap min-[1024px]:sticky min-[1024px]:top-0 items-center gap-x-[14px] gap-y-[6px] rounded-[20px] bg-sh-card px-[18px] py-[10px] text-sh-text">
       <div className="min-w-0">
         <h1 className="text-[19px] font-medium leading-tight">
           {patientName(p.patient)}{' '}
@@ -100,13 +102,13 @@ export function PatientBar(p: PatientBarProps) {
       </div>
       <div className="ml-auto flex items-center gap-[8px]">
         {p.state === 'in-consultation' && p.canDraft && (
-          <Pill variant="accent" size="lg" icon={Sparkles} title="Alt+D" aria-keyshortcuts="Alt+D" disabled={p.busy} onClick={p.onDraft}>Draft with AI</Pill>
+          <Pill variant="accent" size="lg" className="max-[1023px]:h-[44px]" icon={Sparkles} title="Alt+D" aria-keyshortcuts="Alt+D" disabled={p.busy} onClick={p.onDraft}>Draft with AI</Pill>
         )}
-        {p.state === 'in-consultation' && p.allowed.document && (
-          <Pill variant="ghost" size="lg" title="Alt+W" aria-keyshortcuts="Alt+W" disabled={p.busy} onClick={() => p.onAction('wrap-up')}>Wrap up</Pill>
+        {drafting && p.allowed.document && (
+          <Pill variant="ghost" size="lg" className="max-[1023px]:h-[44px]" title="Alt+W" aria-keyshortcuts="Alt+W" disabled={p.busy} onClick={() => p.onAction('wrap-up')}>Wrap up</Pill>
         )}
         {main && (
-          <Pill variant="primary" size="lg" icon={ICON[main.action]} title={main.keys || undefined} aria-keyshortcuts={main.keys || undefined} disabled={p.busy} onClick={() => p.onAction(main.action)}>
+          <Pill variant="primary" size="lg" className="max-[1023px]:h-[44px]" icon={ICON[main.action]} title={main.keys || undefined} aria-keyshortcuts={main.keys || undefined} disabled={p.busy} onClick={() => p.onAction(main.action)}>
             {main.label}
           </Pill>
         )}

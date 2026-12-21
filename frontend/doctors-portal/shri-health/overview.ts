@@ -37,7 +37,7 @@ export interface OverviewLines {
   medications: string[] | undefined
   visits: string[] | undefined
   results: string[] | undefined
-  /** Open care gaps (D127) with their due dates; `undefined` when the overview did not include them. */
+  /** Open care gaps (D127) with their due dates. */
   careGaps: string[] | undefined
 }
 
@@ -49,7 +49,7 @@ export function overviewLines(o: PatientOverview): OverviewLines {
     medications: gone('medications') ? undefined : (o.medications?.active ?? []).map((m) => [conceptText(m.medication), m.dosageText].filter(Boolean).join(' ')),
     visits: gone('visits') ? undefined : (o.visits ?? []).map((v) => [formatDate(v.startedAt), v.types?.[0] ? conceptText(v.types[0]) : 'Visit'].join(' · ')),
     results: gone('results') ? undefined : (o.results ?? []).map((r) => `${r.title} ${formatDate(r.effectiveAt)}`),
-    careGaps: o.careGaps?.map((g) => (g.nextDueDate ? `${g.title} (${g.status === 'overdue' ? 'overdue since' : 'due'} ${formatDate(g.nextDueDate)})` : g.title)),
+    careGaps: (o.careGaps ?? []).map((g) => (g.nextDueDate ? `${g.title} (${g.status === 'overdue' ? 'overdue since' : 'due'} ${formatDate(g.nextDueDate)})` : g.title)),
   }
 }
 
@@ -66,4 +66,19 @@ export function latest(t: OverviewTrend): string {
   const p = t.points.at(-1)
   if (!p) return 'No readings'
   return `${p.value}${p.secondValue ? `/${p.secondValue}` : ''} ${p.unit}`.trim()
+}
+
+/** LOINC codes where a falling value is the worse direction (eGFR); for the rest a rise is worse. */
+const LOWER_IS_WORSE = new Set(['33914-3', '62238-1', '98979-8', '48642-3', '48643-1'])
+
+/** Whether the latest reading moved the bad way since the one before (Vimal 7884905916 point 6). */
+export function worsening(t: OverviewTrend): boolean {
+  const [a, b] = t.points.slice(-2).map((p) => Number(p.value))
+  if (a === undefined || b === undefined || !Number.isFinite(a) || !Number.isFinite(b) || a === b) return false
+  return LOWER_IS_WORSE.has(t.code) ? b < a : b > a
+}
+
+/** The hover text: each reading with its date, newest first. */
+export function trendTitle(t: OverviewTrend): string {
+  return [...t.points].reverse().map((p) => `${formatDate(p.effectiveAt)}: ${p.value}${p.secondValue ? `/${p.secondValue}` : ''} ${p.unit}`.trim()).join('\n')
 }

@@ -67,7 +67,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
   )
 
   return (
-    <div data-consultation="" className="flex h-[calc(100dvh-24px)] min-h-0 w-full flex-col gap-[12px]">
+    <div data-consultation="" className="flex w-full flex-col gap-[12px] min-[1024px]:h-[calc(100dvh-24px)] min-[1024px]:min-h-0">
       <WithoutOnFailure fallback={bar()}>
         <Suspense fallback={bar()}>
           <WithInsurance patientId={ws.patient.id} render={bar} />
@@ -79,7 +79,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           {blockers.length > 0 && <ul className="list-disc pl-[18px]">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
         </div>
       )}
-      <div className="grid min-h-0 flex-1 grid-cols-[360px_minmax(0,1fr)] gap-[12px] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-[12px] min-[1024px]:grid-cols-[360px_minmax(0,1fr)] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
         <OverviewColumn patientId={ws.patient.id} />
         <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto" aria-label="Visit">
           {/* A telehealth visit has its video panel on top of the visit (Stage 4, #720; Vimal, 7368530465). */}

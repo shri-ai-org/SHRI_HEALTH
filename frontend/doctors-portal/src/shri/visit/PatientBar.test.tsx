@@ -50,6 +50,13 @@ describe('PatientBar (#635 Stage 2)', () => {
     expect(screen.queryByRole('button', { name: 'Sign & finish' })).toBeNull()
   })
 
+  it('in consultation without Draft with AI: Wrap up is the main action', () => {
+    const p = bar({ state: 'in-consultation', canDraft: false, consultationStartedAt: NOW.toISOString() })
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Wrap up' }))
+    expect(p.onAction).toHaveBeenCalledWith('wrap-up')
+  })
+
   it('wrapping up: Sign & finish, and nothing for a role that may not finish', () => {
     const p = bar({ state: 'wrapping-up' })
     fireEvent.click(screen.getByRole('button', { name: 'Sign & finish' }))
