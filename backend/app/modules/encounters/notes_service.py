@@ -31,7 +31,7 @@ RN writes nursing notes only (LOINC 34746-8; T42). BIL reads signed notes only: 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,7 +57,7 @@ from app.db.fhir_store import (
 from app.db.models import systems
 
 from . import notes_schemas as nschemas
-from . import schemas
+from . import procedure_notes, schemas
 from .diagnoses_repository import DiagnosisRepository
 from .notes_repository import NURSE_NOTE, NoteHead, NoteRepository
 from .repository import EncounterHead, EncounterRepository, Versioned
@@ -275,11 +275,18 @@ async def update(db: AsyncSession, repo: EncounterRepository, nrepo: NoteReposit
               for i, s in enumerate(changes) if s.id not in known]
     if errors:
         raise business_rule(errors)
+    edit = NoteChanges(
+        title=patch.title if "title" in sent and patch.title is not None else UNSET,
+        sections=tuple(SectionText(id=s.id, text=s.text) for s in changes))
+    if "procedure_details" in sent:  # #635 W9: merged as JSON Merge Patch, checked first
+
+        async def consent(consent_id: UUID) -> bool:
+            return await nrepo.procedure_consent(db, locked.patient_id, consent_id)
+
+        edit = replace(edit, procedure_details=await procedure_notes.merged(
+            locked.type_code, locked.procedure_details, patch.procedure_details, consent))
     try:
-        await store.update_note(db, note_id, NoteChanges(
-            title=patch.title if "title" in sent and patch.title is not None else UNSET,
-            sections=tuple(SectionText(id=s.id, text=s.text) for s in changes)),
-            if_version=version)
+        await store.update_note(db, note_id, edit, if_version=version)
     except StaleVersion as stale:
         raise PreconditionFailed(headers={"ETag": etag(stale.current_version)}) from stale
     except InvalidTransition as done:

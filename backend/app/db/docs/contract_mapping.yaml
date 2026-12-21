@@ -306,6 +306,11 @@
     note: >-
       present only while cosignStatus is returned (returnedBy is the co-signer); earlier
       returns stay in the note's history
+  procedureDetails:
+    columns: [composition.ext_procedure_details]
+    note: >-
+      a procedure note's details as one JSON object, its shape the encounters service's check;
+      every version keeps its own, signed with the note when present, frozen once signed
   updatedAt:
     columns: [composition.meta_last_updated]
     note: moves with every change, child rows included, as the ETag does (see Patient)

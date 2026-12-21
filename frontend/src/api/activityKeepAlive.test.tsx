@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useActivityKeepAlive, type ActivityKeepAlive } from './activityKeepAlive'
+import { KEEP_ALIVE_KEY, useActivityKeepAlive, type ActivityKeepAlive } from './activityKeepAlive'
 
 // D129: activity is reported at most once a minute, never inside the warning window, and only
 // while someone is signed in.
@@ -15,9 +15,22 @@ function Probe(props: ActivityKeepAlive) {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  window.localStorage.clear()
 })
 
 describe('the activity keep-alive', () => {
+  it('shares the minute with the other tabs: a report from another tab moves this tab’s next one (#635 0.2)', () => {
+    vi.useFakeTimers({ now: START })
+    const refresh = vi.fn().mockResolvedValue(undefined)
+    window.localStorage.setItem(KEEP_ALIVE_KEY, String(START - 20_000)) // another tab, 20 s ago
+    render(<Probe idleExpiresAt={idleIn(30)} warnBeforeMs={120_000} refresh={refresh} />)
+    fireEvent.mouseMove(window)
+    expect(refresh).not.toHaveBeenCalled() // that tab's minute isn't up yet
+    act(() => vi.advanceTimersByTime(40_000))
+    expect(refresh).toHaveBeenCalledTimes(1) // when it is, this tab's activity is reported
+    expect(window.localStorage.getItem(KEEP_ALIVE_KEY)).toBe(String(START + 40_000))
+  })
+
   it('reports the first activity at once, then at most once a minute, including activity late in the minute', () => {
     vi.useFakeTimers({ now: START })
     const refresh = vi.fn().mockResolvedValue(undefined)
