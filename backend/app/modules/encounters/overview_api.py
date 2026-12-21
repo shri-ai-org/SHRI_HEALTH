@@ -18,6 +18,8 @@ from app.core.access import ensure_chart_access
 from app.core.deps import CurrentUser, require
 from app.db import timeline
 
+from ..ai import care_gap_reader
+from ..ai.rule_lines import CareGapList
 from ..eligibility import repository as eligibility
 from ..imaging import service as imaging_service
 from ..imaging.repository import SqlImagingRepository
@@ -114,6 +116,13 @@ async def _results(db: AsyncSession, user: CurrentUser, patient_id: UUID, limit:
     return items[:limit]
 
 
+async def _care_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> CareGapList:
+    """listCareGaps' answer as it is: once the user may open the patient, care gaps read the
+    whole chart (D138)."""
+    return CareGapList.model_validate(
+        await care_gap_reader.list_care_gaps(db, user, patient_id))
+
+
 async def _last_flowsheet(db: AsyncSession, user: CurrentUser, patient_id: UUID
                           ) -> tuple[datetime, UUID] | None:
     found = await SqlFlowsheetRepository().entries(
@@ -142,7 +151,7 @@ def overview_parts(repo: Repo, check: Check) -> oservice.Parts:
     return oservice.Parts(
         open_chart=open_chart, insurance=_insurance, allergies=_allergies, problems=_problems,
         medications=_medications, vitals=vitals, labs=_labs, visits=visits, results=_results,
-        last_flowsheet=_last_flowsheet)
+        care_gaps=_care_gaps, last_flowsheet=_last_flowsheet)
 
 
 Parts = Annotated[oservice.Parts, Depends(overview_parts)]

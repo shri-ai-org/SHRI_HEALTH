@@ -66,7 +66,7 @@ export function VisitTabs({ available, panels, initial }: VisitTabsProps) {
             onClick={() => setCurrent(t.key)}
             onKeyDown={move}
             className={cn(
-              'inline-flex min-h-[40px] items-center rounded-full px-[14px] text-[14px] font-semibold',
+              'inline-flex min-h-[44px] items-center rounded-full px-[14px] text-[14px] font-semibold',
               t.key === current ? 'bg-sh-accent-soft text-sh-text' : 'text-sh-text-2 hover:bg-sh-hover hover:text-sh-text',
             )}
           >

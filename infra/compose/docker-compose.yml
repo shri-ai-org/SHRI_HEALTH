@@ -159,6 +159,42 @@ services:
       timeout: 3s
       retries: 20
 
+  imaging-ai:
+    # The stroke CT models, research use only (D133): TotalSegmentator cerebral_bleed and
+    # BLAST-CT on CPU, built here from infra/imaging-ai (hashed lock, CPU-only torch, weights
+    # checked by sha256 at build time). No network at all: jobs arrive and results leave as files
+    # on the imaging-ai-jobs volume it shares with the API (infra/imaging-ai/runner.py). One job
+    # at a time, 10 minutes each (IMAGING_AI_TIMEOUT_S; on a demo host deploy.sh sets it from
+    # SHRI_IMAGING_AI_TIMEOUT_S, for the results computed ahead of time, D133 rule 5). Opt-in, and a
+    # large image:
+    # docker compose --profile imaging-ai up imaging-ai
+    profiles: ["imaging-ai"]
+    build:
+      context: ../..
+      dockerfile: infra/imaging-ai/Dockerfile
+    image: shri-health/imaging-ai:dev
+    environment:
+      IMAGING_AI_TIMEOUT_S: "600"
+      # PyPeT perfusion (the D75 exception) runs only on a demo server; deploy.sh turns it on there.
+      IMAGING_AI_RESEARCH_DEMO: "false"
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    volumes:
+      - imaging-ai-jobs:/jobs
+    # BLAST-CT's data loader needs shared memory; Docker's default 64 MB stops it (Vimal, #642).
+    # Counted within mem_limit.
+    shm_size: 2g
+    cpus: 2.0
+    cpu_shares: 256
+    mem_limit: 6g
+    memswap_limit: 6g
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
   # ------------------------------------------------------------------ video visits (D134, W1)
   # Our own Jitsi (Apache-2.0) with coturn (BSD-3-Clause) for callers behind strict NAT: separate
   # programs, pinned by digest (allowed.json "images"). Opt-in: docker compose --profile video up,
@@ -319,12 +355,17 @@ services:
       ORTHANC_URL: ${ORTHANC_URL:-}
       ORTHANC_USERNAME: ${ORTHANC_URL:+shri-api}
       ORTHANC_PASSWORD: ${ORTHANC_URL:+${ORTHANC_PASSWORD:-}}
+      # The stroke CT job folder it shares with imaging-ai (D133). Empty means not configured
+      # (503); set SHRI_IMAGING_AI_JOBS_DIR=/var/lib/shri/imaging-ai-jobs in .env when running
+      # the imaging-ai profile. The runner's ready.json says which models it runs.
+      SHRI_IMAGING_AI_JOBS_DIR: ${SHRI_IMAGING_AI_JOBS_DIR:-}
       # Video visits (D134): all three, or none (503). See jitsi-web above.
       VIDEO_DOMAIN: ${VIDEO_DOMAIN:-}
       VIDEO_APP_ID: ${VIDEO_APP_ID:-}
       VIDEO_APP_SECRET: ${VIDEO_APP_SECRET:-}
     volumes:
       - filestore:/var/lib/shri/files
+      - imaging-ai-jobs:/var/lib/shri/imaging-ai-jobs
     depends_on:
       postgres:
         condition: service_healthy
@@ -375,6 +416,7 @@ volumes:
   clamav:
   filestore:
   orthanc:
+  imaging-ai-jobs:
 
 networks:
   default:

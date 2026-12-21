@@ -15,6 +15,7 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type { Allergy } from './allergy';
+import type { CareGap } from './careGap';
 import type { EncounterSummary } from './encounterSummary';
 import type { Id } from './id';
 import type { OverviewFlowsheet } from './overviewFlowsheet';
@@ -63,6 +64,13 @@ export interface PatientOverview {
      * @maxItems 10
      */
   results?: OverviewResult[];
+  /**
+     * Open care gaps from the fixed rules (D127), as `listCareGaps` returns them, under its read rule.
+     * @maxItems 50
+     */
+  careGaps?: CareGap[];
+  /** True when some care-gap rules were not run because the caller may not read their inputs (`listCareGaps`' `partial`). Absent with `careGaps`. */
+  careGapsPartial?: boolean;
   strokeFlowsheet?: OverviewFlowsheet;
   /**
      * The parts left out because the role may not read them. Empty when nothing was left out.

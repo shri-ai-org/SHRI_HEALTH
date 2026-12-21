@@ -288,25 +288,39 @@ class NoNotes:
         raise AssertionError("read the note before refusing")
 
 
-@pytest.mark.parametrize(("prescriptions", "orders", "pointers"), [
-    (1, 0, ["/prescriptions"]), (0, 1, ["/orders"]), (2, 3, ["/prescriptions", "/orders"])])
-def test_sign_and_finish_refuses_prescriptions_and_orders_for_now(
-        setup: Setup, prescriptions: int, orders: int, pointers: list[str]) -> None:
-    def items(n: int) -> list[ws.SignAndFinishItem]:
-        return [ws.SignAndFinishItem(id=uuid.uuid4(), version=f'"{i + 1}"') for i in range(n)]
-    body = ws.SignAndFinish(note_id=uuid.uuid4(), prescriptions=items(prescriptions),
-                            orders=items(orders))
+def _never() -> workspace_service.Signers:
+    async def reached(*args: Any) -> list[Any]:
+        raise AssertionError("the drafts were reached")
+    return workspace_service.Signers(prescriptions=reached, orders=reached)
+
+
+@dataclass(frozen=True)
+class Lacking(CurrentUser):
+    """An MD without one permission, to show each check on its own."""
+    missing: str = ""
+
+    def can(self, permission: str) -> bool:
+        return permission != self.missing and super().can(permission)
+
+
+@pytest.mark.parametrize(("field_name", "permission"), [
+    ("prescriptions", "prescriptions:sign-and-send"), ("orders", "orders:sign-and-send")])
+def test_each_draft_list_needs_its_own_permission(setup: Setup, field_name: str,
+                                                  permission: str) -> None:
+    body = ws.SignAndFinish.model_validate({"noteId": str(uuid.uuid4()), field_name: [
+        {"id": str(uuid.uuid4()), "version": '"1"'}]})
+    user = Lacking(id=uuid.uuid4(), organization_id=uuid.uuid4(), roles=frozenset({"MD"}),
+                   facility_ids=frozenset({FACILITY_A}), missing=permission)
     parts = workspace_service.Parts(
         encounters=cast(Any, setup.encounters), notes=cast(Any, NoNotes()),
         diagnoses=cast(Any, None), visits=cast(Any, setup.visits), summary=cast(Any, None),
         allergies=cast(Any, None), problems=cast(Any, None), care_gaps=cast(Any, None))
-    with pytest.raises(ValidationFailed) as refused:
+    with pytest.raises(Forbidden) as refused:
         asyncio.run(workspace_service.sign_and_finish(
-            DB, parts, _checked, cast(Any, None), cast(Any, setup.ref), doctor(), ENCOUNTER,
-            body, '"3"', NOW, lambda patient: None))
-    assert refused.value.code == "business-rule-violation"
-    assert [e["pointer"] for e in refused.value.extensions["errors"]] == pointers
-    assert {e["code"] for e in refused.value.extensions["errors"]} == {"not-allowed-value"}
+            DB, parts, _checked, cast(Any, None), cast(Any, setup.ref), user, ENCOUNTER,
+            body, '"3"', NOW, lambda patient: None, signers=_never()))
+    assert refused.value.code == "permission-denied"
+    assert doctor().can(permission)  # the MD holds it: the refusal above is the missing one
 
 
 def test_empty_lists_change_nothing() -> None:

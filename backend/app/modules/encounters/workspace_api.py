@@ -9,8 +9,9 @@ are mounted only once core knows it (as api.py does for T50's), and Sign & finis
 ``followUp`` until then.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -18,11 +19,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import CurrentUser, require
 from app.core.permissions import is_known_permission
-from app.db import care_gaps as db_care_gaps
 
 from ..ai import care_gap_reader
 from ..history import schemas as history_schemas
 from ..history.repository import SqlAllergyRepository, SqlHistoryRepository
+from ..medications import partner as medication_partner
+from ..medications import service as medication_service
+from ..medications.repository import SqlMedicationRepository
+from ..orders import order_service
+from ..orders import partner as order_partner
+from ..orders.order_repository import SqlOrderRepository
 from ..patients import schemas as patient_schemas
 from ..patients import service as patients
 from ..patients.repository import SqlPatientRepository
@@ -72,13 +78,12 @@ async def _problems(db: AsyncSession, patient_id: UUID) -> list[history_schemas.
 
 
 async def _care_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> int | None:
-    """Open (due or overdue) care gaps, by the rules whose records the user may read
-    (care_gap_reader's rule); None when the role reads none of them."""
+    """Open (due or overdue) care gaps, from care_gap_reader's one list (the rules whose records
+    the user may read, over the whole chart, D138); None when the role reads none of them."""
     if not user.can("problems:read") or not any(
             care_gap_reader.readable(user, code) for code in care_gap_reader.RULE_KINDS):
         return None
-    return sum(1 for g in await db_care_gaps.care_gaps(db, patient_id)
-               if g.status in ("due", "overdue") and care_gap_reader.readable(user, g.rule_code))
+    return await care_gap_reader.open_gap_count(db, user, patient_id)
 
 
 def workspace_parts(repo: Repo, nrepo: NRepo, drepo: DRepo,
@@ -91,6 +96,33 @@ def workspace_parts(repo: Repo, nrepo: NRepo, drepo: DRepo,
 
 Parts = Annotated[wservice.Parts, Depends(workspace_parts)]
 Ref = Annotated[PracticeSetupReads, Depends(reference)]
+
+
+def visit_signers() -> wservice.Signers:
+    """Sign & finish's drafts: the medications and orders services' ``sign_and_send_for_visit``
+    (#714), each with its own repository and partner (the outbox and events, D25)."""
+    meds, rx_partner = SqlMedicationRepository(), medication_partner.partner()
+    orders, lab_partner = SqlOrderRepository(), order_partner.partner()
+
+    async def prescriptions(db: AsyncSession, user: CurrentUser, encounter_id: UUID,
+                            patient_id: UUID, items: Sequence[ws.SignAndFinishItem]
+                            ) -> list[Any]:
+        rows = await medication_service.sign_and_send_for_visit(
+            db, meds, rx_partner, user, encounter_id, patient_id,
+            [medication_service.VisitItem(i.id, i.version) for i in items])
+        return [medication_service.to_prescription(r) for r in rows]
+
+    async def lab_orders(db: AsyncSession, user: CurrentUser, encounter_id: UUID,
+                         patient_id: UUID, items: Sequence[ws.SignAndFinishItem]) -> list[Any]:
+        rows = await order_service.sign_and_send_for_visit(
+            db, orders, lab_partner, user, encounter_id, patient_id,
+            [order_service.VisitItem(i.id, i.version) for i in items])
+        return [order_service.to_order(r) for r in rows]
+
+    return wservice.Signers(prescriptions=prescriptions, orders=lab_orders)
+
+
+Signers = Annotated[wservice.Signers, Depends(visit_signers)]
 
 
 def _now() -> datetime:
@@ -138,11 +170,12 @@ async def wrap_up_encounter(
 async def sign_and_finish_encounter(
     user: Annotated[CurrentUser, Depends(require("notes:sign"))],
     encounter_id: EncounterId, body: ws.SignAndFinish, request: Request, response: Response,
-    db: DB, parts: Parts, check: Check, store: Store, ref: Ref, audit: Audit,
+    db: DB, parts: Parts, check: Check, store: Store, ref: Ref, audit: Audit, signers: Signers,
     if_match: IfMatch = None,
 ) -> ws.SignAndFinishResult:
     done = await wservice.sign_and_finish(db, parts, check, store, ref, user, encounter_id, body,
-                                          if_match, _now(), _named(request, audit))
+                                          if_match, _now(), _named(request, audit),
+                                          signers=signers)
     response.headers["ETag"] = service.etag(done.version)
     return done.value
 
