@@ -34,4 +34,8 @@ describe('home facility on registration (D138)', () => {
     expect(choicesErrors(f.choicesForm, true).homeFacility).toBeUndefined()
     expect(toPatientCreate(f)).toMatchObject({ homeFacilityId: 'f2' })
   })
+  it('throws when the facilities cannot be read, so the form can offer Retry', async () => {
+    listBookableFacilities.mockResolvedValue({ status: 500, data: {} })
+    await expect(loadHomeFacilities(['f1', 'f2'])).rejects.toThrow('The facilities could not be read')
+  })
 })

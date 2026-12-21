@@ -389,12 +389,13 @@ export async function loadProviders(): Promise<Option[]> {
 
 /**
  * The home-facility choices (D138): the facilities the user may book at, limited to the user's own
- * facilities (the server refuses any other with 404), in the user's order.
+ * facilities (the server refuses any other with 404), in the user's order. A failed read throws, so
+ * the form can say so and offer Retry instead of leaving a required field out.
  */
 export async function loadHomeFacilities(userFacilityIds: readonly string[]): Promise<Option[]> {
   if (userFacilityIds.length < 2) return []
   const res = await apiListBookableFacilities({ limit: 100 })
-  if (res.status !== 200) return []
+  if (res.status !== 200) throw new Error('The facilities could not be read')
   const byId = new Map(res.data.items.map((f) => [f.id, f.name]))
   return userFacilityIds.flatMap((id) => (byId.has(id) ? [{ value: id, label: byId.get(id)! }] : []))
 }

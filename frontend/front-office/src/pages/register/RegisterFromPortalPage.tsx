@@ -118,6 +118,8 @@ export function RegisterFromPortalPage() {
   const [providers, setProviders] = useState<Option[]>([])
   // D138: the home facility is asked only when the user works at several facilities.
   const [homeFacilities, setHomeFacilities] = useState<Option[]>([])
+  const [homeFacilitiesError, setHomeFacilitiesError] = useState<string | null>(null)
+  const [homeFacilitiesTry, setHomeFacilitiesTry] = useState(0)
   const session = useOptionalSession()
   const userFacilityIds = session?.state.status === 'signed-in' ? session.state.session.user.facilityIds : []
   const facilityKey = userFacilityIds.join(',')
@@ -158,14 +160,15 @@ export function RegisterFromPortalPage() {
     loadHomeFacilities(facilityKey ? facilityKey.split(',') : [])
       .then((list) => {
         if (!live) return
+        setHomeFacilitiesError(null)
         setHomeFacilities(list)
         if (list.length > 1) setForm((f) => (f.choicesForm.homeFacility ? f : { ...f, choicesForm: { ...f.choicesForm, homeFacility: list[0]!.value } }))
       })
-      .catch(() => undefined)
+      .catch((error: unknown) => live && setHomeFacilitiesError(problemMessage(error)))
     return () => {
       live = false
     }
-  }, [facilityKey])
+  }, [facilityKey, homeFacilitiesTry])
 
   function retryConsents() {
     setConsentsError(null)
@@ -180,7 +183,7 @@ export function RegisterFromPortalPage() {
   const today = todayIso()
   const errors = {
     basicInfo: basicInfoErrors(form.basicInfo, today),
-    choicesForm: choicesErrors(form.choicesForm, homeFacilities.length > 1),
+    choicesForm: choicesErrors(form.choicesForm, userFacilityIds.length > 1),
     AddInfo: addInfoErrors(form.AddInfo),
     medicationForm: {
       medicationInfo: notesError(form.medicationForm.medicationInfo, 'Invalid MedicationInfo'),
@@ -357,6 +360,14 @@ export function RegisterFromPortalPage() {
             <Section title="Choices">
               <FieldGrid>
                 {/* D138: only for a user with several facilities; sent as homeFacilityId. */}
+                {userFacilityIds.length > 1 && homeFacilitiesError ? (
+                  <Alert tone="warning" className="sm:col-span-2 lg:col-span-3">
+                    Facilities could not be loaded, so this patient can't be registered yet.{' '}
+                    <button type="button" className="inline-flex min-h-11 items-center font-semibold underline" onClick={() => setHomeFacilitiesTry((n) => n + 1)}>
+                      Retry
+                    </button>
+                  </Alert>
+                ) : null}
                 {homeFacilities.length > 1 ? (
                   <SelectField id="reg-homeFacility" name="homeFacility" label="Home Facility" required placeholder="Select Home Facility" options={homeFacilities} value={c.homeFacility} onChange={(v) => set('choicesForm', 'homeFacility', v)} error={shown('choicesForm', 'homeFacility')} />
                 ) : null}
