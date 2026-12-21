@@ -397,6 +397,22 @@ async def primary_coverage(db: AsyncSession, patient_id: UUID, on: date) -> UUID
     return found
 
 
+_LATEST_ANSWER = text("""
+SELECT status, coalesce(responded_at, requested_at) AS at FROM admin.eligibility_check
+WHERE coverage_id = :coverage AND status IN ('active', 'inactive', 'not-found')
+ORDER BY coalesce(responded_at, requested_at) DESC, id
+LIMIT 1
+""")
+
+
+async def latest_answer(db: AsyncSession, coverage_id: UUID) -> tuple[str, datetime] | None:
+    """The payer's latest answer for the coverage (``active``, ``inactive`` or ``not-found``)
+    and when it came, for the visit page's insurance status (#635 Stage 2); None when no check
+    has been answered (pending and failed checks don't count)."""
+    row = (await db.execute(_LATEST_ANSWER, {"coverage": coverage_id})).first()
+    return (str(row.status), row.at) if row else None
+
+
 async def insert_pending(db: AsyncSession, *, coverage_id: UUID, patient_id: UUID,
                          appointment_id: UUID | None, encounter_id: UUID | None,
                          trigger: str, provider_npi: str | None = None,

@@ -31,8 +31,11 @@ CI runs them in `contracts.yml`, `frontend.yml` and `backend.yml`, right after i
   | `font` | one of the fonts-and-data licences | `D75` |
   | `data` | one of the fonts-and-data licences | `D75` |
   | `exception` | the licence the exception covers | its line in D75's **licence exceptions register** |
+  | `declared` | an `allowed` licence, read from the package's own LICENSE file (also needs `version`, `licenseFile` and `sha256`) | `LICENSE file`: which file, in which release |
 
   The entry adds its one licence to what that package may use. The package's real licence is still read, so if it changes to something else, the check fails.
+
+  A `declared` entry is for a package whose metadata carries the whole licence text instead of a name, so no licence can be read from it. It adds nothing to what the package may use. It stands in only where the metadata has no readable licence, and only for the version it names: a new release fails the check until someone reads its LICENSE file again. `licenseFile` is that file's path in the installed package (for a wheel, inside its `.dist-info` folder; for npm, inside the package folder) and `sha256` its SHA-256: the check hashes the installed file and fails when it's missing or different (Vimal, #642).
 
 ## Container images
 

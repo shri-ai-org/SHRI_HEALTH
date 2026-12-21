@@ -73,6 +73,27 @@ function useLoaded<T>(key: string, load: (facilityId: string, providerId: string
   return state.key === key ? state.loaded : { status: 'loading' }
 }
 
+/**
+ * The provider's patients on the day, as "Today's schedule" lists them and the "Patients Today"
+ * card counts them (#635 0.5b: one definition for both): the status board's rows for the
+ * provider (not cancelled); for a day with no board rows, the appointment list's bookings.
+ */
+export function dayPatients(day: ProviderDay): StatusBoardItem[] {
+  return day.items.length > 0
+    ? day.items
+    : day.appointments.map((a) => ({ appointmentId: a.id, patient: a.patient, initials: '', provider: a.provider, startAt: a.startAt, status: a.status, visitStatus: a.visitStatus, appointmentType: a.appointmentType, reasonForVisit: a.reasonForVisit }))
+}
+
+/**
+ * My Day's "Patients Today" card for a provider (#635 0.5b): their own patients, counted as
+ * dayPatients lists them, how many are new, and the clinic's whole day beside it when it differs.
+ */
+export function ownPatientsToday(day: ProviderDay, clinic: number): { value: number; sub: string } {
+  const mine = dayPatients(day)
+  const fresh = mine.filter((i) => i.appointmentType?.code?.includes('NEW')).length
+  return { value: mine.length, sub: `${fresh} new${clinic !== mine.length ? ` · ${clinic} in the clinic` : ''}` }
+}
+
 /** The provider's day: today unless `date` (YYYY-MM-DD, clinic time) names another. */
 export function useProviderDay(date: string = isoDay(clinicNow())): Loaded<ProviderDay> {
   return useLoaded(`day:${date}`, async (facilityId, providerId) => {
