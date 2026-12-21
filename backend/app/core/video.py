@@ -14,11 +14,13 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from uuid import UUID
 
 import jwt
 
 from app.core.config import Settings
-from app.core.errors import ServiceUnavailable
+from app.core.errors import AppError, ServiceUnavailable
+from app.core.shared_limits import LimitStore
 
 TOKEN_LIFETIME = timedelta(minutes=2)
 PATIENT_NAME = "Patient"
@@ -63,3 +65,20 @@ def join(settings: Settings, room_name: str, *, display_name: str | None, role: 
     }
     token = jwt.encode(claims, secret.get_secret_value(), algorithm="HS256")
     return Join(domain, room_name, token, expires, role)
+
+
+# ------------------------------------------------------------------------------ join limit
+JOINS_PER_MINUTE = 10  # per user or patient (contract: joinVideoVisit, joinMyVideoVisit)
+
+
+class TooManyJoins(AppError):
+    default_code = "rate-limited"
+
+
+async def limit_joins(store: LimitStore, who: UUID) -> None:
+    """At most ``JOINS_PER_MINUTE`` join answers a minute for one user or patient; the key is
+    the opaque ID, never a name. ``429`` with ``Retry-After`` beyond it."""
+    wait = await store.hit("video-join", str(who), JOINS_PER_MINUTE, 60)
+    if wait is not None:
+        raise TooManyJoins("Too many joins; try again shortly",
+                           headers={"Retry-After": str(wait)})

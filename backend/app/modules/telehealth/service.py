@@ -18,7 +18,7 @@ from app.core import video
 from app.core.access import require_facility
 from app.core.config import Settings
 from app.core.deps import CurrentUser
-from app.core.errors import Conflict, NotFound
+from app.core.errors import Conflict, NotFound, PreconditionFailed, PreconditionRequired
 
 from .repository import Appointment, VideoVisitRepository, VideoVisitRow
 
@@ -29,6 +29,20 @@ StartConsultation = Callable[[AsyncSession, CurrentUser, UUID], Awaitable[None]]
 """``startConsultation`` without committing (#719), which also requires the telehealth consent."""
 
 NOT_STARTABLE = frozenset({"cancelled", "checked-out", "noshow", "entered-in-error"})
+
+
+def etag(version: int) -> str:
+    """A strong ETag from the video visit's version (API_STANDARDS §11)."""
+    return f'"{version}"'
+
+
+def check_version(row: VideoVisitRow, header: str | None) -> None:
+    """If-Match (endVideoVisit, x-concurrency if-match-required): 428 without it; 412 with the
+    current ETag when it is stale, weak or malformed."""
+    if header is None:
+        raise PreconditionRequired()
+    if header.strip() != etag(row.version):
+        raise PreconditionFailed(headers={"ETag": etag(row.version)})
 
 
 def _ended(row: VideoVisitRow) -> None:
@@ -119,7 +133,8 @@ async def join_as_patient(db: AsyncSession, repo: VideoVisitRepository, settings
 
 
 async def end(db: AsyncSession, repo: VideoVisitRepository, check: ChartCheck,
-              user: CurrentUser, video_visit_id: UUID) -> VideoVisitRow:
+              user: CurrentUser, video_visit_id: UUID, if_match: str | None) -> VideoVisitRow:
     """endVideoVisit: closes the room for everyone; the encounter goes on (Sign & finish)."""
     found = await _staff_visit(db, repo, check, user, video_visit_id, lock=True)
+    check_version(found, if_match)
     return await repo.end(db, found.id, user.id)

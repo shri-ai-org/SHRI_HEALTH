@@ -15,7 +15,15 @@ from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.core.deps import CurrentUser
-from app.core.errors import AppError, Conflict, Forbidden, NotFound, ServiceUnavailable
+from app.core.errors import (
+    AppError,
+    Conflict,
+    Forbidden,
+    NotFound,
+    PreconditionFailed,
+    PreconditionRequired,
+    ServiceUnavailable,
+)
 
 from .. import service
 from ..repository import Appointment, VideoVisitRow
@@ -176,7 +184,8 @@ def test_staff_join_refuses_another_facility_and_an_ended_visit() -> None:
     other = _user("RN", facility=ELSEWHERE)
     assert isinstance(_refused(service.join_as_staff(None, fake, fake.check, SETTINGS, other,  # type: ignore[arg-type]
                                                      visit.id)), NotFound)
-    asyncio.run(service.end(None, fake, fake.check, md, visit.id))  # type: ignore[arg-type]
+    asyncio.run(service.end(None, fake, fake.check, md, visit.id,  # type: ignore[arg-type]
+                            service.etag(visit.version)))
     refused = _refused(service.join_as_staff(None, fake, fake.check, SETTINGS, md, visit.id))  # type: ignore[arg-type]
     assert isinstance(refused, Conflict) and refused.extensions == {"currentState": "ended"}
 
@@ -208,3 +217,16 @@ def test_reading_works_from_another_facility_and_unconfigured_video_is_503() -> 
     off = Settings(environment="test")
     assert isinstance(_refused(service.join_as_staff(None, fake, fake.check, off, md,  # type: ignore[arg-type]
                                                      visit.id)), ServiceUnavailable)
+
+
+def test_ending_needs_the_current_version() -> None:
+    fake, md = Fake(), _user("MD")
+    visit = _start(fake, md, fake.appointment_().id)
+    assert isinstance(_refused(service.end(None, fake, fake.check, md, visit.id, None)),  # type: ignore[arg-type]
+                      PreconditionRequired)
+    stale = _refused(service.end(None, fake, fake.check, md, visit.id, '"99"'))  # type: ignore[arg-type]
+    assert isinstance(stale, PreconditionFailed)
+    assert stale.headers == {"ETag": service.etag(visit.version)}
+    for weak in (f"W/{service.etag(visit.version)}", str(visit.version)):
+        assert isinstance(_refused(service.end(None, fake, fake.check, md, visit.id, weak)),  # type: ignore[arg-type]
+                          PreconditionFailed)
