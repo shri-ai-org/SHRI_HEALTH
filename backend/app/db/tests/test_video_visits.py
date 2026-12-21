@@ -67,9 +67,10 @@ def clinic(app_engine: Engine, admin_engine: Engine) -> Iterator[dict[str, Any]]
 
 def _start(c: dict[str, Any], who: str = "me", **kw: Any) -> Any:
     s, mine = c["s"], c[who]
+    values = {"room_name": secrets.token_hex(16), **kw}
     visit = M["video_visit"](appointment_id=mine["appt"].id, encounter_id=mine["enc"].id,
-                             patient_id=mine["pt"].id, room_name=secrets.token_hex(16),
-                             started_at=NOW, started_by_user_id=c["ctx"]["user"].id, **kw)
+                             patient_id=mine["pt"].id, started_at=NOW,
+                             started_by_user_id=c["ctx"]["user"].id, **values)
     s.add(visit)
     s.flush()
     return visit
@@ -137,8 +138,8 @@ def test_the_room_is_random_and_its_own(clinic: dict[str, Any]) -> None:
         _start(clinic)
     with fails(s, "23505", "uq_video_visit_room_name"):
         _start(clinic, "other", room_name=visit.room_name)
-    with fails(s, "P0001"):                                         # shri_fixed_columns
-        _set(s, visit, "room_name = :r", r=secrets.token_hex(16))
+    with fails(s, DENIED):              # not in shri_app's UPDATE columns (shri_fixed_columns
+        _set(s, visit, "room_name = :r", r=secrets.token_hex(16))   # backs it for the owner)
     with fails(s, "23514", "ck_video_visit_in_progress_has_joined"):
         _set(s, visit, "status = 'in-progress'")
 
