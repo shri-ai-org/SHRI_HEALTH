@@ -115,7 +115,7 @@ def test_roles_without_the_permission_are_refused(client: Any, practice: Practic
 
 
 def test_bad_input_is_refused(client: Any, practice: Practice) -> None:  # noqa: F811
-    assert client("md").post(f"{API}/appointments/not-a-uuid/video-visit").status_code == 400
+    assert client("md").post(f"{API}/appointments/not-a-uuid/video-visit").status_code == 422
     appointment = _telehealth(client, practice)
     visit = _start(client, appointment).json()
     missing = client("md").post(f"{API}/video-visits/{visit['id']}/end")
