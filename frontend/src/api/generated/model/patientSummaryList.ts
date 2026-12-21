@@ -28,4 +28,6 @@ export interface PatientSummaryList {
   items: PatientSummary[];
   /** Cursor for the next page. Absent on the last page. */
   nextCursor?: Cursor;
+  /** Present and true when nobody matched what was typed and these are near spellings, the nearest first (#635 W15): show "No exact match. Did you mean:" above them. Never set for an exact match, nor with a next page. */
+  closeMatches?: boolean;
 }
