@@ -899,7 +899,7 @@ def fhir_lookup_denied_sql() -> str:
 -- same 404 either way (D22). Restricted: a security event (access denied). Not found: an
 -- ordinary failed read, so the compliance officer's security log holds only restricted hits.
 -- Every name in the body is schema-qualified, so search_path is pinned to pg_catalog, pg_temp
--- like every definer function (migration 0046; 0006 created it with pg_catalog, clinical, audit).
+-- like every definer function (migration 0049; 0006 created it with pg_catalog, clinical, audit).
 CREATE FUNCTION audit.record_fhir_lookup_denied(p_resource_type text, p_resource_id uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
