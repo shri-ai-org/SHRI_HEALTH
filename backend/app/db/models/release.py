@@ -45,6 +45,7 @@ TAGS: dict[str, str] = {
     "imaging_analysis": P1,
     "imaging_analysis_precomputed": P1,
     "video_visit": P1,          # D134 telehealth (FRS §3.8), #635 W1
+    "patient_home_facility_move": P0,   # D138 (1a): the home-facility lock (#731)
     "knowledge_chunk": P1,
     "knowledge_source": P1,
     "knowledge_source_role": P1,

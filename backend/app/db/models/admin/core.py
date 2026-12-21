@@ -232,6 +232,32 @@ class Facility(Base, AdminMixin, VersionedMixin):
                                             server_default=text("true"))
 
 
+class PatientHomeFacilityMove(Base, AdminMixin):
+    """A move of a patient's home facility (D138 (1a); Anand's lock, #731, 21 Dec): who moved
+    them, from which facility, to which, when and why. Insert-only, and written only by
+    ``admin.move_patient_home_facility()`` in the move's own transaction (migration 0049): the
+    home facility changes no other way (``shri_home_facility_guard``)."""
+    __tablename__ = "patient_home_facility_move"
+    __table_args__ = (
+        CheckConstraint("from_facility_id IS DISTINCT FROM to_facility_id", name="moves"),
+        CheckConstraint("length(btrim(reason)) BETWEEN 1 AND 500", name="reason"),
+        Index("ix_patient_home_facility_move_patient", "patient_id", "moved_at"),
+    )
+
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.patient.id"),
+                                                  nullable=False)
+    from_facility_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("admin.facility.id"))
+    to_facility_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.facility.id"),
+                                                      nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    moved_by_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.app_user.id"),
+                                                        nullable=False)
+    moved_at: Mapped[datetime] = mapped_column(nullable=False, server_default=text("now()"))
+    #: The move's transaction, so the guard lets through only the change this move made.
+    moved_in_txid: Mapped[int] = mapped_column(BigInteger, nullable=False,
+                                               server_default=text("txid_current()"))
+
+
 # =========================================================================== users / RBAC
 class AppUser(Base, UUIDPKMixin, OptionalTenantMixin, TimestampMixin):
     """Application profile of a Keycloak identity. tenant_id NULL = Shri platform staff, who

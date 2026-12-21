@@ -892,6 +892,10 @@ class FhirStore(Protocol):
         the labels it changes; without one, none (the API's restriction is audited by core)."""
         ...
 
+    async def move_home_facility(self, db: AsyncSession, patient_id: uuid.UUID,
+                                 facility_id: uuid.UUID, reason: Reason, *,
+                                 if_version: int | None = None) -> Written: ...
+
     async def set_preferred_pharmacy(self, db: AsyncSession, patient_id: uuid.UUID,
                                      pharmacy_id: uuid.UUID, *, if_version: int) -> Written:
         """Makes the pharmacy the patient's default (``admin.patient_pharmacy``, one default per
@@ -1690,6 +1694,37 @@ class SqlFhirStore:
         if reason is not None:
             await _provenance(db, "Patient", written, (systems.V3_DATA_OPERATION, "UPDATE", None),
                               reason=reason)
+        return written
+
+    async def move_home_facility(self, db: AsyncSession, patient_id: uuid.UUID,
+                                 facility_id: uuid.UUID, reason: Reason, *,
+                                 if_version: int | None = None) -> Written:
+        """The one way to move a patient's home facility (D138 (1a), migration 0049): through
+        admin.move_patient_home_facility(), which records who moved them, from where, to where
+        and why; then the move's Provenance, with the reason. Who may move is the caller's."""
+        await _not_merged(db, patient_id)
+        reason = _require_reason(reason)
+        await _locked(db, Patient, patient_id, if_version)
+        try:
+            async with db.begin_nested():
+                await db.execute(text("SELECT admin.move_patient_home_facility(:p, :f, :r)"),
+                                 {"p": patient_id, "f": facility_id, "r": reason.text})
+        except DBAPIError as exc:
+            detail = db_error_detail(exc)
+            constraint = detail.constraint or getattr(
+                getattr(exc.orig, "__cause__", None), "constraint_name", None)
+            if detail.sqlstate == "P0002":
+                raise ResourceNotFound from None
+            if constraint in ("home_facility_move_facility", "home_facility_move_same"):
+                raise InvalidInput("another active facility of the clinic",
+                                   field="homeFacilityId") from None
+            if constraint == "home_facility_move_reason":
+                raise InvalidInput("a reason of 1 to 500 characters", field="reason") from None
+            raise
+        pt = await db.get_one(Patient, patient_id, populate_existing=True)
+        written = await _written(db, pt)
+        await _provenance(db, "Patient", written, (systems.V3_DATA_OPERATION, "UPDATE", None),
+                          reason=reason)
         return written
 
     async def set_preferred_pharmacy(self, db: AsyncSession, patient_id: uuid.UUID,
