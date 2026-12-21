@@ -42,12 +42,14 @@ from . import (
     ai_answer,
     comparison,
     order_service,
+    order_set_service,
     partner_bridge,  # noqa: F401  (registers the lab builder and send hooks with core)
     referral_service,
     schemas,
     service,
 )
 from .order_repository import OrderRepository, OrderRow, SqlOrderRepository
+from .order_set_repository import OrderSetRepository, SqlOrderSetRepository
 from .partner import Partner, partner
 from .referral_repository import ReferralRepository, ReferralRow, SqlReferralRepository
 from .repository import ResultsRepository, SqlResultsRepository
@@ -69,6 +71,10 @@ def order_repository() -> OrderRepository:
     return SqlOrderRepository()
 
 
+def order_set_repository() -> OrderSetRepository:
+    return SqlOrderSetRepository()
+
+
 def chart_check() -> service.ChartCheck:
     """Core's restricted-chart check (D37; 404 unknown patient, 403 break-glass-required)."""
     return core_access.ensure_chart_access
@@ -82,6 +88,7 @@ def audit_hook() -> AuditPatients:
 DB = Annotated[AsyncSession, Depends(tenant_db)]
 Repo = Annotated[ResultsRepository, Depends(repository)]
 Orders = Annotated[OrderRepository, Depends(order_repository)]
+OrderSets = Annotated[OrderSetRepository, Depends(order_set_repository)]
 Check = Annotated[service.ChartCheck, Depends(chart_check)]
 Audit = Annotated[AuditPatients, Depends(audit_hook)]
 Outbox = Annotated[Partner, Depends(partner)]
@@ -157,6 +164,26 @@ async def list_orderable_tests(
 ) -> schemas.OrderableTestList:
     return await order_service.list_tests(db, orders, query=q, category=category, limit=limit,
                                           cursor=cursor)
+
+
+@router.get("/order-sets", operation_id="listOrderSets", response_model=schemas.OrderSetList,
+            response_model_exclude_none=True)
+async def list_order_sets(
+    user: Annotated[CurrentUser, Depends(require("order-sets:read"))], db: DB, sets: OrderSets,
+    limit: Limit = 25, cursor: Cursor = None,
+    q: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+) -> schemas.OrderSetList:
+    return await order_set_service.list_sets(db, sets, user, query=q, limit=limit,
+                                             cursor=cursor)
+
+
+@router.get("/order-sets/{orderSetId}", operation_id="getOrderSet",
+            response_model=schemas.OrderSet, response_model_exclude_none=True)
+async def get_order_set(
+    user: Annotated[CurrentUser, Depends(require("order-sets:read"))],
+    order_set_id: Annotated[UUID, Path(alias="orderSetId")], db: DB, sets: OrderSets,
+) -> schemas.OrderSet:
+    return await order_set_service.get_set(db, sets, user, order_set_id)
 
 
 # ----------------------------------------------------------------------------------- orders

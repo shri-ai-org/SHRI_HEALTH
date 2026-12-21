@@ -233,3 +233,37 @@ class ResultsComparison(Out):
     columns: Annotated[list[ResultColumn], Field(max_length=12)]
     groups: Annotated[list[ResultGroup], Field(max_length=4)]
     next_columns: str | None = None
+
+
+# ------------------------------------------------------------------ order sets (#635 W2, D135)
+OrderSetItemKind = Literal["laboratory", "imaging", "referral", "nurse-communication"]
+
+
+class OrderSetSummary(Out):
+    id: UUID
+    name: str
+    description: str | None = None
+    specialty: str | None = None
+    item_count: int
+    active: bool
+
+
+class OrderSetList(Out):
+    items: list[OrderSetSummary]
+    next_cursor: str | None = None
+
+
+class OrderSetItem(Out):
+    id: UUID
+    kind: OrderSetItemKind
+    test_id: UUID | None = None
+    specialty: ReferralSpecialty | None = None
+    instruction: str | None = None
+    display: str
+    default_priority: OrderPriority
+    default_reason: str | None = None
+    selected_by_default: bool
+
+
+class OrderSet(OrderSetSummary):
+    items: list[OrderSetItem]
