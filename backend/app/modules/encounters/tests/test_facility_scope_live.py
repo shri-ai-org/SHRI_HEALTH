@@ -216,8 +216,11 @@ def _rows(client: Any, practice: Practice, users: dict[str, CurrentUser]) -> lis
         Row("listEncounterNotes", "md", "GET", f"{API}/encounters/{mine['encounter']}/notes",
             200, hidden=hidden, shown=(mine["signed"], mine["draft"])),
         # --- the visit page's overview (#635 Stage 2): the A1 visit, nothing of the A2 one
+        # Its care gaps read the whole chart once the patient may be opened (D138), so a gap
+        # may cite the A2 visit's diagnosis.
         Row("getPatientOverview", "md", "GET", f"{API}/patients/{kaia}/overview", 200,
-            hidden=hidden, shown=(mine["encounter"],)),
+            hidden=tuple(h for h in hidden if h != theirs["diagnosis"]),
+            shown=(mine["encounter"],)),
         # --- every by-ID operation on the A2 visit: 404, nothing changes
         *_calls("md", "ma", "fd", theirs, template, kaia, mine),
         # --- clinic B: clinic A's visit and patient are 404 (RLS)

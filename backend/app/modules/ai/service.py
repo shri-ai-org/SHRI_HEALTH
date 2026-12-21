@@ -56,9 +56,10 @@ from . import budget, radiology
 from .config import features_on_by_default
 from .model_client import ModelClient, ModelError, ModelReply
 from .output import DROP, SchemaError, check_schema, prune
-from .prompts import NOT_DISCUSSED, NOTE_DRAFT_V2, system_message
+from .prompts import AMBIENT_DRAFT_V1, NOT_DISCUSSED, NOTE_DRAFT_V2, system_message
 from .repository import AIRepository, RequestRecord, SuggestionRecord
 from .schemas import (
+    AMBIENT_DRAFT_SCHEMA,
     NOTE_DRAFT_PROMPT,
     NOTE_DRAFT_SCHEMA,
     NOTE_SECTION,
@@ -80,6 +81,8 @@ log = logging.getLogger("app.modules.ai.gateway")
 MAX_OUTPUT_TOKENS = 2048
 RATIONALE = ("Drafted by AI from the visit transcript. Review, edit or reject every section "
              "before signing.")
+AMBIENT_RATIONALE = ("Drafted by AI from the visit's conversation, recorded with the patient's "
+                     "agreement. Review, edit or reject every section before signing.")
 DICTATION_RATIONALE = ("Drafted by AI from the clinician's dictation. Review, edit or reject "
                        "every section before signing.")
 #: The prompt the gateway uses until a clinic publishes its own: no prompt_template row.
@@ -90,7 +93,12 @@ DEFAULT_PROMPT = PromptRef(id=None, code=NOTE_DRAFT_PROMPT, version=3,
 RADIOLOGY_PROMPT = PromptRef(id=None, code=radiology.PROMPT_CODE, version=1,
                              feature=AIFeature.AMBIENT_DOCUMENTATION,
                              template=radiology.PROMPT_V1, output_schema=None)
-DEFAULT_PROMPTS = {p.code: p for p in (DEFAULT_PROMPT, RADIOLOGY_PROMPT)}
+#: Ambient drafting (#635 Stage 2): the conversation, with suggestions (ambient.py).
+AMBIENT_PROMPT_CODE = "ambient-draft"
+AMBIENT_PROMPT = PromptRef(id=None, code=AMBIENT_PROMPT_CODE, version=1,
+                           feature=AIFeature.AMBIENT_DOCUMENTATION, template=AMBIENT_DRAFT_V1,
+                           output_schema=AMBIENT_DRAFT_SCHEMA)
+DEFAULT_PROMPTS = {p.code: p for p in (DEFAULT_PROMPT, RADIOLOGY_PROMPT, AMBIENT_PROMPT)}
 NO_SOURCE_RATIONALE = ("Drafted by AI, but no transcript segment shares its words: check it "
                        "against the visit before accepting it.")
 
@@ -186,7 +194,8 @@ def keep_draft(raw: Any, schema: dict[str, Any], request: NoteDraftRequest
         sections.append({"code": s["code"], "text": text if _said(text) else ""})
     if not any(s["text"] for s in sections):
         return None, dropped
-    return {"sections": sections, "unknowns": list(kept.get("unknowns", []))}, dropped
+    return {"sections": sections, "unknowns": list(kept.get("unknowns", [])),
+            "suggestions": list(kept.get("suggestions", []))}, dropped
 
 
 def _said(text: str) -> bool:
@@ -254,6 +263,7 @@ class Gateway:
         feature = AIFeature.AMBIENT_DOCUMENTATION
         await self._enabled(db, feature)
         prompt = await self._prompt(db, radiology.PROMPT_CODE if _is_radiology(request)
+                                    else AMBIENT_PROMPT_CODE if request.ambient
                                     else NOTE_DRAFT_PROMPT)
         messages = render(prompt, request)
         digest = _sha256(messages)
@@ -312,6 +322,7 @@ class Gateway:
         return DraftResult(
             note=note, confidence=band, unknowns=tuple(draft["unknowns"]),
             dropped=tuple(dropped),
+            suggestions=tuple(draft["suggestions"]) if request.ambient else (),
             provenance=DraftProvenance(
                 request_id=request_id, suggestion_ids=tuple(s for _, s in suggestions),
                 model=reply.model, prompt_template_id=prompt.id, prompt_code=prompt.code,
@@ -339,6 +350,8 @@ def _section_suggestion(request: NoteDraftRequest, code: str, title: str, text: 
     content = {"code": code, "title": title, "text": text,
                "sourceStatus": "sourced" if sources else "no-source", "sources": sources,
                "unknowns": list(unknowns)}
+    if request.ambient:
+        return content, AMBIENT_RATIONALE, band
     if request.dictated:
         extra = (radiology.undictated(text, request.transcript) if _is_radiology(request) else ())
         return (content, radiology.rationale(extra, DICTATION_RATIONALE),

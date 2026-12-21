@@ -3982,6 +3982,7 @@ paths:
               - research
               - information-sharing
               - financial
+              - procedure
       responses:
         '200':
           description: One page of consents.
@@ -4920,7 +4921,7 @@ paths:
     get:
       operationId: getPatientOverview
       summary: Load the patient overview
-      description: 'The left column of the visit page (#635 Stage 2), in one call, for a patient opened from anywhere (schedule, waiting list, search), with or without a visit: insurance status, active allergies and problems, medications (active and past, with their dates), the trends behind the sparklines (blood pressure, weight, BMI, A1c, LDL, eGFR), the past visits, the latest results and imaging, and whether the stroke flowsheet applies. **Each part keeps its own read rule** (the same as its own endpoint: `coverages:read`, `allergies:read`, `problems:read`, `medications:read`, `vitals:read`, `results:read`, `encounters:read`, `imaging-studies:read`): a part the role may not read is left out and named in `unavailable`, so the call never fails for a side permission, as `getVisitWorkspace` does. **A part built from other parts needs every rule it reads:** `strokeFlowsheet` needs both `problems:read` and `vitals:read`, because whether it applies is worked out from problems and flowsheet entries; nothing in a part may reveal a record the caller could not read on its own. Entered-in-error records are never included (D24). The open care gaps are not part of it yet: the screen reads them with `listCareGaps`. The AI chart summary is not part of it either: the screen asks for it with `createChartSummary`, behind its switch. Audited as one chart read of the patient.'
+      description: 'The left column of the visit page (#635 Stage 2), in one call, for a patient opened from anywhere (schedule, waiting list, search), with or without a visit: insurance status, active allergies and problems, medications (active and past, with their dates), the trends behind the sparklines (blood pressure, weight, BMI, A1c, LDL, eGFR), the past visits, the latest results and imaging, the open care gaps and whether the stroke flowsheet applies. **Each part keeps its own read rule** (the same as its own endpoint: `coverages:read`, `allergies:read`, `problems:read`, `medications:read`, `vitals:read`, `results:read`, `encounters:read`, `imaging-studies:read`): a part the role may not read is left out and named in `unavailable`, so the call never fails for a side permission, as `getVisitWorkspace` does. **Parts built from other parts need every rule they read:** `careGaps` follows `listCareGaps` (`problems:read`; a rule whose inputs the caller may not read is not run, and `careGapsPartial` says so), and `strokeFlowsheet` needs both `problems:read` and `vitals:read`, because whether it applies is worked out from problems and flowsheet entries; nothing in a part may reveal a record the caller could not read on its own. Entered-in-error records are never included (D24). The AI chart summary is not part of it: the screen asks for it with `createChartSummary`, behind its switch. Audited as one chart read of the patient.'
       tags:
         - patients
       x-owner: vimal
@@ -5019,6 +5020,7 @@ paths:
                     visits: []
                     visitsHasMore: false
                     results: []
+                    careGaps: []
                     strokeFlowsheet:
                       relevant: false
                     unavailable: []
@@ -6028,11 +6030,12 @@ paths:
     get:
       operationId: listSlots
       summary: List free slots
-      description: 'Free times for a day at a facility (inventory #50): availability rules (local facility times) minus exceptions and booked appointments. Reference data: no patient data, audit category `none`. A facility the user is not assigned to gives `404 not-found`.'
+      description: 'Free times for a day at a facility (inventory #50): availability rules (local facility times) minus exceptions and booked appointments. Reference data: no patient data, audit category `none`. A user who holds `appointments:create` (the front desk and ADM) may name any active facility of their own clinic here (D138 (1a), `x-facility-scope: clinic`); anyone else, only their own facilities. Another clinic''s facility is `404 not-found`, as always.'
       tags:
         - scheduling
       x-owner: vimal
       x-permission: slots:read
+      x-facility-scope: clinic
       x-audit:
         action: R
         category: none
@@ -6108,7 +6111,7 @@ paths:
           description: 403. `permission-denied` (the role lacks `slots:read`).
         '404':
           $ref: '#/components/responses/NotFound'
-          description: 404. `not-found` (the `facilityId` is not one of the user's facilities (SECURITY_MODEL §5.1)).
+          description: '404. `not-found` (the `facilityId` is not a facility the user may book at: any of the clinic''s for `appointments:create`, otherwise one of the user''s own (SECURITY_MODEL §5.1, D138 (1a))).'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (a body field or a parameter is invalid).
@@ -6247,11 +6250,12 @@ paths:
     post:
       operationId: bookAppointment
       summary: Book an appointment
-      description: 'Books an appointment, including a same-day add-on (inventory #51; DATA_OWNERSHIP §5.1). The provider''s day is locked while booking and the database refuses overlaps, so a taken slot gives `409 booking-conflict`. Overbooking only where the appointment type allows it. Booking also queues an eligibility check (D15). The facility must be one of the user''s, and the provider and location must belong to it.'
+      description: 'Books an appointment, including a same-day add-on (inventory #51; DATA_OWNERSHIP §5.1). The provider''s day is locked while booking and the database refuses overlaps, so a taken slot gives `409 booking-conflict`. Overbooking only where the appointment type allows it. Booking also queues an eligibility check (D15). The facility may be any active facility of the user''s own clinic (D138 (1a), `x-facility-scope: clinic`), under that facility''s own booking rules (provider schedules, appointment types, overbooking); the provider and location must belong to it. Booking there makes the patient at that facility (D138 (1a)), and the booking''s audit row names, in its reason, the facilities of the user who booked it. It never crosses clinics.'
       tags:
         - scheduling
       x-owner: vimal
       x-permission: appointments:create
+      x-facility-scope: clinic
       x-audit:
         action: C
         category: phi-write
@@ -6349,7 +6353,7 @@ paths:
           description: 403. `permission-denied` (the role lacks `appointments:create`); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '404':
           $ref: '#/components/responses/NotFound'
-          description: 404. `not-found` (the facility is not one of the user's facilities).
+          description: 404. `not-found` (the facility is not one of the clinic's active facilities).
         '409':
           $ref: '#/components/responses/Conflict'
           description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `booking-conflict` (the slot is taken or overlaps another appointment); `patient-merged` (the patient was merged into another record).
@@ -7291,11 +7295,12 @@ paths:
     get:
       operationId: listBookableFacilities
       summary: List facilities for booking
-      description: 'The facilities a front-desk or clinical user may book at, with their time zones (new inventory row #236). Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).'
+      description: 'The facilities the user may book at, with their time zones (new inventory row #236): every active facility of the user''s clinic for a user who holds `appointments:create` (the front desk and ADM book at any of them, D138 (1a), `x-facility-scope: clinic`), otherwise the user''s own facilities. Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).'
       tags:
         - scheduling
       x-owner: vimal
       x-permission: scheduling-reference:read
+      x-facility-scope: clinic
       x-audit:
         action: R
         category: none
@@ -7351,11 +7356,12 @@ paths:
     get:
       operationId: listBookableLocations
       summary: List rooms and sites for booking
-      description: 'Rooms and sites of a facility, for booking and rooming (new inventory row #237). Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).'
+      description: 'Rooms and sites of a facility, for booking and rooming (new inventory row #237). Without `facilityId`, the facilities the user may book at (as `listBookableFacilities`). A user who holds `appointments:create` (the front desk and ADM) may name any active facility of their own clinic here (D138 (1a), `x-facility-scope: clinic`); anyone else, only their own facilities. Another clinic''s facility is `404 not-found`, as always. Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).'
       tags:
         - scheduling
       x-owner: vimal
       x-permission: scheduling-reference:read
+      x-facility-scope: clinic
       x-audit:
         action: R
         category: none
@@ -7406,7 +7412,7 @@ paths:
           description: 403. `permission-denied` (the role lacks `scheduling-reference:read`).
         '404':
           $ref: '#/components/responses/NotFound'
-          description: 404. `not-found` (the `facilityId` is not one of the user's facilities (SECURITY_MODEL §5.1)).
+          description: '404. `not-found` (the `facilityId` is not a facility the user may book at: any of the clinic''s for `appointments:create`, otherwise one of the user''s own (SECURITY_MODEL §5.1, D138 (1a))).'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (a body field or a parameter is invalid).
@@ -7420,11 +7426,12 @@ paths:
     get:
       operationId: listBookableProviders
       summary: List providers for booking
-      description: 'Providers who can be booked, with the facilities they work at; bookable fields only, no NPI, licenses or contact details (new inventory row #238). Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).'
+      description: 'Providers who can be booked, with the facilities they work at; bookable fields only, no NPI, licenses or contact details (new inventory row #238). Without `facilityId`, the facilities the user may book at (as `listBookableFacilities`). A user who holds `appointments:create` (the front desk and ADM) may name any active facility of their own clinic here (D138 (1a), `x-facility-scope: clinic`); anyone else, only their own facilities. Another clinic''s facility is `404 not-found`, as always. Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).'
       tags:
         - scheduling
       x-owner: vimal
       x-permission: scheduling-reference:read
+      x-facility-scope: clinic
       x-audit:
         action: R
         category: none
@@ -7477,7 +7484,7 @@ paths:
           description: 403. `permission-denied` (the role lacks `scheduling-reference:read`).
         '404':
           $ref: '#/components/responses/NotFound'
-          description: 404. `not-found` (the `facilityId` is not one of the user's facilities (SECURITY_MODEL §5.1)).
+          description: '404. `not-found` (the `facilityId` is not a facility the user may book at: any of the clinic''s for `appointments:create`, otherwise one of the user''s own (SECURITY_MODEL §5.1, D138 (1a))).'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (a body field or a parameter is invalid).
@@ -7564,11 +7571,12 @@ paths:
     post:
       operationId: rescheduleAppointment
       summary: Reschedule an appointment
-      description: 'Moves a `booked` or `arrived` appointment (new inventory row #243; D61). In one transaction: the old appointment becomes `cancelled` with the given reason, a new one is booked under the same rules as `POST /appointments` (provider-day lock, overbooking only where the type allows it), and the new one carries `rescheduledFromId`, set by the server. A new date re-queues the eligibility check (D15). Returns the new appointment; the old one keeps its history. If the appointment is the revisit of a follow-up request (D98), the request stays `booked` and points at the new appointment, in the same transaction.'
+      description: 'Moves a `booked` or `arrived` appointment (new inventory row #243; D61). The appointment being moved must be at one of the user''s own facilities; the new one may be at any active facility of the clinic, as for `bookAppointment` (D138 (1a), `x-facility-scope: clinic`). In one transaction: the old appointment becomes `cancelled` with the given reason, a new one is booked under the same rules as `POST /appointments` (provider-day lock, overbooking only where the type allows it), and the new one carries `rescheduledFromId`, set by the server. A new date re-queues the eligibility check (D15). Returns the new appointment; the old one keeps its history. If the appointment is the revisit of a follow-up request (D98), the request stays `booked` and points at the new appointment, in the same transaction.'
       tags:
         - scheduling
       x-owner: vimal
       x-permission: appointments:reschedule
+      x-facility-scope: clinic
       x-audit:
         action: E
         category: phi-write
@@ -7659,7 +7667,7 @@ paths:
           description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `booking-conflict` (the slot is taken or overlaps another appointment); `invalid-state-transition` (the appointment is not `booked` or `arrived`); `patient-merged` (the patient was merged into another record).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-          description: 422. `validation-failed` (a body field or a parameter is invalid); `business-rule-violation` (the same booking rules as `POST /appointments`; or a provider, facility or location outside the user's facilities (field code `invalid-reference`)); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+          description: 422. `validation-failed` (a body field or a parameter is invalid); `business-rule-violation` (the same booking rules as `POST /appointments`; or a facility that is not one of the clinic's active facilities, or a provider or location that does not belong to the facility (field code `invalid-reference`)); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -23041,8 +23049,8 @@ paths:
       x-storage: clinical
       x-release: P1
       operationId: createImagingAnalysis
-      summary: Run a stroke CT analysis
-      description: '"Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`); nothing is written to the chart, a note or an order. The models run only in the separate `shri-imaging-ai` container (CPU, one job at a time); the job is queued and `Location` points to its operation. On the demo host a case that takes over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is in place, and the screen then labels it "Precomputed", never as a live run. Every run is audited (`ai`). Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the screens hide the action and the results from it. Without the container, or without its model for the `kind` asked for, `503`.'
+      summary: Run a stroke imaging analysis
+      description: '"Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. On a brain MRI, `ischemic` outlines an ischemic stroke lesion from its diffusion series and gives its volume in mL (DeepISLES, D137; #635 Stage 3). **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`); nothing is written to the chart, a note or an order. The CT models run only in the separate `shri-imaging-ai` container and the MRI model only in `shri-deepisles` (CPU, one imaging job at a time on a host); the job is queued and `Location` points to its operation. On the demo host a case that takes over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is in place, and the screen then labels it "Precomputed", never as a live run. Every run is audited (`ai`). Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the screens hide the action and the results from it. Without the container, or without its model for the `kind` asked for, `503`.'
       x-permission: imaging-analyses:create
       x-audit:
         action: C
@@ -23110,7 +23118,7 @@ paths:
           description: 404. `not-found` (no such imaging study in this clinic or the user's facilities).
         '409':
           $ref: '#/components/responses/Conflict'
-          description: 409. `invalid-state-transition` (the study isn't a head CT, or `perfusion` on a study without a perfusion series); `feature-disabled` (the research imaging feature is off for the clinic); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+          description: 409. `invalid-state-transition` (`bleed` or `perfusion` on a study that isn't a head CT, `perfusion` on a study without a perfusion series, or `ischemic` on a study without a brain MRI's diffusion series, DWI and ADC); `feature-disabled` (the research imaging feature is off for the clinic); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (a body field is invalid); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
@@ -23187,6 +23195,19 @@ paths:
                         runtimeSeconds: 913
                         findings:
                           bleedVolumeMl: 0
+                        findingsCard:
+                          template: ct-bleed-1
+                          title: 'Shri AI Stroke Pathway: CT bleed'
+                          lines:
+                            - measure: bleed-volume
+                              label: Bleed volume
+                              valueMl: 0
+                              text: 'Bleed volume: 0.0 mL'
+                          largeVesselOcclusion: not-assessed
+                          limits:
+                            - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
+                          credits:
+                            - 'Bleed segmentation: TotalSegmentator, open source'
                         researchUseNotice: Research use only, not for diagnosis.
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -23221,8 +23242,8 @@ paths:
       x-storage: clinical
       x-release: P1
       operationId: getImagingAnalysis
-      summary: Get a stroke CT analysis
-      description: One stroke CT analysis with its provenance (model, version, license, runtime), its findings, the viewer overlay and the research-use notice (D133). Not shown to a role `imaging-analysis` is switched off for (D125).
+      summary: Get a stroke imaging analysis
+      description: One stroke imaging analysis with its provenance (model, version, license, runtime), its findings and findings card, the viewer overlay and the research-use notice (D133, D137). Not shown to a role `imaging-analysis` is switched off for (D125).
       x-permission: imaging-analyses:read
       x-audit:
         action: R
@@ -23270,6 +23291,19 @@ paths:
                     runtimeSeconds: 913
                     findings:
                       bleedVolumeMl: 0
+                    findingsCard:
+                      template: ct-bleed-1
+                      title: 'Shri AI Stroke Pathway: CT bleed'
+                      lines:
+                        - measure: bleed-volume
+                          label: Bleed volume
+                          valueMl: 0
+                          text: 'Bleed volume: 0.0 mL'
+                      largeVesselOcclusion: not-assessed
+                      limits:
+                        - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
+                      credits:
+                        - 'Bleed segmentation: TotalSegmentator, open source'
                     researchUseNotice: Research use only, not for diagnosis.
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -23354,6 +23388,19 @@ paths:
                     runtimeSeconds: 913
                     findings:
                       bleedVolumeMl: 0
+                    findingsCard:
+                      template: ct-bleed-1
+                      title: 'Shri AI Stroke Pathway: CT bleed'
+                      lines:
+                        - measure: bleed-volume
+                          label: Bleed volume
+                          valueMl: 0
+                          text: 'Bleed volume: 0.0 mL'
+                      largeVesselOcclusion: not-assessed
+                      limits:
+                        - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
+                      credits:
+                        - 'Bleed segmentation: TotalSegmentator, open source'
                     researchUseNotice: Research use only, not for diagnosis.
                     acknowledgedAt: '2026-12-18T17:31:00Z'
                     acknowledgedBy:
@@ -38337,6 +38384,111 @@ components:
           type: boolean
           description: 'Lab and imaging reports: true once a clinician has acknowledged it.'
           x-phi: none
+    CareGapRecordRef:
+      description: A chart record a care-gap result rests on (FHIR resource type and our ID).
+      type: object
+      required:
+        - resourceType
+        - resourceId
+      properties:
+        resourceType:
+          type: string
+          pattern: ^[A-Z][A-Za-z]{2,63}$
+          maxLength: 64
+          description: '`Condition`, `Observation`, `Procedure`, `Immunization`, `Encounter` or `Patient`.'
+          x-phi: none
+        resourceId:
+          $ref: '#/components/schemas/Id'
+          description: The record's ID.
+          x-phi: internal-id
+    GuidanceSource:
+      description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care. Matches the rules'' stored `source_text` and `source_citation`.'
+      type: object
+      required:
+        - text
+        - citation
+      properties:
+        text:
+          type: string
+          maxLength: 200
+          description: The source, for example "USPSTF 2021", "CDC/ACIP 2025", "NIH (NIDDK)" or "FDA label".
+          x-phi: none
+        citation:
+          type: string
+          maxLength: 300
+          description: The recommendation, schedule or label section and its date.
+          x-phi: none
+    CareGap:
+      description: One care-gap rule that applies to the patient, with its status (D99, D127), computed on read from `admin.care_gaps()` (#484).
+      type: object
+      required:
+        - ruleId
+        - title
+        - status
+        - statusReason
+        - evidence
+        - populationEvidence
+        - source
+        - reviewStatus
+      properties:
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
+          maxLength: 64
+          description: The rule's code, for example `diabetes-hba1c`, `diabetes-urine-acr`, `diabetes-eye-exam`, `diabetes-foot-exam`, `influenza-vaccine`.
+          x-phi: none
+        title:
+          type: string
+          maxLength: 200
+          description: The rule's name, for example "Diabetic foot exam".
+          x-phi: none
+        status:
+          type: string
+          enum:
+            - met
+            - due
+            - overdue
+            - unknown
+          description: '`met`, `due` (within 30 days of `nextDueDate`), `overdue` (after it, or never done) or `unknown` (a matching record without a readable date, or a chart without the age or sex the rule needs).'
+          x-phi: clinical
+        statusReason:
+          type: string
+          maxLength: 500
+          description: Why, in words.
+          x-phi: clinical
+        lastDoneDate:
+          $ref: '#/components/schemas/Date'
+          description: When it was last done; absent when never.
+          x-phi: clinical
+        nextDueDate:
+          $ref: '#/components/schemas/Date'
+          description: When it is next due; absent when it was never done.
+          x-phi: clinical
+        evidence:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/CareGapRecordRef'
+          description: The records that show it done (the latest first). Empty when never done.
+          x-phi: internal-id
+        populationEvidence:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/CareGapRecordRef'
+          description: The records that make the rule apply, for example the diabetes Condition. Empty for an age-only rule.
+          x-phi: internal-id
+        source:
+          $ref: '#/components/schemas/GuidanceSource'
+          description: The public-domain source the rule follows.
+          x-phi: none
+        reviewStatus:
+          type: string
+          enum:
+            - to-be-reviewed-by-a-clinician
+            - reviewed-by-a-clinician
+          description: Whether the clinical advisors have reviewed the rule (Q38). Screens label an unreviewed rule as such.
+          x-phi: none
     OverviewFlowsheet:
       description: 'Whether the stroke flowsheet card applies to this patient (#682, #635 W17).'
       type: object
@@ -38419,6 +38571,17 @@ components:
             $ref: '#/components/schemas/OverviewResult'
           description: The latest lab reports, imaging reports and imaging studies, the newest first.
           x-phi: clinical
+        careGaps:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/CareGap'
+          description: Open care gaps from the fixed rules (D127), as `listCareGaps` returns them, under its read rule.
+          x-phi: clinical
+        careGapsPartial:
+          type: boolean
+          description: True when some care-gap rules were not run because the caller may not read their inputs (`listCareGaps`' `partial`). Absent with `careGaps`.
+          x-phi: none
         strokeFlowsheet:
           $ref: '#/components/schemas/OverviewFlowsheet'
           x-phi: clinical
@@ -38437,6 +38600,7 @@ components:
               - trends-labs
               - visits
               - results
+              - care-gaps
               - stroke-flowsheet
           description: The parts left out because the role may not read them. Empty when nothing was left out.
           x-phi: none
@@ -41673,23 +41837,6 @@ components:
         - accepted
         - rejected
         - error
-    GuidanceSource:
-      description: 'The public-domain source a fixed clinical rule follows (D127): USPSTF, CDC/ACIP, NIH or an FDA drug label, each recorded in the license exceptions register. Never the ADA Standards of Care. Matches the rules'' stored `source_text` and `source_citation`.'
-      type: object
-      required:
-        - text
-        - citation
-      properties:
-        text:
-          type: string
-          maxLength: 200
-          description: The source, for example "USPSTF 2021", "CDC/ACIP 2025", "NIH (NIDDK)" or "FDA label".
-          x-phi: none
-        citation:
-          type: string
-          maxLength: 300
-          description: The recommendation, schedule or label section and its date.
-          x-phi: none
     SafetyAlert:
       description: One result of a safety check. The interaction kind is reserved for the drug-interaction database (Q13), not in the demo.
       type: object
@@ -43605,94 +43752,6 @@ components:
         nextCursor:
           $ref: '#/components/schemas/Cursor'
           description: Cursor for the next page. Absent on the last page.
-          x-phi: none
-    CareGapRecordRef:
-      description: A chart record a care-gap result rests on (FHIR resource type and our ID).
-      type: object
-      required:
-        - resourceType
-        - resourceId
-      properties:
-        resourceType:
-          type: string
-          pattern: ^[A-Z][A-Za-z]{2,63}$
-          maxLength: 64
-          description: '`Condition`, `Observation`, `Procedure`, `Immunization`, `Encounter` or `Patient`.'
-          x-phi: none
-        resourceId:
-          $ref: '#/components/schemas/Id'
-          description: The record's ID.
-          x-phi: internal-id
-    CareGap:
-      description: One care-gap rule that applies to the patient, with its status (D99, D127), computed on read from `admin.care_gaps()` (#484).
-      type: object
-      required:
-        - ruleId
-        - title
-        - status
-        - statusReason
-        - evidence
-        - populationEvidence
-        - source
-        - reviewStatus
-      properties:
-        ruleId:
-          type: string
-          pattern: ^[a-z0-9][a-z0-9-]{1,63}$
-          maxLength: 64
-          description: The rule's code, for example `diabetes-hba1c`, `diabetes-urine-acr`, `diabetes-eye-exam`, `diabetes-foot-exam`, `influenza-vaccine`.
-          x-phi: none
-        title:
-          type: string
-          maxLength: 200
-          description: The rule's name, for example "Diabetic foot exam".
-          x-phi: none
-        status:
-          type: string
-          enum:
-            - met
-            - due
-            - overdue
-            - unknown
-          description: '`met`, `due` (within 30 days of `nextDueDate`), `overdue` (after it, or never done) or `unknown` (a matching record without a readable date, or a chart without the age or sex the rule needs).'
-          x-phi: clinical
-        statusReason:
-          type: string
-          maxLength: 500
-          description: Why, in words.
-          x-phi: clinical
-        lastDoneDate:
-          $ref: '#/components/schemas/Date'
-          description: When it was last done; absent when never.
-          x-phi: clinical
-        nextDueDate:
-          $ref: '#/components/schemas/Date'
-          description: When it is next due; absent when it was never done.
-          x-phi: clinical
-        evidence:
-          type: array
-          maxItems: 20
-          items:
-            $ref: '#/components/schemas/CareGapRecordRef'
-          description: The records that show it done (the latest first). Empty when never done.
-          x-phi: internal-id
-        populationEvidence:
-          type: array
-          maxItems: 10
-          items:
-            $ref: '#/components/schemas/CareGapRecordRef'
-          description: The records that make the rule apply, for example the diabetes Condition. Empty for an age-only rule.
-          x-phi: internal-id
-        source:
-          $ref: '#/components/schemas/GuidanceSource'
-          description: The public-domain source the rule follows.
-          x-phi: none
-        reviewStatus:
-          type: string
-          enum:
-            - to-be-reviewed-by-a-clinician
-            - reviewed-by-a-clinician
-          description: Whether the clinical advisors have reviewed the rule (Q38). Screens label an unreviewed rule as such.
           x-phi: none
     CareGapList:
       description: 'The care-gap rules that apply to one patient, with their status (D127): `met` rules included, so the screen can show what is up to date.'
@@ -46190,7 +46249,7 @@ components:
           x-phi: none
         recordingConsentId:
           $ref: '#/components/schemas/Id'
-          description: 'Ambient mode only, and then required: the patient''s current consent for the same visit (`createRecordingConsent`). Missing, withdrawn or for another visit: `409 recording-consent-required`.'
+          description: 'Ambient mode only, and then required: the patient''s current consent for the same visit (`createRecordingConsent`). Missing, withdrawn or for another visit: `409 consent-required` with `consentType` `ambient-recording`.'
           x-phi: internal-id
     ChartSummaryCreate:
       description: 'Body to summarize a chart (inventory #111).'
@@ -47852,13 +47911,105 @@ components:
           description: The features to set, each at most once.
           x-phi: none
     ImagingAnalysisKind:
-      description: What a stroke CT analysis computes (D133).
+      description: What a stroke imaging analysis computes (D133 for CT, D137 for MRI).
       type: string
       enum:
         - bleed
         - perfusion
+        - ischemic
+    ImagingFindingsLine:
+      description: One measured value on a findings card.
+      type: object
+      additionalProperties: false
+      required:
+        - measure
+        - label
+        - valueMl
+        - text
+      properties:
+        measure:
+          type: string
+          enum:
+            - bleed-volume
+            - core-volume
+            - at-risk-volume
+            - lesion-volume
+          description: What was measured; the same value as in `findings`.
+          x-phi: none
+        label:
+          type: string
+          maxLength: 60
+          description: The template's label.
+          x-phi: none
+        valueMl:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5000
+          description: The measured volume in mL.
+          x-phi: clinical
+        text:
+          type: string
+          maxLength: 120
+          description: The line as shown, from the template, the volume to one decimal place.
+          x-phi: clinical
+    ImagingFindingsCard:
+      description: 'The findings card (#635 Stage 3): one fixed template per model, filled only with the values the model measured. Nothing is inferred, ranked or summarized, and no AI text is added; the screen shows the lines as they are, under the research-use notice (D133, D137).'
+      type: object
+      additionalProperties: false
+      required:
+        - template
+        - title
+        - lines
+        - largeVesselOcclusion
+        - limits
+        - credits
+      properties:
+        template:
+          type: string
+          enum:
+            - ct-bleed-1
+            - ct-perfusion-1
+            - mri-ischemic-1
+          description: The fixed template and its version; any change to a template's wording is a new version.
+          x-phi: none
+        title:
+          type: string
+          maxLength: 120
+          description: The card's title, from the template.
+          x-phi: none
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            $ref: '#/components/schemas/ImagingFindingsLine'
+          description: One line per measured value, in the template's order.
+          x-phi: clinical
+        largeVesselOcclusion:
+          type: string
+          enum:
+            - not-assessed
+          description: 'Always `not-assessed`: no angiography model exists (D133 keeps CT angiography a feasibility note). The screen shows "Large vessel occlusion: not assessed".'
+          x-phi: none
+        limits:
+          type: array
+          maxItems: 4
+          items:
+            type: string
+            maxLength: 300
+          description: The template's fixed statements of what the model may miss (for the bleed models, the limits the W12 validation found).
+          x-phi: none
+        credits:
+          type: array
+          maxItems: 3
+          items:
+            type: string
+            maxLength: 200
+          description: The credit lines shown with the model's output (for DeepISLES, "Lesion segmentation powered by DeepISLES, open source").
+          x-phi: none
     ImagingAnalysis:
-      description: 'A stroke CT analysis (D133): research use only, not for diagnosis.'
+      description: 'A stroke imaging analysis (D133, D137): research use only, not for diagnosis.'
       type: object
       required:
         - id
@@ -47970,6 +48121,17 @@ components:
               maximum: 5000
               description: At-risk tissue volume (perfusion).
               x-phi: clinical
+            lesionVolumeMl:
+              type: number
+              format: double
+              minimum: 0
+              maximum: 5000
+              description: Ischemic lesion volume (ischemic).
+              x-phi: clinical
+        findingsCard:
+          $ref: '#/components/schemas/ImagingFindingsCard'
+          description: The findings card; absent until it succeeds.
+          x-phi: clinical
         overlaySeriesUid:
           type: string
           maxLength: 64
@@ -48021,7 +48183,7 @@ components:
       properties:
         imagingStudyId:
           $ref: '#/components/schemas/Id'
-          description: The head CT study (D132).
+          description: 'The study: a head CT for `bleed` and `perfusion`, a brain MRI for `ischemic` (D132).'
           x-phi: internal-id
         kind:
           $ref: '#/components/schemas/ImagingAnalysisKind'

@@ -20,6 +20,8 @@ from app.core.deps import CurrentUser
 from app.core.errors import Forbidden
 from app.db.timeline import LabPoint
 
+from ...ai import care_gap_reader
+from ...ai.rule_lines import CareGap, CareGapList, GuidanceSource
 from ...history import schemas as history_schemas
 from ...medications import schemas as medication_schemas
 from .. import overview_api, overview_service
@@ -79,12 +81,21 @@ def lab(code: str, days_ago: int, value: str | None) -> LabPoint:
                     None, None, None, "H" if value else None, "final")
 
 
+def gap(rule: str, status: str) -> CareGap:
+    return CareGap(rule_id=rule, title=rule, status=status, status_reason="because",
+                   evidence=(), population_evidence=(),
+                   source=GuidanceSource(text="USPSTF 2021", citation="x"),
+                   review_status="to-be-reviewed-by-a-clinician")
+
+
 @dataclass
 class Chart:
     problems: list[history_schemas.Problem] = field(default_factory=list)
     medications: list[medication_schemas.Medication] = field(default_factory=list)
     vitals: list[Vital] = field(default_factory=list)
     labs: list[LabPoint] = field(default_factory=list)
+    gaps: tuple[CareGap, ...] = ()
+    partial: bool = False
     flowsheet: tuple[datetime, UUID] | None = None
     refuse: Exception | None = None
     calls: list[str] = field(default_factory=list)
@@ -137,6 +148,11 @@ class Chart:
             self.calls.append("results")
             return []
 
+        async def care_gaps(db: Any, user: CurrentUser, patient_id: UUID) -> CareGapList:
+            self.calls.append("care-gaps")
+            return CareGapList(patient_id=patient_id, evaluated_at=NOW, gaps=self.gaps,
+                               partial=self.partial)
+
         async def last_flowsheet(db: Any, user: CurrentUser, patient_id: UUID
                                  ) -> tuple[datetime, UUID] | None:
             self.calls.append("flowsheet")
@@ -145,7 +161,7 @@ class Chart:
         return overview_service.Parts(
             open_chart=open_chart, insurance=insurance, allergies=allergies, problems=problems,
             medications=medications, vitals=vitals, labs=labs, visits=visits, results=results,
-            last_flowsheet=last_flowsheet)
+            care_gaps=care_gaps, last_flowsheet=last_flowsheet)
 
 
 async def read(chart: Chart, user: CurrentUser) -> ov.PatientOverview:
@@ -172,6 +188,7 @@ async def test_every_part_with_every_permission_and_trends_in_order() -> None:
     assert [p.value for p in found.trends[4].points] == ["130", "110"]  # LDL's codes merged
     assert found.trends[5].points == []  # a text result can't be drawn
     assert found.insurance is not None and found.stroke_flowsheet is not None
+    assert found.care_gaps == [] and found.care_gaps_partial is False
 
 
 async def test_a_part_the_role_may_not_read_is_named_and_never_read() -> None:
@@ -179,7 +196,8 @@ async def test_a_part_the_role_may_not_read_is_named_and_never_read() -> None:
     found = await read(chart, asker("coverages:read"))
     assert found.insurance is not None and found.trends == []
     assert found.unavailable == ["allergies", "problems", "medications", "trends-vitals",
-                                 "trends-labs", "visits", "results", "stroke-flowsheet"]
+                                 "trends-labs", "visits", "results", "care-gaps",
+                                 "stroke-flowsheet"]
     assert chart.calls == ["open", "insurance"]
 
 
@@ -203,6 +221,29 @@ async def test_when_the_stroke_flowsheet_applies(problems: list[str], entry_days
                        asker("problems:read", "vitals:read"))
     assert found.stroke_flowsheet is not None and found.stroke_flowsheet.relevant is relevant
     assert found.stroke_flowsheet.last_entry_at == (entry[0] if entry else None)
+
+
+async def test_care_gaps_open_ones_only_and_partial_passes_through() -> None:
+    chart = Chart(gaps=(gap("a1c", "overdue"), gap("eye", "met"), gap("flu", "due"),
+                        gap("bp", "unknown")), partial=True)
+    found = await read(chart, asker("problems:read"))
+    assert [g.rule_id for g in found.care_gaps or []] == ["a1c", "flu"]
+    assert found.care_gaps_partial is True
+
+
+async def test_care_gaps_pass_through_whatever_records_they_rest_on(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Once the patient may be opened, the overview shows listCareGaps' answer as it is (D138)."""
+    gaps = (gap("a1c", "due"), gap("bp", "overdue"), gap("flu", "due"))
+
+    async def listed(db: Any, user: CurrentUser, patient_id: UUID) -> dict[str, Any]:
+        return CareGapList(patient_id=patient_id, evaluated_at=NOW, gaps=gaps,
+                           partial=False).model_dump(mode="json", by_alias=True)
+
+    monkeypatch.setattr(care_gap_reader, "list_care_gaps", listed)
+    found = await overview_api._care_gaps(cast(AsyncSession, None), asker("problems:read"),
+                                          PATIENT)
+    assert [g.rule_id for g in found.gaps] == ["a1c", "bp", "flu"] and found.partial is False
 
 
 async def test_medications_split_into_active_and_the_newest_past() -> None:

@@ -131,7 +131,7 @@ export const getListSlotsUrl = (params: ListSlotsParams,) => {
 }
 
 /**
- * Free times for a day at a facility (inventory #50): availability rules (local facility times) minus exceptions and booked appointments. Reference data: no patient data, audit category `none`. A facility the user is not assigned to gives `404 not-found`.
+ * Free times for a day at a facility (inventory #50): availability rules (local facility times) minus exceptions and booked appointments. Reference data: no patient data, audit category `none`. A user who holds `appointments:create` (the front desk and ADM) may name any active facility of their own clinic here (D138 (1a), `x-facility-scope: clinic`); anyone else, only their own facilities. Another clinic's facility is `404 not-found`, as always.
  * @summary List free slots
  */
 export const listSlots = async (params: ListSlotsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listSlotsResponse> => {
@@ -297,7 +297,7 @@ export const getBookAppointmentUrl = () => {
 }
 
 /**
- * Books an appointment, including a same-day add-on (inventory #51; DATA_OWNERSHIP §5.1). The provider's day is locked while booking and the database refuses overlaps, so a taken slot gives `409 booking-conflict`. Overbooking only where the appointment type allows it. Booking also queues an eligibility check (D15). The facility must be one of the user's, and the provider and location must belong to it.
+ * Books an appointment, including a same-day add-on (inventory #51; DATA_OWNERSHIP §5.1). The provider's day is locked while booking and the database refuses overlaps, so a taken slot gives `409 booking-conflict`. Overbooking only where the appointment type allows it. Booking also queues an eligibility check (D15). The facility may be any active facility of the user's own clinic (D138 (1a), `x-facility-scope: clinic`), under that facility's own booking rules (provider schedules, appointment types, overbooking); the provider and location must belong to it. Booking there makes the patient at that facility (D138 (1a)), and the booking's audit row names, in its reason, the facilities of the user who booked it. It never crosses clinics.
  * @summary Book an appointment
  */
 export const bookAppointment = async (appointmentCreate: AppointmentCreate,
@@ -1095,7 +1095,7 @@ export const getListBookableFacilitiesUrl = (params?: ListBookableFacilitiesPara
 }
 
 /**
- * The facilities a front-desk or clinical user may book at, with their time zones (new inventory row #236). Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
+ * The facilities the user may book at, with their time zones (new inventory row #236): every active facility of the user's clinic for a user who holds `appointments:create` (the front desk and ADM book at any of them, D138 (1a), `x-facility-scope: clinic`), otherwise the user's own facilities. Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
  * @summary List facilities for booking
  */
 export const listBookableFacilities = async (params?: ListBookableFacilitiesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listBookableFacilitiesResponse> => {
@@ -1175,7 +1175,7 @@ export const getListBookableLocationsUrl = (params?: ListBookableLocationsParams
 }
 
 /**
- * Rooms and sites of a facility, for booking and rooming (new inventory row #237). Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
+ * Rooms and sites of a facility, for booking and rooming (new inventory row #237). Without `facilityId`, the facilities the user may book at (as `listBookableFacilities`). A user who holds `appointments:create` (the front desk and ADM) may name any active facility of their own clinic here (D138 (1a), `x-facility-scope: clinic`); anyone else, only their own facilities. Another clinic's facility is `404 not-found`, as always. Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
  * @summary List rooms and sites for booking
  */
 export const listBookableLocations = async (params?: ListBookableLocationsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listBookableLocationsResponse> => {
@@ -1255,7 +1255,7 @@ export const getListBookableProvidersUrl = (params?: ListBookableProvidersParams
 }
 
 /**
- * Providers who can be booked, with the facilities they work at; bookable fields only, no NPI, licenses or contact details (new inventory row #238). Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
+ * Providers who can be booked, with the facilities they work at; bookable fields only, no NPI, licenses or contact details (new inventory row #238). Without `facilityId`, the facilities the user may book at (as `listBookableFacilities`). A user who holds `appointments:create` (the front desk and ADM) may name any active facility of their own clinic here (D138 (1a), `x-facility-scope: clinic`); anyone else, only their own facilities. Another clinic's facility is `404 not-found`, as always. Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
  * @summary List providers for booking
  */
 export const listBookableProviders = async (params?: ListBookableProvidersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listBookableProvidersResponse> => {
@@ -1408,7 +1408,7 @@ export const getRescheduleAppointmentUrl = (appointmentId: Id,) => {
 }
 
 /**
- * Moves a `booked` or `arrived` appointment (new inventory row #243; D61). In one transaction: the old appointment becomes `cancelled` with the given reason, a new one is booked under the same rules as `POST /appointments` (provider-day lock, overbooking only where the type allows it), and the new one carries `rescheduledFromId`, set by the server. A new date re-queues the eligibility check (D15). Returns the new appointment; the old one keeps its history. If the appointment is the revisit of a follow-up request (D98), the request stays `booked` and points at the new appointment, in the same transaction.
+ * Moves a `booked` or `arrived` appointment (new inventory row #243; D61). The appointment being moved must be at one of the user's own facilities; the new one may be at any active facility of the clinic, as for `bookAppointment` (D138 (1a), `x-facility-scope: clinic`). In one transaction: the old appointment becomes `cancelled` with the given reason, a new one is booked under the same rules as `POST /appointments` (provider-day lock, overbooking only where the type allows it), and the new one carries `rescheduledFromId`, set by the server. A new date re-queues the eligibility check (D15). Returns the new appointment; the old one keeps its history. If the appointment is the revisit of a follow-up request (D98), the request stays `booked` and points at the new appointment, in the same transaction.
  * @summary Reschedule an appointment
  */
 export const rescheduleAppointment = async (appointmentId: Id,
