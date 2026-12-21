@@ -37,6 +37,8 @@ export interface OverviewLines {
   medications: string[] | undefined
   visits: string[] | undefined
   results: string[] | undefined
+  /** Open care gaps (D127) with their due dates; `undefined` when the overview did not include them. */
+  careGaps: string[] | undefined
 }
 
 export function overviewLines(o: PatientOverview): OverviewLines {
@@ -47,6 +49,7 @@ export function overviewLines(o: PatientOverview): OverviewLines {
     medications: gone('medications') ? undefined : (o.medications?.active ?? []).map((m) => [conceptText(m.medication), m.dosageText].filter(Boolean).join(' ')),
     visits: gone('visits') ? undefined : (o.visits ?? []).map((v) => [formatDate(v.startedAt), v.types?.[0] ? conceptText(v.types[0]) : 'Visit'].join(' · ')),
     results: gone('results') ? undefined : (o.results ?? []).map((r) => `${r.title} ${formatDate(r.effectiveAt)}`),
+    careGaps: o.careGaps?.map((g) => (g.nextDueDate ? `${g.title} (${g.status === 'overdue' ? 'overdue since' : 'due'} ${formatDate(g.nextDueDate)})` : g.title)),
   }
 }
 

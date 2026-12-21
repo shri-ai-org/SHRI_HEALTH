@@ -48,6 +48,18 @@ describe('OverviewColumn (#635 Stage 2)', () => {
     expect(await axeViolations()).toEqual([])
   })
 
+  it('lists open care gaps with an overdue chip, and says when some checks were not run', async () => {
+    getPatientOverview.mockResolvedValue({ status: 200, data: { ...OVERVIEW, careGapsPartial: true, careGaps: [
+      { ruleId: 'r1', title: 'Diabetic eye exam', status: 'overdue', statusReason: 's', nextDueDate: '2026-10-01', evidence: [], populationEvidence: [], source: {}, reviewStatus: 'reviewed' },
+    ] } })
+    render(<OverviewColumn patientId="p1" />)
+    const card = await screen.findByRole('button', { name: /Care gaps/ })
+    expect(card.textContent).toContain('Overdue')
+    expect(card.textContent).toContain('Diabetic eye exam (overdue since')
+    fireEvent.click(card)
+    expect(screen.getByText(/Some checks were not run/)).toBeTruthy()
+  })
+
   it('says so on 403', async () => {
     getPatientOverview.mockRejectedValue(denied())
     render(<OverviewColumn patientId="p1" />)

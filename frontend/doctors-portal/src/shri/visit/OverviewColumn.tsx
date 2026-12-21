@@ -5,7 +5,7 @@
  * VITE_FEATURE_CONSULTATION_V2 (the page that mounts it).
  */
 import { Component, Suspense, useId, useState, type ReactNode } from 'react'
-import { Brain, ChevronDown, ChevronRight, ClipboardList, HeartPulse, History, ImageIcon, Lock, Pill as PillIcon, RotateCcw, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { Brain, ChevronDown, ChevronRight, ClipboardList, HeartPulse, History, ImageIcon, Lock, Pill as PillIcon, RotateCcw, Target, TriangleAlert, type LucideIcon } from 'lucide-react'
 
 import type { OverviewTrend } from '../../../../src/api/generated/model'
 import { formatDate } from '../../../shri-health/format'
@@ -84,6 +84,11 @@ function Overview({ patientId }: { patientId: string }) {
       <OverviewCard icon={ImageIcon} title="Results and imaging" line={summary(lines.results, 'No results yet')}
         right={(o.results ?? []).some((x) => x.critical && !x.acknowledged) ? <Chip tone="crit" word="Critical" /> : undefined}>
         <List items={lines.results} empty="No results yet." />
+      </OverviewCard>
+      <OverviewCard icon={Target} title="Care gaps" line={summary(lines.careGaps, 'No open care gaps')}
+        right={(o.careGaps ?? []).some((g) => g.status === 'overdue') ? <Chip tone="warn" word="Overdue" /> : undefined}>
+        <List items={lines.careGaps} empty="No open care gaps." />
+        {o.careGapsPartial && <p className="mt-[6px] text-[12px] text-sh-text-2">Some checks were not run because your role can’t read what they need.</p>}
       </OverviewCard>
       {o.strokeFlowsheet?.relevant && (
         <OverviewCard icon={Brain} title="Stroke flowsheet" line={o.strokeFlowsheet.lastEntryAt ? `Last entry ${formatDate(o.strokeFlowsheet.lastEntryAt)}` : 'No entries yet'} />
