@@ -41,7 +41,7 @@ describe('OverviewColumn (#635 Stage 2)', () => {
     expect(await screen.findByText('142/88 mmHg')).toBeTruthy()
     const problems = screen.getByRole('button', { name: /Problems/ })
     expect(problems.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.getByRole('button', { name: /Results and imaging/ }).textContent).toContain('Could not be loaded')
+    expect(screen.getByRole('button', { name: /Results and imaging/ }).textContent).toContain('Not available for your role')
     expect(screen.queryByRole('button', { name: /Stroke flowsheet/ })).toBeNull()
     fireEvent.click(problems)
     expect(problems.getAttribute('aria-expanded')).toBe('true')

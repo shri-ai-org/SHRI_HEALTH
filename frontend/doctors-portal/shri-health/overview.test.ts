@@ -24,7 +24,7 @@ describe('patient overview lines (#635 Stage 2)', () => {
     const lines = overviewLines(o)
     expect(lines.problems).toEqual(['Hypertension'])
     expect(lines.visits).toBeUndefined()
-    expect(summary(lines.visits, 'No past visits')).toBe('Could not be loaded')
+    expect(summary(lines.visits, 'No past visits')).toBe('Not available for your role')
   })
 
   it('summarizes the first two items, then a count', () => {
@@ -49,5 +49,12 @@ describe('patient overview lines (#635 Stage 2)', () => {
     expect(worsening(t('33914-3', '78', '71'))).toBe(true) // eGFR down
     expect(worsening(t('4548-4', '7.8', '7.8'))).toBe(false)
     expect(trendTitle(t('4548-4', '7.1', '7.8')).split('\n')[0]).toMatch(/2026: 7\.8 %$/)
+  })
+  it('says a part is not available for the role, care gaps included, rather than none', () => {
+    const o = { ...base, unavailable: ['care-gaps'], careGaps: [] } as PatientOverview
+    const lines = overviewLines(o)
+    expect(lines.careGaps).toBeUndefined()
+    expect(summary(lines.careGaps, 'No open care gaps')).toBe('Not available for your role')
+    expect(summary(overviewLines({ ...base, careGaps: [] }).careGaps, 'No open care gaps')).toBe('No open care gaps')
   })
 })

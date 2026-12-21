@@ -36,7 +36,7 @@ export function OverviewCard({ icon, title, line, right, defaultOpen = false, ch
 }
 
 function List({ items, empty }: { items: string[] | undefined; empty: string }) {
-  if (items === undefined) return <p className="text-sh-warn-fg">Could not be loaded. Reopen the patient to try again.</p>
+  if (items === undefined) return <p className="text-sh-text-2">Not available for your role.</p>
   if (items.length === 0) return <p className="text-sh-text-2">{empty}</p>
   return <ul className="flex flex-col">{items.map((x, i) => <li key={i} className="border-t border-sh-line py-[6px] first:border-t-0">{x}</li>)}</ul>
 }
@@ -63,10 +63,11 @@ function Overview({ patientId }: { patientId: string }) {
   const o = r.overview
   const lines = overviewLines(o)
   const past = o.medications?.past ?? []
+  const trendsHidden = o.unavailable.includes('trends-vitals') && o.unavailable.includes('trends-labs')
   return (
     <>
-      <OverviewCard icon={HeartPulse} title="Vitals and key labs" defaultOpen line={o.trends.map((t) => `${t.display} ${latest(t)}`).slice(0, 2).join(' · ')}>
-        {o.trends.length === 0 ? <p className="text-sh-text-2">No vitals or key labs on file yet.</p> : o.trends.map((t) => <TrendRow key={t.code} t={t} />)}
+      <OverviewCard icon={HeartPulse} title="Vitals and key labs" defaultOpen line={trendsHidden ? 'Not available for your role' : o.trends.map((t) => `${t.display} ${latest(t)}`).slice(0, 2).join(' · ')}>
+        {trendsHidden ? <p className="text-sh-text-2">Not available for your role.</p> : o.trends.length === 0 ? <p className="text-sh-text-2">No vitals or key labs on file yet.</p> : o.trends.map((t) => <TrendRow key={t.code} t={t} />)}
       </OverviewCard>
       <OverviewCard icon={ClipboardList} title="Problems" line={summary(lines.problems, 'None recorded')}>
         <List items={lines.problems} empty="No problems recorded." />

@@ -376,7 +376,10 @@ def mask_frames(sources: list[Any], bleed: Any, affine: Any) -> Any:
 
 
 def write_seg(series: Path, bleed: Any, affine: Any, model: str, path: Path) -> str:
-    """Writes the bleed as a binary DICOM Segmentation of the input series; returns its series UID."""
+    """Writes the bleed as an on/off DICOM Segmentation (8-bit, 0 or 255) of the input series;
+    returns its series UID. FRACTIONAL of type OCCUPANCY, not BINARY: the image store can't send
+    single frames of a 1-bit segmentation whose frames don't start on a byte, and the viewer loads
+    segmentations frame by frame (D132). Viewers read 0/255 occupancy as an ordinary outline."""
     import highdicom  # noqa: PLC0415
     import numpy
     import pydicom
@@ -390,8 +393,9 @@ def write_seg(series: Path, bleed: Any, affine: Any, model: str, path: Path) -> 
     meta = MODELS[model]
     seg = highdicom.seg.Segmentation(
         source_images=sources,
-        pixel_array=mask_frames(sources, bleed, affine),
-        segmentation_type=highdicom.seg.SegmentationTypeValues.BINARY,
+        pixel_array=mask_frames(sources, bleed, affine).astype(numpy.float32),
+        segmentation_type=highdicom.seg.SegmentationTypeValues.FRACTIONAL,
+        fractional_type=highdicom.seg.SegmentationFractionalTypeValues.OCCUPANCY,
         segment_descriptions=[highdicom.seg.SegmentDescription(
             segment_number=1,
             segment_label="Intracranial bleed (research use only)",

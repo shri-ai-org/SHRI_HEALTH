@@ -210,3 +210,32 @@ def test_a_left_over_store_address_fails_closed() -> None:
     with pytest.raises(InternalError):
         orthanc.assert_no_store_address([{"00081030": {"vr": "LO", "Value": ["orthanc:8042"]}}],
                                         "orthanc:8042")
+
+
+# ------------------------------------------------------------------ one whole file (#635 W7)
+def _instance(response: httpx.Response) -> bytes:
+    store = orthanc.HttpImageStore(SETTINGS, httpx.MockTransport(lambda request: response))
+    return asyncio.run(store.instance("2.25.1", "2.25.2", "2.25.3"))
+
+
+def test_one_instance_is_read_out_of_its_multipart_answer() -> None:
+    data = b"\x00" * 128 + b"DICM\r\n--not-the-mark\r\n\r\n\x10"
+    kind = {"content-type": 'multipart/related; type="application/dicom"; boundary=mark'}
+    part = b"--mark\r\nContent-Type: application/dicom\r\n\r\n" + data + b"\r\n"
+    assert _instance(httpx.Response(200, content=part + b"--mark--\r\n", headers=kind)) == data
+    for wrong in (httpx.Response(200, content=data, headers={"content-type": "application/dicom"}),
+                  httpx.Response(200, content=part, headers=kind),
+                  httpx.Response(200, content=part + part + b"--mark--\r\n", headers=kind),
+                  httpx.Response(500)):
+        with pytest.raises(ServiceUnavailable):
+            _instance(wrong)
+    with pytest.raises(NotFound):
+        _instance(httpx.Response(404))
+
+
+def test_an_instance_over_the_limit_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(orthanc, "MAX_INSTANCE_BYTES", 100)
+    kind = {"content-type": 'multipart/related; type="application/dicom"; boundary=mark'}
+    with pytest.raises(ServiceUnavailable):
+        _instance(httpx.Response(200, content=b"--mark\r\n\r\n" + b"x" * 200 + b"\r\n--mark--",
+                                 headers=kind))
