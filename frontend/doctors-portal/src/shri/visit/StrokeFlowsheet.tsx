@@ -441,7 +441,7 @@ function Warnings({ encounterId, warnings, mayAcknowledge }: { encounterId: stri
             <Pill
               variant="control"
               size="sm"
-              className="ml-auto shrink-0 whitespace-nowrap"
+              className="max-[1023px]:min-h-[44px] ml-auto shrink-0 whitespace-nowrap"
               disabled={busy === w.id}
               onClick={async () => {
                 setBusy(w.id)
@@ -653,7 +653,7 @@ function AiSummary({ encounterId }: { encounterId: string }) {
           {state.message}
         </p>
       )}
-      <Pill variant="control" size="md" icon={Sparkles} className="justify-center" disabled={state.kind === 'loading'} onClick={ask}>
+      <Pill variant="control" size="md" icon={Sparkles} className="max-[1023px]:min-h-[44px] justify-center" disabled={state.kind === 'loading'} onClick={ask}>
         {state.kind === 'loading' ? 'Summarizing…' : state.kind === 'summary' ? 'Summarize again' : 'Summarize the trend'}
       </Pill>
     </PanelSection>
