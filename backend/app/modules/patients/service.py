@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import binascii
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import date
 from typing import Literal
 from uuid import UUID
@@ -26,7 +27,7 @@ from app.core.errors import (
     field_error,
 )
 
-from . import schemas
+from . import schemas, typed_search
 from .matching import Person, possible_duplicates
 from .repository import PatientRepository, SqlPatientRepository, Versioned
 from .store import (
@@ -202,17 +203,63 @@ def related_changes(patch: schemas.RelatedPersonPatch) -> RelatedPersonChanges:
 
 
 # ---------------------------------------------------------------------------------- operations
-def check_search_criteria(c: schemas.SearchCriteria) -> None:
-    """API_STANDARDS §14.3: what was typed in a search box (``query``, D117), an exact
+def _enough(c: schemas.SearchCriteria) -> bool:
+    """API_STANDARDS §14.2: what was typed in a search box (``query``, D117), an exact
     identifier (MRN, driver's license, member ID or the full phone), or at least two of family
     name, given name and date of birth."""
-    if c.query and c.query.split():
-        return
-    if c.mrn or c.drivers_license_number or c.member_id or c.phone:
-        return
-    if sum(x is not None for x in (c.family, c.given, c.birth_date)) >= 2:
-        return
-    raise business_rule("body", "/criteria", "required")
+    return bool((c.query and c.query.split())
+                or c.mrn or c.drivers_license_number or c.member_id or c.phone
+                or sum(x is not None for x in (c.family, c.given, c.birth_date)) >= 2)
+
+
+def check_search_criteria(c: schemas.SearchCriteria) -> None:
+    if not _enough(c):
+        raise business_rule("body", "/criteria", "required")
+
+
+#: Near matches shown at most (Vimal, #635 W15).
+NEAR_LIMIT = 5
+
+
+async def search(db: AsyncSession, repo: PatientRepository, criteria: schemas.SearchCriteria, *,
+                 today: date, limit: int, offset: int
+                 ) -> tuple[list[schemas.PatientSummary], bool]:
+    """The patients that match, one more than ``limit`` when there is a next page, and whether
+    they are near matches instead (#635 W15).
+
+    What was typed may hold a date of birth and a full phone number (typed_search.read). A date
+    alone finds nobody: it isn't enough on its own (API_STANDARDS §14.2). When nobody matches as
+    typed, the first page holds the near ones, at most NEAR_LIMIT, the nearest first."""
+    if not criteria.query:
+        return await repo.search(db, criteria, limit=limit + 1, offset=offset), False
+    typed = typed_search.read(criteria.query, today)
+    if criteria.birth_date is not None:  # given apart, and typed too: both must hold
+        if typed.birth_dates and criteria.birth_date not in typed.birth_dates:
+            return [], False
+        typed = replace(typed, birth_dates=(criteria.birth_date,))
+    if criteria.phone is not None:
+        if typed.phone not in (None, criteria.phone):
+            return [], False
+        typed = replace(typed, phone=criteria.phone)
+    exact = criteria.model_copy(update={
+        "query": " ".join(typed.words) or None, "phone": typed.phone,
+        "birth_date": typed.birth_dates[0] if typed.birth_dates else None})
+    if not _enough(exact):
+        return [], False
+    found = await repo.search(db, exact, limit=limit + 1, offset=offset,
+                              birth_dates=typed.birth_dates)
+    only_typed = not (criteria.family or criteria.given or criteria.mrn or criteria.member_id
+                      or criteria.drivers_license_number)
+    if found or offset or not typed.words or not only_typed:
+        return found, False
+    near = []
+    candidates = await repo.near(db, typed.words, include_inactive=criteria.include_inactive)
+    for patient_id, who in candidates.items():
+        away = typed_search.slips(typed, who)
+        if away is not None:
+            near.append((away, who.names, str(patient_id), patient_id))
+    nearest = [patient_id for *_, patient_id in sorted(near)[:min(NEAR_LIMIT, limit)]]
+    return (await repo.summaries(db, nearest), True) if nearest else ([], False)
 
 
 async def create_registered(db: AsyncSession, repo: PatientRepository, store: FhirStore,
