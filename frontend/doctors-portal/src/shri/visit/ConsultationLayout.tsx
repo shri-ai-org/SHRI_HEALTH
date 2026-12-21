@@ -8,7 +8,7 @@
 import { Component, Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import type { OverviewInsurance, WrapUpChecklist } from '../../../../src/api/generated/model'
+import type { OverviewInsurance, Slot, WrapUpChecklist } from '../../../../src/api/generated/model'
 import { clinicNow } from '../../../shri-health/format'
 import { readOverview } from '../../../shri-health/overview'
 import type { WorkspaceAccess } from '../../../shri-health/visitWorkspace'
@@ -17,6 +17,7 @@ import { nextState, type VisitAction, type VisitState } from '../../../shri-heal
 import { VideoVisitPanel } from '../telehealth/VideoVisitPanel'
 import { cardId } from '../../../shri-health/beforeSigning'
 import { BeforeSigningBar } from './BeforeSigningBar'
+import { FollowUpCard } from './FollowUpCard'
 import { OverviewColumn } from './OverviewColumn'
 import { PatientBar } from './PatientBar'
 
@@ -27,6 +28,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [checklist, setChecklist] = useState<WrapUpChecklist | null>(null)
+  const [followUp, setFollowUp] = useState<Slot | undefined>()
   const unavailable = unavailableReason(ws)
 
   async function onAction(action: VisitAction) {
@@ -39,7 +41,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
         : action === 'wrap-up'
           ? await wrapUpVisit(encounterId)
           : action === 'sign'
-            ? await signAndFinishVisit(encounterId, ws.draftNote?.id)
+            ? await signAndFinishVisit(encounterId, ws.draftNote?.id, followUp ? { startAt: followUp.startAt } : undefined)
             : { ok: false as const, message: '' }
     setBusy(false)
     if (!result.ok) return setNotice(result.message)
@@ -88,6 +90,8 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
             <VideoVisitPanel appointmentId={ws.appointment.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
           )}
           <div id={cardId('note')} tabIndex={-1} className="outline-none">{visit}</div>
+          {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
+          {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} />}
           {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} />}
         </div>
       </div>
