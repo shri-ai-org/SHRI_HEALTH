@@ -77,6 +77,8 @@ def _visit(chart: PortalChart, status: str = "waiting") -> tuple[UUID, UUID]:
         WHERE a.subject_patient_id = :p
           AND NOT EXISTS (SELECT 1 FROM admin.video_visit v WHERE v.appointment_id = a.id)
         ORDER BY a.start LIMIT 1""", p=chart.a)[0]
+    _sql("UPDATE admin.appointment_type SET is_telehealth = true WHERE id = "
+         "(SELECT ext_appointment_type_id FROM clinical.appointment WHERE id = :a)", a=appointment)
     staff = _sql("SELECT id FROM admin.app_user WHERE tenant_id = :t LIMIT 1", t=clinic)[0][0]
     visit = uuid.uuid4()
     ended = status == "ended"
@@ -122,6 +124,10 @@ def test_another_patient_never_learns_the_visit_exists(
     refused = _join(video_app, portal_chart, portal_chart.b, appointment)
     assert refused.status_code == 404
     assert _join(video_app, portal_chart, portal_chart.a, uuid.uuid4()).status_code == 404
+    _sql("UPDATE admin.appointment_type SET is_telehealth = false WHERE id = "
+         "(SELECT ext_appointment_type_id FROM clinical.appointment WHERE id = :a)", a=appointment)
+    office = _join(video_app, portal_chart, portal_chart.a, appointment)
+    assert office.status_code == 404  # not a telehealth appointment: nothing to join
 
 
 def test_no_session_no_visit_an_ended_visit_and_no_configuration_are_refused(
