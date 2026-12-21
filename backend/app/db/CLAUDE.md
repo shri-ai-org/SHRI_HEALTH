@@ -67,7 +67,7 @@ schema changes, never for serving a request.
 `shri_app`, `shri_integration` and `shri_fhir_reader` also have `USAGE` (never `CREATE`) on
 schema `public`, where the rule functions that every trigger calls live (migration 0003). The
 database image revokes all access to `public` from PUBLIC, so without it no write could fire
-its triggers. `public.shri_qualified_table(text)` (0049) is the one rule function not left to
+its triggers. `public.shri_qualified_table(text)` (0051) is the one rule function not left to
 PUBLIC: only `shri_app`, `shri_integration` and `shri_portal` (and its owner, `shri_migrator`)
 may execute it, exactly the roles that write a table whose touch or frozen-child trigger calls
 it. A grant of writes on such a table to another role needs `EXECUTE` too, in the same
@@ -119,7 +119,11 @@ No identifier other than the MR from `admin.next_mrn()` may use the practice's M
 `create_consent` makes the patient's earlier active consent of the same kind `inactive` in the
 same transaction, so the latest one of a kind is the one in force. A `procedure` consent
 (#635 W9, migration 0046) is the exception: each planned procedure has its own, so a second one
-never ends the first.
+never ends the first. An `ambient-recording` consent may name the visit it covers
+(`ConsentIn.encounter_id`, `consent.ext_encounter_id`, a same-patient key, migration 0050; no
+other kind names one, `InvalidInput` at `encounterId`), and a recording
+(`admin.audio_recording`) is refused when its consent is a withdrawal (provision `deny`) or
+covers another visit (`shri_audio_consent_check`); a consent with no visit covers any.
 
 Every resource row a helper writes records `created_by_user_id` (a new row) and
 `updated_by_user_id` from `app.current_user_id`. Times the helpers set themselves (Provenance
@@ -377,8 +381,15 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   contract's `homeFacilityId`: the facility the patient was registered at, an active facility
   of the patient's own clinic (a clinic-carrying key). `create_patient` takes it as
   `PatientIn.home_facility_id` and refuses another clinic's, a closed or an unknown facility
-  (`InvalidInput` at `homeFacilityId`); which facility is the registration service's rule. It
-  is set once; there is no change path. 0047 backfilled every existing patient, clinic by
+  (`InvalidInput` at `homeFacilityId`); which facility is the registration service's rule.
+  **The lock (migration 0049):** once set, it never changes directly (`shri_home_facility_guard`,
+  P0001 `patient_home_facility_locked`); the one way to move a patient is
+  `fhir_store.move_home_facility(db, patient_id, facility_id, reason, *, if_version)`, which
+  calls `admin.move_patient_home_facility()` (SECURITY DEFINER, `shri_app` only: the request's
+  clinic and active staff user, another active facility of that clinic, a reason of 1 to 500
+  characters) and writes the Provenance with the reason. Each move is an
+  `admin.patient_home_facility_move` row (who, from, to, when, why), insert-only, read-only for
+  `shri_app`. Who may move a patient is the caller's rule. 0047 backfilled every existing patient, clinic by
   clinic: the facility of the earliest visit or appointment (not entered-in-error, with a
   facility), else the clinic's busiest active facility, then the first created. Core's D138
   check (`CHART_ACCESS_BY_FACILITY`) reads it; the demo seed sets `FACILITY_A` for every patient.
@@ -820,7 +831,7 @@ rerun, for a full-size table).
   database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, only `shri_migrator` able to create in our four
-  schemas, every trigger and definer function pinned to `pg_catalog, pg_temp` (0049), and the
+  schemas, every trigger and definer function pinned to `pg_catalog, pg_temp` (0051), and the
   patient count. Each prints PASS or FAIL, and the exit status is 1 if any fails. The URL is
   `SERVER_CHECK_DATABASE_URL`, never printed. A laptop built with another pgvector fails that
   line by design.
@@ -964,7 +975,7 @@ fill, 87 days before the demo day), not a kind.
 - Every trigger function and every `SECURITY DEFINER` function sets `search_path =
   pg_catalog, pg_temp` and names every table, and every one of our functions, with its schema
   (`public.shri_changed_columns`, `public.digest`); a table a trigger gets by bare name in its
-  arguments goes through `public.shri_qualified_table()` (migration 0049).
+  arguments goes through `public.shri_qualified_table()` (migration 0051).
   `tests/test_search_path_pin.py` and `server_check` fail otherwise, with no exceptions.
 - Schema changes only through a new Alembic revision; never edit `sql_0001/`/`sql_0002/`.
 - Regenerate `sql/*.sql` from the models (`python -m app.db.tools.gen_db_rules`) before writing

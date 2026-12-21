@@ -136,6 +136,9 @@ class PatientCreate(Closed):
     address: Address | None = None
     employer: Employer | None = None
     general_practitioner_id: UUID | None = None  # a provider from GET /booking/providers
+    #: The facility the patient is registered at (D138 (1a)): one of the user's; omitted, the
+    #: user's only facility (service.home_facility).
+    home_facility_id: UUID | None = None
     identifiers: Annotated[list[PatientIdentifierCreate], Field(max_length=10)] = []
     duplicate_check: Literal["default", "override"] = "default"
     duplicate_override_reason: Annotated[str, _text(500)] | None = None
@@ -180,6 +183,7 @@ class Patient(Out):
     address: Address | None = None
     employer: Employer | None = None
     general_practitioner_id: UUID | None = None
+    home_facility_id: UUID | None = None  # D138 (1a); read-only, set at registration
     identifiers: list[PatientIdentifier] = []
     preferred_pharmacy: PharmacyRef | None = None
     #: The current consent of each kind recorded (D120; patients.yaml PatientConsent).
@@ -224,6 +228,8 @@ class PatientSummary(Out):
 
 class PatientSummaryList(Out):
     items: list[PatientSummary]
+    #: True when nobody matched as typed and these are near spellings (#635 W15).
+    close_matches: bool | None = None
     next_cursor: str | None = None
 
 

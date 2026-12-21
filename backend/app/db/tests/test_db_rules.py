@@ -583,6 +583,51 @@ def test_audio_requires_ambient_recording_consent(db: Session) -> None:
     db.flush()
 
 
+def _recording_consent(db: Session, pt: Any, **kw: Any) -> Any:
+    consent = M["consent"](status="active", scope_system=systems.CONSENT_SCOPE,
+                           scope_code="patient-privacy", patient_id=pt.id, date_time=b.NOW,
+                           ext_kind="ambient-recording", ext_signature_method="verbal", **kw)
+    db.add(consent)
+    db.flush()
+    return consent
+
+
+def test_no_recording_on_a_withdrawal_or_another_visits_consent(db: Session) -> None:
+    """0052: a recording's consent must permit it and, when it names a visit, be that visit's.
+    A consent with no visit covers any (every consent written before 0052)."""
+    ctx = b.practice(db)
+    pt = b.patient(db)
+    visit, other = b.encounter(db, pt, ctx), b.encounter(db, pt, ctx)
+    withdrawn = _recording_consent(db, pt, provision_type="deny")
+    with fails(db, "P0001", message="consent that permits it, for this visit"):
+        db.add(M["audio_recording"](encounter_id=visit.id, patient_id=pt.id,
+                                    consent_id=withdrawn.id, mode="ambient"))
+        db.flush()
+    for_other = _recording_consent(db, pt, provision_type="permit", ext_encounter_id=other.id)
+    with fails(db, "P0001", message="consent that permits it, for this visit"):
+        db.add(M["audio_recording"](encounter_id=visit.id, patient_id=pt.id,
+                                    consent_id=for_other.id, mode="ambient"))
+        db.flush()
+    for consent in (for_other, _recording_consent(db, pt, provision_type="permit")):
+        db.add(M["audio_recording"](encounter_id=other.id, patient_id=pt.id,
+                                    consent_id=consent.id, mode="ambient"))
+        db.flush()
+
+
+def test_only_a_recording_consent_names_a_visit_of_its_own_patient(db: Session) -> None:
+    ctx = b.practice(db)
+    pt, someone = b.patient(db), b.patient(db, "Okafor", "Ada")
+    visit = b.encounter(db, pt, ctx)
+    with fails(db, "23514", "ck_consent_visit_for_recording_only"):
+        db.add(M["consent"](status="active", scope_system=systems.CONSENT_SCOPE,
+                            scope_code="treatment", patient_id=pt.id, date_time=b.NOW,
+                            ext_kind="treatment", ext_signature_method="electronic",
+                            ext_encounter_id=visit.id))
+        db.flush()
+    with fails(db, "23503", "fk_consent_ext_encounter_id_same_patient"):
+        _recording_consent(db, someone, ext_encounter_id=visit.id)
+
+
 def test_ai_generated_rows_need_an_accepted_suggestion(db: Session) -> None:
     pt = b.patient(db)
     with fails(db, "P0001", message="needs an accepted or edited ai_suggestion"):

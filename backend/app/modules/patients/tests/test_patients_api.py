@@ -13,7 +13,9 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.deps import DEV_USERS
+from app.core.deps import DEV_USERS, FACILITY_A, FACILITY_B
+from app.core.errors import NotFound, ValidationFailed
+from app.modules.patients import service
 
 from .conftest import new_patient
 from .fakes import MRN_SYSTEM, World
@@ -147,6 +149,61 @@ def test_search_from_one_typed_letter(as_user: Client) -> None:
         assert created["id"] in [i["id"] for i in response.json()["items"]], typed
     missing = as_user("fd").post("/api/v1/patients/search", json={"criteria": {"query": "kaia zz"}})
     assert missing.status_code == 200 and missing.json()["items"] == []
+
+
+def _typed(as_user: Client, query: str, **criteria: Any) -> dict[str, Any]:
+    response = as_user("fd").post("/api/v1/patients/search",
+                                  json={"criteria": {"query": query, **criteria}})
+    assert response.status_code == 200, (query, response.text)
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def test_a_slip_finds_near_patients_and_says_so(as_user: Client) -> None:
+    """#635 W15. The exact match comes first and alone: near ones only when there is none."""
+    created = register(as_user)
+    family = created["name"]["family"]
+    assert "closeMatches" not in _typed(as_user, family)
+    swapped = family[0] + family[2] + family[1] + family[3:]
+    near = _typed(as_user, f"{swapped} 3/14/1990")
+    assert [i["id"] for i in near["items"]] == [created["id"]] and near["closeMatches"] is True
+    assert "nextCursor" not in near
+    nobody = _typed(as_user, "Zzyzxqqq")
+    assert nobody["items"] == [] and "closeMatches" not in nobody
+
+
+def test_a_typed_date_or_phone_narrows_the_name(as_user: Client) -> None:
+    created = register(as_user)
+    family = created["name"]["family"]
+    exact = _typed(as_user, f"{family} 3/14/90")
+    assert [i["id"] for i in exact["items"]] == [created["id"]] and "closeMatches" not in exact
+    slip = _typed(as_user, f"{family} 3/15/1990")  # one digit off: near, beside the name
+    assert [i["id"] for i in slip["items"]] == [created["id"]] and slip["closeMatches"] is True
+    assert _typed(as_user, f"{family} 6/2/1975")["items"] == []
+    apart = _typed(as_user, f"{family} 3/14/1990", birthDate="1990-03-15")
+    assert apart["items"] == []  # the two dates disagree
+
+
+def test_a_date_alone_finds_nobody_and_a_whole_phone_is_exact(as_user: Client) -> None:
+    created = register(as_user)
+    for typed in ("3/14/1990", "3/15/1990"):
+        found = _typed(as_user, typed)
+        assert found["items"] == [] and "closeMatches" not in found
+    number = created["phones"][0]["number"][2:]
+    spaced = f"({number[:3]}) {number[3:6]}-{number[6:]}"
+    assert [i["id"] for i in _typed(as_user, spaced)["items"]] == [created["id"]]
+    other = number[:-1] + str((int(number[-1]) + 1) % 10)
+    assert _typed(as_user, other)["items"] == []  # a slip alone is never near anybody
+
+
+def test_near_matches_are_five_at_most_and_have_no_next_page(as_user: Client) -> None:
+    for n in range(7):
+        register(as_user, name={"family": "Castellanos", "given": [f"Ana{n}"]},
+                 duplicateCheck="override", duplicateOverrideReason="Test patients.")
+    near = _typed(as_user, "Castelanos")
+    assert len(near["items"]) == 5 and near["closeMatches"] is True and "nextCursor" not in near
+    assert as_user("fd").post("/api/v1/patients/search", json={
+        "criteria": {"query": "Castelanos"}, "limit": 2}).json().get("nextCursor") is None
 
 
 def test_a_typed_search_needs_a_letter_and_patients_search(as_user: Client) -> None:
@@ -403,3 +460,43 @@ def test_the_primary_provider_must_be_this_clinics(as_user: Client, world: World
                                headers={"If-Match": '"1"', **MERGE_PATCH}).status_code == 403
     other = as_user("md-b").patch(path, json=change, headers={"If-Match": '"1"', **MERGE_PATCH})
     assert other.status_code in (403, 404)
+
+
+# --- D138 (1a): the home facility at registration ---------------------------------------
+
+def test_register_records_the_users_only_facility_as_home(as_user: Client) -> None:
+    created = as_user("fd").post("/api/v1/patients", json=new_patient())
+    assert created.status_code == 201, created.text
+    assert created.json()["homeFacilityId"] == str(FACILITY_A)
+
+
+def test_register_takes_a_named_facility_of_the_user(as_user: Client) -> None:
+    created = as_user("fd").post("/api/v1/patients",
+                                 json=new_patient(homeFacilityId=str(FACILITY_A)))
+    assert created.status_code == 201, created.text
+    assert created.json()["homeFacilityId"] == str(FACILITY_A)
+
+
+def test_register_refuses_a_facility_that_is_not_the_users(as_user: Client) -> None:
+    refused = as_user("fd").post("/api/v1/patients",
+                                 json=new_patient(homeFacilityId=str(FACILITY_B)))
+    assert refused.status_code == 404, refused.text
+
+
+def test_register_with_home_facility_needs_patients_create(as_user: Client) -> None:
+    refused = as_user("none").post("/api/v1/patients",
+                                   json=new_patient(homeFacilityId=str(FACILITY_A)))
+    assert refused.status_code == 403, refused.text
+
+
+def test_home_facility_rule() -> None:
+    both = frozenset({FACILITY_A, FACILITY_B})
+    assert service.home_facility(both, FACILITY_B) == FACILITY_B
+    assert service.home_facility(frozenset({FACILITY_A}), None) == FACILITY_A
+    assert service.home_facility(frozenset(), None) is None
+    assert service.home_facility(both, None, required=False) is None
+    with pytest.raises(ValidationFailed) as several:
+        service.home_facility(both, None)
+    assert several.value.extensions["errors"][0]["pointer"] == "/homeFacilityId"
+    with pytest.raises(NotFound):
+        service.home_facility(frozenset({FACILITY_A}), FACILITY_B)

@@ -76,7 +76,7 @@ def test_a_service_role_or_public_able_to_create_in_a_named_schema_fails(
 ])
 def test_a_trigger_or_definer_function_not_pinned_fails(admin_engine: Engine,
                                                          probe: str) -> None:
-    """0049: every trigger and definer function runs with search_path pg_catalog, pg_temp."""
+    """0051: every trigger and definer function runs with search_path pg_catalog, pg_temp."""
     name = "every trigger and definer function pins search_path to pg_catalog, pg_temp"
     with admin_engine.connect() as conn, conn.begin() as tx:
         assert name not in {c.name for c, v in sc.run(conn, sc.checks(0)) if v != c.expected}

@@ -30,6 +30,7 @@ CREATE TRIGGER trg_observation_guard BEFORE UPDATE ON clinical.observation FOR E
 CREATE TRIGGER trg_order_batch_fixed BEFORE UPDATE ON admin.order_batch FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('order_set_id', 'patient_id', 'encounter_id', 'created_at');
 CREATE TRIGGER trg_order_batch_guard BEFORE UPDATE ON admin.order_batch FOR EACH ROW EXECUTE FUNCTION shri_order_batch_guard();
 CREATE TRIGGER trg_order_batch_order_guard BEFORE INSERT ON admin.order_batch_order FOR EACH ROW EXECUTE FUNCTION shri_order_batch_order_guard();
+CREATE TRIGGER trg_patient_home_facility BEFORE UPDATE OF ext_home_facility_id ON clinical.patient FOR EACH ROW EXECUTE FUNCTION shri_home_facility_guard();
 CREATE TRIGGER trg_patient_merge_guard BEFORE UPDATE ON admin.patient_merge FOR EACH ROW EXECUTE FUNCTION shri_patient_merge_guard();
 CREATE TRIGGER trg_portal_account_fixed BEFORE UPDATE ON admin.portal_account FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('keycloak_user_id', 'patient_id', 'sign_in_method');
 CREATE TRIGGER trg_portal_change_request_fixed BEFORE UPDATE ON admin.portal_change_request FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('patient_id', 'changes', 'note');
