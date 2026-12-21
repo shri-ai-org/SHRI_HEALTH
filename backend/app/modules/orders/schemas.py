@@ -267,3 +267,20 @@ class OrderSetItem(Out):
 
 class OrderSet(OrderSetSummary):
     items: list[OrderSetItem]
+
+
+# --------------------------------------------------------- one search (#635 W2, contract #733)
+OrderableKind = Literal["laboratory", "imaging", "referral", "nurse-communication", "order-set"]
+
+
+class Orderable(Out):
+    kind: OrderableKind
+    id: UUID | None = None  # absent for a referral, which ``code`` names (#733)
+    display: str
+    code: str | None = None
+    category: str | None = None
+
+
+class OrderableList(Out):
+    items: list[Orderable]
+    next_cursor: str | None = None

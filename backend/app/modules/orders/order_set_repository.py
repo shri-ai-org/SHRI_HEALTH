@@ -93,3 +93,31 @@ class SqlOrderSetRepository:
             instruction=r.instruction, display=str(r.display)[:200],
             default_priority=r.default_priority, default_reason=r.default_reason,
             selected_by_default=bool(r.selected_by_default)) for r in rows]
+
+
+@dataclass(frozen=True)
+class TemplateRow:
+    """A nurse-communication template: an item of a visible order set (#733)."""
+    id: UUID
+    display: str
+
+
+# One row per distinct instruction: the first item by set name, then sequence.
+_TEMPLATES = text(f"""
+SELECT DISTINCT ON (lower(i.instruction)) i.id,
+       coalesce(nullif(i.display, ''), i.instruction) AS display
+FROM admin.order_set_item i JOIN admin.order_set s ON s.id = i.order_set_id
+WHERE {_VISIBLE} AND i.kind = 'nurse-communication' AND i.instruction IS NOT NULL
+  AND (coalesce(i.display, '') ~* ('(^|[^[:alnum:]])' || CAST(:word AS text))
+       OR i.instruction ~* ('(^|[^[:alnum:]])' || CAST(:word AS text)))
+ORDER BY lower(i.instruction), s.name, i.sequence, i.id
+LIMIT :limit
+""")  # noqa: S608 (a constant of this module; the values are bound)
+
+
+class SqlTemplateReads:
+    async def templates(self, db: AsyncSession, user_id: UUID, *, query: str, limit: int
+                        ) -> list[TemplateRow]:
+        rows = (await db.execute(_TEMPLATES, {"user": user_id, "word": escape_regex(query),
+                                              "limit": limit})).all()
+        return [TemplateRow(id=r.id, display=str(r.display)[:200]) for r in rows]
