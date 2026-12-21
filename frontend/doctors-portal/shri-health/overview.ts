@@ -30,14 +30,14 @@ export function conceptText(c: CodeableConcept | undefined): string {
   return c?.text ?? c?.codings?.find((x) => x.display)?.display ?? c?.codings?.[0]?.code ?? 'Unnamed'
 }
 
-/** One line per card while it is closed; `undefined` when the server could not read that part. */
+/** One line per card while it is closed; `undefined` for a part in `unavailable`: the role may not read it. */
 export interface OverviewLines {
   allergies: string[] | undefined
   problems: string[] | undefined
   medications: string[] | undefined
   visits: string[] | undefined
   results: string[] | undefined
-  /** Open care gaps (D127) with their due dates. */
+  /** Open care gaps (D127) with their due dates; `undefined` when the role may not read them. */
   careGaps: string[] | undefined
 }
 
@@ -49,13 +49,13 @@ export function overviewLines(o: PatientOverview): OverviewLines {
     medications: gone('medications') ? undefined : (o.medications?.active ?? []).map((m) => [conceptText(m.medication), m.dosageText].filter(Boolean).join(' ')),
     visits: gone('visits') ? undefined : (o.visits ?? []).map((v) => [formatDate(v.startedAt), v.types?.[0] ? conceptText(v.types[0]) : 'Visit'].join(' · ')),
     results: gone('results') ? undefined : (o.results ?? []).map((r) => `${r.title} ${formatDate(r.effectiveAt)}`),
-    careGaps: (o.careGaps ?? []).map((g) => (g.nextDueDate ? `${g.title} (${g.status === 'overdue' ? 'overdue since' : 'due'} ${formatDate(g.nextDueDate)})` : g.title)),
+    careGaps: gone('care-gaps') ? undefined : (o.careGaps ?? []).map((g) => (g.nextDueDate ? `${g.title} (${g.status === 'overdue' ? 'overdue since' : 'due'} ${formatDate(g.nextDueDate)})` : g.title)),
   }
 }
 
 /** The closed-card summary: the first items, then "+N". */
 export function summary(items: string[] | undefined, empty: string, max = 2): string {
-  if (items === undefined) return 'Could not be loaded'
+  if (items === undefined) return 'Not available for your role'
   if (items.length === 0) return empty
   const head = items.slice(0, max).join(', ')
   return items.length > max ? `${head}, +${items.length - max}` : head
