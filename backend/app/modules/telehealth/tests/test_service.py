@@ -136,7 +136,8 @@ def test_a_checked_in_appointment_is_not_checked_in_again() -> None:
 
 
 @pytest.mark.parametrize("telehealth,status", [(False, "booked"), (True, "cancelled"),
-                                               (True, "checked-out")])
+                                               (True, "checked-out"), (True, "fulfilled"),
+                                               (True, "noshow"), (True, "entered-in-error")])
 def test_only_an_open_telehealth_appointment_starts(telehealth: bool, status: str) -> None:
     fake = Fake()
     appointment = fake.appointment_(telehealth=telehealth, status=status)
@@ -144,7 +145,7 @@ def test_only_an_open_telehealth_appointment_starts(telehealth: bool, status: st
                                      check_in=fake.check_in,
                                      start_consultation=fake.start_consultation))
     assert isinstance(refused, Conflict) and refused.code == "invalid-state-transition"
-    assert fake.visits == {} and fake.checked_in == []
+    assert fake.visits == {} and fake.checked_in == []  # refused before check-in is tried
 
 
 def test_starting_refuses_another_facility_an_unknown_appointment_and_a_restricted_chart(

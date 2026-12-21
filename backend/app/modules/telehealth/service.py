@@ -28,7 +28,8 @@ CheckIn = Callable[[AsyncSession, CurrentUser, UUID], Awaitable[UUID]]
 StartConsultation = Callable[[AsyncSession, CurrentUser, UUID], Awaitable[None]]
 """``startConsultation`` without committing (#719), which also requires the telehealth consent."""
 
-NOT_STARTABLE = frozenset({"cancelled", "checked-out", "noshow", "entered-in-error"})
+# A checked-out appointment is stored with the FHIR status ``fulfilled`` (Vimal, #743).
+NOT_STARTABLE = frozenset({"cancelled", "fulfilled", "checked-out", "noshow", "entered-in-error"})
 
 
 def etag(version: int) -> str:
