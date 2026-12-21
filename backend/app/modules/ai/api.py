@@ -1307,6 +1307,13 @@ from .history_api import router as _history_router  # noqa: E402
 
 router.include_router(_history_router)
 
+# Stroke CT analyses (#635 W7, D133): core has `imaging-analyses:read|create` and the switch
+# (#654), Anand's table is in (#680), the imaging module is mounted (#630) and core's run_after
+# collects finished jobs. Research use only, not for diagnosis.
+from .imaging_routes import router as _imaging_router  # noqa: E402
+
+router.include_router(_imaging_router)
+
 
 # ------------------------------------------------------------- ambient drafting (#635 Stage 2)
 @router.post("/ai/recording-consents", operation_id="createRecordingConsent",

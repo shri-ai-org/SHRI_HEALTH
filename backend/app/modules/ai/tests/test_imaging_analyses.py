@@ -138,8 +138,19 @@ class World:
         self.named: list[UUID] = []
         self.operations: dict[UUID, Operation] = {}
         self.restricted = self.switched_off = False
+        self.armed: list[tuple[timedelta, Any, str, Any]] = []  # core's run_after, in order
         monkeypatch.setattr(ia, "create_operation", self._create)
         monkeypatch.setattr(ia, "finish_operation", self._finish)
+        monkeypatch.setattr(ia, "run_after", self._arm)
+
+    def _arm(self, db: Any, when: timedelta, work: Any, *, name: str, audit: Any) -> None:
+        self.armed.append((when, work, name, audit))
+
+    def look(self) -> timedelta:
+        """Runs the next armed look, as core would after the commit, in a new session."""
+        when, work, _, _ = self.armed.pop(0)
+        asyncio.run(work(Session()))
+        return when
 
     async def _create(self, db: Any, kind: str) -> Operation:
         at = datetime.now(UTC)
@@ -288,6 +299,54 @@ def test_a_run_that_fails_is_never_no_bleed(world: World, result: dict[str, Any]
     assert ended.status == "failed" and ended.error is not None
 
 
+def test_a_finished_job_is_collected_without_a_reader(world: World) -> None:
+    world.run()
+    row = world.only()
+    ((when, _, name, audit),) = world.armed
+    assert when == ia.COLLECT_AFTER[0] and name == "imaging-analysis.collect"
+    assert (audit.action, audit.category, audit.entity_type, audit.entity_id,
+            audit.patient_id) == ("update", "ai", "ImagingAnalysis", row.id,
+                                  world.study.patient_id)
+    assert world.look() == ia.COLLECT_AFTER[0] and world.only().status == "queued"
+    os.rename(world.root / "in" / str(row.id), world.root / "work" / str(row.id))
+    assert world.look() == ia.COLLECT_AFTER[1] and world.only().status == "running"
+    world.runner_finishes(row.id, {"status": "done", "volumeMl": 4.0})
+    assert world.look() == ia.COLLECT_EVERY and world.only().status == "succeeded"
+    # Stored in the look's own transaction (core commits it); the folder goes on the next look.
+    assert (world.root / "out" / str(row.id)).exists()
+    world.look()
+    assert not (world.root / "out" / str(row.id)).exists() and world.armed == []
+    assert world.get(row.id).status == "succeeded"
+
+
+def test_the_looks_stop_after_a_while_and_a_reader_still_collects(world: World) -> None:
+    world.run()
+    row = world.only()
+    world.look()
+    world.table.rows[row.id] = replace(
+        world.only(), requested_at=datetime.now(UTC) - ia.COLLECT_FOR - timedelta(seconds=1))
+    world.look()
+    assert world.armed == [] and world.only().status == "queued"
+    world.runner_finishes(row.id, {"status": "done", "volumeMl": 4.0})
+    assert world.get(row.id).status == "succeeded"
+    assert not (world.root / "out" / str(row.id)).exists()
+
+
+def test_a_look_after_a_reader_stored_it_only_clears(world: World) -> None:
+    world.run()
+    row = world.only()
+    world.runner_finishes(row.id, {"status": "done", "volumeMl": 4.0})
+    done = world.get(row.id)
+    world.look()
+    assert world.only() == done and world.armed == []
+
+
+def test_no_look_for_a_result_computed_ahead_of_time(world: World) -> None:
+    world.table.ahead[world.study.id, "bleed"] = READY
+    world.run(container=False)
+    assert world.armed == []
+
+
 def test_a_lost_job_is_interrupted_but_not_at_once(world: World) -> None:
     world.run()
     row = world.only()
@@ -303,7 +362,7 @@ def test_the_image_store_going_down(world: World) -> None:
     world.store.down = True
     operation = world.run()
     assert operation.status == "failed" and world.only().status == "failed"
-    assert list((world.root / "in").iterdir()) == []
+    assert list((world.root / "in").iterdir()) == [] and world.armed == []  # nothing to look for
 
     world.store.down = False
     world.table.rows.clear()

@@ -2,10 +2,9 @@
 operation_id is the contract's operationId; the permission (`require`) is the first dependency,
 then the per-role switch `imaging-analysis` (D125).
 
-**Not mounted yet.** This file is imported only once core knows `imaging-analyses:read|create` and
-the `imaging-analysis` switch (Thulasi, #654), the analysis table exists (Anand) and the imaging
-module is mounted (#630); `require()` refuses an unknown permission at import. The tests add them
-for themselves. ``parts`` is the one dependency they replace."""
+Mounted by the AI router (api.py). ``parts`` is the one dependency the tests replace: Anand's
+analysis table (#680), the imaging module's study check and image store (#630), the job folder
+shared with ``shri-imaging-ai`` (#642; none: 503) and the clinic's ``imaging-analysis`` switch."""
 
 from __future__ import annotations
 
@@ -19,17 +18,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit as core_audit
 from app.core.deps import CurrentUser, require, tenant_db
-from app.core.errors import ServiceUnavailable
 from app.core.long_running import accepted
 from app.core.role_features import require_feature
+from app.db.models.enums import AIFeature
 
+from ..imaging import api as imaging_api
+from ..imaging import service as imaging_service
+from ..imaging.orthanc import ImageStore
+from ..imaging.repository import StudyRow
 from . import imaging_analyses as service
+from .imaging_analyses_repository import SqlAnalysisRepository
+from .imaging_jobs import configured_jobs
 from .imaging_schemas import (
     ImagingAnalysis,
     ImagingAnalysisCreate,
     ImagingAnalysisList,
     as_contract,
 )
+from .repository import SqlAIRepository
+from .service import ensure_enabled
 
 router = APIRouter(tags=["ai"])
 
@@ -38,9 +45,20 @@ ANALYSIS = ANALYSES + "/{imagingAnalysisId}"
 SWITCH = "imaging-analysis"
 
 
-def parts() -> service.Parts:
-    """Until the analysis table exists there is nothing to run on."""
-    raise ServiceUnavailable("Stroke CT analysis is not available on this server")
+def parts(store: Annotated[ImageStore, Depends(imaging_api.image_store)]) -> service.Parts:
+    """The image store answers 503 where it isn't configured; the job folder, by ``create``."""
+    check = imaging_api.chart_check()
+    studies = imaging_api.repository()
+
+    async def study_of(db: AsyncSession, user: CurrentUser, study_id: UUID
+                       ) -> StudyRow:
+        return await imaging_service.visible_study(db, studies, check, user, study_id)
+
+    async def enabled(db: AsyncSession) -> None:
+        await ensure_enabled(db, SqlAIRepository(), AIFeature.IMAGING_ANALYSIS)
+
+    return service.Parts(analyses=SqlAnalysisRepository(), study_of=study_of, check=check,
+                         store=store, jobs=configured_jobs(), enabled=enabled)
 
 
 def audit_patients() -> Callable[[Request, Iterable[UUID]], None]:

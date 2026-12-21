@@ -10,12 +10,10 @@ a head CT series of the right sort (409). Then the job's images are copied from 
 the container's folder and the operation stays open.
 
 **Finishing one** (``collect``) happens outside that request: the runner publishes its result and
-whoever looks first stores it, so a restart of the API loses nothing. A failed, interrupted or
+whoever looks first stores it, so a restart of the API loses nothing. ``watch`` looks without a
+reader, through core's ``run_after`` (Thulasi's answer to 7733017509): soon, then once a minute
+until ``COLLECT_FOR``; a reader of the analysis also collects it. A failed, interrupted or
 malformed job is a failed analysis with a plain reason, never "no bleed".
-
-**Waiting for:** Anand's analysis table and helpers (``AnalysisRepository`` is what they must do)
-and a way to collect without a reader (asked of Thulasi on #85). The routes (imaging_routes.py)
-are not mounted until then.
 """
 
 from __future__ import annotations
@@ -33,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import CurrentUser
 from app.core.errors import Conflict, NotFound, ServiceUnavailable
 from app.core.long_running import Operation, create_operation, finish_operation, problem_body
+from app.core.run_after import Audited, run_after
 
 from ..imaging import dicom
 from ..imaging.orthanc import ImageStore
@@ -58,6 +57,13 @@ INTERRUPTED = "The analysis was interrupted. Please run it again."
 #: A row is committed a moment before its job is shown to the runner; only after this long does a
 #: missing job mean that it was lost.
 LOST_AFTER = timedelta(minutes=2)
+#: When ``watch`` looks for the result: soon, then once a minute. The runner does one job at a
+#: time and stops each after 10 minutes (infra/imaging-ai/README.md), so a job may wait behind
+#: another; after ``COLLECT_FOR`` only a reader collects it.
+COLLECT_AFTER = (timedelta(seconds=20), timedelta(seconds=40))
+COLLECT_EVERY = timedelta(seconds=60)
+COLLECT_FOR = timedelta(minutes=30)
+COLLECT_NAME = "imaging-analysis.collect"
 
 Status = Literal["queued", "running", "succeeded", "failed"]
 
@@ -171,7 +177,9 @@ async def create(db: AsyncSession, parts: Parts, user: CurrentUser, study_id: UU
             for sop_uid in series.instance_uids:
                 data = await parts.store.instance(study.store_study_uid, series.uid, sop_uid)
                 await asyncio.to_thread(add, data)
-            # Committed before the runner can see the job, so its result always has a row.
+            # Committed before the runner can see the job, so its result always has a row; the
+            # watch starts only if this commit does.
+            watch(db, parts, row.id, study.patient_id)
             await db.commit()
     except (ServiceUnavailable, NotFound, JobsUnavailable, OSError):
         log.warning("A stroke CT job could not be prepared")
@@ -183,9 +191,12 @@ async def create(db: AsyncSession, parts: Parts, user: CurrentUser, study_id: UU
 
 
 # ---------------------------------------------------------------------------------- finishing
-async def collect(db: AsyncSession, parts: Parts, analysis: Analysis) -> Analysis:
+async def collect(db: AsyncSession, parts: Parts, analysis: Analysis, *, commit: bool = True
+                  ) -> Analysis:
     """Brings a queued or running analysis up to date with its job, storing a finished result
-    once (under the row's lock). A result computed ahead of time never gets here."""
+    once (under the row's lock). A result computed ahead of time never gets here. With
+    ``commit=False`` (``watch``: core commits the work) the job folder is left for the next look,
+    which clears it once the result is committed."""
     if analysis.status not in ("queued", "running") or parts.jobs is None:
         return analysis
     state = await asyncio.to_thread(parts.jobs.status, analysis.id)
@@ -198,7 +209,8 @@ async def collect(db: AsyncSession, parts: Parts, analysis: Analysis) -> Analysi
         return locked or analysis  # someone else stored it first
     if state == "running":
         await parts.analyses.set_running(db, analysis.id)
-        await db.commit()
+        if commit:
+            await db.commit()
         return await parts.analyses.get(db, analysis.id) or analysis
     result = await _result(parts.jobs, parts.store, locked) if state == "finished" else \
         failed_result(INTERRUPTED)
@@ -212,9 +224,39 @@ async def collect(db: AsyncSession, parts: Parts, analysis: Analysis) -> Analysi
                 "service-unavailable", result.failure_reason or FAILED))
     except Conflict:
         log.info("A stroke CT operation had already ended")  # timed out or cancelled meanwhile
+    if not commit:
+        return stored
     await db.commit()
     await asyncio.to_thread(parts.jobs.clear, analysis.id)  # only once the result is kept
     return stored
+
+
+def watch(db: AsyncSession, parts: Parts, analysis_id: UUID, patient_id: UUID, looks: int = 0
+          ) -> None:
+    """Looks for the job's result after the caller's transaction commits (core's run_after,
+    audited as ``ai``). Each look arms the next, in its own transaction."""
+    delay = COLLECT_AFTER[looks] if looks < len(COLLECT_AFTER) else COLLECT_EVERY
+
+    async def look(session: AsyncSession) -> None:
+        await _look(session, parts, analysis_id, patient_id, looks)
+
+    run_after(db, delay, look, name=COLLECT_NAME,
+              audit=Audited("update", "ai", "ImagingAnalysis", analysis_id, patient_id))
+
+
+async def _look(db: AsyncSession, parts: Parts, analysis_id: UUID, patient_id: UUID,
+                looks: int) -> None:
+    found = await parts.analyses.get(db, analysis_id)
+    if found is None or parts.jobs is None:
+        return
+    if found.status not in ("queued", "running"):
+        # Stored by an earlier look or a reader, and committed: its job folder can go.
+        await asyncio.to_thread(parts.jobs.clear, analysis_id)
+        return
+    now = await collect(db, parts, found, commit=False)
+    if now.status not in ("queued", "running") or (
+            datetime.now(UTC) - found.requested_at < COLLECT_FOR):
+        watch(db, parts, analysis_id, patient_id, looks + 1)  # stored: one more look clears it
 
 
 async def _result(jobs: ImagingJobs, store: ImageStore, analysis: Analysis) -> JobResult:
