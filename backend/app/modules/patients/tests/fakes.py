@@ -294,6 +294,7 @@ class FakeRepository:
             restricted=bool(found.labels & {"R", "V"}), active=d.active,
             merged_into_id=found.merged_into_id,
             general_practitioner_id=found.general_practitioner_id,
+            home_facility_id=d.home_facility_id,
             preferred_pharmacy=schemas.PharmacyRef(
                 id=found.pharmacy_id, name=self.world.pharmacies[found.pharmacy_id][0],
                 address=schemas.PharmacyAddress(city="Springfield", state="IL"))

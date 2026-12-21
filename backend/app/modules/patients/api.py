@@ -90,7 +90,7 @@ async def register_patient(
     if body.duplicate_check == "override" and body.duplicate_override_reason:
         audit.detail(request, "create", body.duplicate_override_reason)  # the override's reason
     created = await service.register(
-        db, repo, store, body, today=datetime.now(UTC).date(),
+        db, repo, store, body, today=datetime.now(UTC).date(), facilities=user.facility_ids,
         name_patient=lambda patient_id: audit.patients(request, [patient_id]),
         write_consents=lambda patient_id: insurance.write_registration_consents(
             db, insurance_repo, store, patient_id, body.consents))
