@@ -38,8 +38,9 @@ class Join:
 
 
 def new_room() -> str:
-    """A random room name: 32 URL-safe characters, unrelated to the patient or any of our IDs."""
-    return secrets.token_urlsafe(24)
+    """A random room name: 128 bits as 32 lowercase hex characters (the table's check, 0048),
+    unrelated to the patient or any of our IDs."""
+    return secrets.token_hex(16)
 
 
 def configured(settings: Settings) -> bool:

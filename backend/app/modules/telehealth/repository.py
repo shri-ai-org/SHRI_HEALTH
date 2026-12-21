@@ -1,7 +1,7 @@
 """Video visits' storage (D134; #635 W1): the Protocol the service uses.
 
-The table (``clinical.video_visit``) is Anand's migration 0048 (asked on #85, 7884654718); the
-SQL repository below follows its agreed columns. Rows carry only opaque IDs, the random room
+The table (``admin.video_visit``) is Anand's migration 0048 (asked on #85, 7884654718); the
+SQL repository below follows its columns and column grants. Rows carry only opaque IDs, the random room
 name, states and times; no patient data.
 """
 
@@ -60,7 +60,7 @@ class VideoVisitRepository(Protocol):
                   ) -> VideoVisitRow: ...
 
 
-# ------------------------------------------------------------------- SQL (clinical.video_visit)
+# ------------------------------------------------------------------- SQL (admin.video_visit)
 # Columns as agreed for migration 0048 (#85, 7884654718; Anand, 7902634014). The API role
 # (shri_app) selects, inserts and updates; never deletes. RLS keeps every row in the clinic.
 _APPOINTMENT = text("""
@@ -76,21 +76,27 @@ WHERE a.id = :id
 
 _COLUMNS = """
 v.id, v.appointment_id, v.encounter_id, v.patient_id, a.ext_facility_id AS facility_id,
-v.room_name, v.status, v.started_at, v.started_by, su.display_name AS started_by_name,
-v.patient_joined_at, v.ended_at, v.ended_by, eu.display_name AS ended_by_name, v.version
+v.room_name, v.status, v.started_at, v.started_by_user_id AS started_by,
+su.display_name AS started_by_name, v.patient_joined_at, v.ended_at,
+v.ended_by_user_id AS ended_by, eu.display_name AS ended_by_name, v.version
 """
 _FROM = """
-FROM clinical.video_visit v
+FROM admin.video_visit v
 JOIN clinical.appointment a ON a.id = v.appointment_id
-JOIN admin.app_user su ON su.id = v.started_by
-LEFT JOIN admin.app_user eu ON eu.id = v.ended_by
+JOIN admin.app_user su ON su.id = v.started_by_user_id
+LEFT JOIN admin.app_user eu ON eu.id = v.ended_by_user_id
 """
 
 
-# The portal's role (shri_portal, D93) never reads admin.app_user: no staff names there.
-_PORTAL_COLUMNS = _COLUMNS.replace("su.display_name", "NULL").replace("eu.display_name", "NULL")
+# The portal's role (shri_portal, D93) reads neither admin.app_user nor the staff columns (its
+# column grant, 0048): no staff IDs or names on that path, which only joins.
+_PORTAL_COLUMNS = (_COLUMNS
+                   .replace("v.started_by_user_id AS", "NULL::uuid AS")
+                   .replace("su.display_name", "NULL")
+                   .replace("v.ended_by_user_id AS", "NULL::uuid AS")
+                   .replace("eu.display_name", "NULL"))
 _PORTAL_FROM = """
-FROM clinical.video_visit v
+FROM admin.video_visit v
 JOIN clinical.appointment a ON a.id = v.appointment_id
 """
 
@@ -113,7 +119,7 @@ def _row(r: RowMapping) -> VideoVisitRow:
 
 
 class SqlVideoVisitRepository:
-    """``clinical.video_visit`` through the caller's tenant session (RLS forced)."""
+    """``admin.video_visit`` through the caller's tenant session (RLS forced)."""
 
     staff = True
 
@@ -141,32 +147,31 @@ class SqlVideoVisitRepository:
                      room_name: str, user_id: UUID) -> VideoVisitRow:
         new_id = uuid4()
         await db.execute(text("""
-            INSERT INTO clinical.video_visit
+            INSERT INTO admin.video_visit
                 (id, tenant_id, appointment_id, encounter_id, patient_id, room_name, status,
-                 started_at, started_by, version)
+                 started_at, started_by_user_id, created_by_user_id)
             VALUES (:id, NULLIF(current_setting('app.current_tenant_id', true), '')::uuid,
-                    :appointment, :encounter, :patient, :room, 'waiting', now(), :user, 1)
+                    :appointment, :encounter, :patient, :room, 'waiting', now(), :user, :user)
         """), {"id": new_id, "appointment": appointment.id, "encounter": encounter_id,
                "patient": appointment.patient_id, "room": room_name, "user": user_id})
         return await self._must(db, new_id)
 
     async def patient_joined(self, db: AsyncSession, video_visit_id: UUID) -> VideoVisitRow:
         await db.execute(text("""
-            UPDATE clinical.video_visit
-               SET status = 'in-progress',
-                   patient_joined_at = coalesce(patient_joined_at, now()),
-                   version = version + CASE WHEN patient_joined_at IS NULL THEN 1 ELSE 0 END
-             WHERE id = :id AND status <> 'ended'
-        """), {"id": video_visit_id})
+            UPDATE admin.video_visit
+               SET status = 'in-progress', patient_joined_at = now()
+             WHERE id = :id AND status = 'waiting' AND patient_joined_at IS NULL
+        """), {"id": video_visit_id})  # the first join only; the database bumps the version
         return await self._must(db, video_visit_id)
 
     async def end(self, db: AsyncSession, video_visit_id: UUID, user_id: UUID
                   ) -> VideoVisitRow:
         await db.execute(text("""
-            UPDATE clinical.video_visit
-               SET status = 'ended', ended_at = now(), ended_by = :user, version = version + 1
+            UPDATE admin.video_visit
+               SET status = 'ended', ended_at = now(), ended_by_user_id = :user,
+                   updated_by_user_id = :user
              WHERE id = :id AND status <> 'ended'
-        """), {"id": video_visit_id, "user": user_id})
+        """), {"id": video_visit_id, "user": user_id})  # the database bumps the version
         return await self._must(db, video_visit_id)
 
     async def _must(self, db: AsyncSession, video_visit_id: UUID) -> VideoVisitRow:

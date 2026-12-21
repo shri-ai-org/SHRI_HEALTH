@@ -90,3 +90,9 @@ def test_who_starts_joins_and_the_patient_permission() -> None:
         assert not roles_allow([role], "video-visits:join")
     assert "portal-video-visits:join" in PATIENT_PERMISSIONS
     assert not roles_allow(["MD"], "portal-video-visits:join")
+
+
+def test_room_names_are_random_hex_the_table_accepts() -> None:
+    rooms = {new_room() for _ in range(50)}
+    assert len(rooms) == 50
+    assert all(re.fullmatch(r"[0-9a-f]{32}", room) for room in rooms)  # 0048's check

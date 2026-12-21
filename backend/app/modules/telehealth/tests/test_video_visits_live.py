@@ -63,7 +63,7 @@ def _start(client: Any, appointment: str, user: str = "md") -> Any:
 
 
 def _visits(practice: Practice, appointment: str) -> int:  # noqa: F811
-    return int(_sql(practice, "SELECT count(*) FROM clinical.video_visit "
+    return int(_sql(practice, "SELECT count(*) FROM admin.video_visit "
                     "WHERE appointment_id = :a", a=appointment)[0][0])
 
 
