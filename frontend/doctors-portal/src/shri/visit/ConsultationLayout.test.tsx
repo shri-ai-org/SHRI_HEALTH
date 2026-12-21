@@ -25,6 +25,7 @@ vi.mock('../logic/asrStream', async () => {
 const draftWithAi = vi.fn()
 vi.mock('../../../shri-health/clinical', () => ({ useClinical: { getState: () => ({ draftWithAi }) } }))
 vi.mock('../../../../src/api/generated/endpoints/ai/ai', () => ({ createRecordingConsent: (...a: unknown[]) => createRecordingConsent(...a) }))
+vi.mock('./DiagnosesCard', () => ({ DiagnosesCard: () => <section aria-label="Diagnoses card" /> }))
 vi.mock('../telehealth/VideoVisitPanel', () => ({ VideoVisitPanel: ({ appointmentId }: { appointmentId: string }) => <section aria-label="Video visit">{appointmentId}</section> }))
 
 // jsdom has no ResizeObserver or matchMedia, which the dialog reads (its size, reduced motion).

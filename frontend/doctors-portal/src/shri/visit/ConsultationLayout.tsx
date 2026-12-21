@@ -21,6 +21,7 @@ import { useClinical } from '../../../shri-health/clinical'
 import { useStreamingDictation } from '../logic/asrStream'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { BeforeSigningBar } from './BeforeSigningBar'
+import { DiagnosesCard } from './DiagnosesCard'
 import { FollowUpCard } from './FollowUpCard'
 import { OverviewColumn } from './OverviewColumn'
 import { PatientBar } from './PatientBar'
@@ -143,6 +144,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
             <VideoVisitPanel appointmentId={ws.appointment.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
           )}
           <div id={cardId('note')} tabIndex={-1} className="outline-none">{visit}</div>
+          {access.visit && <DiagnosesCard encounterId={encounterId} />}
           {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
           {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} />}
           {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} />}
