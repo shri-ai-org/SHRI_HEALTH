@@ -18,7 +18,7 @@ import type { Timestamp } from './timestamp';
 import type { VideoVisitJoinRole } from './videoVisitJoinRole';
 
 /**
- * What the video client needs to join one room (D134). Never cached, never logged.
+ * What the video client needs to join one room (D134). Never cached; never in our URLs or logs.
  */
 export interface VideoVisitJoin {
   /**
@@ -32,7 +32,7 @@ export interface VideoVisitJoin {
      */
   roomName: string;
   /**
-     * Valid for this room only, for 2 minutes. Never logged and never in a URL.
+     * Valid for this room only, for 2 minutes. Never in our URLs or logs.
      * @maxLength 4096
      */
   token: string;

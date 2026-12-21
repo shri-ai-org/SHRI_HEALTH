@@ -72,12 +72,12 @@ def test_it_needs_the_url(monkeypatch: pytest.MonkeyPatch) -> None:
     assert sc.main([]) == 2
 
 
-IMAGES = "real images on the history patients' reports (D131; patient:count)"
+IMAGES = "real images on the demo patients' reports (D131; patient:count)"
 
 
 def test_the_image_line_expects_the_demo_manifests_counts() -> None:
     [line] = [c for c in sc.demo_checks(dt.date(2026, 12, 15)) if c.name == IMAGES]
-    assert line.expected == "2:6 3:1 4:2 5:2 6:1 7:6" and "SHRI_SEED_IMAGES" in line.fix
+    assert line.expected == "2:6 3:1 4:2 5:2 6:1 7:6 22:3" and "SHRI_SEED_IMAGES" in line.fix
     assert not line.passes("2:0 3:1 4:1 5:0 6:0 7:0")      # the synthetic test folder's
 
 

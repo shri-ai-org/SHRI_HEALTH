@@ -1,18 +1,20 @@
 """Request and response shapes of the clinician visit workspace (#635 W17;
 contracts/openapi/modules/encounters.yaml): getVisitWorkspace, startConsultation,
-wrapUpEncounter, signAndFinishEncounter and bookFollowUp."""
+wrapUpEncounter, signAndFinishEncounter, bookFollowUp and listFollowUpSlots."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, Field, StringConstraints
 
 from ..history.schemas import Allergy, Problem
+from ..medications.schemas import Prescription
+from ..orders.schemas import Order
 from ..patients.schemas import PatientSummary
-from ..scheduling.schemas import Appointment
+from ..scheduling.schemas import Appointment, Slot
 from . import notes_schemas as ns
 from .schemas import Closed, Encounter, FollowUpRequest, Out
 
@@ -79,9 +81,30 @@ class FollowUpBooked(Out):
     follow_up: FollowUpRequest
 
 
+IntervalUnit = Literal["day", "week", "month"]
+
+
+class FollowUpSlotList(Out):
+    target_date: date
+    time_zone: str
+    provider_id: UUID
+    facility_id: UUID
+    items: list[Slot]
+    next_cursor: str | None = None
+
+
+class SignAndFinishItem(Closed):
+    id: UUID
+    version: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+
+
 class SignAndFinish(Closed):
     note_id: UUID
     follow_up: FollowUpBooking | None = None
+    #: #635 Stage 2: this visit's drafts, signed and sent with the note in the same transaction
+    #: (the medications and orders services' ``sign_and_send_for_visit``, #714).
+    prescriptions: Annotated[list[SignAndFinishItem], Field(max_length=20)] | None = None
+    orders: Annotated[list[SignAndFinishItem], Field(max_length=50)] | None = None
 
 
 class NextPatient(Out):
@@ -94,3 +117,6 @@ class SignAndFinishResult(Out):
     note: ns.Note
     follow_up: FollowUpRequest | None = None
     next_patient: NextPatient | None = None
+    #: What was signed in this transaction; absent when none were given.
+    prescriptions: list[Prescription] | None = None
+    orders: list[Order] | None = None

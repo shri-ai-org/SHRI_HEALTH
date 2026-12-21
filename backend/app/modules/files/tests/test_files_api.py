@@ -424,16 +424,16 @@ def test_purposes_not_built_yet_are_denied(as_user: Client, world: World,
 
 
 def test_a_dicom_file_for_an_imaging_import() -> None:
-    """D132 (#629's `dicom-import`): one `application/dicom` file up to 512 MiB, whose content
-    is checked by the "DICM" after its 128-byte preamble; it has no download link."""
+    """D132 (#629's `dicom-import`): one `application/dicom` file up to 100 MiB (#683), whose
+    content is checked by the "DICM" after its 128-byte preamble; it has no download link."""
     def rule(**kw: Any) -> list[dict[str, str]]:
         body = schemas.UploadUrlRequest(**{"purpose": "dicom-import",
                                            "content_type": "application/dicom",
-                                           "size_bytes": 512 * 1024 * 1024, "sha256": "0" * 64,
+                                           "size_bytes": 100 * 1024 * 1024, "sha256": "0" * 64,
                                            **kw})
         return service.upload_rule_errors(body)
     assert rule() == []
-    assert rule(size_bytes=512 * 1024 * 1024 + 1) == [
+    assert rule(size_bytes=100 * 1024 * 1024 + 1) == [
         {"in": "body", "pointer": "/sizeBytes", "code": "out-of-range"}]
     assert rule(content_type="image/png") == [
         {"in": "body", "pointer": "/contentType", "code": "not-allowed-value"}]

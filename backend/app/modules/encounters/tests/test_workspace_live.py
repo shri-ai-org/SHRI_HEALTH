@@ -12,9 +12,17 @@ import pytest
 
 from app.core.deps import CurrentUser
 from app.db.tests.conftest import TEST_DATABASE_URL
+from app.modules.eligibility.tests.test_eligibility_live import _in_clinic
 from app.modules.scheduling.tests.conftest import Practice, local
 from app.modules.scheduling.tests.test_check_in_live import _sql, checked_in_visit
 
+from .. import workspace_api
+from .. import workspace_schemas as ws
+from .. import workspace_service as wservice
+from ..api import chart_check, facility_rooms, repository
+from ..diagnoses_api import diagnosis_repository
+from ..notes_api import note_repository
+from ..workspace_api import visit_repository
 from .test_notes_live import _icd, _note, _template, _terminology, _write
 
 pytestmark = [
@@ -145,6 +153,33 @@ def test_a_visit_from_waiting_to_done(pending_client: Any, practice: Practice,
     signed_again = _finish(client, encounter, note)
     assert signed_again.status_code == 409 and signed_again.json()["code"] == "record-locked"
     assert _start(client, encounter).status_code == 409
+
+
+class _Rolled(Exception):
+    """Raised inside the caller's transaction to roll it back."""
+
+
+def test_a_start_inside_a_larger_write_keeps_nothing_on_its_own(
+        pending_client: Any, practice: Practice, users: dict[str, CurrentUser]) -> None:
+    """``commit=False`` (startVideoVisit, D134): the caller's transaction decides."""
+    client = pending_client
+    _is_the_doctor(practice, users)
+    _, encounter = checked_in_visit(client, practice)
+
+    async def start_then_fail(db: Any) -> None:
+        parts = workspace_api.workspace_parts(
+            repository(), note_repository(), diagnosis_repository(), visit_repository())
+        started = await wservice.start(db, parts, chart_check(), facility_rooms(), users["md"],
+                                       uuid.UUID(encounter), ws.ConsultationStart(),
+                                       lambda patient: None, commit=False)
+        assert started.value.visit_state == "in-consultation"
+        raise _Rolled
+
+    with pytest.raises(_Rolled):
+        _in_clinic(practice, start_then_fail, user=users["md"])
+    assert _workspace(client, encounter)["visitState"] == "waiting"
+    assert _start(client, encounter).status_code == 200  # the normal start still commits
+    assert _workspace(client, encounter)["visitState"] == "in-consultation"
 
 
 def test_only_the_clinician_starts(pending_client: Any, practice: Practice) -> None:

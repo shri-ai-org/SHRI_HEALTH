@@ -4,10 +4,10 @@
 two uploaded purposes, ``insurance-card`` and ``identity``, take JPEG or PNG up to 10 MB
 (``MAX_IMAGE_BYTES``, 10 MiB; M13). ``receipt``, ``after-visit-summary`` and ``imaging`` are
 made by the server, never uploaded: an imaging file is never scanned (0023), so no upload may
-arrive under it. ``dicom-import`` (D132) takes one ``application/dicom`` file up to 512 MiB
-(``MAX_DICOM_BYTES``), scanned like any upload; it has no download link (no read permission), as
-only the uploader's own imaging-study import reads it. Every other purpose has no upload rule yet
-and is refused the same way,
+arrive under it. ``dicom-import`` (D132) takes one ``application/dicom`` file up to 100 MiB
+(``MAX_DICOM_BYTES``, the virus scanner's limit, #683), scanned like any upload; it has no
+download link (no read permission), as only the uploader's own imaging-study import reads it.
+Every other purpose has no upload rule yet and is refused the same way,
 ``422 business-rule-violation`` naming the field. The file's row is written ``pending-upload``
 in the quarantine bucket, with the declared size and SHA-256, and the answer is a link to
 ``PUT`` the bytes there, valid for ``UPLOAD_LINK_LIFETIME``. Client file names are never stored.
@@ -85,8 +85,10 @@ UPLOAD_LINK_LIFETIME = timedelta(minutes=15)
 CONTENT_CHUNK_BYTES = 64 * 1024
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 IMAGE_TYPES = frozenset({"image/jpeg", "image/png"})
-#: One DICOM file for an imaging study's import (D132, files.yaml `dicom-import`).
-MAX_DICOM_BYTES = 512 * 1024 * 1024
+#: One DICOM file for an imaging study's import (D132, files.yaml `dicom-import`): 100 MiB, the
+#: pinned scanner's StreamMaxLength and MaxFileSize (#680 7767821442, #683); a larger file could
+#: never be scanned clean.
+MAX_DICOM_BYTES = 100 * 1024 * 1024
 
 
 @dataclass(frozen=True)
