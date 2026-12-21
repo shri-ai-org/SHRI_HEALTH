@@ -27,6 +27,8 @@ vi.mock('@/store/session', async (actual) => ({
   useCurrentStaff: () => ({ id: 'u1', name: 'Dr. Test Clinician', identifier: 'T-1', identifierKind: 'NPI', personaLabel: 'Physician' }),
 }))
 vi.mock('../src/shri/logic/record', async (actual) => ({ ...(await actual<object>()), useProblemsFor: () => [] }))
+// The visit page's scans (D132): none here; their own tests are in imagingStudies.test.ts.
+vi.mock('./imagingStudies', async (actual) => ({ ...(await actual<object>()), usePatientImagingStudies: () => ({ items: [], denied: false }) }))
 vi.mock('./results', async (actual) => ({
   ...(await actual<object>()),
   usePatientLabResults: () => ({

@@ -31,6 +31,7 @@ import { Scrim } from '../ui/Scrim'
 import { SidePanel, SidePanelProvider, useSidePanel } from './SidePanel'
 import { StrokeFlowsheet } from './StrokeFlowsheet'
 import { VisitChartResults } from './VisitChartResults'
+import { VisitChartScans } from './VisitChartScans'
 import { VisitNote } from './VisitNote'
 import { VisitStateBar } from './VisitStateBar'
 import { VisitTabs, type VisitTabKey } from './VisitTabs'
@@ -76,6 +77,9 @@ function Workspace({ id }: { id: string | undefined }) {
         <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading test results…</p>}>
           {/* A result opened from the drawer shows in the side panel, so the drawer closes. */}
           <VisitChartResults patient={patient} onOpened={() => setDrawer(null)} />
+        </Suspense>
+        <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading scans…</p>}>
+          <VisitChartScans patient={patient} onOpened={() => setDrawer(null)} />
         </Suspense>
         <WorkInProgressPanel why={WHY.chart} />
       </div>
