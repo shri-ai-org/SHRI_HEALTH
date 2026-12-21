@@ -16,6 +16,7 @@
 //   basicInfo.maritalStatus, gender, email     ⇒ maritalStatus (v3 code), gender, emails[0]
 //   choicesForm.Language                       ⇒ preferredLanguage (BCP 47)
 //   choicesForm.provider                       ⇒ generalPractitionerId (#225)
+//   choicesForm.homeFacility                   ⇒ homeFacilityId (D138; only with several facilities)
 //   basicInfo.relation*                        ⇒ addRelatedPerson: v2-0131 C emergency contact + the relation
 //   choicesForm.ResponsibleParty               ⇒ "Same as Emergency Contact" adds v3 RoleCode GUAR to that person
 //   choicesForm.insuranceCompany, policyNumber,
@@ -32,7 +33,7 @@ import {
   listConsentRequirements as apiListConsentRequirements,
   listPayers as apiListPayers,
 } from '../../src/api/generated/endpoints/practice-setup/practice-setup'
-import { listBookableProviders as apiListBookableProviders } from '../../src/api/generated/endpoints/scheduling/scheduling'
+import { listBookableFacilities as apiListBookableFacilities, listBookableProviders as apiListBookableProviders } from '../../src/api/generated/endpoints/scheduling/scheduling'
 import type {
   CodedValue,
   ConsentCreate,
@@ -70,6 +71,8 @@ export interface BasicInfo {
 
 export interface ChoicesForm {
   provider: string
+  /** The patient's home facility (D138), one of the user's facilities; asked only when there are several. */
+  homeFacility: string
   AllowPatientPortal: string
   AllowSMS: string
   AllowEmail: string
@@ -205,7 +208,7 @@ export function emptyRegistration(): RegistrationForm {
     // or the desk to choose.
     choicesForm: {
       ...blank([
-        'provider', 'AllowPatientPortal', 'AllowSMS', 'AllowEmail', 'Language', 'ResponsibleParty', 'payMethod', 'insuranceCompany',
+        'provider', 'homeFacility', 'AllowPatientPortal', 'AllowSMS', 'AllowEmail', 'Language', 'ResponsibleParty', 'payMethod', 'insuranceCompany',
         'planName', 'policyNumber', 'groupNumber', 'City', 'State', 'Country', 'Zip', 'relationship', 'newInsuranceCompany',
         'newInsuranceCity', 'newInsuranceState', 'newInsuranceCountry', 'newInsuranceZip', 'newInsurancePlanName',
         'newInsurancePolicyNumber', 'newInsuranceGroupNumber',
@@ -384,6 +387,18 @@ export async function loadProviders(): Promise<Option[]> {
   return res.status === 200 ? res.data.items.map((provider) => ({ value: provider.id, label: provider.displayName })) : []
 }
 
+/**
+ * The home-facility choices (D138): the facilities the user may book at, limited to the user's own
+ * facilities (the server refuses any other with 404), in the user's order.
+ */
+export async function loadHomeFacilities(userFacilityIds: readonly string[]): Promise<Option[]> {
+  if (userFacilityIds.length < 2) return []
+  const res = await apiListBookableFacilities({ limit: 100 })
+  if (res.status !== 200) return []
+  const byId = new Map(res.data.items.map((f) => [f.id, f.name]))
+  return userFacilityIds.flatMap((id) => (byId.has(id) ? [{ value: id, label: byId.get(id)! }] : []))
+}
+
 // ---- Validation: the Angular rules, changed to the U.S. contract (SCREEN_PORT.md) --------------
 
 /** Letters (any script, with accents), digits, spaces, hyphens and apostrophes; a letter first.
@@ -469,8 +484,9 @@ export function basicInfoErrors(f: BasicInfo, today: string = todayIso()): Error
   }
 }
 
-export function choicesErrors(f: ChoicesForm): Errors<ChoicesForm> {
+export function choicesErrors(f: ChoicesForm, homeFacilityRequired = false): Errors<ChoicesForm> {
   return {
+    homeFacility: homeFacilityRequired && !f.homeFacility ? 'Select Home Facility' : undefined,
     planName: f.planName.trim().length > 200 ? 'Invalid Plan Name' : undefined,
     policyNumber: f.policyNumber.trim().length > 200 ? 'Invalid Policy Number' : undefined,
     groupNumber: f.groupNumber.trim().length > 80 ? 'Invalid Group Number' : undefined,
@@ -524,6 +540,8 @@ export function toPatientCreate(form: RegistrationForm, overrideReason?: string,
     ...(c.Language ? { preferredLanguage: c.Language } : {}),
     // The Provider select: the patient's primary provider (#225; FHIR Patient.generalPractitioner).
     ...(c.provider ? { generalPractitionerId: c.provider } : {}),
+    // D138: omitted for a user with one facility (the server uses it); required with several.
+    ...(c.homeFacility ? { homeFacilityId: c.homeFacility } : {}),
     phones: [{ number: toE164(b.phoneNo), use: 'mobile', textMessages: c.AllowSMS === 'Yes' }],
     ...(b.email.trim() ? { emails: [{ address: b.email.trim(), use: 'home' }] } : {}),
     address: { lines: [b.address.trim()], city: b.city.trim(), state: b.state, postalCode: b.zip.trim(), country: 'US' },
