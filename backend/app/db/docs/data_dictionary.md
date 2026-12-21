@@ -2911,7 +2911,7 @@ Composite foreign keys: `fk_portal_invitation_patient_id_tenant`
 
 ## `admin.portal_record_export`
 
-Admin (normalized). A patient's "My records" download (getPortalRecordDownloadUrl, D105; 0046): which file holds it, whose it is, its format and until when the portal serves it (15 minutes). The file is an ``admin.binary_object`` with purpose ``export``, made by the server, encrypted like every stored file. Only ``admin.portal_record_export()`` writes a row (shri_portal has no privilege on this table or on ``binary_object``); ``admin.portal_file()`` serves the file to its own patient until it expires; the maintenance job removes the row and its file 24 hours after that (``admin.delete_expired_exports``). A copy, never part of the chart.
+Admin (normalized). A patient's "My records" download (getPortalRecordDownloadUrl, D105; 0051): which file holds it, whose it is, its format and until when the portal serves it (15 minutes). The file is an ``admin.binary_object`` with purpose ``export``, made by the server, encrypted like every stored file. Only ``admin.portal_record_export()`` writes a row (shri_portal has no privilege on this table or on ``binary_object``); ``admin.portal_file()`` serves the file to its own patient until it expires; the maintenance job removes the row and its file 24 hours after that (``admin.delete_expired_exports``). A copy, never part of the chart.
 
 Release: **P1**.
 
@@ -3787,6 +3787,42 @@ Unique: `uq_user_role_user_id_role_id_facility_id`
 
 Composite foreign keys: `fk_user_role_facility_id_tenant`
 
+## `admin.video_visit`
+
+Admin (normalized). One video visit of a telehealth appointment (D134, #635 W1; Thulasi's columns, #85 7884654718): started by the clinician in the same transaction as the check-in, joined by the patient from the portal, then ended. ``room_name`` is the Jitsi room: random, 32 lowercase hex characters, so it can never hold a name or any identifier. Nothing here is a clinical record: the visit's clinical content is its encounter. ``version`` is the ETag, bumped by the database (A41).
+
+Release: **P1**.
+
+Patient-owned via `patient_id` (same-patient foreign keys apply).
+
+Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
+
+| Column | Type | Null | FHIR | References | Contract name |
+|---|---|---|---|---|---|
+| `appointment_id` | uuid | no |  | clinical.appointment.id | — |
+| `encounter_id` | uuid | no |  | clinical.encounter.id | — |
+| `patient_id` | uuid | no |  | clinical.appointment.subject_patient_id, clinical.encounter.subject_patient_id, clinical.patient.id | — |
+| `room_name` | varchar(32) | no |  |  | — |
+| `status` | varchar(40) | no |  |  | — |
+| `started_at` | datetime | no |  |  | — |
+| `started_by_user_id` | uuid | no |  | admin.app_user.id | — |
+| `patient_joined_at` | datetime | yes |  |  | — |
+| `ended_at` | datetime | yes |  |  | — |
+| `ended_by_user_id` | uuid | yes |  | admin.app_user.id | — |
+| `id` | uuid | no |  |  | — |
+| `tenant_id` | uuid | no |  | admin.tenant.id, clinical.appointment.tenant_id, clinical.encounter.tenant_id, clinical.patient.tenant_id | — |
+| `created_at` | datetime | no |  |  | — |
+| `updated_at` | datetime | no |  |  | — |
+| `created_by_user_id` | uuid | yes |  | admin.app_user.id | — |
+| `updated_by_user_id` | uuid | yes |  | admin.app_user.id | — |
+| `version` | integer | no |  |  | — |
+
+Checks: `ck_video_visit_ended_after_start`, `ck_video_visit_ended_by_when_ended`, `ck_video_visit_ended_when_ended`, `ck_video_visit_in_progress_has_joined`, `ck_video_visit_joined_after_start`, `ck_video_visit_room_name_random`, `ck_video_visit_status_codes`
+
+Unique: `uq_video_visit_appointment_id`, `uq_video_visit_room_name`
+
+Composite foreign keys: `fk_video_visit_appointment_id_same_patient`, `fk_video_visit_appointment_id_tenant`, `fk_video_visit_encounter_id_same_patient`, `fk_video_visit_encounter_id_tenant`, `fk_video_visit_patient_id_tenant`
+
 ## `admin.visit_flow_event`
 
 Admin (normalized). FR-SCH-02 status board: arrived -> checked in -> roomed -> with provider -> checked out. One row per step, insert-only (A42/issue #13: no UNIQUE(appointment_id, step) - a patient moved to a second room must be able to be 'roomed' again); the board reads the latest step per appointment from ``ix_visit_flow_event_appointment``.
@@ -4022,7 +4058,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
+Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `homeFacilityId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
 
 Checks: `ck_address_fhir_period_per_1`, `ck_address_has_content`, `ck_address_one_owner`, `ck_address_type_codes`, `ck_address_us_state`, `ck_address_us_zip`, `ck_address_use_codes`
 
@@ -4404,6 +4440,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `ext_cosigner_practitioner_id` | uuid | yes |  | clinical.practitioner.id | no same-named property |
 | `ext_cosign_return_comment` | varchar(2000) | yes |  |  | no same-named property |
 | `ext_cosign_returned_at` | datetime | yes |  |  | no same-named property |
+| `ext_procedure_details` | jsonb | yes |  |  | no same-named property |
 | `meta_version_id` | integer | no |  |  | no same-named property |
 | `meta_last_updated` | datetime | no |  |  | no same-named property |
 | `meta_txid` | bigint | yes |  |  | no same-named property |
@@ -4424,7 +4461,7 @@ Contract (from DATA_OWNERSHIP.md):
 
 Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `completedAt`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `error`, `kind`, `noteId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `result`, `sections`, `signedAt`, `signedBy`, `templateId`, `text`, `versionId`
 
-Checks: `ck_composition_ai_entry_verified`, `ck_composition_cosign_has_cosigner`, `ck_composition_draft_not_cosigned`, `ck_composition_entry_source_codes`, `ck_composition_ext_cosign_status_codes`, `ck_composition_extension_is_array`, `ck_composition_fhir_category_coding`, `ck_composition_fhir_category_display`, `ck_composition_fhir_type_coding`, `ck_composition_fhir_type_display`, `ck_composition_fhir_type_required`, `ck_composition_meta_security_codes`, `ck_composition_return_comment_while_returned`, `ck_composition_status_codes`
+Checks: `ck_composition_ai_entry_verified`, `ck_composition_cosign_has_cosigner`, `ck_composition_draft_not_cosigned`, `ck_composition_entry_source_codes`, `ck_composition_ext_cosign_status_codes`, `ck_composition_extension_is_array`, `ck_composition_fhir_category_coding`, `ck_composition_fhir_category_display`, `ck_composition_fhir_type_coding`, `ck_composition_fhir_type_display`, `ck_composition_fhir_type_required`, `ck_composition_meta_security_codes`, `ck_composition_procedure_details_object`, `ck_composition_return_comment_while_returned`, `ck_composition_status_codes`
 
 Unique: `uq_composition_id_status`, `uq_composition_subject_patient_id_id`, `uq_composition_tenant_id_id`
 
@@ -4936,7 +4973,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
+Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `homeFacilityId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
 
 Checks: `ck_contact_point_email_format`, `ck_contact_point_fhir_period_per_1`, `ck_contact_point_one_owner`, `ck_contact_point_phone_format`, `ck_contact_point_rank_positive`, `ck_contact_point_system_codes`, `ck_contact_point_use_codes`
 
@@ -6116,7 +6153,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
+Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `homeFacilityId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
 
 Checks: `ck_human_name_fhir_period_per_1`, `ck_human_name_has_name`, `ck_human_name_one_owner`, `ck_human_name_use_codes`
 
@@ -7080,6 +7117,7 @@ Paths named in DATA_OWNERSHIP.md but not in the bundled contract: `/unrestrict`
 | `multiple_birth_boolean` | boolean | yes | `multipleBirthBoolean` |  | no same-named property |
 | `multiple_birth_integer` | integer | yes | `multipleBirthInteger` |  | no same-named property |
 | `managing_organization_id` | uuid | yes | `managingOrganization` | clinical.organization.id | no same-named property |
+| `ext_home_facility_id` | uuid | yes |  | admin.facility.id | no same-named property |
 | `ext_birthsex` | varchar(40) | yes | extension `us-core-birthsex` |  | no same-named property |
 | `ext_race_text` | varchar(200) | yes |  |  | no same-named property |
 | `ext_ethnicity_text` | varchar(200) | yes |  |  | no same-named property |
@@ -7109,7 +7147,7 @@ Paths named in DATA_OWNERSHIP.md but not in the bundled contract: `/unrestrict`
 | `meta_security` | array | no | `meta.security` |  | no same-named property |
 | `extension` | jsonb | no |  |  | no same-named property |
 | `id` | uuid | no |  |  | `id` |
-| `tenant_id` | uuid | no |  | admin.ai_suggestion.tenant_id, admin.tenant.id, clinical.organization.tenant_id | no same-named property |
+| `tenant_id` | uuid | no |  | admin.ai_suggestion.tenant_id, admin.facility.tenant_id, admin.tenant.id, clinical.organization.tenant_id | no same-named property |
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 | `created_by_user_id` | uuid | yes |  | admin.app_user.id | no same-named property |
@@ -7121,13 +7159,13 @@ Paths named in DATA_OWNERSHIP.md but not in the bundled contract: `/unrestrict`
 | `verified_by_user_id` | uuid | yes |  | admin.app_user.id | no same-named property |
 | `ai_suggestion_id` | uuid | yes |  | admin.ai_suggestion.id | no same-named property |
 
-Contract properties with no column of the same name: `address`, `birthSex`, `category`, `changedAt`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `genderIdentity`, `generalPractitionerId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `patientId`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `reason`, `restricted`, `sexualOrientation`, `tribalAffiliation`
+Contract properties with no column of the same name: `address`, `birthSex`, `category`, `changedAt`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `genderIdentity`, `generalPractitionerId`, `homeFacilityId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `patientId`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `reason`, `restricted`, `sexualOrientation`, `tribalAffiliation`
 
 Checks: `ck_patient_ai_entry_verified`, `ck_patient_birth_date_not_future`, `ck_patient_birth_order`, `ck_patient_deceased_after_birth`, `ck_patient_entry_source_codes`, `ck_patient_ext_birthsex_codes`, `ck_patient_extension_is_array`, `ck_patient_fhir_deceased_x`, `ck_patient_fhir_marital_status_coding`, `ck_patient_fhir_marital_status_display`, `ck_patient_fhir_multiple_birth_x`, `ck_patient_gender_codes`, `ck_patient_gender_identity_code_has_system`, `ck_patient_industry_code_has_system`, `ck_patient_meta_security_codes`, `ck_patient_occupation_code_has_system`, `ck_patient_sexual_orientation_code_has_system`, `ck_patient_tribal_affiliation_code_has_system`
 
 Unique: `uq_patient_tenant_id_id`
 
-Composite foreign keys: `fk_patient_ai_suggestion_id_tenant`, `fk_patient_managing_organization_id_tenant`
+Composite foreign keys: `fk_patient_ai_suggestion_id_tenant`, `fk_patient_ext_home_facility_id_tenant`, `fk_patient_managing_organization_id_tenant`
 
 ## `clinical.patient_communication`
 
@@ -7153,7 +7191,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
+Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `homeFacilityId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
 
 Checks: `ck_patient_communication_fhir_language_coding`, `ck_patient_communication_fhir_language_display`, `ck_patient_communication_fhir_language_required`
 
@@ -7190,7 +7228,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `genderIdentity`, `generalPractitionerId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
+Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `genderIdentity`, `generalPractitionerId`, `homeFacilityId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
 
 Checks: `ck_patient_contact_fhir_period_per_1`, `ck_patient_contact_fhir_relationship_coding`, `ck_patient_contact_fhir_relationship_display`, `ck_patient_contact_gender_codes`
 
@@ -7245,7 +7283,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
+Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `homeFacilityId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
 
 Checks: `ck_patient_link_fhir_other_arc`, `ck_patient_link_not_self`, `ck_patient_link_type_codes`
 
@@ -7276,7 +7314,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
+Contract properties with no column of the same name: `active`, `address`, `birthDate`, `birthSex`, `consents`, `duplicateCheck`, `duplicateOverrideReason`, `emails`, `employer`, `ethnicity`, `gender`, `genderIdentity`, `generalPractitionerId`, `homeFacilityId`, `identifiers`, `industry`, `maritalStatus`, `mergedIntoId`, `mrn`, `name`, `occupation`, `phones`, `preferredLanguage`, `preferredName`, `preferredPharmacy`, `previousNames`, `race`, `restricted`, `sexualOrientation`, `tribalAffiliation`
 
 Checks: `ck_patient_race_ethnicity_kind_codes`, `ck_patient_race_ethnicity_level_codes`, `ck_patient_race_ethnicity_omb_ethnicity`, `ck_patient_race_ethnicity_omb_race`
 
@@ -8210,6 +8248,7 @@ Paths: `/patients`, `/patients/{patientId}`
 | `gender` | `patient.gender` | same name |
 | `genderIdentity` | `patient.ext_gender_identity_system`, `patient.ext_gender_identity_code`, `patient.ext_gender_identity_display`, `patient.ext_gender_identity_text` | mapped: shown at registration only where the practice's setting registration.show_sogi_fields is true (A49) |
 | `generalPractitionerId` | — | not mapped yet |
+| `homeFacilityId` | `patient.ext_home_facility_id` | mapped: the facility the patient was registered at (D138 (1a)), set once at registration; NULL only where the clinic has no facility. Migration 0047 backfilled existing patients from their earliest visit or appointment, else the clinic's busiest active facility |
 | `id` | `patient.id` | same name |
 | `identifiers` | `identifier.type_code`, `identifier.system`, `identifier.value`, `identifier.assigner_display`, `identifier.supporting_document_id` | mapped: the patient's current identifier rows (use not old), as "Patient identifiers", including the MR row. PatientCreate.identifiers never carries an MR: the MRN comes only from admin.next_mrn() (D41) |
 | `industry` | `patient.ext_industry_system`, `patient.ext_industry_code`, `patient.ext_industry_display`, `patient.ext_industry_text` | mapped |
@@ -8544,7 +8583,7 @@ Paths: `/encounters/{encounterId}/notes`, `/notes/{noteId}`, `/notes/{noteId}/ve
 | `id` | `composition.id` | same name |
 | `noteType` | — | not mapped yet |
 | `patientId` | — | not mapped yet |
-| `procedureDetails` | — | not mapped yet |
+| `procedureDetails` | `composition.ext_procedure_details` | mapped: a procedure note's details as one JSON object, its shape the encounters service's check; every version keeps its own, signed with the note when present, frozen once signed |
 | `recordedAt` | — | not mapped yet |
 | `recordedBy` | — | not mapped yet |
 | `sections` | — | not mapped yet |

@@ -2,7 +2,7 @@
 (downloadPortalFileContent; D105, D84, D93).
 
 Core's portal token comes first: genuine, unexpired, unused, and this session patient's, this
-file's and this clinic's (core uses it up), or ``404``. Then ``admin.portal_file()`` (0025, 0046),
+file's and this clinic's (core uses it up), or ``404``. Then ``admin.portal_file()`` (0025, 0051),
 as ``shri_portal``, must give the file: a clean after-visit summary of the session patient on a
 current, released, non-PSY document with no active hold, or a clean "My records" export of the
 session patient that has not expired (15 minutes). Any other file, an imaging one included, another

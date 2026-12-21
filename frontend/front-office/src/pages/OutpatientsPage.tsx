@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
+  Activity,
   BedDouble,
   CalendarClock,
   CalendarDays,
@@ -39,6 +40,7 @@ import { todayKey } from '../domain/time'
 import { isServerAppointment, loadAppointments, markNoShowOnServer } from '../../shri-health/scheduling'
 import { problemMessage } from '../../shri-health/client'
 import { useMayRoom } from '../../shri-health/rooming'
+import { strokeFlowsheetOn } from '../../shri-health/strokeFlowsheet'
 import { REAL_API } from '../../shri-health/client'
 import { CurrencyIcon } from '../utils/billing'
 
@@ -198,6 +200,12 @@ export function OutpatientsPage() {
                 <Button size="sm" onClick={() => openFlow('rooming', { appointment: appointmentId })}>
                   <DoorOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
                   Room patient
+                </Button>
+              ) : null}
+              {mayRoom && strokeFlowsheetOn() ? (
+                <Button size="sm" variant="secondary" onClick={() => openFlow('stroke-flowsheet', { appointment: appointmentId })}>
+                  <Activity className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Stroke flowsheet
                 </Button>
               ) : null}
             </>

@@ -42,16 +42,16 @@ The downgrade looks at every clinic (row security unforced inside its own transa
 refuses while any export exists, then drops what this added and restores 0025's portal_file()
 and 0023's constraints.
 
-Revision ID: 0046
-Revises: 0045 (W7, #680; renumbered from 0032 on 19 Dec; the number follows merge order)
+Revision ID: 0051
+Revises: 0050 (#482; renumbered from 0032, then 0046, on 21 Dec; the number follows merge order)
 Create Date: 2026-11-20
 """
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0046"
-down_revision = "0045"
+revision = "0051"
+down_revision = "0050"
 branch_labels = None
 depends_on = None
 
@@ -321,7 +321,7 @@ ALTER TABLE admin.portal_record_export NO FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM admin.binary_object WHERE purpose = 'export')
      OR EXISTS (SELECT 1 FROM admin.portal_record_export) THEN
-    RAISE EXCEPTION 'record exports exist: purge them before downgrading 0046'
+    RAISE EXCEPTION 'record exports exist: purge them before downgrading 0051'
       USING ERRCODE = 'P0001';
   END IF;
 END $$;

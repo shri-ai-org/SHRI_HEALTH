@@ -44,6 +44,7 @@ CATEGORIES: dict[str, tuple[Coded, ...]] = {
     "treatment": (Coded(LOINC, "59284-0", "Patient Consent"),),
     "telehealth": (Coded(LOINC, "59284-0", "Patient Consent"),),
     "financial": (Coded(LOINC, "59284-0", "Patient Consent"),),
+    "procedure": (Coded(LOINC, "59284-0", "Patient Consent"),),  # one per procedure (#635 W9)
     "privacy-notice": (Coded(CONSENT_CATEGORY, "npp", "Notice of Privacy Practices"),
                        Coded(LOINC, "57016-8", "Privacy policy acknowledgement Document")),
     "information-sharing": (Coded(LOINC, "64292-6", "Release of information consent"),

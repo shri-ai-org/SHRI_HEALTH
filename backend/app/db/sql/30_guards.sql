@@ -43,6 +43,8 @@ CREATE TRIGGER trg_release_hold_lifted BEFORE UPDATE ON admin.release_hold FOR E
 CREATE TRIGGER trg_service_request_guard BEFORE UPDATE ON clinical.service_request FOR EACH ROW EXECUTE FUNCTION shri_service_request_guard();
 CREATE TRIGGER trg_tenant_timezone BEFORE INSERT OR UPDATE OF timezone ON admin.tenant FOR EACH ROW EXECUTE FUNCTION shri_timezone_check();
 CREATE TRIGGER trg_todo_note_fixed BEFORE UPDATE ON admin.todo_note FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('user_id', 'created_at');
+CREATE TRIGGER trg_video_visit_fixed BEFORE UPDATE ON admin.video_visit FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('appointment_id', 'encounter_id', 'patient_id', 'room_name', 'started_at', 'started_by_user_id', 'created_at');
+CREATE TRIGGER trg_video_visit_guard BEFORE UPDATE ON admin.video_visit FOR EACH ROW EXECUTE FUNCTION shri_video_visit_guard();
 CREATE CONSTRAINT TRIGGER trg_composition_signed AFTER INSERT OR UPDATE ON clinical.composition DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shri_composition_signed_check();
 CREATE CONSTRAINT TRIGGER trg_medication_request_alerts AFTER INSERT OR UPDATE ON clinical.medication_request DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shri_medication_request_alert_check();
 CREATE TRIGGER trg_charge_frozen BEFORE INSERT OR UPDATE OR DELETE ON admin.charge FOR EACH ROW EXECUTE FUNCTION shri_child_frozen_guard('superbill_id', 'superbill', 'status', 'draft,ready-for-review');
@@ -103,6 +105,7 @@ CREATE TRIGGER trg_payer_version BEFORE UPDATE ON admin.payer FOR EACH ROW EXECU
 CREATE TRIGGER trg_practice_payer_version BEFORE UPDATE ON admin.practice_payer FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_tenant_setting_version BEFORE UPDATE ON admin.tenant_setting FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_todo_note_version BEFORE UPDATE ON admin.todo_note FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
+CREATE TRIGGER trg_video_visit_version BEFORE UPDATE ON admin.video_visit FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_allergy_intolerance_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.allergy_intolerance FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_charge_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON admin.charge FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_composition_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.composition FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();

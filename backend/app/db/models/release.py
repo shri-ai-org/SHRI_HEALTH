@@ -44,6 +44,7 @@ TAGS: dict[str, str] = {
     "audio_recording": P0,
     "imaging_analysis": P1,
     "imaging_analysis_precomputed": P1,
+    "video_visit": P1,          # D134 telehealth (FRS §3.8), #635 W1
     "knowledge_chunk": P1,
     "knowledge_source": P1,
     "knowledge_source_role": P1,
@@ -120,7 +121,7 @@ TAGS: dict[str, str] = {
     "portal_account": P1,
     "portal_change_request": P1,
     "portal_invitation": P1,
-    "portal_record_export": P1,  # getPortalRecordDownloadUrl is P1 (0046)
+    "portal_record_export": P1,  # getPortalRecordDownloadUrl is P1 (0051)
     "portal_session": P1,
     "release_hold": P1,
     # admin.practice

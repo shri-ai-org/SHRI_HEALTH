@@ -127,7 +127,7 @@ def test_upload_needs_files_create(as_user: Client, world: World, name: str) -> 
 
 def test_the_upload_rules_refuse_every_server_made_purpose() -> None:
     """Receipt, after-visit-summary, imaging and export are never uploaded, so an imaging file or
-    an export (never scanned, 0023, 0046) can't arrive through an upload."""
+    an export (never scanned, 0023, 0051) can't arrive through an upload."""
     for purpose in ("receipt", "after-visit-summary", "imaging", "export"):
         body = schemas.UploadUrlRequest(
             purpose=purpose, content_type="image/jpeg", size_bytes=10, sha256="0" * 64)
@@ -145,7 +145,7 @@ def test_the_upload_rules_refuse_every_server_made_purpose() -> None:
     ({"purpose": "receipt"}, [("/purpose", "not-allowed-value")]),
     ({"purpose": "after-visit-summary"}, [("/purpose", "not-allowed-value")]),
     ({"purpose": "imaging"}, [("/purpose", "not-allowed-value")]),   # never scanned (0023)
-    ({"purpose": "export"}, [("/purpose", "not-allowed-value")]),    # never scanned (0046)
+    ({"purpose": "export"}, [("/purpose", "not-allowed-value")]),    # never scanned (0051)
     ({"purpose": "document"}, [("/purpose", "not-allowed-value")]),
     ({"purpose": "encounter-audio"}, [("/purpose", "not-allowed-value")]),
 ])
@@ -425,16 +425,16 @@ def test_purposes_not_built_yet_are_denied(as_user: Client, world: World,
 
 
 def test_a_dicom_file_for_an_imaging_import() -> None:
-    """D132 (#629's `dicom-import`): one `application/dicom` file up to 512 MiB, whose content
-    is checked by the "DICM" after its 128-byte preamble; it has no download link."""
+    """D132 (#629's `dicom-import`): one `application/dicom` file up to 100 MiB (#683), whose
+    content is checked by the "DICM" after its 128-byte preamble; it has no download link."""
     def rule(**kw: Any) -> list[dict[str, str]]:
         body = schemas.UploadUrlRequest(**{"purpose": "dicom-import",
                                            "content_type": "application/dicom",
-                                           "size_bytes": 512 * 1024 * 1024, "sha256": "0" * 64,
+                                           "size_bytes": 100 * 1024 * 1024, "sha256": "0" * 64,
                                            **kw})
         return service.upload_rule_errors(body)
     assert rule() == []
-    assert rule(size_bytes=512 * 1024 * 1024 + 1) == [
+    assert rule(size_bytes=100 * 1024 * 1024 + 1) == [
         {"in": "body", "pointer": "/sizeBytes", "code": "out-of-range"}]
     assert rule(content_type="image/png") == [
         {"in": "body", "pointer": "/contentType", "code": "not-allowed-value"}]

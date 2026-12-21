@@ -101,6 +101,12 @@
   mergedIntoId:
     computed: the other_patient_id of the patient's patient_link row with type replaced-by
     columns: [patient_link.other_patient_id, patient_link.type]
+  homeFacilityId:
+    columns: [patient.ext_home_facility_id]
+    note: >-
+      the facility the patient was registered at (D138 (1a)), set once at registration; NULL
+      only where the clinic has no facility. Migration 0047 backfilled existing patients from
+      their earliest visit or appointment, else the clinic's busiest active facility
   preferredPharmacy:
     columns: [patient_pharmacy.pharmacy_id, patient_pharmacy.is_default, pharmacy.name,
               pharmacy.address_line, pharmacy.city, pharmacy.state, pharmacy.postal_code]
@@ -306,6 +312,11 @@
     note: >-
       present only while cosignStatus is returned (returnedBy is the co-signer); earlier
       returns stay in the note's history
+  procedureDetails:
+    columns: [composition.ext_procedure_details]
+    note: >-
+      a procedure note's details as one JSON object, its shape the encounters service's check;
+      every version keeps its own, signed with the note when present, frozen once signed
   updatedAt:
     columns: [composition.meta_last_updated]
     note: moves with every change, child rows included, as the ETag does (see Patient)

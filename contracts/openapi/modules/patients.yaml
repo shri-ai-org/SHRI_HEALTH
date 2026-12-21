@@ -1603,6 +1603,7 @@ paths:
           - research
           - information-sharing
           - financial
+          - procedure
       responses:
         '200':
           description: One page of consents.
@@ -3531,6 +3532,136 @@ paths:
         '500':
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /patients/{patientId}/overview:
+    parameters:
+    - name: patientId
+      in: path
+      required: true
+      description: Patient ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: getPatientOverview
+      summary: Load the patient overview
+      description: "The left column of the visit page (#635 Stage 2), in one call, for a patient opened from anywhere (schedule, waiting list, search), with or without a visit: insurance status, active allergies and problems, medications (active and past, with their dates), the trends behind the sparklines (blood pressure, weight, BMI, A1c, LDL, eGFR), the past visits, the latest results and imaging, the open care gaps and whether the stroke flowsheet applies. **Each part keeps its own read rule** (the same as its own endpoint: `coverages:read`, `allergies:read`, `problems:read`, `medications:read`, `vitals:read`, `results:read`, `encounters:read`, `imaging-studies:read`): a part the role may not read is left out and named in `unavailable`, so the call never fails for a side permission, as `getVisitWorkspace` does. **Parts built from other parts need every rule they read:** `careGaps` follows `listCareGaps` (`problems:read`; a rule whose inputs the caller may not read is not run, and `careGapsPartial` says so), and `strokeFlowsheet` needs both `problems:read` and `vitals:read`, because whether it applies is worked out from problems and flowsheet entries; nothing in a part may reveal a record the caller could not read on its own. Entered-in-error records are never included (D24). The AI chart summary is not part of it: the screen asks for it with `createChartSummary`, behind its switch. Audited as one chart read of the patient."
+      tags:
+      - patients
+      x-owner: vimal
+      x-permission: patients:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: patientId
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      responses:
+        "200":
+          description: The patient overview.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PatientOverview"
+              examples:
+                typical:
+                  summary: A patient with hypertension and diabetes
+                  value:
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    generatedAt: 2026-12-21T17:02:00Z
+                    insurance:
+                      status: active
+                      payerName: Blue Shield of California
+                      checkedAt: 2026-12-21T16:40:00Z
+                    allergies: []
+                    problems: []
+                    medications:
+                      active: []
+                      past: []
+                      hasMorePast: false
+                    trends:
+                    - kind: blood-pressure
+                      code: 85354-9
+                      display: Blood pressure
+                      unit: mm[Hg]
+                      points:
+                      - effectiveAt: 2026-09-14T16:10:00Z
+                        value: "148"
+                        secondValue: "92"
+                        unit: mm[Hg]
+                        interpretation: H
+                        source: vital
+                        recordId: 9b0c1d2e-3f4a-4b5c-8d6e-7f8a9b0c1d2e
+                      - effectiveAt: 2026-12-21T16:55:00Z
+                        value: "138"
+                        secondValue: "86"
+                        unit: mm[Hg]
+                        interpretation: H
+                        source: vital
+                        recordId: 0c1d2e3f-4a5b-4c6d-9e7f-8a9b0c1d2e3f
+                    - kind: weight
+                      code: 29463-7
+                      display: Body weight
+                      unit: "[lb_av]"
+                      points: []
+                    - kind: bmi
+                      code: 39156-5
+                      display: Body mass index
+                      unit: kg/m2
+                      points: []
+                    - kind: a1c
+                      code: 4548-4
+                      display: Hemoglobin A1c
+                      unit: "%"
+                      points:
+                      - effectiveAt: 2026-11-02T15:30:00Z
+                        value: "7.4"
+                        unit: "%"
+                        interpretation: H
+                        source: lab-result
+                        recordId: 1d2e3f4a-5b6c-4d7e-8f8a-9b0c1d2e3f4a
+                    - kind: ldl
+                      code: 13457-7
+                      display: LDL cholesterol
+                      unit: mg/dL
+                      points: []
+                    - kind: egfr
+                      code: 98979-8
+                      display: eGFR
+                      unit: mL/min/{1.73_m2}
+                      points: []
+                    visits: []
+                    visitsHasMore: false
+                    results: []
+                    careGaps: []
+                    strokeFlowsheet:
+                      relevant: false
+                    unavailable: []
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `patients:read`); `break-glass-required` (a restricted chart,
+            without a break-glass grant or care-team membership, D37).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such patient in this clinic).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
 components:
   schemas:
     AdministrativeGender:
@@ -3948,6 +4079,11 @@ components:
           description: The patient's primary provider (FHIR `Patient.generalPractitioner`), chosen from `GET /booking/providers`
             (D49). Absent when none is chosen.
           x-phi: internal-id
+        homeFacilityId:
+          $ref: ../components/schemas/Id.yaml
+          description: "The facility where the patient was registered: their home facility (D138). Absent only for a patient registered before it was recorded and not yet backfilled."
+          readOnly: true
+          x-phi: internal-id
         restricted:
           type: boolean
           description: True when the chart is restricted (sensitive or VIP); opening it needs break-glass unless the user
@@ -3998,6 +4134,10 @@ components:
         address: *id037
         employer: *id038
         generalPractitionerId: *idgp
+        homeFacilityId:
+          $ref: ../components/schemas/Id.yaml
+          description: "The facility where the patient is registered: their home facility (D138). It must be one of the user's facilities (`404` otherwise, API_STANDARDS §12). Omitted: the user's only facility; a user with several facilities must send it (`422`). A newly registered patient with no appointment or visit is at this facility only."
+          x-phi: internal-id
         identifiers:
           type: array
           maxItems: 10
@@ -6025,3 +6165,324 @@ components:
           $ref: ../components/schemas/Timestamp.yaml
           description: When.
           x-phi: none
+    PatientOverview:
+      description: The visit page's patient overview (#635 Stage 2). Each optional part is absent when the role may not read
+        it, and is then named in `unavailable`.
+      type: object
+      additionalProperties: false
+      required:
+      - patientId
+      - generatedAt
+      - trends
+      - unavailable
+      properties:
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: The patient.
+          x-phi: internal-id
+        generatedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the overview was read.
+          x-phi: none
+        insurance:
+          $ref: "#/components/schemas/OverviewInsurance"
+          x-phi: financial
+        allergies:
+          type: array
+          maxItems: 100
+          items:
+            $ref: ./history.yaml#/components/schemas/Allergy
+          description: Active allergies, the most critical first.
+          x-phi: clinical
+        problems:
+          type: array
+          maxItems: 100
+          items:
+            $ref: ./history.yaml#/components/schemas/Problem
+          description: Active problems, the most recently recorded first.
+          x-phi: clinical
+        medications:
+          $ref: "#/components/schemas/OverviewMedications"
+          x-phi: clinical
+        trends:
+          type: array
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/OverviewTrend"
+          description: "The series behind the sparklines, always in this order when readable: `blood-pressure`, `weight`, `bmi` (vital signs, `vitals:read`), then `a1c`, `ldl`, `egfr` (lab results, `results:read`). A series the chart has no values for is present with no points, so the layout stays stable. Series the role may not read are left out, and `unavailable` names `trends-vitals` or `trends-labs`."
+          x-phi: clinical
+        visits:
+          type: array
+          maxItems: 20
+          items:
+            $ref: ./encounters.yaml#/components/schemas/EncounterSummary
+          description: Past and current visits, the most recent first; each opens with `getEncounter`.
+          x-phi: clinical
+        visitsHasMore:
+          type: boolean
+          description: True when the chart has more visits than listed (`listPatientEncounters` pages through all of them).
+          x-phi: none
+        results:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/OverviewResult"
+          description: The latest lab reports, imaging reports and imaging studies, the newest first.
+          x-phi: clinical
+        careGaps:
+          type: array
+          maxItems: 50
+          items:
+            $ref: ./history.yaml#/components/schemas/CareGap
+          description: Open care gaps from the fixed rules (D127), as `listCareGaps` returns them, under its read rule.
+          x-phi: clinical
+        careGapsPartial:
+          type: boolean
+          description: True when some care-gap rules were not run because the caller may not read their inputs (`listCareGaps`'
+            `partial`). Absent with `careGaps`.
+          x-phi: none
+        strokeFlowsheet:
+          $ref: "#/components/schemas/OverviewFlowsheet"
+          x-phi: clinical
+        unavailable:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - insurance
+            - allergies
+            - problems
+            - medications
+            - trends-vitals
+            - trends-labs
+            - visits
+            - results
+            - care-gaps
+            - stroke-flowsheet
+          description: The parts left out because the role may not read them. Empty when nothing was left out.
+          x-phi: none
+    OverviewInsurance:
+      description: The primary coverage's status for the top bar, from its latest eligibility check (D15).
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - active
+          - inactive
+          - not-checked
+          - none
+          description: "`active` or `inactive` as the latest eligibility check found; `not-checked` when the coverage has no check yet or the check failed; `none` when the patient has no active coverage (self-pay)."
+          x-phi: financial
+        payerName:
+          type: string
+          maxLength: 200
+          description: The payer of the primary coverage.
+          x-phi: none
+        checkedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the latest eligibility check ran.
+          x-phi: none
+        coverageId:
+          $ref: ../components/schemas/Id.yaml
+          description: The primary coverage, for `getCoverage`.
+          x-phi: internal-id
+    OverviewMedications:
+      description: "The medication list for the overview: active entries, and past ones with their dates."
+      type: object
+      additionalProperties: false
+      required:
+      - active
+      - past
+      - hasMorePast
+      properties:
+        active:
+          type: array
+          maxItems: 100
+          items:
+            $ref: ./medications.yaml#/components/schemas/Medication
+          description: Active entries, the most recent first; a prescribed one carries its `prescriptionId` (renew it in one
+            click).
+          x-phi: clinical
+        past:
+          type: array
+          maxItems: 20
+          items:
+            $ref: ./medications.yaml#/components/schemas/Medication
+          description: Stopped or completed entries, the most recently ended first.
+          x-phi: clinical
+        hasMorePast:
+          type: boolean
+          description: True when there are more past entries (`listMedications` lists them all).
+          x-phi: none
+    OverviewTrend:
+      description: One sparkline's values, oldest first. Values are as stored, in the unit they were entered in (D69); the
+        screen converts for display only.
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - code
+      - display
+      - unit
+      - points
+      properties:
+        kind:
+          type: string
+          enum:
+          - blood-pressure
+          - weight
+          - bmi
+          - a1c
+          - ldl
+          - egfr
+          description: Which series.
+          x-phi: none
+        code:
+          type: string
+          maxLength: 20
+          description: The series' LOINC code (85354-9, 29463-7, 39156-5, 4548-4, 13457-7, 98979-8). Results filed under an
+            equivalent code (for example a measured LDL, 2089-1, or an older eGFR code) are in the same series.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 100
+          description: The series' name.
+          x-phi: none
+        unit:
+          type: string
+          maxLength: 40
+          description: The UCUM unit of the latest point, or the usual unit when there are no points.
+          x-phi: none
+        points:
+          type: array
+          maxItems: 12
+          items:
+            $ref: "#/components/schemas/OverviewTrendPoint"
+          description: Up to the 12 most recent values, oldest first. Empty when the chart has none.
+          x-phi: clinical
+    OverviewTrendPoint:
+      description: One value of a series.
+      type: object
+      additionalProperties: false
+      required:
+      - effectiveAt
+      - value
+      - unit
+      - source
+      - recordId
+      properties:
+        effectiveAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was measured (the specimen time for a lab result).
+          x-phi: clinical
+        value:
+          type: string
+          maxLength: 20
+          pattern: ^-?\d+(\.\d+)?$
+          description: The value as an exact decimal string, as stored; for blood pressure, the systolic value.
+          x-phi: clinical
+        secondValue:
+          type: string
+          maxLength: 20
+          pattern: ^-?\d+(\.\d+)?$
+          description: "Blood pressure only: the diastolic value."
+          x-phi: clinical
+        unit:
+          type: string
+          maxLength: 40
+          description: The UCUM unit as stored.
+          x-phi: none
+        interpretation:
+          type: string
+          maxLength: 10
+          description: The flag as stored (`H`, `L`, `N`, `HH`, `LL`), when there is one.
+          x-phi: clinical
+        source:
+          type: string
+          enum:
+          - vital
+          - lab-result
+          description: Where the value comes from.
+          x-phi: none
+        recordId:
+          $ref: ../components/schemas/Id.yaml
+          description: The vital sign or the lab result; the screen opens it through its own endpoint.
+          x-phi: internal-id
+    OverviewResult:
+      description: One line of the overview's results card.
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - id
+      - title
+      - effectiveAt
+      - status
+      - abnormal
+      - critical
+      properties:
+        type:
+          type: string
+          enum:
+          - lab-report
+          - imaging-report
+          - imaging-study
+          description: What it is; it opens with `listLabResults`, `listImagingReports` or `getImagingStudy` (the viewer).
+          x-phi: none
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: The report or the study.
+          x-phi: internal-id
+        title:
+          type: string
+          maxLength: 200
+          description: The report's or study's name, for example "Basic metabolic panel" or "MRI brain without contrast".
+          x-phi: clinical
+        effectiveAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the specimen was taken or the study was done.
+          x-phi: clinical
+        status:
+          type: string
+          maxLength: 20
+          description: "For a report, its FHIR status: `final`, `amended`, `corrected` or `appended` (the same reports as `listLabResults` and `listImagingReports`; never registered, partial, preliminary, cancelled or entered-in-error, D24). For a study, the study's status (for example `available`)."
+          x-phi: none
+        abnormal:
+          type: boolean
+          description: True when any result in the report is flagged outside its range.
+          x-phi: clinical
+        critical:
+          type: boolean
+          description: True when any result is flagged critical (`HH` or `LL`).
+          x-phi: clinical
+        acknowledged:
+          type: boolean
+          description: "Lab and imaging reports: true once a clinician has acknowledged it."
+          x-phi: none
+    OverviewFlowsheet:
+      description: "Whether the stroke flowsheet card applies to this patient (#682, #635 W17)."
+      type: object
+      additionalProperties: false
+      required:
+      - relevant
+      properties:
+        relevant:
+          type: boolean
+          description: True when the patient has an active cerebrovascular problem (ICD-10 I60–I69 or G45) or a flowsheet
+            entry in the last 30 days (provisional, Vimal to confirm). The whole part is returned only to a caller with both
+            `problems:read` and `vitals:read`.
+          x-phi: clinical
+        lastEntryAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: The latest flowsheet entry, when there is one.
+          x-phi: clinical
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit of the latest flowsheet entry; `listFlowsheetEntries` reads it.
+          x-phi: internal-id

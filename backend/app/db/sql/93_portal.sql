@@ -29,7 +29,7 @@ GRANT SELECT ON clinical.appointment_participant TO shri_portal;
 CREATE POLICY portal_own_chart ON clinical.appointment_participant AS RESTRICTIVE FOR SELECT TO shri_portal USING (EXISTS (SELECT 1 FROM clinical.appointment v WHERE v.id = appointment_participant.appointment_id));
 GRANT SELECT ON clinical.appointment_reason TO shri_portal;
 CREATE POLICY portal_own_chart ON clinical.appointment_reason AS RESTRICTIVE FOR SELECT TO shri_portal USING (EXISTS (SELECT 1 FROM clinical.appointment v WHERE v.id = appointment_reason.appointment_id));
-GRANT SELECT (status, type_system, type_code, type_display, type_text, category_system, category_code, category_display, category_text, subject_patient_id, encounter_id, date, title, confidentiality, custodian_organization_id, ext_template_id, ext_is_ai_assisted, ext_cosign_status, ext_cosigner_practitioner_id, meta_version_id, meta_last_updated, meta_txid, meta_security, extension, id, tenant_id, created_at, updated_at, created_by_user_id, updated_by_user_id, source_system, source_record_id, verified_at, entry_source, verified_by_user_id, ai_suggestion_id) ON clinical.composition TO shri_portal;
+GRANT SELECT (status, type_system, type_code, type_display, type_text, category_system, category_code, category_display, category_text, subject_patient_id, encounter_id, date, title, confidentiality, custodian_organization_id, ext_template_id, ext_is_ai_assisted, ext_cosign_status, ext_cosigner_practitioner_id, ext_procedure_details, meta_version_id, meta_last_updated, meta_txid, meta_security, extension, id, tenant_id, created_at, updated_at, created_by_user_id, updated_by_user_id, source_system, source_record_id, verified_at, entry_source, verified_by_user_id, ai_suggestion_id) ON clinical.composition TO shri_portal;
 CREATE POLICY portal_own_chart ON clinical.composition AS RESTRICTIVE FOR SELECT TO shri_portal USING (composition.subject_patient_id = NULLIF(current_setting('app.current_patient_id', true), '')::uuid AND composition.status IN ('final', 'amended') AND NOT (composition.meta_security && ARRAY['PSY']::varchar[]));
 GRANT SELECT ON clinical.composition_attester TO shri_portal;
 CREATE POLICY portal_own_chart ON clinical.composition_attester AS RESTRICTIVE FOR SELECT TO shri_portal USING (EXISTS (SELECT 1 FROM clinical.composition v WHERE v.id = composition_attester.composition_id));
@@ -210,6 +210,8 @@ CREATE POLICY portal_own_chart ON admin.release_hold AS RESTRICTIVE FOR SELECT T
 GRANT SELECT ON admin.schedule_availability_rule TO shri_portal;
 GRANT SELECT ON admin.schedule_exception TO shri_portal;
 GRANT SELECT ON admin.tenant_setting TO shri_portal;
+GRANT SELECT (id, tenant_id, appointment_id, encounter_id, patient_id, room_name, status, started_at, patient_joined_at, ended_at, version) ON admin.video_visit TO shri_portal;
+CREATE POLICY portal_own_chart ON admin.video_visit AS RESTRICTIVE FOR SELECT TO shri_portal USING (patient_id = NULLIF(current_setting('app.current_patient_id', true), '')::uuid);
 GRANT SELECT ON admin.setting_definition TO shri_portal;
 
 GRANT INSERT ON clinical.appointment TO shri_portal;
@@ -224,6 +226,8 @@ GRANT UPDATE (status, cancelation_reason_system, cancelation_reason_code, cancel
 CREATE POLICY portal_own_update ON clinical.appointment AS RESTRICTIVE FOR UPDATE TO shri_portal USING (subject_patient_id = NULLIF(current_setting('app.current_patient_id', true), '')::uuid) WITH CHECK (subject_patient_id = NULLIF(current_setting('app.current_patient_id', true), '')::uuid AND status IN ('proposed', 'booked', 'cancelled'));
 GRANT UPDATE (updated_at) ON clinical.appointment_participant TO shri_portal;
 CREATE POLICY portal_own_update ON clinical.appointment_participant AS RESTRICTIVE FOR UPDATE TO shri_portal USING (EXISTS (SELECT 1 FROM clinical.appointment v WHERE v.id = appointment_participant.appointment_id)) WITH CHECK (EXISTS (SELECT 1 FROM clinical.appointment v WHERE v.id = appointment_participant.appointment_id));
+GRANT UPDATE (status, patient_joined_at, updated_at) ON admin.video_visit TO shri_portal;
+CREATE POLICY portal_own_update ON admin.video_visit AS RESTRICTIVE FOR UPDATE TO shri_portal USING (patient_id = NULLIF(current_setting('app.current_patient_id', true), '')::uuid) WITH CHECK (patient_id = NULLIF(current_setting('app.current_patient_id', true), '')::uuid AND status IN ('waiting', 'in-progress'));
 
 GRANT INSERT ON audit.audit_event TO shri_portal;
 

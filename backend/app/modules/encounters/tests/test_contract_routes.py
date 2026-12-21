@@ -62,11 +62,15 @@ PORTAL_B8A = frozenset({
 PORTAL_PENDING: frozenset[str] = frozenset()
 
 
-# The clinician visit workspace (#635 W17). bookFollowUp waits for core's follow-ups:book (D136).
+# The clinician visit workspace (#635 W17, Stage 2). bookFollowUp and listFollowUpSlots wait for
+# core's follow-ups:book (D136).
 WORKSPACE = frozenset({"getVisitWorkspace", "startConsultation", "wrapUpEncounter",
-                       "signAndFinishEncounter", "bookFollowUp"})
+                       "signAndFinishEncounter", "bookFollowUp", "listFollowUpSlots"})
 WORKSPACE_PENDING = frozenset(operation for operation, permission in WORKSPACE_PERMISSIONS.items()
                               if not is_known_permission(permission))
+
+# The visit page's patient overview (#635 Stage 2; patients.yaml, served by this module).
+OVERVIEW = frozenset({"getPatientOverview"})
 
 # The stroke flowsheet (#635 W8). Verifying and acknowledging wait for core's permissions.
 FLOWSHEET = frozenset({"listFlowsheetEntries", "recordFlowsheetEntry", "correctFlowsheetEntry",
@@ -79,7 +83,7 @@ FLOWSHEET_PENDING = frozenset(operation for operation, permission in FLOWSHEET_P
 
 def test_rooming_notes_and_check_out_operations_are_built_or_pending() -> None:
     built = (ROOMING | NOTES | CHECK_OUT | FAVORITES | COSIGN_RULES | PORTAL_B8A | WORKSPACE
-             | FLOWSHEET)
+             | FLOWSHEET | OVERVIEW)
     pending = (PENDING | NOTES_PENDING | CHECK_OUT_PENDING | PORTAL_PENDING | WORKSPACE_PENDING
                | FLOWSHEET_PENDING)
     assert progress_problems(MODULE, built, pending) == []

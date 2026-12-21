@@ -223,6 +223,9 @@ class FakeNoteRepository:
                        ) -> UUID | None:
         return None
 
+    async def procedure_consent(self, db: Any, patient_id: UUID, consent_id: UUID) -> bool:
+        return consent_id in getattr(self.world, "procedure_consents", set())
+
     async def release_rejected_ai_sections(self, db: Any, note_id: UUID) -> int:
         return 0
 

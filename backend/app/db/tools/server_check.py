@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0046"
+HEAD = "0051"
 #: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500, demo data pack 2's seven
 #: (app.db.seed.cohort) and the stroke patients (app.db.seed.stroke; a test checks it).
 PATIENTS = 522
@@ -38,9 +38,10 @@ CARE_GAPS_ON = dt.date(2026, 12, 15)
 #: admin.care_gaps() comes with migration 0034 (#484); before it, its line is not applicable.
 CARE_GAPS = ("SELECT to_regprocedure('admin.care_gaps(uuid,date)') IS NOT NULL",
              "n/a: care_gaps not installed (#484)")
-#: The real, de-identified images on the history patients' reports (D131), by patient: Vimal's
-#: manifest on the demo server's image folder (#628), stored by a reset.
-IMAGES = {2: 6, 3: 1, 4: 2, 5: 2, 6: 1, 7: 6}
+#: The real, de-identified images on the demo patients' reports (D131), by patient: Vimal's
+#: manifest on the demo server's image folder (#628), stored by a reset. The history patients'
+#: reports, and stroke patient 22's 2021 head CT (Vimal's case-1, from Friday 18 Dec's deploy).
+IMAGES = {2: 6, 3: 1, 4: 2, 5: 2, 6: 1, 7: 6, 22: 3}
 IMAGES_FIX = ("copy the image folder, set SHRI_SEED_IMAGES (#628), then reset (D131; Vimal's "
               "manifest, Anand's seed)")
 
@@ -78,10 +79,10 @@ UNFORCED = ("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.re
             "AND NOT (c.relrowsecurity AND c.relforcerowsecurity)")
 
 
-# Who may create objects in the schemas the writing SECURITY DEFINER functions name in their
-# search_path (clinical, admin, audit, public, pg_temp; 0029): only their owner, shri_migrator.
-# Any other service role, or PUBLIC, with CREATE there could shadow a table a trigger names
-# unqualified, so each (schema, role) pair counts, and PUBLIC counts as one.
+# Who may create objects in our four schemas: only their owner, shri_migrator. Since 0046 no
+# trigger or definer function resolves a name through them (the line below), but the service
+# roles' own search_path still names them, so another service role, or PUBLIC, with CREATE
+# there could shadow a table; each (schema, role) pair counts, and PUBLIC counts as one.
 SCHEMA_CREATORS = (
     "SELECT (SELECT count(*) FROM pg_namespace n CROSS JOIN pg_roles r "
     "WHERE n.nspname IN ('clinical', 'admin', 'audit', 'public') "
@@ -91,6 +92,17 @@ SCHEMA_CREATORS = (
     "aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a "
     "WHERE n.nspname IN ('clinical', 'admin', 'audit', 'public') "
     "AND a.grantee = 0 AND a.privilege_type = 'CREATE')")
+
+#: The only search_path a trigger function or a SECURITY DEFINER function may run with (0046).
+PINNED_SEARCH_PATH = "search_path=pg_catalog, pg_temp"
+
+# Trigger functions and SECURITY DEFINER functions in our four schemas that don't run with
+# search_path pinned to pg_catalog, pg_temp: one that does could be made to find another table or
+# function through a schema on the caller's path (Thulasi's #424 review). None is excepted.
+UNPINNED = ("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE n.nspname IN ('clinical', 'admin', 'audit', 'public') "
+            "AND (p.prosecdef OR p.prorettype = 'trigger'::regtype) "
+            f"AND NOT coalesce('{PINNED_SEARCH_PATH}' = ANY (p.proconfig), false)")
 
 
 def checks(patients: int, head: str = HEAD, pgvector: str = PGVECTOR) -> list[Check]:
@@ -108,6 +120,8 @@ def checks(patients: int, head: str = HEAD, pgvector: str = PGVECTOR) -> list[Ch
               "0"),
         Check("only shri_migrator may create in clinical, admin, audit and public",
               SCHEMA_CREATORS, "0"),
+        Check("every trigger and definer function pins search_path to pg_catalog, pg_temp",
+              UNPINNED, "0"),
         Check("demo patients loaded", "SELECT count(*) FROM clinical.patient", str(patients)),
     ]
 
@@ -222,12 +236,13 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
         Check("history patients short of their imaging reports",
               short_of(studies("RAD"), "diagnostic_report_category", "RAD",
                        "AND r.status = 'final' "), "0", fix=RESET),
-        Check("real images on the history patients' reports (D131; patient:count)",
+        Check("real images on the demo patients' reports (D131; patient:count)",
               "SELECT string_agg(p.n || ':' || (SELECT count(*) FROM "
               "clinical.diagnostic_report_presented_form f JOIN clinical.diagnostic_report r "
               "ON r.id = f.diagnostic_report_id WHERE r.subject_patient_id = "
               "('5eed0017-0000-4000-8000-' || lpad(to_hex(p.n), 12, '0'))::uuid AND r.id::text "
-              f"LIKE '{str(sid(results.LAB_REPORT, 0))[:9]}%'), ' ' ORDER BY p.n) FROM (VALUES "
+              f"SIMILAR TO '({str(sid(results.LAB_REPORT, 0))[:8]}|"
+              f"{str(sid(cohort.COHORT_REPORT, 0))[:8]})-%'), ' ' ORDER BY p.n) FROM (VALUES "
               + ", ".join(f"({n})" for n in IMAGES) + ") p(n)",
               " ".join(f"{n}:{c}" for n, c in IMAGES.items()), fix=IMAGES_FIX),
         Check("history patients short of their vital signs",

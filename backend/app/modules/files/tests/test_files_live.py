@@ -316,7 +316,7 @@ def test_complete_without_bytes_and_by_others(client: Callable[[str], TestClient
 def test_no_upload_under_a_server_made_purpose(client: Callable[[str], TestClient],
                                                admin: Engine, clinics: dict[UUID, UUID],
                                                purpose: str) -> None:
-    """A receipt, after-visit summary, imaging file or "My records" export (0046) is made by the
+    """A receipt, after-visit summary, imaging file or "My records" export (0051) is made by the
     server and clean without a scan, so createUploadUrl refuses its purpose with the contract's
     422 business-rule-violation at /purpose, and no file row is written."""
     asked = client("fd").post("/api/v1/files/upload-url", json={

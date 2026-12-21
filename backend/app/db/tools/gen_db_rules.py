@@ -85,7 +85,7 @@ NO_ROLE_ACCESS = {"consumed_logout_token"}
 #: Clinic tables no service role may read or write, under the usual clinic policy: only their
 #: owner's SECURITY DEFINER functions do. work_item_reply (0039): the portal's and the staff's
 #: message functions, so neither side can write as the other. fhir_client (#554, migration
-#: 0041): lookup_fhir_client(), for shri_fhir_reader's token check. portal_record_export (0046):
+#: 0041): lookup_fhir_client(), for shri_fhir_reader's token check. portal_record_export (0051):
 #: the portal's export function, portal_file() and the maintenance job's export purge.
 DEFINER_ONLY = {"fhir_client", "portal_record_export", "work_item_reply"}
 #: shri_app privileges that replace the defaults below. pre_registration (D96, A51): rows come
@@ -127,6 +127,10 @@ APP_PRIVS = {
                          "acknowledged_by_user_id, updated_at, updated_by_user_id)"],
     # The seed loads results computed ahead of time (D133); the API only reads them.
     "imaging_analysis_precomputed": ["SELECT"],
+    # Migration 0048 (D134, #635 W1): the start writes it; the patient's join and the end move
+    # it forward (GUARDS). Which visit and room never change, and nothing is deleted.
+    "video_visit": ["SELECT", "INSERT", "UPDATE (status, patient_joined_at, ended_at, "
+                    "ended_by_user_id, updated_at, updated_by_user_id)"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -277,6 +281,10 @@ GUARDS = {
                           "'patient_id', 'kind', 'requested_by_user_id', 'operation_id', "
                           "'created_at')"),
                          ("guard", "BEFORE UPDATE", "shri_imaging_analysis_guard()")],
+    "video_visit": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('appointment_id', "
+                     "'encounter_id', 'patient_id', 'room_name', 'started_at', "
+                     "'started_by_user_id', 'created_at')"),
+                    ("guard", "BEFORE UPDATE", "shri_video_visit_guard()")],
 }
 DEFERRED = {
     "composition": ("signed", "shri_composition_signed_check()"),
@@ -290,7 +298,7 @@ DEFERRED = {
 VERSIONED_TABLES = {"facility", "appointment_type", "note_template", "lab_provider",
                     "lab_account", "patient_pharmacy", "payer", "fee_schedule",
                     "practice_payer", "tenant_setting", "consent_requirement",
-                    "online_booking_setting", "todo_note", "order_batch"}
+                    "online_booking_setting", "todo_note", "order_batch", "video_visit"}
 # child table -> (fk column, parent table, editable parent statuses)
 FROZEN_CHILDREN = {
     "dosage": ("medication_request_id", "medication_request", "draft"),
@@ -696,6 +704,10 @@ PORTAL_ADMIN_READ: dict[str, tuple[str, ...] | None] = {
     # A held item's marker only: never the reason or the clinician (D90).
     "release_hold": ("id", "tenant_id", "patient_id", "document_reference_id",
                      "diagnostic_report_id", "condition_id", "lifted_at"),
+    # The patient's own video visits, to join one (D134): never who started or ended it.
+    "video_visit": ("id", "tenant_id", "appointment_id", "encounter_id", "patient_id",
+                    "room_name", "status", "started_at", "patient_joined_at", "ended_at",
+                    "version"),
 }
 #: What a patient may write (D93): bookings and their cancellation, and change requests.
 PORTAL_INSERT = {"appointment", "appointment_participant", "appointment_reason",
@@ -706,6 +718,9 @@ PORTAL_UPDATE = {
                     "meta_last_updated", "updated_at"),
     # Moved with its appointment (shri_appointment_sync).
     "appointment_participant": ("updated_at",),
+    # joinMyVideoVisit records the patient's first join (D134; Thulasi, #85 7902742719); the
+    # database bumps version, and an ended visit never changes (shri_video_visit_guard).
+    "video_visit": ("status", "patient_joined_at", "updated_at"),
 }
 
 
@@ -805,11 +820,13 @@ def portal_sql() -> str:
         out += [f"GRANT INSERT ON {qt} TO shri_portal;",
                 f"CREATE POLICY portal_own_insert ON {qt} AS RESTRICTIVE FOR INSERT "
                 f"TO shri_portal WITH CHECK ({check});"]
+    own["video_visit"] = f"patient_id = {PORTAL_PATIENT}"
+    still_open = {"appointment": " AND status IN ('proposed', 'booked', 'cancelled')",
+                  "video_visit": " AND status IN ('waiting', 'in-progress')"}
     for name, writable in sorted(PORTAL_UPDATE.items()):
-        qt = _q(CLINICAL_SCHEMA, name)
+        qt = _q(_schema_of(MAPPERS[name].__table__), name)
         mine = own.get(name) or _visible("appointment", "v", f"{name}.appointment_id")
-        check = mine + (" AND status IN ('proposed', 'booked', 'cancelled')"
-                        if name == "appointment" else "")
+        check = mine + still_open.get(name, "")
         out += [f"GRANT UPDATE ({', '.join(writable)}) ON {qt} TO shri_portal;",
                 f"CREATE POLICY portal_own_update ON {qt} AS RESTRICTIVE FOR UPDATE "
                 f"TO shri_portal USING ({mine}) WITH CHECK ({check});"]
@@ -882,9 +899,11 @@ def fhir_lookup_denied_sql() -> str:
 -- facade (and anyone who takes it over) cannot use it to learn which: the client gets the
 -- same 404 either way (D22). Restricted: a security event (access denied). Not found: an
 -- ordinary failed read, so the compliance officer's security log holds only restricted hits.
+-- Every name in the body is schema-qualified, so search_path is pinned to pg_catalog, pg_temp
+-- like every definer function (migration 0046; 0006 created it with pg_catalog, clinical, audit).
 CREATE FUNCTION audit.record_fhir_lookup_denied(p_resource_type text, p_resource_id uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER
-SET search_path = pg_catalog, clinical, audit AS $$
+SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   v_tenant uuid := NULLIF(current_setting('app.current_tenant_id', true), '')::uuid;
   v_user uuid := NULLIF(current_setting('app.current_user_id', true), '')::uuid;
