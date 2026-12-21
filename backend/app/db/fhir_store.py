@@ -442,6 +442,8 @@ class ConsentIn:
     verified_with_related_person_id: uuid.UUID | None = None
     verification_date: datetime | None = None
     entry_source: str = "clinician"
+    #: The visit a recording consent covers (ambient-recording only; migration 0052).
+    encounter_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -1818,6 +1820,8 @@ class SqlFhirStore:
         if data.kind not in _CONSENT_OF_KIND:
             raise InvalidInput(f"unknown consent kind {data.kind!r}")
         scope, categories = _CONSENT_OF_KIND[data.kind]
+        if data.encounter_id is not None and data.kind != "ambient-recording":
+            raise InvalidInput("only a recording consent names a visit", field="encounterId")
         if data.categories and ({(c.system, c.code) for c in data.categories}
                                 != {(c.system, c.code) for c in categories}):
             raise InvalidInput(f"a {data.kind} consent's category is set by its kind")
@@ -1838,7 +1842,7 @@ class SqlFhirStore:
             ext_grantor_related_person_id=data.grantor_related_person_id,
             source_attachment_binary_object_id=data.source_attachment_binary_object_id,
             source_document_reference_id=data.source_document_reference_id,
-            entry_source=data.entry_source)
+            ext_encounter_id=data.encounter_id, entry_source=data.entry_source)
         db.add(await _new(db, consent))
         await db.flush()
         db.add_all(ConsentCategory(consent_id=consent.id, category_system=c.system,

@@ -115,7 +115,11 @@ No identifier other than the MR from `admin.next_mrn()` may use the practice's M
 `create_consent` makes the patient's earlier active consent of the same kind `inactive` in the
 same transaction, so the latest one of a kind is the one in force. A `procedure` consent
 (#635 W9, migration 0046) is the exception: each planned procedure has its own, so a second one
-never ends the first.
+never ends the first. An `ambient-recording` consent may name the visit it covers
+(`ConsentIn.encounter_id`, `consent.ext_encounter_id`, a same-patient key, migration 0050; no
+other kind names one, `InvalidInput` at `encounterId`), and a recording
+(`admin.audio_recording`) is refused when its consent is a withdrawal (provision `deny`) or
+covers another visit (`shri_audio_consent_check`); a consent with no visit covers any.
 
 Every resource row a helper writes records `created_by_user_id` (a new row) and
 `updated_by_user_id` from `app.current_user_id`. Times the helpers set themselves (Provenance
