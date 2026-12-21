@@ -215,7 +215,7 @@ async def sign_and_send_order(
     request: Request, response: Response, db: DB, orders: Orders, check: Check, audit: Audit,
     outbox: Outbox, if_match: IfMatch = None,
 ) -> schemas.Order:
-    current = await order_service.readable(db, orders, check, user, order_id)
+    current = await order_service.writable(db, orders, check, user, order_id)
     row = await order_service.sign_and_send(db, orders, outbox, user, current, if_match)
     audit(request, [row.patient_id])
     await db.commit()  # signed, Provenance and the LabOrder queued: together or not at all
@@ -229,7 +229,7 @@ async def cancel_order(
     body: schemas.OrderCancel, request: Request, response: Response, db: DB, orders: Orders,
     check: Check, audit: Audit, outbox: Outbox, if_match: IfMatch = None,
 ) -> schemas.Order:
-    current = await order_service.readable(db, orders, check, user, order_id)
+    current = await order_service.writable(db, orders, check, user, order_id)
     row = await order_service.cancel(db, orders, outbox, user, current, body.reason, if_match)
     audit(request, [row.patient_id])
     await db.commit()  # revoked, Provenance, status event and any cancel to the lab together
@@ -243,7 +243,7 @@ async def mark_order_entered_in_error(
     order_id: OrderId, body: schemas.OrderEnteredInError, request: Request, response: Response,
     db: DB, orders: Orders, check: Check, audit: Audit, if_match: IfMatch = None,
 ) -> schemas.Order:
-    current = await order_service.readable(db, orders, check, user, order_id)
+    current = await order_service.writable(db, orders, check, user, order_id)
     row = await order_service.enter_in_error(db, orders, user, current, body.reason, if_match)
     audit(request, [row.patient_id])
     await db.commit()

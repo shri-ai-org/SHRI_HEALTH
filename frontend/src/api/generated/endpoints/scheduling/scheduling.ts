@@ -31,6 +31,7 @@ import type {
   CheckInResult,
   CheckOutAppointmentHeaders,
   ConflictResponse,
+  EndVideoVisitHeaders,
   ForbiddenResponse,
   GetStatusBoardParams,
   Id,
@@ -48,7 +49,9 @@ import type {
   RecordVisitStatusHeaders,
   RescheduleAppointmentHeaders,
   RescheduleRequest,
+  ServiceUnavailableResponse,
   SlotList,
+  StartVideoVisitHeaders,
   StatusBoardList,
   StatusChangeRequest,
   TooManyRequestsResponse,
@@ -56,7 +59,9 @@ import type {
   UndoCheckInHeaders,
   UndoCheckInRequest,
   UnprocessableContentResponse,
-  UpdateAppointmentHeaders
+  UpdateAppointmentHeaders,
+  VideoVisit,
+  VideoVisitJoin
 } from '../../model';
 
 import { apiFetch } from '../../../client';
@@ -126,7 +131,7 @@ export const getListSlotsUrl = (params: ListSlotsParams,) => {
 }
 
 /**
- * Free times for a day at a facility (inventory #50): availability rules (local facility times) minus exceptions and booked appointments. Reference data: no patient data, audit category `none`. A facility the user is not assigned to gives `404 not-found`.
+ * Free times for a day at a facility (inventory #50): availability rules (local facility times) minus exceptions and booked appointments. Reference data: no patient data, audit category `none`. A user who holds `appointments:create` (the front desk and ADM) may name any active facility of their own clinic here (D138 (1a), `x-facility-scope: clinic`); anyone else, only their own facilities. Another clinic's facility is `404 not-found`, as always.
  * @summary List free slots
  */
 export const listSlots = async (params: ListSlotsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listSlotsResponse> => {
@@ -292,7 +297,7 @@ export const getBookAppointmentUrl = () => {
 }
 
 /**
- * Books an appointment, including a same-day add-on (inventory #51; DATA_OWNERSHIP §5.1). The provider's day is locked while booking and the database refuses overlaps, so a taken slot gives `409 booking-conflict`. Overbooking only where the appointment type allows it. Booking also queues an eligibility check (D15). The facility must be one of the user's, and the provider and location must belong to it.
+ * Books an appointment, including a same-day add-on (inventory #51; DATA_OWNERSHIP §5.1). The provider's day is locked while booking and the database refuses overlaps, so a taken slot gives `409 booking-conflict`. Overbooking only where the appointment type allows it. Booking also queues an eligibility check (D15). The facility may be any active facility of the user's own clinic (D138 (1a), `x-facility-scope: clinic`), under that facility's own booking rules (provider schedules, appointment types, overbooking); the provider and location must belong to it. Booking there makes the patient at that facility (D138 (1a)), and the booking's audit row names, in its reason, the facilities of the user who booked it. It never crosses clinics.
  * @summary Book an appointment
  */
 export const bookAppointment = async (appointmentCreate: AppointmentCreate,
@@ -1090,7 +1095,7 @@ export const getListBookableFacilitiesUrl = (params?: ListBookableFacilitiesPara
 }
 
 /**
- * The facilities a front-desk or clinical user may book at, with their time zones (new inventory row #236). Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
+ * The facilities the user may book at, with their time zones (new inventory row #236): every active facility of the user's clinic for a user who holds `appointments:create` (the front desk and ADM book at any of them, D138 (1a), `x-facility-scope: clinic`), otherwise the user's own facilities. Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
  * @summary List facilities for booking
  */
 export const listBookableFacilities = async (params?: ListBookableFacilitiesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listBookableFacilitiesResponse> => {
@@ -1170,7 +1175,7 @@ export const getListBookableLocationsUrl = (params?: ListBookableLocationsParams
 }
 
 /**
- * Rooms and sites of a facility, for booking and rooming (new inventory row #237). Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
+ * Rooms and sites of a facility, for booking and rooming (new inventory row #237). Without `facilityId`, the facilities the user may book at (as `listBookableFacilities`). A user who holds `appointments:create` (the front desk and ADM) may name any active facility of their own clinic here (D138 (1a), `x-facility-scope: clinic`); anyone else, only their own facilities. Another clinic's facility is `404 not-found`, as always. Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
  * @summary List rooms and sites for booking
  */
 export const listBookableLocations = async (params?: ListBookableLocationsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listBookableLocationsResponse> => {
@@ -1250,7 +1255,7 @@ export const getListBookableProvidersUrl = (params?: ListBookableProvidersParams
 }
 
 /**
- * Providers who can be booked, with the facilities they work at; bookable fields only, no NPI, licenses or contact details (new inventory row #238). Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
+ * Providers who can be booked, with the facilities they work at; bookable fields only, no NPI, licenses or contact details (new inventory row #238). Without `facilityId`, the facilities the user may book at (as `listBookableFacilities`). A user who holds `appointments:create` (the front desk and ADM) may name any active facility of their own clinic here (D138 (1a), `x-facility-scope: clinic`); anyone else, only their own facilities. Another clinic's facility is `404 not-found`, as always. Read-only and active entries only; reference data, so not audited. `practice-setup:read` (ADM, CO) stays the way to see and edit the full records (D49).
  * @summary List providers for booking
  */
 export const listBookableProviders = async (params?: ListBookableProvidersParams, options?: Parameters<typeof apiFetch>[1]): Promise<listBookableProvidersResponse> => {
@@ -1403,7 +1408,7 @@ export const getRescheduleAppointmentUrl = (appointmentId: Id,) => {
 }
 
 /**
- * Moves a `booked` or `arrived` appointment (new inventory row #243; D61). In one transaction: the old appointment becomes `cancelled` with the given reason, a new one is booked under the same rules as `POST /appointments` (provider-day lock, overbooking only where the type allows it), and the new one carries `rescheduledFromId`, set by the server. A new date re-queues the eligibility check (D15). Returns the new appointment; the old one keeps its history. If the appointment is the revisit of a follow-up request (D98), the request stays `booked` and points at the new appointment, in the same transaction.
+ * Moves a `booked` or `arrived` appointment (new inventory row #243; D61). The appointment being moved must be at one of the user's own facilities; the new one may be at any active facility of the clinic, as for `bookAppointment` (D138 (1a), `x-facility-scope: clinic`). In one transaction: the old appointment becomes `cancelled` with the given reason, a new one is booked under the same rules as `POST /appointments` (provider-day lock, overbooking only where the type allows it), and the new one carries `rescheduledFromId`, set by the server. A new date re-queues the eligibility check (D15). Returns the new appointment; the old one keeps its history. If the appointment is the revisit of a follow-up request (D98), the request stays `booked` and points at the new appointment, in the same transaction.
  * @summary Reschedule an appointment
  */
 export const rescheduleAppointment = async (appointmentId: Id,
@@ -1524,6 +1529,323 @@ return apiFetch<undoCheckInResponse>(getUndoCheckInUrl(appointmentId),
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(undoCheckInRequest)
+  }
+);}
+
+
+export type startVideoVisitResponse200 = {
+  data: VideoVisit
+  status: 200
+}
+
+export type startVideoVisitResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type startVideoVisitResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type startVideoVisitResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type startVideoVisitResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type startVideoVisitResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type startVideoVisitResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type startVideoVisitResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type startVideoVisitResponseSuccess = (startVideoVisitResponse200) & {
+  headers: Headers;
+};
+export type startVideoVisitResponseError = (startVideoVisitResponse401 | startVideoVisitResponse403 | startVideoVisitResponse404 | startVideoVisitResponse409 | startVideoVisitResponse429 | startVideoVisitResponse500 | startVideoVisitResponse503) & {
+  headers: Headers;
+};
+
+export type startVideoVisitResponse = (startVideoVisitResponseSuccess | startVideoVisitResponseError)
+
+export const getStartVideoVisitUrl = (appointmentId: Id,) => {
+
+
+
+
+  return `/appointments/${appointmentId}/video-visit`
+}
+
+/**
+ * Starts the video visit of a telehealth appointment (D134; #635 W1): one whose appointment type is `telehealth`. If the appointment isn't checked in yet, it checks the patient in through the encounter service in the same transaction (D16; encounter class `VR`). It also starts the consultation (`with-provider`, as `startConsultation` does), so one click does all three in one transaction (D134); `encounterId` opens the visit workspace. **The patient's recorded telehealth consent is required:** without it, `409 consent-required` (`consentType` `telehealth`) and nothing changes. The room is random (128 bits, unrelated to our IDs), its lobby is on, only the clinician admits, and nothing is recorded. On a visit that is already checked in, `startConsultation` (W17) calls the same service. Starting a visit that is already started returns it unchanged. Without the video configuration, `503`.
+ * @summary Start the video visit
+ */
+export const startVideoVisit = async (appointmentId: Id,
+    headers?: StartVideoVisitHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<startVideoVisitResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<startVideoVisitResponse>(getStartVideoVisitUrl(appointmentId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { ...headers, ...getHeaders(options?.headers) }
+
+  }
+);}
+
+
+export type getVideoVisitResponse200 = {
+  data: VideoVisit
+  status: 200
+}
+
+export type getVideoVisitResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getVideoVisitResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getVideoVisitResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getVideoVisitResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getVideoVisitResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getVideoVisitResponseSuccess = (getVideoVisitResponse200) & {
+  headers: Headers;
+};
+export type getVideoVisitResponseError = (getVideoVisitResponse401 | getVideoVisitResponse403 | getVideoVisitResponse404 | getVideoVisitResponse429 | getVideoVisitResponse500) & {
+  headers: Headers;
+};
+
+export type getVideoVisitResponse = (getVideoVisitResponseSuccess | getVideoVisitResponseError)
+
+export const getGetVideoVisitUrl = (appointmentId: Id,) => {
+
+
+
+
+  return `/appointments/${appointmentId}/video-visit`
+}
+
+/**
+ * The appointment's video visit, if one was started (D134). The room name is never returned here, only in a join answer.
+ * @summary Get the video visit
+ */
+export const getVideoVisit = async (appointmentId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getVideoVisitResponse> => {
+
+  return apiFetch<getVideoVisitResponse>(getGetVideoVisitUrl(appointmentId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type joinVideoVisitResponse200 = {
+  data: VideoVisitJoin
+  status: 200
+}
+
+export type joinVideoVisitResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type joinVideoVisitResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type joinVideoVisitResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type joinVideoVisitResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type joinVideoVisitResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type joinVideoVisitResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type joinVideoVisitResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type joinVideoVisitResponseSuccess = (joinVideoVisitResponse200) & {
+  headers: Headers;
+};
+export type joinVideoVisitResponseError = (joinVideoVisitResponse401 | joinVideoVisitResponse403 | joinVideoVisitResponse404 | joinVideoVisitResponse409 | joinVideoVisitResponse429 | joinVideoVisitResponse500 | joinVideoVisitResponse503) & {
+  headers: Headers;
+};
+
+export type joinVideoVisitResponse = (joinVideoVisitResponseSuccess | joinVideoVisitResponseError)
+
+export const getJoinVideoVisitUrl = (videoVisitId: Id,) => {
+
+
+
+
+  return `/video-visits/${videoVisitId}/join`
+}
+
+/**
+ * A join answer for staff (D134): the video host, the room and a **token valid for that room only, for 2 minutes**. The screen passes the token to the video client in the page; it is never in our URLs or logs, and never in an event or audit row. The clinician who started the visit joins as `moderator`, other staff as `participant`. Every token issued is audited as a chart read. At most 10 joins a minute per user.
+ * @summary Join a video visit
+ */
+export const joinVideoVisit = async (videoVisitId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<joinVideoVisitResponse> => {
+
+  return apiFetch<joinVideoVisitResponse>(getJoinVideoVisitUrl(videoVisitId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+export type endVideoVisitResponse200 = {
+  data: VideoVisit
+  status: 200
+}
+
+export type endVideoVisitResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type endVideoVisitResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type endVideoVisitResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type endVideoVisitResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type endVideoVisitResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type endVideoVisitResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type endVideoVisitResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type endVideoVisitResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type endVideoVisitResponseSuccess = (endVideoVisitResponse200) & {
+  headers: Headers;
+};
+export type endVideoVisitResponseError = (endVideoVisitResponse401 | endVideoVisitResponse403 | endVideoVisitResponse404 | endVideoVisitResponse409 | endVideoVisitResponse412 | endVideoVisitResponse428 | endVideoVisitResponse429 | endVideoVisitResponse500) & {
+  headers: Headers;
+};
+
+export type endVideoVisitResponse = (endVideoVisitResponseSuccess | endVideoVisitResponseError)
+
+export const getEndVideoVisitUrl = (videoVisitId: Id,) => {
+
+
+
+
+  return `/video-visits/${videoVisitId}/end`
+}
+
+/**
+ * Ends the visit and closes the room for everyone (D134). The encounter goes on as any visit: Sign & finish closes it (W17).
+ * @summary End a video visit
+ */
+export const endVideoVisit = async (videoVisitId: Id,
+    headers: EndVideoVisitHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<endVideoVisitResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<endVideoVisitResponse>(getEndVideoVisitUrl(videoVisitId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { ...headers, ...getHeaders(options?.headers) }
+
   }
 );}
 

@@ -15,7 +15,14 @@ what the contract says that operation does, as the asker:
   timeline), ``vital-each-visit`` (``vitals:read``), plus the rule's alternative measure. A rule
   code this module doesn't know (a clinic's own rule) is left out too, and the list is partial.
 - ``problems:read`` (the operation's own permission, for the Conditions that put the patient in
-  scope) is checked by rule_lines.reader before this is called.
+  scope) is checked by rule_lines.reader before this is called;
+- **the whole chart** (D138): access is decided per patient by the chart check; once the user
+  may open the patient, every gap uses the whole chart, whichever of the clinic's facilities its
+  records were made at. A list across patients (today's care gaps) asks only for patients the
+  user may open: the asker's own appointments, read with their facility scope.
+
+``visible_gaps`` is the one list every caller uses: ``listCareGaps`` here, the Copilot's rule
+lines and today's care gaps through it, and the visit workspace's open-care-gaps count.
 
 When the history module's ``listCareGaps`` service exists, ``api.rules_reader`` should call it
 instead, and this module goes (a note for Anand in #541).
@@ -60,17 +67,31 @@ def _refs(refs: tuple[db_care_gaps.RecordRef, ...]) -> list[dict[str, str]]:
     return [{"resourceType": r.resource_type, "resourceId": str(r.resource_id)} for r in refs]
 
 
+async def visible_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID
+                       ) -> tuple[list[db_care_gaps.CareGap], bool]:
+    """The patient's care gaps the user may read (the module's rules), and whether any was left
+    out. The caller has checked the chart (``ensure_chart_access``)."""
+    found = await db_care_gaps.care_gaps(db, patient_id)
+    kept = [g for g in found if readable(user, g.rule_code)]
+    return kept, len(kept) < len(found)
+
+
+async def open_gap_count(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> int:
+    """Open (due or overdue) gaps among ``visible_gaps``: the visit workspace's count."""
+    kept, _ = await visible_gaps(db, user, patient_id)
+    return sum(1 for g in kept if g.status in ("due", "overdue"))
+
+
 async def list_care_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID
                          ) -> dict[str, Any]:
     """``CareGapList`` for one patient, as the asker (see the module's rules)."""
     await core_access.ensure_chart_access(db, user, patient_id)
-    found = await db_care_gaps.care_gaps(db, patient_id)
-    kept = [g for g in found if readable(user, g.rule_code)]
+    kept, partial = await visible_gaps(db, user, patient_id)
     order = {"overdue": 0, "due": 1, "unknown": 2, "met": 3}       # the contract's order
     kept.sort(key=lambda g: (order.get(g.status, 4), g.rule_code))
     return {
         "patientId": str(patient_id), "evaluatedAt": datetime.now(UTC).isoformat(),
-        "partial": len(kept) < len(found),
+        "partial": partial,
         "gaps": [{
             "ruleId": g.rule_code, "title": g.rule_name, "status": g.status,
             "statusReason": g.status_reason,

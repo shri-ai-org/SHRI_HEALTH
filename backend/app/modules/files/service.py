@@ -4,7 +4,10 @@
 two uploaded purposes, ``insurance-card`` and ``identity``, take JPEG or PNG up to 10 MB
 (``MAX_IMAGE_BYTES``, 10 MiB; M13). ``receipt``, ``after-visit-summary`` and ``imaging`` are
 made by the server, never uploaded: an imaging file is never scanned (0023), so no upload may
-arrive under it. Every other purpose has no upload rule yet and is refused the same way,
+arrive under it. ``dicom-import`` (D132) takes one ``application/dicom`` file up to 100 MiB
+(``MAX_DICOM_BYTES``, the virus scanner's limit, #683), scanned like any upload; it has no
+download link (no read permission), as only the uploader's own imaging-study import reads it.
+Every other purpose has no upload rule yet and is refused the same way,
 ``422 business-rule-violation`` naming the field. The file's row is written ``pending-upload``
 in the quarantine bucket, with the declared size and SHA-256, and the answer is a link to
 ``PUT`` the bytes there, valid for ``UPLOAD_LINK_LIFETIME``. Client file names are never stored.
@@ -82,6 +85,10 @@ UPLOAD_LINK_LIFETIME = timedelta(minutes=15)
 CONTENT_CHUNK_BYTES = 64 * 1024
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 IMAGE_TYPES = frozenset({"image/jpeg", "image/png"})
+#: One DICOM file for an imaging study's import (D132, files.yaml `dicom-import`): 100 MiB, the
+#: pinned scanner's StreamMaxLength and MaxFileSize (#680 7767821442, #683); a larger file could
+#: never be scanned clean.
+MAX_DICOM_BYTES = 100 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -94,8 +101,10 @@ class UploadRule:
 UPLOAD_RULES: dict[str, UploadRule] = {
     "insurance-card": UploadRule(IMAGE_TYPES, MAX_IMAGE_BYTES),
     "identity": UploadRule(IMAGE_TYPES, MAX_IMAGE_BYTES),
+    "dicom-import": UploadRule(frozenset({"application/dicom"}), MAX_DICOM_BYTES),
 }
 #: The read permission each purpose needs for a download link, any one of them (files.yaml).
+#: `dicom-import` has none: no download link, only the uploader's own import reads it (D132).
 READ_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "insurance-card": ("coverages:read",),
     "identity": ("patients:read",),
@@ -105,10 +114,12 @@ READ_PERMISSIONS: dict[str, tuple[str, ...]] = {
     # An imaging report's illustrative image is read with its report (#386).
     "imaging": ("results:read",),
 }
-#: How each accepted media type starts, so a file can't claim to be what it isn't.
-SIGNATURES: dict[str, bytes] = {
-    "image/jpeg": b"\xff\xd8\xff",
-    "image/png": b"\x89PNG\r\n\x1a\n",
+#: How each accepted media type starts, so a file can't claim to be what it isn't: the bytes
+#: at that offset (a DICOM file's "DICM" follows its 128-byte preamble).
+SIGNATURES: dict[str, tuple[int, bytes]] = {
+    "image/jpeg": (0, b"\xff\xd8\xff"),
+    "image/png": (0, b"\x89PNG\r\n\x1a\n"),
+    "application/dicom": (128, b"DICM"),
 }
 
 
@@ -163,7 +174,7 @@ def check_bytes(file: FileRecord, data: bytes) -> Rejection | None:
         return Rejection("The uploaded bytes do not match the declared size and SHA-256",
                          "pending")
     signature = SIGNATURES.get(file.content_type)
-    if signature is None or not data.startswith(signature):
+    if signature is None or not data.startswith(signature[1], signature[0]):
         return Rejection("The file's content is not the declared media type", "pending")
     return None
 

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { createElement } from 'react'
+import { createElement, Suspense } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -13,9 +13,19 @@ import { visitWorkspaceOn, workspaceAccess, type WorkspaceAccess } from './visit
 // 7693863660). No network: the encounter and patient lookups are stand-ins. Synthetic data (D12).
 const ENCOUNTER_ID = '0e000000-0000-4000-8000-000000000001'
 const access = vi.hoisted(() => ({ value: null as WorkspaceAccess | null }))
+// B2a: the chart's results and the Assist column's flowsheet, without the network (their own tests cover them).
+// B2b: the Note tab's editor has its own tests (visitWorkspaceB2b.test.ts).
+vi.mock('../src/shri/visit/VisitNote', () => ({ VisitNote: () => null }))
+vi.mock('./results', async (actual) => ({ ...(await actual<object>()), usePatientLabResults: () => ({ items: [], denied: false }) }))
+vi.mock('../src/shri/visit/StrokeFlowsheet', () => ({ StrokeFlowsheet: () => null }))
 vi.mock('./visitWorkspace', async (actual) => ({ ...(await actual<object>()), currentWorkspaceAccess: () => access.value }))
 vi.mock('./encounter', () => ({ maybeEncounter: (id: string) => (id ? { id, patientId: 'sample' } : undefined) }))
 vi.mock('./kit', async (actual) => ({ ...(await actual<object>()), patientByAnyId: () => PATIENTS[0] }))
+// The page reads the visit (getVisitWorkspace, #651) for its state bar: a waiting visit.
+vi.mock('../../src/api/generated/endpoints/encounters/encounters', async (actual) => ({
+  ...(await actual<object>()),
+  getVisitWorkspace: vi.fn(async (id: string) => ({ status: 200, data: { encounter: { id }, patient: {}, visitState: 'waiting', telehealth: false, appointment: { id: 'a1' }, counts: {}, unavailable: [] } })),
+}))
 
 const ALL = new Set(['encounters:read', 'notes:create', 'appointments:status', 'notes:sign', 'encounters:close'])
 const has = (held: Set<string>) => (p: string) => held.has(p)
@@ -43,10 +53,12 @@ async function show(a: WorkspaceAccess | null) {
       createElement(
         MemoryRouter,
         { initialEntries: [`/encounter/${ENCOUNTER_ID}/workspace`] },
-        createElement(Routes, null, createElement(Route, { path: '/encounter/:id/workspace', element: createElement(VisitWorkspacePage) })),
+        createElement(Suspense, { fallback: null }, createElement(Routes, null, createElement(Route, { path: '/encounter/:id/workspace', element: createElement(VisitWorkspacePage) }))),
       ),
     )
   })
+  // Let the visit's read settle (Suspense).
+  await act(async () => new Promise((r) => setTimeout(r, 0)))
 }
 
 describe('who sees which part of the visit workspace', () => {
@@ -73,10 +85,12 @@ describe('who sees which part of the visit workspace', () => {
 })
 
 describe('the visit workspace shell', () => {
-  it('shows the banner and the three columns, each "Work in progress", for a doctor', async () => {
+  it('shows the banner and the three columns for a doctor: the chart and Assist still partly "Work in progress", the visit with its tabs', async () => {
     await show(workspaceAccess(['MD'], has(ALL)))
     for (const name of ['Chart', 'Visit', 'Assist']) expect(screen.getAllByRole('region', { name }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('region', { name: 'Work in progress' })).toHaveLength(3)
+    // B2b: the visit column shows its tabs, the Note tab first; the chart and Assist columns still say what's to come.
+    expect(screen.getAllByRole('region', { name: 'Work in progress' })).toHaveLength(2)
+    expect(screen.getByRole('tablist', { name: 'Visit' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Chart' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Assist' })).toBeTruthy()
     expect(await axeViolations()).toEqual([])
