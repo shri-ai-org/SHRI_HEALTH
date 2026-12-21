@@ -62,3 +62,9 @@ variable "subnet_id" {
   type        = string
   default     = ""
 }
+
+variable "enable_video" {
+  description = "Open the video-visit ports (D134, W1): Jitsi's media port and our own TURN server. Off by default."
+  type        = bool
+  default     = false
+}
