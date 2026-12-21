@@ -90,9 +90,13 @@ def test_booking_lists_show_the_facilities_the_user_may_book_at(client: Any,
 def test_booking_lists_refuse_and_scope(client: Any, practice: Practice) -> None:
     assert client("none").get(f"{API}/booking/facilities").status_code == 403
     assert client("dsp").get(f"{API}/booking/providers").status_code == 403  # D47: board only
+    # D138 (1a): the front desk may name any facility of its clinic (x-facility-scope: clinic);
+    # a facility it can't see (another clinic's, or none) is 404.
     other = client("fd").get(f"{API}/booking/locations",
                              params={"facilityId": str(practice.other_facility)})
-    assert other.status_code == 404
+    assert other.status_code == 200, other.text
+    unseen = client("fd").get(f"{API}/booking/locations", params={"facilityId": str(uuid.uuid4())})
+    assert unseen.status_code == 404
     assert client("fd").get(f"{API}/booking/providers",
                             params={"facilityId": "not-a-uuid"}).status_code == 422
     # Clinic B sees its own practice only.
@@ -172,8 +176,10 @@ def test_free_times_refuse(client: Any, practice: Practice) -> None:
     day = practice.day.isoformat()
     assert client("none").get(f"{API}/slots", params={
         "date": day, "facilityId": str(practice.facility)}).status_code == 403
+    assert client("fd").get(f"{API}/slots", params={  # D138 (1a): any facility of the clinic
+        "date": day, "facilityId": str(practice.other_facility)}).status_code == 200
     assert client("fd").get(f"{API}/slots", params={
-        "date": day, "facilityId": str(practice.other_facility)}).status_code == 404
+        "date": day, "facilityId": str(uuid.uuid4())}).status_code == 404
     assert client("fd").get(f"{API}/slots", params={
         "facilityId": str(practice.facility)}).status_code == 422  # no date
     unknown = client("fd").get(f"{API}/slots", params={

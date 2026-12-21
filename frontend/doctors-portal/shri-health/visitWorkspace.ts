@@ -11,6 +11,11 @@ export function visitWorkspaceOn(env: Record<string, unknown> = import.meta.env)
   return env.VITE_FEATURE_VISIT_WORKSPACE === 'on'
 }
 
+/** The Stage 2 consultation layout (#635) is off unless the build sets VITE_FEATURE_CONSULTATION_V2=on. */
+export function consultationV2On(env: Record<string, unknown> = import.meta.env): boolean {
+  return env.VITE_FEATURE_CONSULTATION_V2 === 'on'
+}
+
 export interface WorkspaceAccess {
   /** The chart column (vitals, problems, results…), read-only for MA. */
   chart: boolean

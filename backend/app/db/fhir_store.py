@@ -317,6 +317,9 @@ class PatientIn:
     identifiers: tuple[IdentifierIn, ...] = ()  # no MR, except the one an import supplies
     employer: EmployerIn | None = None
     entry_source: str = "clinician"
+    # D138 (1a): the facility the patient is registered at, an active one of the clinic (the
+    # contract's homeFacilityId; which one is the service's rule). Set once, at registration.
+    home_facility_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -888,6 +891,10 @@ class FhirStore(Protocol):
         With a ``reason``, also writes the change's Provenance (``UPDATE``), as a merge does for
         the labels it changes; without one, none (the API's restriction is audited by core)."""
         ...
+
+    async def move_home_facility(self, db: AsyncSession, patient_id: uuid.UUID,
+                                 facility_id: uuid.UUID, reason: Reason, *,
+                                 if_version: int | None = None) -> Written: ...
 
     async def set_preferred_pharmacy(self, db: AsyncSession, patient_id: uuid.UUID,
                                      pharmacy_id: uuid.UUID, *, if_version: int) -> Written:
@@ -1639,7 +1646,12 @@ class SqlFhirStore:
             row = (await db.execute(text("SELECT system, value FROM admin.next_mrn()"))).one()
             identifiers.append(IdentifierIn(system=row.system, value=row.value, type_code="MR",
                                             use="usual"))
-        pt = Patient(active=data.active, entry_source=data.entry_source)
+        if data.home_facility_id is not None and not (await db.execute(text(
+                "SELECT 1 FROM admin.facility WHERE id = :f AND is_active"),
+                {"f": data.home_facility_id})).first():
+            raise InvalidInput("not an active facility of the clinic", field="homeFacilityId")
+        pt = Patient(active=data.active, entry_source=data.entry_source,
+                     ext_home_facility_id=data.home_facility_id)
         _apply_patient_fields(pt, data)
         db.add(await _new(db, pt))
         await db.flush()
@@ -1682,6 +1694,37 @@ class SqlFhirStore:
         if reason is not None:
             await _provenance(db, "Patient", written, (systems.V3_DATA_OPERATION, "UPDATE", None),
                               reason=reason)
+        return written
+
+    async def move_home_facility(self, db: AsyncSession, patient_id: uuid.UUID,
+                                 facility_id: uuid.UUID, reason: Reason, *,
+                                 if_version: int | None = None) -> Written:
+        """The one way to move a patient's home facility (D138 (1a), migration 0049): through
+        admin.move_patient_home_facility(), which records who moved them, from where, to where
+        and why; then the move's Provenance, with the reason. Who may move is the caller's."""
+        await _not_merged(db, patient_id)
+        reason = _require_reason(reason)
+        await _locked(db, Patient, patient_id, if_version)
+        try:
+            async with db.begin_nested():
+                await db.execute(text("SELECT admin.move_patient_home_facility(:p, :f, :r)"),
+                                 {"p": patient_id, "f": facility_id, "r": reason.text})
+        except DBAPIError as exc:
+            detail = db_error_detail(exc)
+            constraint = detail.constraint or getattr(
+                getattr(exc.orig, "__cause__", None), "constraint_name", None)
+            if detail.sqlstate == "P0002":
+                raise ResourceNotFound from None
+            if constraint in ("home_facility_move_facility", "home_facility_move_same"):
+                raise InvalidInput("another active facility of the clinic",
+                                   field="homeFacilityId") from None
+            if constraint == "home_facility_move_reason":
+                raise InvalidInput("a reason of 1 to 500 characters", field="reason") from None
+            raise
+        pt = await db.get_one(Patient, patient_id, populate_existing=True)
+        written = await _written(db, pt)
+        await _provenance(db, "Patient", written, (systems.V3_DATA_OPERATION, "UPDATE", None),
+                          reason=reason)
         return written
 
     async def set_preferred_pharmacy(self, db: AsyncSession, patient_id: uuid.UUID,
