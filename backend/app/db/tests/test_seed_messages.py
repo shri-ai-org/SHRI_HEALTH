@@ -1,6 +1,6 @@
 """Linda Thompson's secure-message threads (app.db.seed.messages), against a real database: the
 rows as the portal stores them, a second run that changes nothing, what the portal's role and
-the staff's role read through 0031's functions, and the reset that restores them. Synthetic data
+the staff's role read through 0039's functions, and the reset that restores them. Synthetic data
 only."""
 from __future__ import annotations
 
@@ -206,7 +206,7 @@ def test_the_reset_loads_the_threads_after_linda(
     for name in ("history", "results", "linda", "messages"):
         monkeypatch.setattr(getattr(reset, name), "run",
                             lambda _engine, name=name: calls.append(name))
-    monkeypatch.setattr(reset, "summary", lambda _db: reset.ResetSummary("0031", 0, 0))
+    monkeypatch.setattr(reset, "summary", lambda _db: reset.ResetSummary("0039", 0, 0))
     monkeypatch.setattr(reset, "verify", lambda _db, _found: [])
     reset.reset(migrator_engine)
     assert calls == ["migrate", "demo", "history", "results", "linda", "messages"]
