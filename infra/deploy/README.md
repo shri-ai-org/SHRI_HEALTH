@@ -252,6 +252,16 @@ Orthanc (D132) holds the imaging studies that the viewer reads through the API's
 - **Configuration:** `infra/compose/orthanc/orthanc.json` is passed on the command line, so the image's `ORTHANC__*` variables and its default plugins are ignored. Only DICOMweb is loaded, under `/dicom-web/`. Authentication is on, the DICOM port, Lua and file-system writes are off, and patient names stay out of Orthanc's own log.
 - **Data and backups:** the `orthanc` volume, on the host's encrypted disk. On a demo host every study is a de-identified open-archive image (D131) that the seed loader can load again, so none needs a separate backup. A backup of imported studies comes with Q25's recovery targets, before any real patient's images.
 
+## Video visits (Jitsi and coturn; D134)
+
+Off by default. With `SHRI_VIDEO=true`, `SHRI_VIDEO_PUBLIC_IP` (the host's public IPv4 address) and `SHRI_VIDEO_PORT` (default 8443), `deploy.sh up` starts our own Jitsi (web, prosody, jicofo, jvb) and coturn. It never uses the public meet.jit.si.
+
+- **Secrets:** the Jitsi token key (`VIDEO_APP_SECRET`), coturn's shared secret (`JITSI_TURN_SECRET`) and Jitsi's two internal passwords are generated once into OpenBao (`secret/shri-health/api`) and read from there on every start. They are never in the settings file, which refuses them. coturn gives out short-lived credentials made from the shared secret, never a fixed password.
+- **Rooms:** only with a 2-minute token from the API; room names are random and carry nothing about the patient. Join links hold the token in the query, so the video edge logs nothing.
+- **Ports:** Jitsi's web client on `https://<hostname>:SHRI_VIDEO_PORT`; media 10000/udp; TURN 3478 udp and tcp; coturn's relay range 49160-49200/udp. Open them in the security group (`enable_video` in `infra/terraform/test-server`). Relaying to private and loopback addresses is refused.
+- **Behind a host's Nginx** (`SHRI_SITE_URL`, a host of its own): our video edge listens on `127.0.0.1:SHRI_VIDEO_LOCAL_PORT` (default 9444), and `deploy.sh host-nginx` also writes `<hostname>.video.conf` for the public port. Install it like the site file. A path under a shared host isn't supported.
+- **Disk and memory:** the five images are about 0.92 GB to download (about 2.5 GB on disk). The limits add up to 2.5 GB of memory (jvb 1 GB, jicofo 768 MB, the others 256 MB each).
+
 ## Mailpit (demo hosts only)
 
 On a demo host, the mail Keycloak sends (password reset, for the screens' password help) must be seen by the presenter but must never reach a real mailbox. Mailpit (`axllent/mailpit`, MIT, pinned by digest in `.github/licences/allowed.json`) catches it and shows it in a web UI. **Production never runs it.**

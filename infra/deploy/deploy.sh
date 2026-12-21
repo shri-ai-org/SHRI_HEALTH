@@ -132,6 +132,14 @@ SHRI_IMAGING_AI=false
 # The time limit of one stroke CT job, in seconds (60 to 7200). 600 for the live demo; longer only
 # while computing results ahead of time (D133 rule 5), then back to 600.
 SHRI_IMAGING_AI_TIMEOUT_S=600
+# true: video visits on our own Jitsi with coturn (D134; never the public meet.jit.si). Needs
+# SHRI_VIDEO_PUBLIC_IP and the video ports open (infra/terraform test-server enable_video). Its
+# four secrets are generated into OpenBao by deploy.sh, never written here.
+SHRI_VIDEO=false
+# The host's public IPv4 address, which media and TURN advertise (SHRI_VIDEO=true only).
+SHRI_VIDEO_PUBLIC_IP=
+# The public TLS port of Jitsi's web client on this hostname (SHRI_VIDEO=true only).
+SHRI_VIDEO_PORT=8443
 # self-signed (a local hostname) or provided (TLS_CERT_FILE and TLS_KEY_FILE, the real certificate).
 TLS_MODE=self-signed
 TLS_CERT_FILE=
@@ -389,6 +397,40 @@ load_env() {
             CURL_TLS=() ;;
         *) die "TLS_MODE is self-signed or provided" ;;
     esac
+    # Video visits (D134, W1): our own Jitsi and coturn (compose profile video), off by default.
+    # Jitsi's web client gets its own TLS port on this hostname (SHRI_VIDEO_PORT): published by our
+    # edge on a host of our own; behind a host's Nginx our edge listens on 127.0.0.1 only
+    # (SHRI_VIDEO_LOCAL_PORT) and host-nginx writes the public server. Media (10000/udp), TURN
+    # (3478 udp and tcp) and coturn's relay range (49160-49200/udp) are published on the host.
+    # The four secrets come from OpenBao only (video_secrets), never from the settings file.
+    for name in VIDEO_APP_SECRET JITSI_TURN_SECRET JITSI_JICOFO_PASSWORD JITSI_JVB_PASSWORD; do
+        [ -z "${!name:-}" ] || die "$name lives in OpenBao (deploy.sh generates it): remove it from $ENV_FILE and the shell"
+    done
+    case "${SHRI_VIDEO:-false}" in
+        true)
+            [[ "${SHRI_VIDEO_PUBLIC_IP:-}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] \
+                || die "SHRI_VIDEO=true needs SHRI_VIDEO_PUBLIC_IP, the host's public IPv4 address"
+            SHRI_VIDEO_PORT="${SHRI_VIDEO_PORT:-8443}"
+            [[ "$SHRI_VIDEO_PORT" =~ ^[1-9][0-9]{2,4}$ ]] || die "SHRI_VIDEO_PORT is a port number"
+            [ "$SHRI_VIDEO_PORT" != "$SHRI_PUBLIC_PORT" ] || die "SHRI_VIDEO_PORT must differ from the site's port"
+            [ -z "$SHRI_BASE_PATH" ] || die "video visits need a host of their own (SHRI_SITE_URL without a path)"
+            if behind_host; then
+                SHRI_VIDEO_LOCAL_PORT="${SHRI_VIDEO_LOCAL_PORT:-9444}"
+                [[ "$SHRI_VIDEO_LOCAL_PORT" =~ ^[1-9][0-9]{2,4}$ ]] || die "SHRI_VIDEO_LOCAL_PORT is a port number"
+                [ "$SHRI_VIDEO_LOCAL_PORT" != "$SHRI_HTTPS_PORT" ] || die "SHRI_VIDEO_LOCAL_PORT must differ from SHRI_HTTPS_PORT"
+                SHRI_VIDEO_PUBLISH="127.0.0.1:$SHRI_VIDEO_LOCAL_PORT"
+            else
+                SHRI_VIDEO_PUBLISH="0.0.0.0:$SHRI_VIDEO_PORT"
+            fi
+            VIDEO_DOMAIN="$SHRI_HOSTNAME:$SHRI_VIDEO_PORT" VIDEO_APP_ID=shri-health
+            export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}video" ;;
+        false)
+            # Off: no video route (503), and the edge's video port only on a random loopback port.
+            SHRI_VIDEO_PUBLISH="127.0.0.1:" VIDEO_DOMAIN="" VIDEO_APP_ID=""
+            SHRI_VIDEO_PORT="${SHRI_VIDEO_PORT:-8443}" SHRI_VIDEO_PUBLIC_IP=127.0.0.1 ;;
+        *) die "SHRI_VIDEO is true or false" ;;
+    esac
+    export SHRI_VIDEO_PUBLISH SHRI_VIDEO_PORT SHRI_VIDEO_PUBLIC_IP VIDEO_DOMAIN VIDEO_APP_ID
     export SHRI_HTTPS_PORT SHRI_PUBLIC_URL SHRI_RELEASE SHRI_BUILD_VERSION TLS_CERT_FILE TLS_KEY_FILE \
         SHRI_HOSTNAME SHRI_PUBLIC_PORT SHRI_BASE_PATH SHRI_BIND SHRI_HSTS SHRI_REAL_IP \
         SHRI_COOKIE_PATH SHRI_NET_A SHRI_NET_B
@@ -415,6 +457,41 @@ unseal() {
         say "OpenBao initialised; its unseal key and root token are in $state (mode 600)"
         unseal  # now unseal with them and set up Transit
     fi
+}
+
+# The video visits' four secrets (D134): the Jitsi token key (VIDEO_APP_SECRET, which the API
+# also reads from OpenBao at startup), coturn's shared secret for its short-lived credentials
+# (JITSI_TURN_SECRET) and Jitsi's two internal passwords. Generated once into OpenBao
+# (secret/shri-health/api), then read from there for Jitsi and coturn on every start. The root
+# token and the values travel through pipes only: never a command line, the settings file or a log.
+video_secrets() {
+    [ "${SHRI_VIDEO:-false}" = true ] || return 0
+    local state="$SHRI_STATE_DIR/openbao.env" token name value
+    token="$(sed -n 's/^BAO_ROOT_TOKEN=//p' "$state" 2>/dev/null)"
+    [ -n "$token" ] || die "no OpenBao root token in $state: run deploy.sh up"
+    # bao in the OpenBao container; the token arrives as the first line of stdin.
+    local bao='read -r BAO_TOKEN; export BAO_TOKEN BAO_ADDR=http://127.0.0.1:8200; exec bao "$@"'
+    for name in VIDEO_APP_SECRET JITSI_TURN_SECRET JITSI_JICOFO_PASSWORD JITSI_JVB_PASSWORD; do
+        value="$(printf '%s\n' "$token" | $DC exec -T openbao sh -c "$bao" bao \
+            kv get -mount=secret -field="$name" shri-health/api 2>/dev/null || true)"
+        if [ -z "$value" ]; then
+            say "Video: generating $name into OpenBao (not shown)"
+            if printf '%s\n' "$token" | $DC exec -T openbao sh -c "$bao" bao \
+                    kv metadata get -mount=secret shri-health/api >/dev/null 2>&1; then
+                { printf '%s\n%s' "$token" "$(secret)"; } | $DC exec -T openbao sh -c "$bao" bao \
+                    kv patch -mount=secret shri-health/api "$name=-" >/dev/null
+            else
+                { printf '%s\n%s' "$token" "$(secret)"; } | $DC exec -T openbao sh -c "$bao" bao \
+                    kv put -mount=secret shri-health/api "$name=-" >/dev/null
+            fi
+            value="$(printf '%s\n' "$token" | $DC exec -T openbao sh -c "$bao" bao \
+                kv get -mount=secret -field="$name" shri-health/api)"
+        fi
+        [ "${#value}" -ge 32 ] || die "$name in OpenBao is shorter than 32 characters: replace it (set-secret.sh)"
+        printf -v "$name" '%s' "$value"
+        export "${name?}"
+    done
+    value="" token=""
 }
 
 # The scheduled purges, as shri_maintenance (it may only EXECUTE the purge functions; D23): the files
@@ -534,6 +611,7 @@ reset() {
         KC_ADMIN_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" DEMO_PASSWORD="$DEMO_PASSWORD" \
         DEMO_SKIP_AUTH_CODE="$DEMO_SKIP_AUTH_CODE" sh "$REPO/infra/keycloak/reset-demo-users.sh"
     say "Starting the API and the worker"
+    video_secrets
     $DC up -d api integration-worker
     # Nginx resolves the API's address only when it starts, and a restarted API can come back on
     # a new one (502 on every request): recreate it, as `up` does.
@@ -993,6 +1071,46 @@ EOF
     fi
     say "Wrote $file, $dir/upstream.crt and $dir/log-format.conf (README: the one-time sudo commands)"
     [ -z "$mail" ] || say "and $dir/mail.htpasswd for Mailpit's /mail/ (demo host; README: Mailpit)"
+    # Video visits (D134): Jitsi's web client on its own public port of this hostname, forwarded
+    # to our edge's loopback-only video port. Join links carry a short-lived room token in the
+    # query, so this server logs nothing; websockets (XMPP, the bridge) pass through.
+    rm -f "$dir/$SHRI_HOSTNAME.video.conf"
+    if [ "${SHRI_VIDEO:-false}" = true ]; then
+        cat >"$dir/$SHRI_HOSTNAME.video.conf" <<EOF
+# https://$SHRI_HOSTNAME:$SHRI_VIDEO_PORT/ -> Shri Health's video edge on 127.0.0.1:$SHRI_VIDEO_LOCAL_PORT
+# (D134). Install next to $SHRI_HOSTNAME's site file, in sites-available and sites-enabled.
+map \$http_upgrade \$shri_video_upgrade { default upgrade; '' close; }
+server {
+    listen $SHRI_VIDEO_PORT ssl http2;
+    listen [::]:$SHRI_VIDEO_PORT ssl http2;
+    server_name $SHRI_HOSTNAME;
+    ssl_certificate     $cert;
+    ssl_certificate_key $key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    server_tokens off;
+    access_log off;
+    location / {
+        proxy_pass https://127.0.0.1:$SHRI_VIDEO_LOCAL_PORT;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name $SHRI_HOSTNAME;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/nginx/shri/$PROJECT-upstream.crt;
+        proxy_set_header Host $SHRI_HOSTNAME;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$shri_video_upgrade;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 1h;
+        proxy_buffering off;
+        proxy_hide_header Strict-Transport-Security;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header Referrer-Policy "no-referrer" always;
+    }
+}
+EOF
+        say "and $dir/$SHRI_HOSTNAME.video.conf for video visits on port $SHRI_VIDEO_PORT (README: video visits)"
+    fi
 }
 
 up() {
@@ -1007,6 +1125,7 @@ up() {
     say "Database and OpenBao"
     $DC up -d postgres openbao
     unseal
+    video_secrets
     say "The rest of the stack"
     # The one-shot setups (buckets, Keycloak's database) are safe to repeat; SeaweedFS reports
     # healthy a little before its filer listens, so a first try can lose that race.

@@ -287,6 +287,9 @@ services:
     # so only that host reaches us; 0.0.0.0 on a host of our own.
     ports: !override
       - "${SHRI_BIND:-0.0.0.0}:${SHRI_HTTPS_PORT:-443}:443"
+      # Jitsi's web client (video visits, D134): public with SHRI_VIDEO=true (127.0.0.1 behind a
+      # host's Nginx), otherwise a random loopback port nobody uses (deploy.sh SHRI_VIDEO_PUBLISH).
+      - "${SHRI_VIDEO_PUBLISH:-127.0.0.1:}:8443"
     environment:
       SHRI_HOSTNAME: ${SHRI_HOSTNAME:?}
       SHRI_HTTPS_PORT: ${SHRI_HTTPS_PORT:-443}
@@ -352,6 +355,56 @@ services:
     image: shri-health/api:${SHRI_RELEASE:?run through deploy.sh}
     profiles: ["tools"]
     networks: [default]
+
+  # Video visits (D134, W1): our own Jitsi and coturn, only with SHRI_VIDEO=true (deploy.sh adds
+  # the profile and reads the four secrets from OpenBao). Never the public meet.jit.si. The web
+  # client is reached only through our edge on SHRI_VIDEO_PORT (nginx/video.conf.template); media
+  # and TURN are published on the host, which the security group opens (test-server
+  # enable_video). TURN credentials are short-lived, made from the shared secret; room names are
+  # random and carry nothing about the patient.
+  jitsi-web:
+    ports: !reset []
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
+      TURN_HOST: ${SHRI_HOSTNAME:?}
+
+  jitsi-prosody:
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
+      TURN_HOST: ${SHRI_HOSTNAME:?}
+
+  jitsi-jicofo:
+    restart: unless-stopped
+    mem_limit: 768m
+    environment:
+      PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
+      JICOFO_MAX_MEMORY: 512m
+
+  jitsi-jvb:
+    restart: unless-stopped
+    mem_limit: 1g
+    ports: !override
+      - "10000:10000/udp"
+    environment:
+      PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
+      JVB_ADVERTISE_IPS: ${SHRI_VIDEO_PUBLIC_IP:-127.0.0.1}
+      VIDEOBRIDGE_MAX_MEMORY: 768m
+
+  coturn:
+    # As in development, plus the public address it advertises and the relay range published
+    # (the same 49160-49200 as --min-port/--max-port). Relaying to private and loopback
+    # addresses stays refused.
+    restart: unless-stopped
+    mem_limit: 256m
+    ports: !override
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "49160-49200:49160-49200/udp"
+    entrypoint: ["/bin/sh", "-c", "[ -n \"$$TURN_SECRET\" ] || { echo 'JITSI_TURN_SECRET is not set' >&2; exit 1; }; exec turnserver --no-cli --no-tls --no-dtls --fingerprint --use-auth-secret --static-auth-secret=\"$$TURN_SECRET\" --realm=${SHRI_HOSTNAME:?} --external-ip=${SHRI_VIDEO_PUBLIC_IP:-127.0.0.1} --listening-port=3478 --min-port=49160 --max-port=49200 --no-multicast-peers --no-loopback-peers --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255 --simple-log --log-file=stdout"]
 
 volumes:
   openbao:
