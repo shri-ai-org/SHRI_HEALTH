@@ -904,6 +904,9 @@ stays, as the test's only allowed overlap.
 | 81 | `WORK_ITEM` (cohort) | demo.doctor's seeded inbox item (unsigned note, result to review) | demo data pack 2 |
 | 82 | `RX_FILL` (cohort) | Robert Miller's metformin fill (RxFill) | demo data pack 2 |
 | 83 | `NOTIFICATION_ENDPOINT` (demo) | the demo clinic's email connection (notification, test) | #592 |
+| 88 | `CASE_STUDY` (cases) | a DICOM case's imaging study (`n` = the case) | Lorraine's CT |
+| 89 | `CASE_FILE` (cases) | its source files (`n` = case * 10000 + the file's place) | Lorraine's CT |
+| 90 | `CASE_PRECOMPUTED` (cases) | its precomputed results (`n` = case * 10 + the result) | Lorraine's CT |
 
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
@@ -923,7 +926,7 @@ to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and the
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
 
 **Reserved by open PRs** (the table lists merged kinds only): 66 to 68 are #479's, which adds
-its own rows. A new kind takes 88 or later. 84 to 87 stay unused, so that nobody reads
+its own rows. A new kind takes 91 or later. 84 to 87 stay unused, so that nobody reads
 `RX_FILL_BEFORE = 87` in `seed/cohort.py` as a kind: it is a number of days (the first metformin
 fill, 87 days before the demo day), not a kind.
 

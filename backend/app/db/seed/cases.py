@@ -1,0 +1,358 @@
+"""Real, de-identified DICOM studies on the demo charts, with their precomputed stroke CT results
+(D131, D132, D133; Vimal's #85 7899880010).
+
+**Lorraine Harrington's 2021 head CT** is case 036 of a public head CT collection with expert
+bleed outlines (Cepeda and García-García, Zenodo 8228847, CC BY 4.0; the licence register,
+#724): one CT series of 166 slices. It is the study of her 21 June 2021 head CT report
+(``stroke.py``), and her precomputed bleed result is TotalSegmentator ``cerebral_bleed``'s
+(D133 rule 5: the card shows "Precomputed"; every result shows "Research use only, not for
+diagnosis", the contract's fixed notice).
+
+**The files are never in the repository (D131).** They are in Vimal's private cases folder on
+each demo server, with its ``manifest.json``, which the deploy kit mounts read-only into the
+seed's runs as ``SEED_CASES_DIR``. The manifest lists each case: its folder, the original Study
+and Series Instance UIDs, the credit (the contract's ``ImagingAttribution``) and every file with
+its SHA-256 and size. ``case_manifest()`` reads it and refuses it, with ``ManifestMismatch``,
+when a file is missing, isn't the file the manifest pins, isn't a DICOM file of the listed
+study and series, or repeats an instance; or when a case isn't one this module knows. So a
+changed file never reaches a chart. With no ``SEED_CASES_DIR`` (development, CI) there are no
+studies and nothing is written.
+
+**How a case is loaded,** in one transaction, as shri_migrator in the demo clinic, as the demo
+doctor, after ``stroke``:
+
+1. every UID the files carry is replaced, in place and at the same length, as the imaging
+   import does (``dicom.reidentify``, D132: each import is stored under its own UIDs). The seed's
+   new UIDs are derived from the clinic and the original (``seed_uid``), not random, so a reset,
+   which empties the database but not the image store, stores the same instances again under
+   the same UIDs and the store keeps one copy;
+2. the instances go to the image store (Orthanc, ``ORTHANC_URL``), and the store must then hold
+   every one of them under the new study, or nothing is written;
+3. each file is kept encrypted in the file store (``store_generated``, purpose ``imaging``, as
+   the report images: from the vetted private folder, never uploaded or scanned), under fixed
+   IDs: what an earlier reset left under those keys is removed first (no row points at it), so
+   the store keeps one copy; they are the study's source files;
+4. the ``ImagingStudy`` row (``create_imaging_study``), on her report, at the main office, with
+   the D132 mismatch reason (the headers carry a placeholder name, not hers) and the credit;
+5. the precomputed result (``admin.imaging_analysis_precomputed``).
+
+A study already on the chart is skipped, so a second run changes nothing. The image store and
+the file store with its key service must be configured when the manifest lists a case;
+otherwise the seed stops before writing anything.
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import hashlib
+import json
+import os
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Protocol
+
+from sqlalchemy import Engine, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.core.db import TENANT_ID_INFO_KEY
+from app.core.deps import CLINIC_A, FACILITY_A
+from app.db.imaging_studies import ImagingStudyIn, create_imaging_study
+from app.db.models import MAPPERS
+from app.db.seed import cohort, stroke
+from app.db.seed.demo import PATIENT
+from app.db.seed.history import DOCTOR_USER, _as_user
+from app.db.seed.images import ManifestMismatch, SeedFiles, seed_files
+from app.db.seed.starter import sid
+from app.modules.files.storage import storage_key, store_generated
+from app.modules.imaging import dicom
+from app.modules.imaging.config import orthanc_settings
+from app.modules.imaging.orthanc import HttpImageStore
+
+M = MAPPERS
+
+#: The folder the deploy kit mounts read-only; unset: no studies.
+FOLDER_VARIABLE = "SEED_CASES_DIR"
+#: One DICOM file, at most the file service's `dicom-import` limit (D132).
+FILE_MAX = 100 * 1024 * 1024
+#: The contract's attribution limits (``ImagingAttribution``).
+ATTRIBUTION_LIMITS = {"text": 500, "license": 100, "licenseUrl": 500, "sourceUrl": 500,
+                      "citation": 1000, "changes": 500}
+#: Fixed-ID kinds: the study, its source files (n = the file's place in the manifest, from 1)
+#: and its precomputed results (n = the case's number).
+CASE_STUDY, CASE_FILE, CASE_PRECOMPUTED = range(88, 91)
+#: Room for a case's files: case n's file i is sid(CASE_FILE, n * FILES_PER_CASE + i).
+FILES_PER_CASE = 10_000
+MISMATCH_REASON = ("Demo case: a de-identified public image on a fictional chart (D131); the "
+                   "file's header carries a placeholder name.")
+
+
+class CaseStore(Protocol):
+    """What the seed needs of the image store (``HttpImageStore`` has both)."""
+
+    async def store(self, instances: Sequence[bytes]) -> None: ...
+
+    async def study(self, study_uid: str) -> list[dict[str, Any]]: ...
+
+
+@dataclass(frozen=True)
+class Precomputed:
+    """A result computed ahead of time (D133 rule 5), as Vimal's runner reported it."""
+    kind: str
+    model_name: str
+    model_version: str
+    model_license: str
+    runtime_seconds: int
+    bleed_volume_ml: Decimal
+
+
+@dataclass(frozen=True)
+class Case:
+    """Which chart, report and precomputed results a case folder belongs to."""
+    n: int
+    patient: int
+    report_code: str
+    report_day: dt.date
+    description: str
+    precomputed: tuple[Precomputed, ...]
+
+
+#: The cases this seed knows, by the manifest's folder name.
+CASES = {
+    "lorraine-ct-036": Case(
+        1, 22, stroke.CT_HEAD, dt.date(2021, 6, 21), "CT head without contrast",
+        (Precomputed("bleed", "TotalSegmentator cerebral_bleed", "2.18.0", "Apache-2.0", 776,
+                     Decimal("37.55")),)),
+}
+
+
+@dataclass(frozen=True)
+class CaseFile:
+    file: str
+    sha256: str
+    size_bytes: int
+    data: bytes
+    header: dicom.Header
+
+
+@dataclass(frozen=True)
+class SeedCase:
+    folder: str
+    case: Case
+    study_uid: str
+    series_uid: str
+    attribution: dict[str, str]
+    files: tuple[CaseFile, ...]
+
+
+def configured_folder() -> Path | None:
+    value = os.environ.get(FOLDER_VARIABLE, "").strip()
+    return Path(value) if value else None
+
+
+def _attribution(name: str, value: object) -> dict[str, str]:
+    if not isinstance(value, dict) or not value.get("text") or not value.get("license"):
+        raise ManifestMismatch(f"{name}: attribution needs text and license")
+    out: dict[str, str] = {}
+    for key, given in value.items():
+        limit = ATTRIBUTION_LIMITS.get(key)
+        if limit is None or not isinstance(given, str) or not given.strip():
+            raise ManifestMismatch(f"{name}: attribution.{key} is not a field it has")
+        if len(given.strip()) > limit:
+            raise ManifestMismatch(f"{name}: attribution.{key} is over {limit} characters")
+        out[key] = given.strip()
+    return out
+
+
+def _file(folder: Path, name: str, entry: dict[str, Any]) -> CaseFile:
+    file = entry["file"]
+    if Path(file).name != file or file.startswith("."):
+        raise ManifestMismatch(f"{name}/{file}: a file name in the folder, not a path")
+    path = folder / file
+    if not path.is_file():
+        raise ManifestMismatch(f"{name}/{file}: missing")
+    data = path.read_bytes()
+    if (hashlib.sha256(data).hexdigest() != entry["sha256"]
+            or len(data) != entry["sizeBytes"] or len(data) > FILE_MAX):
+        raise ManifestMismatch(f"{name}/{file}: not the file the manifest pins")
+    try:
+        header = dicom.read_header(data)
+    except dicom.NotDicom:
+        raise ManifestMismatch(f"{name}/{file}: not a DICOM file the import can read") from None
+    return CaseFile(file, entry["sha256"], len(data), data, header)
+
+
+def case_manifest(folder: Path | None = None) -> tuple[SeedCase, ...]:
+    """The cases of ``folder`` (default: ``SEED_CASES_DIR``), checked; none without one."""
+    folder = folder or configured_folder()
+    if folder is None:
+        return ()
+    if not (folder / "manifest.json").is_file():
+        raise ManifestMismatch(f"{FOLDER_VARIABLE} has no manifest.json")
+    listed = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))["cases"]
+    cases: list[SeedCase] = []
+    for entry in listed:
+        name = entry["folder"]
+        case = CASES.get(name)
+        if case is None or Path(name).name != name:
+            raise ManifestMismatch(f"{name}: not a case the seed knows")
+        study, series = entry["studyInstanceUid"], entry["seriesInstanceUid"]
+        for uid in (study, series):
+            if not dicom.MIN_REPLACEABLE_UID <= len(uid) <= dicom.MAX_UID:
+                raise ManifestMismatch(f"{name}: a UID too short or too long to store")
+        if not entry.get("files") or len(entry["files"]) >= FILES_PER_CASE:
+            raise ManifestMismatch(f"{name}: no files, or too many")
+        files = tuple(_file(folder / name, name, f) for f in entry["files"])
+        sops = set()
+        for f in files:
+            h = f.header
+            if (h.study_instance_uid, h.series_instance_uid) != (study, series):
+                raise ManifestMismatch(f"{name}/{f.file}: another study or series than listed")
+            if not h.sop_instance_uid or h.sop_instance_uid in sops:
+                raise ManifestMismatch(f"{name}/{f.file}: no instance UID, or a repeated one")
+            if not dicom.MIN_REPLACEABLE_UID <= len(h.sop_instance_uid) <= dicom.MAX_UID:
+                raise ManifestMismatch(f"{name}/{f.file}: an instance UID it can't store")
+            sops.add(h.sop_instance_uid)
+        cases.append(SeedCase(name, case, study, series,
+                              _attribution(name, entry.get("attribution")), files))
+    return tuple(cases)
+
+
+def seed_uid(old: str) -> str:
+    """The seed's UID for ``old`` in the demo clinic: under ``2.25``, exactly as long as ``old``
+    (so it fits in place, as ``dicom.new_uid``), and the same on every run."""
+    if not dicom.MIN_REPLACEABLE_UID <= len(old) <= dicom.MAX_UID:
+        raise ValueError("UID length out of range")
+    digits = len(old) - len("2.25.")
+    value = int.from_bytes(hashlib.sha256(f"shri-seed:{CLINIC_A}:{old}".encode()).digest())
+    body = str(value).rjust(digits, "0")[: digits - 1]
+    return "2.25." + str(1 + value % 9) + body
+
+
+def _mapping(case: SeedCase) -> dict[str, str]:
+    olds = {case.study_uid, case.series_uid}
+    olds.update(f.header.sop_instance_uid for f in case.files if f.header.sop_instance_uid)
+    return {old: seed_uid(old) for old in sorted(olds)}
+
+
+async def _stored(store: CaseStore, study_uid: str) -> int:
+    """How many instances the store holds under the study (QIDO, 0020,1208); 0 for none."""
+    found = await store.study(study_uid)
+    if len(found) != 1:
+        return 0
+    values = (found[0].get("00201208") or {}).get("Value") or [0]
+    try:
+        return int(values[0])
+    except (TypeError, ValueError):
+        return 0
+
+
+def report_id(case: Case) -> uuid.UUID:
+    """The case's report: the stroke seed's report of that patient, code and day."""
+    [k] = [k for k, p, s in stroke.scan_ids() if p.chart.person.n == case.patient
+           and s.code == case.report_code and s.done[0] == case.report_day]
+    return sid(cohort.COHORT_REPORT, k)
+
+
+def _performed(case: Case) -> dt.datetime:
+    [s] = [s for _, p, s in stroke.scan_ids() if p.chart.person.n == case.patient
+           and s.code == case.report_code and s.done[0] == case.report_day]
+    return s.performed().astimezone(dt.UTC)
+
+
+async def _exists(db: AsyncSession, sql: str, **params: object) -> bool:
+    return bool((await db.execute(text(f"SELECT EXISTS ({sql})"), params)).scalar_one())
+
+
+async def _load_case(db: AsyncSession, store: CaseStore, files: SeedFiles,
+                     seeded: SeedCase) -> int:
+    case = seeded.case
+    study_id = sid(CASE_STUDY, case.n)
+    if await _exists(db, "SELECT 1 FROM clinical.imaging_study WHERE id = :s", s=study_id):
+        return 0
+    file_ids = [sid(CASE_FILE, case.n * FILES_PER_CASE + i)
+                for i in range(1, len(seeded.files) + 1)]
+    if await _exists(db, "SELECT 1 FROM admin.binary_object WHERE id = ANY(:f)", f=file_ids):
+        # A file row without its study means an earlier run went wrong; writing over its key
+        # would replace a live file's bytes (store_generated).
+        raise RuntimeError(f"{seeded.folder}: its files are on record without its study")
+    for file_id in file_ids:      # an earlier reset's bytes, which no row points at any more
+        await files.store.delete(storage_key(CLINIC_A, file_id))
+    mapping = _mapping(seeded)
+    new_study = mapping[seeded.study_uid]
+    await store.store([dicom.reidentify(f.data, mapping) for f in seeded.files])
+    if await _stored(store, new_study) != len(seeded.files):
+        raise RuntimeError(f"{seeded.folder}: the image store didn't file every instance "
+                           "under the study")
+    for file_id, f in zip(file_ids, seeded.files, strict=True):
+        await store_generated(db, files.store, files.crypto, purpose="imaging",
+                              content_type="application/dicom", data=f.data, file_id=file_id)
+    modalities = tuple(sorted({f.header.modality for f in seeded.files if f.header.modality}))
+    patient = sid(PATIENT, case.patient)
+    await create_imaging_study(db, ImagingStudyIn(
+        id=study_id, patient_id=patient, facility_id=FACILITY_A, store_study_uid=new_study,
+        original_study_uid=seeded.study_uid, source_file_ids=file_ids, modalities=modalities,
+        description=case.description, started_at=_performed(case), series_count=1,
+        instance_count=len(seeded.files), report_id=report_id(case),
+        mismatch_reason=MISMATCH_REASON, attribution=seeded.attribution))
+    for n, p in enumerate(case.precomputed, start=1):
+        db.add(M["imaging_analysis_precomputed"](
+            id=sid(CASE_PRECOMPUTED, case.n * 10 + n), tenant_id=CLINIC_A,
+            imaging_study_id=study_id, patient_id=patient, kind=p.kind,
+            model_name=p.model_name, model_version=p.model_version,
+            model_license=p.model_license, runtime_seconds=p.runtime_seconds,
+            bleed_volume_ml=p.bleed_volume_ml, created_by_user_id=DOCTOR_USER,
+            updated_by_user_id=DOCTOR_USER))
+    await db.flush()
+    return 1 + len(case.precomputed)
+
+
+async def load_cases(engine: AsyncEngine, store: CaseStore | None, files: SeedFiles | None,
+                     listed: Sequence[SeedCase] | None = None) -> int:
+    """Writes the listed cases that aren't on their charts yet; returns how many records it
+    wrote (a study and its results). ``listed``: the checked manifest (default: read it)."""
+    listed = case_manifest() if listed is None else listed
+    if not listed:
+        return 0
+    if store is None or files is None:
+        raise RuntimeError("The seed's DICOM cases need the image store (ORTHANC_URL) and the "
+                           "file store with its key service")
+    written = 0
+    async with AsyncSession(engine, expire_on_commit=False) as db, db.begin():
+        db.info[TENANT_ID_INFO_KEY] = CLINIC_A
+        await db.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
+        await db.execute(text(
+            "SELECT set_config('app.current_tenant_id', :t, true), "
+            "set_config('app.correlation_id', 'seed-cases', true)"), {"t": str(CLINIC_A)})
+        await _as_user(db, DOCTOR_USER)
+        for seeded in listed:
+            written += await _load_case(db, store, files, seeded)
+    return written
+
+
+def run(engine: Engine) -> int:
+    """``load_cases`` with the image store, file store and key service the environment
+    configures, when the manifest lists a case; nothing otherwise."""
+    listed = case_manifest()
+    if not listed:
+        return 0
+    settings = orthanc_settings()
+    if settings is None:
+        raise RuntimeError("The seed's DICOM cases need the image store: set ORTHANC_URL")
+    async_engine = create_async_engine(engine.url.set(drivername="postgresql+psycopg"),
+                                       poolclass=NullPool)
+
+    async def go() -> int:
+        files, keys = seed_files()
+        store = HttpImageStore(settings)
+        try:
+            return await load_cases(async_engine, store, files, listed)
+        finally:
+            await store.aclose()
+            await keys.aclose()
+            await async_engine.dispose()
+
+    return asyncio.run(go())
