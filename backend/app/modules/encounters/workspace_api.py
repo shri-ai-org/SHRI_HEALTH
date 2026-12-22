@@ -20,7 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import CurrentUser, require
 from app.core.permissions import is_known_permission
 
-from ..ai import care_gap_reader
+from ..ai import ambient, care_gap_reader
+from ..ai.ambient_repository import AmbientRepository
+from ..ai.schemas import RecordingConsent
 from ..history import schemas as history_schemas
 from ..history.repository import SqlAllergyRepository, SqlHistoryRepository
 from ..medications import partner as medication_partner
@@ -86,12 +88,17 @@ async def _care_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> i
     return await care_gap_reader.open_gap_count(db, user, patient_id)
 
 
+async def _recording_consent(db: AsyncSession, encounter_id: UUID
+                             ) -> RecordingConsent | None:
+    return await ambient.visit_consent(db, AmbientRepository(), encounter_id)
+
+
 def workspace_parts(repo: Repo, nrepo: NRepo, drepo: DRepo,
                     visits: Annotated[WorkspaceRepository, Depends(visit_repository)]
                     ) -> wservice.Parts:
     return wservice.Parts(encounters=repo, notes=nrepo, diagnoses=drepo, visits=visits,
                           summary=_summary, allergies=_allergies, problems=_problems,
-                          care_gaps=_care_gaps)
+                          care_gaps=_care_gaps, recording_consent=_recording_consent)
 
 
 Parts = Annotated[wservice.Parts, Depends(workspace_parts)]
