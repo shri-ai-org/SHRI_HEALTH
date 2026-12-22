@@ -150,7 +150,7 @@ class MedicationRuleAlertList(_Shape):
     evaluated: tuple[MedicationRuleEvaluation, ...] | None = None
 
 
-def _shape[T: _Shape](model: type[T], result: Any) -> T:
+def shape[T: _Shape](model: type[T], result: Any) -> T:
     """A source's result as its contract shape: the owning module's response model (dumped by
     its JSON names) or the response body itself."""
     if isinstance(result, BaseModel):
@@ -179,7 +179,7 @@ def _sentence(text: str) -> str:
 def care_gap_lines(result: Any, patient_id: UUID) -> RuleLines:
     """One line per care gap that fires (``due``, ``overdue`` or ``unknown``), in the order
     given (overdue first); a ``met`` rule adds none. ``partial`` names the rules left out."""
-    found = _shape(CareGapList, result)
+    found = shape(CareGapList, result)
     _same_patient(found.patient_id, patient_id)
     lines: list[ChartLine] = []
     rule_ids: list[str | None] = []
@@ -216,7 +216,7 @@ def medication_alert_lines(result: Any, patient_id: UUID,
                            known_rules: Sequence[str] = ()) -> RuleLines:
     """One line per medication rule alert, in the order given (most serious first); the list
     holds only the rules that fired. ``partial`` names the rules left out."""
-    found = _shape(MedicationRuleAlertList, result)
+    found = shape(MedicationRuleAlertList, result)
     _same_patient(found.patient_id, patient_id)
     lines: list[ChartLine] = []
     rule_ids: list[str | None] = []

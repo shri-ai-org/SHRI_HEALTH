@@ -531,6 +531,46 @@ def lab_series_reader() -> answers.LabSeriesReader:
 LabSeries = Annotated[answers.LabSeriesReader, Depends(lab_series_reader)]
 
 
+async def _unlabelled_gaps(db: AsyncSession, found: rule_lines.CareGapList
+                           ) -> rule_lines.CareGapList:
+    """The care gaps, without any that rests on a labelled record (its evidence or its
+    population's), before a line is built from them (labels.py); ``partial`` says so."""
+    def rests_on(g: rule_lines.CareGap) -> list[SourceRef]:
+        return [SourceRef(r.resource_type, r.resource_id)
+                for r in (*g.evidence, *g.population_evidence)]
+    hidden = await _GATE.labelled(db, (r for g in found.gaps for r in rests_on(g)))
+    kept = tuple(g for g in found.gaps
+                 if not any((r.resource_type, r.resource_id) in hidden for r in rests_on(g)))
+    return found.model_copy(update={"gaps": kept,
+                                    "partial": found.partial or len(kept) < len(found.gaps)})
+
+
+async def _unlabelled_alerts(db: AsyncSession, found: rule_lines.MedicationRuleAlertList
+                             ) -> rule_lines.MedicationRuleAlertList:
+    """The medication rules' results, without an alert or a rule run that read a labelled
+    record (its medication, its lab, any input), before a line is built (labels.py)."""
+    def alert_refs(a: rule_lines.MedicationRuleAlert) -> list[SourceRef]:
+        return [SourceRef("MedicationRequest", a.medication_id),
+                *([SourceRef("Observation", a.observation_id)]
+                  if a.observation_id is not None else [])]
+
+    def run_refs(e: rule_lines.MedicationRuleEvaluation) -> list[SourceRef]:
+        return [SourceRef(i.resource_type, i.resource_id) for i in e.inputs]
+
+    runs = found.evaluated or ()
+    hidden = await _GATE.labelled(db, [*(r for a in found.alerts for r in alert_refs(a)),
+                                       *(r for e in runs for r in run_refs(e))])
+
+    def clear(refs: list[SourceRef]) -> bool:
+        return not any((r.resource_type, r.resource_id) in hidden for r in refs)
+    alerts = tuple(a for a in found.alerts if clear(alert_refs(a)))
+    kept_runs = tuple(e for e in runs if clear(run_refs(e)))
+    removed = len(alerts) < len(found.alerts) or len(kept_runs) < len(runs)
+    return found.model_copy(update={
+        "alerts": alerts, "partial": found.partial or removed,
+        "evaluated": kept_runs if found.evaluated is not None else None})
+
+
 def rules_reader() -> rule_lines.RulesReader:
     """The fixed rules' results for the Copilot (D99, D127), read as the asker through their
     owning service: the medication rules through listMedicationAlerts' function (#545), with
@@ -540,10 +580,19 @@ def rules_reader() -> rule_lines.RulesReader:
     with the chart check, each rule's own read permissions and `partial`; `problems:read` is
     checked by the reader."""
     async def medication_alerts(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> Any:
-        return await medication_alerts_service.list_medication_alerts(
-            db, SqlMedicationRepository(), core_access.ensure_chart_access,
-            medication_alerts_service.read_labs, user, patient_id)
-    read = rule_lines.reader(care_gaps=care_gap_reader.list_care_gaps,
+        found = rule_lines.shape(rule_lines.MedicationRuleAlertList,
+                                 await medication_alerts_service.list_medication_alerts(
+                                     db, SqlMedicationRepository(),
+                                     core_access.ensure_chart_access,
+                                     medication_alerts_service.read_labs, user, patient_id))
+        return await _unlabelled_alerts(db, found)
+
+    async def care_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> Any:
+        found = rule_lines.shape(rule_lines.CareGapList,
+                                 await care_gap_reader.list_care_gaps(db, user, patient_id))
+        return await _unlabelled_gaps(db, found)
+
+    read = rule_lines.reader(care_gaps=care_gaps,
                              medication_alerts=medication_alerts,
                              medication_rules=tuple(medication_rules.RULE_INPUTS))
 

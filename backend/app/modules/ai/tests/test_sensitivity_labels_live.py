@@ -126,3 +126,17 @@ def test_nothing_of_a_restricted_chart_reaches_the_model(
     sent = _sent(claude_server)
     assert HIDDEN_ALLERGY not in sent
     assert CLOSED in sent
+
+
+def test_the_records_of_a_labelled_visit_never_reach_the_model(
+        client: Client, practice: Practice, claude_server: StubClaudeServer) -> None:
+    _all_on(client)
+    encounter = _checked_in(client, practice, "kaia")
+    patient = str(practice.patients["kaia"])
+    claude_server.reply = "{}"
+    client("md").post(SUMMARIES, json={"patientId": patient})
+    assert "Visit: " in _sent(claude_server)       # the visit is read while it's unlabelled
+    _sql(practice, "UPDATE clinical.encounter SET meta_security = '{SUD}' WHERE id = :id",
+         id=encounter)
+    client("md").post(SUMMARIES, json={"patientId": patient})
+    assert "Visit: " not in _sent(claude_server)

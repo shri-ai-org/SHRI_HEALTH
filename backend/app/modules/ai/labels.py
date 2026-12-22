@@ -33,46 +33,70 @@ SENSITIVE_LABELS: tuple[str, ...] = tuple(
     label.value for label in SecurityLabel if label not in _ORDINARY)
 
 #: The FHIR types an AI line may cite, each with its query (all FHIR-shaped tables, with
-#: meta_security). A lab result whose report is labelled is as sensitive as the report, as on
-#: the timeline (app.db.timeline).
+#: meta_security). A record is labelled when it carries a label itself or belongs to a labelled
+#: visit; a lab result also when its report carries one, as on the timeline (app.db.timeline).
 _LABELLED: dict[str, Any] = {
-    "AllergyIntolerance": text(
-        "SELECT id FROM clinical.allergy_intolerance WHERE id = ANY(:ids)"
-        " AND meta_security && CAST(:labels AS varchar[])"),
+    "AllergyIntolerance": text("""
+SELECT x.id FROM clinical.allergy_intolerance x
+  LEFT JOIN clinical.encounter e ON e.id = x.encounter_id
+ WHERE x.id = ANY(:ids)
+   AND (x.meta_security && CAST(:labels AS varchar[])
+        OR e.meta_security && CAST(:labels AS varchar[]))"""),
     "Appointment": text(
         "SELECT id FROM clinical.appointment WHERE id = ANY(:ids)"
         " AND meta_security && CAST(:labels AS varchar[])"),
-    "Composition": text(
-        "SELECT id FROM clinical.composition WHERE id = ANY(:ids)"
-        " AND meta_security && CAST(:labels AS varchar[])"),
-    "Condition": text(
-        "SELECT id FROM clinical.condition WHERE id = ANY(:ids)"
-        " AND meta_security && CAST(:labels AS varchar[])"),
-    "DiagnosticReport": text(
-        "SELECT id FROM clinical.diagnostic_report WHERE id = ANY(:ids)"
-        " AND meta_security && CAST(:labels AS varchar[])"),
+    "Composition": text("""
+SELECT x.id FROM clinical.composition x
+  LEFT JOIN clinical.encounter e ON e.id = x.encounter_id
+ WHERE x.id = ANY(:ids)
+   AND (x.meta_security && CAST(:labels AS varchar[])
+        OR e.meta_security && CAST(:labels AS varchar[]))"""),
+    "Condition": text("""
+SELECT x.id FROM clinical.condition x
+  LEFT JOIN clinical.encounter e ON e.id = x.encounter_id
+ WHERE x.id = ANY(:ids)
+   AND (x.meta_security && CAST(:labels AS varchar[])
+        OR e.meta_security && CAST(:labels AS varchar[]))"""),
+    "DiagnosticReport": text("""
+SELECT x.id FROM clinical.diagnostic_report x
+  LEFT JOIN clinical.encounter e ON e.id = x.encounter_id
+ WHERE x.id = ANY(:ids)
+   AND (x.meta_security && CAST(:labels AS varchar[])
+        OR e.meta_security && CAST(:labels AS varchar[]))"""),
     "Encounter": text(
         "SELECT id FROM clinical.encounter WHERE id = ANY(:ids)"
         " AND meta_security && CAST(:labels AS varchar[])"),
     "FamilyMemberHistory": text(
         "SELECT id FROM clinical.family_member_history WHERE id = ANY(:ids)"
         " AND meta_security && CAST(:labels AS varchar[])"),
-    "Immunization": text(
-        "SELECT id FROM clinical.immunization WHERE id = ANY(:ids)"
-        " AND meta_security && CAST(:labels AS varchar[])"),
-    "MedicationRequest": text(
-        "SELECT id FROM clinical.medication_request WHERE id = ANY(:ids)"
-        " AND meta_security && CAST(:labels AS varchar[])"),
+    "Immunization": text("""
+SELECT x.id FROM clinical.immunization x
+  LEFT JOIN clinical.encounter e ON e.id = x.encounter_id
+ WHERE x.id = ANY(:ids)
+   AND (x.meta_security && CAST(:labels AS varchar[])
+        OR e.meta_security && CAST(:labels AS varchar[]))"""),
+    "MedicationRequest": text("""
+SELECT x.id FROM clinical.medication_request x
+  LEFT JOIN clinical.encounter e ON e.id = x.encounter_id
+ WHERE x.id = ANY(:ids)
+   AND (x.meta_security && CAST(:labels AS varchar[])
+        OR e.meta_security && CAST(:labels AS varchar[]))"""),
     "Observation": text("""
-SELECT id FROM clinical.observation
- WHERE id = ANY(:ids) AND meta_security && CAST(:labels AS varchar[])
+SELECT x.id FROM clinical.observation x
+  LEFT JOIN clinical.encounter e ON e.id = x.encounter_id
+ WHERE x.id = ANY(:ids)
+   AND (x.meta_security && CAST(:labels AS varchar[])
+        OR e.meta_security && CAST(:labels AS varchar[]))
 UNION
 SELECT l.observation_id FROM clinical.diagnostic_report_result l
   JOIN clinical.diagnostic_report r ON r.id = l.diagnostic_report_id
  WHERE l.observation_id = ANY(:ids) AND r.meta_security && CAST(:labels AS varchar[])"""),
-    "Procedure": text(
-        "SELECT id FROM clinical.procedure WHERE id = ANY(:ids)"
-        " AND meta_security && CAST(:labels AS varchar[])"),
+    "Procedure": text("""
+SELECT x.id FROM clinical.procedure x
+  LEFT JOIN clinical.encounter e ON e.id = x.encounter_id
+ WHERE x.id = ANY(:ids)
+   AND (x.meta_security && CAST(:labels AS varchar[])
+        OR e.meta_security && CAST(:labels AS varchar[]))"""),
 }
 
 _PATIENTS = text("""
