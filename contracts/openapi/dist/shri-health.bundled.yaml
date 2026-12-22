@@ -36109,7 +36109,7 @@ components:
           - value
           - unit
     HistorySearchAlternative:
-      description: 'One alternative of a history filter (#635): every diagnosis listed must match.'
+      description: 'One alternative of a history filter (#635): a patient matches the filter''s items, or every item of an alternative. Each alternative runs with the filter''s age and legal sex.'
       type: object
       additionalProperties: false
       required:
@@ -36122,6 +36122,14 @@ components:
           items:
             $ref: '#/components/schemas/HistorySearchCondition'
           description: Diagnoses, by ICD-10-CM code from our code table.
+          x-phi: clinical
+        labs:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/HistorySearchLab'
+          description: Lab results and vital signs, by LOINC code, compared as in the filter's labs. For example, uncontrolled hypertension is hypertension with the latest systolic of 140 or more, or hypertension with the latest diastolic of 90 or more (#694).
           x-phi: clinical
     HistorySearchFilter:
       description: 'The structured filter (D125): every listed condition must match. At least one condition, medication, lab or visit reason in all: age and legal sex narrow those and never stand alone (no list of every patient, D65). The screen shows each item as an editable chip.'

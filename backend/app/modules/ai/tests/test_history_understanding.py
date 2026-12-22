@@ -397,6 +397,20 @@ def test_the_two_named_questions_work() -> None:
         == routing.CARE_GAPS_TODAY
 
 
+def test_uncontrolled_hypertension_is_either_reading() -> None:
+    """Hypertension with the latest systolic of 140 or more, or with the latest diastolic of 90
+    or more (#787): the diastolic is the filter's alternative, with the same diagnosis."""
+    mapped, _ = read("which patients have uncontrolled hypertension")
+    assert _codes(mapped.filter["conditions"]) == {"I10"}
+    assert [(lab["code"], lab["comparator"], lab["value"], lab["unit"], lab["latestOnly"])
+            for lab in mapped.filter["labs"]] == [("8480-6", "ge", "140", "mm[Hg]", True)]
+    (alt,) = mapped.filter["anyOf"]
+    assert _codes(alt["conditions"]) == {"I10"}
+    assert [(lab["code"], lab["comparator"], lab["value"], lab["latestOnly"])
+            for lab in alt["labs"]] == [("8462-4", "ge", "90", True)]
+    assert not [u for u in mapped.unmapped if "hypertension" in u["term"]]
+
+
 def test_pass_rate_is_at_least_95_percent_with_no_dead_end() -> None:
     total, passed, dead, failures = evaluate()
     report = "\n".join(failures)

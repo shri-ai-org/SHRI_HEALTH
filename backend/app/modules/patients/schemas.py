@@ -609,6 +609,9 @@ class HistorySearchLab(Closed):
 class HistorySearchAlternative(Closed):
     """Or these (#635 0.1): a patient matches the filter's items, or all of these."""
     conditions: Annotated[list[HistorySearchCondition], Field(min_length=1, max_length=3)]
+    #: With lab results and vital signs too (#694): hypertension with the latest diastolic of
+    #: 90 or more, as the alternative of the filter's latest systolic of 140 or more.
+    labs: Annotated[list[HistorySearchLab], Field(min_length=1, max_length=3)] | None = None
 
 
 class HistorySearchFilter(Closed):

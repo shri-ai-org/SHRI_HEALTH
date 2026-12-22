@@ -290,9 +290,12 @@ class ByCondition(FakeBackend):
     on: dict[str, list[UUID]] = field(default_factory=dict)
     seen: list[tuple[list[str], int | None]] = field(default_factory=list)
 
+    labs: list[list[str]] = field(default_factory=list)
+
     async def search(self, db: Any, f: schemas.HistorySearchFilter, *, user: Any, limit: int,
                      offset: int) -> HistoryFound:
         self.seen.append(([c.code for c in f.conditions], f.age_from))
+        self.labs.append([lab.code for lab in f.labs])
         found = self.on.get(f.conditions[0].code, [])
         return HistoryFound(len(found), tuple(found[offset:offset + limit]), {})
 
@@ -314,3 +317,23 @@ def test_an_or_alternative_joins_its_matches_with_the_filters_age(
     assert {i["id"] for i in found.json()["items"]} == {str(a), str(b)}
     # The alternative ran on its own diagnoses, with the filter's age.
     assert (["E11.65"], 40) in backend.seen and (["E11"], 40) in backend.seen
+
+
+def test_an_alternative_carries_its_own_readings(client: Client, mounted: FastAPI) -> None:
+    """Uncontrolled hypertension (#787): hypertension with the latest systolic of 140 or more,
+    or hypertension with the latest diastolic of 90 or more; each runs with its own reading."""
+    module = importlib.import_module("app.modules.patients.history_search_api")
+    a = _registered(client, 7)
+    backend = ByCondition(on={"I10": [a]})
+    mounted.dependency_overrides[module.backend] = lambda: backend
+    reading = {"comparator": "ge", "unit": "mm[Hg]", "latestOnly": True}
+    body = {"filter": {"conditions": [{"code": "I10"}],
+                       "labs": [{"code": "8480-6", "value": "140", **reading}],
+                       "anyOf": [{"conditions": [{"code": "I10"}],
+                                  "labs": [{"code": "8462-4", "value": "90", **reading}]}]}}
+    found = client("md").post(URL, json=body)
+    assert found.status_code == 200, found.text
+    assert found.json()["count"] == 1
+    assert ["8480-6"] in backend.labs and ["8462-4"] in backend.labs
+    # An alternative's readings are only what it lists: never the filter's as well.
+    assert ["8480-6", "8462-4"] not in backend.labs and ["8462-4", "8480-6"] not in backend.labs

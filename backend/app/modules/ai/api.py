@@ -820,6 +820,22 @@ def _name(p: Any) -> str:
     return " ".join([*(p.name.given or []), p.name.family]).strip()[:200]
 
 
+
+_SAID = {"gt": "over", "ge": "of", "lt": "under", "le": "of"}
+_OR = {"ge": " or more", "le": " or less"}
+
+
+def _alternative_words(alt: dict[str, Any]) -> str:
+    """One ``anyOf`` alternative in words: its diagnoses, and its readings (#694)."""
+    words = " and ".join(f"{c.get('display', c['code'])} ({c['code']})"
+                         for c in alt.get("conditions", []))
+    for lab in alt.get("labs", []):
+        latest = "the latest " if lab.get("latestOnly") else "a "
+        words += (f" with {latest}{lab.get('display', lab['code'])} "
+                  f"{_SAID.get(lab['comparator'], lab['comparator'])} {lab['value']} "
+                  f"{lab['unit']}{_OR.get(lab['comparator'], '')}")
+    return words
+
 async def _try_again(db: AsyncSession, repo: AIRepository, limited: AppError) -> str:
     """The hourly limit's line, with the time it opens again in the clinic's time zone (from
     Retry-After); the limit itself is core's (role_features), so no number is written here."""
@@ -880,11 +896,10 @@ def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(re
                                     "unmapped": unmapped[:10]}
         not_applied = ("Not applied: " + "; ".join(str(u["term"]) for u in unmapped[:5]) + "."
                        if unmapped else "")
-        either = [c for alt in filt.get("anyOf", []) for c in alt.get("conditions", [])]
+        either = [_alternative_words(alt) for alt in filt.get("anyOf", [])]
         if either:   # the concept's coded alternative (#635 0.1), said as the chips can't
-            not_applied = ("Also included: patients diagnosed with " + " or ".join(
-                f"{c.get('display', c['code'])} ({c['code']})" for c in either) + ". "
-                + not_applied).strip()
+            not_applied = ("Also included: patients diagnosed with " + " or ".join(either)
+                           + ". " + not_applied).strip()
         if not any(filt.get(k) for k in _CLINICAL):   # nothing searchable: say so, offer more
             return assistant.HistoryRead(blocks=[
                 {"type": "text", "text": ("I couldn't turn that into a search. " + not_applied

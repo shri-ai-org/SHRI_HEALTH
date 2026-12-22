@@ -115,10 +115,10 @@ def alternatives(f: schemas.HistorySearchFilter) -> list[schemas.HistorySearchFi
                                                 active_only=m.active_only)
                 for (code, display), m in zip(combo, f.medications, strict=True)]
         out.append(f.model_copy(update={"medications": meds, "any_of": None}))
-    for alt in f.any_of or ():   # or these diagnoses, with the filter's age and legal sex
+    for alt in f.any_of or ():   # or these items, with the filter's age and legal sex
         out.append(schemas.HistorySearchFilter(
-            conditions=list(alt.conditions), age_from=f.age_from, age_to=f.age_to,
-            gender=f.gender))
+            conditions=list(alt.conditions), labs=list(alt.labs or ()), age_from=f.age_from,
+            age_to=f.age_to, gender=f.gender))
     return out
 
 
