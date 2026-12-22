@@ -33,8 +33,9 @@ import { Denied } from './screens/Denied'
 import { NotFound } from './screens/NotFound'
 import { OWN_STATES, SCREEN_COMPONENTS } from './screens/registry'
 import { WorkInProgressPage } from './app/WorkInProgressPage'
+import { NoteToVisitPage, PatientEntry } from './visit/VisitEntry'
 import { VisitWorkspacePage } from './visit/VisitWorkspacePage'
-import { visitWorkspaceOn } from '../../shri-health/visitWorkspace'
+import { consultationPageOn, visitWorkspaceOn } from '../../shri-health/visitWorkspace'
 import { WORK_IN_PROGRESS_ROUTES } from './logic/workInProgress'
 import { forceState, useForcedState } from './state/ai'
 import { useShri } from './state/store'
@@ -170,9 +171,11 @@ export default function ShriApp() {
               {HistorySearchPreview ? <Route path="/dev/history-search-preview" element={<Suspense fallback={null}><HistorySearchPreview /></Suspense>} /> : null}
               <Route element={<AppShell />}>
                 <Route index element={<Home />} />
-                <Route path="/patient/:id" element={<Screen spec={RECORD} element={<RecordPage />} />} />
+                <Route path="/patient/:id" element={consultationPageOn() ? <PatientEntry record={<Screen spec={RECORD} element={<RecordPage />} />} /> : <Screen spec={RECORD} element={<RecordPage />} />} />
                 {/* W17 (#635): the clinician visit workspace, behind VITE_FEATURE_VISIT_WORKSPACE. */}
                 {visitWorkspaceOn() ? <Route path="/encounter/:id/workspace" element={<VisitWorkspacePage />} /> : null}
+                {/* Stage 2 (#635): before SHELLED, so it wins over the old note screen's route. */}
+                {consultationPageOn() ? <Route path="/encounter/:id/note" element={<NoteToVisitPage />} /> : null}
                 {SHELLED.map((s) => (
                   <Route key={s.id} path={s.route!} element={<Screen spec={s} />} />
                 ))}

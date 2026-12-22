@@ -13,10 +13,11 @@ The reset has two halves. Dropping and recreating the database, with its databas
    and imaging reports (``results.py``) in a third, and Linda Thompson's after-visit
    summaries and refill-ready prescription (``linda.py``) in a fourth, and demo data pack 2
    (``cohort.py``: the history-search patients, the demo doctor's consultations and pending
-   items, Robert Miller's prescription), the stroke patients, and last the DICOM cases
-   (``cases.py``, Lorraine Harrington's CT, only when ``SEED_CASES_DIR`` lists one); the
-   images and the summaries are stored encrypted, so the file store and the key service must
-   be reachable, and the image store too for a DICOM case;
+   items, Robert Miller's prescription), the stroke patients, Robert Miller's visit today,
+   checked in and roomed with his recording consent and a new HbA1c (``visit_today.py``), and
+   last the DICOM cases (``cases.py``, Lorraine Harrington's CT, only when ``SEED_CASES_DIR``
+   lists one); the images and the summaries are stored encrypted, so the file store and the
+   key service must be reachable, and the image store too for a DICOM case;
 5. check the result and print a short summary: the migration head, and the demo clinic's
    patients and appointments, read inside that clinic as row-level security requires. The
    reset fails (a non-zero exit and one line) unless the clinic has at least 520 patients, its
@@ -38,7 +39,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.core.deps import CLINIC_A, FACILITY_A
-from app.db.seed import cases, cohort, history, linda, results, starter, stroke
+from app.db.seed import cases, cohort, history, linda, results, starter, stroke, visit_today
 from app.db.seed.demo import (
     CLINIC_ZONE,
     DEMO_DAY,
@@ -102,6 +103,7 @@ def reset(engine: Engine) -> ResetSummary:
     linda.run(engine)
     cohort.run(engine)
     stroke.run(engine)
+    visit_today.run(engine)
     cases.run(engine)
     with Session(engine) as db, db.begin():
         found = summary(db)

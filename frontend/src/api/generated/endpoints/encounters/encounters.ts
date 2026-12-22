@@ -69,12 +69,14 @@ import type {
   ListEncounterNotesParams,
   ListFlowsheetEntriesParams,
   ListFollowUpSlotsParams,
+  ListNeuroCheckWorklistParams,
   ListNoteVersionsParams,
   ListPatientEncountersParams,
   ListPatientNotesParams,
   ListPatientVitalsParams,
   MarkFlowsheetEntryEnteredInErrorHeaders,
   MarkVitalEnteredInErrorBody,
+  NeuroCheckWorklist,
   NeuroChecks,
   NeuroChecksSet,
   NeuroChecksStop,
@@ -3768,7 +3770,7 @@ export const getRecordFlowsheetEntryUrl = (encounterId: Id,) => {
 }
 
 /**
- * Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and every item, as an Observation in one transaction. **MA, RN, MD and APP** (`vitals:create`). **An MA's entry is saved as `pending`** until an RN, MD or APP verifies it (`verifyFlowsheetEntry`); theirs are verified when saved. The screen shows every item's score and the total for a "Confirm and save" first; there is no one-tap save. The scored items must add up to the total and stay in range (NIHSS 0–42, GCS 3–15); an item that can't be tested carries its reason instead. Only while the encounter is `arrived`, `triaged` or `in-progress`, as for vital signs; `effectiveAt` must fall within the encounter's period. A pending entry counts as a neuro check, so the next one is due an interval later, and the deterioration rules run on it at once.
+ * Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and every item, as an Observation in one transaction. **MA, RN, MD and APP** (`vitals:create`). **An MA's entry is saved as `pending`** until an RN, MD or APP verifies it (`verifyFlowsheetEntry`); theirs are verified when saved. The screen shows every item's score and the total for a "Confirm and save" first; there is no one-tap save. The scored items must add up to the total and stay in range (NIHSS 0–42, GCS 3–15); an item that can't be tested carries its reason instead. At any step of an open visit and as often as needed (checked in, roomed, with the provider, or under observation without an appointment; rooming isn't required): only while the encounter is `arrived`, `triaged` or `in-progress`, and not once its appointment is checked out (`409 invalid-state-transition`, `currentState` `checked-out`; Vimal, 22 Dec); `effectiveAt` must fall within the encounter's period. A pending entry counts as a neuro check, so the next one is due an interval later, and the deterioration rules run on it at once.
  * @summary Record a flowsheet entry
  */
 export const recordFlowsheetEntry = async (encounterId: Id,
@@ -4236,7 +4238,7 @@ export const getSetNeuroChecksUrl = (encounterId: Id,) => {
 }
 
 /**
- * The doctor orders neuro checks for the visit, or changes how often they're done: every 15, 20, 30 or 60 minutes, 30 by default (#635 W8). **MD and APP only** (`orders:sign-and-send`). It's a signed order: a change ends the current one and signs a new one, so who changed it and when are kept. The same interval again changes nothing. Only while the encounter is `arrived`, `triaged` or `in-progress`.
+ * The doctor orders neuro checks for the visit, or changes how often they're done: every 15, 20, 30 or 60 minutes, 30 by default (#635 W8). **MD and APP only** (`orders:sign-and-send`). It's a signed order: a change ends the current one and signs a new one, so who changed it and when are kept. The same interval again changes nothing. Only while the encounter is `arrived`, `triaged` or `in-progress`, and not once its appointment is checked out (`currentState` `checked-out`).
  * @summary Order neuro checks or change their interval
  */
 export const setNeuroChecks = async (encounterId: Id,
@@ -4357,6 +4359,86 @@ return apiFetch<stopNeuroChecksResponse>(getStopNeuroChecksUrl(encounterId),
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(neuroChecksStop)
+  }
+);}
+
+
+export type listNeuroCheckWorklistResponse200 = {
+  data: NeuroCheckWorklist
+  status: 200
+}
+
+export type listNeuroCheckWorklistResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listNeuroCheckWorklistResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listNeuroCheckWorklistResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listNeuroCheckWorklistResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listNeuroCheckWorklistResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type listNeuroCheckWorklistResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listNeuroCheckWorklistResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listNeuroCheckWorklistResponseSuccess = (listNeuroCheckWorklistResponse200) & {
+  headers: Headers;
+};
+export type listNeuroCheckWorklistResponseError = (listNeuroCheckWorklistResponse400 | listNeuroCheckWorklistResponse401 | listNeuroCheckWorklistResponse403 | listNeuroCheckWorklistResponse404 | listNeuroCheckWorklistResponse422 | listNeuroCheckWorklistResponse429 | listNeuroCheckWorklistResponse500) & {
+  headers: Headers;
+};
+
+export type listNeuroCheckWorklistResponse = (listNeuroCheckWorklistResponseSuccess | listNeuroCheckWorklistResponseError)
+
+export const getListNeuroCheckWorklistUrl = (params?: ListNeuroCheckWorklistParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/neuro-checks?${stringifiedParams}` : `/neuro-checks`
+}
+
+/**
+ * The neuro checks worklist (#635 W8; Vimal, 22 Dec, section B item 3): every open visit (checked in, roomed, with the provider, or under observation without an appointment; not checked out or closed, D140) at the user's facilities, or at `facilityId`, that has neuro checks ordered or a NIHSS or GCS entry in the last 12 hours. Each row has the patient, the room, the latest NIHSS and GCS with their times, the interval, when the next check is due and whether it is `late` (amber) or `overdue` (red), how many entries wait for verification, and the open warnings. Ordered `overdue` first, then `late`, then by `nextDueAt`; at most 100. **A patient the user may not open is left out** (D138 (4): restricted charts without a break-glass grant or care-team membership, D37), from the count too. Read it again when a `flowsheet.*` event or a change to the visit's step arrives, and every 30 seconds as a fallback, and count down from `serverTime`. A `facilityId` that isn't one of the user's facilities gives `404 not-found`. Every patient listed is audited (`phi-read`).
+ * @summary List the visits with neuro checks
+ */
+export const listNeuroCheckWorklist = async (params?: ListNeuroCheckWorklistParams, options?: Parameters<typeof apiFetch>[1]): Promise<listNeuroCheckWorklistResponse> => {
+
+  return apiFetch<listNeuroCheckWorklistResponse>(getListNeuroCheckWorklistUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

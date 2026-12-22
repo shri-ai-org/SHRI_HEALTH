@@ -5,9 +5,10 @@
  * consultation a timer chip and Draft with AI; wrapping up Sign & finish. Behind
  * VITE_FEATURE_CONSULTATION_V2 (the page that mounts it).
  */
-import { Play, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react'
+import { Pause, Play, ShieldCheck, Sparkles, Square, type LucideIcon } from 'lucide-react'
 
 import type { Allergy, OverviewInsurance, PatientSummary, Problem2 } from '../../../../src/api/generated/model'
+import type { AmbientPhase } from '../../../shri-health/ambientDraft'
 import { conceptText } from '../../../shri-health/overview'
 import { mainAction, type VisitAction, type VisitAllowed, type VisitState } from '../../../shri-health/visitState'
 import { Chip, Pill } from '../ui/primitives'
@@ -61,6 +62,11 @@ export interface PatientBarProps {
   busy?: boolean
   onAction: (action: VisitAction) => void
   onDraft: () => void
+  /** Draft with AI: listening shows a red Recording chip with Pause and Stop (Vimal 7884905916 point 3). */
+  ambient?: AmbientPhase
+  onPause?: () => void
+  onResume?: () => void
+  onStop?: () => void
 }
 
 export function PatientBar(p: PatientBarProps) {
@@ -101,9 +107,22 @@ export function PatientBar(p: PatientBarProps) {
         {p.state === 'in-consultation' && p.consultationStartedAt && <Chip tone="pend" word={`In consultation ${minutesSince(p.consultationStartedAt, p.now)}`} />}
       </div>
       <div className="ml-auto flex items-center gap-[8px]">
-        {p.state === 'in-consultation' && p.canDraft && (
+        {p.state === 'in-consultation' && p.canDraft && (p.ambient === 'listening' || p.ambient === 'paused') ? (
+          <>
+            <span role="status" className={p.ambient === 'listening' ? 'inline-flex items-center gap-[6px] rounded-full bg-sh-crit-bg px-[10px] py-[4px] text-[12.5px] font-semibold text-sh-crit-fg' : 'inline-flex items-center gap-[6px] rounded-full bg-sh-inner px-[10px] py-[4px] text-[12.5px] font-semibold text-sh-text-2'}>
+              {p.ambient === 'listening' && <span aria-hidden="true" className="size-[8px] rounded-full bg-sh-crit-fg" />}
+              {p.ambient === 'listening' ? 'Recording' : 'Paused'}
+            </span>
+            {p.ambient === 'listening' ? (
+              <Pill variant="control" size="lg" className="max-[1023px]:h-[44px]" icon={Pause} onClick={p.onPause}>Pause</Pill>
+            ) : (
+              <Pill variant="control" size="lg" className="max-[1023px]:h-[44px]" icon={Play} onClick={p.onResume}>Resume</Pill>
+            )}
+            <Pill variant="control" size="lg" className="max-[1023px]:h-[44px]" icon={Square} onClick={p.onStop}>Stop</Pill>
+          </>
+        ) : p.state === 'in-consultation' && p.canDraft ? (
           <Pill variant="accent" size="lg" className="max-[1023px]:h-[44px]" icon={Sparkles} title="Alt+D" aria-keyshortcuts="Alt+D" disabled={p.busy} onClick={p.onDraft}>Draft with AI</Pill>
-        )}
+        ) : null}
         {drafting && p.allowed.document && (
           <Pill variant="ghost" size="lg" className="max-[1023px]:h-[44px]" title="Alt+W" aria-keyshortcuts="Alt+W" disabled={p.busy} onClick={() => p.onAction('wrap-up')}>Wrap up</Pill>
         )}
