@@ -39123,6 +39123,10 @@ components:
           maxLength: 500
           description: Why it is not a duplicate.
           x-phi: clinical
+        homeFacilityId:
+          $ref: '#/components/schemas/Id'
+          description: 'The new patient''s home facility (D138), as `PatientCreate.homeFacilityId`: one of the user''s facilities (`404` otherwise, API_STANDARDS §12). Omitted: the user''s only facility; a user with several facilities must send it (`422`). The screen pre-fills the user''s current working facility. Ignored with `patientId`: a linked patient keeps their home facility.'
+          x-phi: internal-id
       required:
         - identityVerified
         - idDocumentType
@@ -44749,11 +44753,10 @@ components:
         - nurse-communication
         - order-set
     Orderable:
-      description: One search result (#635 W2).
+      description: 'One search result (#635 W2). Every kind has an `id` except `referral`: a referral is one of the fixed specialties, identified by `kind` and `code` (its NUCC taxonomy code). A nurse-communication template is an order-set item and carries that item''s ID; one without an ID would be identified by `kind` and `code` in the same way.'
       type: object
       required:
         - kind
-        - id
         - display
       properties:
         kind:
@@ -44761,7 +44764,7 @@ components:
           x-phi: none
         id:
           $ref: '#/components/schemas/Id'
-          description: Test, specialty, template or order set ID.
+          description: Test, template or order set ID. Absent for a `referral`, which `code` identifies.
           x-phi: none
         display:
           type: string
@@ -44771,7 +44774,7 @@ components:
         code:
           type: string
           maxLength: 40
-          description: Its code (LOINC, or a CPT placeholder), when it has one.
+          description: Its code (LOINC, a CPT placeholder, or a referral's NUCC taxonomy code), when it has one. Always present for a `referral`.
           x-phi: none
         category:
           type: string

@@ -152,6 +152,8 @@ class PatientIn:
     identifiers: tuple[IdentifierIn, ...] = ()  # no MR: create_patient issues it (D41)
     employer: EmployerIn | None = None
     entry_source: str = "clinician"
+    # D138 (1a): the facility the patient is registered at (service.home_facility); set once.
+    home_facility_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -343,7 +345,12 @@ class InvalidTransition(Exception):
 
 
 class InvalidInput(ValueError):
-    """Input the helpers refuse (for example an MR identifier not from the counter, D41)."""
+    """Input the helpers refuse (for example an MR identifier not from the counter, D41).
+    ``field``, when set, names the contract field it is about (``homeFacilityId``)."""
+
+    def __init__(self, reason: str = "", *, field: str | None = None) -> None:
+        super().__init__(reason)
+        self.field = field
 
 
 __all__ = [

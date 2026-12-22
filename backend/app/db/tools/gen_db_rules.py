@@ -130,6 +130,9 @@ APP_PRIVS = {
     # it forward (GUARDS). Which visit and room never change, and nothing is deleted.
     "video_visit": ["SELECT", "INSERT", "UPDATE (status, patient_joined_at, ended_at, "
                     "ended_by_user_id, updated_at, updated_by_user_id)"],
+    # Migration 0049 (D138 (1a), the lock on #731): a home facility's moves are written only by
+    # admin.move_patient_home_facility(); the API reads them (who moved whom, from where, why).
+    "patient_home_facility_move": ["SELECT"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -284,6 +287,10 @@ GUARDS = {
                      "'encounter_id', 'patient_id', 'room_name', 'started_at', "
                      "'started_by_user_id', 'created_at')"),
                     ("guard", "BEFORE UPDATE", "shri_video_visit_guard()")],
+    # Migration 0049 (D138 (1a)): a patient's home facility, once set, moves only with a move
+    # row of the same transaction (admin.move_patient_home_facility()).
+    "patient": [("home_facility", "BEFORE UPDATE OF ext_home_facility_id",
+                 "shri_home_facility_guard()")],
 }
 DEFERRED = {
     "composition": ("signed", "shri_composition_signed_check()"),

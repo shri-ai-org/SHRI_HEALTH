@@ -149,7 +149,25 @@ def _identifier(i: schemas.PatientIdentifierCreate) -> IdentifierIn:
                         assigner_display=i.assigner, supporting_document_id=i.document_id)
 
 
-def patient_in(body: schemas.PatientCreate, entry_source: str = "clinician") -> PatientIn:
+def home_facility(facilities: frozenset[UUID], asked: UUID | None) -> UUID | None:
+    """The patient's home facility (D138 (1a); patients.yaml ``PatientCreate.homeFacilityId``):
+    the one asked for, which must be one of the user's (404 otherwise, as for a facility that
+    does not exist, API_STANDARDS §12); omitted, the user's only facility. A user with several
+    facilities must name one (422), when registering and when accepting a pre-registration
+    (Vimal, 22 Dec). A user with no facility records none."""
+    if asked is not None:
+        if asked not in facilities:
+            raise NotFound()
+        return asked
+    if len(facilities) == 1:
+        return next(iter(facilities))
+    if facilities:
+        raise business_rule("body", "/homeFacilityId", "required")
+    return None
+
+
+def patient_in(body: schemas.PatientCreate, entry_source: str = "clinician",
+               home_facility_id: UUID | None = None) -> PatientIn:
     """The registration for the helpers. No MR: ``create_patient`` issues it (D41, #88)."""
     names = (_name(body.name, "official"),
              *((Name(use="nickname", text=body.preferred_name),) if body.preferred_name else ()),
@@ -164,7 +182,8 @@ def patient_in(body: schemas.PatientCreate, entry_source: str = "clinician") -> 
         telecoms=_telecoms(body.phones, body.emails),
         addresses=tuple(a for a in (_address(body.address),) if a is not None),
         identifiers=tuple(_identifier(i) for i in body.identifiers),
-        employer=_employer(body.employer), entry_source=entry_source)
+        employer=_employer(body.employer), entry_source=entry_source,
+        home_facility_id=home_facility_id)
 
 
 def _relationships(codes: list[schemas.CodedValue]) -> tuple[Coded, ...]:
@@ -264,6 +283,7 @@ async def search(db: AsyncSession, repo: PatientRepository, criteria: schemas.Se
 
 async def create_registered(db: AsyncSession, repo: PatientRepository, store: FhirStore,
                             body: schemas.PatientCreate, *, today: date,
+                            facilities: frozenset[UUID],
                             entry_source: str = "clinician") -> UUID:
     """The registration rules (D44, D41, the duplicate check) and the write, without the commit,
     so a caller that writes more in the same transaction (accepting a pre-registration, D96)
@@ -277,6 +297,7 @@ async def create_registered(db: AsyncSession, repo: PatientRepository, store: Fh
         if mrn_system and identifier.system == mrn_system:
             # An MRN only ever comes from the practice's counter (D41).
             raise business_rule("body", f"/identifiers/{n}/system", "not-allowed-value")
+    home = home_facility(facilities, body.home_facility_id)
     await check_provider(db, repo, body.general_practitioner_id)
     if body.duplicate_check == "default":
         new = Person(family=body.name.family, given=tuple(body.name.given),
@@ -291,7 +312,13 @@ async def create_registered(db: AsyncSession, repo: PatientRepository, store: Fh
                            candidateIds=[patient_id for patient_id, _ in matches])
     # Last: create_patient takes the next MRN from the practice's counter (D41), which stays
     # locked until commit.
-    written = await store.create_patient(db, patient_in(body, entry_source))
+    try:
+        written = await store.create_patient(db, patient_in(body, entry_source, home))
+    except InvalidInput as refused:
+        if refused.field != "homeFacilityId":
+            raise
+        # One of the user's facilities, but closed: the helpers refuse it (D138 (1a)).
+        raise business_rule("body", "/homeFacilityId", "invalid-reference") from refused
     if body.general_practitioner_id is not None:  # same transaction as the patient
         await repo.set_general_practitioner(db, written.id, body.general_practitioner_id)
     return written.id
@@ -299,12 +326,14 @@ async def create_registered(db: AsyncSession, repo: PatientRepository, store: Fh
 
 async def register(db: AsyncSession, repo: PatientRepository, store: FhirStore,
                    body: schemas.PatientCreate, *, today: date,
+                   facilities: frozenset[UUID],
                    name_patient: Callable[[UUID], None],
                    write_consents: Callable[[UUID], Awaitable[None]] | None = None,
                    ) -> Versioned[schemas.Patient]:
     """registerPatient. ``write_consents`` writes the body's consents[] (D120) after the patient,
     in the same transaction: a refused consent registers nothing."""
-    patient_id = await create_registered(db, repo, store, body, today=today)
+    patient_id = await create_registered(db, repo, store, body, today=today,
+                                         facilities=facilities)
     if body.consents:
         if write_consents is None:
             raise business_rule("body", "/consents", "not-allowed-value")
