@@ -203,6 +203,28 @@ def test_withdrawing_stops_ambient_drafts_and_is_idempotent(
     assert _ambient(client, encounter, template, elsewhere).status_code == 409
 
 
+def test_the_workspace_shows_the_visits_standing_agreement(
+        client: Client, practice: Practice) -> None:
+    """The #742 gap (Vimal's Claude, 22 Dec): the visit workspace carries the standing agreement,
+    so Draft with AI doesn't ask again; withdrawn, it's gone; a role that can't record doesn't
+    see it."""
+    _ai_on(client)
+    encounter = _checked_in(client, practice, "kaia")
+    workspace = f"{API}/encounters/{encounter}/workspace"
+    before = client("md").get(workspace)
+    assert before.status_code == 200, before.text
+    assert "recordingConsent" not in before.json()
+    consent = _consent(client, encounter).json()
+    shown = client("md").get(workspace).json()["recordingConsent"]
+    assert shown["id"] == consent["id"] and shown["encounterId"] == encounter
+    assert shown["agreedAt"] == consent["agreedAt"] and "withdrawnAt" not in shown
+    nurse = client("ma").get(workspace)
+    assert nurse.status_code == 200, nurse.text
+    assert "recordingConsent" not in nurse.json()  # MA doesn't record (transcriptions:read)
+    assert client("md").post(f"{CONSENTS}/{consent['id']}/withdraw").status_code == 200
+    assert "recordingConsent" not in client("md").get(workspace).json()
+
+
 def test_dictation_mode_takes_no_consent(client: Client, practice: Practice) -> None:
     _ai_on(client)
     encounter = _checked_in(client, practice, "kaia")

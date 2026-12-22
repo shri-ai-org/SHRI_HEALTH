@@ -264,3 +264,71 @@ def test_an_mas_own_correction_silences_nothing_until_a_nurse_verifies_it(
     assert done.status_code == 200, done.text
     settled, = _checks(client, visit)["warnings"]
     assert settled["id"] == raised["id"] and settled["withdrawnAt"]
+
+
+# The neuro checks worklist (#635 section B item 3, #758): open visits only, D140.
+def _worklist(client: Any, who: str = "ma") -> list[dict[str, Any]]:
+    found = client(who).get(f"{API}/neuro-checks")
+    assert found.status_code == 200, found.text
+    rows: list[dict[str, Any]] = found.json()["items"]
+    return rows
+
+
+def test_the_worklist_follows_the_visit_until_check_out(client: Any, practice: Practice) -> None:
+    appointment = _today_appointment(practice)
+    visit = _check_in(client, appointment, selfPay=True).json()["encounterId"]
+    assert [r["encounterId"] for r in _worklist(client)] == []  # nothing ordered or entered yet
+    _save(client, "ma", visit, nihss(4, _now()))
+    (row,) = _worklist(client)
+    assert row["encounterId"] == visit and row["visitStep"] == "checked-in"
+    assert row["status"] == "not-ordered" and row["pendingVerification"] == 1
+    assert row["lastNihss"]["total"] == 4 and row["lastNihss"]["verification"] == "pending"
+    assert row["patientId"] == str(practice.patients["kaia"]) and row["patientName"]
+    roomed = client("ma").post(f"{API}/appointments/{appointment}/status",
+                               json={"status": "roomed", "roomLocationId": str(practice.room)})
+    assert roomed.status_code == 200, roomed.text
+    ordered = _post(client, "md", f"/encounters/{visit}/neuro-checks", {"intervalMinutes": 30})
+    assert ordered.status_code == 200, ordered.text
+    (row,) = _worklist(client, "rn")
+    assert row["visitStep"] == "roomed" and row["roomName"] == "Exam 1"
+    assert row["intervalMinutes"] == 30 and row["status"] in {"waiting", "late"}
+    assert _worklist(client, "md-b") == []  # another clinic
+    assert client("fd").get(f"{API}/neuro-checks").status_code == 403
+    out = client("fd").post(f"{API}/appointments/{appointment}/check-out")
+    assert out.status_code == 200, out.text
+    assert _worklist(client) == []  # checked out: off the list
+
+
+# Vimal, 22 Dec (#635, section B item 2): entries at every step of an open visit, repeatedly, and
+# for a visit under observation without an appointment (Gerald's shape); none after check-out.
+def _step(client: Any, appointment: str, who: str, **body: Any) -> None:
+    done = client(who).post(f"{API}/appointments/{appointment}/status", json=body)
+    assert done.status_code == 200, done.text
+
+
+def test_entries_at_every_step_until_check_out(client: Any, practice: Practice) -> None:
+    appointment = _today_appointment(practice)
+    checked_in = _check_in(client, appointment, selfPay=True)
+    assert checked_in.status_code == 200, checked_in.text
+    visit = checked_in.json()["encounterId"]
+    _save(client, "ma", visit, nihss(2, _now()))                    # checked in
+    _step(client, appointment, "ma", status="roomed", roomLocationId=str(practice.room))
+    _save(client, "ma", visit, nihss(3, _now()))                    # roomed
+    _save(client, "rn", visit, gcs(4, 5, 6, _now()))                  # again, any interval
+    _step(client, appointment, "md", status="with-provider")
+    _save(client, "ma", visit, nihss(3, _now()))                    # with the provider
+    assert len(_listed(client, practice)) == 3
+    out = client("fd").post(f"{API}/appointments/{appointment}/check-out")
+    assert out.status_code == 200, out.text
+    refused = _post(client, "ma", f"/encounters/{visit}/flowsheet-entries", nihss(3, _now()))
+    assert refused.status_code == 409 and refused.json()["code"] == "invalid-state-transition"
+
+
+def test_entries_for_a_visit_under_observation(client: Any, practice: Practice) -> None:
+    appointment = _today_appointment(practice)
+    visit = _check_in(client, appointment, selfPay=True).json()["encounterId"]
+    _step(client, appointment, "md", status="with-provider")
+    _sql(practice, "UPDATE clinical.encounter SET appointment_id = NULL WHERE id = :e", e=visit)
+    _save(client, "ma", visit, nihss(2, _now()))
+    _save(client, "ma", visit, nihss(2, _now()))
+    assert len(_listed(client, practice)) == 2

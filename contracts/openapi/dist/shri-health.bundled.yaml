@@ -13827,7 +13827,7 @@ paths:
       x-release: P0
       operationId: recordFlowsheetEntry
       summary: Record a flowsheet entry
-      description: 'Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and every item, as an Observation in one transaction. **MA, RN, MD and APP** (`vitals:create`). **An MA''s entry is saved as `pending`** until an RN, MD or APP verifies it (`verifyFlowsheetEntry`); theirs are verified when saved. The screen shows every item''s score and the total for a "Confirm and save" first; there is no one-tap save. The scored items must add up to the total and stay in range (NIHSS 0–42, GCS 3–15); an item that can''t be tested carries its reason instead. Only while the encounter is `arrived`, `triaged` or `in-progress`, as for vital signs; `effectiveAt` must fall within the encounter''s period. A pending entry counts as a neuro check, so the next one is due an interval later, and the deterioration rules run on it at once.'
+      description: 'Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and every item, as an Observation in one transaction. **MA, RN, MD and APP** (`vitals:create`). **An MA''s entry is saved as `pending`** until an RN, MD or APP verifies it (`verifyFlowsheetEntry`); theirs are verified when saved. The screen shows every item''s score and the total for a "Confirm and save" first; there is no one-tap save. The scored items must add up to the total and stay in range (NIHSS 0–42, GCS 3–15); an item that can''t be tested carries its reason instead. At any step of an open visit and as often as needed (checked in, roomed, with the provider, or under observation without an appointment; rooming isn''t required): only while the encounter is `arrived`, `triaged` or `in-progress`, and not once its appointment is checked out (`409 invalid-state-transition`, `currentState` `checked-out`; Vimal, 22 Dec); `effectiveAt` must fall within the encounter''s period. A pending entry counts as a neuro check, so the next one is due an interval later, and the deterioration rules run on it at once.'
       x-permission: vitals:create
       x-audit:
         action: C
@@ -14804,7 +14804,7 @@ paths:
       x-release: P0
       operationId: setNeuroChecks
       summary: Order neuro checks or change their interval
-      description: 'The doctor orders neuro checks for the visit, or changes how often they''re done: every 15, 20, 30 or 60 minutes, 30 by default (#635 W8). **MD and APP only** (`orders:sign-and-send`). It''s a signed order: a change ends the current one and signs a new one, so who changed it and when are kept. The same interval again changes nothing. Only while the encounter is `arrived`, `triaged` or `in-progress`.'
+      description: 'The doctor orders neuro checks for the visit, or changes how often they''re done: every 15, 20, 30 or 60 minutes, 30 by default (#635 W8). **MD and APP only** (`orders:sign-and-send`). It''s a signed order: a change ends the current one and signs a new one, so who changed it and when are kept. The same interval again changes nothing. Only while the encounter is `arrived`, `triaged` or `in-progress`, and not once its appointment is checked out (`currentState` `checked-out`).'
       x-permission: orders:sign-and-send
       x-audit:
         action: C
@@ -15014,6 +15014,116 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
           description: 500. `internal-error` (unexpected error).
+  /neuro-checks:
+    get:
+      tags:
+        - encounters
+      x-owner: vimal
+      x-storage: clinical
+      x-release: P0
+      operationId: listNeuroCheckWorklist
+      summary: List the visits with neuro checks
+      description: 'The neuro checks worklist (#635 W8; Vimal, 22 Dec, section B item 3): every open visit (checked in, roomed, with the provider, or under observation without an appointment; not checked out or closed, D140) at the user''s facilities, or at `facilityId`, that has neuro checks ordered or a NIHSS or GCS entry in the last 12 hours. Each row has the patient, the room, the latest NIHSS and GCS with their times, the interval, when the next check is due and whether it is `late` (amber) or `overdue` (red), how many entries wait for verification, and the open warnings. Ordered `overdue` first, then `late`, then by `nextDueAt`; at most 100. **A patient the user may not open is left out** (D138 (4): restricted charts without a break-glass grant or care-team membership, D37), from the count too. Read it again when a `flowsheet.*` event or a change to the visit''s step arrives, and every 30 seconds as a fallback, and count down from `serverTime`. A `facilityId` that isn''t one of the user''s facilities gives `404 not-found`. Every patient listed is audited (`phi-read`).'
+      x-permission: vitals:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The worklist.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NeuroCheckWorklist'
+              examples:
+                overdue:
+                  summary: One visit overdue, one waiting
+                  value:
+                    serverTime: '2026-12-17T17:49:00Z'
+                    items:
+                      - encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                        patientId: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                        patientName: Gerald Whitaker
+                        facilityId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+                        roomName: Observation 2
+                        visitStep: under-observation
+                        status: overdue
+                        intervalMinutes: 30
+                        lastCheckAt: '2026-12-17T17:05:00Z'
+                        nextDueAt: '2026-12-17T17:35:00Z'
+                        overdueAt: '2026-12-17T17:45:00Z'
+                        lastNihss:
+                          entryId: 7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e
+                          total: 6
+                          effectiveAt: '2026-12-17T17:05:00Z'
+                          verification: verified
+                        lastGcs:
+                          entryId: 8c9d0e1f-2a3b-4c4d-9e5f-6a7b8c9d0e1f
+                          total: 14
+                          effectiveAt: '2026-12-17T17:05:00Z'
+                          verification: pending
+                        pendingVerification: 1
+                        openWarnings: 1
+                      - encounterId: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                        patientId: 2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f
+                        patientName: Lorraine Harrington
+                        facilityId: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+                        roomName: Exam 3
+                        visitStep: roomed
+                        status: waiting
+                        intervalMinutes: 15
+                        lastCheckAt: '2026-12-17T17:40:00Z'
+                        nextDueAt: '2026-12-17T17:55:00Z'
+                        overdueAt: '2026-12-17T18:05:00Z'
+                        lastNihss:
+                          entryId: 9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a
+                          total: 3
+                          effectiveAt: '2026-12-17T17:40:00Z'
+                          verification: verified
+                        pendingVerification: 0
+                        openWarnings: 0
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `invalid-cursor` (the cursor is expired or tampered with).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (the role lacks `vitals:read`). Patients the user may not open are left out, never refused (D138 (4)).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 404. `not-found` (`facilityId` isn't one of the user's facilities).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a malformed `facilityId` or `limit`, named in `errors`).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: facilityId
+          in: query
+          required: false
+          description: One of the user's facilities; without it, all of them.
+          schema:
+            $ref: '#/components/schemas/Id'
   /flowsheet-warnings/{warningId}/acknowledge:
     parameters:
       - name: warningId
@@ -41579,6 +41689,41 @@ components:
           $ref: '#/components/schemas/ProcedureDetails'
           description: Procedure notes only (#635 W9).
           x-phi: clinical
+    RecordingConsent:
+      description: A patient's agreement to an ambient recording of one visit.
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - encounterId
+        - patientId
+        - agreedAt
+        - recordedBy
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Consent ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: The visit.
+          x-phi: internal-id
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient.
+          x-phi: internal-id
+        agreedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the patient agreed.
+          x-phi: clinical
+        recordedBy:
+          $ref: '#/components/schemas/ClinicianRef'
+          description: Who recorded it.
+          x-phi: none
+        withdrawnAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the patient withdrew it; absent while it stands.
+          x-phi: clinical
     VisitWorkspace:
       description: One visit's workspace (#635 W17). Parts the role may not read are left out and named in `unavailable`.
       type: object
@@ -41647,6 +41792,10 @@ components:
         followUp:
           $ref: '#/components/schemas/FollowUpRequest'
           description: The follow-up request; absent when none was asked for.
+          x-phi: clinical
+        recordingConsent:
+          $ref: '#/components/schemas/RecordingConsent'
+          description: 'The patient''s standing agreement to ambient recording for this visit (#635 Stage 2): the newest one given while the visit is open and not withdrawn, so Draft with AI can start without asking again. Absent when none stands, and for a role without `transcriptions:read`.'
           x-phi: clinical
         counts:
           type: object
@@ -43689,6 +43838,114 @@ components:
           maxLength: 500
           description: Why they are stopped.
           x-phi: clinical
+    NeuroCheckWorklistItem:
+      description: One open visit on the neuro checks worklist.
+      type: object
+      required:
+        - encounterId
+        - patientId
+        - patientName
+        - facilityId
+        - visitStep
+        - status
+        - pendingVerification
+        - openWarnings
+      properties:
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: The visit; its flowsheet opens from here.
+          x-phi: internal-id
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient.
+          x-phi: internal-id
+        patientName:
+          type: string
+          maxLength: 200
+          description: Name formatted by the server for lists.
+          x-phi: identifier
+        facilityId:
+          $ref: '#/components/schemas/Id'
+          description: The visit's facility.
+          x-phi: internal-id
+        roomName:
+          type: string
+          maxLength: 200
+          description: Current room, once roomed.
+          x-phi: none
+        visitStep:
+          type: string
+          enum:
+            - checked-in
+            - roomed
+            - with-provider
+            - under-observation
+          description: 'Where the visit is: `under-observation` is an in-progress visit without an appointment.'
+          x-phi: clinical
+        status:
+          $ref: '#/components/schemas/NeuroCheckStatus'
+          description: Where the checks stand now (amber `late`, red `overdue`).
+          x-phi: clinical
+        intervalMinutes:
+          $ref: '#/components/schemas/NeuroCheckInterval'
+          description: The current interval. Absent unless checks are ordered.
+          x-phi: clinical
+        lastCheckAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: The latest check of this visit.
+          x-phi: clinical
+        nextDueAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the next check is due. Absent unless checks are ordered.
+          x-phi: clinical
+        overdueAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 'When it turns red: 10 minutes after `nextDueAt`.'
+          x-phi: clinical
+        lastNihss:
+          $ref: '#/components/schemas/FlowsheetReading'
+          description: The latest NIHSS of this visit (not entered in error).
+          x-phi: clinical
+        lastGcs:
+          $ref: '#/components/schemas/FlowsheetReading'
+          description: The latest GCS of this visit (not entered in error).
+          x-phi: clinical
+        pendingVerification:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 1000
+          description: This visit's entries waiting for an RN, MD or APP to verify them.
+          x-phi: clinical
+        openWarnings:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 1000
+          description: Possible-deterioration warnings of this visit not yet acknowledged or withdrawn.
+          x-phi: clinical
+    NeuroCheckWorklist:
+      description: 'The neuro checks worklist (#635 W8, D140): open visits with neuro checks, overdue first, a page at a time (the screens ask for 100).'
+      type: object
+      required:
+        - items
+        - serverTime
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/NeuroCheckWorklistItem'
+          description: '`overdue` first, then `late`, then by `nextDueAt`.'
+          x-phi: clinical
+        serverTime:
+          $ref: '#/components/schemas/Timestamp'
+          description: The server's time of this answer; count down from it.
+          x-phi: none
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
     TimelineEntryType:
       description: 'Kind of record on the timeline. An extensible enum (API_STANDARDS §6.5): later batches add kinds, so screens show an unknown kind as a generic record. `medication`, `result` and `document` appear once their batches exist.'
       type: string
@@ -48229,41 +48486,6 @@ components:
             - true
           description: 'Always true: the clinician asked and the patient said yes.'
           x-phi: none
-    RecordingConsent:
-      description: A patient's agreement to an ambient recording of one visit.
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - encounterId
-        - patientId
-        - agreedAt
-        - recordedBy
-      properties:
-        id:
-          $ref: '#/components/schemas/Id'
-          description: Consent ID.
-          x-phi: internal-id
-        encounterId:
-          $ref: '#/components/schemas/Id'
-          description: The visit.
-          x-phi: internal-id
-        patientId:
-          $ref: '#/components/schemas/Id'
-          description: The patient.
-          x-phi: internal-id
-        agreedAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: When the patient agreed.
-          x-phi: clinical
-        recordedBy:
-          $ref: '#/components/schemas/ClinicianRef'
-          description: Who recorded it.
-          x-phi: none
-        withdrawnAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: When the patient withdrew it; absent while it stands.
-          x-phi: clinical
     AiProposalCode:
       description: The suggested code, always one from our code tables.
       type: object

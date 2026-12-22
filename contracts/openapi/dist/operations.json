@@ -2126,6 +2126,17 @@
    "path": "/api/v1/patients/{patientId}/medications",
    "permission": "medications:read"
   },
+  "listNeuroCheckWorklist": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/neuro-checks",
+   "permission": "vitals:read"
+  },
   "listNoteTemplates": {
    "audit": {
     "action": "R",
