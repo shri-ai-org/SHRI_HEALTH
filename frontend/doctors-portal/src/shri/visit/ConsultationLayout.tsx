@@ -22,6 +22,7 @@ import { useStreamingDictation } from '../logic/asrStream'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { BeforeSigningBar } from './BeforeSigningBar'
 import { DiagnosesCard } from './DiagnosesCard'
+import { OrdersCard, PrescriptionsCard } from './DraftCards'
 import { FollowUpCard } from './FollowUpCard'
 import { OverviewColumn } from './OverviewColumn'
 import { PatientBar } from './PatientBar'
@@ -145,6 +146,8 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           )}
           <div id={cardId('note')} tabIndex={-1} className="outline-none">{visit}</div>
           {access.visit && <DiagnosesCard encounterId={encounterId} />}
+          {access.visit && <PrescriptionsCard encounterId={encounterId} />}
+          {access.visit && <OrdersCard patientId={ws.patient.id} encounterId={encounterId} />}
           {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
           {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} />}
           {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} />}
