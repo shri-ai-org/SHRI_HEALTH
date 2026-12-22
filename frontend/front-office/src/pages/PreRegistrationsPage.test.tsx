@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PreRegistration } from '../../../src/api/generated/model'
 import { axeViolations } from '../../../src/test/axe'
 import { setClinicTimeZone } from '../domain/time'
@@ -23,6 +23,8 @@ function handlers(over: Partial<PreRegistrationHandlers> = {}): PreRegistrationH
     ...over,
   }
 }
+
+afterEach(() => { vi.unstubAllEnvs(); Reflect.deleteProperty(window, 'SpeechRecognition'); Reflect.deleteProperty(window, 'isSecureContext') })
 
 describe('PreRegistrationsPanel', () => {
   setClinicTimeZone('America/Los_Angeles')
@@ -59,6 +61,18 @@ describe('PreRegistrationsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Accept anyway' }))
     await waitFor(() => expect(accept).toHaveBeenLastCalledWith(PENDING.id, expect.objectContaining({ overrideReason: 'Different date of birth' }), false))
     expect(await axeViolations()).toEqual([])
+  })
+
+  it('offers the shared mic on the reason when dictation is on (D126)', async () => {
+    vi.stubEnv('VITE_FEATURE_DICTATION_FIELDS', 'on')
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true })
+    Object.assign(window, { SpeechRecognition: class { start() {} stop() {} abort() {} } })
+    const accept = vi.fn().mockResolvedValueOnce({ kind: 'duplicate' })
+    render(<PreRegistrationsPanel handlers={handlers({ accept })} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Alex Testpatient' }))
+    fireEvent.change(screen.getByLabelText(/Photo ID checked/), { target: { value: 'passport' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Accept and register' }))
+    expect(await screen.findByRole('button', { name: "Dictate into Why it's a different patient" })).toBeTruthy()
   })
 
   it('says so when the role may not see pre-registrations (403)', async () => {

@@ -23,7 +23,8 @@ import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { Card, CardBody, CardHeader } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
-import { SelectField, TextAreaField } from './register/fields'
+import { DictationField } from '../components/ui/DictationField'
+import { SelectField } from './register/fields'
 
 export interface PreRegistrationHandlers {
   load: () => Promise<ListOutcome>
@@ -217,7 +218,7 @@ function AcceptPanel({
           <Alert tone="warning" title="This may be a patient who is already registered.">
             Search Patients first. If it's a different person, say why and accept again.
           </Alert>
-          <TextAreaField
+          <DictationField
             id={`${ids}-reason`}
             name="overrideReason"
             label="Why it's a different patient"
