@@ -46,18 +46,28 @@ function setup(api: Partial<PortalApi>) {
 
 describe('VideoVisitPage', () => {
   const made: Array<{ domain: string; options: Record<string, unknown> }> = []
-  const listeners = new Map<string, () => void>()
+  const listeners = new Map<string, (payload?: unknown) => void>()
+  const commands: string[] = []
+  let videoMuted = false
   beforeEach(() => {
     made.length = 0
     listeners.clear()
+    commands.length = 0
+    videoMuted = false
     window.JitsiMeetExternalAPI = class {
       constructor(domain: string, options: Record<string, unknown>) {
         made.push({ domain, options })
       }
-      addListener(event: string, fn: () => void) {
+      addListener(event: string, fn: (payload?: unknown) => void) {
         listeners.set(event, fn)
       }
-      executeCommand() {}
+      executeCommand(command: string) {
+        commands.push(command)
+        if (command === 'toggleVideo') videoMuted = !videoMuted
+      }
+      isVideoMuted() {
+        return Promise.resolve(videoMuted)
+      }
       dispose() {}
     }
   })
@@ -103,6 +113,54 @@ describe('VideoVisitPage', () => {
     expect(screen.getByText(/^Connection:/)).toHaveTextContent('Connection: Poor')
     expect(screen.getByText(/turn off your camera to keep the sound/)).toBeInTheDocument()
     expect(await axeViolations()).toEqual([])
+  })
+
+  it('turns the camera off after 5 seconds of Poor, says so, and turns it back on only when the patient taps', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true, now: new Date(START.getTime() - 5 * 60_000) })
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: async () => JOIN })
+    await waitFor(() => expect(listeners.has('videoConferenceJoined')).toBe(true))
+    act(() => listeners.get('videoConferenceJoined')?.())
+    act(() => listeners.get('peerConnectionFailure')?.())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000)
+    })
+    expect(commands).toEqual([])
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500)
+    })
+    expect(commands).toEqual(['toggleVideo'])
+    act(() => listeners.get('videoMuteStatusChanged')?.({ muted: true }))
+    expect(screen.getByText('Your camera is off to keep the sound clear.')).toBeInTheDocument()
+    expect(await axeViolations()).toEqual([])
+    await act(async () => {
+      screen.getByRole('button', { name: 'Turn camera on' }).click()
+    })
+    expect(commands).toEqual(['toggleVideo', 'toggleVideo'])
+    act(() => listeners.get('videoMuteStatusChanged')?.({ muted: false }))
+    expect(screen.queryByText('Your camera is off to keep the sound clear.')).toBeNull()
+    // Still Poor: the patient's choice stands.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000)
+    })
+    expect(commands).toHaveLength(2)
+  })
+
+  it('never touches the camera before the patient is in the room, or a camera already off', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true, now: new Date(START.getTime() - 5 * 60_000) })
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: async () => JOIN })
+    await waitFor(() => expect(listeners.has('peerConnectionFailure')).toBe(true))
+    act(() => listeners.get('peerConnectionFailure')?.())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000)
+    })
+    expect(commands).toEqual([])
+    videoMuted = true
+    act(() => listeners.get('videoConferenceJoined')?.())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000)
+    })
+    expect(commands).toEqual([])
+    expect(screen.queryByText('Your camera is off to keep the sound clear.')).toBeNull()
   })
 
   it('Leave ends the call on this device and offers Join again', async () => {
