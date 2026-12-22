@@ -131,6 +131,7 @@ describe('VideoVisitPage', () => {
     expect(commands).toEqual(['toggleVideo'])
     act(() => listeners.get('videoMuteStatusChanged')?.({ muted: true }))
     expect(screen.getByText('Your camera is off to keep the sound clear.')).toBeInTheDocument()
+    expect(screen.getByText('The connection is weak. Your doctor can still hear you.')).toBeInTheDocument()
     expect(await axeViolations()).toEqual([])
     await act(async () => {
       screen.getByRole('button', { name: 'Turn camera on' }).click()
@@ -143,6 +144,23 @@ describe('VideoVisitPage', () => {
       await vi.advanceTimersByTimeAsync(6_000)
     })
     expect(commands).toHaveLength(2)
+  })
+
+  it('says the camera is still off once the connection recovers', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true, now: new Date(START.getTime() - 5 * 60_000) })
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: async () => JOIN })
+    await waitFor(() => expect(listeners.has('videoConferenceJoined')).toBe(true))
+    act(() => listeners.get('videoConferenceJoined')?.())
+    act(() => listeners.get('peerConnectionFailure')?.())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_500)
+    })
+    act(() => listeners.get('videoMuteStatusChanged')?.({ muted: true }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000)
+    })
+    expect(screen.getByText('Your camera is still off. Turn it on when you’re ready.')).toBeInTheDocument()
+    expect(commands).toEqual(['toggleVideo'])
   })
 
   it('never touches the camera before the patient is in the room, or a camera already off', async () => {

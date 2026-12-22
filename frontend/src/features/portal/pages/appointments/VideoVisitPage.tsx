@@ -207,7 +207,9 @@ function CallFrame({ join, onLeave }: { join: VideoVisitJoin; onLeave: () => voi
             </Button>
           }
         >
-          The connection is weak. Your doctor can still hear you.
+          {quality === 'poor'
+            ? 'The connection is weak. Your doctor can still hear you.'
+            : 'Your camera is still off. Turn it on when you’re ready.'}
         </Alert>
       ) : (
         <p role="status" aria-live="polite" className="text-sm text-ink-muted empty:hidden">
