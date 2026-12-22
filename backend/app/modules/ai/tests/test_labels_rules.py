@@ -63,3 +63,31 @@ async def test_an_alert_or_a_run_that_read_a_labelled_record_is_left_out(
     kept = await api._unlabelled_alerts(cast(AsyncSession, None), found)
     assert kept.alerts == () and kept.partial
     assert [e.rule_id for e in kept.evaluated or ()] == ["b"]
+
+
+async def test_an_alert_goes_with_its_run_when_the_run_read_a_labelled_record(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The alert names only the newest eGFR; the earlier one it compared is labelled."""
+    earlier = uuid4()
+    monkeypatch.setattr(api, "_GATE", _Gate({earlier}))
+    newest = uuid4()
+    found = rule_lines.shape(rule_lines.MedicationRuleAlertList, {
+        "patientId": str(uuid4()), "evaluatedAt": datetime.now(UTC).isoformat(),
+        "partial": False,
+        "alerts": [{"ruleId": "acei-arb-egfr-fall", "kind": "renal-function",
+                    "severity": "warning", "message": "Review.", "medicationId": str(uuid4()),
+                    "observationId": str(newest), "source": SOURCE}],
+        "evaluated": [{"ruleId": "acei-arb-egfr-fall", "fired": True, "inputs": [
+            {"resourceType": "Observation", "resourceId": str(newest)},
+            {"resourceType": "Observation", "resourceId": str(earlier)}]}]})
+    kept = await api._unlabelled_alerts(cast(AsyncSession, None), found)
+    assert kept.alerts == () and kept.evaluated == () and kept.partial
+
+
+def test_no_rule_applies_is_never_said_when_rules_were_left_out() -> None:
+    patient = uuid4()
+    lines = rule_lines.care_gap_lines({
+        "patientId": str(patient), "evaluatedAt": datetime.now(UTC).isoformat(),
+        "partial": True, "gaps": []}, patient)
+    assert lines.lines == ()
+    assert lines.unavailable

@@ -201,7 +201,9 @@ def care_gap_lines(result: Any, patient_id: UUID) -> RuleLines:
         lines.append(ChartLine(text, source, f"Care-gap rule: {gap.title}"[:_LABEL_MAX]))
         rule_ids.append(gap.rule_id)
         due.append(gap.next_due_date)
-    if not lines:
+    if not lines and (found.gaps or not found.partial):
+        # With rules left out and none to show, "no rule applies" would be untrue: the
+        # unavailable part says it instead.
         line, rule = _care_gaps_checked(found, patient_id)
         lines.append(line)
         rule_ids.append(rule)

@@ -563,8 +563,12 @@ async def _unlabelled_alerts(db: AsyncSession, found: rule_lines.MedicationRuleA
 
     def clear(refs: list[SourceRef]) -> bool:
         return not any((r.resource_type, r.resource_id) in hidden for r in refs)
-    alerts = tuple(a for a in found.alerts if clear(alert_refs(a)))
     kept_runs = tuple(e for e in runs if clear(run_refs(e)))
+    # An alert goes with its rule's run: a run that read a labelled record (an earlier lab the
+    # alert doesn't name, say) takes its alert with it.
+    dropped = {e.rule_id for e in runs} - {e.rule_id for e in kept_runs}
+    alerts = tuple(a for a in found.alerts
+                   if a.rule_id not in dropped and clear(alert_refs(a)))
     removed = len(alerts) < len(found.alerts) or len(kept_runs) < len(runs)
     return found.model_copy(update={
         "alerts": alerts, "partial": found.partial or removed,
