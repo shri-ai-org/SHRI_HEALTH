@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -46,13 +46,17 @@ function setup(api: Partial<PortalApi>) {
 
 describe('VideoVisitPage', () => {
   const made: Array<{ domain: string; options: Record<string, unknown> }> = []
+  const listeners = new Map<string, () => void>()
   beforeEach(() => {
     made.length = 0
+    listeners.clear()
     window.JitsiMeetExternalAPI = class {
       constructor(domain: string, options: Record<string, unknown>) {
         made.push({ domain, options })
       }
-      addListener() {}
+      addListener(event: string, fn: () => void) {
+        listeners.set(event, fn)
+      }
       executeCommand() {}
       dispose() {}
     }
@@ -86,6 +90,19 @@ describe('VideoVisitPage', () => {
     expect(made[0]?.domain).toBe('video.example.invalid')
     expect(made[0]?.options).toMatchObject({ roomName: 'room-synthetic', jwt: 'synthetic-jwt', userInfo: { displayName: 'Patient' }, configOverwrite: { prejoinConfig: { enabled: true } } })
     expect(window.location.href).not.toContain('synthetic-jwt')
+  })
+
+  it('shows the connection-quality dot in words, and Poor with a hint when the call reports a failure', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 5 * 60_000) })
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: async () => JOIN })
+    const status = await screen.findByText(/^Connection:/)
+    expect(status).toHaveTextContent('Connection: Connected')
+    expect(status).toHaveAttribute('role', 'status')
+    await waitFor(() => expect(listeners.has('peerConnectionFailure')).toBe(true))
+    act(() => listeners.get('peerConnectionFailure')?.())
+    expect(screen.getByText(/^Connection:/)).toHaveTextContent('Connection: Poor')
+    expect(screen.getByText(/turn off your camera to keep the sound/)).toBeInTheDocument()
+    expect(await axeViolations()).toEqual([])
   })
 
   it('Leave ends the call on this device and offers Join again', async () => {

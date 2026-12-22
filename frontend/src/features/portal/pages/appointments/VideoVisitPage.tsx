@@ -2,10 +2,12 @@ import { Clock, LogOut, Video } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PortalAppointment, VideoVisitJoin } from '../../../../api/generated/model'
 import { Alert, Button, formatTime } from '../../../../design-system'
+import { cn } from '../../../../design-system/lib/cn'
 import { usePortalApi } from '../../api/portalApi'
 import { useResource } from '../../api/useResource'
 import { Link } from '../../router'
 import { AsyncPanel, Card, formatLongDay, PageHeader } from '../../ui'
+import { QUALITY_HINT, QUALITY_LABEL, useConnectionQuality, type ConnectionQuality } from '../../connectionQuality'
 import { useVideoJoin } from '../../useVideoJoin'
 import { joinWindow, REFUSAL_TEXT } from '../../videoVisit'
 import { loadPortalJitsi, patientRoomOptions, type PortalJitsiApi } from '../../videoRoom'
@@ -115,6 +117,7 @@ function CallFrame({ join, onLeave }: { join: VideoVisitJoin; onLeave: () => voi
   useEffect(() => {
     leaveRef.current = onLeave
   })
+  const { quality, reportFailure } = useConnectionQuality()
 
   useEffect(() => {
     let live = true
@@ -124,23 +127,49 @@ function CallFrame({ join, onLeave }: { join: VideoVisitJoin; onLeave: () => voi
         if (!live || !host.current) return
         room = new Jitsi(join.domain, patientRoomOptions(join.roomName, join.token, host.current))
         room.addListener('readyToClose', () => leaveRef.current())
+        // The call's own trouble signals: the media connection failed, or the device slept.
+        room.addListener('peerConnectionFailure', () => reportFailure())
+        room.addListener('suspendDetected', () => reportFailure())
       })
       .catch((e: unknown) => live && setFailed(e instanceof Error ? e.message : 'The video service could not be reached.'))
     return () => {
       live = false
       room?.dispose()
     }
-  }, [join.domain, join.roomName, join.token])
+  }, [join.domain, join.roomName, join.token, reportFailure])
 
   if (failed) return <Alert tone="critical" title={`${failed} Please try again in a moment.`} />
   return (
     <section aria-label="Video visit" className="flex flex-col gap-3">
       <div ref={host} className="h-[min(78dvh,46rem)] min-h-[26rem] w-full overflow-hidden rounded-2xl bg-ink" />
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-3">
+        <QualityDot quality={quality} />
         <Button variant="outline" icon={<LogOut aria-hidden="true" size={16} />} onClick={onLeave}>
           Leave visit
         </Button>
       </div>
+      {/* Below the row, so Leave never moves when the hint appears. */}
+      <p role="status" aria-live="polite" className="text-sm text-ink-muted empty:hidden">
+        {QUALITY_HINT[quality]}
+      </p>
     </section>
+  )
+}
+
+const DOT: Record<ConnectionQuality, string> = {
+  good: 'bg-success-fg',
+  unknown: 'bg-success-fg',
+  fair: 'bg-warning-fg',
+  poor: 'bg-critical-fg',
+  offline: 'bg-critical-fg',
+}
+
+/** The connection-quality dot: a colour and the word, announced when it changes. */
+function QualityDot({ quality }: { quality: ConnectionQuality }) {
+  return (
+    <div role="status" aria-live="polite" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-border-soft bg-surface-1 px-3 text-sm font-semibold text-ink">
+      <span aria-hidden="true" className={cn('size-2.5 rounded-full', DOT[quality])} />
+      Connection: {QUALITY_LABEL[quality]}
+    </div>
   )
 }
