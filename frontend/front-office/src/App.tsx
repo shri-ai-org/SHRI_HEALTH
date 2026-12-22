@@ -6,6 +6,8 @@ import { ToastProvider } from './components/ui/ToastProvider'
 import { FrontOfficeHomePage } from './pages/FrontOfficeHomePage'
 import { DictationPreviewPage } from './pages/dev/DictationPreviewPage'
 import { PatientsPage } from './pages/PatientsPage'
+import { PreRegistrationsPage } from './pages/PreRegistrationsPage'
+import { preRegistrationOn } from '../shri-health/preRegistration'
 import { RegisterFromPortalPage } from './pages/register/RegisterFromPortalPage'
 import { PatientProfilePage } from './pages/PatientProfilePage'
 import { DoctorDirectoryPage } from './pages/DoctorDirectoryPage'
@@ -108,6 +110,7 @@ function App() {
             <Route path="/patients/inpatients" element={<InpatientsPage />} />
             {/* SHRI_HEALTH: the neuro checks worklist (#635 section B item 3); the page itself checks the switch and the role. */}
             {REAL_API ? <Route path="/patients/neuro-checks" element={<NeuroChecksPage />} /> : null}
+            {preRegistrationOn() ? <Route path="/patients/pre-registrations" element={<PreRegistrationsPage />} /> : null}
             <Route path="/patients/search" element={<Navigate to="/patients" replace />} />
             <Route path="/patients/:uhid" element={<PatientProfilePage />} />
             <Route path="/patients/:uhid/insurance" element={<PatientInsurancePage />} />

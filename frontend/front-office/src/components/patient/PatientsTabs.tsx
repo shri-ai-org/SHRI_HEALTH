@@ -1,11 +1,12 @@
 import { REAL_API } from '../../../shri-health/client'
-import { useEffect } from 'react'
-import { NavLink } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import { dueCount, useNeuroWorklist, useNeuroWorklistOn } from '../../../shri-health/neuroWorklist'
 import { loadAppointments, loadRecentPatients } from '../../../shri-health/scheduling'
 import { todayKey } from '../../domain/time'
 import type { LucideIcon } from 'lucide-react'
-import { Activity, BedDouble, CalendarClock, Users } from 'lucide-react'
+import { Activity, BedDouble, CalendarClock, ClipboardList, Users } from 'lucide-react'
+import { preRegistrationOn } from '../../../shri-health/preRegistration'
 import { useStoreValue } from '../../hooks/useStore'
 import { useNow } from '../../hooks/useNow'
 import { getPatientRows } from '../../domain/patientSelectors'
@@ -38,7 +39,7 @@ export function PatientsTabs() {
   const neuroOn = useNeuroWorklistOn()
   const neuro = useNeuroWorklist(neuroOn)
 
-  const tabs: { to: string; label: string; icon: LucideIcon; count: number; end?: boolean; title: string }[] = [
+  const tabs: { to: string; label: string; icon: LucideIcon; count?: number; end?: boolean; title: string }[] = [
     // SHRI_HEALTH: there is no all-patients list (D65); the tab holds the patients this session has
     // read (today's bookings, searches, registrations), and Inpatients is India's (2026-11-05).
     REAL_API
@@ -49,10 +50,19 @@ export function PatientsTabs() {
     ...(neuroOn
       ? [{ to: '/patients/neuro-checks', label: 'Neuro checks', icon: Activity, count: dueCount(neuro.status === 'loading' ? undefined : neuro.list), title: 'Open visits with neuro checks; the count is those due now or overdue' }]
       : []),
+    // #748: behind VITE_FEATURE_PRE_REGISTRATION; no count, so the tabs don't read the queue on every page.
+    ...(preRegistrationOn() ? [{ to: '/patients/pre-registrations', label: 'Pre-registrations', icon: ClipboardList, title: 'Portal sign-ups waiting for the front desk' }] : []),
   ]
 
+  // On a phone the row scrolls sideways: keep the current tab in view (a later tab was off-screen).
+  const navRef = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+  useEffect(() => {
+    navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [pathname])
+
   return (
-    <nav aria-label="Patients" className="scrollbar-hide flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border-soft">
+    <nav ref={navRef} aria-label="Patients" className="scrollbar-hide flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border-soft">
       {tabs.map(({ to, label, icon: Icon, count, end, title }) => (
         <NavLink
           key={to}
@@ -70,6 +80,7 @@ export function PatientsTabs() {
             <>
               <Icon size={16} className="shrink-0" strokeWidth={isActive ? 2.2 : 1.8} aria-hidden="true" />
               {label}
+              {count === undefined ? null : (
               <span
                 className={cn(
                   'rounded-full px-1.5 py-0.5 text-2xs font-semibold tabular-nums',
@@ -80,6 +91,7 @@ export function PatientsTabs() {
               >
                 {count}
               </span>
+              )}
             </>
           )}
         </NavLink>
