@@ -97,7 +97,7 @@ class Consent(Base, ClinicalResourceMixin):
     ext_grantor_related_person_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("clinical.related_person.id"))       # guardian consenting for a minor
     #: The visit a recording consent covers (#635 Stage 2: one consent, one visit; migration
-    #: 0052), a same-patient key; only an ambient-recording consent names one.
+    #: 0050), a same-patient key; only an ambient-recording consent names one.
     ext_encounter_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("clinical.encounter.id", use_alter=True))
 

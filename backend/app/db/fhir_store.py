@@ -442,7 +442,7 @@ class ConsentIn:
     verified_with_related_person_id: uuid.UUID | None = None
     verification_date: datetime | None = None
     entry_source: str = "clinician"
-    #: The visit a recording consent covers (ambient-recording only; migration 0052).
+    #: The visit a recording consent covers (ambient-recording only; migration 0050).
     encounter_id: uuid.UUID | None = None
 
 
@@ -1564,12 +1564,14 @@ async def _record_assessment(db: AsyncSession, patient_id: uuid.UUID, encounter_
 async def _verify_assessment(db: AsyncSession, entry_id: uuid.UUID, if_version: int | None,
                              at: datetime) -> Written:
     """``verify_assessment`` at ``at``: the transaction's time there; only the demo seed's
-    stroke stay passes an earlier one (``seed/stroke_stay.py``), never after the transaction."""
+    stroke stay passes an earlier one (``seed/stroke_stay.py``), never before the entry was
+    taken and never after the transaction, as the warning helpers' times."""
     entry = await _assessment(db, entry_id, if_version)
     if entry.status != "preliminary":
         raise InvalidTransition(entry.status)
-    if at > await _db_now(db):
-        raise InvalidInput("a verification is never in the future")
+    if (entry.effective_date_time is not None and at < entry.effective_date_time) \
+            or at > await _db_now(db):
+        raise InvalidInput("a verification follows its entry and is never in the future")
     entry.status = "final"
     entry.verified_by_user_id = (await _current_user(db)).id
     entry.verified_at = at

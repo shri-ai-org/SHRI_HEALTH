@@ -292,7 +292,7 @@ async def test_rows_record_their_author_and_provenance_the_database_time(
 
 async def test_a_recording_consent_names_its_visit_and_no_other_kind_can(
         database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
-    """0052: one recording consent, one visit (#635 Stage 2)."""
+    """0050: one recording consent, one visit (#635 Stage 2)."""
     patient, enc = await _visit(database, clinic)
     async with session(database, clinic) as s:
         written = await STORE.create_consent(s, fs.ConsentIn(
