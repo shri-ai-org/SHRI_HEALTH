@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, Field, StringConstraints
 
+from ..ai.schemas import RecordingConsent
 from ..history.schemas import Allergy, Problem
 from ..medications.schemas import Prescription
 from ..orders.schemas import Order
@@ -52,6 +53,7 @@ class VisitWorkspace(Out):
     video_visit_id: UUID | None = None
     draft_note: ns.Note | None = None
     follow_up: FollowUpRequest | None = None
+    recording_consent: RecordingConsent | None = None
     counts: Counts
     unavailable: list[Part]
 

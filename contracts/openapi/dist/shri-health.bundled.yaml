@@ -41579,6 +41579,41 @@ components:
           $ref: '#/components/schemas/ProcedureDetails'
           description: Procedure notes only (#635 W9).
           x-phi: clinical
+    RecordingConsent:
+      description: A patient's agreement to an ambient recording of one visit.
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - encounterId
+        - patientId
+        - agreedAt
+        - recordedBy
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Consent ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: The visit.
+          x-phi: internal-id
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient.
+          x-phi: internal-id
+        agreedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the patient agreed.
+          x-phi: clinical
+        recordedBy:
+          $ref: '#/components/schemas/ClinicianRef'
+          description: Who recorded it.
+          x-phi: none
+        withdrawnAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the patient withdrew it; absent while it stands.
+          x-phi: clinical
     VisitWorkspace:
       description: One visit's workspace (#635 W17). Parts the role may not read are left out and named in `unavailable`.
       type: object
@@ -41647,6 +41682,10 @@ components:
         followUp:
           $ref: '#/components/schemas/FollowUpRequest'
           description: The follow-up request; absent when none was asked for.
+          x-phi: clinical
+        recordingConsent:
+          $ref: '#/components/schemas/RecordingConsent'
+          description: 'The patient''s standing agreement to ambient recording for this visit (#635 Stage 2): the newest one given while the visit is open and not withdrawn, so Draft with AI can start without asking again. Absent when none stands, and for a role without `transcriptions:read`.'
           x-phi: clinical
         counts:
           type: object
@@ -48229,41 +48268,6 @@ components:
             - true
           description: 'Always true: the clinician asked and the patient said yes.'
           x-phi: none
-    RecordingConsent:
-      description: A patient's agreement to an ambient recording of one visit.
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - encounterId
-        - patientId
-        - agreedAt
-        - recordedBy
-      properties:
-        id:
-          $ref: '#/components/schemas/Id'
-          description: Consent ID.
-          x-phi: internal-id
-        encounterId:
-          $ref: '#/components/schemas/Id'
-          description: The visit.
-          x-phi: internal-id
-        patientId:
-          $ref: '#/components/schemas/Id'
-          description: The patient.
-          x-phi: internal-id
-        agreedAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: When the patient agreed.
-          x-phi: clinical
-        recordedBy:
-          $ref: '#/components/schemas/ClinicianRef'
-          description: Who recorded it.
-          x-phi: none
-        withdrawnAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: When the patient withdrew it; absent while it stands.
-          x-phi: clinical
     AiProposalCode:
       description: The suggested code, always one from our code tables.
       type: object
