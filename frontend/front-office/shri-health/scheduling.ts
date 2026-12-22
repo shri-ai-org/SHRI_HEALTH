@@ -226,6 +226,17 @@ function listenLive(): void {
   for (const type of LIVE_TYPES) liveSource.addEventListener(type, reload)
 }
 
+/** Another screen's listener on the same stream (the neuro checks worklist); returns its remover. */
+export function onLiveEvents(types: readonly string[], listener: () => void): () => void {
+  listenLive()
+  const source = liveSource
+  if (!source) return () => undefined
+  for (const type of types) source.addEventListener(type, listener)
+  return () => {
+    for (const type of types) source.removeEventListener(type, listener)
+  }
+}
+
 /** The facility's bookings from `from` for `days` days, with their patients' summaries. */
 export async function loadAppointments(from: string, days: number): Promise<Appointment[]> {
   listenLive()
