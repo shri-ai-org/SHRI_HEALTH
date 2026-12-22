@@ -145,6 +145,15 @@ async def withdraw_consent(db: AsyncSession, repo: AmbientRepository, store: Con
     return _view(row, encounter_id, withdrawn_at)
 
 
+async def visit_consent(db: AsyncSession, repo: AmbientRepository, encounter_id: UUID
+                        ) -> RecordingConsent | None:
+    """The visit's standing agreement to recording, for the workspace read: what
+    ``require_consent`` would accept for an ambient draft on this visit; None when none stands."""
+    consent_id = await repo.standing_consent(db, encounter_id)
+    row = await repo.consent(db, consent_id) if consent_id is not None else None
+    return _view(row, encounter_id, None) if row is not None else None
+
+
 async def require_consent(db: AsyncSession, repo: AmbientRepository, consent_id: UUID | None,
                           encounter_id: UUID) -> None:
     """An ambient draft's consent: standing (not withdrawn or replaced), the same patient, and

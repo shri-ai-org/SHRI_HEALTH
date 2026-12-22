@@ -179,7 +179,8 @@ def registration_from(details: schemas.PreRegistrationDetails, body: schemas.Pre
         emails=[schemas.Email(address=details.email)] if details.email else [],
         address=details.address, preferred_language=details.preferred_language,
         duplicate_check=body.duplicate_check,
-        duplicate_override_reason=body.duplicate_override_reason)
+        duplicate_override_reason=body.duplicate_override_reason,
+        home_facility_id=body.home_facility_id)
 
 
 async def accept(db: AsyncSession, repo: PreRegistrationRepository,
@@ -205,7 +206,7 @@ async def accept(db: AsyncSession, repo: PreRegistrationRepository,
         details = await unseal(cipher, row.details)
         patient_id = await service.create_registered(
             db, patients, store, registration_from(details, body), today=today,
-            facilities=user.facility_ids, facility_required=False,
+            facilities=user.facility_ids,
             entry_source="patient-reported")
     await repo.accept(db, row.id, user_id=user.id, patient_id=patient_id,
                       id_document_type=body.id_document_type)
