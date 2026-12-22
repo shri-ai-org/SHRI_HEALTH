@@ -25,6 +25,8 @@ import { DiagnosesCard } from './DiagnosesCard'
 import { FollowUpCard } from './FollowUpCard'
 import { OverviewColumn } from './OverviewColumn'
 import { PatientBar } from './PatientBar'
+import { ProcedureCard } from './ProcedureCard'
+import { procedureNoteOn } from '../../../shri-health/procedureNote'
 
 export function ConsultationLayout({ encounterId, access, visit }: { encounterId: string; access: WorkspaceAccess; visit: ReactNode }) {
   const ws = useVisitWorkspace(encounterId)
@@ -145,6 +147,8 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           )}
           <div id={cardId('note')} tabIndex={-1} className="outline-none">{visit}</div>
           {access.visit && <DiagnosesCard encounterId={encounterId} />}
+          {/* #635 W9: consent signed on screen, then the procedure note (MD and APP; VITE_FEATURE_PROCEDURE_NOTE). */}
+          {procedureNoteOn() && access.finish && <ProcedureCard encounterId={encounterId} patientId={ws.patient.id} />}
           {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
           {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} />}
           {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} />}
