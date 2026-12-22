@@ -13827,7 +13827,7 @@ paths:
       x-release: P0
       operationId: recordFlowsheetEntry
       summary: Record a flowsheet entry
-      description: 'Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and every item, as an Observation in one transaction. **MA, RN, MD and APP** (`vitals:create`). **An MA''s entry is saved as `pending`** until an RN, MD or APP verifies it (`verifyFlowsheetEntry`); theirs are verified when saved. The screen shows every item''s score and the total for a "Confirm and save" first; there is no one-tap save. The scored items must add up to the total and stay in range (NIHSS 0–42, GCS 3–15); an item that can''t be tested carries its reason instead. Only while the encounter is `arrived`, `triaged` or `in-progress`, as for vital signs; `effectiveAt` must fall within the encounter''s period. A pending entry counts as a neuro check, so the next one is due an interval later, and the deterioration rules run on it at once.'
+      description: 'Records one NIHSS or GCS assessment on the visit (#635 W8): its time, its total and every item, as an Observation in one transaction. **MA, RN, MD and APP** (`vitals:create`). **An MA''s entry is saved as `pending`** until an RN, MD or APP verifies it (`verifyFlowsheetEntry`); theirs are verified when saved. The screen shows every item''s score and the total for a "Confirm and save" first; there is no one-tap save. The scored items must add up to the total and stay in range (NIHSS 0–42, GCS 3–15); an item that can''t be tested carries its reason instead. At any step of an open visit and as often as needed (checked in, roomed, with the provider, or under observation without an appointment; rooming isn''t required): only while the encounter is `arrived`, `triaged` or `in-progress`, and not once its appointment is checked out (`409 invalid-state-transition`, `currentState` `checked-out`; Vimal, 22 Dec); `effectiveAt` must fall within the encounter''s period. A pending entry counts as a neuro check, so the next one is due an interval later, and the deterioration rules run on it at once.'
       x-permission: vitals:create
       x-audit:
         action: C
@@ -14804,7 +14804,7 @@ paths:
       x-release: P0
       operationId: setNeuroChecks
       summary: Order neuro checks or change their interval
-      description: 'The doctor orders neuro checks for the visit, or changes how often they''re done: every 15, 20, 30 or 60 minutes, 30 by default (#635 W8). **MD and APP only** (`orders:sign-and-send`). It''s a signed order: a change ends the current one and signs a new one, so who changed it and when are kept. The same interval again changes nothing. Only while the encounter is `arrived`, `triaged` or `in-progress`.'
+      description: 'The doctor orders neuro checks for the visit, or changes how often they''re done: every 15, 20, 30 or 60 minutes, 30 by default (#635 W8). **MD and APP only** (`orders:sign-and-send`). It''s a signed order: a change ends the current one and signs a new one, so who changed it and when are kept. The same interval again changes nothing. Only while the encounter is `arrived`, `triaged` or `in-progress`, and not once its appointment is checked out (`currentState` `checked-out`).'
       x-permission: orders:sign-and-send
       x-audit:
         action: C
@@ -41689,6 +41689,41 @@ components:
           $ref: '#/components/schemas/ProcedureDetails'
           description: Procedure notes only (#635 W9).
           x-phi: clinical
+    RecordingConsent:
+      description: A patient's agreement to an ambient recording of one visit.
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - encounterId
+        - patientId
+        - agreedAt
+        - recordedBy
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: Consent ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: '#/components/schemas/Id'
+          description: The visit.
+          x-phi: internal-id
+        patientId:
+          $ref: '#/components/schemas/Id'
+          description: The patient.
+          x-phi: internal-id
+        agreedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the patient agreed.
+          x-phi: clinical
+        recordedBy:
+          $ref: '#/components/schemas/ClinicianRef'
+          description: Who recorded it.
+          x-phi: none
+        withdrawnAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the patient withdrew it; absent while it stands.
+          x-phi: clinical
     VisitWorkspace:
       description: One visit's workspace (#635 W17). Parts the role may not read are left out and named in `unavailable`.
       type: object
@@ -41757,6 +41792,10 @@ components:
         followUp:
           $ref: '#/components/schemas/FollowUpRequest'
           description: The follow-up request; absent when none was asked for.
+          x-phi: clinical
+        recordingConsent:
+          $ref: '#/components/schemas/RecordingConsent'
+          description: 'The patient''s standing agreement to ambient recording for this visit (#635 Stage 2): the newest one given while the visit is open and not withdrawn, so Draft with AI can start without asking again. Absent when none stands, and for a role without `transcriptions:read`.'
           x-phi: clinical
         counts:
           type: object
@@ -48447,41 +48486,6 @@ components:
             - true
           description: 'Always true: the clinician asked and the patient said yes.'
           x-phi: none
-    RecordingConsent:
-      description: A patient's agreement to an ambient recording of one visit.
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - encounterId
-        - patientId
-        - agreedAt
-        - recordedBy
-      properties:
-        id:
-          $ref: '#/components/schemas/Id'
-          description: Consent ID.
-          x-phi: internal-id
-        encounterId:
-          $ref: '#/components/schemas/Id'
-          description: The visit.
-          x-phi: internal-id
-        patientId:
-          $ref: '#/components/schemas/Id'
-          description: The patient.
-          x-phi: internal-id
-        agreedAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: When the patient agreed.
-          x-phi: clinical
-        recordedBy:
-          $ref: '#/components/schemas/ClinicianRef'
-          description: Who recorded it.
-          x-phi: none
-        withdrawnAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: When the patient withdrew it; absent while it stands.
-          x-phi: clinical
     AiProposalCode:
       description: The suggested code, always one from our code tables.
       type: object

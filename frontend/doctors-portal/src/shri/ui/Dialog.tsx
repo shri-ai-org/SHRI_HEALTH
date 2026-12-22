@@ -113,7 +113,7 @@ function DialogBody({
               </h2>
               {subtitle && <div className="mt-[2px] text-[12px] text-sh-text-3">{subtitle}</div>}
             </div>
-            {dismissible && <RoundButton icon={X} label="Close" size={38} onClick={onClose} />}
+            {dismissible && <RoundButton icon={X} label="Close" size={38} className="max-[1023px]:size-[44px]" onClick={onClose} />}
           </header>
           <div className="mt-[16px] text-[14px]/[1.5] text-sh-text-2">{children}</div>
           {footer && <footer className="mt-[22px] flex flex-wrap items-center justify-end gap-[10px]">{footer}</footer>}

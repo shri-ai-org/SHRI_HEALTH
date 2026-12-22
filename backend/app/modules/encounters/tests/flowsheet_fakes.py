@@ -67,6 +67,7 @@ class Sheet:
     entries: dict[UUID, Entry] = field(default_factory=dict)
     worklist: list[WorklistVisit] = field(default_factory=list)  # what the worklist query finds
     visit_orders: dict[UUID, list[DueOrder]] = field(default_factory=dict)  # per visit, if set
+    checked_out: set[UUID] = field(default_factory=set)  # visits whose appointment is checked out
     orders: list[DueOrder] = field(default_factory=list)
     warnings: list[StoredWarning] = field(default_factory=list)
     warning_visits: dict[UUID, UUID] = field(default_factory=dict)
@@ -90,6 +91,9 @@ class FakeFlowsheets:
     # ---------------------------------------------------------------------------------- reads
     async def period(self, db: Any, encounter_id: UUID) -> tuple[datetime, datetime | None]:
         return self.sheet.started, self.sheet.ended
+
+    async def checked_out(self, db: Any, encounter_id: UUID) -> bool:
+        return encounter_id in self.sheet.checked_out
 
     async def head(self, db: Any, entry_id: UUID) -> EntryHead | None:
         e = self.sheet.entries.get(entry_id)

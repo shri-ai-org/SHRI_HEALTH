@@ -159,6 +159,21 @@ async def _refusals[T](write: Awaitable[T]) -> T:
 
 
 # ------------------------------------------------------------------------------------- entries
+async def _recording(db: AsyncSession, frepo: FlowsheetRepository, visit: EncounterHead) -> bool:
+    """Entries and checks run while the visit is open, at any step (checked in, roomed, with the
+    provider, or under observation without an appointment) and as often as needed, until it is
+    checked out or closed (Vimal, 22 Dec, #635)."""
+    return visit.status in RECORDING and not await frepo.checked_out(db, visit.id)
+
+
+async def _open_or_refuse(db: AsyncSession, frepo: FlowsheetRepository, visit: EncounterHead
+                          ) -> None:
+    if visit.status not in RECORDING:
+        raise _state(visit.status)
+    if await frepo.checked_out(db, visit.id):
+        raise _state("checked-out")
+
+
 async def record(db: AsyncSession, repo: EncounterRepository, frepo: FlowsheetRepository,
                  store: FlowsheetStore, check: ChartCheck, user: CurrentUser, encounter_id: UUID,
                  body: fs.FlowsheetEntryCreate, now: datetime, limits: Limits,
@@ -167,8 +182,7 @@ async def record(db: AsyncSession, repo: EncounterRepository, frepo: FlowsheetRe
     head = await readable(db, repo, check, user, encounter_id)
     items = _scored(body.flowsheet, body.total, body.items)
     locked = await repo.head(db, encounter_id, lock=True)  # no status change meanwhile
-    if locked.status not in RECORDING:
-        raise _state(locked.status)
+    await _open_or_refuse(db, frepo, locked)
     await _within(db, frepo, encounter_id, body.effective_at, now)
     written = await _refusals(store.record(db, head, body.flowsheet, body.total, items,
                                            effective_at=body.effective_at,
@@ -366,7 +380,7 @@ async def checks_of(db: AsyncSession, frepo: FlowsheetRepository, visit: Encount
         orders=[_order(o) for o in orders],
         warnings=[warning_out(w, limits) for w in await frepo.stored_warnings(db, visit.id)])
     current = next((o for o in orders if o.ended_at is None), None)
-    if current is not None and visit.status in RECORDING:
+    if current is not None and await _recording(db, frepo, visit):
         out.interval_minutes = current.minutes
         out.next_due_at = due_at(current, activity.last_check_at)
         out.overdue_at = out.next_due_at + OVERDUE_AFTER
@@ -471,8 +485,7 @@ async def set_checks(db: AsyncSession, repo: EncounterRepository, frepo: Flowshe
                      name_patient: NamePatient) -> fs.NeuroChecks:
     """setNeuroChecks: orders the checks or changes how often. The same interval changes nothing."""
     async def write(visit: EncounterHead) -> bool:
-        if visit.status not in RECORDING:
-            raise _state(visit.status)
+        await _open_or_refuse(db, frepo, visit)
         return await store.set_interval(db, visit.id, minutes)
 
     return await _change_checks(db, repo, frepo, check, user, encounter_id, limits,

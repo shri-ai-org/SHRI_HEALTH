@@ -115,6 +115,11 @@ class FlowsheetRepository(Protocol):
         ordered, or a NIHSS or GCS entry at or after ``since``; at most WORKLIST_CAP."""
         ...
 
+    async def checked_out(self, db: AsyncSession, encounter_id: UUID) -> bool:
+        """Whether the visit's appointment is checked out (``fulfilled``). A visit without an
+        appointment (under observation) never is; it ends when the encounter closes."""
+        ...
+
     async def entries(self, db: AsyncSession, patient_id: UUID, *, kind: Kind | None = None,
                       encounter_id: UUID | None = None, since: datetime | None = None,
                       entry_id: UUID | None = None, facility_ids: Sequence[UUID] | None = None,
@@ -156,6 +161,8 @@ _REPLACED = """(SELECT substring(x -> 'valueReference' ->> 'reference' FROM 'Obs
    FROM jsonb_array_elements({alias}.extension) x WHERE x ->> 'url' = :replaces LIMIT 1)"""
 _PERIOD = text("SELECT coalesce(period_start, created_at), period_end FROM clinical.encounter "
                "WHERE id = :e")
+_CHECKED_OUT = text("SELECT EXISTS (SELECT 1 FROM clinical.encounter e JOIN clinical.appointment a "
+                    "ON a.id = e.appointment_id WHERE e.id = :e AND a.status = 'fulfilled')")
 _HEAD = text("""
 SELECT o.id, o.subject_patient_id, o.encounter_id, e.ext_facility_id, o.code_code, o.status,
        o.status = 'preliminary' AS pending, o.meta_version_id, o.created_by_user_id
@@ -344,6 +351,9 @@ class SqlFlowsheetRepository:
             "facilities": list(facility_ids), "since": since, "loinc": systems.LOINC,
             "codes": list(_KINDS)})).mappings()
         return [_worklist_visit(r) for r in rows]
+
+    async def checked_out(self, db: AsyncSession, encounter_id: UUID) -> bool:
+        return bool((await db.execute(_CHECKED_OUT, {"e": encounter_id})).scalar_one())
 
     async def head(self, db: AsyncSession, entry_id: UUID) -> EntryHead | None:
         r = (await db.execute(_HEAD, {"id": entry_id, "loinc": systems.LOINC,
