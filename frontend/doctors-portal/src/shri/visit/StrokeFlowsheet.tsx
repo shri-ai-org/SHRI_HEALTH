@@ -4,14 +4,16 @@
  * total and a review step before anything is saved (#85, 7759991689). Part F2 adds the trend and the history with corrections. Not mounted yet: the visit page
  * mounts it in its rail (wiring B2), behind VITE_FEATURE_VISIT_WORKSPACE.
  */
-import { ClipboardCheck, Timer, TriangleAlert } from 'lucide-react'
+import { ClipboardCheck, Sparkles, Timer, TriangleAlert } from 'lucide-react'
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
 
-import { FlowsheetNotTestable, NeuroCheckInterval, type FlowsheetEntry, type FlowsheetKind, type FlowsheetWarning } from '../../../../src/api/generated/model'
+import { FlowsheetNotTestable, NeuroCheckInterval, type FlowsheetEntry, type FlowsheetKind, type FlowsheetSummary, type FlowsheetWarning } from '../../../../src/api/generated/model'
 import {
   FLOWSHEET_DEFINITIONS,
   TREND_RANGES,
+  acknowledgeWarning,
   activeWarnings,
+  askForSummary,
   currentFlowsheetAccess,
   nextCheck,
   refreshFlowsheet,
@@ -24,6 +26,7 @@ import {
   useFlowsheetEntries,
   useNeuroChecks,
   verifyEntry,
+  watchFlowsheet,
   type Answer,
   type FlowsheetAccess,
   type FlowsheetDefinition,
@@ -56,6 +59,9 @@ export interface StrokeFlowsheetProps {
 
 export function StrokeFlowsheet({ patientId, encounterId, definitions = FLOWSHEET_DEFINITIONS, access = currentFlowsheetAccess() }: StrokeFlowsheetProps) {
   const [kind, setKind] = useState<FlowsheetKind>(definitions[0]!.kind)
+  // Live: anyone's save, verification or correction reads the panel again (15 s fallback while the stream is down).
+  const [, setTick] = useState(0)
+  useEffect(() => watchFlowsheet(encounterId, patientId, () => setTick((t) => t + 1)), [encounterId, patientId])
   if (!visitWorkspaceOn()) return null
   const def = definitions.find((d) => d.kind === kind) ?? definitions[0]!
   return (
@@ -72,6 +78,7 @@ export function StrokeFlowsheet({ patientId, encounterId, definitions = FLOWSHEE
           <PanelSection title="Trend" divided="always">
             <Trend patientId={patientId} encounterId={encounterId} definitions={definitions} />
           </PanelSection>
+          {access.summary && <AiSummary encounterId={encounterId} />}
         </div>
         <div className="flex min-w-0 flex-col gap-[20px]">
         <PanelSection title="Record a check" divided="narrow">
@@ -160,7 +167,7 @@ function NextCheck({ encounterId, access }: { encounterId: string; access: Flows
         </span>
         {running && checks.intervalMinutes && <span className="ml-auto shrink-0 text-[12px]">Every {checks.intervalMinutes} min</span>}
       </p>
-      <Warnings warnings={checks.warnings} />
+      <Warnings encounterId={encounterId} warnings={checks.warnings} mayAcknowledge={!!access.acknowledge} />
       {access.order && (
         // One row of equal cells from 400 px; stacked below that (the 320 px Assist column).
         <div className="grid grid-cols-1 gap-[8px] @min-[400px]:grid-cols-3">
@@ -411,8 +418,10 @@ function trendTime(at: number, range: TrendRange): string {
  * Deterioration warnings, from the server's fixed rules only: red, with both values and their
  * times, until the server sends `acknowledgedAt` or `withdrawnAt`. The limits are never held here.
  */
-function Warnings({ warnings }: { warnings: FlowsheetWarning[] }) {
+function Warnings({ encounterId, warnings, mayAcknowledge }: { encounterId: string; warnings: FlowsheetWarning[]; mayAcknowledge: boolean }) {
   const red = activeWarnings(warnings)
+  const [busy, setBusy] = useState<string>()
+  const [message, setMessage] = useState<string>()
   if (red.length === 0) return null
   return (
     <ul aria-label="Warnings" className="flex flex-col gap-[8px]">
@@ -428,8 +437,29 @@ function Warnings({ warnings }: { warnings: FlowsheetWarning[] }) {
               {w.latest.verification === 'pending' && ' (pending)'}
             </span>
           </span>
+          {mayAcknowledge && (
+            <Pill
+              variant="control"
+              size="sm"
+              className="max-[1023px]:min-h-[44px] ml-auto shrink-0 whitespace-nowrap"
+              disabled={busy === w.id}
+              onClick={async () => {
+                setBusy(w.id)
+                const res = await acknowledgeWarning(encounterId, w.id)
+                setBusy(undefined)
+                setMessage(res.ok ? undefined : res.message)
+              }}
+            >
+              Acknowledge
+            </Pill>
+          )}
         </li>
       ))}
+      {message && (
+        <li role="alert" className="text-[13px] text-sh-crit-fg">
+          {message}
+        </li>
+      )}
     </ul>
   )
 }
@@ -588,4 +618,48 @@ class PanelBoundary extends Component<{ patientId: string; encounterId: string; 
       </div>
     )
   }
+}
+
+/**
+ * The AI trend summary (MD and APP), made by our backend from verified entries only, each value with
+ * its time, labelled as the server labels it. Made only when asked; hidden where AI is off or the
+ * role may not (#85, 7760817064). Nothing here is computed in the browser.
+ */
+function AiSummary({ encounterId }: { encounterId: string }) {
+  const [state, setState] = useState<{ kind: 'idle' | 'loading' | 'hidden' } | { kind: 'summary'; summary: FlowsheetSummary } | { kind: 'error'; message: string }>({ kind: 'idle' })
+  if (state.kind === 'hidden') return null
+  const ask = async () => {
+    setState({ kind: 'loading' })
+    setState(await askForSummary(encounterId))
+  }
+  return (
+    <PanelSection title="AI summary" divided="always">
+      {state.kind === 'summary' && (
+        <div className="flex flex-col gap-[8px] rounded-[12px] bg-sh-inner px-[12px] py-[10px]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">{state.summary.label}</p>
+          {state.summary.insufficientEvidence ? (
+            <p className="text-[14px] text-sh-text-2">Not enough verified checks for a summary yet.</p>
+          ) : (
+            state.summary.statements.map((st, i) => (
+              <div key={i} className="flex flex-col gap-[2px]">
+                <p className="text-[14px] text-sh-text">{st.text}</p>
+                {/* D127 rule 2: each statement shows the verified readings it rests on, with their times. */}
+                <p className="text-[12px] tabular-nums text-sh-text-2">
+                  Based on {st.readings.map((r) => `${r.total} at ${clinicTime(r.effectiveAt)}`).join(', ')}
+                </p>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+      {state.kind === 'error' && (
+        <p role="alert" className="text-[13px] text-sh-crit-fg">
+          {state.message}
+        </p>
+      )}
+      <Pill variant="control" size="md" icon={Sparkles} className="max-[1023px]:min-h-[44px] justify-center" disabled={state.kind === 'loading'} onClick={ask}>
+        {state.kind === 'loading' ? 'Summarizing…' : state.kind === 'summary' ? 'Summarize again' : 'Summarize the trend'}
+      </Pill>
+    </PanelSection>
+  )
 }
