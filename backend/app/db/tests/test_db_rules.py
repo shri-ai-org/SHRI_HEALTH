@@ -593,8 +593,8 @@ def _recording_consent(db: Session, pt: Any, **kw: Any) -> Any:
 
 
 def test_no_recording_on_a_withdrawal_or_another_visits_consent(db: Session) -> None:
-    """0052: a recording's consent must permit it and, when it names a visit, be that visit's.
-    A consent with no visit covers any (every consent written before 0052)."""
+    """0050: a recording's consent must permit it and, when it names a visit, be that visit's.
+    A consent with no visit covers any (every consent written before 0050)."""
     ctx = b.practice(db)
     pt = b.patient(db)
     visit, other = b.encounter(db, pt, ctx), b.encounter(db, pt, ctx)

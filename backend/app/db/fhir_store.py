@@ -442,7 +442,7 @@ class ConsentIn:
     verified_with_related_person_id: uuid.UUID | None = None
     verification_date: datetime | None = None
     entry_source: str = "clinician"
-    #: The visit a recording consent covers (ambient-recording only; migration 0052).
+    #: The visit a recording consent covers (ambient-recording only; migration 0050).
     encounter_id: uuid.UUID | None = None
 
 
