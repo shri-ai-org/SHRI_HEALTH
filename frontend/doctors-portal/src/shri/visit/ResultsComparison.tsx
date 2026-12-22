@@ -64,7 +64,7 @@ function Pages({ patientId }: { patientId: string }) {
           ))}
         </div>
       )}
-      <div role="region" aria-label="Results over time" tabIndex={0} className="overflow-x-auto rounded-[14px] bg-sh-inner outline-offset-2">
+      <div role="region" aria-label="Results over time" tabIndex={0} className="relative overflow-x-auto rounded-[14px] bg-sh-inner outline-offset-2">
         <table className="border-separate border-spacing-0 text-[13px] text-sh-text">
           <thead>
             <tr>
