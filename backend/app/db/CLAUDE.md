@@ -115,7 +115,11 @@ No identifier other than the MR from `admin.next_mrn()` may use the practice's M
 `create_consent` makes the patient's earlier active consent of the same kind `inactive` in the
 same transaction, so the latest one of a kind is the one in force. A `procedure` consent
 (#635 W9, migration 0046) is the exception: each planned procedure has its own, so a second one
-never ends the first.
+never ends the first. An `ambient-recording` consent may name the visit it covers
+(`ConsentIn.encounter_id`, `consent.ext_encounter_id`, a same-patient key, migration 0050; no
+other kind names one, `InvalidInput` at `encounterId`), and a recording
+(`admin.audio_recording`) is refused when its consent is a withdrawal (provision `deny`) or
+covers another visit (`shri_audio_consent_check`); a consent with no visit covers any.
 
 Every resource row a helper writes records `created_by_user_id` (a new row) and
 `updated_by_user_id` from `app.current_user_id`. Times the helpers set themselves (Provenance
@@ -934,6 +938,10 @@ stays, as the test's only allowed overlap.
 | 88 | `CASE_STUDY` (cases) | a DICOM case's imaging study (`n` = the case) | Lorraine's CT |
 | 89 | `CASE_FILE` (cases) | its source files (`n` = case * 10000 + the file's place) | Lorraine's CT |
 | 90 | `CASE_PRECOMPUTED` (cases) | its precomputed results (`n` = case * 10 + the result) | Lorraine's CT |
+| 91 | `TODAY_STEP` (visit_today) | Robert Miller's visit step today (`n` 1 checked in, 2 roomed) | #635 Stage 2 |
+| 92 | `TODAY_ROOM` (visit_today) | his exam room today (the encounter's active location) | #635 Stage 2 |
+| 93 | `TODAY_ORDER` (visit_today) | the new HbA1c's order (ServiceRequest) | #635 Stage 2 |
+| 94 | `TODAY_REPORT` (visit_today) | its report (DiagnosticReport), waiting for review | #635 Stage 2 |
 
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
@@ -945,7 +953,8 @@ minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one ack
 `nihss-rise` warning. Its times are set through private, seed-only variants that take the time:
 `fhir_store._verify_assessment(db, id, if_version, at)` and
 `neuro_warnings._raise_neuro_warning(..., at)` / `_acknowledge_neuro_warning(db, id, at)`,
-never after the transaction's time. The visit is Gerald's only one without an appointment; no
+never before what they follow (the entry, the latest score, the warning) and never after the
+transaction's time. The visit is Gerald's only one without an appointment; no
 new kind.
 
 66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
@@ -953,7 +962,7 @@ to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and the
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
 
 **Reserved by open PRs** (the table lists merged kinds only): 66 to 68 are #479's, which adds
-its own rows. A new kind takes 91 or later. 84 to 87 stay unused, so that nobody reads
+its own rows. A new kind takes 95 or later. 84 to 87 stay unused, so that nobody reads
 `RX_FILL_BEFORE = 87` in `seed/cohort.py` as a kind: it is a number of days (the first metformin
 fill, 87 days before the demo day), not a kind.
 

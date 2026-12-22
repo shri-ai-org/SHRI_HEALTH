@@ -208,6 +208,10 @@ def _rows(client: Any, practice: Practice, users: dict[str, CurrentUser]) -> lis
             shown=(mine["entry"],)),
         Row("listPatientNotes", "md", "GET", f"{API}/patients/{kaia}/notes", 200,
             hidden=hidden, shown=(mine["signed"], mine["draft"])),
+        # The neuro checks worklist (#758): A1's open visits only; A2 by name is 404.
+        Row("listNeuroCheckWorklist", "rn", "GET", f"{API}/neuro-checks", 200, hidden=hidden),
+        Row("listNeuroCheckWorklist", "rn", "GET", f"{API}/neuro-checks", 404,
+            params={"facilityId": str(p.other_facility)}),
         Row("listPatientNotes", "md", "GET", f"{API}/patients/{kaia}/notes", 200,
             params={"encounterId": theirs["encounter"]}, hidden=hidden),
         # --- A1's own workspace shows nothing of the A2 visit

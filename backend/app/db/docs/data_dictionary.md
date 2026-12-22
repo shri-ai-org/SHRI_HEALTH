@@ -4818,7 +4818,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `scope_code` | varchar(64) | yes | `scope`.code |  | no same-named property |
 | `scope_display` | varchar(500) | yes | `scope`.display |  | no same-named property |
 | `scope_text` | varchar(1000) | yes | `scope`.text |  | no same-named property |
-| `patient_id` | uuid | no | `patient` | admin.ai_suggestion.patient_id, clinical.document_reference.subject_patient_id, clinical.patient.id, clinical.related_person.patient_id | `patientId` |
+| `patient_id` | uuid | no | `patient` | admin.ai_suggestion.patient_id, clinical.document_reference.subject_patient_id, clinical.encounter.subject_patient_id, clinical.patient.id, clinical.related_person.patient_id | `patientId` |
 | `date_time` | datetime | yes | `dateTime` |  | no same-named property |
 | `source_attachment_content_type` | varchar(100) | yes | `sourceAttachment`.contentType |  | no same-named property |
 | `source_attachment_binary_object_id` | uuid | yes | `sourceAttachment`.binary | admin.binary_object.id | no same-named property |
@@ -4836,13 +4836,14 @@ Contract (from DATA_OWNERSHIP.md):
 | `ext_signature_method` | varchar(40) | yes |  |  | no same-named property |
 | `ext_policy_version` | varchar(40) | yes |  |  | no same-named property |
 | `ext_grantor_related_person_id` | uuid | yes |  | clinical.related_person.id | no same-named property |
+| `ext_encounter_id` | uuid | yes |  | clinical.encounter.id | no same-named property |
 | `meta_version_id` | integer | no |  |  | no same-named property |
 | `meta_last_updated` | datetime | no |  |  | no same-named property |
 | `meta_txid` | bigint | yes |  |  | no same-named property |
 | `meta_security` | array | no | `meta.security` |  | no same-named property |
 | `extension` | jsonb | no |  |  | no same-named property |
 | `id` | uuid | no |  |  | `id` |
-| `tenant_id` | uuid | no |  | admin.ai_suggestion.tenant_id, admin.binary_object.tenant_id, admin.tenant.id, clinical.document_reference.tenant_id, clinical.patient.tenant_id, clinical.related_person.tenant_id | no same-named property |
+| `tenant_id` | uuid | no |  | admin.ai_suggestion.tenant_id, admin.binary_object.tenant_id, admin.tenant.id, clinical.document_reference.tenant_id, clinical.encounter.tenant_id, clinical.patient.tenant_id, clinical.related_person.tenant_id | no same-named property |
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | no same-named property |
 | `created_by_user_id` | uuid | yes |  | admin.app_user.id | no same-named property |
@@ -4856,11 +4857,11 @@ Contract (from DATA_OWNERSHIP.md):
 
 Contract properties with no column of the same name: `decision`, `grantorRelatedPersonId`, `kind`, `policyVersion`, `recordedBy`, `signatureMethod`, `signedAt`, `signedFormFileId`
 
-Checks: `ck_consent_active_has_date`, `ck_consent_active_has_method`, `ck_consent_ai_entry_verified`, `ck_consent_entry_source_codes`, `ck_consent_ext_kind_codes`, `ck_consent_ext_signature_method_codes`, `ck_consent_extension_is_array`, `ck_consent_fhir_policy_rule_coding`, `ck_consent_fhir_policy_rule_display`, `ck_consent_fhir_provision_period_per_1`, `ck_consent_fhir_scope_coding`, `ck_consent_fhir_scope_display`, `ck_consent_fhir_scope_required`, `ck_consent_fhir_source_x`, `ck_consent_meta_security_codes`, `ck_consent_period_order`, `ck_consent_provision_type_codes`, `ck_consent_status_codes`
+Checks: `ck_consent_active_has_date`, `ck_consent_active_has_method`, `ck_consent_ai_entry_verified`, `ck_consent_entry_source_codes`, `ck_consent_ext_kind_codes`, `ck_consent_ext_signature_method_codes`, `ck_consent_extension_is_array`, `ck_consent_fhir_policy_rule_coding`, `ck_consent_fhir_policy_rule_display`, `ck_consent_fhir_provision_period_per_1`, `ck_consent_fhir_scope_coding`, `ck_consent_fhir_scope_display`, `ck_consent_fhir_scope_required`, `ck_consent_fhir_source_x`, `ck_consent_meta_security_codes`, `ck_consent_period_order`, `ck_consent_provision_type_codes`, `ck_consent_status_codes`, `ck_consent_visit_for_recording_only`
 
 Unique: `uq_consent_id_ext_kind`, `uq_consent_patient_id_id`, `uq_consent_tenant_id_id`
 
-Composite foreign keys: `fk_consent_ai_suggestion_id_same_patient`, `fk_consent_ai_suggestion_id_tenant`, `fk_consent_ext_grantor_related_person_id_same_patient`, `fk_consent_ext_grantor_related_person_id_tenant`, `fk_consent_patient_id_tenant`, `fk_consent_source_attachment_binary_object_id_tenant`, `fk_consent_source_document_reference_id_same_patient`, `fk_consent_source_document_reference_id_tenant`
+Composite foreign keys: `fk_consent_ai_suggestion_id_same_patient`, `fk_consent_ai_suggestion_id_tenant`, `fk_consent_ext_encounter_id_same_patient`, `fk_consent_ext_encounter_id_tenant`, `fk_consent_ext_grantor_related_person_id_same_patient`, `fk_consent_ext_grantor_related_person_id_tenant`, `fk_consent_patient_id_tenant`, `fk_consent_source_attachment_binary_object_id_tenant`, `fk_consent_source_document_reference_id_same_patient`, `fk_consent_source_document_reference_id_tenant`
 
 ## `clinical.consent_category`
 
@@ -8352,6 +8353,7 @@ Paths: `/patients/{patientId}/consents`
 | `signedAt` | `consent.date_time` | mapped |
 | `signedFormFileId` | `consent.source_attachment_binary_object_id` | mapped |
 | `status` | `consent.status` | same name |
+| `encounterId` | `consent.ext_encounter_id` | mapped: the visit an ambient-recording consent covers (one consent, one visit; migration 0052), a same-patient key; no other kind names one (from `/ai/recording-consents`) |
 
 ### Preferred pharmacy
 
