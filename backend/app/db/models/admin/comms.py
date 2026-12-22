@@ -22,7 +22,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import AdminMixin, Base, enum_type
+from app.db.base import AdminMixin, Base, VersionedMixin, enum_type
 from app.db.models.enums import (
     CommunicationChannel,
     CommunicationPurpose,
@@ -32,6 +32,7 @@ from app.db.models.enums import (
     FilePurpose,
     FileState,
     ScanStatus,
+    VideoVisitStatus,
 )
 
 SHA256 = "{col} ~ '^[0-9a-f]{{64}}$'"
@@ -184,3 +185,44 @@ class FaxTransmission(Base, AdminMixin):
     integration_message_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("admin.integration_message.id"))
     error_message: Mapped[str | None] = mapped_column(String(500))
+
+
+class VideoVisit(Base, AdminMixin, VersionedMixin):
+    """One video visit of a telehealth appointment (D134, #635 W1; Thulasi's columns, #85
+    7884654718): started by the clinician in the same transaction as the check-in, joined by
+    the patient from the portal, then ended. ``room_name`` is the Jitsi room: random, 32
+    lowercase hex characters, so it can never hold a name or any identifier. Nothing here is a
+    clinical record: the visit's clinical content is its encounter. ``version`` is the ETag,
+    bumped by the database (A41)."""
+    __tablename__ = "video_visit"
+    __table_args__ = (
+        UniqueConstraint("appointment_id"),
+        UniqueConstraint("room_name"),
+        CheckConstraint("room_name ~ '^[0-9a-f]{32}$'", name="room_name_random"),
+        CheckConstraint("(status = 'ended') = (ended_at IS NOT NULL)", name="ended_when_ended"),
+        CheckConstraint("ended_by_user_id IS NULL OR ended_at IS NOT NULL",
+                        name="ended_by_when_ended"),
+        CheckConstraint("(status = 'in-progress') <= (patient_joined_at IS NOT NULL)",
+                        name="in_progress_has_joined"),
+        CheckConstraint("patient_joined_at IS NULL OR patient_joined_at >= started_at",
+                        name="joined_after_start"),
+        CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="ended_after_start"),
+    )
+
+    appointment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.appointment.id"),
+                                                      nullable=False)
+    encounter_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.encounter.id"),
+                                                    nullable=False)
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.patient.id"),
+                                                  nullable=False)
+    room_name: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(enum_type(VideoVisitStatus), nullable=False,
+                                        default=VideoVisitStatus.WAITING.value,
+                                        server_default=VideoVisitStatus.WAITING.value)
+    started_at: Mapped[datetime] = mapped_column(nullable=False)
+    started_by_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.app_user.id"),
+                                                          nullable=False)
+    patient_joined_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+    #: None when the call ended without a staff user (the patient left last, or a timeout).
+    ended_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("admin.app_user.id"))

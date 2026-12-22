@@ -1,6 +1,9 @@
 """Facility scope of every scheduling operation, against the live database (SECURITY_MODEL
-§5.1, D37): a front desk user assigned to facility A1 only never sees, books into, changes or
-acts on what belongs to facility A2 of the same clinic, nor anything of clinic B. A2's records are
+§5.1, D37, D138): a front desk user assigned to facility A1 only never sees, changes or acts on
+what belongs to facility A2 of the same clinic, nor anything of clinic B. The one exception is
+booking (D138 (1a), ``x-facility-scope: clinic``): the front desk lists A2's facility and
+providers and books there (test_any_facility_booking_live.py has the bookings themselves); a
+clinical user still keeps to A1. A2's records are
 made through the API by A2's own staff. One table, every operation the module serves
 (facility_scope.py runs it). Synthetic data only."""
 
@@ -94,22 +97,34 @@ def _rows(client: Any, practice: Practice, users: dict[str, CurrentUser]) -> lis
     appt = f"{API}/appointments"
 
     return [
-        # --- reference lists: A2 and what is only A2's are left out; asking for A2 is 404
+        # --- reference lists: the front desk books anywhere in the clinic (D138 (1a)), so it
+        #     lists A2 too, and may ask for A2 by `facilityId` (`x-facility-scope: clinic`,
+        #     core's check since #723); a clinical user keeps to A1.
         Row("listBookableFacilities", "fd", "GET", f"{API}/booking/facilities", 200,
+            shown=(a1, a2), note="D138 (1a): every facility of the clinic"),
+        Row("listBookableFacilities", "ma", "GET", f"{API}/booking/facilities", 200,
             hidden=(a2,), shown=(a1,)),
         Row("listBookableLocations", "fd", "GET", f"{API}/booking/locations", 200,
             hidden=(site2,), shown=(str(p.room),)),
-        Row("listBookableLocations", "fd", "GET", f"{API}/booking/locations", 404,
-            params={"facilityId": a2}),
+        Row("listBookableLocations", "fd", "GET", f"{API}/booking/locations", 200,
+            params={"facilityId": a2}, hidden=(str(p.room),),
+            note="D138 (1a): x-facility-scope: clinic; A2's rooms only"),
         Row("listBookableProviders", "fd", "GET", f"{API}/booking/providers", 200,
+            shown=(str(p.provider), str(p.other_provider), a2),
+            note="D138 (1a): A2's provider, with A2"),
+        Row("listBookableProviders", "ma", "GET", f"{API}/booking/providers", 200,
             hidden=(str(p.other_provider), a2), shown=(str(p.provider),)),
-        Row("listBookableProviders", "fd", "GET", f"{API}/booking/providers", 404,
-            params={"facilityId": a2}),
+        Row("listBookableProviders", "fd", "GET", f"{API}/booking/providers", 200,
+            params={"facilityId": a2}, shown=(str(p.other_provider),),
+            hidden=(str(p.provider),), note="D138 (1a): x-facility-scope: clinic"),
         Row("listBookableAppointmentTypes", "fd", "GET", f"{API}/booking/appointment-types",
             200, shown=(str(p.types["FU"]),),
             note="clinic-wide reference data: appointment types have no facility"),
         # --- free times
-        Row("listSlots", "fd", "GET", f"{API}/slots", 404,
+        Row("listSlots", "fd", "GET", f"{API}/slots", 200,
+            params={"facilityId": a2, "date": p.day.isoformat()},
+            note="D138 (1a): x-facility-scope: clinic"),
+        Row("listSlots", "ma", "GET", f"{API}/slots", 404,
             params={"facilityId": a2, "date": p.day.isoformat()}),
         Row("listSlots", "fd", "GET", f"{API}/slots", 200,
             params={"facilityId": a1, "date": p.day.isoformat(),
@@ -130,8 +145,8 @@ def _rows(client: Any, practice: Practice, users: dict[str, CurrentUser]) -> lis
             hidden=hidden_a2),
         Row("listAppointments", "fd", "GET", appt, 404,
             params={"date": p.day.isoformat(), "facilityId": a2}),
-        # --- booking: into A2, with A2's provider, or A2's follow-up request
-        Row("bookAppointment", "fd", "POST", appt, 404, json=booking(a2, p.other_provider, 11)),
+        # --- booking: A2's provider at A1, A2's follow-up request, A2's site at A1. Booking
+        #     into A2 itself is allowed (D138 (1a)): test_any_facility_booking_live.py.
         Row("bookAppointment", "fd", "POST", appt, 422,
             json=booking(a1, p.other_provider, 11)),
         Row("bookAppointment", "fd", "POST", appt, 422,
@@ -146,9 +161,6 @@ def _rows(client: Any, practice: Practice, users: dict[str, CurrentUser]) -> lis
         Row("getAppointment", "fd", "GET", f"{appt}/{theirs}", 404),
         Row("rescheduleAppointment", "fd", "POST", f"{appt}/{theirs}/reschedule", 404,
             json=move),
-        Row("rescheduleAppointment", "fd", "POST", f"{appt}/{mine}/reschedule", 404,
-            json={**move, "facilityId": a2, "providerId": str(p.other_provider)},
-            note="moving A1's appointment into A2"),
         Row("cancelAppointment", "fd", "POST", f"{appt}/{theirs}/cancel", 404, json=cancel),
         Row("updateAppointment", "fd", "PATCH", f"{appt}/{theirs}", 404,
             json={"patientInstruction": "x"},

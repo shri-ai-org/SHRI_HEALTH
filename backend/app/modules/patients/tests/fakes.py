@@ -48,6 +48,7 @@ from ..store import (
     Telecom,
     Written,
 )
+from ..typed_search import Candidate
 
 MRN_SYSTEM = "https://company-domain.invalid/sid/mrn/TEST"
 _NOW = datetime(2026, 11, 3, 15, 0, tzinfo=UTC)
@@ -294,6 +295,7 @@ class FakeRepository:
             restricted=bool(found.labels & {"R", "V"}), active=d.active,
             merged_into_id=found.merged_into_id,
             general_practitioner_id=found.general_practitioner_id,
+            home_facility_id=d.home_facility_id,
             preferred_pharmacy=schemas.PharmacyRef(
                 id=found.pharmacy_id, name=self.world.pharmacies[found.pharmacy_id][0],
                 address=schemas.PharmacyAddress(city="Springfield", state="IL"))
@@ -315,14 +317,36 @@ class FakeRepository:
                                          name=name, ncpdp_id="0000012", city="Springfield",
                                          state="IL", updated_at=_NOW)
 
-    async def search(self, db: Any, criteria: schemas.SearchCriteria, *, limit: int, offset: int
-                     ) -> list[schemas.PatientSummary]:
+    async def near(self, db: Any, words: Sequence[str], *, include_inactive: bool
+                   ) -> dict[UUID, Candidate]:
+        out = {}
+        for patient_id in self.world.clinic(db):
+            p = self._patient(db, patient_id).value
+            if p.active or include_inactive:
+                out[patient_id] = Candidate(((*(p.name.given or []), p.name.family),), p.mrn,
+                                            p.birth_date, tuple(n.number for n in p.phones or []))
+        return out
+
+    async def summaries(self, db: Any, ids: Sequence[UUID]) -> list[schemas.PatientSummary]:
+        return [self._summary(self._patient(db, i).value) for i in ids]
+
+    def _summary(self, p: schemas.Patient) -> schemas.PatientSummary:
+        return schemas.PatientSummary(
+            id=p.id, name=p.name, birth_date=p.birth_date, gender=p.gender, mrn=p.mrn,
+            phone_last4=p.phones[0].number[-4:] if p.phones else None,
+            restricted=p.restricted, active=p.active)
+
+    async def search(self, db: Any, criteria: schemas.SearchCriteria, *, limit: int, offset: int,
+                     birth_dates: Sequence[date] = ()) -> list[schemas.PatientSummary]:
+        born = birth_dates or ([criteria.birth_date] if criteria.birth_date else ())
         out = []
         for patient_id in self.world.clinic(db):
             p = self._patient(db, patient_id).value
             if criteria.family and not p.name.family.lower().startswith(criteria.family.lower()):
                 continue
-            if criteria.birth_date and p.birth_date != criteria.birth_date:
+            if born and p.birth_date not in born:
+                continue
+            if criteria.phone and criteria.phone not in [n.number for n in p.phones or []]:
                 continue
             if criteria.mrn and p.mrn != criteria.mrn:
                 continue
@@ -331,10 +355,7 @@ class FakeRepository:
                 if not all(any(n.startswith(w) for n in names) or p.mrn.lower().startswith(w)
                            for w in criteria.query.lower().split()):
                     continue
-            out.append(schemas.PatientSummary(
-                id=p.id, name=p.name, birth_date=p.birth_date, gender=p.gender, mrn=p.mrn,
-                phone_last4=p.phones[0].number[-4:] if p.phones else None,
-                restricted=p.restricted, active=p.active))
+            out.append(self._summary(p))
         return out[offset:offset + limit]
 
     async def duplicate_pool(self, db: Any, birth_date: date, phones: Sequence[str]

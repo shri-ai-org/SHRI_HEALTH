@@ -343,7 +343,7 @@ The order of checks is fixed (**agreed by Thulasi, T11**: 401 → CSRF → 403 p
 1. **Not logged in** → `401`.
 2. **Role lacks the endpoint's `x-permission`** → `403 permission-denied`. This is checked **before** any lookup, so it is the same whether or not the record exists.
 3. **Record in another clinic (tenant)** → `404 not-found`, exactly as for a record that does not exist. Row-level security returns zero rows, so the endpoint cannot tell the difference (TA §6.1).
-4. **Record in this clinic but outside the user's facility scope** → `404 not-found`, same reasoning as clinics (agreed, T15). Lists called without `facilityId` are filtered to the user's facilities (SECURITY_MODEL §5.1).
+4. **Record in this clinic but outside the user's facility scope** → `404 not-found`, same reasoning as clinics (agreed, T15). Lists called without `facilityId` are filtered to the user's facilities (SECURITY_MODEL §5.1). **Exception, booking (D138 (1a)):** operations marked `x-facility-scope: clinic` (the booking lists, free times, `bookAppointment` and `rescheduleAppointment`) let a user who holds `appointments:create` name any active facility of their own clinic; another clinic's facility is still `404` (rule 3) (EXTENSIONS.md).
 5. **Restricted chart without a break-glass grant** → `403 break-glass-required`. The user's own clinic already knows the patient exists (they appear on schedules), and the user needs to be told how to proceed (FRS FR-PAT-01).
 6. **Allowed** → normal response.
 
@@ -394,6 +394,7 @@ Response: `200` with the list envelope of `PatientSummary` items.
 | Rule | Detail |
 |---|---|
 | Minimum criteria | Patient search needs **what was typed in a search box** (`query`, from one letter, D117: every word matches the start of a name or of the MRN, at most 10 results per screen), an **exact identifier** (MRN, driver's license number, member ID, or the **full phone number**), or at least two criteria (for example family name of 2 or more characters + date of birth). The front desk often doesn't know a patient's full name or MRN; every search is audited with the patients it returned, so browsing stays visible (D117, amending D65). |
+| Near spellings | When nobody matches what was typed, the search returns near spellings instead: at most 5, on the first page only, marked `closeMatches: true` and audited like any result (#635 W15). A date of birth or phone with a wrong digit counts only beside a name that matches, so a wrong number alone never brings up a stranger's chart. |
 | Phone search | The phone number is patient data, so it is only ever sent in the body. **Exact match on the full number only**, compared as normalized digits (E.164). **No partial-number search in the MVP**: partial matching makes it easy to fish through records (Vimal's answer to M7, 2026-10-22). |
 | Result cap | At most 50 results per page for patient search |
 | Logging | Criteria values are never logged. Audit records which criteria **fields** were used and which patient IDs were returned (SECURITY_MODEL §6). |
