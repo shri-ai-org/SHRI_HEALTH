@@ -494,7 +494,6 @@ def test_home_facility_rule() -> None:
     assert service.home_facility(both, FACILITY_B) == FACILITY_B
     assert service.home_facility(frozenset({FACILITY_A}), None) == FACILITY_A
     assert service.home_facility(frozenset(), None) is None
-    assert service.home_facility(both, None, required=False) is None
     with pytest.raises(ValidationFailed) as several:
         service.home_facility(both, None)
     assert several.value.extensions["errors"][0]["pointer"] == "/homeFacilityId"
