@@ -202,18 +202,20 @@ services:
   # API's video routes answer 503. Rooms need a token from the API (token authentication only,
   # no guests, no lobby bypass); no recording, transcription or Etherpad; logs at warning level
   # and never with patient data (room names are random, the patient shows as "Patient").
-  # Local only: the web client on http://localhost:8000 (a secure context for the camera), media
-  # on 10000/udp, TURN on 3478. A real server puts the web client behind its own TLS name.
+  # Local only: the web client on https://localhost:8443 with Jitsi's own self-signed
+  # certificate (accept it once in the browser; the image builds its websocket and BOSH
+  # addresses from an https PUBLIC_URL only), media on 10000/udp, TURN on 3478. A real server
+  # puts the web client behind its own TLS name (infra/deploy).
   jitsi-web:
     profiles: ["video"]
     image: jitsi/web:stable-11031@sha256:2183593bbbe1b5e27c368e3737efc51915ce7742de93f594e5ca7950c864c233
     ports:
-      - "127.0.0.1:8000:80"
+      - "127.0.0.1:8443:443"
     volumes:
       # No access log and only critical errors: join parameters never reach a log (D105).
       - ./jitsi/no-query-logs.conf:/config/nginx-custom/no-query-logs.conf:ro
     environment: &jitsi
-      PUBLIC_URL: http://localhost:8000
+      PUBLIC_URL: https://localhost:8443
       XMPP_DOMAIN: meet.jitsi
       XMPP_AUTH_DOMAIN: auth.meet.jitsi
       XMPP_MUC_DOMAIN: muc.meet.jitsi
@@ -233,7 +235,7 @@ services:
       ENABLE_TRANSCRIPTIONS: "0"
       ETHERPAD_URL_BASE: ""
       ENABLE_LETSENCRYPT: "0"
-      DISABLE_HTTPS: "1"
+      DISABLE_HTTPS: "0"
       ENABLE_HTTP_REDIRECT: "0"
       ENABLE_XMPP_WEBSOCKET: "1"
       DISABLE_DEEP_LINKING: "true"
@@ -287,7 +289,7 @@ services:
     ports:
       - "127.0.0.1:3478:3478/udp"
       - "127.0.0.1:3478:3478/tcp"
-    entrypoint: ["/bin/sh", "-c", "[ -n \"$$TURN_SECRET\" ] || { echo 'JITSI_TURN_SECRET is not set' >&2; exit 1; }; exec turnserver --no-cli --no-tls --no-dtls --fingerprint --use-auth-secret --static-auth-secret=\"$$TURN_SECRET\" --realm=meet.jitsi --listening-port=3478 --min-port=49160 --max-port=49200 --no-multicast-peers --no-loopback-peers --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255 --simple-log --log-file=stdout"]
+    entrypoint: ["/bin/sh", "-c", "[ -n \"$$TURN_SECRET\" ] || { echo 'JITSI_TURN_SECRET is not set' >&2; exit 1; }; exec turnserver --no-tls --fingerprint --stale-nonce --use-auth-secret --static-auth-secret=\"$$TURN_SECRET\" --realm=meet.jitsi --listening-port=3478 --min-port=49160 --max-port=49200 --no-multicast-peers --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=::1 --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255 --simple-log --log-file=stdout"]
     environment:
       TURN_SECRET: ${JITSI_TURN_SECRET:-}
 

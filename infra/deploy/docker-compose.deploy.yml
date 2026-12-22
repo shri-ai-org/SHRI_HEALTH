@@ -369,6 +369,7 @@ services:
     environment:
       PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
       TURN_HOST: ${SHRI_HOSTNAME:?}
+      DISABLE_HTTPS: "1"  # our edge holds the certificate and proxies to port 80
 
   jitsi-prosody:
     restart: unless-stopped
@@ -404,7 +405,7 @@ services:
       - "3478:3478/udp"
       - "3478:3478/tcp"
       - "49160-49200:49160-49200/udp"
-    entrypoint: ["/bin/sh", "-c", "[ -n \"$$TURN_SECRET\" ] || { echo 'JITSI_TURN_SECRET is not set' >&2; exit 1; }; exec turnserver --no-cli --no-tls --no-dtls --fingerprint --use-auth-secret --static-auth-secret=\"$$TURN_SECRET\" --realm=${SHRI_HOSTNAME:?} --external-ip=${SHRI_VIDEO_PUBLIC_IP:-127.0.0.1} --listening-port=3478 --min-port=49160 --max-port=49200 --no-multicast-peers --no-loopback-peers --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255 --simple-log --log-file=stdout"]
+    entrypoint: ["/bin/sh", "-c", "[ -n \"$$TURN_SECRET\" ] || { echo 'JITSI_TURN_SECRET is not set' >&2; exit 1; }; exec turnserver --no-tls --fingerprint --stale-nonce --use-auth-secret --static-auth-secret=\"$$TURN_SECRET\" --realm=${SHRI_HOSTNAME:?} --external-ip=${SHRI_VIDEO_PUBLIC_IP:-127.0.0.1} --listening-port=3478 --min-port=49160 --max-port=49200 --no-multicast-peers --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=::1 --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255 --simple-log --log-file=stdout"]
 
 volumes:
   openbao:
