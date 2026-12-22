@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 
 from app.core.db import Database
 from app.db import fhir_store as fs
@@ -69,6 +70,9 @@ def _backfilled(admin_engine: Engine, patients: list[uuid.UUID]
                 {"p": patients}).all())
             # One version per patient per transaction, so the clearing and the backfill below
             # make one new version together, as the migration's single transaction does.
+            # 0047 ran before 0049's lock, which refuses clearing it: off until the rollback.
+            c.execute(text("ALTER TABLE clinical.patient DISABLE TRIGGER "
+                           "trg_patient_home_facility"))
             c.execute(text("UPDATE clinical.patient SET ext_home_facility_id = NULL "
                            "WHERE id = ANY(:p)"), {"p": patients})
             c.execute(text("SET LOCAL ROLE shri_migrator"))
@@ -198,3 +202,82 @@ async def test_registration_refuses_another_clinics_or_a_closed_facility(
                     birth_date=dt.date(1970, 1, 5), gender="male",
                     home_facility_id=facility))
             assert refused.value.field == "homeFacilityId"
+
+
+# ====================================================================== the lock (0049)
+async def _registered(database: Database, clinic: dict[str, Any],
+                      facility: uuid.UUID | None) -> fs.Written:
+    async with session(database, clinic) as s:
+        w = await STORE.create_patient(s, fs.PatientIn(
+            names=(fs.Name(use="official", family="Moreau", given=("Lena",)),),
+            birth_date=dt.date(1991, 4, 23), gender="female", home_facility_id=facility))
+        await s.commit()
+    return w
+
+
+async def test_a_home_facility_never_changes_directly(
+        database: Database, clinic: dict[str, Any], app_engine: Engine,
+        admin_engine: Engine) -> None:
+    north = _second_facility(app_engine, clinic)
+    w = await _registered(database, clinic, clinic["facility"])
+    for value in (north, None):
+        async with session(database, clinic) as s:
+            with pytest.raises(DBAPIError) as refused:
+                await s.execute(text("UPDATE clinical.patient SET ext_home_facility_id = :f "
+                                     "WHERE id = :p"), {"f": value, "p": w.id})
+            assert "moves only through admin.move_patient_home_facility" in str(refused.value)
+    unset = await _registered(database, clinic, None)       # the first value, once
+    async with session(database, clinic) as s:
+        await s.execute(text("UPDATE clinical.patient SET ext_home_facility_id = :f "
+                             "WHERE id = :p"), {"f": north, "p": unset.id})
+        await s.commit()
+    async with session(database, clinic) as s:
+        with pytest.raises(DBAPIError):                     # the API can't write a move itself
+            await s.execute(text(
+                "INSERT INTO admin.patient_home_facility_move (id, tenant_id, patient_id, "
+                "from_facility_id, to_facility_id, reason, moved_by_user_id) VALUES "
+                "(:i, :t, :p, :a, :b, 'x', :u)"),
+                {"i": uuid.uuid4(), "t": clinic["tenant"], "p": w.id, "a": clinic["facility"],
+                 "b": north, "u": clinic["user"]})
+
+
+async def test_a_move_records_who_from_where_to_where_and_why(
+        database: Database, clinic: dict[str, Any], app_engine: Engine,
+        admin_engine: Engine) -> None:
+    north = _second_facility(app_engine, clinic)
+    w = await _registered(database, clinic, clinic["facility"])
+    async with session(database, clinic) as s:
+        moved = await STORE.move_home_facility(
+            s, w.id, north, fs.Reason("  Moved to the north side of town  "), if_version=w.version)
+        await s.commit()
+    assert moved.version == w.version + 1
+    [move] = _rows(admin_engine, "SELECT from_facility_id, to_facility_id, reason, "
+                   "moved_by_user_id FROM admin.patient_home_facility_move WHERE patient_id = :p",
+                   p=w.id)
+    assert tuple(move) == (clinic["facility"], north, "Moved to the north side of town",
+                           clinic["user"])
+    [prov] = _rows(admin_engine, "SELECT activity_code, reason_text FROM clinical.provenance "
+                   "WHERE target_id = :p AND target_version_id = :v", p=w.id, v=moved.version)
+    assert prov.activity_code == "UPDATE"
+    assert "Moved to the north side of town" in str(prov.reason_text)
+    [snap] = _rows(admin_engine, "SELECT h.snapshot ->> 'ext_home_facility_id' AS f FROM "
+                   "clinical.fhir_resource_history h WHERE h.resource_type = 'Patient' AND "
+                   "h.resource_id = :p ORDER BY h.version_id DESC LIMIT 1", p=w.id)
+    assert snap.f == str(north)
+
+
+async def test_a_move_needs_another_active_facility_and_a_reason(
+        database: Database, clinic: dict[str, Any], app_engine: Engine,
+        admin_engine: Engine) -> None:
+    theirs = _second_facility(app_engine, {**clinic, "tenant": make_tenant(admin_engine)})
+    w = await _registered(database, clinic, clinic["facility"])
+    for facility, reason, field in ((clinic["facility"], "Same place", "homeFacilityId"),
+                                    (theirs, "Another clinic", "homeFacilityId"),
+                                    (uuid.uuid4(), "Unknown", "homeFacilityId"),
+                                    (clinic["facility"], "   ", "reason")):
+        async with session(database, clinic) as s:
+            with pytest.raises(fs.InvalidInput) as refused:
+                await STORE.move_home_facility(s, w.id, facility, fs.Reason(reason))
+            assert refused.value.field == field
+    assert _rows(admin_engine, "SELECT count(*) AS n FROM admin.patient_home_facility_move "
+                 "WHERE patient_id = :p", p=w.id)[0].n == 0

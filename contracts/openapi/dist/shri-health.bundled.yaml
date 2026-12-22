@@ -44749,11 +44749,10 @@ components:
         - nurse-communication
         - order-set
     Orderable:
-      description: One search result (#635 W2).
+      description: 'One search result (#635 W2). Every kind has an `id` except `referral`: a referral is one of the fixed specialties, identified by `kind` and `code` (its NUCC taxonomy code). A nurse-communication template is an order-set item and carries that item''s ID; one without an ID would be identified by `kind` and `code` in the same way.'
       type: object
       required:
         - kind
-        - id
         - display
       properties:
         kind:
@@ -44761,7 +44760,7 @@ components:
           x-phi: none
         id:
           $ref: '#/components/schemas/Id'
-          description: Test, specialty, template or order set ID.
+          description: Test, template or order set ID. Absent for a `referral`, which `code` identifies.
           x-phi: none
         display:
           type: string
@@ -44771,7 +44770,7 @@ components:
         code:
           type: string
           maxLength: 40
-          description: Its code (LOINC, or a CPT placeholder), when it has one.
+          description: Its code (LOINC, a CPT placeholder, or a referral's NUCC taxonomy code), when it has one. Always present for a `referral`.
           x-phi: none
         category:
           type: string

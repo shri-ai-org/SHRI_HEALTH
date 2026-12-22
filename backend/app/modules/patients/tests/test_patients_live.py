@@ -21,6 +21,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings
 from app.core.deps import CLINIC_A, CLINIC_B, DEV_USER_HEADER, DEV_USERS, CurrentUser, current_user
+from app.db.models import systems
 from app.db.tests import builders as b
 from app.db.tests.conftest import (
     TEST_DATABASE_URL,
@@ -54,19 +55,37 @@ def clinics() -> Iterator[dict[UUID, UUID]]:
     admin.dispose()
 
 
+def _office(session: Any) -> UUID:
+    """The fresh clinic's one facility, where its users work: registration records it as the
+    patient's home facility (D138 (1a)), and the database refuses a facility that doesn't exist."""
+    site = b.M["location"](name="Live test office", physical_type_code="si",
+                           physical_type_system=systems.LOCATION_PHYSICAL_TYPE)
+    session.add(site)
+    session.flush()
+    office = b.M["facility"](location_id=site.id, code="LIVE", name="Live test office",
+                             timezone="America/Los_Angeles")
+    session.add(office)
+    session.flush()
+    return UUID(str(office.id))
+
+
 @pytest.fixture
 def users(clinics: dict[UUID, UUID]) -> dict[str, CurrentUser]:
     """A real user in its fresh clinic for each dev user name, with that dev user's roles."""
     engine = create_engine(sync_url(), poolclass=NullPool)
     switch_to_role(engine, "shri_app")
     signed: dict[str, CurrentUser] = {}
+    homes: dict[UUID, UUID] = {}
     for name in SIGNS_IN_AS:
         dev = DEV_USERS[name]
         session = open_session(engine, clinics[dev.organization_id])
+        if dev.organization_id not in homes:
+            homes[dev.organization_id] = _office(session)
         made = b.practitioner(session, "Lindqvist58", name.replace("-", ""))
         session.commit()
         signed[name] = CurrentUser(id=made["user"].id, organization_id=clinics[dev.organization_id],
-                                   roles=dev.roles, facility_ids=dev.facility_ids,
+                                   roles=dev.roles,
+                                   facility_ids=frozenset({homes[dev.organization_id]}),
                                    display_name=dev.display_name)
         session.close()
     engine.dispose()
