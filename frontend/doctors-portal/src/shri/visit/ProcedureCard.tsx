@@ -114,10 +114,7 @@ export function ProcedureCard({ encounterId, patientId, data = REAL }: { encount
       <Card titleSize="sm" title="Procedure note">
         <div className="flex flex-col gap-[12px]">
           <p className="text-[13px] text-sh-text-2">First the patient signs the consent. The note starts once it is signed.</p>
-          <label className={label}>
-            Procedure
-            <TextInput value={procedure} onChange={(e) => setProcedure(e.target.value)} maxLength={200} placeholder="For example: lumbar puncture" disabled={busy || consent !== null} autoComplete="off" />
-          </label>
+          <VoiceField id="procedure-name" label="Procedure" mic="flag" singleLine value={procedure} onChange={(v) => setProcedure(v)} maxLength={200} placeholder="For example: lumbar puncture" disabled={busy || consent !== null} />
           {procedureOk && <p className="rounded-[14px] bg-sh-inner p-[12px] text-[14px]/[1.5] text-sh-text">{consentStatement(procedure)}</p>}
           <SignaturePad label="Patient's signature" onChange={setSignature} disabled={busy || consent !== null} />
           {consent && (
