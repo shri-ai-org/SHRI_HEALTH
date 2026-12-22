@@ -7677,6 +7677,10 @@ components:
           $ref: "#/components/schemas/FollowUpRequest"
           description: The follow-up request; absent when none was asked for.
           x-phi: clinical
+        recordingConsent:
+          $ref: ./ai.yaml#/components/schemas/RecordingConsent
+          description: "The patient's standing agreement to ambient recording for this visit (#635 Stage 2): the newest one given while the visit is open and not withdrawn, so Draft with AI can start without asking again. Absent when none stands, and for a role without `transcriptions:read`."
+          x-phi: clinical
         counts:
           type: object
           additionalProperties: false
