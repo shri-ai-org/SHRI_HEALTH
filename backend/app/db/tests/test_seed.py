@@ -109,6 +109,13 @@ def test_the_dev_users_see_their_practice_through_the_api_role(
             "28570-0 18776-5 Plan true"]                         # W9 (Minalini on #85)
         assert scalars("SELECT id FROM admin.note_template WHERE code = 'PROCEDURE'") == [
             starter.sid(starter.TEMPLATE, 6)]                    # after RADIOLOGY's 5
+        for code in ("NEW-VISIT", "ANNUAL"):                    # W14's H&P (Vimal on #85)
+            titles = scalars(
+                "SELECT s.title || ' ' || s.is_required FROM admin.note_template_section s JOIN "
+                f"admin.note_template t ON t.id = s.template_id WHERE t.code = '{code}' "
+                "ORDER BY s.sequence")
+            assert titles[2:5] == ["Past medical history false", "Medications false",
+                                   "Allergies false"], code
         assert scalars(
             "SELECT s.title FROM admin.note_template_section s JOIN admin.note_template t "
             "ON t.id = s.template_id WHERE t.code = 'SOAP' ORDER BY s.sequence") == [
@@ -173,3 +180,32 @@ def test_facilities_have_a_synthetic_address(migrator_engine: Engine,
     by_city = {r.city: (r.line[0], r.state) for r in rows}
     assert by_city["San Jose"] == ("1200 The Alameda", "CA")
     assert all("Sample Avenue" in r.line[0] for r in rows if r.city != "San Jose")
+
+
+def test_a_database_seeded_before_the_hp_sections_gets_them_in_place(
+        migrator_engine: Engine) -> None:
+    """Seeded before W14's sections were added: a rerun puts Medications and Allergies after
+    Past medical history and moves the later sections down, keeping every section's ID."""
+    _seed(migrator_engine)
+    with Session(migrator_engine) as db:              # rolled back: other tests keep the seed
+        db.begin()
+        starter._set_clinic(db, CLINIC_A)
+        new_visit = starter.sid(starter.TEMPLATE, 1)
+        hp = [starter.sid(starter.SECTION, 100 + 50 + k) for k in (1, 2)]
+        db.execute(text("DELETE FROM admin.note_template_section WHERE id = ANY(:ids)"),
+                   {"ids": hp})                               # as the old seed left it
+        db.execute(text("UPDATE admin.note_template_section SET sequence = sequence + 1000 "
+                        "WHERE template_id = :t"), {"t": new_visit})
+        for seq in range(1, len(starter.NOTE_TEMPLATES[0][3]) + 1):
+            db.execute(text("UPDATE admin.note_template_section SET sequence = :s WHERE id = :i"),
+                       {"s": seq, "i": starter.sid(starter.SECTION, 100 + seq)})
+        starter.load_starter(db)
+        starter._set_clinic(db, CLINIC_A)                  # the starter ends on the second clinic
+        rows = db.execute(text("SELECT id, title FROM admin.note_template_section "
+                               "WHERE template_id = :t ORDER BY sequence"),
+                          {"t": new_visit}).all()
+        db.rollback()
+    assert [r.title for r in rows][2:6] == ["Past medical history", "Medications", "Allergies",
+                                            "Family history"]
+    assert {r.id for r in rows} == {i for i, _ in starter.template_sections(
+        1, "NEW-VISIT", starter.NOTE_TEMPLATES[0][3])}
