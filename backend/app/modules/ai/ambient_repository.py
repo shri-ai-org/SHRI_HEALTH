@@ -79,6 +79,17 @@ WHERE subject_patient_id = :patient AND period_start <= :at
   AND (period_end IS NULL OR period_end >= :at)
 ORDER BY period_start DESC, id LIMIT 1
 """)
+# The visit's standing agreement: the newest active permit the patient gave while the visit was
+# open, the same rule require_consent applies to a draft's consent (#742 gap, 22 Dec).
+_STANDING = text("""
+SELECT c.id FROM clinical.consent c
+JOIN clinical.encounter e ON e.id = :visit AND e.subject_patient_id = c.patient_id
+WHERE c.ext_kind = 'ambient-recording' AND c.status = 'active' AND c.provision_type = 'permit'
+  AND e.period_start IS NOT NULL AND c.date_time >= e.period_start
+  AND (e.period_end IS NULL OR c.date_time <= e.period_end)
+ORDER BY c.date_time DESC, c.created_at DESC, c.id
+LIMIT 1
+""")
 _NOW = text("SELECT now()")
 _SUGGESTIONS = text("""
 SELECT s.id, s.encounter_id, s.patient_id, s.content, s.confidence, s.rationale, s.decision,
@@ -129,6 +140,12 @@ class AmbientRepository:
         if r is None or str(r["provision_type"]) != "deny":
             return None
         found: datetime = r["date_time"]
+        return found
+
+    async def standing_consent(self, db: AsyncSession, encounter_id: UUID) -> UUID | None:
+        """The visit's standing agreement to recording, or None."""
+        found: UUID | None = (await db.execute(_STANDING, {"visit": encounter_id})
+                              ).scalar_one_or_none()
         return found
 
     async def visit(self, db: AsyncSession, encounter_id: UUID) -> Visit | None:

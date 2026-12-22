@@ -186,8 +186,14 @@ _INSERT = text("""
 
 
 async def store_generated(db: AsyncSession, store: FileStore, crypto: FileCrypto, *,
-                          purpose: str, content_type: str, data: bytes) -> UUID:
+                          purpose: str, content_type: str, data: bytes,
+                          file_id: UUID | None = None) -> UUID:
     """Store a file the server made and return its file ID.
+
+    ``file_id`` is a new one unless given: the demo seed gives its own fixed IDs, so a reset,
+    which empties the database but not the store, reuses the same keys instead of leaving
+    another copy behind. ``put`` never overwrites, so the caller first makes sure no row has
+    that ID and removes what an earlier run left under its key.
 
     Seals the bytes with a new data key, writes them under ``<tenant>/<file-uuid>``, then
     inserts its ``admin.binary_object`` row (bucket ``clean``, state ``clean``, with the
@@ -202,7 +208,7 @@ async def store_generated(db: AsyncSession, store: FileStore, crypto: FileCrypto
     tenant_id = db.info.get(TENANT_ID_INFO_KEY)
     if not isinstance(tenant_id, UUID):
         raise RuntimeError("store_generated needs a clinic session (tenant_db)")
-    file_id = uuid4()
+    file_id = file_id or uuid4()
     key = storage_key(tenant_id, file_id)
     sealed = await crypto.seal(data, context=key)
     await store.put(key, sealed.data, content_type)

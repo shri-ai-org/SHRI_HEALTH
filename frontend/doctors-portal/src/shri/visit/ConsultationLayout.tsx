@@ -5,16 +5,24 @@
  * Behind VITE_FEATURE_CONSULTATION_V2 (VisitWorkspacePage picks it); the rest of the right column
  * (diagnoses, prescriptions, orders, instructions, follow-up, the Before signing bar) follows.
  */
-import { Component, Suspense, useState, type ReactNode } from 'react'
+import { Component, Suspense, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import type { OverviewInsurance } from '../../../../src/api/generated/model'
-import { clinicNow } from '../../../shri-health/format'
+import type { OverviewInsurance, Slot, WrapUpChecklist } from '../../../../src/api/generated/model'
+import { clinicNow, formatTime } from '../../../shri-health/format'
 import { readOverview } from '../../../shri-health/overview'
 import type { WorkspaceAccess } from '../../../shri-health/visitWorkspace'
 import { signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
 import { nextState, type VisitAction, type VisitState } from '../../../shri-health/visitState'
 import { VideoVisitPanel } from '../telehealth/VideoVisitPanel'
+import { cardId } from '../../../shri-health/beforeSigning'
+import { ambientNext, recordConsent, type AmbientPhase } from '../../../shri-health/ambientDraft'
+import { useClinical } from '../../../shri-health/clinical'
+import { useStreamingDictation } from '../logic/asrStream'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { BeforeSigningBar } from './BeforeSigningBar'
+import { DiagnosesCard } from './DiagnosesCard'
+import { FollowUpCard } from './FollowUpCard'
 import { OverviewColumn } from './OverviewColumn'
 import { PatientBar } from './PatientBar'
 
@@ -24,7 +32,43 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
   const [state, setState] = useState<VisitState>(ws.visitState)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
-  const [blockers, setBlockers] = useState<string[]>([])
+  const [checklist, setChecklist] = useState<WrapUpChecklist | null>(null)
+  const [followUp, setFollowUp] = useState<Slot | undefined>()
+  // Draft with AI (behind VITE_FEATURE_AMBIENT_DRAFT, off): the one-tap consent is saved first, then
+  // the browser's speech recognition listens (Vimal 7908932154, option a: no audio is stored), and
+  // Stop sends the text to the note-draft service in ambient mode with the consent's id. The
+  // Recording chip shows only while the recogniser is really recording.
+  const ambientOn = import.meta.env.VITE_FEATURE_AMBIENT_DRAFT === 'on'
+  const [ambient, setAmbient] = useState<AmbientPhase>('off')
+  const [consentSaving, setConsentSaving] = useState(false)
+  const [consentId, setConsentId] = useState<string | null>(null)
+  const listen = useStreamingDictation({ arbiterId: `ambient:${encounterId}` })
+  const heard = useRef('')
+  heard.current = [listen.settled, listen.interim].filter(Boolean).join(' ').trim()
+  const capturing = listen.phase === 'recording'
+  async function agree() {
+    setConsentSaving(true)
+    const r = await recordConsent(encounterId)
+    setConsentSaving(false)
+    if (!r.ok) return setNotice(r.message)
+    setConsentId(r.consent.id)
+    setAmbient(ambientNext('asking-consent', 'consented'))
+    setNotice(`Recording consent saved at ${formatTime(r.consent.agreedAt)}.`)
+    listen.start()
+  }
+  async function stopAndDraft() {
+    listen.stop()
+    setAmbient((a) => ambientNext(a, 'stop'))
+    const text = heard.current
+    if (!text || !consentId) return setNotice('Nothing was heard, so no draft was made.')
+    setNotice('Drafting the note from the visit…')
+    try {
+      await useClinical.getState().draftWithAi(encounterId, text, { ambient: { recordingConsentId: consentId } })
+      setNotice('The AI draft is in the note. Review and edit it before you sign.')
+    } catch (error) {
+      setNotice(error instanceof Error && error.message ? error.message : 'The draft could not be made. The note is unchanged.')
+    }
+  }
   const unavailable = unavailableReason(ws)
 
   async function onAction(action: VisitAction) {
@@ -37,11 +81,11 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
         : action === 'wrap-up'
           ? await wrapUpVisit(encounterId)
           : action === 'sign'
-            ? await signAndFinishVisit(encounterId, ws.draftNote?.id)
+            ? await signAndFinishVisit(encounterId, ws.draftNote?.id, followUp ? { startAt: followUp.startAt } : undefined)
             : { ok: false as const, message: '' }
     setBusy(false)
     if (!result.ok) return setNotice(result.message)
-    if (action === 'wrap-up' && result.value && 'blockers' in result.value) setBlockers(result.value.blockers)
+    if (action === 'wrap-up' && result.value && 'checklist' in result.value) setChecklist(result.value.checklist)
     // Sign & finish returns to the schedule (Stage 2); the next patient is highlighted there.
     if (action === 'sign') return navigate('/')
     setState(nextState(state))
@@ -58,11 +102,15 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       waitingSince={ws.waitingSince}
       consultationStartedAt={ws.consultationStartedAt}
       allowed={{ start: access.start, document: access.visit, finish: access.finish }}
-      canDraft={false}
+      canDraft={ambientOn && access.finish}
+      ambient={capturing || ambient === 'paused' ? ambient : 'off'}
+      onPause={() => { listen.stop(); setAmbient((a) => ambientNext(a, 'pause')) }}
+      onResume={() => { listen.start({ resume: true }); setAmbient((a) => ambientNext(a, 'resume')) }}
+      onStop={() => void stopAndDraft()}
       now={clinicNow()}
       busy={busy || Boolean(unavailable)}
       onAction={(a) => void onAction(a)}
-      onDraft={() => {}}
+      onDraft={() => setAmbient((a) => ambientNext(a, 'open'))}
     />
   )
 
@@ -73,10 +121,19 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           <WithInsurance patientId={ws.patient.id} render={bar} />
         </Suspense>
       </WithoutOnFailure>
-      {(notice || unavailable || blockers.length > 0) && (
+      <ConfirmDialog
+        open={ambient === 'asking-consent'}
+        title="Patient agreed to recording?"
+        consequence="Ask the patient first. Draft with AI listens to the visit to draft the note; in California everyone in the conversation must agree before anything is recorded. Your answer is saved with the time and your name."
+        confirmLabel="Patient agreed to recording"
+        confirmDisabled={consentSaving}
+        onConfirm={() => void agree()}
+        onCancel={() => setAmbient((a) => ambientNext(a, 'cancel'))}
+      />
+      {(notice || unavailable || (ambient !== 'off' && (listen.supportNotice || listen.notice))) && (
         <div role="status" className="rounded-[14px] bg-sh-warn-bg px-[14px] py-[8px] text-[13px] text-sh-warn-fg">
           {notice || unavailable}
-          {blockers.length > 0 && <ul className="list-disc pl-[18px]">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
+          {ambient !== 'off' && (listen.supportNotice || listen.notice) ? ` ${listen.supportNotice ?? listen.notice}` : ''}
         </div>
       )}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-[12px] min-[1024px]:grid-cols-[360px_minmax(0,1fr)] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
@@ -86,7 +143,11 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           {ws.telehealth && ws.appointment && (
             <VideoVisitPanel appointmentId={ws.appointment.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
           )}
-          {visit}
+          <div id={cardId('note')} tabIndex={-1} className="outline-none">{visit}</div>
+          {access.visit && <DiagnosesCard encounterId={encounterId} />}
+          {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
+          {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} />}
+          {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} />}
         </div>
       </div>
     </div>
