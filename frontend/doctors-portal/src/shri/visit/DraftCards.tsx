@@ -277,10 +277,17 @@ class ReadFailed extends Component<{ cacheKey: string; what: string; children: R
 
 const loading = (what: string) => <p className="text-[13px] text-sh-text-2">Reading the {what}…</p>
 
+// The Prescriptions and Orders screens change these lists, so a card read again every time it mounts.
+function useForgetOnUnmount(cacheKey: string) {
+  useEffect(() => () => forget(cacheKey), [cacheKey])
+}
+
 export function PrescriptionsCard({ encounterId }: { encounterId: string }) {
+  const rxKey = inlineDraftsOn() ? `rx:${encounterId}` : prescriptionsKey(encounterId)
+  useForgetOnUnmount(rxKey)
   return (
     <Frame card="prescriptions" icon={PillIcon} title="Prescriptions">
-      <ReadFailed cacheKey={inlineDraftsOn() ? `rx:${encounterId}` : prescriptionsKey(encounterId)} what="Prescriptions">
+      <ReadFailed cacheKey={rxKey} what="Prescriptions">
         <Suspense fallback={loading('prescriptions')}>{inlineDraftsOn() ? <InlinePrescriptions encounterId={encounterId} /> : <Prescriptions encounterId={encounterId} />}</Suspense>
       </ReadFailed>
     </Frame>
@@ -288,6 +295,7 @@ export function PrescriptionsCard({ encounterId }: { encounterId: string }) {
 }
 
 export function OrdersCard({ patientId, encounterId }: { patientId: string; encounterId: string }) {
+  useForgetOnUnmount(ordersKey(encounterId))
   return (
     <Frame card="orders" icon={FlaskConical} title="Orders">
       <ReadFailed cacheKey={ordersKey(encounterId)} what="Orders">
