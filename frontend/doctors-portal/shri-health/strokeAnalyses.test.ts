@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../src/api/client'
 import { StrokeAnalyses } from '../src/shri/imaging/StrokeAnalyses'
-import { ANALYSIS_POLL_MS, kindsFor, loadStudyAnalyses, runtimeText } from './imagingAnalyses'
+import { ANALYSIS_POLL_MS, kindsFor, loadStudyAnalyses, runtimeText, strokeAnalysesOn } from './imagingAnalyses'
 
 // A study's stroke analyses (D133, D137; #635 Stage 3): the list, the run buttons, the research-use
 // notice that hides the values until a clinician acknowledges it, and the server's findings card shown
@@ -52,6 +52,7 @@ const show = (modalities = ['CT']) => render(createElement(StrokeAnalyses, { ima
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 
 beforeEach(() => {
+  vi.stubEnv('VITE_FEATURE_STROKE_ANALYSES', 'on')
   calls.length = 0
   permissions = new Set(['imaging-analyses:read', 'imaging-analyses:create'])
   listAnswer = list()
@@ -60,6 +61,22 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
+
+describe('the flag', () => {
+  it('is off unless the build sets VITE_FEATURE_STROKE_ANALYSES=on', () => {
+    expect(strokeAnalysesOn({})).toBe(false)
+    expect(strokeAnalysesOn({ VITE_FEATURE_STROKE_ANALYSES: 'true' })).toBe(false)
+    expect(strokeAnalysesOn({ VITE_FEATURE_STROKE_ANALYSES: 'on' })).toBe(true)
+  })
+
+  it('with the flag off, a study shows no stroke analysis and nothing is read', () => {
+    vi.stubEnv('VITE_FEATURE_STROKE_ANALYSES', '')
+    const { container } = render(createElement(StrokeAnalyses, { imagingStudyId: 's1', modalities: ['CT'] }))
+    expect(container.textContent).toBe('')
+    expect(calls).toEqual([])
+  })
 })
 
 describe('the data layer', () => {

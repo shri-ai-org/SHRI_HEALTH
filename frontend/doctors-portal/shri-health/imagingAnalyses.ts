@@ -15,6 +15,12 @@ import type { ImagingAnalysis, ImagingAnalysisKind } from '../../src/api/generat
 
 import { hasPermission } from './opd'
 
+/** The section is off unless the build sets VITE_FEATURE_STROKE_ANALYSES=on; the server's permission
+ * and switches still decide who sees it when it's on. */
+export function strokeAnalysesOn(env: Record<string, unknown> = import.meta.env): boolean {
+  return env.VITE_FEATURE_STROKE_ANALYSES === 'on'
+}
+
 /** How often the list is read again while a job is queued or running. */
 export const ANALYSIS_POLL_MS = 15_000
 

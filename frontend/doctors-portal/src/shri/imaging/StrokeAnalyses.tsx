@@ -8,7 +8,8 @@
  * can run analyses acknowledges the notice; then the findings card shows exactly what the server's
  * fixed template says (its lines, "Large vessel occlusion: not assessed", its limits and credits),
  * with the model's provenance. A result computed ahead of time says "Precomputed". Nothing here
- * writes to the chart, a note or an order. A role or clinic the feature is off for sees nothing.
+ * writes to the chart, a note or an order. A role or clinic the feature is off for sees nothing, and
+ * nothing shows at all unless the build sets VITE_FEATURE_STROKE_ANALYSES=on.
  */
 
 import { Activity, Brain, RotateCcw, TriangleAlert } from 'lucide-react'
@@ -29,6 +30,7 @@ import {
   mayRunAnalyses,
   runStudyAnalysis,
   runtimeText,
+  strokeAnalysesOn,
   type AnalysesRead,
 } from '../../../shri-health/imagingAnalyses'
 import { Pill, PillTag } from '../ui/primitives'
@@ -45,7 +47,14 @@ const WRONG_STUDY: Record<ImagingAnalysisKind, string> = {
 
 type Load = { state: 'loading' } | { state: 'failed' } | AnalysesRead
 
-export function StrokeAnalyses({ imagingStudyId, modalities }: { imagingStudyId: string; modalities: readonly string[] }) {
+type StudyProps = { imagingStudyId: string; modalities: readonly string[] }
+
+/** The section where a study is shown (the visit's side panel and the viewer), behind its flag. */
+export function StrokeAnalyses(props: StudyProps) {
+  return strokeAnalysesOn() ? <StudyAnalyses {...props} /> : null
+}
+
+function StudyAnalyses({ imagingStudyId, modalities }: StudyProps) {
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const alive = useRef(true)
   const refresh = useCallback(async () => {
