@@ -4,11 +4,12 @@ import type { PortalSession } from '../../api/generated/model'
 import { useActivityKeepAlive } from '../../api/activityKeepAlive'
 import { IdleTimeoutWarning, Spinner } from '../../design-system'
 import { PortalApiContext, type PortalApi } from './api/portalApi'
-import { demoSignInOn, pathEnabled, REAL_API } from './features'
+import { demoSignInOn, pathEnabled, PORTAL_THEME_CLASSES, portalThemeOn, REAL_API } from './features'
 import { connected, PASSWORD_HELP_PATHS, PASSWORD_HELP_STATUS_PATH, passwordHelpOn } from './passwordHelp'
 import { PasswordHelpRequestPage, PasswordHelpStatusPage } from './pages/auth/PasswordHelpPages'
 import { PasswordHelpPreviewBar, previewHandlers } from './pages/auth/PasswordHelpPreview'
 import './portal.css'
+import './portalTheme.css'
 import { PortalShell } from './PortalShell'
 import { matchPath, PortalRouter, useRouter } from './router'
 import { SessionContext, type SessionApi } from './session'
@@ -179,7 +180,18 @@ function PasswordHelpRoute({ path }: { path: string }) {
   )
 }
 
+/** Puts the Stage 5 theme on <html> while the portal is mounted (flag on), and takes it off after. */
+function usePortalTheme(on: boolean = portalThemeOn()): void {
+  useEffect(() => {
+    if (!on) return
+    const root = document.documentElement
+    root.classList.add(...PORTAL_THEME_CLASSES)
+    return () => root.classList.remove(...PORTAL_THEME_CLASSES)
+  }, [on])
+}
+
 export function PortalApp({ api }: { api: PortalApi }) {
+  usePortalTheme()
   return (
     <PortalApiContext.Provider value={api}>
       <PortalRouter>
