@@ -175,7 +175,8 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | `scheduling-reference:read` (booking lists, D49 as amended 2026-11-13: ADM too; in core since #21) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | `pharmacies:read` (pharmacy directory, D50; batch 1; in core since #21, which added FD) | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `slots:read`, `appointments:read`, `status-board:read` | ✓ | ✓ | ✓ | ✓ | ✓ | R | ✓ | – | – | ✓ (status-board only, shared view; D47) |
-| `appointments:create\|update\|cancel\|check-in` (D67: clinicians are read-only on appointments and request changes through inbox tasks) | ✓ | – | – | – | – | – | ✓ | – | – | – |
+| `appointments:create\|update\|cancel` (D67: clinicians are read-only on appointments and request changes through inbox tasks) | ✓ | – | – | – | – | – | ✓ | – | – | – |
+| `appointments:check-in` (D139: the MA checks in too, with the front desk's rules and audit, D107 included) | ✓ | ✓ | – | – | – | – | ✓ | – | – | – |
 | `appointments:undo-check-in`, `appointments:reschedule` (D55, D61; in core since #21) | ✓ | – | – | – | – | – | ✓ | – | – | – |
 | `appointments:check-out`, `follow-ups:decline` (D98, T50: check-out at the desk; the clinician withdraws a follow-up instead, D67) | ✓ | – | – | – | – | – | ✓ | – | – | – |
 | `follow-ups:book` (D136: the clinician books the follow-up of **their own visit** only; being the visit's clinician is a rule inside the service; every other booking stays with FD and ADM, D67) ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
@@ -248,6 +249,7 @@ Notes on the matrix:
 - 2026-11-02 (D110): prescriptions are MD and APP only in the MVP. RN keeps medication reconciliation, recording a medication and fetching medication history, but no longer drafts, updates, safety-checks or marks a prescription entered-in-error. Pending the clinical advisors (Q21).
 - 2026-11-02 (T50, D98): `appointments:check-out` and `follow-ups:decline` (FD, ADM) and `after-visit-summaries:read` (FD, MA, RN, MD, APP, ADM) join the matrix, with core.
 - 2026-12-15 (Vimal; #635 W2, W3, W7, W17): `follow-ups:book` (D136), `order-sets:read`, `nurse-communications:*` (D135) and `imaging-analyses:*` (D133) join the matrix, with core. "With provider" is MD and APP only (#655). ‡ rows wait for the clinical advisors (Q21).
+- 2026-12-22 (Vimal; D139): `appointments:check-in` gets its own row with MA added (FD, MA, ADM); the rest of the row is unchanged. Core and the demo roles follow (Thulasi).
 - 2026-12-15 (Vimal; D132): `imaging-studies:read|import|entered-in-error` join the matrix, with core. ‡ rows wait for the clinical advisors (Q21).
 
 ### 4.4 Matrix gaps filled in core — gap, pending clinical advisors
