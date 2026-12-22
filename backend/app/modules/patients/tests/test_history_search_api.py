@@ -340,3 +340,21 @@ def test_an_alternative_carries_its_own_readings(client: Client, mounted: FastAP
     assert ["8480-6", "8462-4"] not in backend.labs and ["8462-4", "8480-6"] not in backend.labs
     # The audit row names the alternative's reading too, though its diagnosis is the filter's.
     assert '"labsAnyOf":["8462-4 ge 90 mm[Hg] latest"]' in str(world.details[-1][1])
+
+
+def test_the_audit_tells_readings_apart_by_their_window(client: Client, mounted: FastAPI,
+                                                        world: World) -> None:
+    """The same reading over another window is a different criterion, so the row names it."""
+    module = importlib.import_module("app.modules.patients.history_search_api")
+    backend = ByCondition(on={"I10": [_registered(client, 8)]})
+    mounted.dependency_overrides[module.backend] = lambda: backend
+    reading = {"code": "8480-6", "comparator": "ge", "value": "140", "unit": "mm[Hg]"}
+    body = {"filter": {"conditions": [{"code": "I10"}],
+                       "labs": [reading | {"from": "2026-01-01"}],
+                       "anyOf": [{"conditions": [{"code": "I10"}],
+                                  "labs": [reading | {"from": "2025-01-01",
+                                                      "to": "2025-12-31"}]}]}}
+    found = client("md").post(URL, json=body)
+    assert found.status_code == 200, found.text
+    assert ('"labsAnyOf":["8480-6 ge 140 mm[Hg] from 2025-01-01 to 2025-12-31"]'
+            in str(world.details[-1][1]))

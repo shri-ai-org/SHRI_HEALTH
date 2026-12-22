@@ -128,9 +128,11 @@ def _by_name(s: schemas.PatientSummary) -> tuple[str, str, str]:
 
 
 def _reading(lab: schemas.HistorySearchLab) -> str:
-    """A lab item, compact, for the audit row."""
-    return " ".join(str(p) for p in (lab.code, lab.comparator, lab.value, lab.unit,
-                                     "latest" if lab.latest_only else None) if p is not None)
+    """A lab item, compact, for the audit row, its window included."""
+    return " ".join(str(p) for p in (
+        lab.code, lab.comparator, lab.value, lab.unit, "latest" if lab.latest_only else None,
+        f"from {lab.date_from.isoformat()}" if lab.date_from else None,
+        f"to {lab.date_to.isoformat()}" if lab.date_to else None) if p is not None)
 
 
 async def _union(db: AsyncSession, backend: HistorySearchBackend, repo: PatientRepository,
