@@ -75,7 +75,15 @@ export const SAMPLE_ONLY_PATHS = [
 const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`)
 
 /** False when the path belongs to a feature that is switched off, or to a sample-only screen with the real API. */
-export function pathEnabled(path: string, realApi: boolean = REAL_API): boolean {
+/**
+ * The Stage 5 cut (#635, Vimal 7904744725): with VITE_FEATURE_PORTAL_THEME on, the portal shows only
+ * Home, Appointments (with visit summaries), Test Results and Messages; every other area is hidden
+ * from the menu, the home cards and the routes (a hidden address shows "Page not found").
+ */
+export const CUT_PATHS = ['/', '/appointments', '/visit-summaries', '/test-results', '/messages']
+
+export function pathEnabled(path: string, realApi: boolean = REAL_API, cut: boolean = portalThemeOn()): boolean {
+  if (cut && !CUT_PATHS.some((p) => under(path, p))) return false
   if (realApi && SAMPLE_ONLY_PATHS.some((p) => under(path, p))) return false
   return (Object.keys(FEATURE_PATHS) as PortalFeature[]).every((f) => PORTAL_FEATURES[f] || !FEATURE_PATHS[f].some((p) => under(path, p)))
 }

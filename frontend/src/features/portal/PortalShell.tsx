@@ -110,6 +110,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
                   <TopLink to="/test-results" label="Test Results" current={under(path, '/test-results')} />
                 </li>
               ) : null}
+              {HEALTH_SUMMARY.length > 0 ? (
               <li className="relative">
                 <button
                   type="button"
@@ -131,6 +132,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
                   </DropMenu>
                 ) : null}
               </li>
+              ) : null}
               {/* Test Results has its own link above (when shown); everything else here, by path, not position. */}
               {TOP.filter((t) => t.to !== '/test-results').map((t) => (
                 <li key={t.to}>

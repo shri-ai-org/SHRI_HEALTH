@@ -1,4 +1,4 @@
-import { pathEnabled, SAMPLE_ONLY_PATHS } from './features'
+import { CUT_PATHS, pathEnabled, SAMPLE_ONLY_PATHS } from './features'
 
 // M4: with the real API, the screens still on sample data are hidden; with the contract mock they
 // stay. The P1 switches (billing, video, immunizations) are off either way.
@@ -27,5 +27,23 @@ describe('pathEnabled', () => {
 
   it('does not hide a path that only starts with the same letters', () => {
     expect(pathEnabled('/reports-of-something', true)).toBe(true)
+  })
+})
+
+describe('Stage 5 cut (VITE_FEATURE_PORTAL_THEME)', () => {
+  it('keeps Home, Appointments, visit summaries and Test Results, and hides every other area', () => {
+    for (const p of ['/', '/appointments', '/appointments/schedule', '/visit-summaries/abc', '/test-results']) expect(pathEnabled(p, true, true)).toBe(true)
+    for (const p of ['/health-issues', '/allergies', '/prescriptions', '/billing', '/patient-education', '/demographics', '/immunizations', '/reports']) expect(pathEnabled(p, true, true)).toBe(false)
+  })
+
+  it('still hides sample-only screens inside the cut until they read the API', () => {
+    expect(CUT_PATHS).toContain('/messages')
+    expect(pathEnabled('/messages', true, true)).toBe(false)
+    expect(pathEnabled('/test-results/:resultId', true, true)).toBe(false)
+  })
+
+  it('changes nothing with the flag off', () => {
+    expect(pathEnabled('/prescriptions', true, false)).toBe(true)
+    expect(pathEnabled('/health-issues', false, false)).toBe(true)
   })
 })
