@@ -8,13 +8,16 @@
 import { Component, Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import type { OverviewInsurance } from '../../../../src/api/generated/model'
+import type { OverviewInsurance, Slot, WrapUpChecklist } from '../../../../src/api/generated/model'
 import { clinicNow } from '../../../shri-health/format'
 import { readOverview } from '../../../shri-health/overview'
 import type { WorkspaceAccess } from '../../../shri-health/visitWorkspace'
 import { signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
 import { nextState, type VisitAction, type VisitState } from '../../../shri-health/visitState'
 import { VideoVisitPanel } from '../telehealth/VideoVisitPanel'
+import { cardId } from '../../../shri-health/beforeSigning'
+import { BeforeSigningBar } from './BeforeSigningBar'
+import { FollowUpCard } from './FollowUpCard'
 import { OverviewColumn } from './OverviewColumn'
 import { PatientBar } from './PatientBar'
 
@@ -24,7 +27,8 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
   const [state, setState] = useState<VisitState>(ws.visitState)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
-  const [blockers, setBlockers] = useState<string[]>([])
+  const [checklist, setChecklist] = useState<WrapUpChecklist | null>(null)
+  const [followUp, setFollowUp] = useState<Slot | undefined>()
   const unavailable = unavailableReason(ws)
 
   async function onAction(action: VisitAction) {
@@ -37,11 +41,11 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
         : action === 'wrap-up'
           ? await wrapUpVisit(encounterId)
           : action === 'sign'
-            ? await signAndFinishVisit(encounterId, ws.draftNote?.id)
+            ? await signAndFinishVisit(encounterId, ws.draftNote?.id, followUp ? { startAt: followUp.startAt } : undefined)
             : { ok: false as const, message: '' }
     setBusy(false)
     if (!result.ok) return setNotice(result.message)
-    if (action === 'wrap-up' && result.value && 'blockers' in result.value) setBlockers(result.value.blockers)
+    if (action === 'wrap-up' && result.value && 'checklist' in result.value) setChecklist(result.value.checklist)
     // Sign & finish returns to the schedule (Stage 2); the next patient is highlighted there.
     if (action === 'sign') return navigate('/')
     setState(nextState(state))
@@ -73,10 +77,9 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           <WithInsurance patientId={ws.patient.id} render={bar} />
         </Suspense>
       </WithoutOnFailure>
-      {(notice || unavailable || blockers.length > 0) && (
+      {(notice || unavailable) && (
         <div role="status" className="rounded-[14px] bg-sh-warn-bg px-[14px] py-[8px] text-[13px] text-sh-warn-fg">
           {notice || unavailable}
-          {blockers.length > 0 && <ul className="list-disc pl-[18px]">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>}
         </div>
       )}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-[12px] min-[1024px]:grid-cols-[360px_minmax(0,1fr)] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
@@ -86,7 +89,10 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           {ws.telehealth && ws.appointment && (
             <VideoVisitPanel appointmentId={ws.appointment.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
           )}
-          {visit}
+          <div id={cardId('note')} tabIndex={-1} className="outline-none">{visit}</div>
+          {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
+          {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} />}
+          {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} />}
         </div>
       </div>
     </div>
