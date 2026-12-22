@@ -29,6 +29,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.fhir_store import section_text
+from app.modules.ai.labels import SENSITIVE_LABELS
 from app.modules.ai.repository import SqlAIRepository
 
 from . import notes_schemas as nschemas
@@ -361,8 +362,9 @@ _MARK_IMPORTED = text("""
 UPDATE clinical.composition_section SET entry_source = 'imported'
 WHERE composition_id = :note AND parent_section_id IS NULL AND code_code = ANY(:codes)
 """)
-#: Labels that keep a record out of the smart H&P's text, as off the timeline (D86).
-PREFILL_HIDDEN_LABELS = ("PSY",)
+#: Labels that keep a record out of the smart H&P's text: every sensitivity label, as for the AI
+#: (ai/labels.py, D86), since the text is copied into a note that others read.
+PREFILL_HIDDEN_LABELS = SENSITIVE_LABELS
 # Which of the records read for the prefill carry one of those labels: the six kinds it reads.
 _LABELLED = text("""
 SELECT id FROM clinical.condition
