@@ -69,12 +69,14 @@ import type {
   ListEncounterNotesParams,
   ListFlowsheetEntriesParams,
   ListFollowUpSlotsParams,
+  ListNeuroCheckWorklistParams,
   ListNoteVersionsParams,
   ListPatientEncountersParams,
   ListPatientNotesParams,
   ListPatientVitalsParams,
   MarkFlowsheetEntryEnteredInErrorHeaders,
   MarkVitalEnteredInErrorBody,
+  NeuroCheckWorklist,
   NeuroChecks,
   NeuroChecksSet,
   NeuroChecksStop,
@@ -4357,6 +4359,86 @@ return apiFetch<stopNeuroChecksResponse>(getStopNeuroChecksUrl(encounterId),
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(neuroChecksStop)
+  }
+);}
+
+
+export type listNeuroCheckWorklistResponse200 = {
+  data: NeuroCheckWorklist
+  status: 200
+}
+
+export type listNeuroCheckWorklistResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listNeuroCheckWorklistResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listNeuroCheckWorklistResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listNeuroCheckWorklistResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listNeuroCheckWorklistResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type listNeuroCheckWorklistResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listNeuroCheckWorklistResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listNeuroCheckWorklistResponseSuccess = (listNeuroCheckWorklistResponse200) & {
+  headers: Headers;
+};
+export type listNeuroCheckWorklistResponseError = (listNeuroCheckWorklistResponse400 | listNeuroCheckWorklistResponse401 | listNeuroCheckWorklistResponse403 | listNeuroCheckWorklistResponse404 | listNeuroCheckWorklistResponse422 | listNeuroCheckWorklistResponse429 | listNeuroCheckWorklistResponse500) & {
+  headers: Headers;
+};
+
+export type listNeuroCheckWorklistResponse = (listNeuroCheckWorklistResponseSuccess | listNeuroCheckWorklistResponseError)
+
+export const getListNeuroCheckWorklistUrl = (params?: ListNeuroCheckWorklistParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/neuro-checks?${stringifiedParams}` : `/neuro-checks`
+}
+
+/**
+ * The neuro checks worklist (#635 W8; Vimal, 22 Dec, section B item 3): every open visit (checked in, roomed, with the provider, or under observation without an appointment; not checked out or closed, D140) at the user's facilities, or at `facilityId`, that has neuro checks ordered or a NIHSS or GCS entry in the last 12 hours. Each row has the patient, the room, the latest NIHSS and GCS with their times, the interval, when the next check is due and whether it is `late` (amber) or `overdue` (red), how many entries wait for verification, and the open warnings. Ordered `overdue` first, then `late`, then by `nextDueAt`; at most 100. **A patient the user may not open is left out** (D138 (4): restricted charts without a break-glass grant or care-team membership, D37), from the count too. Read it again when a `flowsheet.*` event arrives (or every 15 seconds while the event stream is down), and count down from `serverTime`. A `facilityId` that isn't one of the user's facilities gives `404 not-found`. Every patient listed is audited (`phi-read`).
+ * @summary List the visits with neuro checks
+ */
+export const listNeuroCheckWorklist = async (params?: ListNeuroCheckWorklistParams, options?: Parameters<typeof apiFetch>[1]): Promise<listNeuroCheckWorklistResponse> => {
+
+  return apiFetch<listNeuroCheckWorklistResponse>(getListNeuroCheckWorklistUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 
