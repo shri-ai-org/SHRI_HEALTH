@@ -49,6 +49,9 @@ ARG VITE_FEATURE_VISIT_WORKSPACE=off
 # The MA's stroke flowsheet at rooming on the front office (#682): "on" only with SHRI_DEMO=true
 # (deploy.sh); "off" everywhere else.
 ARG VITE_FEATURE_STROKE_FLOWSHEET=off
+# The one-page consultation layout of the visit workspace (#635 Stage 2): "on" only with
+# SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_CONSULTATION_V2=off
 WORKDIR /web
 COPY package.json package-lock.json .npmrc tsconfig.json tsconfig.app.json tsconfig.node.json ./
 # The apps import the shared session code (src/api) and the dev proxy's types (dev/).
