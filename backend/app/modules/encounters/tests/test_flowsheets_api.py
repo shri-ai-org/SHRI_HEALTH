@@ -173,6 +173,38 @@ def test_an_entry_needs_an_open_visit_the_right_place_and_an_open_chart(
     assert sheet.entries == {}
 
 
+# Vimal, 22 Dec (#635, section B item 2): entries at any time while the visit is open, at every
+# step and as often as needed: checked in, roomed, with the provider, or under observation (an
+# in-progress visit without an appointment, like Gerald's); never once it is checked out or closed.
+@pytest.mark.parametrize(("step", "status"), [
+    ("checked in", "arrived"), ("roomed", "triaged"), ("with the provider", "in-progress"),
+    ("under observation, no appointment", "in-progress")])
+def test_entries_at_every_step_of_an_open_visit_and_repeatedly(
+        as_user: Client, world: World, sheet: Sheet, step: str, status: str) -> None:
+    visit = world.add_encounter(status=status)
+    for n, who in enumerate(["ma", "rn", "ma", "md"]):
+        sheet.now += minutes(7)  # any interval
+        save(as_user(who), visit, nihss(4 + n, sheet.now))
+    assert [e["total"] for e in listed(as_user("md"), world, visit)] == [7, 6, 5, 4], step
+
+
+@pytest.mark.parametrize("status", ["checked-out", "finished", "cancelled", "entered-in-error"])
+def test_no_entry_once_the_visit_is_checked_out_or_closed(as_user: Client, world: World,
+                                                          sheet: Sheet, status: str) -> None:
+    visit = world.add_encounter(status="in-progress")
+    save(as_user("ma"), visit, nihss(4, T0))
+    order(as_user("md"), visit)
+    if status == "checked-out":  # the appointment; the encounter itself closes later
+        sheet.checked_out.add(visit)
+    else:
+        world.encounters[visit].status = status
+    done = as_user("ma").post(f"{API}/encounters/{visit}/flowsheet-entries", json=nihss(5, T0))
+    assert (done.status_code, done.json()["code"]) == (409, "invalid-state-transition")
+    assert done.json()["currentState"] == status
+    assert checks(as_user("rn"), visit)["status"] == "stopped"
+    assert order(as_user("md"), visit, intervalMinutes=15).status_code == 409
+
+
 def test_what_is_refused(as_user: Client, world: World, sheet: Sheet) -> None:
     visit = world.add_encounter()
 
