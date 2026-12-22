@@ -4,7 +4,7 @@
  * sign them. The inline editor replaces the buttons on Tue 29.
  */
 import { ExternalLink, FlaskConical, Lock, Pill as PillIcon, RotateCcw, type LucideIcon } from 'lucide-react'
-import { Component, Suspense, type ReactNode } from 'react'
+import { Component, Suspense, useEffect, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import type { Order, Prescription } from '../../../../src/api/generated/model'
@@ -82,7 +82,13 @@ class ReadFailed extends Component<{ cacheKey: string; what: string; children: R
 
 const loading = (what: string) => <p className="text-[13px] text-sh-text-2">Reading the {what}…</p>
 
+// The Prescriptions and Orders screens change these lists, so a card read again every time it mounts.
+function useForgetOnUnmount(cacheKey: string) {
+  useEffect(() => () => forget(cacheKey), [cacheKey])
+}
+
 export function PrescriptionsCard({ encounterId }: { encounterId: string }) {
+  useForgetOnUnmount(prescriptionsKey(encounterId))
   return (
     <Frame card="prescriptions" icon={PillIcon} title="Prescriptions">
       <ReadFailed cacheKey={prescriptionsKey(encounterId)} what="Prescriptions">
@@ -93,6 +99,7 @@ export function PrescriptionsCard({ encounterId }: { encounterId: string }) {
 }
 
 export function OrdersCard({ patientId, encounterId }: { patientId: string; encounterId: string }) {
+  useForgetOnUnmount(ordersKey(encounterId))
   return (
     <Frame card="orders" icon={FlaskConical} title="Orders">
       <ReadFailed cacheKey={ordersKey(encounterId)} what="Orders">
