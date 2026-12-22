@@ -1,0 +1,106 @@
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { ApiError } from '../../../../api/client'
+import type { PortalAppointment, VideoVisitJoin } from '../../../../api/generated/model'
+import { axeViolations } from '../../../../test/axe'
+import { PortalApiContext, type PortalApi } from '../../api/portalApi'
+import { PortalRouter } from '../../router'
+import { VideoVisitPage } from './VideoVisitPage'
+
+// Synthetic data only (D12).
+const APPT_ID = '00000000-0000-4000-8000-0000000000a1'
+const START = new Date('2026-12-24T18:00:00Z')
+
+function appointment(over: Partial<PortalAppointment> = {}): PortalAppointment {
+  return {
+    id: APPT_ID,
+    startAt: START.toISOString(),
+    endAt: new Date(START.getTime() + 20 * 60_000).toISOString(),
+    timeZone: 'America/Los_Angeles',
+    status: 'booked',
+    telehealth: true,
+    provider: { id: 'p1', displayName: 'Dr. Avery Test' },
+    appointmentType: { id: 't1', name: 'Video follow-up' },
+    facility: { id: 'f1', name: 'Test Clinic' },
+    ...over,
+  } as PortalAppointment
+}
+
+const JOIN: VideoVisitJoin = { domain: 'video.example.invalid', roomName: 'room-synthetic', token: 'synthetic-jwt', expiresAt: '2026-12-24T18:02:00Z', role: 'participant' }
+
+function waitingError() {
+  return new ApiError({ type: 'about:blank', title: 'Not started', status: 409, code: 'invalid-state-transition' } as never)
+}
+
+function setup(api: Partial<PortalApi>) {
+  return render(
+    <PortalApiContext.Provider value={api as PortalApi}>
+      <PortalRouter>
+        <VideoVisitPage appointmentId={APPT_ID} />
+      </PortalRouter>
+    </PortalApiContext.Provider>,
+  )
+}
+
+describe('VideoVisitPage', () => {
+  const made: Array<{ domain: string; options: Record<string, unknown> }> = []
+  beforeEach(() => {
+    made.length = 0
+    window.JitsiMeetExternalAPI = class {
+      constructor(domain: string, options: Record<string, unknown>) {
+        made.push({ domain, options })
+      }
+      addListener() {}
+      executeCommand() {}
+      dispose() {}
+    }
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    delete window.JitsiMeetExternalAPI
+  })
+
+  it('before the window, says when Join opens and asks nothing', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 60 * 60_000) })
+    const join = vi.fn()
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: join })
+    expect(await screen.findByText(/You can join from 9:50 AM/)).toBeInTheDocument()
+    expect(join).not.toHaveBeenCalled()
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('waits for the doctor, then opens the call with the pre-join check and the patient shown as Patient', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true, now: new Date(START.getTime() - 5 * 60_000) })
+    const join = vi.fn<(id: string) => Promise<VideoVisitJoin>>().mockRejectedValueOnce(waitingError()).mockResolvedValueOnce(JOIN)
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: join })
+    expect(await screen.findByText(/Your doctor will join shortly/)).toBeInTheDocument()
+    expect(await axeViolations()).toEqual([])
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(join).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('region', { name: 'Video visit' })).toBeInTheDocument()
+    expect(made).toHaveLength(1)
+    expect(made[0]?.domain).toBe('video.example.invalid')
+    expect(made[0]?.options).toMatchObject({ roomName: 'room-synthetic', jwt: 'synthetic-jwt', userInfo: { displayName: 'Patient' }, configOverwrite: { prejoinConfig: { enabled: true } } })
+    expect(window.location.href).not.toContain('synthetic-jwt')
+  })
+
+  it('Leave ends the call on this device and offers Join again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 5 * 60_000) })
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: async () => JOIN })
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave visit' }))
+    expect(screen.getByText('You left the video visit.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Join again' })).toBeInTheDocument()
+  })
+
+  it('an in-person or canceled appointment gets no call', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 5 * 60_000) })
+    const join = vi.fn()
+    setup({ getAppointment: async () => appointment({ telehealth: false }), joinMyVideoVisit: join })
+    expect(await screen.findByText('This appointment is not an upcoming video visit.')).toBeInTheDocument()
+    expect(join).not.toHaveBeenCalled()
+  })
+})

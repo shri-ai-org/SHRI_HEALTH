@@ -14,6 +14,7 @@ import { matchPath, PortalRouter, useRouter } from './router'
 import { SessionContext, type SessionApi } from './session'
 import { DemographicsPage, ESignaturePage } from './pages/AccountPages'
 import { AppointmentsPage, UpcomingAppointmentPage, VideoConsultPage, VisitSummaryPage } from './pages/appointments/AppointmentPages'
+import { VideoVisitPage } from './pages/appointments/VideoVisitPage'
 import { SchedulePage } from './pages/appointments/SchedulePage'
 import { SetUpAccountPage } from './pages/auth/SetUpAccountPage'
 import { SignInPage, type SignedOutReason } from './pages/auth/SignInPage'
@@ -68,6 +69,7 @@ const ROUTES: Route[] = [
   { pattern: '/prescriptions/requests/:refillRequestId', render: (p) => <RefillConfirmationPage refillRequestId={p.refillRequestId ?? ''} /> },
   { pattern: '/billing', render: () => <BillingPage /> },
   { pattern: '/video-consult', render: () => <VideoConsultPage /> },
+  { pattern: '/video-visit/:appointmentId', render: (p) => <VideoVisitPage appointmentId={p.appointmentId ?? ''} /> },
   { pattern: '/patient-education', render: () => <PatientEducationPage /> },
   { pattern: '/demographics', render: () => <DemographicsPage /> },
   { pattern: '/e-signature', render: () => <ESignaturePage /> },
