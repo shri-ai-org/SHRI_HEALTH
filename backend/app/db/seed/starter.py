@@ -122,6 +122,14 @@ NOTE_TEMPLATES: tuple[tuple[str, str, str, tuple[tuple[str, str, bool], ...]], .
         ("55111-9", "Exam", True), ("18785-6", "Reason for study", False),
         ("18834-2", "Comparison", False), ("18782-3", "Findings", True),
         ("19005-8", "Impression", True))),
+    # A procedure note (#635 W9, Minalini's question on #85 7941112993; Anand's yes): the C-CDA
+    # procedure note's sections, each required. Its structured details (ASA class, sedation,
+    # medicines given, the consent) are the note's `procedureDetails`, not sections. After
+    # RADIOLOGY, so every earlier template keeps its seed IDs.
+    ("PROCEDURE", "Procedure note", "28570-0", (
+        ("59768-2", "Indication", True), ("29554-3", "Procedure", True),
+        ("59776-5", "Findings", True), ("55109-3", "Complications", True),
+        ("18776-5", "Plan", True))),
 )
 
 PAYER_ID = sid(PAYER, 1)
