@@ -15,6 +15,8 @@ import type { StudyRead } from './imagingStudies'
 // this patient's. Plain stand-ins for the data layer; opaque IDs, synthetic data only.
 const reads = vi.hoisted(() => ({ value: null as StudyRead | null }))
 vi.mock('./imagingStudies', async (actual) => ({ ...(await actual<object>()), useImagingStudy: () => reads.value }))
+// The stroke analyses under the viewer have their own tests (strokeAnalyses.test.ts).
+vi.mock('../src/shri/imaging/StrokeAnalyses', () => ({ StrokeAnalyses: () => null }))
 
 const patientId = PATIENTS[0]!.id
 const study = {

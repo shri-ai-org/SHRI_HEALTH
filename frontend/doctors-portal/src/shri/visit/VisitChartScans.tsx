@@ -12,6 +12,7 @@ import type { Patient } from '@/data/kit'
 import type { ImagingStudySummary } from '../../../../src/api/generated/model'
 import { formatClinicDateTime } from '../../../shri-health/format'
 import { studyPagePath, usePatientImagingStudies } from '../../../shri-health/imagingStudies'
+import { StrokeAnalyses } from '../imaging/StrokeAnalyses'
 import { Icon } from '../ui/primitives'
 
 import { useSidePanel } from './SidePanel'
@@ -70,6 +71,7 @@ function StudyCard({ patientId, study: s }: { patientId: string; study: ImagingS
         Open in viewer
       </a>
       <p className="text-[12px] text-sh-text-2">Opens in a new tab, so this visit stays open.</p>
+      <StrokeAnalyses imagingStudyId={s.id} modalities={s.modalities} />
     </div>
   )
 }
