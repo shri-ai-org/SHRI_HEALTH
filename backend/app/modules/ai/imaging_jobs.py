@@ -39,6 +39,9 @@ MODEL_FOR: dict[Kind, str] = {"bleed": "cerebral_bleed", "perfusion": "perfusion
 #: How the screens name each model (``model.name``).
 MODEL_NAMES = {"cerebral_bleed": "TotalSegmentator cerebral_bleed", "blast_ct": "BLAST-CT",
                "perfusion": "PyPeT"}
+#: A runner package that replaces a model's default program names the result instead: our own
+#: perfusion maps (ai/perfusion/shri_perfusion), which replace PyPeT before any pilot (D75, D133).
+PACKAGE_NAMES = {"shri_perfusion": "Shri AI perfusion (oSVD)"}
 #: The volumes a finished job must report, and the contract's name for each.
 VOLUMES: dict[Kind, dict[str, str]] = {
     "bleed": {"volumeMl": "bleed_volume_ml"},
@@ -198,7 +201,8 @@ class ImagingJobs:
         return JobResult(
             succeeded=done,
             failure_reason=None if done else FAILURES.get(str(said.get("error")), FAILED),
-            model_name=MODEL_NAMES.get(str(model)), model_version=version, license=license_,
+            model_name=PACKAGE_NAMES.get(str(said.get("package"))) or MODEL_NAMES.get(str(model)),
+            model_version=version, license=license_,
             volumes=volumes,
             runtime_seconds=_seconds(said.get("runtimeSeconds")),
             overlay_series_uid=overlay if done and isinstance(overlay, str) and len(overlay) <= 64
