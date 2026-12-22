@@ -2,9 +2,11 @@ import { API_BASE } from '../../../api/client'
 import {
   bookPortalAppointment,
   cancelPortalAppointment,
+  createPortalMessage,
   enrollInPortal,
   getPortalAllergy,
   getPortalAppointment,
+  getPortalMessageThread,
   getPortalProblem,
   getPortalProfile,
   getPortalSession,
@@ -17,11 +19,13 @@ import {
   listPortalBookingProviders,
   listPortalBookingSlots,
   listPortalLabResults,
+  listPortalMessageThreads,
   listPortalMedications,
   listPortalProblems,
   listPortalVisitSummaries,
   listPortalVitals,
   refreshPortalSession,
+  replyToPortalMessageThread,
   requestPortalChange,
   reschedulePortalAppointment,
   signInToPortalForDemo,
@@ -98,6 +102,11 @@ export function createHttpPortalApi(later: PortalLaterApi): PortalApi {
 
     listMedications: () => allPages((cursor) => ok(listPortalMedications(page(cursor)), 200)),
     listLabResults: () => allPages((cursor) => ok(listPortalLabResults(page(cursor)), 200)),
+
+    listMessageThreads: () => allPages((cursor) => ok(listPortalMessageThreads(page(cursor)), 200)),
+    getMessageThread: (id) => ok(getPortalMessageThread(id), 200),
+    createMessage: (input, idempotencyKey) => ok(createPortalMessage(input, { 'Idempotency-Key': idempotencyKey }), 201),
+    replyToMessageThread: (id, body, idempotencyKey) => ok(replyToPortalMessageThread(id, { body }, { 'Idempotency-Key': idempotencyKey }), 200),
   }
   return { ...later, ...contract }
 }

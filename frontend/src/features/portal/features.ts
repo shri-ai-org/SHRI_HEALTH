@@ -84,6 +84,7 @@ export const CUT_PATHS = ['/', '/appointments', '/visit-summaries', '/test-resul
 
 export function pathEnabled(path: string, realApi: boolean = REAL_API, cut: boolean = portalThemeOn()): boolean {
   if (cut && !CUT_PATHS.some((p) => under(path, p))) return false
-  if (realApi && SAMPLE_ONLY_PATHS.some((p) => under(path, p))) return false
+  // With the cut on, Messages reads the real API (threads), so it is no longer sample-only.
+  if (realApi && SAMPLE_ONLY_PATHS.some((p) => under(path, p) && !(cut && p === '/messages'))) return false
   return (Object.keys(FEATURE_PATHS) as PortalFeature[]).every((f) => PORTAL_FEATURES[f] || !FEATURE_PATHS[f].some((p) => under(path, p)))
 }

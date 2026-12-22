@@ -21,6 +21,7 @@ import { SignInPage, type SignedOutReason } from './pages/auth/SignInPage'
 import { BillingPage } from './pages/BillingPage'
 import { HomePage } from './pages/HomePage'
 import { ComposePage, MessagesPage } from './pages/MessagePages'
+import { MessageThreadPage, MessageThreadsPage, NewMessagePage } from './pages/MessageThreadPages'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PatientEducationPage, PrescriptionsPage, RefillConfirmationPage } from './pages/PrescriptionPages'
 import { PatientDocumentsPage, ReportsPage } from './pages/records/DocumentsAndReportsPages'
@@ -38,6 +39,23 @@ import {
 } from './pages/records/RecordPages'
 
 type Route = { pattern: string; render: (p: Record<string, string>) => ReactNode }
+
+/** The old sample folders (Inbox, Sent, Trash), shown only without the real API. */
+const MESSAGE_FOLDER_ROUTES: Route[] = [
+  { pattern: '/messages', render: () => <MessagesPage folder="inbox" /> },
+  { pattern: '/messages/inbox', render: () => <MessagesPage folder="inbox" /> },
+  { pattern: '/messages/sent', render: () => <MessagesPage folder="sent" /> },
+  { pattern: '/messages/trash', render: () => <MessagesPage folder="trash" /> },
+  { pattern: '/messages/compose', render: () => <ComposePage /> },
+]
+
+/** The Stage 5 cut: threads on the real API. `/messages/inbox` stays as the menu's address. */
+const MESSAGE_THREAD_ROUTES: Route[] = [
+  { pattern: '/messages', render: () => <MessageThreadsPage /> },
+  { pattern: '/messages/inbox', render: () => <MessageThreadsPage /> },
+  { pattern: '/messages/compose', render: () => <NewMessagePage /> },
+  { pattern: '/messages/:threadId', render: (p) => <MessageThreadPage threadId={p.threadId ?? ''} /> },
+]
 
 /** The old portal's screens, at readable URLs that carry only opaque IDs (D13). */
 const ROUTES: Route[] = [
@@ -60,11 +78,7 @@ const ROUTES: Route[] = [
   { pattern: '/appointments/:appointmentId', render: (p) => <UpcomingAppointmentPage appointmentId={p.appointmentId ?? ''} /> },
   { pattern: '/appointments/:appointmentId/reschedule', render: (p) => <SchedulePage rescheduleId={p.appointmentId ?? ''} /> },
   { pattern: '/visit-summaries/:visitSummaryId', render: (p) => <VisitSummaryPage visitSummaryId={p.visitSummaryId ?? ''} /> },
-  { pattern: '/messages', render: () => <MessagesPage folder="inbox" /> },
-  { pattern: '/messages/inbox', render: () => <MessagesPage folder="inbox" /> },
-  { pattern: '/messages/sent', render: () => <MessagesPage folder="sent" /> },
-  { pattern: '/messages/trash', render: () => <MessagesPage folder="trash" /> },
-  { pattern: '/messages/compose', render: () => <ComposePage /> },
+  ...(portalThemeOn() ? MESSAGE_THREAD_ROUTES : MESSAGE_FOLDER_ROUTES),
   { pattern: '/prescriptions', render: () => <PrescriptionsPage /> },
   { pattern: '/prescriptions/requests/:refillRequestId', render: (p) => <RefillConfirmationPage refillRequestId={p.refillRequestId ?? ''} /> },
   { pattern: '/billing', render: () => <BillingPage /> },

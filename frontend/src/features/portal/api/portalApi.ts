@@ -14,6 +14,9 @@ import type {
   PortalDownloadUrl,
   PortalLabResult,
   PortalMedication,
+  PortalMessageCreate,
+  PortalMessageThread,
+  PortalMessageThreadSummary,
   PortalProblem,
   PortalProfile,
   PortalRescheduleRequest,
@@ -106,6 +109,18 @@ export interface PortalContractApi {
   listMedications(): Promise<PortalMedication[]>
   /** The patient's own lab reports, newest first; a held one has its ID only (D90, #398). */
   listLabResults(): Promise<PortalLabResult[]>
+
+  /**
+   * Messages with the practice (Stage 5 cut): threads, most recent activity first; each thread is a
+   * `patient-message` inbox item. Only shown with VITE_FEATURE_PORTAL_THEME on.
+   */
+  listMessageThreads(): Promise<PortalMessageThreadSummary[]>
+  /** One thread with its messages, oldest first. */
+  getMessageThread(threadId: string): Promise<PortalMessageThread>
+  /** Starts a thread (`POST /portal/me/messages`). */
+  createMessage(input: PortalMessageCreate, idempotencyKey: string): Promise<PortalMessageThread>
+  /** Replies in an open thread; a closed one answers `409 invalid-state-transition`. */
+  replyToMessageThread(threadId: string, body: string, idempotencyKey: string): Promise<PortalMessageThread>
 }
 
 /**

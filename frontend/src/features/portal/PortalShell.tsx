@@ -5,7 +5,7 @@ import { usePortalApi } from './api/portalApi'
 import { useResource } from './api/useResource'
 import { accentFor } from './accent'
 import { ClinicZone } from './clinicZone'
-import { pathEnabled } from './features'
+import { pathEnabled, portalThemeOn } from './features'
 import { Link, useRouter } from './router'
 import { useSession } from './session'
 import { SourceCodeLink } from './sourceCode'
@@ -34,6 +34,8 @@ const ACCOUNT = [
 
 /** Messages are sample data until B8b: with the real API there is no inbox to count (M4). */
 const MESSAGES = pathEnabled('/messages')
+/** The Stage 5 cut: Messages are threads on the real API, with no folders and no unread flag. */
+const THREADS = portalThemeOn()
 const TEST_RESULTS = pathEnabled('/test-results')
 
 const TOP = [
@@ -60,7 +62,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
   const { path } = useRouter()
   const { session, signOut } = useSession()
   const api = usePortalApi()
-  const inbox = useResource(() => (MESSAGES ? api.listMessages('inbox') : Promise.resolve(null)), [path])
+  const inbox = useResource(() => (MESSAGES && !THREADS ? api.listMessages('inbox') : Promise.resolve(null)), [path])
   const unread = inbox.status === 'ready' && inbox.data ? inbox.data.items.filter((m) => !m.read).length : 0
   const [open, setOpen] = useState<'none' | 'health' | 'account' | 'mobile'>('none')
 
@@ -300,7 +302,11 @@ function MobileNav({ path, unread, onClose, onSignOut }: { path: string; unread:
           <li>
             <MobileTop to="/appointments" label="Appointments" icon={CalendarDays} current={under(path, '/appointments')} />
           </li>
-          {MESSAGES ? (
+          {MESSAGES && THREADS ? (
+            <li>
+              <MobileTop to="/messages" label="Messages" icon={Mail} current={under(path, '/messages')} />
+            </li>
+          ) : MESSAGES ? (
             <li>
               <button type="button" aria-expanded={group === 'messages'} onClick={() => setGroup((g) => (g === 'messages' ? null : 'messages'))} className={cn(row, 'justify-between text-ink hover:bg-surface-2')}>
                 <span className="flex items-center gap-3">
