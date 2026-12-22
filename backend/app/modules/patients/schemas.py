@@ -556,6 +556,9 @@ class PreRegistrationAccept(Closed):
     patient_id: UUID | None = None
     duplicate_check: Literal["default", "override"] = "default"
     duplicate_override_reason: Annotated[str, _text(500)] | None = None
+    #: D138 (1a), as at registration: one of the user's facilities; required with several
+    #: (Vimal, 22 Dec). Ignored with ``patient_id``: a linked patient keeps their own.
+    home_facility_id: UUID | None = None
 
 
 class PreRegistrationReject(Closed):
