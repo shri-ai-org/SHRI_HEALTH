@@ -97,6 +97,11 @@ class NoteRepository(Protocol):
 
     async def release_rejected_ai_sections(self, db: AsyncSession, note_id: UUID) -> int: ...
 
+    async def mark_imported(self, db: AsyncSession, note_id: UUID, codes: Sequence[str]
+                            ) -> int: ...
+
+    async def labelled(self, db: AsyncSession, ids: Sequence[UUID]) -> set[UUID]: ...
+
     async def procedure_consent(self, db: AsyncSession, patient_id: UUID, consent_id: UUID
                                 ) -> bool: ...
 
@@ -350,6 +355,29 @@ UPDATE clinical.composition_section s SET ai_suggestion_id = NULL
 FROM admin.ai_suggestion a
 WHERE s.composition_id = :note AND a.id = s.ai_suggestion_id AND a.decision = 'rejected'
 """)
+# The smart H&P (#635 W14): the sections createNote filled from the chart are marked imported, in
+# the same transaction as the note.
+_MARK_IMPORTED = text("""
+UPDATE clinical.composition_section SET entry_source = 'imported'
+WHERE composition_id = :note AND parent_section_id IS NULL AND code_code = ANY(:codes)
+""")
+#: Labels that keep a record out of the smart H&P's text, as off the timeline (D86).
+PREFILL_HIDDEN_LABELS = ("PSY",)
+# Which of the records read for the prefill carry one of those labels: the six kinds it reads.
+_LABELLED = text("""
+SELECT id FROM clinical.condition
+ WHERE id = ANY(:ids) AND meta_security && CAST(:hidden AS varchar[])
+UNION ALL SELECT id FROM clinical.procedure
+ WHERE id = ANY(:ids) AND meta_security && CAST(:hidden AS varchar[])
+UNION ALL SELECT id FROM clinical.family_member_history
+ WHERE id = ANY(:ids) AND meta_security && CAST(:hidden AS varchar[])
+UNION ALL SELECT id FROM clinical.observation
+ WHERE id = ANY(:ids) AND meta_security && CAST(:hidden AS varchar[])
+UNION ALL SELECT id FROM clinical.medication_request
+ WHERE id = ANY(:ids) AND meta_security && CAST(:hidden AS varchar[])
+UNION ALL SELECT id FROM clinical.allergy_intolerance
+ WHERE id = ANY(:ids) AND meta_security && CAST(:hidden AS varchar[])
+""")
 
 
 # An active procedure consent of the patient (#635 W9; kinds from 0046), as the workspace's
@@ -373,6 +401,17 @@ class SqlNoteRepository:
     async def release_rejected_ai_sections(self, db: AsyncSession, note_id: UUID) -> int:
         result = await db.execute(_RELEASE_REJECTED, {"note": note_id})
         return int(getattr(result, "rowcount", 0))
+
+    async def mark_imported(self, db: AsyncSession, note_id: UUID, codes: Sequence[str]) -> int:
+        result = await db.execute(_MARK_IMPORTED, {"note": note_id, "codes": list(codes)})
+        return int(getattr(result, "rowcount", 0))
+
+    async def labelled(self, db: AsyncSession, ids: Sequence[UUID]) -> set[UUID]:
+        if not ids:
+            return set()
+        rows = await db.execute(_LABELLED, {"ids": list(ids),
+                                            "hidden": list(PREFILL_HIDDEN_LABELS)})
+        return {r[0] for r in rows}
 
     async def head(self, db: AsyncSession, note_id: UUID, *, lock: bool = False
                    ) -> NoteHead | None:

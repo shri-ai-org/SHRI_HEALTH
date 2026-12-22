@@ -255,6 +255,27 @@ async def test_a_pending_entry_is_preliminary_until_verified_once(
     assert [h.status for h in history] == ["preliminary", "final"]
 
 
+async def test_the_seeds_verification_follows_its_entry_and_is_never_in_the_future(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    """``_verify_assessment``, the demo seed's backdated verify (stroke_stay.py): at or after the
+    entry was taken, never before it (Thulasi's #699 note) and never after the transaction."""
+    patient, enc = await _visit(database, clinic)
+    async with session(database, clinic) as s:
+        pending = await STORE.record_assessment(s, patient.id, enc.id, NIHSS, NIHSS_ITEMS,
+                                                effective_at=NOW, verified=False)
+        await s.commit()
+    for at in (NOW - dt.timedelta(seconds=1), dt.datetime.now(dt.UTC) + dt.timedelta(hours=1)):
+        async with session(database, clinic) as s:
+            with pytest.raises(fs.InvalidInput):
+                await fs._verify_assessment(s, pending.id, pending.version, at)
+    async with session(database, clinic) as s:                # the entry's own time is fine
+        await fs._verify_assessment(s, pending.id, pending.version, NOW)
+        await s.commit()
+    row = _rows(admin_engine, "SELECT status, verified_at FROM clinical.observation "
+                "WHERE id = :o", o=pending.id)[0]
+    assert (row.status, row.verified_at) == ("final", NOW)
+
+
 async def test_a_pending_entry_is_corrected_into_a_pending_or_verified_one(
         database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
     patient, enc = await _visit(database, clinic)
