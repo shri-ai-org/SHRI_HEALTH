@@ -19,7 +19,9 @@ export function useVideoJoin(appointmentId: string, join: (appointmentId: string
   const [state, setState] = useState<VideoJoinState>({ phase: 'asking' })
   const [round, setRound] = useState(0)
   const joinRef = useRef(join)
-  joinRef.current = join
+  useEffect(() => {
+    joinRef.current = join
+  })
 
   useEffect(() => {
     if (!enabled) return
@@ -38,7 +40,6 @@ export function useVideoJoin(appointmentId: string, join: (appointmentId: string
         timer = setTimeout(() => void ask(), wait)
       }
     }
-    setState({ phase: 'asking' })
     void ask()
     return () => {
       live = false
@@ -46,6 +47,9 @@ export function useVideoJoin(appointmentId: string, join: (appointmentId: string
     }
   }, [appointmentId, enabled, round])
 
-  const retry = useCallback(() => setRound((r) => r + 1), [])
+  const retry = useCallback(() => {
+    setState({ phase: 'asking' })
+    setRound((r) => r + 1)
+  }, [])
   return { state, retry }
 }
