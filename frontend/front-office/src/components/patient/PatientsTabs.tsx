@@ -1,10 +1,11 @@
 import { REAL_API } from '../../../shri-health/client'
 import { useEffect, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
+import { dueCount, useNeuroWorklist, useNeuroWorklistOn } from '../../../shri-health/neuroWorklist'
 import { loadAppointments, loadRecentPatients } from '../../../shri-health/scheduling'
 import { todayKey } from '../../domain/time'
 import type { LucideIcon } from 'lucide-react'
-import { BedDouble, CalendarClock, ClipboardList, Users } from 'lucide-react'
+import { Activity, BedDouble, CalendarClock, ClipboardList, Users } from 'lucide-react'
 import { preRegistrationOn } from '../../../shri-health/preRegistration'
 import { useStoreValue } from '../../hooks/useStore'
 import { useNow } from '../../hooks/useNow'
@@ -33,6 +34,10 @@ export function PatientsTabs() {
     }
   }, [today])
   const inpatients = useStoreValue(getInpatientRows, now).length
+  // SHRI_HEALTH: the neuro checks worklist (#635 section B item 3), for the roles that do the checks;
+  // its count is the visits whose check is due now or overdue.
+  const neuroOn = useNeuroWorklistOn()
+  const neuro = useNeuroWorklist(neuroOn)
 
   const tabs: { to: string; label: string; icon: LucideIcon; count?: number; end?: boolean; title: string }[] = [
     // SHRI_HEALTH: there is no all-patients list (D65); the tab holds the patients this session has
@@ -42,6 +47,9 @@ export function PatientsTabs() {
       : { to: '/patients', label: 'All patients', icon: Users, count: all, end: true, title: 'Every registered patient' },
     { to: '/patients/outpatients', label: 'Outpatients', icon: CalendarClock, count: outpatients, title: 'Booked for today' },
     ...(REAL_API ? [] : [{ to: '/patients/inpatients', label: 'Inpatients', icon: BedDouble, count: inpatients, title: 'Admitted now' }]),
+    ...(neuroOn
+      ? [{ to: '/patients/neuro-checks', label: 'Neuro checks', icon: Activity, count: dueCount(neuro.status === 'loading' ? undefined : neuro.list), title: 'Open visits with neuro checks; the count is those due now or overdue' }]
+      : []),
     // #748: behind VITE_FEATURE_PRE_REGISTRATION; no count, so the tabs don't read the queue on every page.
     ...(preRegistrationOn() ? [{ to: '/patients/pre-registrations', label: 'Pre-registrations', icon: ClipboardList, title: 'Portal sign-ups waiting for the front desk' }] : []),
   ]

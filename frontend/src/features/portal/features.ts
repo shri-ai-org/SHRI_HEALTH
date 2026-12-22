@@ -20,18 +20,18 @@ export const demoSignInOn = (): boolean => import.meta.env.VITE_FEATURE_DEMO_SIG
 export const PORTAL_FEATURES = {
   /** Pay bills: payments and the patient ledger (P1, D58). */
   payBills: false,
-  /** Video visits (telehealth). */
-  video: false,
+  /** Video visits (telehealth; #635 Stage 4): on in a build with `VITE_FEATURE_PATIENT_VIDEO=on`, off by default. */
+  video: import.meta.env.VITE_FEATURE_PATIENT_VIDEO === 'on',
   /** Immunizations. */
   immunizations: false,
-} as const
+}
 
 export type PortalFeature = keyof typeof PORTAL_FEATURES
 
 /** The routes each feature owns, so the router and menus hide the same paths. */
 export const FEATURE_PATHS: Record<PortalFeature, string[]> = {
   payBills: ['/billing'],
-  video: ['/video-consult'],
+  video: ['/video-consult', '/video-visit'],
   immunizations: ['/immunizations'],
 }
 

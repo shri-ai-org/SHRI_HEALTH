@@ -283,6 +283,7 @@ services:
         VITE_FEATURE_PREPARE_NOTE: ${SHRI_WEB_PREPARE_NOTE:-off}
         VITE_FEATURE_VISIT_WORKSPACE: ${SHRI_WEB_VISIT_WORKSPACE:-off}
         VITE_FEATURE_STROKE_FLOWSHEET: ${SHRI_WEB_STROKE_FLOWSHEET:-off}
+        VITE_FEATURE_CONSULTATION_V2: ${SHRI_WEB_CONSULTATION_V2:-off}
     # SHRI_BIND is 127.0.0.1 behind a shared host's Nginx (deploy.sh sets it from SHRI_PUBLIC_URL),
     # so only that host reaches us; 0.0.0.0 on a host of our own.
     ports: !override

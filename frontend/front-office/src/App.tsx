@@ -14,6 +14,7 @@ import { DoctorDirectoryPage } from './pages/DoctorDirectoryPage'
 import { RegisterDoctorPage } from './pages/RegisterDoctorPage'
 import { DoctorProfilePage } from './pages/DoctorProfilePage'
 import { OutpatientsPage } from './pages/OutpatientsPage'
+import { NeuroChecksPage } from './pages/NeuroChecksPage'
 import { GuestPassPage } from './pages/GuestPassPage'
 import { ActivityAnalyticsPage } from './pages/ActivityAnalyticsPage'
 import { GuestPassPrintPage } from './pages/GuestPassPrintPage'
@@ -107,6 +108,8 @@ function App() {
             <Route path="/patients" element={<PatientsPage />} />
             <Route path="/patients/outpatients" element={<OutpatientsPage />} />
             <Route path="/patients/inpatients" element={<InpatientsPage />} />
+            {/* SHRI_HEALTH: the neuro checks worklist (#635 section B item 3); the page itself checks the switch and the role. */}
+            {REAL_API ? <Route path="/patients/neuro-checks" element={<NeuroChecksPage />} /> : null}
             {preRegistrationOn() ? <Route path="/patients/pre-registrations" element={<PreRegistrationsPage />} /> : null}
             <Route path="/patients/search" element={<Navigate to="/patients" replace />} />
             <Route path="/patients/:uhid" element={<PatientProfilePage />} />
