@@ -16,6 +16,11 @@
 # Paths are written "../deploy/…": the same folder whether compose resolves them from
 # infra/compose or from here. Synthetic data only, on every host this runs on.
 
+# The video services' json logs are capped (dep's disk can't grow; Vimal, #743).
+x-video-logging: &video-logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
 services:
   keycloak-db:
     mem_limit: 128m
@@ -366,6 +371,8 @@ services:
     ports: !reset []
     restart: unless-stopped
     mem_limit: 256m
+    cpus: 0.5
+    logging: *video-logging
     environment:
       PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
       TURN_HOST: ${SHRI_HOSTNAME:?}
@@ -374,6 +381,8 @@ services:
   jitsi-prosody:
     restart: unless-stopped
     mem_limit: 256m
+    cpus: 0.5
+    logging: *video-logging
     environment:
       PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
       TURN_HOST: ${SHRI_HOSTNAME:?}
@@ -381,6 +390,8 @@ services:
   jitsi-jicofo:
     restart: unless-stopped
     mem_limit: 768m
+    cpus: 0.5
+    logging: *video-logging
     environment:
       PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
       JICOFO_MAX_MEMORY: 512m
@@ -388,6 +399,8 @@ services:
   jitsi-jvb:
     restart: unless-stopped
     mem_limit: 1g
+    cpus: 1.5
+    logging: *video-logging
     ports: !override
       - "10000:10000/udp"
     environment:
@@ -401,6 +414,8 @@ services:
     # addresses stays refused.
     restart: unless-stopped
     mem_limit: 256m
+    cpus: 0.5
+    logging: *video-logging
     ports: !override
       - "3478:3478/udp"
       - "3478:3478/tcp"
