@@ -14,7 +14,8 @@ The reset has two halves. Dropping and recreating the database, with its databas
    summaries and refill-ready prescription (``linda.py``) in a fourth, and demo data pack 2
    (``cohort.py``: the history-search patients, the demo doctor's consultations and pending
    items, Robert Miller's prescription), the stroke patients, Robert Miller's visit today,
-   checked in and roomed with his recording consent and a new HbA1c (``visit_today.py``), and
+   checked in and roomed with his recording consent and a new HbA1c (``visit_today.py``), two
+   telehealth visits with demo.doctor (``telehealth.py``), and
    last the DICOM cases (``cases.py``, Lorraine Harrington's CT, only when ``SEED_CASES_DIR``
    lists one); the images and the summaries are stored encrypted, so the file store and the
    key service must be reachable, and the image store too for a DICOM case;
@@ -39,7 +40,17 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.core.deps import CLINIC_A, FACILITY_A
-from app.db.seed import cases, cohort, history, linda, results, starter, stroke, visit_today
+from app.db.seed import (
+    cases,
+    cohort,
+    history,
+    linda,
+    results,
+    starter,
+    stroke,
+    telehealth,
+    visit_today,
+)
 from app.db.seed.demo import (
     CLINIC_ZONE,
     DEMO_DAY,
@@ -104,6 +115,7 @@ def reset(engine: Engine) -> ResetSummary:
     cohort.run(engine)
     stroke.run(engine)
     visit_today.run(engine)
+    telehealth.run(engine)
     cases.run(engine)
     with Session(engine) as db, db.begin():
         found = summary(db)
