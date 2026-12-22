@@ -156,7 +156,9 @@ class FakeNoteRepository:
             template_id=n.template_id, author=author, ai_assisted=False,
             sections=[nschemas.NoteSection(id=s.id, code=s.code, title=s.title, sequence=i,
                                            required=s.required, text=s.text,
-                                           entry_source="clinician")
+                                           entry_source="imported" if s.code in getattr(
+                                               self.world, "imported", {}).get(n.id, ())
+                                           else "clinician")
                       for i, s in enumerate(n.sections, start=1)],
             addenda=[nschemas.NoteAddendum(id=uuid.uuid4(), text=t, author=author,
                                            signed_at=NOW) for t in n.addenda],
@@ -228,6 +230,14 @@ class FakeNoteRepository:
 
     async def release_rejected_ai_sections(self, db: Any, note_id: UUID) -> int:
         return 0
+
+    async def mark_imported(self, db: Any, note_id: UUID, codes: Sequence[str]) -> int:
+        imported: dict[UUID, set[str]] = self.world.__dict__.setdefault("imported", {})
+        imported.setdefault(note_id, set()).update(codes)
+        return len(codes)
+
+    async def labelled(self, db: Any, ids: Sequence[UUID]) -> set[UUID]:
+        return set(getattr(self.world, "labelled", set())) & set(ids)
 
 
 class FakeClinicalStore(FakeStore):

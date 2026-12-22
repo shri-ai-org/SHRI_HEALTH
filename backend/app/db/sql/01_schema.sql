@@ -6390,6 +6390,7 @@ CREATE TABLE clinical.consent (
 	ext_signature_method VARCHAR(40), 
 	ext_policy_version VARCHAR(40), 
 	ext_grantor_related_person_id UUID, 
+	ext_encounter_id UUID, 
 	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
 	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	meta_txid BIGINT, 
@@ -6412,6 +6413,7 @@ CREATE TABLE clinical.consent (
 	CONSTRAINT ck_consent_active_has_date CHECK (status <> 'active' OR date_time IS NOT NULL), 
 	CONSTRAINT ck_consent_period_order CHECK (provision_period_end IS NULL OR provision_period_start IS NULL OR provision_period_end >= provision_period_start), 
 	CONSTRAINT ck_consent_active_has_method CHECK (status <> 'active' OR ext_signature_method IS NOT NULL), 
+	CONSTRAINT ck_consent_visit_for_recording_only CHECK (ext_encounter_id IS NULL OR ext_kind = 'ambient-recording'), 
 	CONSTRAINT ck_consent_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
 	CONSTRAINT ck_consent_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
 	CONSTRAINT fk_consent_scope_system_code_system FOREIGN KEY(scope_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
@@ -9217,6 +9219,12 @@ ALTER TABLE clinical.consent ADD CONSTRAINT fk_consent_ai_suggestion_id_ai_sugge
 ALTER TABLE clinical.consent ADD CONSTRAINT fk_consent_ai_suggestion_id_same_patient FOREIGN KEY(patient_id, ai_suggestion_id) REFERENCES admin.ai_suggestion (patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE clinical.consent ADD CONSTRAINT fk_consent_ai_suggestion_id_tenant FOREIGN KEY(tenant_id, ai_suggestion_id) REFERENCES admin.ai_suggestion (tenant_id, id);
+
+ALTER TABLE clinical.consent ADD CONSTRAINT fk_consent_ext_encounter_id_encounter FOREIGN KEY(ext_encounter_id) REFERENCES clinical.encounter (id);
+
+ALTER TABLE clinical.consent ADD CONSTRAINT fk_consent_ext_encounter_id_same_patient FOREIGN KEY(patient_id, ext_encounter_id) REFERENCES clinical.encounter (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE clinical.consent ADD CONSTRAINT fk_consent_ext_encounter_id_tenant FOREIGN KEY(tenant_id, ext_encounter_id) REFERENCES clinical.encounter (tenant_id, id);
 
 ALTER TABLE clinical.consent ADD CONSTRAINT fk_consent_ext_grantor_related_person_id_same_patient FOREIGN KEY(patient_id, ext_grantor_related_person_id) REFERENCES clinical.related_person (patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 

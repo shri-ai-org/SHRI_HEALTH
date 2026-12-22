@@ -32,6 +32,12 @@ export async function loadFlowsheetVisit(appointmentId: string): Promise<{ encou
   if (appt.status !== 200) throw new Error('The visit could not be read.')
   const encounterId = appt.data.encounterId
   if (!encounterId) throw new Error('This visit is not checked in yet.')
+  return loadFlowsheetVisitOf(encounterId)
+}
+
+/** The same, straight from the visit: the neuro checks worklist has no appointment for a visit
+ *  under observation (#758). */
+export async function loadFlowsheetVisitOf(encounterId: string): Promise<{ encounterId: string; skewMs: number }> {
   const checks = (await getNeuroChecks(encounterId)).data as NeuroChecks
   return { encounterId, skewMs: Date.parse(checks.serverTime) - Date.now() }
 }

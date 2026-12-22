@@ -73,7 +73,7 @@ from app.modules.practice_setup.repository import SqlSetupRepository
 from app.modules.scheduling import service as scheduling_service
 from app.modules.scheduling.reference import reference as scheduling_reference
 
-from . import ambient, assistant, care_gap_reader, follow_up_plan, rule_lines
+from . import ambient, assistant, care_gap_reader, follow_up_plan, labels, rule_lines
 from . import chart_answers as answers
 from . import chart_context as chart_lines
 from . import chart_summaries as summaries
@@ -194,12 +194,20 @@ def encounters() -> rules.Encounters:
     return _readable
 
 
+#: Sensitivity labels (D86): what every chart reader below leaves out of the AI's context.
+_GATE = labels.SensitivityGate()
+
+
 def chart_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
                  ) -> chart_lines.ChartReader:
     """What a draft may know of the chart, read through each module's own service as the
-    clinician (chart_context.py): a part is read only with its read permission."""
+    clinician (chart_context.py): a part is read only with its read permission. Nothing with a
+    sensitivity label, and nothing of a restricted chart, is read (labels.py)."""
     async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID, encounter_id: UUID
                    ) -> chart_lines.ChartContext:
+        parts = ("allergies:read", "medications:read", "encounters:read")
+        if not any(user.can(p) for p in parts) or await _GATE.chart_closed(db, patient_id):
+            return chart_lines.ChartContext()   # nothing to read, or a restricted chart
         allergies: tuple[list[str], list[Any]] = ([], [])
         medications: tuple[list[str], list[Any]] = ([], [])
         diagnoses: tuple[list[str], list[Any]] = ([], [])
@@ -207,16 +215,17 @@ def chart_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
             found, _ = await history_service.list_allergies(
                 db, SqlAllergyRepository(), check, user, patient_id,
                 include_entered_in_error=False, limit=chart_lines.LIMIT, cursor=None)
-            allergies = chart_lines.allergy_lines(found)
+            allergies = await _GATE.keep_pairs(db, chart_lines.allergy_lines(found))
         if user.can("medications:read"):
             listed = await medications_service.list_medications(
                 db, SqlMedicationRepository(), check, user, patient_id, status="active",
                 limit=chart_lines.LIMIT, cursor=None)
-            medications = chart_lines.medication_lines(listed.items)
+            medications = await _GATE.keep_pairs(db, chart_lines.medication_lines(listed.items))
         if user.can("encounters:read"):
             visit = await encounters_service.get(db, SqlEncounterRepository(), check, user,
                                                  encounter_id)
-            diagnoses = chart_lines.diagnosis_lines(visit.value.diagnoses)
+            diagnoses = await _GATE.keep_pairs(
+                db, chart_lines.diagnosis_lines(visit.value.diagnoses))
         return chart_lines.ChartContext(
             allergies=tuple(allergies[0]), medications=tuple(medications[0]),
             diagnoses=tuple(diagnoses[0]),
@@ -245,6 +254,10 @@ def _day(moment: datetime | None, time_zone: str | None) -> str:
     return (moment.astimezone(ZoneInfo(time_zone)) if time_zone else moment).date().isoformat()
 
 
+def _cited(line: summary_lines.ChartLine) -> SourceRef:
+    return line.source
+
+
 def summary_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
                    ) -> summaries.SummaryReader:
     """The chart a summary may use, read as the clinician through each module's own service
@@ -254,6 +267,8 @@ def summary_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
     the abnormal ones of the last year, each citing its Observation)."""
     async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID
                    ) -> summary_lines.SummaryChart:
+        if await _GATE.chart_closed(db, patient_id):
+            return summary_lines.SummaryChart(unavailable=(labels.CLOSED,))
         lines: list[summary_lines.ChartLine] = []
         unavailable = ["imaging reports (not in this summary)"]
         if user.can("problems:read"):
@@ -313,7 +328,8 @@ def summary_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
                       for name, source in zip(names, sources, strict=True)]
         else:
             unavailable.append("lab results (no permission)")
-        return summary_lines.SummaryChart(lines=tuple(lines), unavailable=tuple(unavailable))
+        kept = await _GATE.keep(db, lines, _cited)
+        return summary_lines.SummaryChart(lines=tuple(kept), unavailable=tuple(unavailable))
 
     return read
 
@@ -357,6 +373,9 @@ def differential_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
         found = await encounters_service.get(db, SqlEncounterRepository(), check, user,
                                              encounter_id)
         visit = found.value
+        if await _GATE.chart_closed(db, visit.patient_id):
+            return ddx.VisitChart(patient_id=visit.patient_id, visit=(),
+                                  chart=summary_lines.SummaryChart(unavailable=(labels.CLOSED,)))
         here = SourceRef("Encounter", visit.id)
         lines = [summary_lines.ChartLine(f"Reason for visit: {r}", here, "Reason for visit")
                  for r in (chart_lines.label(c) for c in visit.reasons or []) if r]
@@ -392,7 +411,8 @@ def differential_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
                     lines.append(summary_lines.ChartLine(
                         f"Note, {section.title}: {text[:1500]}",
                         SourceRef("Composition", note.id), f"{note.title}, {section.title}"))
-        return ddx.VisitChart(patient_id=visit.patient_id, visit=tuple(lines),
+        return ddx.VisitChart(patient_id=visit.patient_id,
+                              visit=tuple(await _GATE.keep(db, lines, _cited)),
                               chart=await chart(db, user, visit.patient_id))
 
     return read
@@ -408,6 +428,9 @@ def trend_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]) -> tr
                                               encounter_id)).value
         entries = await flowsheets_service.verified_totals(
             db, SqlFlowsheetRepository(), visit.patient_id, encounter_id, trends.MAX_ENTRIES)
+        if await _GATE.chart_closed(db, visit.patient_id):
+            entries = []
+        entries = await _GATE.keep(db, entries, lambda e: SourceRef("Observation", e.id))
         return trends.Trend(visit.patient_id, visit.time_zone, tuple(
             trends.VerifiedTotal(e.id, e.flowsheet, e.total, e.effective_at) for e in entries))
 
@@ -420,6 +443,9 @@ def visit_of(check: Annotated[rules.ChartCheck, Depends(chart_check)]) -> summar
                    ) -> tuple[UUID, str | None]:
         found = await encounters_service.get(db, SqlEncounterRepository(), check, user,
                                              encounter_id)
+        if (await _GATE.chart_closed(db, found.value.patient_id)
+                or await _GATE.labelled(db, [SourceRef("Encounter", encounter_id)])):
+            return found.value.patient_id, None
         reasons = [chart_lines.label(r) for r in found.value.reasons or []]
         return found.value.patient_id, "; ".join(r for r in reasons if r) or None
 
@@ -433,10 +459,13 @@ def schedule_reader() -> summaries.SummaryReader:
                    ) -> summary_lines.SummaryChart:
         if not user.can("appointments:read"):
             return summary_lines.SummaryChart(unavailable=("appointments (no permission)",))
+        if await _GATE.chart_closed(db, patient_id):
+            return summary_lines.SummaryChart(unavailable=(labels.CLOSED,))
         found, _, _ = await scheduling_service.patient_history(
             db, scheduling_reference(), user, patient_id, date_from=None, date_to=None,
             limit=20, offset=0)
-        return summary_lines.SummaryChart(lines=tuple(answers.schedule_lines(found)),
+        kept = await _GATE.keep(db, list(answers.schedule_lines(found)), _cited)
+        return summary_lines.SummaryChart(lines=tuple(kept),
                                           unavailable=("clinical records (scheduling only)",))
 
     return read
@@ -478,14 +507,20 @@ def lab_series_reader() -> answers.LabSeriesReader:
     so the answer names it as unavailable instead of drawing an empty chart."""
     async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID, code: str
                    ) -> LabTrend | None:
-        if not user.can("results:read"):
+        if not user.can("results:read") or await _GATE.chart_closed(db, patient_id):
             return None
         series = await db_timeline.lab_series(db, patient_id, code, user=user)
+        hidden = await _GATE.labelled(db, [
+            *(SourceRef("Observation", p.observation_id) for p in series.points),
+            *(SourceRef("DiagnosticReport", p.report_id) for p in series.points
+              if p.report_id is not None)])
         points = [LabTrendPoint(
             observation_id=p.observation_id, effective_at=p.date, value=value,
             unit=(p.unit or "")[:32], interpretation=(p.flag or None) and p.flag[:8],
             reference_range=_trend_range(p), report_id=p.report_id)
-            for p in series.points if (value := _trend_value(p)) is not None]
+            for p in series.points if (value := _trend_value(p)) is not None
+            and ("Observation", p.observation_id) not in hidden
+            and ("DiagnosticReport", p.report_id) not in hidden]
         if not points:
             return None
         return LabTrend(lab_code=code, display=(series.display or code)[:200],
@@ -494,6 +529,50 @@ def lab_series_reader() -> answers.LabSeriesReader:
 
 
 LabSeries = Annotated[answers.LabSeriesReader, Depends(lab_series_reader)]
+
+
+async def _unlabelled_gaps(db: AsyncSession, found: rule_lines.CareGapList
+                           ) -> rule_lines.CareGapList:
+    """The care gaps, without any that rests on a labelled record (its evidence or its
+    population's), before a line is built from them (labels.py); ``partial`` says so."""
+    def rests_on(g: rule_lines.CareGap) -> list[SourceRef]:
+        return [SourceRef(r.resource_type, r.resource_id)
+                for r in (*g.evidence, *g.population_evidence)]
+    hidden = await _GATE.labelled(db, (r for g in found.gaps for r in rests_on(g)))
+    kept = tuple(g for g in found.gaps
+                 if not any((r.resource_type, r.resource_id) in hidden for r in rests_on(g)))
+    return found.model_copy(update={"gaps": kept,
+                                    "partial": found.partial or len(kept) < len(found.gaps)})
+
+
+async def _unlabelled_alerts(db: AsyncSession, found: rule_lines.MedicationRuleAlertList
+                             ) -> rule_lines.MedicationRuleAlertList:
+    """The medication rules' results, without an alert or a rule run that read a labelled
+    record (its medication, its lab, any input), before a line is built (labels.py)."""
+    def alert_refs(a: rule_lines.MedicationRuleAlert) -> list[SourceRef]:
+        return [SourceRef("MedicationRequest", a.medication_id),
+                *([SourceRef("Observation", a.observation_id)]
+                  if a.observation_id is not None else [])]
+
+    def run_refs(e: rule_lines.MedicationRuleEvaluation) -> list[SourceRef]:
+        return [SourceRef(i.resource_type, i.resource_id) for i in e.inputs]
+
+    runs = found.evaluated or ()
+    hidden = await _GATE.labelled(db, [*(r for a in found.alerts for r in alert_refs(a)),
+                                       *(r for e in runs for r in run_refs(e))])
+
+    def clear(refs: list[SourceRef]) -> bool:
+        return not any((r.resource_type, r.resource_id) in hidden for r in refs)
+    kept_runs = tuple(e for e in runs if clear(run_refs(e)))
+    # An alert goes with its rule's run: a run that read a labelled record (an earlier lab the
+    # alert doesn't name, say) takes its alert with it.
+    dropped = {e.rule_id for e in runs} - {e.rule_id for e in kept_runs}
+    alerts = tuple(a for a in found.alerts
+                   if a.rule_id not in dropped and clear(alert_refs(a)))
+    removed = len(alerts) < len(found.alerts) or len(kept_runs) < len(runs)
+    return found.model_copy(update={
+        "alerts": alerts, "partial": found.partial or removed,
+        "evaluated": kept_runs if found.evaluated is not None else None})
 
 
 def rules_reader() -> rule_lines.RulesReader:
@@ -505,12 +584,36 @@ def rules_reader() -> rule_lines.RulesReader:
     with the chart check, each rule's own read permissions and `partial`; `problems:read` is
     checked by the reader."""
     async def medication_alerts(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> Any:
-        return await medication_alerts_service.list_medication_alerts(
-            db, SqlMedicationRepository(), core_access.ensure_chart_access,
-            medication_alerts_service.read_labs, user, patient_id)
-    return rule_lines.reader(care_gaps=care_gap_reader.list_care_gaps,
+        found = rule_lines.shape(rule_lines.MedicationRuleAlertList,
+                                 await medication_alerts_service.list_medication_alerts(
+                                     db, SqlMedicationRepository(),
+                                     core_access.ensure_chart_access,
+                                     medication_alerts_service.read_labs, user, patient_id))
+        return await _unlabelled_alerts(db, found)
+
+    async def care_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> Any:
+        found = rule_lines.shape(rule_lines.CareGapList,
+                                 await care_gap_reader.list_care_gaps(db, user, patient_id))
+        return await _unlabelled_gaps(db, found)
+
+    read = rule_lines.reader(care_gaps=care_gaps,
                              medication_alerts=medication_alerts,
                              medication_rules=tuple(medication_rules.RULE_INPUTS))
+
+    async def gated(db: AsyncSession, user: CurrentUser, patient_id: UUID, intent: str
+                    ) -> answers.RuleLines:
+        """The rules' lines without any that cite a labelled record, or any of a restricted
+        chart (labels.py): the AI explains them, so it never sees those."""
+        if await _GATE.chart_closed(db, patient_id):
+            return answers.RuleLines(unavailable=(labels.CLOSED,))
+        found = await read(db, user, patient_id, intent)
+        rows = list(zip(found.lines, found.rule_ids, found.due_dates(), strict=True))
+        kept = await _GATE.keep(db, rows, lambda r: r[0].source)
+        return answers.RuleLines(lines=tuple(r[0] for r in kept),
+                                 rule_ids=tuple(r[1] for r in kept),
+                                 unavailable=found.unavailable,
+                                 due=tuple(r[2] for r in kept) if found.due else ())
+    return gated
 
 
 RulesRead = Annotated[rule_lines.RulesReader, Depends(rules_reader)]
@@ -533,6 +636,9 @@ def plan_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)],
 
     async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID,
                    encounter_id: UUID | None) -> follow_up_plan.PlanFacts:
+        if await _GATE.chart_closed(db, patient_id):
+            return follow_up_plan.PlanFacts(visit_day=None, appointments=(), supplies=(),
+                                            lab=None, unavailable=(labels.CLOSED,))
         unavailable: list[str] = []
         visit_day: date | None = None
         if encounter_id is not None:
@@ -577,6 +683,10 @@ def plan_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)],
         lab = await trend(db, user, patient_id, answers.HBA1C)
         if lab is None and not user.can("results:read"):
             unavailable.append("lab values (no permission)")
+        upcoming = await _GATE.keep(db, upcoming,
+                                    lambda u: SourceRef("Appointment", u.appointment_id))
+        supplies = await _GATE.keep(db, supplies,
+                                    lambda s: SourceRef("MedicationRequest", s.medication_id))
         return follow_up_plan.PlanFacts(visit_day=visit_day, appointments=tuple(upcoming),
                                         supplies=tuple(supplies), lab=lab,
                                         unavailable=tuple(unavailable))
