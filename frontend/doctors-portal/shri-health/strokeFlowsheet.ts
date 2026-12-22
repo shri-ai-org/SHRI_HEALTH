@@ -58,7 +58,7 @@ export function useNeuroChecks(encounterId: string): NeuroChecks & { skewMs: num
   })
 }
 
-/** Read the checks again on the next render (after a save, or the flowsheet-updated event). */
+/** Read the checks again on the next render (after a save, or a flowsheet event on the stream). */
 export function refreshNeuroChecks(encounterId: string): void {
   forget(keyOf(encounterId))
 }
@@ -222,6 +222,9 @@ export async function acknowledgeWarning(encounterId: string, warningId: string)
  * entry. While the stream is down, the neuro checks are read every 15 seconds, and the entries are
  * read again only when `entriesChangedAt` moves (#85, 7759991689).
  */
+/** The flowsheet events on the stream (EVENTS.md rows 108–110, `flowsheets_service._announce`). */
+export const FLOWSHEET_EVENTS = ['flowsheet.entry-saved', 'flowsheet.entry-verified', 'flowsheet.updated'] as const
+
 export function watchFlowsheet(encounterId: string, patientId: string, onChange: () => void): () => void {
   const changed = () => {
     refreshNeuroChecks(encounterId)
@@ -250,7 +253,17 @@ export function watchFlowsheet(encounterId: string, patientId: string, onChange:
   }
   const source = typeof EventSource !== 'undefined' ? new EventSource(`${API_BASE}/events/stream`) : null
   if (source) {
-    source.addEventListener('encounter.flowsheet-updated', changed)
+    // The events the backend sends (EVENTS.md rows 108–110); one that names another visit is ignored.
+    const mine = (e: Event) => {
+      try {
+        const data = JSON.parse((e as MessageEvent<string>).data) as { encounterId?: string }
+        if (data.encounterId && data.encounterId !== encounterId) return
+      } catch {
+        // No body to read: refresh to be safe.
+      }
+      changed()
+    }
+    for (const name of FLOWSHEET_EVENTS) source.addEventListener(name, mine)
     source.addEventListener('stream.reset', changed)
     source.onopen = up
     source.onerror = down

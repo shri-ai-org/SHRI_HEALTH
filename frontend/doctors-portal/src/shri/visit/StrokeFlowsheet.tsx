@@ -641,9 +641,13 @@ function AiSummary({ encounterId }: { encounterId: string }) {
             <p className="text-[14px] text-sh-text-2">Not enough verified checks for a summary yet.</p>
           ) : (
             state.summary.statements.map((st, i) => (
-              <p key={i} className="text-[14px] text-sh-text">
-                {st.text}
-              </p>
+              <div key={i} className="flex flex-col gap-[2px]">
+                <p className="text-[14px] text-sh-text">{st.text}</p>
+                {/* D127 rule 2: each statement shows the verified readings it rests on, with their times. */}
+                <p className="text-[12px] tabular-nums text-sh-text-2">
+                  Based on {st.readings.map((r) => `${r.total} at ${clinicTime(r.effectiveAt)}`).join(', ')}
+                </p>
+              </div>
             ))
           )}
         </div>

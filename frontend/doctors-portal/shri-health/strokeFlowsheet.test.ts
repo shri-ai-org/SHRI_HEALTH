@@ -404,15 +404,33 @@ describe('acknowledging warnings, the live fallback and the AI summary (part C)'
     stop()
   })
 
+  it('while the stream is up, the three flowsheet events for this visit refresh the panel; another visit’s are ignored', async () => {
+    const listeners: Record<string, (e: Event) => void> = {}
+    class FakeSource { onopen: (() => void) | null = null; onerror: (() => void) | null = null; addEventListener(n: string, f: (e: Event) => void) { listeners[n] = f } close() {} }
+    vi.stubGlobal('EventSource', FakeSource)
+    const onChange = vi.fn()
+    const stop = watchFlowsheet('e-live', PATIENT, onChange)
+    const send = (name: string, encounterId: string) => listeners[name]!({ data: JSON.stringify({ encounterId }) } as unknown as Event)
+    send('flowsheet.entry-saved', 'e-live')
+    send('flowsheet.entry-verified', 'e-live')
+    send('flowsheet.updated', 'e-live')
+    send('flowsheet.updated', 'e-other')
+    expect(onChange).toHaveBeenCalledTimes(3)
+    expect(listeners['encounter.flowsheet-updated']).toBeUndefined()
+    stop()
+    vi.unstubAllGlobals()
+  })
+
   it('the AI summary is the backend’s, for MD and APP only, and hidden where AI is off', async () => {
     api.createFlowsheetSummary.mockResolvedValueOnce({ status: 202, data: { id: 'op1', status: 'succeeded', result: { type: 'FlowsheetSummary', id: 's1' } } })
-    api.getFlowsheetSummary.mockResolvedValue({ status: 200, data: { id: 's1', statements: [{ text: 'NIHSS 7 at 17:36, up from 3 at 16:41.', readings: [] }], insufficientEvidence: false, aiGenerated: true, label: 'AI summary — research use only' } })
+    api.getFlowsheetSummary.mockResolvedValue({ status: 200, data: { id: 's1', statements: [{ text: 'NIHSS 7 at 17:36, up from 3 at 16:41.', readings: [{ entryId: 'fe1', total: 3, effectiveAt: '2026-12-21T00:41:00Z', verification: 'verified' }, { entryId: 'fe2', total: 7, effectiveAt: '2026-12-21T01:36:00Z', verification: 'verified' }] }], insufficientEvidence: false, aiGenerated: true, label: 'AI summary — research use only' } })
     await show(visit(), DOCTOR)
     await tap('Summarize the trend')
     await settle()
     const card = screen.getByRole('region', { name: 'AI summary' })
     expect(card.textContent).toContain('AI summary — research use only')
     expect(card.textContent).toContain('NIHSS 7 at 17:36, up from 3 at 16:41.')
+    expect(card.textContent).toMatch(/Based on 3 at .+, 7 at /)
     cleanup()
     api.createFlowsheetSummary.mockRejectedValueOnce(new ApiError({ type: 'about:blank', title: 'x', status: 409, code: 'feature-disabled' } as never, new Headers()))
     await show(visit(), DOCTOR)
