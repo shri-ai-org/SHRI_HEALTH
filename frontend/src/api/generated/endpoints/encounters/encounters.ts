@@ -2224,7 +2224,7 @@ export const getCreateNoteUrl = (encounterId: Id,) => {
 }
 
 /**
- * Starts a draft note (`preliminary`) on the encounter, from a template or a note type (inventory #75; FRS FR-ENC-01, FR-ENC-04). The template's sections are copied in. The encounter moves to `in-progress` if it was `arrived` or `triaged`. AI drafts are created through `POST /ai/note-drafts` (batch 7), through the same notes service.
+ * Starts a draft note (`preliminary`) on the encounter, from a template or a note type (inventory #75; FRS FR-ENC-01, FR-ENC-04). The template's sections are copied in. The encounter moves to `in-progress` if it was `arrived` or `triaged`. AI drafts are created through `POST /ai/note-drafts` (batch 7), through the same notes service. With `prefillFromChart` (#635 W14, the smart H&P) the template's history sections start from the chart, by fixed rules and never AI: past medical history (11348-0) from the problem list and surgical history, family history (10157-6), social history (29762-2), medications (10160-0) from the active medication list and allergies (10155-0 or 48765-2) from the active allergies, one line per record. Each part is read through its own module, only with its read permission and under the chart rules (D37, D138); a part the clinician may not read, or with nothing recorded, leaves its section as the template has it. Entered-in-error records are never used. A filled section is `entrySource: imported` and stays ordinary draft text for the clinician to edit; nothing needs an AI decision.
  * @summary Start a note
  */
 export const createNote = async (encounterId: Id,
