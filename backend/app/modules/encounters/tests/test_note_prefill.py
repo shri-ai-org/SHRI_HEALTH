@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from types import SimpleNamespace as NS
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -80,6 +80,18 @@ def test_a_part_not_read_or_empty_fills_nothing() -> None:
     assert section_texts(ChartParts(problems=[], allergies=[REFUTED], medications=[STOPPED])) == {}
     assert section_texts(ChartParts(surgeries=[APPENDIX])) == {
         "11348-0": "Surgery: Appendectomy, 2010"}
+
+
+def test_labelled_records_are_left_out() -> None:
+    a, b = NS(id=uuid4(), **vars(DIABETES)), NS(id=uuid4(), **vars(PENICILLIN))
+    c = NS(id=uuid4(), **vars(METFORMIN))
+    parts = ChartParts(problems=[a], allergies=[b], medications=[c])
+    assert set(note_prefill.ids(parts)) == {a.id, b.id, c.id}
+    kept = note_prefill.without(parts, {a.id, c.id})
+    assert kept.problems == [] and kept.allergies == [b] and kept.medications == []
+    assert kept.family is None and note_prefill.without(parts, set()) is parts
+    assert section_texts(kept) == {"48765-2": "Penicillin G: Hives (high criticality)",
+                                   "10155-0": "Penicillin G: Hives (high criticality)"}
 
 
 HP_SECTIONS = ((1, "10154-3", "Chief complaint", None),

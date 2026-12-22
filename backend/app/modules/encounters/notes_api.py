@@ -70,8 +70,11 @@ def template_reader() -> nservice.Template:
 def chart_history(check: Check) -> note_prefill.ChartHistory:
     """The smart H&P's chart parts (#635 W14), each read through its own module's service as the
     clinician: only with its read permission, under the same facility and restricted-chart rules
-    as the clinician's own screens (D37, D138), entered-in-error records left out."""
+    as the clinician's own screens (D37, D138), entered-in-error records left out. A record with
+    a label that keeps it off the timeline (PSY, D86) is left out too: copied into a note's text,
+    it would lose its label."""
     history = SqlHistoryRepository()
+    notes = SqlNoteRepository()
 
     async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID
                    ) -> note_prefill.ChartParts:
@@ -93,12 +96,13 @@ def chart_history(check: Check) -> note_prefill.ChartHistory:
             medications = (await medications_service.list_medications(
                 db, SqlMedicationRepository(), check, user, patient_id, status="active",
                 limit=note_prefill.LIMIT, cursor=None)).items
-        return note_prefill.ChartParts(
+        parts = note_prefill.ChartParts(
             problems=await part("problems:read", history.problems),
             surgeries=await part("surgical-history:read", history.surgical_history),
             family=await part("family-history:read", history.family_history),
             social=await part("social-history:read", history.social_history),
             medications=medications, allergies=allergies)
+        return note_prefill.without(parts, await notes.labelled(db, note_prefill.ids(parts)))
 
     return read
 

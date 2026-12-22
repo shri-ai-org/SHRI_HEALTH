@@ -580,6 +580,13 @@ def test_a_smart_h_and_p_starts_from_the_chart(client: Any, practice: Practice) 
             "system": "http://snomed.info/sct", "code": "247472004", "display": "Hives"}]}]}]},
         headers={"Idempotency-Key": str(uuid.uuid4())})
     assert added.status_code == 201, added.text
+    labelled = client("ma").post(f"{API}/patients/{patient}/allergies", json={
+        "code": {"text": "Latex (synthetic)"}, "type": "allergy", "categories": ["environment"]},
+        headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert labelled.status_code == 201, labelled.text
+    # A record labelled to stay off the timeline (D86) never reaches a note's text.
+    _sql(practice, "UPDATE clinical.allergy_intolerance SET meta_security = ARRAY['PSY'] "
+         "WHERE id = :id", id=uuid.UUID(labelled.json()["id"]))
     template = uuid.uuid4()
     _sql(practice, "INSERT INTO admin.note_template (id, tenant_id, code, version, name, "
          "note_type_loinc, is_active) VALUES (:id, :t, :code, 1, 'New patient visit (synthetic)', "
@@ -596,6 +603,7 @@ def test_a_smart_h_and_p_starts_from_the_chart(client: Any, practice: Practice) 
     sections = {s["code"]: s for s in created.json()["sections"]}
     assert "Penicillin G: Hives (high criticality)" in sections["48765-2"]["text"].split("\n")
     assert sections["48765-2"]["entrySource"] == "imported"
+    assert "Latex" not in sections["48765-2"]["text"]
     assert sections["10154-3"]["text"] == "" and sections["10154-3"]["entrySource"] == "clinician"
     read = client("md").get(f"{API}/notes/{created.json()['id']}").json()
     assert {s["code"]: s["entrySource"] for s in read["sections"]}["48765-2"] == "imported"

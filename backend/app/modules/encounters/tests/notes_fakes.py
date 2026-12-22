@@ -236,6 +236,9 @@ class FakeNoteRepository:
         imported.setdefault(note_id, set()).update(codes)
         return len(codes)
 
+    async def labelled(self, db: Any, ids: Sequence[UUID]) -> set[UUID]:
+        return set(getattr(self.world, "labelled", set())) & set(ids)
+
 
 class FakeClinicalStore(FakeStore):
     """FakeStore plus the diagnosis, note and encounter-status helpers."""

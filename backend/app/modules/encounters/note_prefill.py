@@ -11,7 +11,8 @@ chart already holds, **by fixed rules, never AI**, one line per record:
 Each part is read through its own module's service as the clinician (``ChartHistory``, built in
 ``notes_api``), only with its read permission and under the chart rules (D37, D138); a part the
 clinician may not read, or with nothing recorded, leaves its section as the template has it.
-Entered-in-error, refuted and inactive entries are never used. Only sections whose template text is
+Entered-in-error, refuted and inactive entries are never used, nor a record labelled to stay off
+the timeline (PSY, D86), whose label a note's text would lose. Only sections whose template text is
 empty are filled, and a filled section is stored ``imported``: ordinary draft text that the
 clinician edits and signs. Nothing here logs.
 """
@@ -184,6 +185,23 @@ def section_texts(parts: ChartParts) -> dict[str, str]:
         for code in ALLERGIES:
             texts[code] = allergy_lines(parts.allergies)
     return {code: "\n".join(lines) for code, lines in texts.items() if lines}
+
+
+_PARTS = ("problems", "surgeries", "family", "social", "medications", "allergies")
+
+
+def ids(parts: ChartParts) -> list[UUID]:
+    """Every record read, for the label check."""
+    return [r.id for name in _PARTS for r in getattr(parts, name) or ()]
+
+
+def without(parts: ChartParts, hidden: set[UUID]) -> ChartParts:
+    """The parts without the records whose labels keep them out of a note's text."""
+    if not hidden:
+        return parts
+    kept = {name: [r for r in found if r.id not in hidden]
+            for name in _PARTS if (found := getattr(parts, name)) is not None}
+    return ChartParts(**kept)
 
 
 def wanted(section_codes: Sequence[str]) -> bool:
