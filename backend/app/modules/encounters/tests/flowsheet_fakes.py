@@ -16,7 +16,14 @@ from app.db.fhir_store import InvalidTransition, Reason, StaleVersion, Written
 from app.modules.patients.schemas import StaffRef
 
 from .. import flowsheets_schemas as fs
-from ..flowsheets_repository import Activity, DueOrder, EntryHead, StoredWarning, WarnedReading
+from ..flowsheets_repository import (
+    Activity,
+    DueOrder,
+    EntryHead,
+    StoredWarning,
+    WarnedReading,
+    WorklistVisit,
+)
 from ..flowsheets_rules import (
     SCALES,
     Deterioration,
@@ -58,6 +65,8 @@ class Sheet:
     user: CurrentUser | None = None
     ended: datetime | None = None
     entries: dict[UUID, Entry] = field(default_factory=dict)
+    worklist: list[WorklistVisit] = field(default_factory=list)  # what the worklist query finds
+    visit_orders: dict[UUID, list[DueOrder]] = field(default_factory=dict)  # per visit, if set
     orders: list[DueOrder] = field(default_factory=list)
     warnings: list[StoredWarning] = field(default_factory=list)
     warning_visits: dict[UUID, UUID] = field(default_factory=dict)
@@ -137,7 +146,13 @@ class FakeFlowsheets:
                             default=None), self.sheet.now)
 
     async def orders(self, db: Any, encounter_id: UUID) -> list[DueOrder]:
+        if encounter_id in self.sheet.visit_orders:
+            return list(reversed(self.sheet.visit_orders[encounter_id]))
         return list(reversed(self.sheet.orders))
+
+    async def worklist(self, db: Any, facility_ids: Sequence[UUID], since: datetime
+                       ) -> list[WorklistVisit]:
+        return [v for v in self.sheet.worklist if v.head.facility_id in facility_ids]
 
     async def stored_warnings(self, db: Any, encounter_id: UUID) -> list[StoredWarning]:
         def fresh(r: WarnedReading) -> WarnedReading:

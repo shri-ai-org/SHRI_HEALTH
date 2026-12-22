@@ -27,6 +27,7 @@ from .api import (
     EncounterId,
     IfMatch,
     Limit,
+    Openable,
     PatientId,
     Repo,
     _now,
@@ -141,6 +142,19 @@ async def get_neuro_checks(
 ) -> fs.NeuroChecks:
     return await fservice.neuro_checks(db, repo, frepo, check, user, encounter_id, limits,
                                        _named(request, audit))
+
+
+@router.get("/neuro-checks", operation_id="listNeuroCheckWorklist",
+            response_model=fs.NeuroCheckWorklist, response_model_exclude_none=True)
+async def list_neuro_check_worklist(
+    user: Annotated[CurrentUser, Depends(require("vitals:read"))],
+    request: Request, db: DB, frepo: FRepo, openable: Openable, limits: Points, audit: Audit,
+    facility_id: Annotated[UUID | None, Query(alias="facilityId")] = None,
+    limit: Limit = 100, cursor: Cursor = None,
+) -> fs.NeuroCheckWorklist:
+    """Every patient listed is audited (x-audit patient: result)."""
+    return await fservice.worklist(db, frepo, openable, user, facility_id, limit, cursor, limits,
+                                   _now(), lambda ids: audit(request, ids))
 
 
 @router.post(ENCOUNTER + "/neuro-checks", operation_id="setNeuroChecks",

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.fhir_store import OBSERVATION_REPLACES
@@ -19,6 +19,7 @@ from app.db.neuro_warnings import RULE_CODES, neuro_warnings
 from ..patients.schemas import StaffRef
 from . import flowsheets_schemas as fs
 from .flowsheets_rules import SCALES, Kind, Reading, Rule, not_comparable, unsettled
+from .repository import EncounterHead
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,21 @@ class StoredWarning:
         return self.rule, self.best.entry_id, self.latest.entry_id
 
 
+#: The most visits the worklist reads at once; a clinic day has far fewer open stroke visits.
+WORKLIST_CAP = 500
+
+
+@dataclass(frozen=True)
+class WorklistVisit:
+    """An open visit for the neuro checks worklist, with what one query can say about it."""
+    head: EncounterHead
+    patient_name: str
+    room_name: str | None
+    nihss: fs.FlowsheetReading | None
+    gcs: fs.FlowsheetReading | None
+    pending: int
+
+
 class FlowsheetRepository(Protocol):
     async def period(self, db: AsyncSession, encounter_id: UUID
                      ) -> tuple[datetime, datetime | None]:
@@ -92,6 +108,12 @@ class FlowsheetRepository(Protocol):
         ...
 
     async def head(self, db: AsyncSession, entry_id: UUID) -> EntryHead | None: ...
+
+    async def worklist(self, db: AsyncSession, facility_ids: Sequence[UUID], since: datetime
+                       ) -> list[WorklistVisit]:
+        """The open visits at these facilities (D140: not checked out or closed) with neuro checks
+        ordered, or a NIHSS or GCS entry at or after ``since``; at most WORKLIST_CAP."""
+        ...
 
     async def entries(self, db: AsyncSession, patient_id: UUID, *, kind: Kind | None = None,
                       encounter_id: UUID | None = None, since: datetime | None = None,
@@ -200,6 +222,49 @@ _CORRECTIONS = text(f"""
 SELECT o.id, o.status, {_REPLACED.format(alias="o")} AS corrects
 FROM clinical.observation o WHERE o.encounter_id = :encounter
 {_ASSESSMENT}""")  # noqa: S608 (fixed text only)
+_LATEST = """(SELECT o.id, o.value_quantity_value AS total, o.effective_date_time,
+          o.status = 'preliminary' AS pending
+   FROM clinical.observation o
+   WHERE o.encounter_id = v.id AND o.status <> 'entered-in-error'
+     AND o.code_system = :loinc AND o.code_code = '{code}'
+     AND EXISTS (SELECT 1 FROM clinical.observation_category k
+                  WHERE k.observation_id = o.id AND k.category_code = 'survey')
+   ORDER BY o.effective_date_time DESC, o.created_at DESC LIMIT 1)"""
+_WORKLIST = text(f"""
+WITH v AS (
+  SELECT e.id, e.subject_patient_id, e.ext_facility_id, e.status, e.meta_version_id,
+         e.appointment_id
+  FROM clinical.encounter e
+  LEFT JOIN clinical.appointment a ON a.id = e.appointment_id
+  WHERE e.status IN ('arrived', 'triaged', 'in-progress')
+    AND e.ext_facility_id = ANY(:facilities)
+    AND (a.id IS NULL OR a.status <> 'fulfilled')
+    AND (EXISTS (SELECT 1 FROM clinical.service_request s
+                  WHERE s.encounter_id = e.id AND s.status = 'active'
+                    AND s.ext_repeat_minutes IS NOT NULL AND s.ext_signed_at IS NOT NULL)
+         OR EXISTS (SELECT 1 FROM clinical.observation o
+                     WHERE o.encounter_id = e.id AND o.status <> 'entered-in-error'
+                       AND o.effective_date_time >= :since {_ASSESSMENT}))
+  ORDER BY e.id LIMIT {WORKLIST_CAP}
+)
+SELECT v.*, n.given, n.family,
+       (SELECT l.name FROM clinical.encounter_location x
+          JOIN clinical.location l ON l.id = x.location_id
+         WHERE x.encounter_id = v.id AND x.status = 'active'
+         ORDER BY x.period_start DESC NULLS LAST LIMIT 1) AS room_name,
+       nihss.id AS nihss_id, nihss.total AS nihss_total, nihss.effective_date_time AS nihss_at,
+       nihss.pending AS nihss_pending,
+       gcs.id AS gcs_id, gcs.total AS gcs_total, gcs.effective_date_time AS gcs_at,
+       gcs.pending AS gcs_pending,
+       (SELECT count(*) FROM clinical.observation o
+         WHERE o.encounter_id = v.id AND o.status = 'preliminary' {_ASSESSMENT}) AS pending
+FROM v
+LEFT JOIN LATERAL (SELECT x.given, x.family FROM clinical.human_name x
+                    WHERE x.patient_id = v.subject_patient_id
+                    ORDER BY (x.use = 'official') DESC, x.created_at LIMIT 1) n ON true
+LEFT JOIN LATERAL {_LATEST.format(code="72089-6")} nihss ON true
+LEFT JOIN LATERAL {_LATEST.format(code="9269-2")} gcs ON true
+""")  # noqa: S608 (fixed text only)
 _WARNED = text("SELECT id, value_quantity_value AS total, effective_date_time, verified_at "
                "FROM clinical.observation WHERE id = ANY(:ids)")
 _WARNING_VISIT = text("""
@@ -248,11 +313,37 @@ def _entry(r: Any, who: Mapping[UUID, StaffRef], apart: Collection[UUID]) -> fs.
         status_changed_by=who.get(r["changed_by"]), version=f'"{r["meta_version_id"]}"')
 
 
+def _reading(r: RowMapping, kind: str) -> fs.FlowsheetReading | None:
+    if r[f"{kind}_id"] is None:
+        return None
+    return fs.FlowsheetReading(entry_id=r[f"{kind}_id"], total=int(r[f"{kind}_total"]),
+                               effective_at=r[f"{kind}_at"],
+                               verification="pending" if r[f"{kind}_pending"] else "verified")
+
+
+def _worklist_visit(r: RowMapping) -> WorklistVisit:
+    given = " ".join(r["given"] or [])
+    name = " ".join(f"{given} {r['family'] or ''}".split()) or "Unnamed"
+    return WorklistVisit(
+        head=EncounterHead(id=r["id"], patient_id=r["subject_patient_id"],
+                           facility_id=r["ext_facility_id"], status=r["status"],
+                           version=r["meta_version_id"], appointment_id=r["appointment_id"]),
+        patient_name=name, room_name=r["room_name"], nihss=_reading(r, "nihss"),
+        gcs=_reading(r, "gcs"), pending=int(r["pending"]))
+
+
 class SqlFlowsheetRepository:
     async def period(self, db: AsyncSession, encounter_id: UUID
                      ) -> tuple[datetime, datetime | None]:
         r = (await db.execute(_PERIOD, {"e": encounter_id})).one()
         return r[0], r[1]
+
+    async def worklist(self, db: AsyncSession, facility_ids: Sequence[UUID], since: datetime
+                       ) -> list[WorklistVisit]:
+        rows = (await db.execute(_WORKLIST, {
+            "facilities": list(facility_ids), "since": since, "loinc": systems.LOINC,
+            "codes": list(_KINDS)})).mappings()
+        return [_worklist_visit(r) for r in rows]
 
     async def head(self, db: AsyncSession, entry_id: UUID) -> EntryHead | None:
         r = (await db.execute(_HEAD, {"id": entry_id, "loinc": systems.LOINC,

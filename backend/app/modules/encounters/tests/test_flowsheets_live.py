@@ -264,3 +264,36 @@ def test_an_mas_own_correction_silences_nothing_until_a_nurse_verifies_it(
     assert done.status_code == 200, done.text
     settled, = _checks(client, visit)["warnings"]
     assert settled["id"] == raised["id"] and settled["withdrawnAt"]
+
+
+# The neuro checks worklist (#635 section B item 3, #758): open visits only, D140.
+def _worklist(client: Any, who: str = "ma") -> list[dict[str, Any]]:
+    found = client(who).get(f"{API}/neuro-checks")
+    assert found.status_code == 200, found.text
+    rows: list[dict[str, Any]] = found.json()["items"]
+    return rows
+
+
+def test_the_worklist_follows_the_visit_until_check_out(client: Any, practice: Practice) -> None:
+    appointment = _today_appointment(practice)
+    visit = _check_in(client, appointment, selfPay=True).json()["encounterId"]
+    assert [r["encounterId"] for r in _worklist(client)] == []  # nothing ordered or entered yet
+    _save(client, "ma", visit, nihss(4, _now()))
+    (row,) = _worklist(client)
+    assert row["encounterId"] == visit and row["visitStep"] == "checked-in"
+    assert row["status"] == "not-ordered" and row["pendingVerification"] == 1
+    assert row["lastNihss"]["total"] == 4 and row["lastNihss"]["verification"] == "pending"
+    assert row["patientId"] == str(practice.patients["kaia"]) and row["patientName"]
+    roomed = client("ma").post(f"{API}/appointments/{appointment}/status",
+                               json={"status": "roomed", "roomLocationId": str(practice.room)})
+    assert roomed.status_code == 200, roomed.text
+    ordered = _post(client, "md", f"/encounters/{visit}/neuro-checks", {"intervalMinutes": 30})
+    assert ordered.status_code == 200, ordered.text
+    (row,) = _worklist(client, "rn")
+    assert row["visitStep"] == "roomed" and row["roomName"] == "Exam 1"
+    assert row["intervalMinutes"] == 30 and row["status"] in {"waiting", "late"}
+    assert _worklist(client, "md-b") == []  # another clinic
+    assert client("fd").get(f"{API}/neuro-checks").status_code == 403
+    out = client("fd").post(f"{API}/appointments/{appointment}/check-out")
+    assert out.status_code == 200, out.text
+    assert _worklist(client) == []  # checked out: off the list

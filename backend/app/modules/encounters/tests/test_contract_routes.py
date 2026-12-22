@@ -76,6 +76,7 @@ OVERVIEW = frozenset({"getPatientOverview"})
 FLOWSHEET = frozenset({"listFlowsheetEntries", "recordFlowsheetEntry", "correctFlowsheetEntry",
                        "markFlowsheetEntryEnteredInError", "verifyFlowsheetEntry",
                        "getNeuroChecks", "setNeuroChecks", "stopNeuroChecks",
+                       "listNeuroCheckWorklist",
                        "acknowledgeFlowsheetWarning"})
 FLOWSHEET_PENDING = frozenset(operation for operation, permission in FLOWSHEET_PERMISSIONS.items()
                               if not is_known_permission(permission))
