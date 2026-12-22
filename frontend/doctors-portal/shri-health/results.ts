@@ -19,7 +19,7 @@ const PAGE = 100
 const MAX_PAGES = 5
 
 /** The flag words the record's ClinicalFlag knows (src/shri/record/bits.tsx). */
-const FLAG: Record<NonNullable<LabObservation['interpretation']>, string> = {
+export const FLAG: Record<NonNullable<LabObservation['interpretation']>, string> = {
   N: 'Normal',
   H: '↑ High',
   L: '↓ Low',
@@ -83,7 +83,7 @@ const num = (q?: Quantity) => (q ? String(q.value) : '')
 /** A UCUM unit as people write it: `mL/min/{1.73_m2}` is "mL/min/1.73 m²" (as the patient portal shows it). */
 export const unitText = (unit: string): string => unit.replace(/\{([^}]*)\}/g, '$1').replace(/_m2\b/g, ' m²')
 
-function rangeText(r?: ReferenceRange): string {
+export function rangeText(r?: ReferenceRange): string {
   if (!r) return ''
   const unit = r.low?.unit || r.high?.unit
   const u = unit ? ` ${unitText(unit)}` : ''
