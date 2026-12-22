@@ -29,6 +29,7 @@ from app.db import fhir_store
 
 from . import schemas
 from .matching import Person
+from .typed_search import Candidate
 
 RESTRICTED_LABELS = frozenset({"R", "V"})  # SECURITY_MODEL §5.2
 
@@ -41,7 +42,20 @@ class Versioned[T]:
 
 class PatientRepository(Protocol):
     async def search(self, db: AsyncSession, criteria: schemas.SearchCriteria, *, limit: int,
-                     offset: int) -> list[schemas.PatientSummary]: ...
+                     offset: int, birth_dates: Sequence[date] = ()
+                     ) -> list[schemas.PatientSummary]:
+        """``birth_dates`` is any of these, for a date typed with a two-digit year; it takes the
+        place of ``criteria.birth_date``."""
+        ...
+
+    async def near(self, db: AsyncSession, words: Sequence[str], *, include_inactive: bool
+                   ) -> dict[UUID, Candidate]:
+        """The patients whose names look most like one of ``words``, for typed_search to judge;
+        a few hundred at most."""
+        ...
+
+    async def summaries(self, db: AsyncSession, ids: Sequence[UUID]
+                        ) -> list[schemas.PatientSummary]: ...
 
     async def get_patient(self, db: AsyncSession, patient_id: UUID
                           ) -> Versioned[schemas.Patient]: ...
@@ -83,7 +97,7 @@ class PatientRepository(Protocol):
 _PATIENT = text("""
 SELECT p.id, p.active, p.gender, p.birth_date, p.meta_security, p.meta_version_id, p.created_at,
        p.meta_last_updated, p.ext_birthsex, p.ext_race_text, p.ext_ethnicity_text,
-       p.marital_status_code,
+       p.marital_status_code, p.ext_home_facility_id,
        p.ext_gender_identity_system, p.ext_gender_identity_code, p.ext_gender_identity_display,
        p.ext_gender_identity_text,
        p.ext_sexual_orientation_system, p.ext_sexual_orientation_code,
@@ -147,7 +161,7 @@ _SEARCH = text("""
 SELECT p.id
 FROM clinical.patient p
 WHERE (:include_inactive OR p.active)
-  AND (CAST(:birth_date AS date) IS NULL OR p.birth_date = :birth_date)
+  AND (CAST(:birth_date AS date[]) IS NULL OR p.birth_date = ANY(:birth_date))
   AND (CAST(:family AS text) IS NULL OR EXISTS (
         SELECT 1 FROM clinical.human_name n WHERE n.patient_id = p.id
           AND starts_with(lower(n.family), lower(:family))
@@ -185,6 +199,26 @@ ORDER BY (SELECT lower(n.family) FROM clinical.human_name n WHERE n.patient_id =
            WHERE n.patient_id = p.id ORDER BY (n.use = 'official') DESC, n.id LIMIT 1),
          p.id
 LIMIT :limit OFFSET :offset
+""")
+# The candidates for a near match (#635 W15): the names most like one of the typed words, by
+# pg_trgm. It only narrows the list; typed_search decides. Any name counts, as in _SEARCH.
+_NEAR = text("""
+SELECT p.id, p.birth_date,
+       (SELECT i.value FROM clinical.identifier i WHERE i.patient_id = p.id
+          AND i.type_code = 'MR' ORDER BY i.created_at LIMIT 1) AS mrn,
+       (SELECT jsonb_agg(coalesce(to_jsonb(n.given), '[]') || to_jsonb(coalesce(n.family, '')))
+          FROM clinical.human_name n WHERE n.patient_id = p.id) AS names,
+       (SELECT array_agg(c.value) FROM clinical.contact_point c WHERE c.patient_id = p.id
+          AND c.system IN ('phone', 'sms')) AS phones
+FROM clinical.patient p
+JOIN LATERAL (
+  SELECT max(word_similarity(w.word, lower(part))) AS alike
+  FROM clinical.human_name n
+  CROSS JOIN LATERAL unnest(coalesce(n.given, '{}') || n.family) AS parts(part)
+  CROSS JOIN unnest(CAST(:words AS text[])) AS w(word)
+  WHERE n.patient_id = p.id) found ON found.alike >= 0.2
+WHERE :include_inactive OR p.active
+ORDER BY found.alike DESC, p.id LIMIT 300
 """)
 _POOL = text("""
 SELECT DISTINCT p.id FROM clinical.patient p
@@ -355,6 +389,7 @@ class SqlPatientRepository:
             address=_address(addresses[0]) if addresses else None,
             employer=_employer(employers[0]) if employers else None,
             general_practitioner_id=general_practitioner,
+            home_facility_id=row["ext_home_facility_id"],
             identifiers=identifiers,
             preferred_pharmacy=schemas.PharmacyRef(
                 id=pharmacy.pharmacy_id, name=pharmacy.name,
@@ -369,14 +404,28 @@ class SqlPatientRepository:
         return Versioned(patient, row["meta_version_id"])
 
     async def search(self, db: AsyncSession, criteria: schemas.SearchCriteria, *, limit: int,
-                     offset: int) -> list[schemas.PatientSummary]:
-        ids = list((await db.execute(_SEARCH, {
-            "include_inactive": criteria.include_inactive, "birth_date": criteria.birth_date,
+                     offset: int, birth_dates: Sequence[date] = ()
+                     ) -> list[schemas.PatientSummary]:
+        # :birth_date keeps its name (other callers pass it) but holds a list of dates.
+        born = list(birth_dates) or ([criteria.birth_date] if criteria.birth_date else None)
+        return await self.summaries(db, list((await db.execute(_SEARCH, {
+            "include_inactive": criteria.include_inactive, "birth_date": born,
             "family": criteria.family, "given": criteria.given, "phone": criteria.phone,
             "mrn": criteria.mrn, "dl": criteria.drivers_license_number,
             "member_id": criteria.member_id, "limit": limit, "offset": offset,
             "words": [w.lower() for w in criteria.query.split()] if criteria.query else None,
-        })).scalars())
+        })).scalars()))
+
+    async def near(self, db: AsyncSession, words: Sequence[str], *, include_inactive: bool
+                   ) -> dict[UUID, Candidate]:
+        rows = (await db.execute(_NEAR, {"words": list(words),
+                                         "include_inactive": include_inactive})).all()
+        return {r.id: Candidate(
+            names=tuple(tuple(name) for name in r.names), mrn=r.mrn or "", birth_date=r.birth_date,
+            phones=tuple(e164(p) for p in r.phones or ())) for r in rows}
+
+    async def summaries(self, db: AsyncSession, ids: Sequence[UUID]
+                        ) -> list[schemas.PatientSummary]:
         summaries = []
         for patient_id in ids:
             found = (await self.get_patient(db, patient_id)).value

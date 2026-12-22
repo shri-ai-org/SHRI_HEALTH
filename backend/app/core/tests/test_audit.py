@@ -1,6 +1,8 @@
 """Audit from x-audit without a database: which rows a request produces, and that a failed audit
 write fails the request. The writes themselves are tested in test_audit_postgres.py."""
 
+from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -213,3 +215,39 @@ def test_a_staff_user_never_turns_a_public_form_into_their_own_row() -> None:
     trail.user = DEV_USERS["fd"]  # even if a staff session were somehow present
     (row,) = trail.rows()
     assert (row["actor_type"], row["actor_user_id"]) == ("anonymous", None)
+
+
+def test_a_clinic_wide_booking_names_the_bookers_facilities() -> None:
+    # D138 (1a): the reason carries facility IDs only (no patient data), at most 500 characters.
+    fd = DEV_USERS["fd"]
+    assert audit.booked_by(fd) == ("booked by a user of facilities: "
+                                   + ", ".join(sorted(str(f) for f in fd.facility_ids)))
+    many = replace(fd, facility_ids=frozenset(uuid4() for _ in range(30)))
+    reason = audit.booked_by(many)
+    assert len(reason) <= 500 and reason.endswith(" more")
+
+
+def _booking_request(extra: dict[str, Any] | None, method: str = "POST",
+                     operation_id: str = "bookAppointment") -> Request:
+    route = SimpleNamespace(operation_id=operation_id, openapi_extra=extra)
+    return Request({"type": "http", "method": method, "state": {}, "app": FastAPI(),
+                    "route": route, "path_params": {}, "headers": []})
+
+
+def test_the_trail_of_a_clinic_wide_booking_carries_the_reason() -> None:
+    request = _booking_request({"x-facility-scope": "clinic"})
+    audit.start_trail(request, DEV_USERS["fd"], SimpleNamespace(info={}))  # type: ignore[arg-type]
+    trail = getattr(request.state, audit.TRAIL_STATE)
+    assert trail.reason == audit.booked_by(DEV_USERS["fd"])
+
+
+@pytest.mark.parametrize(("extra", "operation_id"), [
+    (None, "bookAppointment"),  # a route without the contract's mark
+    ({"x-facility-scope": "clinic"}, "listSlots"),  # a clinic-wide read: no reason
+])
+def test_other_trails_carry_no_booking_reason(extra: dict[str, Any] | None,
+                                              operation_id: str) -> None:
+    request = _booking_request(extra, operation_id=operation_id)
+    audit.start_trail(request, DEV_USERS["fd"], SimpleNamespace(info={}))  # type: ignore[arg-type]
+    trail = getattr(request.state, audit.TRAIL_STATE, None)
+    assert trail is None or trail.reason is None

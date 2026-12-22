@@ -244,8 +244,27 @@ def _start(request: Request, session: AsyncSession, *, user: "CurrentUser | None
         user_agent=(request.headers.get("user-agent") or "")[:300] or None, portal=portal,
         clinic_id=clinic_id,
     )
+    from app.core.access import route_facility_scope  # access imports deps, which imports audit
+
+    scope = route_facility_scope(request.scope.get("route"))
+    if user is not None and scope == "clinic" and operation.method != "GET":
+        # D138 (1a): a booking at any facility of the clinic names, in its audit reason, the
+        # facilities of the user who made it. A route's audit_detail may still set another.
+        trail.reason = booked_by(user)
     session.info[TRAIL_STATE] = trail
     setattr(request.state, TRAIL_STATE, trail)
+
+
+def booked_by(user: "CurrentUser") -> str:
+    """The booking user's facilities, for the audit reason (at most 500 characters)."""
+    ids = sorted(str(f) for f in user.facility_ids)
+    shown: list[str] = []
+    for facility in ids:
+        if len(", ".join([*shown, facility])) > 440:
+            break
+        shown.append(facility)
+    more = f" and {len(ids) - len(shown)} more" if len(shown) < len(ids) else ""
+    return f"booked by a user of facilities: {', '.join(shown) or 'none'}{more}"[:500]
 
 
 def _trail(request: Request) -> AuditTrail | None:
