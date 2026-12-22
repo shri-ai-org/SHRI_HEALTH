@@ -10,10 +10,25 @@ import { useSession } from '../../src/api/session'
 import type { Tone } from '../src/utils/tone'
 
 import { problemMessage, REAL_API } from './client'
+import { onLiveEvents } from './scheduling'
 import { strokeFlowsheetOn } from './strokeFlowsheet'
 
-/** How often the list reads again while it's on screen. */
+/** How often the list reads again while it's on screen, besides the events below. */
 export const WORKLIST_REFRESH_MS = 30_000
+/** Events that change the list: an entry, a verification, the checks ordered or stopped, a visit's
+ *  step, check-out or close. Events carry IDs only; the list is read again. */
+export const WORKLIST_EVENTS = [
+  'flowsheet.entry-saved',
+  'flowsheet.entry-verified',
+  'flowsheet.updated',
+  'encounter.status-changed',
+  'encounter.closed',
+  'encounter.entered-in-error',
+  'appointment.checked-in',
+  'appointment.status-changed',
+  'appointment.checked-out',
+  'stream.reset',
+] as const
 /** At most this many pages of 100 (a clinic day has far fewer open stroke visits). */
 const MAX_PAGES = 5
 
@@ -54,6 +69,7 @@ export type WorklistState =
 let state: WorklistState = { status: 'loading' }
 const listeners = new Set<() => void>()
 let timer: ReturnType<typeof setInterval> | undefined
+let stopEvents: (() => void) | undefined
 let inFlight: Promise<void> | undefined
 
 function publish(next: WorklistState) {
@@ -80,12 +96,15 @@ function subscribe(listener: () => void): () => void {
   if (listeners.size === 1) {
     void refreshNeuroWorklist()
     timer = setInterval(() => void refreshNeuroWorklist(), WORKLIST_REFRESH_MS)
+    stopEvents = onLiveEvents(WORKLIST_EVENTS, () => void refreshNeuroWorklist())
   }
   return () => {
     listeners.delete(listener)
-    if (listeners.size === 0 && timer) {
-      clearInterval(timer)
+    if (listeners.size === 0) {
+      if (timer) clearInterval(timer)
       timer = undefined
+      stopEvents?.()
+      stopEvents = undefined
     }
   }
 }

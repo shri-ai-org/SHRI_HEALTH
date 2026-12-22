@@ -32,8 +32,8 @@ import { NotFoundPage } from './NotFoundPage'
 /**
  * The neuro checks worklist (#635 section B item 3, D140): every open visit at the user's facilities
  * with neuro checks ordered or a recent NIHSS or GCS, overdue first, so the medical assistant and the
- * nurse see whose check is due without opening each chart. It reads again every 30 seconds and when
- * a flowsheet closes; the Flowsheet button opens the same entry as on Outpatients, straight from the
+ * nurse see whose check is due without opening each chart. It reads again on the flowsheet's and
+ * the visit's events, every 30 seconds as the fallback, and when a flowsheet closes; the Flowsheet button opens the same entry as on Outpatients, straight from the
  * visit (a visit under observation has no appointment).
  */
 export function NeuroChecksPage() {
@@ -157,7 +157,7 @@ export function NeuroChecksPage() {
             />
           )}
         </Card>
-        {state.status === 'ready' ? <p className="text-xs text-ink-subtle">Read at {formatClock(state.readAt)}; it reads again every 30 seconds.</p> : null}
+        {state.status === 'ready' ? <p className="text-xs text-ink-subtle">Updated {formatClock(state.readAt)}.</p> : null}
       </div>
     </div>
   )

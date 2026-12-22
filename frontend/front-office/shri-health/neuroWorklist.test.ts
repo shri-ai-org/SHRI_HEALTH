@@ -23,7 +23,19 @@ vi.mock('../../src/api/generated/endpoints/encounters/encounters', async (actual
   getNeuroChecks: api.getNeuroChecks,
 }))
 vi.mock('../../src/api/generated/endpoints/scheduling/scheduling', async (actual) => ({ ...(await actual<object>()), getAppointment: api.getAppointment }))
-vi.mock('./scheduling', async (actual) => ({ ...(await actual<object>()), loadAppointments: async () => undefined, loadRecentPatients: async () => undefined }))
+const live = vi.hoisted(() => ({ listeners: new Map<string, () => void>(), removed: 0 }))
+vi.mock('./scheduling', async (actual) => ({
+  ...(await actual<object>()),
+  loadAppointments: async () => undefined,
+  loadRecentPatients: async () => undefined,
+  onLiveEvents: (types: readonly string[], listener: () => void) => {
+    for (const t of types) live.listeners.set(t, listener)
+    return () => {
+      live.removed += 1
+      live.listeners.clear()
+    }
+  },
+}))
 
 const NOW = '2026-12-17T18:00:00Z'
 function item(n: number, over: Partial<NeuroCheckWorklistItem> = {}): NeuroCheckWorklistItem {
@@ -127,6 +139,17 @@ describe('the neuro checks worklist (#758)', () => {
     page()
     await screen.findAllByRole('row')
     expect(screen.queryByRole('button', { name: 'Flowsheet' })).toBeNull()
+  })
+
+  it('reads again on a flowsheet or visit event while on screen, and stops listening when it leaves', async () => {
+    page()
+    await screen.findAllByRole('row')
+    expect(api.listNeuroCheckWorklist).toHaveBeenCalledTimes(1)
+    expect([...live.listeners.keys()]).toEqual(expect.arrayContaining(['flowsheet.entry-saved', 'flowsheet.entry-verified', 'appointment.checked-out', 'encounter.closed']))
+    await act(async () => live.listeners.get('flowsheet.entry-saved')!())
+    expect(api.listNeuroCheckWorklist).toHaveBeenCalledTimes(2)
+    cleanup()
+    expect(live.listeners.size).toBe(0)
   })
 
   it('says so when the list could not be read, and reads again on Try again', async () => {
