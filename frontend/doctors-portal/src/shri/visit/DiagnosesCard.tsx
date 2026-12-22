@@ -12,7 +12,9 @@ import { cardId } from '../../../shri-health/beforeSigning'
 import { useClinical } from '../../../shri-health/clinical'
 import { useProblemsFor } from '../../../shri-health/record'
 import { forget } from '../../../shri-health/resource'
+import { TextInput } from '../ui/forms'
 import { IcdPicker } from '../ui/IcdPicker'
+import { VoiceField } from '../ui/VoiceField'
 import { Icon, Pill } from '../ui/primitives'
 
 function Diagnoses({ encounterId }: { encounterId: string }) {
@@ -57,12 +59,29 @@ function Diagnoses({ encounterId }: { encounterId: string }) {
       )}
       {removing && (
         <div className="mt-[10px] flex flex-wrap items-end gap-[8px] rounded-[14px] bg-sh-inner p-[10px]">
-          <label className="flex min-w-[220px] flex-1 flex-col gap-[4px] text-[13px]">
-            <span>Why remove {removing.label}?</span>
-            <input value={removing.reason} onChange={(e) => setRemoving({ ...removing, reason: e.target.value, tried: false })} aria-invalid={removing.tried || undefined}
-              className="h-[34px] rounded-[12px] bg-sh-card px-[10px] text-[13px] text-sh-text max-[1023px]:h-[44px]" />
+          <span className="flex min-w-[220px] flex-1 flex-col gap-[4px] text-[13px]">
+            {/* D126: every free-text field has the dictation mic, as the Problems screen's reason does. */}
+            <label htmlFor={`${encounterId}-dx-remove-${removing.id}`}>Why remove {removing.label}?</label>
+            <VoiceField
+              id={`${encounterId}-dx-remove-${removing.id}`}
+              label={`Why remove ${removing.label}?`}
+              mic="flag"
+              value={removing.reason}
+              onChange={(reason) => setRemoving({ ...removing, reason, tried: false })}
+              box={
+                <TextInput
+                  id={`${encounterId}-dx-remove-${removing.id}`}
+                  value={removing.reason}
+                  maxLength={500}
+                  autoFocus
+                  placeholder="Coded in error, say"
+                  aria-invalid={removing.tried || undefined}
+                  onChange={(e) => setRemoving({ ...removing, reason: e.target.value, tried: false })}
+                />
+              }
+            />
             {removing.tried && <span role="alert" className="text-[12px] text-sh-crit-fg">Give a reason of at least 3 characters.</span>}
-          </label>
+          </span>
           <Pill variant="control" size="md" className="max-[1023px]:min-h-[44px]" onClick={() => setRemoving(null)}>Cancel</Pill>
           <Pill variant="primary" size="md" className="max-[1023px]:min-h-[44px]" disabled={busy} onClick={() => void remove()}>Remove</Pill>
         </div>
