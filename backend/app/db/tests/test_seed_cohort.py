@@ -9,15 +9,20 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import re
+import uuid
 from collections.abc import Iterator
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.core.deps import CLINIC_A
+from app.core.deps import CLINIC_A, FACILITY_A, CurrentUser
+from app.db import fhir_store as fs
+from app.db import history_search as hs
 from app.db.seed import cohort, demo, history, results
+from app.db.seed.history import DOCTOR_USER
 from app.db.seed.starter import sid
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
 from app.db.tests.test_seed import migrator_engine
@@ -367,7 +372,7 @@ def test_each_example_search_finds_who_the_plan_says(seeded: None, admin_engine:
             "S5": t2d & metformin & {p for p, (latest, _) in egfr.items() if latest < 45},
             "S6": problems("E11.9", False),
         }
-        names = {k: _names(c, v) for k, v in found.items()}
+        names = {k: _names(c, set(v)) for k, v in found.items()}
         chest = [r.start.astimezone(ZONE).date() for r in reasons
                  if "chest pain" in r.reason_code_text.lower()]
     assert names == {
@@ -378,6 +383,55 @@ def test_each_example_search_finds_who_the_plan_says(seeded: None, admin_engine:
         "S3": {"Walter"}, "S4": {"Raymond"}, "S5": {"Walter"},
         "S6": {"Robert", "Yolanda", "Diane"}}, names
     assert chest == [demo.DEMO_DAY - dt.timedelta(days=28)]
+
+
+def test_bmi_is_recorded_with_the_height_and_weight_it_comes_from() -> None:
+    """#694: kg/m2 from the pounds and inches the MA entered, to one decimal."""
+    assert history.bmi(Decimal("216"), Decimal("71")) == Decimal("30.1")
+    assert history.bmi(Decimal("200"), Decimal("70")) == Decimal("28.7")
+    vitals = {v.type: v for v in history._vitals(history.VITALS[2][0], Decimal("70"))}
+    assert vitals["bmi"].value == fs.Measured(
+        history.bmi(history.VITALS[2][0].weight_lb, Decimal("70")), "kg/m2")
+    assert "bmi" not in {v.type for v in history._vitals(history.VITALS[2][0], None)}
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
+def test_obesity_and_blood_pressure_searches_on_the_seed(seeded: None,
+                                                          admin_engine: Engine) -> None:
+    """#694, through the history search itself, as demo.doctor: a latest BMI of 30 or more,
+    and blood pressure by its systolic and diastolic components (the latest panel, or any)."""
+    user = CurrentUser(id=DOCTOR_USER, organization_id=CLINIC_A, roles=frozenset({"MD"}),
+                       facility_ids=frozenset({FACILITY_A}), display_name="Demo doctor")
+
+    def lab(code: str, value: str, unit: str, latest: bool = True) -> hs.HistoryFilter:
+        return hs.HistoryFilter(labs=(hs.LabCriterion(code, "ge", Decimal(value), unit,
+                                                      latest_only=latest),))
+
+    searches = {"obese": lab("39156-5", "30", "kg/m2"),
+                "obese ever": lab("39156-5", "30", "kg/m2", latest=False),
+                "systolic": lab("8480-6", "140", "mm[Hg]"),
+                "diastolic": lab("8462-4", "90", "mm[Hg]"),
+                "systolic ever": lab("8480-6", "140", "mm[Hg]", latest=False)}
+
+    async def go() -> dict[str, set[uuid.UUID]]:
+        engine = _as_migrator()
+        try:
+            async with AsyncSession(engine) as db, db.begin():
+                await db.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"),
+                                 {"t": str(CLINIC_A)})
+                return {k: set((await hs.search_by_history(db, f, user=user)).patient_ids)
+                        & set(SEEDED) for k, f in searches.items()}
+        finally:
+            await engine.dispose()
+
+    found = asyncio.run(go())
+    with admin_engine.connect() as c:
+        names = {k: _names(c, set(v)) for k, v in found.items()}
+    assert names == {"obese": {"Harold", "Sandra"},
+                     "obese ever": {"Robert", "Harold", "Yolanda", "Sandra"},
+                     "systolic": set(), "diastolic": set(),
+                     "systolic ever": {"Robert", "Harold"}}, names
 
 
 @SKIP_WITHOUT_DATABASE

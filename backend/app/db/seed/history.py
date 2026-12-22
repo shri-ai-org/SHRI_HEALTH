@@ -48,7 +48,7 @@ import asyncio
 import datetime as dt
 import uuid
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import Engine, text
@@ -995,6 +995,17 @@ async def _step(db: AsyncSession, appointment: uuid.UUID, n: int, i: int, step: 
     await db.flush()
 
 
+#: Exact conversions: the international avoirdupois pound and inch.
+KG_PER_LB, M_PER_IN = Decimal("0.45359237"), Decimal("0.0254")
+
+
+def bmi(weight_lb: Decimal, height_in: Decimal) -> Decimal:
+    """Body mass index in kg/m2, to one decimal (half up), from the weight and height the MA
+    entered (#694): recorded with them, as an MA records it, never computed by the API (D73)."""
+    kg, m = weight_lb * KG_PER_LB, height_in * M_PER_IN
+    return (kg / (m * m)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+
 def _vitals(reading: Reading, height_in: Decimal | None) -> tuple[fs.VitalIn, ...]:
     def measured(kind: str, value: Decimal | int | None, unit: str) -> tuple[fs.VitalIn, ...]:
         return () if value is None else (
@@ -1006,6 +1017,8 @@ def _vitals(reading: Reading, height_in: Decimal | None) -> tuple[fs.VitalIn, ..
             + measured("heart-rate", reading.heart_rate, "/min")
             + measured("body-weight", reading.weight_lb, "[lb_av]")
             + measured("body-height", height_in, "[in_i]")
+            + measured("bmi", None if height_in is None else bmi(reading.weight_lb, height_in),
+                       "kg/m2")
             + measured("body-temperature", reading.temperature_f, "[degF]")
             + measured("oxygen-saturation", reading.spo2, "%")
             + measured("respiratory-rate", reading.respiratory_rate, "/min"))
