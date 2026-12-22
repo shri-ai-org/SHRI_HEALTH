@@ -12,6 +12,12 @@ export const PORTAL_ENABLED = import.meta.env.DEV
  */
 export const demoSignInOn = (): boolean => import.meta.env.VITE_FEATURE_DEMO_SIGN_IN === 'on'
 
+/** Stage 5 (#635): the "Accent header" theme and the cut portal, VITE_FEATURE_PORTAL_THEME=on; off by default. */
+export const portalThemeOn = (env: Record<string, unknown> = import.meta.env): boolean => env.VITE_FEATURE_PORTAL_THEME === 'on'
+
+/** The classes portalTheme.css hangs on <html> while the portal is mounted and the theme is on. */
+export const PORTAL_THEME_CLASSES = ['portal-theme-family', 'portal-theme-accent'] as const
+
 /**
  * P1 portal features that have no contract yet (MOCK_GUIDE §5d). Their screens stay in the code,
  * hidden from the menus, the home page and the router, until their batch lands; then the switch
