@@ -49,4 +49,9 @@ The tests use synthetic phantoms whose flow, delay and core are known. No patien
    - report `package: "shri_perfusion"` and `licence: "AGPL-3.0"`, with a version;
    - map a `PerfusionError` to the job's error code.
 3. **Naming:** the API names a result from `package: "shri_perfusion"` as "Shri AI perfusion (oSVD)", with its credit line (`backend/app/modules/ai/imaging_jobs.py`, `imaging_findings_card.py`).
-4. **Before switching:** run PyPeT and these maps on the same demo perfusion case in the laptop container, and compare the core and at-risk volumes. The perfusion jobs gate (`IMAGING_AI_RESEARCH_DEMO`) existed for PyPeT's licence. Whether it stays is decided with the switch. D133's research-only rules stay either way.
+4. **Compared with PyPeT (22 Dec):** this was run in the laptop's imaging image on one synthetic study, with 2 CPUs and the network off.
+   - **The truth:** core 435.6 mL, at risk 879.3 mL.
+   - **These maps:** core 392.3 mL, at risk 864.0 mL, in 1.5 s.
+   - **PyPeT, through the runner's own calls:** it doesn't get past loading. `sitk.GetImageFromArray` makes a (t, z, y, x) array a 3D vector image, so PyPeT's `reorient_to_ras` refuses the 4 × 4 direction.
+
+   The runner's PyPeT path therefore fails on every study as written. These maps take the array directly, with no NIfTI round trip. The perfusion jobs gate (`IMAGING_AI_RESEARCH_DEMO`) existed for PyPeT's licence; whether it stays is decided with the switch. D133's research-only rules stay either way.
