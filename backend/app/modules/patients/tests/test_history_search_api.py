@@ -319,7 +319,8 @@ def test_an_or_alternative_joins_its_matches_with_the_filters_age(
     assert (["E11.65"], 40) in backend.seen and (["E11"], 40) in backend.seen
 
 
-def test_an_alternative_carries_its_own_readings(client: Client, mounted: FastAPI) -> None:
+def test_an_alternative_carries_its_own_readings(client: Client, mounted: FastAPI,
+                                                 world: World) -> None:
     """Uncontrolled hypertension (#787): hypertension with the latest systolic of 140 or more,
     or hypertension with the latest diastolic of 90 or more; each runs with its own reading."""
     module = importlib.import_module("app.modules.patients.history_search_api")
@@ -337,3 +338,5 @@ def test_an_alternative_carries_its_own_readings(client: Client, mounted: FastAP
     assert ["8480-6"] in backend.labs and ["8462-4"] in backend.labs
     # An alternative's readings are only what it lists: never the filter's as well.
     assert ["8480-6", "8462-4"] not in backend.labs and ["8462-4", "8480-6"] not in backend.labs
+    # The audit row names the alternative's reading too, though its diagnosis is the filter's.
+    assert '"labsAnyOf":["8462-4 ge 90 mm[Hg] latest"]' in str(world.details[-1][1])

@@ -127,6 +127,12 @@ def _by_name(s: schemas.PatientSummary) -> tuple[str, str, str]:
     return (s.name.family.casefold(), " ".join(s.name.given).casefold(), str(s.id))
 
 
+def _reading(lab: schemas.HistorySearchLab) -> str:
+    """A lab item, compact, for the audit row."""
+    return " ".join(str(p) for p in (lab.code, lab.comparator, lab.value, lab.unit,
+                                     "latest" if lab.latest_only else None) if p is not None)
+
+
 async def _union(db: AsyncSession, backend: HistorySearchBackend, repo: PatientRepository,
                  user: CurrentUser, alts: list[schemas.HistorySearchFilter], *, limit: int,
                  offset: int) -> tuple[int, list[schemas.PatientSummary], dict[str, Any]]:
@@ -150,6 +156,12 @@ async def _union(db: AsyncSession, backend: HistorySearchBackend, repo: PatientR
         c.code for c in alts[0].conditions})
     if either:
         audit["conditionsAnyOf"] = either
+    # An alternative's own readings (#694): "8462-4 ge 90 mm[Hg] latest", recorded even when
+    # its diagnoses are the filter's, so the audit row names every criterion searched.
+    readings = sorted({_reading(lab) for a in alts[1:] for lab in a.labs}
+                      - {_reading(lab) for lab in alts[0].labs})
+    if readings:
+        audit["labsAnyOf"] = readings
     return len(every), every[offset:offset + limit], audit
 
 
