@@ -86,7 +86,7 @@ function Workspace({ id }: { id: string | undefined }) {
     <Column title="Assist" icon={Sparkles}>
       <div className="flex flex-col gap-[16px]">
         <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading the stroke flowsheet…</p>}>
-          <StrokeFlowsheet encounterId={encounter.id} />
+          <StrokeFlowsheet patientId={encounter.patientId} encounterId={encounter.id} />
         </Suspense>
         <WorkInProgressPanel why={WHY.assist} />
       </div>

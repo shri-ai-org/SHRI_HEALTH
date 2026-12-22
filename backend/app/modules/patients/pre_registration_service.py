@@ -205,6 +205,7 @@ async def accept(db: AsyncSession, repo: PreRegistrationRepository,
         details = await unseal(cipher, row.details)
         patient_id = await service.create_registered(
             db, patients, store, registration_from(details, body), today=today,
+            facilities=user.facility_ids, facility_required=False,
             entry_source="patient-reported")
     await repo.accept(db, row.id, user_id=user.id, patient_id=patient_id,
                       id_document_type=body.id_document_type)
