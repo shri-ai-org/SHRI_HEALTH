@@ -20,6 +20,7 @@ import type { ImagingAttribution, ImagingStudy } from '../../../../../src/api/ge
 import { ScreenFrame } from '../../app/ScreenFrame'
 import { EmptyState } from '../../ui/EmptyState'
 import { Card, PillTag } from '../../ui/primitives'
+import { StrokeAnalyses } from '../StrokeAnalyses'
 
 /** The words every AI result carries (D133); the API sends the same text as researchUseNotice. */
 export const RESEARCH_USE = 'Research use only, not for diagnosis.'
@@ -88,6 +89,9 @@ export function ApiDicomStudy({ patientId, imagingStudyId }: { patientId: string
         className="block h-[calc(100vh-260px)] min-h-[520px] w-full rounded-[16px] border border-sh-line bg-black"
       />
       {s.attribution && <Credit a={s.attribution} />}
+      <div className="mt-[16px] max-w-[720px]">
+        <StrokeAnalyses imagingStudyId={s.id} modalities={s.modalities} />
+      </div>
     </ScreenFrame>
   )
 }
