@@ -97,7 +97,7 @@ class PatientRepository(Protocol):
 _PATIENT = text("""
 SELECT p.id, p.active, p.gender, p.birth_date, p.meta_security, p.meta_version_id, p.created_at,
        p.meta_last_updated, p.ext_birthsex, p.ext_race_text, p.ext_ethnicity_text,
-       p.marital_status_code,
+       p.marital_status_code, p.ext_home_facility_id,
        p.ext_gender_identity_system, p.ext_gender_identity_code, p.ext_gender_identity_display,
        p.ext_gender_identity_text,
        p.ext_sexual_orientation_system, p.ext_sexual_orientation_code,
@@ -389,6 +389,7 @@ class SqlPatientRepository:
             address=_address(addresses[0]) if addresses else None,
             employer=_employer(employers[0]) if employers else None,
             general_practitioner_id=general_practitioner,
+            home_facility_id=row["ext_home_facility_id"],
             identifiers=identifiers,
             preferred_pharmacy=schemas.PharmacyRef(
                 id=pharmacy.pharmacy_id, name=pharmacy.name,
