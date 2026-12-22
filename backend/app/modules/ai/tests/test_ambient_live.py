@@ -254,6 +254,18 @@ def test_an_agreement_covers_its_own_visit_only(
     assert _sql(practice, "SELECT ext_encounter_id FROM clinical.consent WHERE patient_id = :p "
                 "AND ext_kind = 'ambient-recording' AND provision_type = 'deny'",
                 p=practice.patients["kaia"])[0][0] == uuid.UUID(first)
+    # A recording consent from the patient's consent list names no visit, so it covers none, even
+    # one signed while the visit was open: only createRecordingConsent records a visit's agreement.
+    listed = client("fd").post(f"{API}/patients/{practice.patients['kaia']}/consents", json={
+        "kind": "ambient-recording", "decision": "permit", "signatureMethod": "verbal",
+        "signedAt": _sql(practice, "SELECT now()")[0][0].isoformat(), "policyVersion": "2026-10"})
+    assert listed.status_code == 201, listed.text
+    assert "recordingConsent" not in client("md").get(
+        f"{API}/encounters/{second}/workspace").json()
+    refused = _ambient(client, second, template, listed.json()["id"])
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "consent-required"
+    assert claude_server.requests == []
 
 
 def test_dictation_mode_takes_no_consent(client: Client, practice: Practice) -> None:

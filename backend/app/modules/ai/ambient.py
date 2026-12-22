@@ -157,22 +157,14 @@ async def visit_consent(db: AsyncSession, repo: AmbientRepository, encounter_id:
 async def require_consent(db: AsyncSession, repo: AmbientRepository, consent_id: UUID | None,
                           encounter_id: UUID) -> None:
     """An ambient draft's consent: standing (not withdrawn or replaced), the same patient, and
-    for this visit: the one it names (0050), or, for one recorded before consents named their
-    visit, given while this visit was open; else ``409 consent-required`` (``consentType``
-    ``ambient-recording``). Another visit of the same patient, even one open at the same time,
-    needs its own agreement."""
+    naming this visit (0050), as createRecordingConsent records it; else ``409
+    consent-required`` (``consentType`` ``ambient-recording``). Another visit of the same
+    patient, even one open at the same time, needs its own agreement, and a recording consent
+    that names no visit (from the patient's consent list, or written before 0050) covers none."""
     row = await repo.consent(db, consent_id) if consent_id is not None else None
     visit = await repo.visit(db, encounter_id)
     if (row is None or visit is None or row.status != "active" or row.provision != "permit"
-            or row.patient_id != visit.patient_id):
-        raise consent_needed()
-    if row.encounter_id is not None:
-        # The agreement names its visit (0050): it covers that visit and no other.
-        if row.encounter_id != visit.id:
-            raise consent_needed()
-    elif (visit.started_at is None or row.agreed_at < visit.started_at
-          or (visit.ended_at is not None and row.agreed_at > visit.ended_at)):
-        # Recorded before consents named their visit: the visit open when the patient agreed.
+            or row.patient_id != visit.patient_id or row.encounter_id != visit.id):
         raise consent_needed()
 
 
