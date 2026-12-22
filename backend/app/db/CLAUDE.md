@@ -953,7 +953,8 @@ minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one ack
 `nihss-rise` warning. Its times are set through private, seed-only variants that take the time:
 `fhir_store._verify_assessment(db, id, if_version, at)` and
 `neuro_warnings._raise_neuro_warning(..., at)` / `_acknowledge_neuro_warning(db, id, at)`,
-never after the transaction's time. The visit is Gerald's only one without an appointment; no
+never before what they follow (the entry, the latest score, the warning) and never after the
+transaction's time. The visit is Gerald's only one without an appointment; no
 new kind.
 
 66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
