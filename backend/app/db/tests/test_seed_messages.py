@@ -206,8 +206,9 @@ def test_the_reset_loads_the_threads_after_linda(
     for name in ("history", "results", "linda", "messages"):
         monkeypatch.setattr(getattr(reset, name), "run",
                             lambda _engine, name=name: calls.append(name))
-    for name in ("visit_today", "cases"):   # main's later layers: never write from this test
-        monkeypatch.setattr(getattr(reset, name), "run", lambda _engine: 0)
+    for name in ("visit_today", "telehealth", "cases"):   # main's later layers: never write
+        monkeypatch.setattr(getattr(reset, name), "run", lambda _engine: 0)  # from this test
+    monkeypatch.setattr(reset, "book_window", lambda _db: 0)
     monkeypatch.setattr(reset, "summary", lambda _db: reset.ResetSummary("0039", 0, 0))
     monkeypatch.setattr(reset, "verify", lambda _db, _found: [])
     reset.reset(migrator_engine)

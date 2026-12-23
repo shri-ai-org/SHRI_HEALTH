@@ -887,7 +887,7 @@ stays, as the test's only allowed overlap.
 | 30 | `C_PAYOR` (demo) | coverage payor | main (demo layer) |
 | 31 | `C_MEMBER` (demo) | coverage member ID | main (demo layer) |
 | 32 | `C_GROUP` (demo) | coverage group class | main (demo layer) |
-| 33 | `APPOINTMENT` (demo) | demo-day appointment | main (demo layer) |
+| 33 | `APPOINTMENT` (demo) | demo-day appointment (`n` = the patient); its copies on the 13 days after (`n` = YYYYMMDD * 100 + the patient, `demo.book_window`) | main (demo layer) |
 | 34 | `A_PATIENT` (demo) | its patient participant | main (demo layer) |
 | 35 | `A_PROVIDER` (demo) | its provider participant | main (demo layer) |
 | 36 | `P_PHARMACY` (demo) | patient's preferred pharmacy | main (demo layer) |
@@ -945,6 +945,12 @@ stays, as the test's only allowed overlap.
 | 92 | `TODAY_ROOM` (visit_today) | his exam room today (the encounter's active location) | #635 Stage 2 |
 | 93 | `TODAY_ORDER` (visit_today) | the new HbA1c's order (ServiceRequest) | #635 Stage 2 |
 | 94 | `TODAY_REPORT` (visit_today) | its report (DiagnosticReport), waiting for review | #635 Stage 2 |
+| 95 | `TELE_APPOINTMENT` (telehealth) | a telehealth visit on the demo day (`n` = the patient) | #635 Stage 4 |
+| 96 | `TELE_PATIENT` (telehealth) | its patient participant | #635 Stage 4 |
+| 97 | `TELE_PROVIDER` (telehealth) | its provider participant (demo.doctor) | #635 Stage 4 |
+| 98 | `TELE_LOCATION` (telehealth) | its location participant | #635 Stage 4 |
+| 99 | `TELE_REASON` (telehealth) | its reason | #635 Stage 4 |
+| 100 | `NURSE_CHECK` (cohort) | a walk-in nurse check written on its own (`n` = the patient: Harold Foster's, 146/92, a week before the demo day) | #694 |
 
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
@@ -963,7 +969,7 @@ new kind.
 Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
 
-A new kind takes 95 or later. 84 to 87 stay unused, so that nobody reads
+A new kind takes 101 or later. 84 to 87 stay unused, so that nobody reads
 `RX_FILL_BEFORE = 87` in `seed/cohort.py` as a kind: it is a number of days (the first metformin
 fill, 87 days before the demo day), not a kind.
 

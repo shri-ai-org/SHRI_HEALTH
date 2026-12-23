@@ -286,11 +286,23 @@ load_env() {
     if [ "${SHRI_DEMO:-false}" = true ]; then
         export SHRI_WEB_LAB_ORDERS=on SHRI_WEB_REFILL_REQUESTS=on SHRI_WEB_HISTORY_SEARCH=on \
                SHRI_WEB_TODO_NOTES=on SHRI_WEB_ADMIN_AI_SETTINGS=on SHRI_WEB_PREPARE_NOTE=on \
-               SHRI_WEB_VISIT_WORKSPACE=on SHRI_WEB_STROKE_FLOWSHEET=on
+               SHRI_WEB_VISIT_WORKSPACE=on SHRI_WEB_STROKE_FLOWSHEET=on \
+               SHRI_WEB_CONSULTATION_V2=on \
+               SHRI_WEB_PREVIOUS_NOTES=on \
+               SHRI_WEB_RESULTS_COMPARISON=on \
+               SHRI_WEB_ORDER_SETS=on \
+               SHRI_WEB_NURSE_COMMUNICATION=on \
+               SHRI_WEB_PROCEDURE_NOTE=on
     else
         export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
                SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off \
-               SHRI_WEB_VISIT_WORKSPACE=off SHRI_WEB_STROKE_FLOWSHEET=off
+               SHRI_WEB_VISIT_WORKSPACE=off SHRI_WEB_STROKE_FLOWSHEET=off \
+               SHRI_WEB_CONSULTATION_V2=off \
+               SHRI_WEB_PREVIOUS_NOTES=off \
+               SHRI_WEB_RESULTS_COMPARISON=off \
+               SHRI_WEB_ORDER_SETS=off \
+               SHRI_WEB_NURSE_COMMUNICATION=off \
+               SHRI_WEB_PROCEDURE_NOTE=off
     fi
     SHRI_MAILPIT_UI_PORT="${SHRI_MAILPIT_UI_PORT:-8025}"
     [[ "$SHRI_MAILPIT_UI_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || die "SHRI_MAILPIT_UI_PORT is a port number"

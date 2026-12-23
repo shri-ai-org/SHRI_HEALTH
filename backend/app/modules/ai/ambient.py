@@ -108,7 +108,7 @@ async def create_consent(db: AsyncSession, repo: AmbientRepository, ai: AIReposi
         raise Conflict(code="invalid-state-transition", currentState=head.status)
     written = await store.create_consent(db, ConsentIn(
         patient_id=head.patient_id, kind=KIND, status="active", date_time=await repo.now(db),
-        provision_type="permit", signature_method="verbal"))
+        provision_type="permit", signature_method="verbal", encounter_id=head.id))
     row = await repo.consent(db, written.id)
     if row is None:     # never: it was just written
         raise NotFound()
@@ -126,7 +126,7 @@ async def withdraw_consent(db: AsyncSession, repo: AmbientRepository, store: Con
     if row is None or row.provision != "permit":
         raise NotFound()
     await check(db, user, row.patient_id)
-    encounter_id = await repo.visit_at(db, row.patient_id, row.agreed_at)
+    encounter_id = row.encounter_id or await repo.visit_at(db, row.patient_id, row.agreed_at)
     if encounter_id is None:
         raise NotFound()
     withdrawn_at: datetime | None
@@ -134,7 +134,7 @@ async def withdraw_consent(db: AsyncSession, repo: AmbientRepository, store: Con
         now = await repo.now(db)
         await store.create_consent(db, ConsentIn(
             patient_id=row.patient_id, kind=KIND, status="active", date_time=now,
-            provision_type="deny", signature_method="verbal"))
+            provision_type="deny", signature_method="verbal", encounter_id=row.encounter_id))
         withdrawn_at = now
     else:
         withdrawn_at = await repo.withdrawn_at(db, row)
@@ -157,14 +157,14 @@ async def visit_consent(db: AsyncSession, repo: AmbientRepository, encounter_id:
 async def require_consent(db: AsyncSession, repo: AmbientRepository, consent_id: UUID | None,
                           encounter_id: UUID) -> None:
     """An ambient draft's consent: standing (not withdrawn or replaced), the same patient, and
-    given while this visit was open; else ``409 consent-required`` (``consentType``
-    ``ambient-recording``)."""
+    naming this visit (0050), as createRecordingConsent records it; else ``409
+    consent-required`` (``consentType`` ``ambient-recording``). Another visit of the same
+    patient, even one open at the same time, needs its own agreement, and a recording consent
+    that names no visit (from the patient's consent list, or written before 0050) covers none."""
     row = await repo.consent(db, consent_id) if consent_id is not None else None
     visit = await repo.visit(db, encounter_id)
     if (row is None or visit is None or row.status != "active" or row.provision != "permit"
-            or row.patient_id != visit.patient_id or visit.started_at is None
-            or row.agreed_at < visit.started_at
-            or (visit.ended_at is not None and row.agreed_at > visit.ended_at)):
+            or row.patient_id != visit.patient_id or row.encounter_id != visit.id):
         raise consent_needed()
 
 
