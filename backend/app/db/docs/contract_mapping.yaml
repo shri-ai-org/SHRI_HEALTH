@@ -101,6 +101,12 @@
   mergedIntoId:
     computed: the other_patient_id of the patient's patient_link row with type replaced-by
     columns: [patient_link.other_patient_id, patient_link.type]
+  homeFacilityId:
+    columns: [patient.ext_home_facility_id]
+    note: >-
+      the facility the patient was registered at (D138 (1a)), set once at registration; NULL
+      only where the clinic has no facility. Migration 0047 backfilled existing patients from
+      their earliest visit or appointment, else the clinic's busiest active facility
   preferredPharmacy:
     columns: [patient_pharmacy.pharmacy_id, patient_pharmacy.is_default, pharmacy.name,
               pharmacy.address_line, pharmacy.city, pharmacy.state, pharmacy.postal_code]
@@ -257,6 +263,12 @@
   grantorRelatedPersonId:
     columns: [consent.ext_grantor_related_person_id]
     note: a related person of the same patient (same-patient key)
+  encounterId:
+    columns: [consent.ext_encounter_id]
+    path: /ai/recording-consents
+    note: >-
+      the visit an ambient-recording consent covers (one consent, one visit; migration 0052),
+      a same-patient key; no other kind names one
 
 "Duplicates, merges":
   undoneAt:

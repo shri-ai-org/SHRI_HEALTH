@@ -115,7 +115,11 @@ No identifier other than the MR from `admin.next_mrn()` may use the practice's M
 `create_consent` makes the patient's earlier active consent of the same kind `inactive` in the
 same transaction, so the latest one of a kind is the one in force. A `procedure` consent
 (#635 W9, migration 0046) is the exception: each planned procedure has its own, so a second one
-never ends the first.
+never ends the first. An `ambient-recording` consent may name the visit it covers
+(`ConsentIn.encounter_id`, `consent.ext_encounter_id`, a same-patient key, migration 0050; no
+other kind names one, `InvalidInput` at `encounterId`), and a recording
+(`admin.audio_recording`) is refused when its consent is a withdrawal (provision `deny`) or
+covers another visit (`shri_audio_consent_check`); a consent with no visit covers any.
 
 Every resource row a helper writes records `created_by_user_id` (a new row) and
 `updated_by_user_id` from `app.current_user_id`. Times the helpers set themselves (Provenance
@@ -369,6 +373,22 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   industry,tribal_affiliation}_{system,code,display,text}`, one contract `CodedValue` each. A code
   needs its system, a registered code system (`code_system.uri`); text alone is fine. They are
   not served on `/fhir` yet.
+- **Home facility (D138 (1a), #704, migration 0047):** `patient.ext_home_facility_id`, the
+  contract's `homeFacilityId`: the facility the patient was registered at, an active facility
+  of the patient's own clinic (a clinic-carrying key). `create_patient` takes it as
+  `PatientIn.home_facility_id` and refuses another clinic's, a closed or an unknown facility
+  (`InvalidInput` at `homeFacilityId`); which facility is the registration service's rule.
+  **The lock (migration 0049):** once set, it never changes directly (`shri_home_facility_guard`,
+  P0001 `patient_home_facility_locked`); the one way to move a patient is
+  `fhir_store.move_home_facility(db, patient_id, facility_id, reason, *, if_version)`, which
+  calls `admin.move_patient_home_facility()` (SECURITY DEFINER, `shri_app` only: the request's
+  clinic and active staff user, another active facility of that clinic, a reason of 1 to 500
+  characters) and writes the Provenance with the reason. Each move is an
+  `admin.patient_home_facility_move` row (who, from, to, when, why), insert-only, read-only for
+  `shri_app`. Who may move a patient is the caller's rule. 0047 backfilled every existing patient, clinic by
+  clinic: the facility of the earliest visit or appointment (not entered-in-error, with a
+  facility), else the clinic's busiest active facility, then the first created. Core's D138
+  check (`CHART_ACCESS_BY_FACILITY`) reads it; the demo seed sets `FACILITY_A` for every patient.
 - **Employer (D38):** one `admin.employer` row per patient or related person. Clearing it
   (`employer: null`) deletes the row. Any change to it touches its patient or related person,
   so the ETag changes.
@@ -619,6 +639,17 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   kind (D133), loaded by the seed and read-only for shri_app; "Run" makes an ordinary analysis
   from it, marked `precomputed`. `imaging-analysis` is an AI feature (its switch, per
   role, D125).
+- **Video visits (D134, #635 W1, migration 0048):** `admin.video_visit`, one per telehealth
+  appointment (unique), with its visit (`encounter_id`) and patient by same-patient keys, the
+  Jitsi `room_name` (random: exactly 32 lowercase hex characters, a CHECK, so it can never hold
+  a name; unique), `status` (`waiting`, `in-progress`, `ended`), `started_at` and
+  `started_by_user_id`, `patient_joined_at`, and `ended_at` with `ended_by_user_id` (NULL when no
+  staff user ended it). In `admin`, not `clinical`, so /fhir never reads it. Forward only, the
+  join recorded once, ended final (`shri_video_visit_guard`); the visit, room, start and starter
+  never change. shri_app: SELECT, INSERT and UPDATE of the status, join and end; never DELETE.
+  shri_portal: SELECT of the session patient's own visits (never who started or ended one) and
+  UPDATE of `status` and `patient_joined_at` while the visit is open (`portal_own_update`),
+  for joinMyVideoVisit. `version` is the ETag, bumped by the database (A41).
 - **Online booking (A50 (3)):** `admin.online_booking_setting`, one per practice, `version` the
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.
   `admin.online_bookable_type` holds the visit types bookable at each facility; delete a row to
@@ -856,7 +887,7 @@ stays, as the test's only allowed overlap.
 | 30 | `C_PAYOR` (demo) | coverage payor | main (demo layer) |
 | 31 | `C_MEMBER` (demo) | coverage member ID | main (demo layer) |
 | 32 | `C_GROUP` (demo) | coverage group class | main (demo layer) |
-| 33 | `APPOINTMENT` (demo) | demo-day appointment | main (demo layer) |
+| 33 | `APPOINTMENT` (demo) | demo-day appointment (`n` = the patient); its copies on the 13 days after (`n` = YYYYMMDD * 100 + the patient, `demo.book_window`) | main (demo layer) |
 | 34 | `A_PATIENT` (demo) | its patient participant | main (demo layer) |
 | 35 | `A_PROVIDER` (demo) | its provider participant | main (demo layer) |
 | 36 | `P_PHARMACY` (demo) | patient's preferred pharmacy | main (demo layer) |
@@ -889,6 +920,9 @@ stays, as the test's only allowed overlap.
 | 63 | `LAB_ORDER` (results) | a history study's order (ServiceRequest) | the labs and reports seed |
 | 64 | `LAB_REPORT` (results) | its report (DiagnosticReport) | the labs and reports seed |
 | 65 | `RESULT_ORG` (results) | the lab and the radiology group | the labs and reports seed |
+| 66 | `MESSAGE_THREAD` (messages) | Linda's secure-message thread (`patient-message` work item) | the secure messaging demo data |
+| 67 | `MESSAGE_EVENT` (messages) | its `created` work item event | the secure messaging demo data |
+| 68 | `MESSAGE_REPLY` (messages) | its message (`work_item_reply`), n = thread * 10 + message | the secure messaging demo data |
 | 69 | `LAB_ENDPOINT` (demo) | the demo clinic's lab connection | #507 |
 | 70 | `LAB_PROVIDER` (demo) | the simulated lab provider | #507 |
 | 71 | `COMPENDIUM_TEST` (demo) | its compendium tests | #507 |
@@ -904,6 +938,19 @@ stays, as the test's only allowed overlap.
 | 81 | `WORK_ITEM` (cohort) | demo.doctor's seeded inbox item (unsigned note, result to review) | demo data pack 2 |
 | 82 | `RX_FILL` (cohort) | Robert Miller's metformin fill (RxFill) | demo data pack 2 |
 | 83 | `NOTIFICATION_ENDPOINT` (demo) | the demo clinic's email connection (notification, test) | #592 |
+| 88 | `CASE_STUDY` (cases) | a DICOM case's imaging study (`n` = the case) | Lorraine's CT |
+| 89 | `CASE_FILE` (cases) | its source files (`n` = case * 10000 + the file's place) | Lorraine's CT |
+| 90 | `CASE_PRECOMPUTED` (cases) | its precomputed results (`n` = case * 10 + the result) | Lorraine's CT |
+| 91 | `TODAY_STEP` (visit_today) | Robert Miller's visit step today (`n` 1 checked in, 2 roomed) | #635 Stage 2 |
+| 92 | `TODAY_ROOM` (visit_today) | his exam room today (the encounter's active location) | #635 Stage 2 |
+| 93 | `TODAY_ORDER` (visit_today) | the new HbA1c's order (ServiceRequest) | #635 Stage 2 |
+| 94 | `TODAY_REPORT` (visit_today) | its report (DiagnosticReport), waiting for review | #635 Stage 2 |
+| 95 | `TELE_APPOINTMENT` (telehealth) | a telehealth visit on the demo day (`n` = the patient) | #635 Stage 4 |
+| 96 | `TELE_PATIENT` (telehealth) | its patient participant | #635 Stage 4 |
+| 97 | `TELE_PROVIDER` (telehealth) | its provider participant (demo.doctor) | #635 Stage 4 |
+| 98 | `TELE_LOCATION` (telehealth) | its location participant | #635 Stage 4 |
+| 99 | `TELE_REASON` (telehealth) | its reason | #635 Stage 4 |
+| 100 | `NURSE_CHECK` (cohort) | a walk-in nurse check written on its own (`n` = the patient: Harold Foster's, 146/92, a week before the demo day) | #694 |
 
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
@@ -915,15 +962,14 @@ minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one ack
 `nihss-rise` warning. Its times are set through private, seed-only variants that take the time:
 `fhir_store._verify_assessment(db, id, if_version, at)` and
 `neuro_warnings._raise_neuro_warning(..., at)` / `_acknowledge_neuro_warning(db, id, at)`,
-never after the transaction's time. The visit is Gerald's only one without an appointment; no
+never before what they follow (the entry, the latest score, the warning) and never after the
+transaction's time. The visit is Gerald's only one without an appointment; no
 new kind.
 
-66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
-to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and their past visits
+Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
 
-**Reserved by open PRs** (the table lists merged kinds only): 66 to 68 are #479's, which adds
-its own rows. A new kind takes 88 or later. 84 to 87 stay unused, so that nobody reads
+A new kind takes 101 or later. 84 to 87 stay unused, so that nobody reads
 `RX_FILL_BEFORE = 87` in `seed/cohort.py` as a kind: it is a number of days (the first metformin
 fill, 87 days before the demo day), not a kind.
 

@@ -2186,6 +2186,11 @@ export type getResultsComparisonResponse404 = {
   status: 404
 }
 
+export type getResultsComparisonResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
 export type getResultsComparisonResponse429 = {
   data: TooManyRequestsResponse
   status: 429
@@ -2199,7 +2204,7 @@ export type getResultsComparisonResponse500 = {
 export type getResultsComparisonResponseSuccess = (getResultsComparisonResponse200) & {
   headers: Headers;
 };
-export type getResultsComparisonResponseError = (getResultsComparisonResponse400 | getResultsComparisonResponse401 | getResultsComparisonResponse403 | getResultsComparisonResponse404 | getResultsComparisonResponse429 | getResultsComparisonResponse500) & {
+export type getResultsComparisonResponseError = (getResultsComparisonResponse400 | getResultsComparisonResponse401 | getResultsComparisonResponse403 | getResultsComparisonResponse404 | getResultsComparisonResponse422 | getResultsComparisonResponse429 | getResultsComparisonResponse500) & {
   headers: Headers;
 };
 

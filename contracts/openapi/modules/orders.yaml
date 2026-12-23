@@ -2601,8 +2601,7 @@ paths:
                           unitDiffers: false
         "400":
           $ref: ../components/responses/BadRequest.yaml
-          description: 400. `malformed-request` (an unknown group, or `columns` outside 1 to 12); `invalid-cursor` (the cursor
-            is malformed or expired).
+          description: 400. `invalid-cursor` (the cursor is malformed or expired).
         "401":
           $ref: ../components/responses/Unauthorized.yaml
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
@@ -2613,6 +2612,9 @@ paths:
         "404":
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such patient in this clinic).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (an unknown group, or `columns` outside 1 to 12; API_STANDARDS §9.3).
         "429":
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).
@@ -3597,11 +3599,10 @@ components:
       - nurse-communication
       - order-set
     Orderable:
-      description: One search result (#635 W2).
+      description: "One search result (#635 W2). Every kind has an `id` except `referral`: a referral is one of the fixed specialties, identified by `kind` and `code` (its NUCC taxonomy code). A nurse-communication template is an order-set item and carries that item's ID; one without an ID would be identified by `kind` and `code` in the same way."
       type: object
       required:
       - kind
-      - id
       - display
       properties:
         kind:
@@ -3609,7 +3610,7 @@ components:
           x-phi: none
         id:
           $ref: ../components/schemas/Id.yaml
-          description: Test, specialty, template or order set ID.
+          description: Test, template or order set ID. Absent for a `referral`, which `code` identifies.
           x-phi: none
         display:
           type: string
@@ -3619,7 +3620,8 @@ components:
         code:
           type: string
           maxLength: 40
-          description: Its code (LOINC, or a CPT placeholder), when it has one.
+          description: Its code (LOINC, a CPT placeholder, or a referral's NUCC taxonomy code), when it has one. Always present
+            for a `referral`.
           x-phi: none
         category:
           type: string

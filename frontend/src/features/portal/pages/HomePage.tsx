@@ -4,6 +4,7 @@ import { formatTime, Spinner, todayIn } from '../../../design-system'
 import { usePortalApi } from '../api/portalApi'
 import { useResource } from '../api/useResource'
 import { pathEnabled } from '../features'
+import { joinWindow } from '../videoVisit'
 import { Link } from '../router'
 import { useSession } from '../session'
 import { formatLongDay, PageHeader } from '../ui'
@@ -24,6 +25,9 @@ const CARDS = [
   { to: '/patient-education', icon: GraduationCap, title: 'Patient Education', text: 'Search trusted patient education material.', accent: 'accent-education' },
 ]
 
+/** The areas this build shows (the Stage 5 cut leaves three, which fill one row on wide screens). */
+const cards = CARDS.filter((c) => pathEnabled(c.to))
+
 /** Alerts and Reminders show the next three upcoming appointments (M20: from `?when=upcoming`). */
 const ALERTS = 3
 
@@ -38,8 +42,8 @@ export function HomePage() {
     <>
       <PageHeader title={`Welcome, ${session.patient.displayName}`} description="Your health, appointments and messages in one place." />
       <div className="grid gap-5 lg:grid-cols-[1fr_20rem]">
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {CARDS.filter((c) => pathEnabled(c.to)).map(({ to, icon: Icon, title, text, accent }) => (
+        <ul className={`grid gap-4 sm:grid-cols-2 ${cards.length === 3 ? 'xl:grid-cols-3' : cards.length === 2 ? 'xl:grid-cols-2' : 'xl:grid-cols-4'}`}>
+          {cards.map(({ to, icon: Icon, title, text, accent }) => (
             <li key={title} className={accent}>
               <Link
                 to={to}
@@ -89,6 +93,14 @@ export function HomePage() {
                             : `You have an appointment on ${formatLongDay(a.startAt, a.timeZone)} at ${formatTime(a.startAt, a.timeZone)}.`}
                         </span>
                       </Link>
+                      {a.telehealth && joinWindow(a.startAt, now).open && pathEnabled('/video-visit') ? (
+                        <Link
+                          to={`/video-visit/${a.id}`}
+                          className="mt-1.5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800"
+                        >
+                          <Video aria-hidden="true" size={16} /> Join video visit
+                        </Link>
+                      ) : null}
                     </li>
                   )
                 })}

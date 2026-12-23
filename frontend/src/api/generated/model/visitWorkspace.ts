@@ -22,6 +22,7 @@ import type { Id } from './id';
 import type { Note } from './note';
 import type { PatientSummary } from './patientSummary';
 import type { Problem2 } from './problem2';
+import type { RecordingConsent } from './recordingConsent';
 import type { Timestamp } from './timestamp';
 import type { VisitState } from './visitState';
 import type { VisitWorkspaceCounts } from './visitWorkspaceCounts';
@@ -65,6 +66,8 @@ export interface VisitWorkspace {
   draftNote?: Note;
   /** The follow-up request; absent when none was asked for. */
   followUp?: FollowUpRequest;
+  /** The patient's standing agreement to ambient recording for this visit (#635 Stage 2): the newest one given while the visit is open and not withdrawn, so Draft with AI can start without asking again. Absent when none stands, and for a role without `transcriptions:read`. */
+  recordingConsent?: RecordingConsent;
   /** Badges for the side panels; a count the role may not read is left out. */
   counts: VisitWorkspaceCounts;
   /**

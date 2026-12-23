@@ -172,22 +172,26 @@ async def tenant_db(
         raise ServiceUnavailable("Database is not configured")
     # The clinic and user come from the server-side session (current_user), never from
     # request headers or the body (D21).
-    from app.core.access import check_facility_query  # access builds on this module
+    # access builds on this module
+    from app.core.access import check_facility_query, route_facility_scope
 
     operation = operation_for(request.scope.get("route"))
+    scope = route_facility_scope(request.scope.get("route"))
     if operation is not None and idempotency.applies(operation, request.method):
         # Only a caller who may run the operation, at a facility of theirs, claims a key,
         # whichever order the endpoint lists require() and tenant_db in (403 before 404).
         if getattr(request.state, _PERMISSION_CHECKED, None) != operation.permission:
             await _check_permission(request, user, operation.permission)
-        check_facility_query(user, request.query_params.getlist("facilityId"))
+        check_facility_query(user, request.query_params.getlist("facilityId"),
+                             facility_scope=scope)
         await idempotency.claim(request, db, user.organization_id, user.id, operation)
 
     def guard() -> None:
         # Both run at the first query, after all of the endpoint's dependencies, so a missing
         # permission is always reported (403) before a facility that isn't the user's (404).
         _require_was_checked(request)
-        check_facility_query(user, request.query_params.getlist("facilityId"))
+        check_facility_query(user, request.query_params.getlist("facilityId"),
+                             facility_scope=scope)
 
     session = db.tenant_session(user.organization_id, user.id, current_request_id(), guard=guard)
     audit.start_trail(request, user, session)  # the route's x-audit rows (app/core/audit.py)

@@ -203,6 +203,71 @@ def test_withdrawing_stops_ambient_drafts_and_is_idempotent(
     assert _ambient(client, encounter, template, elsewhere).status_code == 409
 
 
+def test_the_workspace_shows_the_visits_standing_agreement(
+        client: Client, practice: Practice) -> None:
+    """The #742 gap (Vimal's Claude, 22 Dec): the visit workspace carries the standing agreement,
+    so Draft with AI doesn't ask again; withdrawn, it's gone; a role that can't record doesn't
+    see it."""
+    _ai_on(client)
+    encounter = _checked_in(client, practice, "kaia")
+    workspace = f"{API}/encounters/{encounter}/workspace"
+    before = client("md").get(workspace)
+    assert before.status_code == 200, before.text
+    assert "recordingConsent" not in before.json()
+    consent = _consent(client, encounter).json()
+    shown = client("md").get(workspace).json()["recordingConsent"]
+    assert shown["id"] == consent["id"] and shown["encounterId"] == encounter
+    assert shown["agreedAt"] == consent["agreedAt"] and "withdrawnAt" not in shown
+    nurse = client("ma").get(workspace)
+    assert nurse.status_code == 200, nurse.text
+    assert "recordingConsent" not in nurse.json()  # MA doesn't record (transcriptions:read)
+    assert client("md").post(f"{CONSENTS}/{consent['id']}/withdraw").status_code == 200
+    assert "recordingConsent" not in client("md").get(workspace).json()
+
+
+def test_an_agreement_covers_its_own_visit_only(
+        client: Client, practice: Practice, claude_server: StubClaudeServer) -> None:
+    """A consent names the visit it covers (0050): another visit of the same patient, even one open
+    at the same time, needs its own agreement; the withdrawal names the visit too."""
+    claude_server.reply = json.dumps(REPLY)
+    _ai_on(client)
+    template = _seeded_template(practice)
+    first = _checked_in(client, practice, "kaia")
+    later = _check_in(client, _today_appointment(practice, "kaia", hour=15), selfPay=True)
+    assert later.status_code == 200, later.text
+    second = later.json()["encounterId"]
+    consent = _consent(client, first).json()["id"]
+    assert _sql(practice, "SELECT ext_encounter_id FROM clinical.consent WHERE id = :c",
+                c=uuid.UUID(consent))[0][0] == uuid.UUID(first)
+    workspace = client("md").get(f"{API}/encounters/{second}/workspace")
+    assert workspace.status_code == 200, workspace.text
+    assert "recordingConsent" not in workspace.json()
+    refused = _ambient(client, second, template, consent)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "consent-required"
+    assert claude_server.requests == []
+    assert client("md").get(f"{API}/encounters/{first}/workspace"
+                            ).json()["recordingConsent"]["id"] == consent
+    withdrawn = client("md").post(f"{CONSENTS}/{consent}/withdraw")
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert withdrawn.json()["encounterId"] == first
+    assert _sql(practice, "SELECT ext_encounter_id FROM clinical.consent WHERE patient_id = :p "
+                "AND ext_kind = 'ambient-recording' AND provision_type = 'deny'",
+                p=practice.patients["kaia"])[0][0] == uuid.UUID(first)
+    # A recording consent from the patient's consent list names no visit, so it covers none, even
+    # one signed while the visit was open: only createRecordingConsent records a visit's agreement.
+    listed = client("fd").post(f"{API}/patients/{practice.patients['kaia']}/consents", json={
+        "kind": "ambient-recording", "decision": "permit", "signatureMethod": "verbal",
+        "signedAt": _sql(practice, "SELECT now()")[0][0].isoformat(), "policyVersion": "2026-10"})
+    assert listed.status_code == 201, listed.text
+    assert "recordingConsent" not in client("md").get(
+        f"{API}/encounters/{second}/workspace").json()
+    refused = _ambient(client, second, template, listed.json()["id"])
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "consent-required"
+    assert claude_server.requests == []
+
+
 def test_dictation_mode_takes_no_consent(client: Client, practice: Practice) -> None:
     _ai_on(client)
     encounter = _checked_in(client, practice, "kaia")

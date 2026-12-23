@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0046"
+HEAD = "0050"
 #: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500, demo data pack 2's seven
 #: (app.db.seed.cohort) and the stroke patients (app.db.seed.stroke; a test checks it).
 PATIENTS = 522
@@ -119,12 +119,14 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
     the clinic's own day, in its zone; a test passes the seed's own `day` (demo.DEMO_DAY), so a
     session that runs past midnight in San Jose still counts the day the seed booked."""
     from app.core.deps import CLINIC_A, FACILITY_A
-    from app.db.seed import cohort, demo, history, results, starter
+    from app.db.seed import cohort, demo, history, messages, results, starter
     from app.db.seed.starter import PRACTITIONER, sid
 
     clinic = f"'{CLINIC_A}'::uuid"
     zone = demo.CLINIC_ZONE.key
     today = f"DATE '{day.isoformat()}'" if day else f"(now() AT TIME ZONE '{zone}')::date"
+    demo_day = (f"(SELECT (start AT TIME ZONE '{zone}')::date FROM clinical.appointment "
+                f"WHERE id = '{sid(demo.APPOINTMENT, 3)}')")
     shown = ", ".join(f"'{sid(demo.PATIENT, p.n)}'" for p in demo.SHOWN_PATIENTS)
     accounts = [(demo.DEMO_PATIENT_SUBJECT, demo.DEMO_PORTAL_PATIENT),
                 *((subject, n) for _, n, _, subject in demo.PORTAL_USERS)]
@@ -263,14 +265,22 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               "SELECT count(*) FROM clinical.medication_request WHERE subject_patient_id = "
               f"'{sid(demo.PATIENT, 3)}' AND intent = 'order' AND ext_signed_at IS NOT NULL "
               "AND status NOT IN ('draft', 'entered-in-error')", "4", at_least=True, fix=RESET),
-        # Robert Miller, the clinician AI workspace's patient (1 Dec): six lab HbA1c results
-        # and two point-of-care ones, all final laboratory results (seed/results.py).
-        Check("Robert Miller has 8 HbA1c values",
+        # Her secure-message threads (seed/messages.py), by their fixed IDs, still open so the
+        # portal can reply: one a rehearsal closed comes back with a reset.
+        Check("Linda Thompson's seeded message threads, open",
+              "SELECT count(*) FROM admin.work_item WHERE id IN ("
+              + ", ".join(f"'{t}'" for t in messages.thread_ids()) + ") AND patient_id = "
+              f"'{messages.LINDA}' AND item_type = 'patient-message' AND status = 'open'",
+              str(len(messages.THREADS)), fix=RESET),
+        # Robert Miller, the clinician AI workspace's patient (1 Dec): seven lab HbA1c results
+        # and two point-of-care ones, all final laboratory results: six and the two from
+        # seed/results.py, and the new one a week before the demo day (seed/visit_today.py).
+        Check("Robert Miller has 9 HbA1c values",
               "SELECT count(*) FROM clinical.observation o WHERE o.subject_patient_id = "
               f"'{sid(demo.PATIENT, 2)}' AND o.code_system = 'http://loinc.org' "
               "AND o.code_code = '4548-4' AND o.status = 'final' AND EXISTS (SELECT 1 FROM "
               "clinical.observation_category k WHERE k.observation_id = o.id "
-              "AND k.category_code = 'laboratory')", "8", fix=RESET),
+              "AND k.category_code = 'laboratory')", "9", fix=RESET),
         # His story leaves the eye exam, urine ACR, foot exam and influenza vaccine open on the
         # demo day; every other rule is met. Not applicable until #484 adds the function.
         Check("Robert Miller has 4 open care gaps as of the demo day",
@@ -292,12 +302,13 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               f"'{sid(demo.DEMO_USER, 3)}' AND id IN ('{sid(cohort.WORK_ITEM, 1)}', "
               f"'{sid(cohort.WORK_ITEM, 2)}')", "1 and 1", fix=RESET),
         # Past visits with demo.doctor in the 30 days before the demo day, and revisits booked
-        # in the 30 days after it (Vimal's item 6), around today (the clinic's day): the seed's
-        # own bookings (their fixed IDs), so a rehearsal's revisit doesn't count.
+        # in the 30 days after it (Vimal's item 6): the seed's own bookings (their fixed IDs), so
+        # a rehearsal's revisit doesn't count. The demo day is the day of Linda's demo-day visit
+        # (her fixed ID), not today, so the count holds on every day of book_window's two weeks.
         Check("demo.doctor's visits in the 30 days before and after the demo day",
               "SELECT count(*) FILTER (WHERE a.status = 'fulfilled' AND d < anchor) || ' and ' "
               "|| count(*) FILTER (WHERE a.status = 'booked' AND d > anchor) FROM ("
-              f"SELECT a.status, (a.start AT TIME ZONE '{zone}')::date AS d, {today} "
+              f"SELECT a.status, (a.start AT TIME ZONE '{zone}')::date AS d, {demo_day} "
               "AS anchor FROM clinical.appointment a JOIN "
               "clinical.appointment_participant x ON x.appointment_id = a.id WHERE "
               f"a.tenant_id = {clinic} AND x.actor_practitioner_id = '{sid(PRACTITIONER, 3)}' "
@@ -355,7 +366,8 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"pgvector version (default {PGVECTOR})")
     parser.add_argument("--demo", action="store_true",
                         help="also the demo server's readiness: AI, today's visits, the shown "
-                             "patients, portal accounts, results and reports, the alert data")
+                             "patients, portal accounts, results and reports, the alert "
+                             "data, Linda's message threads")
     args = parser.parse_args(argv)
     url = os.environ.get("SERVER_CHECK_DATABASE_URL")
     if not url:
