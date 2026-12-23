@@ -13,18 +13,19 @@ The reset has two halves. Dropping and recreating the database, with its databas
    and imaging reports (``results.py``) in a third, and Linda Thompson's after-visit
    summaries and refill-ready prescription (``linda.py``) in a fourth, and demo data pack 2
    (``cohort.py``: the history-search patients, the demo doctor's consultations and pending
-   items, Robert Miller's prescription), the stroke patients, Robert Miller's visit today,
-   checked in and roomed with his recording consent and a new HbA1c (``visit_today.py``), two
-   telehealth visits with demo.doctor (``telehealth.py``), the DICOM cases (``cases.py``,
-   Lorraine Harrington's CT, only when ``SEED_CASES_DIR`` lists one), and last the demo
-   patients' visits on the 13 days after the demo day (``demo.book_window``); the images and
-   the summaries are stored encrypted, so the file store and the key service must be
-   reachable, and the image store too for a DICOM case;
+   items, Robert Miller's prescription), the stroke patients, Linda's secure-message threads
+   (``messages.py``), Robert Miller's visit today, checked in and roomed with his recording
+   consent and a new HbA1c (``visit_today.py``), two telehealth visits with demo.doctor
+   (``telehealth.py``), the DICOM cases (``cases.py``, Lorraine Harrington's CT, only when
+   ``SEED_CASES_DIR`` lists one), and last the demo patients' visits on the 13 days after the
+   demo day (``demo.book_window``); the images and the summaries are stored encrypted, so the
+   file store and the key service must be reachable, and the image store too for a DICOM case;
 5. check the result and print a short summary: the migration head, and the demo clinic's
    patients and appointments, read inside that clinic as row-level security requires. The
    reset fails (a non-zero exit and one line) unless the clinic has at least 520 patients, its
    zone is America/Los_Angeles, both AI features are on, at least 6 visits are booked on the
-   demo day, the four portal accounts are on their charts and the MRN counter answers.
+   demo day, the four portal accounts are on their charts, Linda Thompson's message threads
+   are there and open, and the MRN counter answers.
 
 The audit protections are never disabled or bypassed. The demo users linked to Keycloak are
 added here once Thulasi's realm has them.
@@ -46,6 +47,7 @@ from app.db.seed import (
     cohort,
     history,
     linda,
+    messages,
     results,
     starter,
     stroke,
@@ -116,6 +118,7 @@ def reset(engine: Engine) -> ResetSummary:
     linda.run(engine)
     cohort.run(engine)
     stroke.run(engine)
+    messages.run(engine)
     visit_today.run(engine)
     telehealth.run(engine)
     cases.run(engine)
@@ -165,6 +168,13 @@ def verify(db: Session, found: ResetSummary) -> list[str]:
               **{subject: patient for _, patient, _, subject in PORTAL_USERS}}
     if missing := [s for s, n in wanted.items() if accounts.get(s) != sid(PATIENT, n)]:
         problems.append(f"portal account missing or on another chart: {', '.join(missing)}")
+    threads = db.execute(text(
+        "SELECT count(*) FROM admin.work_item WHERE id = ANY(:ids) AND patient_id = :p "
+        "AND item_type = 'patient-message' AND status = 'open'"),
+        {"ids": list(messages.thread_ids()), "p": messages.LINDA}).scalar_one()
+    if threads < len(messages.THREADS):
+        problems.append(f"{threads} of Linda Thompson's {len(messages.THREADS)} message threads "
+                        "open")
     nested = db.begin_nested()           # the MRN counter answers; the rollback gives it back
     try:
         mrn = db.execute(text("SELECT value FROM admin.next_mrn()")).scalar_one()

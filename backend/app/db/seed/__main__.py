@@ -14,6 +14,7 @@ from app.db.seed import (
     cohort,
     history,
     linda,
+    messages,
     results,
     stroke,
     telehealth,
@@ -63,6 +64,7 @@ def main(argv: list[str]) -> int:
             linda.run(engine)           # Linda's summaries and refill-ready prescription
             cohort.run(engine)          # demo data pack 2: the history-search patients
             stroke.run(engine)          # the stroke patients (#635)
+            messages.run(engine)        # Linda's secure-message threads
             visit_today.run(engine)     # Robert Miller checked in and roomed (#635 Stage 2)
             telehealth.run(engine)      # two telehealth visits with demo.doctor (#635 Stage 4)
             cases.run(engine)           # their DICOM cases, when SEED_CASES_DIR lists one
