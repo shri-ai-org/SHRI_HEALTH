@@ -16,10 +16,12 @@ The reset has two halves. Dropping and recreating the database, with its databas
    items, Robert Miller's prescription), the stroke patients, Linda's secure-message threads
    (``messages.py``), Robert Miller's visit today, checked in and roomed with his recording
    consent and a new HbA1c (``visit_today.py``), two telehealth visits with demo.doctor
-   (``telehealth.py``), the DICOM cases (``cases.py``, Lorraine Harrington's CT, only when
-   ``SEED_CASES_DIR`` lists one), and last the demo patients' visits on the 13 days after the
-   demo day (``demo.book_window``); the images and the summaries are stored encrypted, so the
-   file store and the key service must be reachable, and the image store too for a DICOM case;
+   (``telehealth.py``), the clinic's pre-registration link and two requests waiting in its
+   queue (``pre_registration.py``), the DICOM cases (``cases.py``, Lorraine Harrington's CT,
+   only when ``SEED_CASES_DIR`` lists one), and last the demo patients' visits on the 13
+   days after the demo day (``demo.book_window``); the images, the summaries and the
+   requests' details are stored encrypted, so the file store and the key service must be
+   reachable, and the image store too for a DICOM case;
 5. check the result and print a short summary: the migration head, and the demo clinic's
    patients and appointments, read inside that clinic as row-level security requires. The
    reset fails (a non-zero exit and one line) unless the clinic has at least 520 patients, its
@@ -48,6 +50,7 @@ from app.db.seed import (
     history,
     linda,
     messages,
+    pre_registration,
     results,
     starter,
     stroke,
@@ -121,6 +124,7 @@ def reset(engine: Engine) -> ResetSummary:
     messages.run(engine)
     visit_today.run(engine)
     telehealth.run(engine)
+    pre_registration.run(engine)
     cases.run(engine)
     with Session(engine) as db, db.begin():
         book_window(db)
