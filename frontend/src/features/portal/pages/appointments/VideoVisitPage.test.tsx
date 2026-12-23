@@ -189,6 +189,19 @@ describe('VideoVisitPage', () => {
     expect(screen.getByRole('button', { name: 'Join again' })).toBeInTheDocument()
   })
 
+  it('the call fills the screen with Leave in its bottom bar; the page behind stops scrolling until Leave', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 5 * 60_000) })
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: async () => JOIN })
+    const leave = await screen.findByRole('button', { name: 'Leave visit' })
+    const call = screen.getByRole('region', { name: 'Video visit' })
+    expect(call.className).toMatch(/fixed inset-0/)
+    expect(call).toContainElement(leave)
+    expect(document.activeElement).toBe(call)
+    expect(document.body.style.overflow).toBe('hidden')
+    await userEvent.click(leave)
+    expect(document.body.style.overflow).toBe('')
+  })
+
   it('an in-person or canceled appointment gets no call', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 5 * 60_000) })
     const join = vi.fn()

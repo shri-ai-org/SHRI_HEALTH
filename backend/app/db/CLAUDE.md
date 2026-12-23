@@ -920,6 +920,9 @@ stays, as the test's only allowed overlap.
 | 63 | `LAB_ORDER` (results) | a history study's order (ServiceRequest) | the labs and reports seed |
 | 64 | `LAB_REPORT` (results) | its report (DiagnosticReport) | the labs and reports seed |
 | 65 | `RESULT_ORG` (results) | the lab and the radiology group | the labs and reports seed |
+| 66 | `MESSAGE_THREAD` (messages) | Linda's secure-message thread (`patient-message` work item) | the secure messaging demo data |
+| 67 | `MESSAGE_EVENT` (messages) | its `created` work item event | the secure messaging demo data |
+| 68 | `MESSAGE_REPLY` (messages) | its message (`work_item_reply`), n = thread * 10 + message | the secure messaging demo data |
 | 69 | `LAB_ENDPOINT` (demo) | the demo clinic's lab connection | #507 |
 | 70 | `LAB_PROVIDER` (demo) | the simulated lab provider | #507 |
 | 71 | `COMPENDIUM_TEST` (demo) | its compendium tests | #507 |
@@ -948,6 +951,7 @@ stays, as the test's only allowed overlap.
 | 98 | `TELE_LOCATION` (telehealth) | its location participant | #635 Stage 4 |
 | 99 | `TELE_REASON` (telehealth) | its reason | #635 Stage 4 |
 | 100 | `NURSE_CHECK` (cohort) | a walk-in nurse check written on its own (`n` = the patient: Harold Foster's, 146/92, a week before the demo day) | #694 |
+| 101 | `PRE_REGISTRATION_KEY` (pre_registration) | a seeded pre-registration request's Idempotency-Key (`n` = the request; the request's own ID is `admin.submit_pre_registration()`'s) | the demo pre-registration queue |
 
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
@@ -963,12 +967,10 @@ never before what they follow (the entry, the latest score, the warning) and nev
 transaction's time. The visit is Gerald's only one without an appointment; no
 new kind.
 
-66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
-to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and their past visits
+Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
 
-**Reserved by open PRs** (the table lists merged kinds only): 66 to 68 are #479's, which adds
-its own rows. A new kind takes 101 or later. 84 to 87 stay unused, so that nobody reads
+A new kind takes 102 or later. 84 to 87 stay unused, so that nobody reads
 `RX_FILL_BEFORE = 87` in `seed/cohort.py` as a kind: it is a number of days (the first metformin
 fill, 87 days before the demo day), not a kind.
 
