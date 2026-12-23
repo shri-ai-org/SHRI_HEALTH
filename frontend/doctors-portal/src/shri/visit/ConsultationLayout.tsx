@@ -176,7 +176,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           {procedureNoteOn() && access.finish && <ProcedureCard encounterId={encounterId} patientId={ws.patient.id} />}
           {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
           {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} />}
-          {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} />}
+          {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} busy={busy || Boolean(unavailable)} onSign={access.finish ? () => void onAction('sign') : undefined} />}
         </div>
       </div>
     </div>
