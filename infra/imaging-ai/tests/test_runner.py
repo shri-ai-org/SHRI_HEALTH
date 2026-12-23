@@ -14,6 +14,8 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# shri_perfusion sits next to the runner in the image; in the repository it is ai/perfusion's.
+sys.path.insert(1, str(Path(__file__).resolve().parents[3] / "ai" / "perfusion"))
 import runner  # noqa: E402
 
 FAKE_OK = """
@@ -171,8 +173,8 @@ class JobLoop(unittest.TestCase):
                 self.assertEqual(runner.run_one(self.root, failed), "failed")
         result = self.result(done)
         self.assertEqual((result["coreVolumeMl"], result["atRiskVolumeMl"]), (14.0, 61.5))
-        self.assertEqual(result["package"], "PyPeT")
-        self.assertEqual(result["licence"], "LicenseRef-PyPeT")  # #647's model.license: 60 at most
+        self.assertEqual((result["package"], result["modelVersion"]), ("shri_perfusion", "1.0.0"))
+        self.assertEqual(result["licence"], "AGPL-3.0")  # #647's model.license: 60 at most
         self.assertNotIn("crop", result)
 
     def test_a_bad_scan_interval_is_rejected(self) -> None:
@@ -364,30 +366,51 @@ class Perfusion(unittest.TestCase):
             with self.assertRaises(ValueError):
                 runner.read_perfusion_series(Path(tmp), None)
 
-    def test_core_and_at_risk_volumes_follow_the_thresholds(self) -> None:
-        mask = numpy.ones((1, 20, 20), dtype=numpy.uint8)
-        cbf = numpy.full(mask.shape, 50.0)
-        tmax = numpy.full(mask.shape, 2.0)
-        tmax[0, :5, :] = 8.0           # 100 voxels at risk
-        cbf[0, :2, :] = 10.0           # 40 of them under 30% of 50: core
-        cbf[0, 10, :] = 5.0            # low flow but normally timed: not core
-        labels, core, at_risk = runner.perfusion_volumes(cbf, tmax, mask, 0.5)
-        self.assertEqual((core, at_risk), (20.0, 50.0))
-        self.assertEqual((int((labels == 1).sum()), int((labels == 2).sum())), (40, 60))
+    def test_the_child_feeds_the_series_to_our_maps_and_writes_the_mask_and_volumes(self) -> None:
+        import shri_perfusion  # noqa: PLC0415
 
-    def test_the_large_dimensions_are_reduced_to_pypet_limits(self) -> None:
+        seen: dict[str, object] = {}
+
+        def maps(frames: object, dt: float) -> str:
+            seen["shape"], seen["dt"] = frames.shape, dt  # type: ignore[attr-defined]
+            return "maps"
+
+        def vols(got: object, voxel_ml: float) -> tuple[object, float, float]:
+            seen["maps"], seen["voxel_ml"] = got, voxel_ml
+            return numpy.zeros((3, 6, 6), dtype=numpy.uint8), 14.0, 61.5
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "series").mkdir()
+            synthetic_ctp(work / "series")
+            (work / "job.json").write_text(json.dumps({"model": "perfusion"}), encoding="utf-8")
+            with mock.patch.object(shri_perfusion, "perfusion_maps", maps), \
+                    mock.patch.object(shri_perfusion, "volumes", vols):
+                runner.perfusion(work)
+            measure = json.loads((work / "output" / "measure.json").read_text(encoding="utf-8"))
+            self.assertTrue((work / "output" / "mask.nii.gz").is_file())
+        self.assertEqual((seen["shape"], seen["maps"]), ((12, 3, 6, 6), "maps"))
+        self.assertAlmostEqual(float(seen["dt"]), 1.5, places=3)  # type: ignore[arg-type]
+        self.assertAlmostEqual(float(seen["voxel_ml"]), 0.5 * 0.5 * 5.0 / 1000.0)  # type: ignore[arg-type]
+        self.assertEqual((measure["coreVolumeMl"], measure["atRiskVolumeMl"]), (14.0, 61.5))
+
+    def test_a_study_our_maps_cannot_read_fails_with_a_short_code(self) -> None:
+        import shri_perfusion  # noqa: PLC0415
+
+        self.assertTrue(issubclass(shri_perfusion.PerfusionError, ValueError))
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "series").mkdir()
+            synthetic_ctp(work / "series")   # flat tissue curves: no brain tissue to map
+            (work / "job.json").write_text(json.dumps({"model": "perfusion"}), encoding="utf-8")
+            with self.assertRaises(shri_perfusion.PerfusionError) as raised:
+                runner.perfusion(work)
+        self.assertRegex(str(raised.exception), r"^[a-z-]{3,40}$")
+
+    def test_the_large_dimensions_are_reduced_to_the_limits(self) -> None:
         self.assertEqual(runner.spatial_size(512, 512), (250, 250))
         self.assertEqual(len(runner.pick(320, 25)), 25)
         self.assertEqual(len(runner.pick(20, 25)), 20)
-
-
-@unittest.skipIf(not Path("/opt/weights/pypet/utils/__init__.py").is_file(), "needs the image's PyPeT")
-class PyPeTInImage(unittest.TestCase):
-    def test_pypet_loads_with_our_settings_and_no_plotting(self) -> None:
-        steps = runner.load_pypet(1.5)
-        self.assertEqual(sorted(steps), ["aif", "ctc", "load", "maps", "mask", "ttp"])
-        self.assertNotIn("viewers", sys.modules)
-        self.assertTrue(Path("/opt/weights/pypet/LICENSE.md").is_file())
 
 
 if __name__ == "__main__":

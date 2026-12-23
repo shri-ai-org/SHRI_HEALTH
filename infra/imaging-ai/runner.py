@@ -28,8 +28,9 @@ and crops to it. That step expects a skull, so on skull-stripped public cases it
 bleed off; without it the run is about four times slower, so it's for the results computed ahead
 of time (D133 rule 5, "Precomputed"). result.json records "crop" for every cerebral_bleed job.
 
-Perfusion runs PyPeT (CT perfusion maps) under the D75 exception: only on a demo server, where the
-deploy kit sets IMAGING_AI_RESEARCH_DEMO=true; anywhere else a perfusion job is rejected unrun.
+Perfusion runs our own CT perfusion maps (ai/perfusion/shri_perfusion, oSVD; AGPL-3.0), copied into
+the image. It stays research use only (D133), and still runs only on a demo server, where the deploy
+kit sets IMAGING_AI_RESEARCH_DEMO=true; anywhere else a perfusion job is rejected unrun.
 
 Nothing about a job's content is logged: only its ID, model, status and runtime. The model's own
 output is discarded, and failures are reported as fixed codes, never as exception text.
@@ -60,12 +61,10 @@ MEASURE_KEYS: dict[str, tuple[type, ...]] = {"volumeMl": (int, float), "coreVolu
 # The volumes each model must report (#647): the bleed models one, perfusion two.
 REQUIRED_VOLUMES = {"cerebral_bleed": ("volumeMl",), "blast_ct": ("volumeMl",),
                     "perfusion": ("coreVolumeMl", "atRiskVolumeMl")}
-# Perfusion (PyPeT on the CT perfusion maps): at risk where Tmax > 6 s; core where, inside that
-# region, CBF is below 30% of the median CBF of the normally perfused brain (Tmax <= 6 s).
-TMAX_AT_RISK_S = 6.0
-CORE_RELATIVE_CBF = 0.30
-# PyPeT's own size limits (load_and_preprocess.downsample_image); the series is reduced to them
-# while it is read, so a large perfusion study fits in memory.
+# Perfusion (shri_perfusion.volumes): at risk where Tmax > 6 s; core where, inside that region, CBF
+# is below 30% of the median CBF of the normally perfused brain (Tmax <= 6 s).
+# The size limits a perfusion series is reduced to while it is read, so a large study fits in
+# memory (the limits PyPeT used, kept).
 PERFUSION_LIMITS = {"t": 100, "z": 25, "y": 250, "x": 250}
 OUTPUT_FILES = ("mask.nii.gz", "seg.dcm")
 POLL_SECONDS = 2.0
@@ -425,14 +424,14 @@ def write_seg(series: Path, bleed: Any, affine: Any, model: str, path: Path) -> 
 
 
 def pick(size: int, limit: int) -> Any:
-    """PyPeT's index choice: evenly spaced indices when a dimension is over its limit."""
+    """Evenly spaced indices when a dimension is over its limit."""
     import numpy  # noqa: PLC0415
 
     return numpy.arange(size) if size <= limit else numpy.linspace(0, size - 1, limit, dtype=int)
 
 
 def spatial_size(x_size: int, y_size: int) -> tuple[int, int]:
-    """PyPeT's in-plane limit, keeping the aspect ratio."""
+    """The in-plane limit, keeping the aspect ratio."""
     if x_size <= PERFUSION_LIMITS["x"] and y_size <= PERFUSION_LIMITS["y"]:
         return x_size, y_size
     scale = min(PERFUSION_LIMITS["x"] / x_size, PERFUSION_LIMITS["y"] / y_size)
@@ -447,7 +446,7 @@ def acquisition_seconds(d: Any) -> float | None:
 
 
 def read_perfusion_series(series: Path, interval: float | None) -> tuple[Any, tuple[float, ...], float, Any]:
-    """The CT perfusion series as a (t, z, y, x) float32 array in HU, reduced to PyPeT's limits
+    """The CT perfusion series as a (t, z, y, x) float32 array in HU, reduced to PERFUSION_LIMITS
     while it is read; with the reduced voxel spacing (x, y, z) in mm, the time between frames and
     the first slice's header. Each slice position must have every time point."""
     import numpy  # noqa: PLC0415
@@ -506,67 +505,26 @@ def read_perfusion_series(series: Path, interval: float | None) -> tuple[Any, tu
     return volume, spacing, t_step, first
 
 
-def perfusion_volumes(cbf: Any, tmax: Any, mask: Any, voxel_ml: float) -> tuple[Any, float, float]:
-    """The label map (1 core, 2 at risk outside the core) and the two volumes in mL."""
-    import numpy  # noqa: PLC0415
-
-    brain = (mask > 0) & (cbf >= 0) & (tmax >= 0) & numpy.isfinite(cbf) & numpy.isfinite(tmax)
-    at_risk = brain & (tmax > TMAX_AT_RISK_S)
-    normal = brain & ~at_risk
-    if int(normal.sum()) < 100:
-        raise ValueError("no-normal-tissue")
-    core = at_risk & (cbf < CORE_RELATIVE_CBF * float(numpy.median(cbf[normal])))
-    labels = numpy.where(core, 1, numpy.where(at_risk, 2, 0)).astype(numpy.uint8)
-    return labels, round(float(core.sum()) * voxel_ml, 2), round(float(at_risk.sum()) * voxel_ml, 2)
-
-
-def load_pypet(interval: float) -> dict[str, Any]:
-    """PyPeT's processing modules, with its settings module replaced by ours (CT perfusion, no plots)."""
-    import types  # noqa: PLC0415
-
-    settings = types.ModuleType("config")
-    settings.__dict__.update(DATASET_PATH="", IMAGE_TYPE="ctp", SCAN_INTERVAL=interval, ECHO_TIME=0.03,
-                             DEBUG=False, GENERATE_PERFUSION_MAPS=True, SHOW_COMPARISONS=False,
-                             CALCULATE_METRICS=False, PROJECTION="max")
-    sys.modules["config"] = settings
-    sys.path.insert(0, os.environ.get("PYPET_DIR", "/opt/weights/pypet"))
-    from utils import determine_aif, generate_mask, generate_perfusion_maps, load_and_preprocess  # noqa: PLC0415
-
-    load_and_preprocess.SCAN_INTERVAL = interval
-    return {"load": load_and_preprocess.load_and_preprocess_raw_perf, "mask": generate_mask.generate_mask_ctp,
-            "ctc": generate_perfusion_maps.extract_ctc, "ttp": generate_perfusion_maps.generate_ttp,
-            "aif": determine_aif.determine_aif, "maps": generate_perfusion_maps.generate_perfusion_maps}
-
-
 def perfusion(work: Path) -> None:
+    """The perfusion child: the series read as a (t, z, y, x) array, our own maps (no NIfTI round
+    trip), the label map and the two volumes. A study the maps can't be computed for raises
+    PerfusionError (a ValueError), whose text is a short fixed code."""
     import SimpleITK as sitk  # noqa: PLC0415
     import numpy
+
+    sys.path.insert(0, str(HERE))  # shri_perfusion is copied next to the runner (python -I)
+    from shri_perfusion import perfusion_maps, volumes  # noqa: PLC0415
 
     job = json.loads((work / "job.json").read_text(encoding="utf-8"))
     series, out = work / "series", work / "output"
     out.mkdir()
     volume, spacing, interval, header = read_perfusion_series(series, job.get("scanIntervalSeconds"))
-    ctp = out / "ctp.nii.gz"
-    image = sitk.GetImageFromArray(volume)
-    image.SetSpacing((*spacing, interval))
-    sitk.WriteImage(image, str(ctp))
-    del volume, image
-    pypet = load_pypet(interval)
-    frames, time_index = pypet["load"](str(ctp))
-    mask, _ = pypet["mask"](frames[0], str(ctp))
-    ctc, s0_index, _ = pypet["ctc"](frames, mask)
-    ttp = pypet["ttp"](ctc, time_index, s0_index, mask)
-    aif, _ = pypet["aif"](ctc, time_index, mask, ttp)
-    if aif is None:
-        raise ValueError("no-arterial-input")
-    _mtt, _cbv, cbf, tmax = pypet["maps"](ctc, time_index, mask, aif)
-    labels, core_ml, at_risk_ml = perfusion_volumes(numpy.asarray(cbf), numpy.asarray(tmax), numpy.asarray(mask),
-                                                    float(numpy.prod(spacing)) / 1000.0)
+    maps = perfusion_maps(volume, interval)
+    del volume
+    labels, core_ml, at_risk_ml = volumes(maps, float(numpy.prod(spacing)) / 1000.0)
     seg = sitk.GetImageFromArray(labels)
     seg.SetSpacing(spacing)
     sitk.WriteImage(seg, str(out / "mask.nii.gz"))
-    ctp.unlink(missing_ok=True)
-    (out / "brain_mask.nii.gz").unlink(missing_ok=True)
     measure = {"coreVolumeMl": core_ml, "atRiskVolumeMl": at_risk_ml,
                "studyInstanceUid": str(header.get("StudyInstanceUID", "")),
                "seriesInstanceUid": str(header.get("SeriesInstanceUID", ""))}
