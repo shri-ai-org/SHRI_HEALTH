@@ -11,6 +11,7 @@
 //   in the clinic's day, with the API and on the sample screens alike (QA 23 Dec). A Date given here
 //   is already clinic time (clinicDate), so only a string is converted.
 // - Zone: America/Los_Angeles until the facility's own zone is read, never the browser's.
+import { calendarDate } from '@/data/format'
 export { formatElapsed } from '@/data/format'
 
 /** The facility's zone; America/Los_Angeles until the screen's data says otherwise (the pilot's zone). */
@@ -59,9 +60,9 @@ export function formatClinicDateTime(at: string): string {
   return formatDateTime(at)
 }
 
-/** A day, U.S. style ("Sep 15, 2026"), in the clinic's calendar. */
+/** A day, U.S. style ("Sep 15, 2026"), in the clinic's calendar; a `YYYY-MM-DD` day is that day, with no zone conversion. */
 export function formatDate(d: Date | string): string {
-  return new Intl.DateTimeFormat('en-US', US_DATE).format(typeof d === 'string' ? clinicDate(d) : d)
+  return new Intl.DateTimeFormat('en-US', US_DATE).format(typeof d === 'string' ? (calendarDate(d) ?? clinicDate(d)) : d)
 }
 
 /** A day and time, U.S. style ("Sep 15, 2026, 10:10 AM"). */

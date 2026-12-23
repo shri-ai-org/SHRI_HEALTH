@@ -17,15 +17,23 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
  * one look, never day-month-year beside month-day. A clinic-time Date reads as the clinic's day.
  */
 
+const DAY_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/** A `YYYY-MM-DD` day as that calendar day (local midnight), never shifted by a zone; null for anything else. */
+export function calendarDate(s: string): Date | null {
+  const m = DAY_ONLY.exec(s)
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
+}
+
 /** `Sep 21, 2026`. */
 export function formatDate(d: Date | string): string {
-  const date = typeof d === 'string' ? new Date(d) : d
+  const date = typeof d === 'string' ? (calendarDate(d) ?? new Date(d)) : d
   return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`
 }
 
 /** `Mon Sep 21, 2026`. */
 export function formatDateLong(d: Date | string): string {
-  const date = typeof d === 'string' ? new Date(d) : d
+  const date = typeof d === 'string' ? (calendarDate(d) ?? new Date(d)) : d
   return `${DAYS[date.getDay()]} ${formatDate(date)}`
 }
 
