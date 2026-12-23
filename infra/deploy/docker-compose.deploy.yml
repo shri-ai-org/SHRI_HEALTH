@@ -289,6 +289,10 @@ services:
         VITE_FEATURE_ORDER_SETS: ${SHRI_WEB_ORDER_SETS:-off}
         VITE_FEATURE_NURSE_COMMUNICATION: ${SHRI_WEB_NURSE_COMMUNICATION:-off}
         VITE_FEATURE_PROCEDURE_NOTE: ${SHRI_WEB_PROCEDURE_NOTE:-off}
+        VITE_FEATURE_INLINE_DRAFTS: ${SHRI_WEB_INLINE_DRAFTS:-off}
+        VITE_FEATURE_PRE_REGISTRATION: ${SHRI_WEB_PRE_REGISTRATION:-off}
+        VITE_FEATURE_PORTAL_THEME: ${SHRI_WEB_PORTAL_THEME:-off}
+        VITE_FEATURE_PATIENT_VIDEO: ${SHRI_WEB_PATIENT_VIDEO:-off}
     # SHRI_BIND is 127.0.0.1 behind a shared host's Nginx (deploy.sh sets it from SHRI_PUBLIC_URL),
     # so only that host reaches us; 0.0.0.0 on a host of our own.
     ports: !override

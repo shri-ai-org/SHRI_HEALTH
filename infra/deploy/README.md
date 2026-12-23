@@ -27,6 +27,10 @@ The development stack (`infra/compose/docker-compose.yml`) with the overlay `doc
 | Order sets on the visit's orders (#635 W2, #763) | `VITE_FEATURE_ORDER_SETS` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 | Nurse communications (#635 W3, #765) | `VITE_FEATURE_NURSE_COMMUNICATION` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 | Procedure notes (#635 W9, #769) | `VITE_FEATURE_PROCEDURE_NOTE` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Inline drafts on the visit (#635 Stage 2) | `VITE_FEATURE_INLINE_DRAFTS` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| The pre-registration queue (D96) | `VITE_FEATURE_PRE_REGISTRATION` (front office) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else. Real patients wait for the newer ALTCHA format (Q33) |
+| The new patient portal theme (#635 Stage 5) | `VITE_FEATURE_PORTAL_THEME` (patient portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| The patient's video visit page (#635 Stage 4) | `VITE_FEATURE_PATIENT_VIDEO` (patient portal) is built `on` only with `SHRI_VIDEO=true` (`deploy.sh`, W1), `off` everywhere else |
 
 ## Host setup (once)
 
