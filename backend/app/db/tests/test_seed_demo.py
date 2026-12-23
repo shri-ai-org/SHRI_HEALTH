@@ -45,7 +45,8 @@ def _test_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(demo, "POPULATION_SIZE", 5)
 
 
-#: The tests' reset time: 06:12 in San Jose on the demo day, so today's visits start at 06:25.
+#: The tests' reset time: 06:12 in San Jose on the demo day, so today's visits start when the
+#: clinic opens, at 07:30.
 SJ = ZoneInfo("America/Los_Angeles")
 RESET_AT = dt.datetime.combine(demo.DEMO_DAY, dt.time(6, 12), SJ)
 
@@ -92,7 +93,7 @@ def test_the_front_desk_sees_the_demo_day(migrator_engine: Engine,
     # demo.doctor's seven, then demo.app's three new patients (Vimal on #85, 7582799516)
     assert [r.code for r in day] == ["FU", "NEW", "FU", "ANNUAL", "FU", "FU", "FU",
                                      "NEW", "NEW", "NEW"]
-    first = dt.datetime.combine(demo.DEMO_DAY, dt.time(6, 25), SJ)
+    first = dt.datetime.combine(demo.DEMO_DAY, demo.DAY_OPENS, SJ)
     assert day[0].start == first                  # 06:12 + 10 minutes, up to the next :05
     assert len(rows("SELECT 1 FROM clinical.coverage WHERE status = 'active'")) >= 4
     required = {r.kind for r in rows("SELECT kind FROM admin.consent_requirement "
@@ -1009,12 +1010,15 @@ LENGTHS = [20, 40, 20, 40, 20, 20, 20]       # Linda (FU) first, then the rest, 
 
 
 @pytest.mark.parametrize(("at", "first", "last"), [
-    (dt.time(6, 12), dt.time(6, 25), dt.time(9, 5)),      # a morning reset: :12 + 10, up to :25
-    (dt.time(0, 1), dt.time(0, 15), dt.time(2, 55)),      # just after midnight
-    (dt.time(4, 15), dt.time(4, 25), dt.time(7, 5)),      # exactly on a mark: + 10 is a mark
+    (dt.time(0, 10), dt.time(7, 30), dt.time(10, 10)),    # a reset after midnight: at opening
+    (dt.time(0, 1), dt.time(7, 30), dt.time(10, 10)),
+    (dt.time(6, 12), dt.time(7, 30), dt.time(10, 10)),    # still before opening
+    (dt.time(7, 25), dt.time(7, 35), dt.time(10, 15)),    # + 10 passes opening: the next mark
+    (dt.time(10, 0), dt.time(10, 10), dt.time(12, 50)),   # a morning reset: + 10
+    (dt.time(12, 15), dt.time(12, 25), dt.time(15, 5)),   # exactly on a mark: + 10 is a mark
     (dt.time(23, 50), dt.time(20, 55), dt.time(23, 35)),  # late: moved earlier, same day
 ])
-def test_todays_visits_start_just_after_the_reset_and_stay_on_its_day(
+def test_todays_visits_start_after_the_reset_and_opening_and_stay_on_its_day(
         at: dt.time, first: dt.time, last: dt.time) -> None:
     day = dt.date(2026, 11, 17)
     now = dt.datetime.combine(day, at, SJ)
@@ -1028,6 +1032,7 @@ def test_todays_visits_start_just_after_the_reset_and_stay_on_its_day(
     assert end.time() <= demo.LATEST_END and end.date() == day
     if at < dt.time(20):
         assert starts[0] >= now + demo.FIRST_VISIT_LEAD
+        assert starts[0].time() >= demo.DAY_OPENS                 # never before the clinic opens
 
 
 def test_an_explicit_demo_day_books_from_09_00() -> None:
@@ -1048,7 +1053,7 @@ def test_linda_is_first_and_a_rerun_never_moves_a_booked_visit(
             {"ids": [sid(demo.APPOINTMENT, n) for n in demo.VISIT_ORDER]}).all()
     assert [r.subject_patient_id for r in rows] == [sid(demo.PATIENT, n)
                                                     for n in demo.VISIT_ORDER]
-    assert rows[0].start == dt.datetime.combine(demo.DEMO_DAY, dt.time(6, 25), SJ)  # unmoved
+    assert rows[0].start == dt.datetime.combine(demo.DEMO_DAY, demo.DAY_OPENS, SJ)  # unmoved
 
 
 def test_demo_app_has_visits_today_and_demo_doctor_keeps_hers(
