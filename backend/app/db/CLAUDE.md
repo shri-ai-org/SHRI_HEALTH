@@ -947,6 +947,7 @@ stays, as the test's only allowed overlap.
 | 97 | `TELE_PROVIDER` (telehealth) | its provider participant (demo.doctor) | #635 Stage 4 |
 | 98 | `TELE_LOCATION` (telehealth) | its location participant | #635 Stage 4 |
 | 99 | `TELE_REASON` (telehealth) | its reason | #635 Stage 4 |
+| 100 | `NURSE_CHECK` (cohort) | a walk-in nurse check written on its own (`n` = the patient: Harold Foster's, 146/92, a week before the demo day) | #694 |
 
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
@@ -967,7 +968,7 @@ to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and the
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
 
 **Reserved by open PRs** (the table lists merged kinds only): 66 to 68 are #479's, which adds
-its own rows. A new kind takes 100 or later. 84 to 87 stay unused, so that nobody reads
+its own rows. A new kind takes 101 or later. 84 to 87 stay unused, so that nobody reads
 `RX_FILL_BEFORE = 87` in `seed/cohort.py` as a kind: it is a number of days (the first metformin
 fill, 87 days before the demo day), not a kind.
 
