@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { formatDateLong, formatDate as formatDateShared } from '@/data/format'
 import { formatClinicDateTime, formatDate, formatTime } from './format'
@@ -13,14 +13,13 @@ describe('shared date formatters (QA 23 Dec)', () => {
     expect(formatDate('2026-12-24T03:00:00Z')).toBe('Dec 23, 2026')
   })
   it('shows a date with no time as that day, never a day early (#806 review)', () => {
-    const tz = process.env.TZ
-    process.env.TZ = 'America/Los_Angeles'
+    vi.stubEnv('TZ', 'America/Los_Angeles')
     try {
       expect(formatDate('2026-12-01')).toBe('Dec 1, 2026')
       expect(formatDateShared('2026-12-01')).toBe('Dec 1, 2026')
       expect(formatDateLong('2026-12-01')).toBe('Tue Dec 1, 2026')
     } finally {
-      process.env.TZ = tz
+      vi.unstubAllEnvs()
     }
   })
 })
