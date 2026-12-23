@@ -31,6 +31,7 @@ The development stack (`infra/compose/docker-compose.yml`) with the overlay `doc
 | The pre-registration queue (D96) | `VITE_FEATURE_PRE_REGISTRATION` (front office) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else. Real patients wait for the newer ALTCHA format (Q33) |
 | The new patient portal theme (#635 Stage 5) | `VITE_FEATURE_PORTAL_THEME` (patient portal) is built `off` everywhere for now: it needs the portal's message routes (#475). Then `on` only with `SHRI_DEMO=true` |
 | The patient's video visit page (#635 Stage 4) | `VITE_FEATURE_PATIENT_VIDEO` (patient portal) is built `on` only with `SHRI_VIDEO=true` (`deploy.sh`, W1), `off` everywhere else |
+| Draft with AI on the visit page (#742) | `VITE_FEATURE_AMBIENT_DRAFT` (doctors' portal) is built `on` only with `SHRI_DEMO_AI_SCREENS=true`, which needs `SHRI_DEMO=true` (`deploy.sh`, like the other AI screens), `off` everywhere else. Synthetic data only (D12, Q36); the clinic's AI switch still applies |
 
 ## Host setup (once)
 
