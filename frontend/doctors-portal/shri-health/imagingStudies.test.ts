@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../src/api/client'
-import { loadImagingStudy, loadPatientImagingStudies, studyPagePath, viewerSrc } from './imagingStudies'
+import { imageViewerOn, loadImagingStudy, loadPatientImagingStudies, studyPagePath, viewerSrc } from './imagingStudies'
 
 // A patient's imaging studies (D132): the list, one study with its newest AI outline, and the
 // viewer's addresses. Plain stand-ins for the generated client; opaque IDs only. Synthetic only.
@@ -98,5 +98,12 @@ describe('addresses', () => {
 
   it('links to the study page with the patient and the DICOM flag', () => {
     expect(studyPagePath('p 1', 's/1')).toBe('/radiology/study/s%2F1/view?patient=p%201&dicom=1')
+  })
+})
+
+describe('the viewer switch', () => {
+  it('is off unless the build turns it on', () => {
+    expect(imageViewerOn({})).toBe(false)
+    expect(imageViewerOn({ VITE_FEATURE_IMAGE_VIEWER: 'on' })).toBe(true)
   })
 })

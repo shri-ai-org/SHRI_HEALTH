@@ -86,3 +86,10 @@ outline per study.
 Tried on the laptop: Lorraine's outline rewritten this way has the same 37,546 voxels; imported with
 her CT through the normal import (upload, scan, import), it opens over the CT in the viewer with no
 errors. Her precomputed outline is already rewritten the same way in the private image folder.
+
+## The switch: `VITE_FEATURE_IMAGE_VIEWER` (added 23 Dec)
+
+The viewer's screens ("Open in viewer" on the record, the visit's "Scans" list) are off unless the
+doctors' portal is built with `VITE_FEATURE_IMAGE_VIEWER=on`, so this PR can merge before your
+changes. Please pass it in the same PR that serves `/clinician/viewer/`, on where the viewer is
+served. The stroke result card in the "Scans" list also needs `VITE_FEATURE_STROKE_ANALYSES=on`.

@@ -20,9 +20,17 @@ const PAGE = 100
 /** Pages read at most (500 studies): a list longer than that is not one a screen can show. */
 const MAX_PAGES = 5
 
-/** The patient's imaging studies on the chart, newest first (suspends until read). */
+/**
+ * The viewer's screens show only where the build sets VITE_FEATURE_IMAGE_VIEWER=on, so that no
+ * "Open in viewer" appears before the web server serves the viewer (D132).
+ */
+export function imageViewerOn(env: Record<string, unknown> = import.meta.env): boolean {
+  return env.VITE_FEATURE_IMAGE_VIEWER === 'on'
+}
+
+/** The patient's imaging studies on the chart, newest first (suspends until read); none, and no read, with the viewer off. */
 export function usePatientImagingStudies(patientId: string): ReadList<ImagingStudySummary> {
-  return read(`imaging-studies:${patientId}`, () => loadPatientImagingStudies(patientId))
+  return read(`imaging-studies:${patientId}`, () => (imageViewerOn() ? loadPatientImagingStudies(patientId) : Promise.resolve({ items: [], denied: false })))
 }
 
 /** Reads the patient's available studies, page by page; a role without the permission reads none. */
