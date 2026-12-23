@@ -41,6 +41,9 @@ CATALOGUE: frozenset[str] = _expand(
     "consents:read|create", "timeline:read", "duplicates:read|merge|dismiss",  # dismiss: D46
     "patient-merges:read|undo",  # read: D51 (T41)
     "pre-registrations:read|accept|reject",  # the front desk's queue (D96, T47)
+    # Portal accounts (T45, D92, D124): read and invitations are Vimal's operations, the factor
+    # reset, disable and enable core's (ADR-0013 §2).
+    "portal-accounts:read|reset-factors|disable|enable", "portal-invitations:create|revoke",
     # Scheduling, eligibility (Vimal)
     "slots:read", "status-board:read",
     "appointments:read|create|update|cancel|check-in|undo-check-in|reschedule|status",  # D55, D61
@@ -207,6 +210,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
                 "payments:create|card-session", "ccda:import|export",
                 "operations-dashboard:read",
                 "pre-registrations:read|accept|reject",  # D96, T47
+                "portal-accounts:read|reset-factors",  # after a photo-ID check (T45)
+                "portal-invitations:create|revoke",  # D124
                 "chart-questions:create"),  # the AI bubble: scheduling answers only (#306)
     ),
     # Medical assistant (rooming). Orders: point-of-care results only, as in §4.3; no order entry.
@@ -259,6 +264,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
                 "eligibility-checks:read|create", "consents:read|create",
                 "duplicates:read|merge|dismiss", "patient-merges:read|undo",
                 "pre-registrations:read|accept|reject",  # D96, T47
+                "portal-accounts:read|reset-factors|disable|enable",  # T45; disable, enable: D92
+                "portal-invitations:create|revoke",  # D124
                 "lab-providers:read", "encounters:entered-in-error",
                 "codes:read", "ai-settings:read|update", "cosign-rules:read|create|update",
                 "practice-setup:read|create|update", "note-templates:read", "payers:read",
@@ -277,6 +284,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "CO": frozenset().union(
         _PATIENT_LOOKUP, _CHART_READ,
         _expand("patients:restrict", "consents:read", "duplicates:read", "patient-merges:read",
+                "portal-accounts:read",  # T45
                 "consent-requirements:read", "ai-settings:read",
                 "cosign-rules:read", "practice-setup:read", "note-templates:read",
                 "lab-providers:read",

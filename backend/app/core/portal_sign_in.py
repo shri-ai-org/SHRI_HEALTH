@@ -26,6 +26,7 @@ Idempotency-Key replays live in this process's memory.
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 import time
 from collections import OrderedDict, deque
@@ -82,6 +83,11 @@ INVITATION_HOURS = 72
 SETUP_LINK_SECONDS = 12 * 60 * 60  # the realm's set-up email link (§3)
 ENROLLMENT_WINDOW_SECONDS = 600
 REQUIRED_ACTIONS = ("VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP")
+# What a factor reset removes (resetPortalSignInFactors): second factors and recovery codes,
+# never the password. The realm then asks for a new one at the next sign-in.
+SECOND_FACTORS = frozenset({"otp", "recovery-authn-codes", "webauthn", "webauthn-passwordless"})
+SECOND_FACTOR_ACTION = "CONFIGURE_TOTP"
+_REALM_ID = re.compile(r"[A-Za-z0-9-]{1,100}")  # a realm credential ID, before it goes in a path
 
 # Crockford base32: no I, L, O or U. 12 characters = 60 bits (§3).
 CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -237,6 +243,34 @@ class PatientAccounts:
     async def sign_out(self, user_id: str) -> None:
         response = await self._call("POST", f"{self._users_url}/{user_id}/logout")
         self._expect(response, 204)
+
+    async def reset_factors(self, user_id: str) -> None:
+        """Removes the user's second factors and recovery codes, and asks for a new second factor
+        at the next sign-in (resetPortalSignInFactors, ADR-0013 §2). The password stays; our API
+        never sees it (D3)."""
+        url = f"{self._users_url}/{user_id}"
+        response = await self._call("GET", f"{url}/credentials")
+        self._expect(response, 200)
+        try:
+            found = [(str(c["id"]), str(c["type"])) for c in response.json()]
+        except (ValueError, KeyError, TypeError):
+            raise ServiceUnavailable("The patient realm is unavailable") from None
+        for credential_id, kind in found:
+            if kind not in SECOND_FACTORS:
+                continue
+            if not _REALM_ID.fullmatch(credential_id):
+                raise ServiceUnavailable("The patient realm is unavailable")
+            self._expect(await self._call("DELETE", f"{url}/credentials/{credential_id}"), 204)
+        response = await self._call("GET", url)
+        self._expect(response, 200)
+        try:
+            actions = [str(a) for a in response.json().get("requiredActions") or []]
+        except (ValueError, AttributeError, TypeError):
+            raise ServiceUnavailable("The patient realm is unavailable") from None
+        if SECOND_FACTOR_ACTION not in actions:
+            response = await self._call("PUT", url,
+                                        json={"requiredActions": [*actions, SECOND_FACTOR_ACTION]})
+            self._expect(response, 204)
 
     async def aclose(self) -> None:
         await self._client.aclose()
