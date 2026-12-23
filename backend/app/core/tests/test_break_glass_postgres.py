@@ -61,9 +61,10 @@ def _chart_router() -> APIRouter:
     @router.get("/patients/{patientId}", operation_id="getPatient")
     async def get_patient(patientId: UUID,  # noqa: N803 (contract name)
                           user: CurrentUser = Depends(require("patients:read")),
-                          session: AsyncSession = Depends(tenant_db)) -> dict[str, Any]:
+                          session: AsyncSession = Depends(tenant_db),
+                          label: str = "HIV") -> dict[str, Any]:
         access = (await ensure_chart_access(session, user, patientId)).value
-        if not await sees_labelled_records(session, user, patientId):
+        if not await sees_labelled_records(session, user, patientId, label):
             return {"access": access}
         return {"access": access, "labelled": True}
 
@@ -310,6 +311,18 @@ def test_the_care_team_sees_labelled_records_and_needs_no_grant(
     r = client.post(_url(chart["patient"]), json={"reasonCode": "emergency-care"})
     assert (r.status_code, r.json()["code"]) == (409, "invalid-state-transition")
     assert _grants(admin_engine, chart["patient"]) == []
+
+
+def test_psychotherapy_notes_stay_hidden_from_a_grant_and_the_care_team(
+        client: TestClient, chart: dict[str, Any], admin_engine: Engine) -> None:  # noqa: F811
+    psy = f"{API_PREFIX}/patients/{chart['patient']}?label=PSY"
+    assert client.post(_url(chart["patient"]),
+                       json={"reasonCode": "emergency-care"}).status_code == 200
+    assert client.get(psy).json() == {"access": "open"}
+    assert client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {
+        "access": "open", "labelled": True}  # the same grant opens HIV
+    _care_team(admin_engine, chart)
+    assert client.get(psy).json() == {"access": "open"}
 
 
 def test_someone_elses_grant_or_care_team_place_opens_nothing(
