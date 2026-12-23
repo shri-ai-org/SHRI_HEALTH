@@ -144,7 +144,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
         <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto" aria-label="Visit">
           {/* A telehealth visit has its video panel on top of the visit (Stage 4, #720; Vimal, 7368530465). */}
           {ws.telehealth && ws.appointment && (
-            <VideoVisitPanel appointmentId={ws.appointment.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
+            <VideoVisitPanel appointmentId={ws.appointment.id} patientId={ws.patient.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
           )}
           <div id={cardId('note')} tabIndex={-1} className="outline-none">{visit}</div>
           {access.visit && <DiagnosesCard encounterId={encounterId} />}
