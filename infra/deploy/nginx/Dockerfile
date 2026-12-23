@@ -52,6 +52,16 @@ ARG VITE_FEATURE_STROKE_FLOWSHEET=off
 # The one-page consultation layout of the visit workspace (#635 Stage 2): "on" only with
 # SHRI_DEMO=true (deploy.sh); "off" everywhere else.
 ARG VITE_FEATURE_CONSULTATION_V2=off
+# Previous notes on the visit (#635 W4, #759), doctors' portal: "on" only with SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_PREVIOUS_NOTES=off
+# Results comparison (#635 W5, #760), doctors' portal: "on" only with SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_RESULTS_COMPARISON=off
+# Order sets on the visit's orders (#635 W2, #763), doctors' portal: "on" only with SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_ORDER_SETS=off
+# Nurse communications (#635 W3, #765), doctors' portal: "on" only with SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_NURSE_COMMUNICATION=off
+# Procedure notes (#635 W9, #769), doctors' portal: "on" only with SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_PROCEDURE_NOTE=off
 WORKDIR /web
 COPY package.json package-lock.json .npmrc tsconfig.json tsconfig.app.json tsconfig.node.json ./
 # The apps import the shared session code (src/api) and the dev proxy's types (dev/).
