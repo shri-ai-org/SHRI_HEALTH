@@ -406,12 +406,11 @@ function QuickEntry({ patientId, encounterId, def, access }: { patientId: string
 }
 
 /** A label for a trend or history time, on the clinic's clock, never the year: the time over 6 hours, the day and time otherwise. */
-const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 function trendTime(at: number, range: TrendRange): string {
   const iso = new Date(at).toISOString()
   if (range === '6h') return clinicTime(iso)
-  const day = new Intl.DateTimeFormat(REAL_API ? 'en-US' : 'en-GB', { month: 'short', day: 'numeric' }).format(clinicDate(iso))
-  return REAL_API ? `${day}, ${clinicTime(iso)}` : `${day} ${clinicTime(iso)}`
+  const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(clinicDate(iso))
+  return `${day}, ${clinicTime(iso)}`
 }
 
 /**
