@@ -25,6 +25,9 @@ const CARDS = [
   { to: '/patient-education', icon: GraduationCap, title: 'Patient Education', text: 'Search trusted patient education material.', accent: 'accent-education' },
 ]
 
+/** The areas this build shows (the Stage 5 cut leaves three, which fill one row on wide screens). */
+const cards = CARDS.filter((c) => pathEnabled(c.to))
+
 /** Alerts and Reminders show the next three upcoming appointments (M20: from `?when=upcoming`). */
 const ALERTS = 3
 
@@ -39,8 +42,8 @@ export function HomePage() {
     <>
       <PageHeader title={`Welcome, ${session.patient.displayName}`} description="Your health, appointments and messages in one place." />
       <div className="grid gap-5 lg:grid-cols-[1fr_20rem]">
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {CARDS.filter((c) => pathEnabled(c.to)).map(({ to, icon: Icon, title, text, accent }) => (
+        <ul className={`grid gap-4 sm:grid-cols-2 ${cards.length === 3 ? 'xl:grid-cols-3' : cards.length === 2 ? 'xl:grid-cols-2' : 'xl:grid-cols-4'}`}>
+          {cards.map(({ to, icon: Icon, title, text, accent }) => (
             <li key={title} className={accent}>
               <Link
                 to={to}
