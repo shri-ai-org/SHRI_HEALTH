@@ -15,6 +15,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import { maybeEncounter } from '../../../shri-health/encounter'
 import { patientByAnyId } from '../../../shri-health/kit'
+import { previousNotesOn } from '../../../shri-health/previousNotes'
 import { consultationV2On, currentWorkspaceAccess, type WorkspaceAccess } from '../../../shri-health/visitWorkspace'
 import { signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
 import type { VisitAction } from '../../../shri-health/visitState'
@@ -33,6 +34,7 @@ import { SidePanel, SidePanelProvider, useSidePanel } from './SidePanel'
 import { StrokeFlowsheet } from './StrokeFlowsheet'
 import { VisitChartResults } from './VisitChartResults'
 import { VisitNote } from './VisitNote'
+import { VisitPreviousNotes } from './VisitPreviousNotes'
 import { VisitStateBar } from './VisitStateBar'
 import { VisitTabs, type VisitTabKey } from './VisitTabs'
 
@@ -78,6 +80,7 @@ function Workspace({ id }: { id: string | undefined }) {
           {/* A result opened from the drawer shows in the side panel, so the drawer closes. */}
           <VisitChartResults patient={patient} onOpened={() => setDrawer(null)} />
         </Suspense>
+        {previousNotesOn() && <VisitPreviousNotes patientId={encounter.patientId} encounterId={encounter.id} onOpened={() => setDrawer(null)} />}
         <WorkInProgressPanel why={WHY.chart} />
       </div>
     </Column>
