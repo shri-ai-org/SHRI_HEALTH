@@ -313,16 +313,18 @@ def test_the_care_team_sees_labelled_records_and_needs_no_grant(
     assert _grants(admin_engine, chart["patient"]) == []
 
 
-def test_psychotherapy_notes_stay_hidden_from_a_grant_and_the_care_team(
-        client: TestClient, chart: dict[str, Any], admin_engine: Engine) -> None:  # noqa: F811
-    psy = f"{API_PREFIX}/patients/{chart['patient']}?label=PSY"
+@pytest.mark.parametrize("label", ["PSY", "SUD", "ETH"])
+def test_psychotherapy_and_part_2_records_stay_hidden_from_a_grant_and_the_care_team(
+        client: TestClient, chart: dict[str, Any], admin_engine: Engine,  # noqa: F811
+        label: str) -> None:
+    closed = f"{API_PREFIX}/patients/{chart['patient']}?label={label}"
     assert client.post(_url(chart["patient"]),
                        json={"reasonCode": "emergency-care"}).status_code == 200
-    assert client.get(psy).json() == {"access": "open"}
+    assert client.get(closed).json() == {"access": "open"}
     assert client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {
         "access": "open", "labelled": True}  # the same grant opens HIV
     _care_team(admin_engine, chart)
-    assert client.get(psy).json() == {"access": "open"}
+    assert client.get(closed).json() == {"access": "open"}
 
 
 def test_someone_elses_grant_or_care_team_place_opens_nothing(

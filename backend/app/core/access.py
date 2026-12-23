@@ -33,15 +33,16 @@ UPDATE` for an If-Match check, say) or has written an audit row in its open tran
 connection waits for this one. It gives up after REFUSAL_LOCK_TIMEOUT, so the request fails
 with a 500 (fail closed) instead of hanging.
 
-Labelled records on an ordinary chart (sensitivity labels such as HIV or SUD on the records
+Labelled records on an ordinary chart (sensitivity labels such as HIV on the records
 themselves, not on the patient): a chart read that would return them asks
 
     await sees_labelled_records(db, user, patient_id, label)
 
 True for the patient's care team and for a user holding a current break-glass grant (the
 request's audit rows are then marked ETREAT, as above); otherwise the read leaves them out.
-Psychotherapy notes (PSY) are never opened this way, by the care team or a grant (D86;
-D138 (3): they stay behind their own rules): the answer for PSY is always False.
+Psychotherapy notes (PSY) and substance-use disorder records under 42 CFR Part 2 (SUD, ETH) are
+never opened this way, by the care team or a grant (D86; D138 (3); Vimal, 23 Dec, on #793:
+Part 2's medical-emergency access is on #635's before-pilot list): for them it's always False.
 `labelled_access()` is its read-only sibling, used by the break-glass route.
 
 The front-desk exceptions (SECURITY_MODEL §5.2 rule 2: search, and booking and check-in, with
@@ -217,8 +218,10 @@ async def chart_access(db: AsyncSession, user: CurrentUser, patient_id: UUID) ->
     return (await _decide(db, user, patient_id))[0]
 
 
-# Labels no care-team place or break-glass grant opens (D86; D138 (3)): psychotherapy notes.
-NEVER_OPENED = frozenset({"PSY"})
+# Labels no care-team place or break-glass grant opens (D86; D138 (3)): psychotherapy notes,
+# and 42 CFR Part 2 records (SUD, and ETH, alcohol use, which Part 2 covers too) until Part 2's
+# emergency access is built (Vimal, 23 Dec, #793).
+NEVER_OPENED = frozenset({"PSY", "SUD", "ETH"})
 
 
 async def labelled_access(db: AsyncSession, user: CurrentUser,
@@ -240,7 +243,8 @@ async def labelled_access(db: AsyncSession, user: CurrentUser,
 async def sees_labelled_records(db: AsyncSession, user: CurrentUser, patient_id: UUID,
                                 label: str) -> bool:
     """For a chart read the user is already allowed (ensure_chart_access first): whether it may
-    include the chart's records carrying this sensitivity label. Never for PSY (NEVER_OPENED).
+    include the chart's records carrying this sensitivity label. Never for PSY, SUD or ETH
+    (NEVER_OPENED).
     Through a grant, the request's audit rows are marked ETREAT, as for a restricted chart."""
     if label in NEVER_OPENED:
         return False
