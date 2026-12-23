@@ -827,8 +827,9 @@ _OR = {"ge": " or more", "le": " or less"}
 
 def _alternative_words(alt: dict[str, Any]) -> str:
     """One ``anyOf`` alternative in words: its diagnoses, and its readings (#694)."""
-    words = " and ".join(f"{c.get('display', c['code'])} ({c['code']})"
-                         for c in alt.get("conditions", []))
+    words = " and ".join(   # a group's name already says its codes
+        c.get("display", c["code"]) if c.get("anyOf") else
+        f"{c.get('display', c['code'])} ({c['code']})" for c in alt.get("conditions", []))
     for lab in alt.get("labs", []):
         latest = "the latest " if lab.get("latestOnly") else "a "
         words += (f" with {latest}{lab.get('display', lab['code'])} "

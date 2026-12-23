@@ -35977,6 +35977,24 @@ components:
           type: boolean
           description: 'Present and true when nobody matched what was typed and these are near spellings, the nearest first (#635 W15): show "No exact match. Did you mean:" above them. Never set for an exact match, nor with a next page.'
           x-phi: none
+    HistorySearchConditionAlternative:
+      description: One diagnosis of a condition's `anyOf` (#635).
+      type: object
+      additionalProperties: false
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: ^[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$
+          maxLength: 8
+          description: The ICD-10-CM code, from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name.
+          x-phi: none
     HistorySearchCondition:
       description: A diagnosis or problem, by ICD-10-CM code (D125). It matches the patient's **active problem-list entries** and the **diagnoses of finished visits**; entered-in-error records never count.
       type: object
@@ -36000,6 +36018,14 @@ components:
           default: true
           description: True to match every code under it (E11 matches E11.9).
           x-phi: none
+        anyOf:
+          type: array
+          minItems: 2
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/HistorySearchConditionAlternative'
+          description: 'A group of diagnoses shown as one criterion (hypertension, I10 to I16): any one of these codes matches, with this item''s `includeDescendants`. `code` is one of them; `display` names the group.'
+          x-phi: clinical
     HistorySearchMedicationAlternative:
       description: One ingredient of a medicine class (#635).
       type: object

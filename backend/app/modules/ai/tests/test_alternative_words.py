@@ -21,3 +21,9 @@ def test_any_reading_and_a_strict_comparison() -> None:
     alt = {"conditions": [{"code": "I10"}],
            "labs": [{"code": "8480-6", "comparator": "gt", "value": "160", "unit": "mm[Hg]"}]}
     assert _alternative_words(alt) == "I10 (I10) with a 8480-6 over 160 mm[Hg]"
+
+
+def test_a_group_says_its_codes_once() -> None:
+    alt = {"conditions": [{"code": "I10", "display": "Hypertension (I10-I16)",
+                           "anyOf": [{"code": "I10"}, {"code": "I11"}]}]}
+    assert _alternative_words(alt) == "Hypertension (I10-I16)"

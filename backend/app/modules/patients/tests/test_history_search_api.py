@@ -342,6 +342,36 @@ def test_an_alternative_carries_its_own_readings(client: Client, mounted: FastAP
     assert '"labsAnyOf":["8462-4 ge 90 mm[Hg] latest"]' in str(world.details[-1][1])
 
 
+def test_a_group_of_diagnoses_matches_any_of_its_codes(client: Client, mounted: FastAPI,
+                                                       world: World) -> None:
+    """Hypertension as one criterion, I10 to I16: one search per code, joined, and the same
+    for an alternative that carries the group; the audit row names every code searched."""
+    module = importlib.import_module("app.modules.patients.history_search_api")
+    a, b = (_registered(client, n) for n in (9, 10))
+    backend = ByCondition(on={"I10": [a], "I12": [a, b]})
+    mounted.dependency_overrides[module.backend] = lambda: backend
+    group = {"code": "I10", "anyOf": [{"code": "I10"}, {"code": "I12"}]}
+    reading = {"comparator": "ge", "unit": "mm[Hg]", "latestOnly": True}
+    body = {"filter": {"conditions": [group],
+                       "labs": [{"code": "8480-6", "value": "140", **reading}],
+                       "anyOf": [{"conditions": [group],
+                                  "labs": [{"code": "8462-4", "value": "90", **reading}]}]}}
+    found = client("md").post(URL, json=body)
+    assert found.status_code == 200, found.text
+    assert found.json()["count"] == 2
+    assert [codes for codes, _ in backend.seen] == [["I10"], ["I12"], ["I10"], ["I12"]]
+    assert '"conditionsAnyOf":["I12"]' in str(world.details[-1][1])
+
+
+def test_too_many_groups_together_are_refused(client: Client, mounted: FastAPI) -> None:
+    module = importlib.import_module("app.modules.patients.history_search_api")
+    mounted.dependency_overrides[module.backend] = lambda: ByCondition()
+    codes = ["I10", "I11", "I12", "I13", "I15"]
+    group = {"code": "I10", "anyOf": [{"code": c} for c in codes]}
+    refused = client("md").post(URL, json={"filter": {"conditions": [group, group]}})
+    assert refused.status_code == 422, refused.text
+
+
 def test_the_audit_tells_readings_apart_by_their_window(client: Client, mounted: FastAPI,
                                                         world: World) -> None:
     """The same reading over another window is a different criterion, so the row names it."""

@@ -574,10 +574,18 @@ DecimalText = Annotated[str, _text(17, pattern=r"^-?[0-9]{1,9}(\.[0-9]{1,6})?$")
 Comparator = Literal["gt", "ge", "lt", "le", "eq"]
 
 
+class HistorySearchConditionAlternative(Closed):
+    code: Icd10Code
+    display: Annotated[str, _text(200)] | None = None
+
+
 class HistorySearchCondition(Closed):
     code: Icd10Code
     display: Annotated[str, _text(200)] | None = None
     include_descendants: bool = True
+    #: A group of diagnoses as one criterion (hypertension, I10 to I16): any one matches.
+    any_of: Annotated[list[HistorySearchConditionAlternative],
+                      Field(min_length=2, max_length=12)] | None = None
 
 
 class HistorySearchMedicationAlternative(Closed):

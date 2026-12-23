@@ -44,6 +44,7 @@ ICD.update({"E11": "Type 2 diabetes mellitus", "E10": "Type 1 diabetes mellitus"
             "K76": "Other diseases of liver", "M10": "Gout",
             "E11.65": "Type 2 diabetes mellitus with hyperglycemia",
             "E10.65": "Type 1 diabetes mellitus with hyperglycemia"})
+ICD.update({code: f"Condition {code}" for code in ("I11", "I12", "I13", "I15", "I16")})
 _ICD_NAMES = {"osteoporosis": "M81", "depression": "F32", "anxiety": "F41", "gout": "M10",
               "sleep apnea": "G47", "fatty liver": "K76"}
 LOINC = {code for code, _ in ht.COMMON_LABS.values()}
@@ -401,11 +402,13 @@ def test_uncontrolled_hypertension_is_either_reading() -> None:
     """Hypertension with the latest systolic of 140 or more, or with the latest diastolic of 90
     or more (#787): the diastolic is the filter's alternative, with the same diagnosis."""
     mapped, _ = read("which patients have uncontrolled hypertension")
-    assert _codes(mapped.filter["conditions"]) == {"I10"}
+    (group,) = mapped.filter["conditions"]   # one chip: hypertension, I10 to I16
+    assert group["display"] == "Hypertension (I10-I16)"
+    assert [c["code"] for c in group["anyOf"]] == ["I10", "I11", "I12", "I13", "I15", "I16"]
     assert [(lab["code"], lab["comparator"], lab["value"], lab["unit"], lab["latestOnly"])
             for lab in mapped.filter["labs"]] == [("8480-6", "ge", "140", "mm[Hg]", True)]
     (alt,) = mapped.filter["anyOf"]
-    assert _codes(alt["conditions"]) == {"I10"}
+    assert alt["conditions"] == [group]
     assert [(lab["code"], lab["comparator"], lab["value"], lab["latestOnly"])
             for lab in alt["labs"]] == [("8462-4", "ge", "90", True)]
     assert not [u for u in mapped.unmapped if "hypertension" in u["term"]]
