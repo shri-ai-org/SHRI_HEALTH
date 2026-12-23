@@ -8,11 +8,13 @@
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { INSTRUCTIONS_SEED, noteSeedsFor, type Encounter } from '@/data/clinical'
+import { INSTRUCTIONS_SEED, noteSeedsFor, type Encounter, type NoteKey, type NoteSectionSeed } from '@/data/clinical'
 import type { Patient } from '@/data/kit'
 
 import { useClinical } from '../../../shri-health/clinical'
+import { isTemplateLayout, smartHpOn, type NoteLayoutSection } from '../../../shri-health/noteTemplates'
 import { NoteEditor } from '../notes/NoteAuthoring'
+import { NoteTemplatePicker } from './NoteTemplatePicker'
 
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 
@@ -24,11 +26,30 @@ export function hasUnsavedNote(encounterId: string): boolean {
   return Object.entries(text).some(([key, value]) => (saved[key] ?? '') !== value)
 }
 
+/** W14: a template note's sections as the editor's seeds, in the template's order. */
+export function templateSeeds(layout: NoteLayoutSection[]): NoteSectionSeed[] {
+  return layout.map((l) => ({
+    ...INSTRUCTIONS_SEED,
+    key: l.key as NoteKey,
+    label: l.title,
+    optional: !l.required,
+    tag: l.fromChart ? 'from the chart' : undefined,
+  }))
+}
+
 export function VisitNote({ encounter, patient }: { encounter: Encounter; patient: Patient }) {
   const navigate = useNavigate()
   const saveDraft = useClinical((s) => s.saveDraft)
   // As the consultation screen: the patient instructions are a section with the API only.
-  const seeds = REAL_API ? [...noteSeedsFor(patient.id), INSTRUCTIONS_SEED] : noteSeedsFor(patient.id)
+  const soapSeeds = REAL_API ? [...noteSeedsFor(patient.id), INSTRUCTIONS_SEED] : noteSeedsFor(patient.id)
+  // W14 (smart H&P, off by default): before the note exists, pick its template; a template note shows its own sections.
+  const smartHp = REAL_API && smartHpOn()
+  const server = useClinical((s) => s.server[encounter.id])
+  const text = useClinical((s) => s.notes[encounter.id]?.text)
+  const layout = smartHp ? server?.layout : undefined
+  const seeds = layout && isTemplateLayout(layout) ? templateSeeds(layout) : soapSeeds
+  const typed = Object.values(text ?? {}).some((t) => t.trim() !== '')
+  const picker = smartHp && server && !server.noteId && !typed ? <NoteTemplatePicker encounterId={encounter.id} /> : undefined
 
   // Leaving this visit (another visit, My Day, anywhere in the app) saves what was typed.
   useEffect(
@@ -54,6 +75,7 @@ export function VisitNote({ encounter, patient }: { encounter: Encounter; patien
       patient={patient}
       seeds={seeds}
       scribeModel="scribe v5.1.2"
+      noteTop={picker}
       onSigned={() => navigate('/')}
       frame={({ chips, actions, actionBar, body }) => (
         <section aria-label="Visit note" className="flex min-w-0 flex-col gap-[16px]">
