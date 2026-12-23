@@ -265,14 +265,15 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               "SELECT count(*) FROM clinical.medication_request WHERE subject_patient_id = "
               f"'{sid(demo.PATIENT, 3)}' AND intent = 'order' AND ext_signed_at IS NOT NULL "
               "AND status NOT IN ('draft', 'entered-in-error')", "4", at_least=True, fix=RESET),
-        # Robert Miller, the clinician AI workspace's patient (1 Dec): six lab HbA1c results
-        # and two point-of-care ones, all final laboratory results (seed/results.py).
-        Check("Robert Miller has 8 HbA1c values",
+        # Robert Miller, the clinician AI workspace's patient (1 Dec): seven lab HbA1c results
+        # and two point-of-care ones, all final laboratory results: six and the two from
+        # seed/results.py, and the new one a week before the demo day (seed/visit_today.py).
+        Check("Robert Miller has 9 HbA1c values",
               "SELECT count(*) FROM clinical.observation o WHERE o.subject_patient_id = "
               f"'{sid(demo.PATIENT, 2)}' AND o.code_system = 'http://loinc.org' "
               "AND o.code_code = '4548-4' AND o.status = 'final' AND EXISTS (SELECT 1 FROM "
               "clinical.observation_category k WHERE k.observation_id = o.id "
-              "AND k.category_code = 'laboratory')", "8", fix=RESET),
+              "AND k.category_code = 'laboratory')", "9", fix=RESET),
         # His story leaves the eye exam, urine ACR, foot exam and influenza vaccine open on the
         # demo day; every other rule is met. Not applicable until #484 adds the function.
         Check("Robert Miller has 4 open care gaps as of the demo day",
