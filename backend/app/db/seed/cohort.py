@@ -60,7 +60,7 @@ from app.db.models import MAPPERS
 from app.db.models.admin.medication import ErxTransaction
 from app.db.models.admin.orders import ResultAcknowledgement
 from app.db.models.admin.practice import WorkItem
-from app.db.seed import demo, results, starter
+from app.db.seed import demo, history, results, starter
 from app.db.seed.demo import (
     CLINIC_ZONE,
     P_PHARMACY,
@@ -88,6 +88,7 @@ from app.db.seed.history import (
     _as_user,
     _exists,
     _months,
+    _nurse_visit,
     _record_as_imported,
     _visit,
     icd,
@@ -100,6 +101,9 @@ M = MAPPERS
 #: Kinds of fixed ID (app/db/CLAUDE.md's table), after #479's 66-68 and #507's 69-72.
 FUTURE_APPOINTMENT, FA_PATIENT, FA_PROVIDER, FA_LOCATION, FA_REASON, COHORT_ORDER, \
     COHORT_REPORT, RESULT_ACK, WORK_ITEM, RX_FILL = range(73, 83)
+#: A nurse check written on its own, after the patient's visits (n = the patient; #694), after
+#: #786's 95-99.
+NURSE_CHECK = 100
 
 
 def demo_day() -> dt.date:
@@ -666,6 +670,21 @@ RX_SIGNED_AFTER = dt.timedelta(minutes=40)
 RX_FILL_BEFORE = 87
 
 
+#: Harold Foster's walk-in nurse check a week before the demo day, two weeks after his last
+#: visit (Anand's yes, 23 Dec; #694): blood pressure up to 146/92, so "uncontrolled
+#: hypertension" (latest 140/90 or more, with I10) finds him. His visits, notes and the revisit
+#: in three months stay as they are; no note is written for a nurse check.
+HAROLD = 13
+HAROLD_CHECK_DAYS = -7
+HAROLD_CHECK = ("146/92", 78, "205")              # BP, heart rate, weight lb
+
+
+def harold_check(anchor: dt.date | None = None) -> Reading:
+    bp, rate, weight = HAROLD_CHECK
+    day = (anchor or demo_day()) + dt.timedelta(days=HAROLD_CHECK_DAYS)
+    return r(day.isoformat(), bp, rate, weight)
+
+
 def rx_filled(anchor: dt.date | None = None) -> dt.datetime:
     day = max((anchor or demo_day()) - dt.timedelta(days=RX_FILL_BEFORE),
               RX_VISIT + dt.timedelta(days=1))
@@ -928,6 +947,20 @@ async def _robert_prescription(store: fs.SqlFhirStore, db: AsyncSession,
     return written
 
 
+async def _harold_check(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime,
+                        anchor: dt.date) -> int:
+    """Harold Foster's nurse check (``harold_check``), once, by its fixed ID; never before his
+    visits are written, nor in the future."""
+    reading = harold_check(anchor)
+    if (await db.get(M["encounter"], sid(NURSE_CHECK, HAROLD)) is not None
+            or not await _exists(db, "SELECT 1 FROM clinical.patient WHERE id = :p",
+                                 p=sid(PATIENT, HAROLD))
+            or history._at(reading.day) + dt.timedelta(minutes=15) > now):
+        return 0
+    await _nurse_visit(store, db, sid(PATIENT, HAROLD), reading, sid(NURSE_CHECK, HAROLD))
+    return 1
+
+
 async def _acknowledge(db: AsyncSession, now: dt.datetime) -> int:
     """Every seeded report reviewed by the demo doctor one business day after it was issued,
     but the one left to acknowledge; insert-only, once."""
@@ -1013,6 +1046,7 @@ async def load_cohort(engine: AsyncEngine, now: dt.datetime | None = None,
                 written += await _patient(store, db, p, now, anchor)
         written += await _results(store, db, now, anchor)
         written += await _robert(store, db, now, anchor)
+        written += await _harold_check(store, db, now, anchor)
         written += await _acknowledge(db, now)
         written += await _pending(db, anchor)
     return written

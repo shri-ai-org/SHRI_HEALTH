@@ -4,6 +4,8 @@ import type { PortalAppointment } from '../../../../api/generated/model'
 import { Alert, Badge, Button, EmptyState, Field, formatAddressLines, formatTime, isOverLimit, Modal, problemCopy, Textarea, useToast } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem, useResource } from '../../api/useResource'
+import { pathEnabled } from '../../features'
+import { joinWindow } from '../../videoVisit'
 import { Link, useRouter } from '../../router'
 import { AppointmentStatusBadge, AsyncPanel, Card, DefinitionList, formatLongDay, formatShortDate, HeldMarker, matches, PageHeader, Pager, SearchBox, Table, usePaged } from '../../ui'
 
@@ -147,6 +149,7 @@ export function UpcomingAppointmentPage({ appointmentId }: { appointmentId: stri
                     { term: 'Status', value: <AppointmentStatusBadge status={a.status} /> },
                   ]}
                 />
+                {a.status === 'booked' && a.telehealth && pathEnabled('/video-visit') ? <JoinVideo appointment={a} /> : null}
                 {a.status === 'booked' && (a.canReschedule || a.canCancel) ? (
                   <div className="mt-5 flex flex-wrap gap-2 border-t border-border-soft pt-4">
                     {a.canReschedule ? (
@@ -314,33 +317,35 @@ export function VisitSummaryPage({ visitSummaryId }: { visitSummaryId: string })
   )
 }
 
-/* ---------- Video Consult (P1, hidden: PORTAL_FEATURES.video) ---------- */
+/** Join video visit on the visit's details: a button from 10 minutes before the start, until then the time it opens. */
+export function JoinVideo({ appointment: a }: { appointment: PortalAppointment }) {
+  const { navigate } = useRouter()
+  const [now] = useState(() => new Date())
+  const win = joinWindow(a.startAt, now)
+  return (
+    <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border-soft pt-4">
+      {win.open ? (
+        <Button icon={<Video aria-hidden="true" size={16} />} onClick={() => navigate(`/video-visit/${a.id}`)}>
+          Join video visit
+        </Button>
+      ) : (
+        <p className="text-sm text-ink-muted">You can join this video visit from {formatTime(win.opensAt.toISOString(), a.timeZone)} on {formatLongDay(a.startAt, a.timeZone)}, 10 minutes before the start.</p>
+      )}
+    </div>
+  )
+}
 
-/** The room opens 15 minutes before the start, until the visit ends. */
-const ROOM_OPENS_MS = 15 * 60_000
+/* ---------- Video Consult (hidden unless PORTAL_FEATURES.video) ---------- */
 
-/** The old "Video Consulting" page, listing the patient's video visits with a Join button. */
+/** The patient's video visits, each with Join from 10 minutes before the start (#635 Stage 4). */
 export function VideoConsultPage() {
   const api = usePortalApi()
-  const toast = useToast()
+  const { navigate } = useRouter()
   const list = useResource(() => api.listAppointments('upcoming'), [])
   const [q, setQ] = useState('')
-  const [joining, setJoining] = useState<string | null>(null)
-  // When the page opened; the Join button appears for rooms already open then.
-  const [now] = useState(() => Date.now())
-  const roomOpen = (a: PortalAppointment) => Date.parse(a.startAt) - ROOM_OPENS_MS <= now && now < Date.parse(a.endAt)
-
-  async function join(a: PortalAppointment) {
-    setJoining(a.id)
-    try {
-      const { joinUrl } = await api.joinVideoVisit(a.id)
-      window.open(joinUrl, '_blank', 'noopener,noreferrer')
-    } catch (err) {
-      toast.show(problemCopy(toProblem(err)).message, 'critical')
-    } finally {
-      setJoining(null)
-    }
-  }
+  // When the page opened; the Join button appears for visits already open then.
+  const [now] = useState(() => new Date())
+  const roomOpen = (a: PortalAppointment) => joinWindow(a.startAt, now).open && now.getTime() < Date.parse(a.endAt)
 
   return (
     <>
@@ -376,11 +381,11 @@ export function VideoConsultPage() {
                   header: 'Instruction',
                   cell: (a) =>
                     roomOpen(a) ? (
-                      <Button size="sm" loading={joining === a.id} icon={<Video aria-hidden="true" size={16} />} onClick={() => join(a)}>
+                      <Button size="sm" icon={<Video aria-hidden="true" size={16} />} onClick={() => navigate(`/video-visit/${a.id}`)}>
                         Join
                       </Button>
                     ) : (
-                      <span className="text-sm text-ink-muted">{a.patientInstruction ?? 'The room opens 15 minutes before the start time.'} The Join button appears 15 minutes before the start.</span>
+                      <span className="text-sm text-ink-muted">{a.patientInstruction ? `${a.patientInstruction} ` : ''}The Join button appears 10 minutes before the start.</span>
                     ),
                 },
               ]}
