@@ -546,7 +546,7 @@ paths:
       description: 'Grants this user access to a restricted patient''s chart for 4 hours, with a stated reason (inventory
         #19; SECURITY_MODEL §5.2, D37, D53). The grant is for this user and this patient only, never widens permissions, is
         audited as `security`, and raises `break-glass.granted`, which puts an inbox item in front of the privacy officer
-        (never an email with PHI). Care-team members do not need it. `reasonText` is required for `other`.'
+        (never an email with PHI). Care-team members do not need it. The same grant opens labelled records on a chart that is not restricted (D141), never psychotherapy notes or substance-use records. `reasonText` is required for `other`.'
       tags:
       - platform
       x-owner: thulasi
@@ -619,7 +619,7 @@ paths:
         '409':
           $ref: ../components/responses/Conflict.yaml
           description: 409. `idempotency-request-in-progress` (a request with this Idempotency-Key is still running); `invalid-state-transition`
-            (the chart is not restricted, or this user already holds a current grant); `patient-merged` (the patient was merged
+            (the user is on the patient''s care team, or already holds a current grant); `patient-merged` (the patient was merged
             into another record).
         '422':
           $ref: ../components/responses/UnprocessableContent.yaml
