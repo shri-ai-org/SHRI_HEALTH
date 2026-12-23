@@ -12,9 +12,10 @@ import { INSTRUCTIONS_SEED, noteSeedsFor, type Encounter, type NoteKey, type Not
 import type { Patient } from '@/data/kit'
 
 import { useClinical } from '../../../shri-health/clinical'
-import { isTemplateLayout, smartHpOn, type NoteLayoutSection } from '../../../shri-health/noteTemplates'
+import { isTemplateLayout, radiologyReportOn, smartHpOn, templateNotesOn, type NoteLayoutSection } from '../../../shri-health/noteTemplates'
 import { NoteEditor } from '../notes/NoteAuthoring'
 import { NoteTemplatePicker } from './NoteTemplatePicker'
+import { RadiologyReportCard } from './RadiologyReportCard'
 
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 
@@ -43,13 +44,20 @@ export function VisitNote({ encounter, patient }: { encounter: Encounter; patien
   // As the consultation screen: the patient instructions are a section with the API only.
   const soapSeeds = REAL_API ? [...noteSeedsFor(patient.id), INSTRUCTIONS_SEED] : noteSeedsFor(patient.id)
   // W14 (smart H&P, off by default): before the note exists, pick its template; a template note shows its own sections.
-  const smartHp = REAL_API && smartHpOn()
+  // W13 (radiology report, off by default): or draft the note as a radiology report from dictation.
   const server = useClinical((s) => s.server[encounter.id])
   const text = useClinical((s) => s.notes[encounter.id]?.text)
-  const layout = smartHp ? server?.layout : undefined
+  const layout = REAL_API && templateNotesOn() ? server?.layout : undefined
   const seeds = layout && isTemplateLayout(layout) ? templateSeeds(layout) : soapSeeds
   const typed = Object.values(text ?? {}).some((t) => t.trim() !== '')
-  const picker = smartHp && server && !server.noteId && !typed ? <NoteTemplatePicker encounterId={encounter.id} /> : undefined
+  const unstarted = REAL_API && !!server && !server.noteId && !typed
+  const picker =
+    unstarted && (smartHpOn() || radiologyReportOn()) ? (
+      <>
+        {smartHpOn() && <NoteTemplatePicker encounterId={encounter.id} />}
+        {radiologyReportOn() && <RadiologyReportCard encounterId={encounter.id} />}
+      </>
+    ) : undefined
 
   // Leaving this visit (another visit, My Day, anywhere in the app) saves what was typed.
   useEffect(

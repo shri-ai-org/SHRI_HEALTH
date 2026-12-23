@@ -13,6 +13,18 @@ export function smartHpOn(env: Record<string, unknown> = import.meta.env): boole
   return env.VITE_FEATURE_SMART_HP === 'on'
 }
 
+/** W13 (#635): off unless the build sets VITE_FEATURE_RADIOLOGY_REPORT=on. */
+export function radiologyReportOn(env: Record<string, unknown> = import.meta.env): boolean {
+  return env.VITE_FEATURE_RADIOLOGY_REPORT === 'on'
+}
+
+/** Notes laid out by a template other than SOAP: the smart H&P (W14) or the radiology report (W13). */
+export function templateNotesOn(env: Record<string, unknown> = import.meta.env): boolean {
+  return smartHpOn(env) || radiologyReportOn(env)
+}
+
+export const RADIOLOGY_TEMPLATE_CODE = 'RADIOLOGY'
+
 /** The templates whose history sections can start from the chart (the seed's codes). */
 export const PREFILL_TEMPLATE_CODES: readonly string[] = ['NEW-VISIT', 'ANNUAL']
 
@@ -33,6 +45,12 @@ export const TEMPLATE_KEY_BY_CODE: Record<string, string> = {
   '10187-3': 'reviewOfSystems',
   '29545-1': 'physicalExam',
   '51847-2': 'assessmentPlan',
+  // W13: the Radiology report template (RADIOLOGY, note type 18748-4).
+  '55111-9': 'exam',
+  '18785-6': 'studyReason',
+  '18834-2': 'comparison',
+  '18782-3': 'findings',
+  '19005-8': 'impression',
 }
 
 /** One section of the note as the server has it, in the template's order. */
