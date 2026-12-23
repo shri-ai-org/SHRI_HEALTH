@@ -15,6 +15,7 @@ from app.db.seed import (
     history,
     linda,
     messages,
+    pre_registration,
     results,
     stroke,
     telehealth,
@@ -67,6 +68,7 @@ def main(argv: list[str]) -> int:
             messages.run(engine)        # Linda's secure-message threads
             visit_today.run(engine)     # Robert Miller checked in and roomed (#635 Stage 2)
             telehealth.run(engine)      # two telehealth visits with demo.doctor (#635 Stage 4)
+            pre_registration.run(engine)  # the clinic's form link and two waiting requests
             cases.run(engine)           # their DICOM cases, when SEED_CASES_DIR lists one
             with Session(engine) as db, db.begin():
                 book_window(db)         # the demo visits on the next 13 days
