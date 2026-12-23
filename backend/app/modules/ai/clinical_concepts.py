@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-CONCEPTS_VERSION = "2026-12-18.1"
+CONCEPTS_VERSION = "2026-12-23.1"
 
 
 @dataclass(frozen=True)
@@ -53,6 +53,20 @@ A1C, LDL, EGFR, BMI = "4548-4", "13457-7", "98979-8", "39156-5"
 EGFR_UNIT = "mL/min/{1.73_m2}"
 
 CONCEPTS: tuple[Concept, ...] = (
+    # "High risk of diabetes" (Vimal, 23 Dec): the latest A1c in the prediabetes range (5.7 to
+    # 6.4 %), or a prediabetes / impaired glucose diagnosis. BMI and family history are said
+    # plainly as not applied: an "or" here holds diagnoses only.
+    Concept(
+        "diabetes-risk", "high risk of diabetes",
+        ("high risk of diabetes", "high risk for diabetes", "high risk diabetes",
+         "high risk of developing diabetes", "at risk of diabetes", "at risk for diabetes",
+         "risk of diabetes", "risk for diabetes", "diabetes risk", "high diabetes risk",
+         "at high risk of diabetes", "high risk of type 2 diabetes",
+         "high risk for type 2 diabetes", "high risk of prediabetes", "at risk of prediabetes",
+         "prediabetes risk"),
+        labs=(LabRule(A1C, "ge", "5.7", "%"), LabRule(A1C, "lt", "6.5", "%")),
+        or_conditions=("R73.03", "R73.01", "R73.02"),
+        not_applied=("BMI of 30 or more", "family history of diabetes")),
     # --- Conditions with a measured threshold (the filter's criteria all apply together).
     Concept(
         "uncontrolled-diabetes", "uncontrolled diabetes",
