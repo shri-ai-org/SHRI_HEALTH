@@ -318,7 +318,8 @@ load_env() {
     # The demo clinic's pre-registration link code (D96, amended 23 Dec): demo hosts only. Read
     # from this settings file, generated into it once if missing, and never printed. Only the
     # seed gets it (PREREG_ARGS: the name, so the value never shows in a process list), which
-    # turns the link on with it; without it the link stays off.
+    # turns the link on with it, and only once SHRI_PREREG_ON=true: Vimal sets that when the
+    # banner and the 7-day purge are in too. Until then the link stays off.
     if [ "${SHRI_DEMO:-false}" = true ]; then
         if [ -z "${SHRI_PREREG_CODE:-}" ]; then
             SHRI_PREREG_CODE="$(secret 16)"
@@ -329,8 +330,13 @@ load_env() {
         [[ "$SHRI_PREREG_CODE" =~ ^[A-Za-z0-9_-]{16,64}$ ]] \
             || die "SHRI_PREREG_CODE is 16 to 64 letters, digits, - or _"
         export SHRI_PREREG_CODE
-        PREREG_ARGS=(-e SHRI_PREREG_CODE)
+        case "${SHRI_PREREG_ON:-false}" in
+            true) PREREG_ARGS=(-e SHRI_PREREG_CODE) ;;
+            false) PREREG_ARGS=() ;;
+            *) die "SHRI_PREREG_ON is true or false" ;;
+        esac
     else
+        [ "${SHRI_PREREG_ON:-false}" = false ] || die "SHRI_PREREG_ON needs SHRI_DEMO=true"
         unset SHRI_PREREG_CODE
         PREREG_ARGS=()
     fi
