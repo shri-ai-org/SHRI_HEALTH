@@ -315,6 +315,25 @@ load_env() {
     else
         DEMO_DAY_ARGS=()   # unset: the seed's own default, the day it runs
     fi
+    # The demo clinic's pre-registration link code (D96, amended 23 Dec): demo hosts only. Read
+    # from this settings file, generated into it once if missing, and never printed. Only the
+    # seed gets it (PREREG_ARGS: the name, so the value never shows in a process list), which
+    # turns the link on with it; without it the link stays off.
+    if [ "${SHRI_DEMO:-false}" = true ]; then
+        if [ -z "${SHRI_PREREG_CODE:-}" ]; then
+            SHRI_PREREG_CODE="$(secret 16)"
+            printf '\n# Pre-registration link code, demo only (D96); never share it in the repo or a log.\nSHRI_PREREG_CODE=%s\n' \
+                "$SHRI_PREREG_CODE" >>"$ENV_FILE"
+            say "Generated SHRI_PREREG_CODE in $ENV_FILE (not shown)"
+        fi
+        [[ "$SHRI_PREREG_CODE" =~ ^[A-Za-z0-9_-]{16,64}$ ]] \
+            || die "SHRI_PREREG_CODE is 16 to 64 letters, digits, - or _"
+        export SHRI_PREREG_CODE
+        PREREG_ARGS=(-e SHRI_PREREG_CODE)
+    else
+        unset SHRI_PREREG_CODE
+        PREREG_ARGS=()
+    fi
     SHRI_SEED_IMAGES="${SHRI_SEED_IMAGES:-}"
     if [ -n "$SHRI_SEED_IMAGES" ]; then
         # D131: real, de-identified images, kept outside the repository; demo hosts only.
@@ -500,7 +519,7 @@ demo_reset() {
     # This host holds synthetic data only, and the demo never runs in production (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
+        "${DEMO_DAY_ARGS[@]}" "${PREREG_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
 }
 
 load_codes() {
@@ -552,7 +571,7 @@ reset() {
     # SEED_ALLOW_STAGING=1 (#159); this host is a demo host (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
+        "${DEMO_DAY_ARGS[@]}" "${PREREG_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
     load_codes
     say "Demo accounts (Keycloak, fixed IDs)"
     KC_URL="http://127.0.0.1:${SHRI_KC_ADMIN_PORT:-8081}/kc" KC_ADMIN="$KEYCLOAK_ADMIN" \

@@ -21,6 +21,8 @@ client_max_body_size 25m;
 # URL names studies). The capture names are prefixed: map captures are global variables.
 map $uri $shri_log_uri {
     "~^(?<shri_log_keep>.*/dicomweb)/" "${shri_log_keep}/...";
+    # D96: the public pre-registration form's practice link code is a secret; never logged.
+    "~^(?<shri_log_pre>.*/portal/practices)/[^/]+(?<shri_log_post>.*)$" "${shri_log_pre}/...${shri_log_post}";
     default $uri;
 }
 map $http_referer $shri_log_referer {
