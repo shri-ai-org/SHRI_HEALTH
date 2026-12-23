@@ -102,6 +102,14 @@ _NEW_VISIT_SECTIONS = (
     ("29545-1", "Physical exam", True), ("51847-2", "Assessment and plan", True),
     ("69730-0", "Patient instructions", False),
 )
+#: The H&P's medication and allergy sections (W14's smart H&P fills them from the chart; Vimal on
+#: #85 7943630682, Anand's yes): in NEW-VISIT and ANNUAL, not required, right after Past medical
+#: history. Their seed IDs are n = template * 100 + 50 + k, after every position a template uses,
+#: so no earlier section's ID moves.
+HP_SECTIONS: tuple[tuple[str, str, bool], ...] = (
+    ("10160-0", "Medications", False), ("48765-2", "Allergies", False))
+HP_AFTER = "11348-0"                           # Past medical history
+HP_TEMPLATES = ("NEW-VISIT", "ANNUAL")
 #: (code, name, note type LOINC, sections as (section LOINC, title, required))
 NOTE_TEMPLATES: tuple[tuple[str, str, str, tuple[tuple[str, str, bool], ...]], ...] = (
     ("NEW-VISIT", "New patient visit", "34117-2", _NEW_VISIT_SECTIONS),
@@ -122,6 +130,14 @@ NOTE_TEMPLATES: tuple[tuple[str, str, str, tuple[tuple[str, str, bool], ...]], .
         ("55111-9", "Exam", True), ("18785-6", "Reason for study", False),
         ("18834-2", "Comparison", False), ("18782-3", "Findings", True),
         ("19005-8", "Impression", True))),
+    # A procedure note (#635 W9, Minalini's question on #85 7941112993; Anand's yes): the C-CDA
+    # procedure note's sections, each required. Its structured details (ASA class, sedation,
+    # medicines given, the consent) are the note's `procedureDetails`, not sections. After
+    # RADIOLOGY, so every earlier template keeps its seed IDs.
+    ("PROCEDURE", "Procedure note", "28570-0", (
+        ("59768-2", "Indication", True), ("29554-3", "Procedure", True),
+        ("59776-5", "Findings", True), ("55109-3", "Complications", True),
+        ("18776-5", "Plan", True))),
 )
 
 PAYER_ID = sid(PAYER, 1)
@@ -227,10 +243,7 @@ def _templates_and_visit_types(db: Session) -> dict[str, uuid.UUID]:
     for i, (code, name, loinc, sections) in enumerate(NOTE_TEMPLATES, start=1):
         tpl = _ensure(db, "note_template", sid(TEMPLATE, i), tenant_id=CLINIC_A, code=code,
                       name=name, note_type_loinc=loinc)
-        for seq, (section, title, required) in enumerate(sections, start=1):
-            _ensure(db, "note_template_section", sid(SECTION, i * 100 + seq), tenant_id=CLINIC_A,
-                    template_id=tpl.id, sequence=seq, section_code=section, title=title,
-                    is_required=required)
+        _sections(db, tpl.id, template_sections(i, code, sections))
         templates[code] = tpl.id
     visits = {}
     for i, (code, name, minutes, new, tele, template) in enumerate(VISIT_TYPES, start=1):
@@ -239,6 +252,37 @@ def _templates_and_visit_types(db: Session) -> dict[str, uuid.UUID]:
                                is_new_patient=new, is_telehealth=tele,
                                default_note_template_id=templates[template]).id
     return visits
+
+
+def template_sections(i: int, code: str, sections: tuple[tuple[str, str, bool], ...]
+                      ) -> list[tuple[uuid.UUID, tuple[str, str, bool]]]:
+    """A template's sections in their order, each with its fixed seed ID: the template's own at
+    n = i * 100 + their place in NOTE_TEMPLATES, the H&P's after Past medical history."""
+    placed = [(sid(SECTION, i * 100 + seq), s) for seq, s in enumerate(sections, start=1)]
+    if code in HP_TEMPLATES:
+        at = next(k for k, (_, s) in enumerate(placed) if s[0] == HP_AFTER) + 1
+        placed[at:at] = [(sid(SECTION, i * 100 + 50 + k), s)
+                         for k, s in enumerate(HP_SECTIONS, start=1)]
+    return placed
+
+
+def _sections(db: Session, template_id: uuid.UUID,
+              placed: list[tuple[uuid.UUID, tuple[str, str, bool]]]) -> None:
+    """Each section at its place. A database seeded before a section was added gets it there:
+    the sections after it move down first, in two steps, since a template's order is unique."""
+    want = {row_id: seq for seq, (row_id, _) in enumerate(placed, start=1)}
+    cls = M["note_template_section"]
+    moving = [r for r in db.execute(select(cls).where(cls.template_id == template_id)).scalars()
+              if r.id in want and r.sequence != want[r.id]]
+    for r in moving:
+        r.sequence += 1000
+    db.flush()
+    for r in moving:
+        r.sequence = want[r.id]
+    db.flush()
+    for seq, (row_id, (section, title, required)) in enumerate(placed, start=1):
+        _ensure(db, "note_template_section", row_id, tenant_id=CLINIC_A, template_id=template_id,
+                sequence=seq, section_code=section, title=title, is_required=required)
 
 
 def _schedules(db: Session, practice: dict[str, Any], visits: dict[str, uuid.UUID]) -> None:

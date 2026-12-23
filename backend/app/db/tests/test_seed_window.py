@@ -1,0 +1,138 @@
+"""The demo patients' visits on the 13 days after the demo day (``demo.book_window``; Vimal on
+#85, 7888143872), on a database seeded as a reset seeds it. Every test books inside its own
+transaction and rolls it back, so the other seed tests never see the copies. Synthetic data only."""
+from __future__ import annotations
+
+import datetime as dt
+from collections import defaultdict
+from collections.abc import Iterator
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
+
+from app.core.deps import CLINIC_A
+from app.db.seed import demo, starter
+from app.db.seed.starter import sid
+from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
+from app.db.tests.test_seed import migrator_engine
+from app.db.tests.test_seed_demo import RESET_AT
+from app.db.tests.test_seed_stroke import seeded
+
+__all__ = ["migrator_engine", "seeded"]      # fixtures, used by name
+pytestmark = [pytest.mark.db, SKIP_WITHOUT_DATABASE]
+SJ = demo.CLINIC_ZONE
+LINDA, DOCTOR = 3, starter.sid(starter.PRACTITIONER, 3)
+
+
+@pytest.fixture
+def db(seeded: None, migrator_engine: Engine) -> Iterator[Session]:
+    with Session(migrator_engine) as session:
+        session.begin()
+        session.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
+        starter._set_clinic(session, CLINIC_A)
+        yield session
+        session.rollback()
+
+
+def _visits(db: Session) -> dict[dt.date, list[tuple[dt.datetime, int]]]:
+    """The seed's booked visits by day in San Jose: (start, patient number), in start order."""
+    rows = db.execute(text(
+        "SELECT a.start, a.subject_patient_id FROM clinical.appointment a WHERE a.status = "
+        "'booked' AND a.id::text LIKE :kind ORDER BY a.start, a.id"),
+        {"kind": str(sid(demo.APPOINTMENT, 0))[:9] + "%"}).all()
+    patients = {sid(demo.PATIENT, n): n for n in demo.VISIT_ORDER}
+    by_day: dict[dt.date, list[tuple[dt.datetime, int]]] = defaultdict(list)
+    for start, patient in rows:
+        by_day[start.astimezone(SJ).date()].append((start, patients[patient]))
+    return by_day
+
+
+def test_each_of_the_next_13_days_has_the_demo_days_visits_at_the_same_times(
+        db: Session) -> None:
+    before = _visits(db)
+    written = demo.book_window(db, RESET_AT)
+    after = _visits(db)
+    first = before[demo.DEMO_DAY]
+    assert after[demo.DEMO_DAY] == first                      # the demo day is unchanged
+    assert [n for _, n in first] == list(demo.VISIT_ORDER)
+    clock = {n: s.astimezone(SJ).time() for s, n in first}
+    days = [demo.DEMO_DAY + dt.timedelta(days=k) for k in range(1, demo.WINDOW_DAYS)]
+    assert written == sum(len(after[d]) for d in days)
+    for day in days:
+        visits = after[day]
+        assert visits[0][1] == LINDA, day                      # Linda first, every day
+        assert all(s.astimezone(SJ).time() == clock[n] for s, n in visits), day
+        assert len(visits) >= 6, day                          # server_check's "visits today"
+    left_out = {(d, n) for d in days for n in demo.VISIT_ORDER} - {
+        (d, n) for d in days for _, n in after[d]}
+    # Only where a visit the seed books elsewhere is in the way (pack 2's revisits).
+    assert len(left_out) <= 4, sorted(left_out)
+
+
+def test_a_copy_keeps_the_type_provider_room_and_reason_and_has_its_own_ids(
+        db: Session) -> None:
+    demo.book_window(db, RESET_AT)
+    day = demo.DEMO_DAY + dt.timedelta(days=5)
+    n = demo.window_n(day, LINDA)
+    rows = db.execute(text(
+        "SELECT a.id, a.status, a.ext_appointment_type_id, a.ext_facility_id, "
+        "a.minutes_duration, (SELECT r.reason_code_text FROM clinical.appointment_reason r "
+        "WHERE r.appointment_id = a.id), array_agg(x.id ORDER BY x.id) AS parts FROM "
+        "clinical.appointment a JOIN clinical.appointment_participant x ON x.appointment_id = "
+        "a.id WHERE a.id IN (:first, :copy) GROUP BY a.id ORDER BY a.id"),
+        {"first": sid(demo.APPOINTMENT, LINDA), "copy": sid(demo.APPOINTMENT, n)}).all()
+    first, copy = sorted(rows, key=lambda r: r.id != sid(demo.APPOINTMENT, LINDA))
+    assert copy[1:6] == first[1:6]                             # status, type, facility, ...
+    assert sorted(copy.parts) == sorted([sid(demo.A_PATIENT, n), sid(demo.A_PROVIDER, n),
+                                         sid(demo.A_LOCATION, n)])
+
+
+def test_a_copy_that_would_overlap_is_left_out_and_a_rerun_books_nothing(db: Session) -> None:
+    day = demo.DEMO_DAY + dt.timedelta(days=3)
+    linda = db.get_one(demo.M["appointment"], sid(demo.APPOINTMENT, LINDA))
+    start = dt.datetime.combine(day, linda.start.astimezone(SJ).time(), tzinfo=SJ)
+    other = next(n for n in demo.VISIT_ORDER if n != LINDA)
+    db.execute(text(                         # another patient already with demo.doctor then
+        "INSERT INTO clinical.appointment (id, tenant_id, status, subject_patient_id, start, "
+        "\"end\", minutes_duration, created) VALUES (:a, :t, 'booked', :p, :s, :e, 10, now())"),
+        {"a": sid(99, 7001), "t": CLINIC_A, "p": sid(demo.PATIENT, other), "s": start,
+         "e": start + dt.timedelta(minutes=10)})
+    db.execute(text(
+        "INSERT INTO clinical.appointment_participant (id, tenant_id, appointment_id, "
+        "actor_practitioner_id, required, status) VALUES (:x, :t, :a, :d, 'required', "
+        "'accepted')"), {"x": sid(99, 7002), "t": CLINIC_A, "a": sid(99, 7001), "d": DOCTOR})
+    demo.book_window(db, RESET_AT)
+    assert db.get(demo.M["appointment"], sid(demo.APPOINTMENT, demo.window_n(day, LINDA))) is None
+    assert db.get(demo.M["appointment"], sid(demo.APPOINTMENT, demo.window_n(
+        day + dt.timedelta(days=1), LINDA))) is not None
+    assert demo.book_window(db, RESET_AT) == 0
+
+
+def test_no_copy_starts_in_the_past(db: Session) -> None:
+    later = RESET_AT + dt.timedelta(days=4)
+    demo.book_window(db, later)
+    by_day = _visits(db)
+    for k in range(1, 4):
+        assert by_day.get(demo.DEMO_DAY + dt.timedelta(days=k), []) == []
+    assert all(s > later for s, _ in by_day[demo.DEMO_DAY + dt.timedelta(days=5)])
+
+
+def test_the_server_check_holds_on_every_day_of_the_window(db: Session) -> None:
+    """Every demo check that passes on the demo day passes on each of the next 13 days, so a
+    deploy in those two weeks needs no reset; the window's own two checks among them."""
+    from app.db.tools import server_check as sc
+
+    demo.book_window(db, RESET_AT)
+    conn = db.connection()
+    passing = {c.name for c, v in sc.run(conn, sc.demo_checks(demo.DEMO_DAY)) if c.passes(v)}
+    assert {"visits today with demo.doctor (the clinic's day)",
+            "Linda Thompson's visit is the first of today's seeded visits"} <= passing
+    failing: dict[int, list[str]] = {}
+    for k in range(1, demo.WINDOW_DAYS):
+        day = demo.DEMO_DAY + dt.timedelta(days=k)
+        failed = sorted(c.name for c, v in sc.run(conn, sc.demo_checks(day))
+                        if c.name in passing and not c.passes(v))
+        if failed:
+            failing[k] = failed
+    assert failing == {}
