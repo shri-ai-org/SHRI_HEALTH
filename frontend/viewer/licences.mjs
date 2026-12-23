@@ -18,6 +18,7 @@ const ALLOWED = new Set([
   'GPL-3.0', 'GPL-3.0-only', 'GPL-3.0-or-later', 'AGPL-3.0', 'AGPL-3.0-only', 'AGPL-3.0-or-later',
   'OFL-1.1', 'CC0-1.0', 'CC-BY-3.0', 'CC-BY-4.0', 'CDLA-Permissive-2.0',
   'Zlib', 'BSL-1.0', 'MIT-CMU', // D75 amendment of 14 Dec 2026
+  'Apache-2.0 WITH LLVM-exception', // D75 amendment of 21 Dec 2026 (mousetrap, in OHIF's UI)
 ]);
 
 // True when an SPDX expression is allowed: OR needs one allowed side, AND needs both.
