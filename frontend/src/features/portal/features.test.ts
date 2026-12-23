@@ -19,7 +19,7 @@ describe('pathEnabled', () => {
   })
 
   it('keeps P1 features off whatever the API', () => {
-    for (const p of ['/billing', '/video-consult', '/immunizations']) {
+    for (const p of ['/billing', '/video-consult', '/video-visit/00000000-0000-4000-8000-0000000000a1', '/immunizations']) {
       expect(pathEnabled(p, true)).toBe(false)
       expect(pathEnabled(p, false)).toBe(false)
     }

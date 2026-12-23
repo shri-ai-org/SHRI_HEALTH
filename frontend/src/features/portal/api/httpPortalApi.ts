@@ -29,6 +29,7 @@ import {
   requestPortalChange,
   reschedulePortalAppointment,
   signInToPortalForDemo,
+  joinMyVideoVisit,
   signOutOfPortal,
 } from '../../../api/generated/endpoints/portal/portal'
 import { allPages } from '../../scheduling/reference'
@@ -82,6 +83,7 @@ export function createHttpPortalApi(later: PortalLaterApi): PortalApi {
     listAppointments: (when) => allPages((cursor) => ok(listPortalAppointments({ ...page(cursor), ...(when ? { when } : {}) }), 200)),
     getAppointment: (id) => ok(getPortalAppointment(id), 200),
     cancelAppointment: (id, reasonText) => ok(cancelPortalAppointment(id, { reasonText }), 200),
+    joinMyVideoVisit: (id) => ok(joinMyVideoVisit(id), 200),
     listBookingFacilities: () => allPages((cursor) => ok(listPortalBookingFacilities(page(cursor)), 200)),
     listBookingAppointmentTypes: (facilityId) => allPages((cursor) => ok(listPortalBookingAppointmentTypes({ facilityId, ...page(cursor) }), 200)),
     listBookingProviders: (facilityId, appointmentTypeId) =>

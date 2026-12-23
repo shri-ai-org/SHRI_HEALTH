@@ -89,6 +89,7 @@ class NoteCreate(Closed):
     template_id: UUID | None = None
     note_type: CodeableConcept | None = None
     title: Annotated[str, StringConstraints(max_length=300)] | None = None
+    prefill_from_chart: bool = False  # #635 W14: the template's history sections from the chart
 
 
 class NoteSectionText(Closed):
