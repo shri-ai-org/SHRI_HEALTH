@@ -791,6 +791,7 @@ def test_no_two_seed_kinds_share_a_number() -> None:
     assert shared == {21: ["USER_ROLE", "PHARMACY"]}
     assert demo.AI_FEATURE not in used                       # a single number, not a range
     assert pre_registration.PRE_REGISTRATION_KEY not in used  # a single number too
+    assert pre_registration.RETENTION_SETTING not in used  # and this one
 
 
 def test_the_demo_day_is_the_reset_day_in_san_jose_unless_set(
