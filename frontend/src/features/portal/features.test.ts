@@ -36,9 +36,9 @@ describe('Stage 5 cut (VITE_FEATURE_PORTAL_THEME)', () => {
     for (const p of ['/health-issues', '/allergies', '/prescriptions', '/billing', '/patient-education', '/demographics', '/immunizations', '/reports']) expect(pathEnabled(p, true, true)).toBe(false)
   })
 
-  it('still hides sample-only screens inside the cut until they read the API', () => {
+  it('still hides sample-only screens inside the cut until they read the API; Messages read it', () => {
     expect(CUT_PATHS).toContain('/messages')
-    expect(pathEnabled('/messages', true, true)).toBe(false)
+    expect(pathEnabled('/messages', true, true)).toBe(true)
     expect(pathEnabled('/test-results/:resultId', true, true)).toBe(false)
   })
 
