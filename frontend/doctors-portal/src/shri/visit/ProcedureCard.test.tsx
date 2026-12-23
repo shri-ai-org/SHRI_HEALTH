@@ -53,7 +53,7 @@ async function signAsPatient() {
 beforeEach(() => {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false }))
   // jsdom has no canvas drawing; the pad only needs a context to draw on.
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, clearRect() {} } as never)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, clearRect() {}, fillText() {} } as never)
 })
 afterEach(() => {
   cleanup()
@@ -68,6 +68,22 @@ describe('ProcedureCard', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Procedure' }), { target: { value: 'lumbar puncture' } })
     expect(screen.getByText(/I agree to lumbar puncture\./)).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Patient signed' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('lets the patient sign by typing their name, with no pointer', async () => {
+    const s = setup()
+    await show(s.data)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Procedure' }), { target: { value: 'lumbar puncture' } })
+    const name = screen.getByRole('textbox', { name: "Or type the patient's full name to sign" })
+    fireEvent.change(name, { target: { value: 'Alex Rivera' } })
+    expect(screen.getByRole('img', { name: "Patient's signature: signed" })).toBeTruthy()
+    const signed = screen.getByRole('button', { name: 'Patient signed' }) as HTMLButtonElement
+    expect(signed.disabled).toBe(false)
+    fireEvent.change(name, { target: { value: '' } })
+    expect(signed.disabled).toBe(true)
+    fireEvent.change(name, { target: { value: 'Alex Rivera' } })
+    fireEvent.click(signed)
+    await waitFor(() => expect(s.calls).toMatchObject({ consent: 1, start: 1 }))
   })
 
   it('records the consent, starts the note, and signs it once with the details', async () => {
