@@ -23,7 +23,7 @@ import { forget } from '../../../shri-health/resource'
 import { ordersKey, prescriptionsKey, readDraftOrders, readDraftPrescriptions, type Drafts } from '../../../shri-health/visitDrafts'
 import { inlineDraftsOn } from '../../../shri-health/visitSuggestions'
 import { newLine, ROUTE_FREQUENCIES } from '../logic/rx'
-import { Icon, Pill } from '../ui/primitives'
+import { Icon, Pill, PillTag } from '../ui/primitives'
 import { SuggestionChips } from './SuggestionChips'
 
 function Frame({ card, icon, title, children }: { card: VisitCard; icon: LucideIcon; title: string; children: ReactNode }) {
@@ -81,7 +81,7 @@ function InlinePrescriptions({ encounterId }: { encounterId: string }) {
   const mayPrescribe = signedInUser()?.roles.some((r) => r === 'MD' || r === 'APP') ?? false
   const editable = mayPrescribe && rec.status === 'draft'
   const lines = (rec.added ?? []).filter((l) => !rec.removedLines.includes(l.id))
-  const alerts = lines.reduce((n, l) => n + (server[l.id]?.alerts?.filter((a) => !a.override).length ?? 0), 0)
+  const alerted = lines.filter((l) => (server[l.id]?.alerts?.filter((a) => !a.override).length ?? 0) > 0).map((l) => l.drug)
   const add = (drug: string) => {
     if (addRxLine(encounterId, newLine(drug))) setSearch('')
   }
@@ -97,10 +97,20 @@ function InlinePrescriptions({ encounterId }: { encounterId: string }) {
             const dose = edit.dose ?? (l.dose === '—' ? '' : l.dose)
             const how = edit.routeFrequency ?? `${l.route} · ${l.frequency}`
             const pending = l.id.startsWith('pending:')
+            const signed = server[l.id]?.signed === true
+            // A sig this card didn't write (another screen, a refill) is shown as the server sent it, never as empty boxes.
+            const sig = l.instructions ?? [dose, how].filter(Boolean).join(' · ')
             return (
               <li key={l.id} className="flex flex-col gap-[6px] border-t border-sh-line py-[8px] text-[13px] first:border-t-0">
-                <span className="font-semibold">{l.drug}{pending && <span className="ml-[6px] font-normal text-sh-text-2">Saving…</span>}</span>
-                {editable && !pending ? (
+                <span className="flex flex-wrap items-center gap-[6px] font-semibold">
+                  {l.drug}
+                  {pending ? (
+                    <span className="font-normal text-sh-text-2">Saving…</span>
+                  ) : (
+                    <PillTag tone={signed ? 'norm' : 'neu'} size="sm" icon={signed ? Lock : undefined}>{signed ? 'Signed' : 'Draft'}</PillTag>
+                  )}
+                </span>
+                {editable && !pending && !signed && !l.instructions ? (
                   <div className="flex gap-[8px]">
                     <input aria-label={`Dose for ${l.drug}`} placeholder="Dose, e.g. 500 mg" value={dose} className={`${field} w-[40%] min-w-0 max-w-[180px]`}
                       onChange={(e) => editRxLine(encounterId, l.id, { dose: e.target.value })} />
@@ -111,14 +121,19 @@ function InlinePrescriptions({ encounterId }: { encounterId: string }) {
                     </select>
                   </div>
                 ) : (
-                  !pending && <span className="text-sh-text-2">{[dose, how].filter(Boolean).join(' · ')}</span>
+                  !pending && (
+                    <span className="text-sh-text-2">
+                      {sig || 'No directions yet'}
+                      {editable && !signed && l.instructions && ' · change these on the Prescriptions screen'}
+                    </span>
+                  )
                 )}
               </li>
             )
           })}
         </ul>
       )}
-      {alerts > 0 && <p role="status" className="mt-[8px] rounded-[12px] bg-sh-warn-bg px-[10px] py-[6px] text-[12px] text-sh-warn-fg">{alerts === 1 ? '1 safety alert' : `${alerts} safety alerts`} to review on the Prescriptions screen.</p>}
+      {alerted.length > 0 && <p role="status" className="mt-[8px] rounded-[12px] bg-sh-warn-bg px-[10px] py-[6px] text-[12px] text-sh-warn-fg">{alerted.length === 1 ? 'Safety alert' : 'Safety alerts'} for {alerted.join(', ')}: review on the Prescriptions screen.</p>}
       {editable && (
         <div className="mt-[10px]">
           <label htmlFor={`${uid}-drug`} className="mb-[4px] block text-[12px] font-semibold text-sh-text-2">Add a drug</label>
