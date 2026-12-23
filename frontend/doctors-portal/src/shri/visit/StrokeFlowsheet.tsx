@@ -23,6 +23,7 @@ import {
   totalLabel,
   totalOf,
   trendPoints,
+  warningWording,
   useFlowsheetEntries,
   useNeuroChecks,
   verifyEntry,
@@ -429,11 +430,9 @@ function Warnings({ encounterId, warnings, mayAcknowledge }: { encounterId: stri
         <li key={w.id} className="flex items-start gap-[8px] rounded-[14px] bg-sh-crit-bg px-[12px] py-[10px] text-[14px] text-sh-crit-fg">
           <Icon icon={TriangleAlert} size={16} className="mt-[2px] shrink-0" />
           <span className="min-w-0">
-            <strong className="font-semibold">
-              {w.rule === 'nihss-rise' ? `NIHSS up ${Math.abs(w.change)}` : `GCS down ${Math.abs(w.change)}`} from the visit’s best
-            </strong>
+            <strong className="font-semibold">{warningWording(w, clinicTime).headline}</strong>
             <span className="block text-[13px]">
-              Best {w.best.total} at {clinicTime(w.best.effectiveAt)} · latest {w.latest.total} at {clinicTime(w.latest.effectiveAt)}
+              {warningWording(w, clinicTime).detail}
               {w.latest.verification === 'pending' && ' (pending)'}
             </span>
           </span>

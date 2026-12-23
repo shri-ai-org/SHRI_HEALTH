@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../src/api/client'
 import { axeViolations } from '../../src/test/axe'
 import { StrokeFlowsheet } from '../src/shri/visit/StrokeFlowsheet'
-import { FLOWSHEET_DEFINITIONS, nextCheck, refreshFlowsheet, watchFlowsheet, type FlowsheetAccess, totalLabel, totalOf, type FlowsheetDefinition } from './strokeFlowsheet'
+import { FLOWSHEET_DEFINITIONS, nextCheck, refreshFlowsheet, watchFlowsheet, type FlowsheetAccess, totalLabel, totalOf, warningWording, type FlowsheetDefinition } from './strokeFlowsheet'
 
 // W8 stroke flowsheet, part F1 (#85 7758807707, 7758984629), with mocked endpoints; nothing is
 // sent. The item lists below are MOCK items, not the NIHSS or GCS: the real lists wait for a
@@ -119,6 +119,25 @@ const CONTRACT_NIHSS: [string, number][] = [
 ]
 const CONTRACT_GCS: [string, number, number][] = [['9267-6', 1, 4], ['9270-0', 1, 5], ['9268-4', 1, 6]]
 const NOT_TESTABLE_NIHSS = ['70190-4', '70967-5', '70191-2', '70968-3', '70192-0', '70195-3']
+
+describe('warning wording follows the numbers', () => {
+  const reading = (total: number, effectiveAt: string) => ({ total, effectiveAt }) as never
+  const t = (iso: string) => iso.slice(11, 16)
+  it('NIHSS going up is worse', () => {
+    const w = warningWording({ flowsheet: 'nihss', best: reading(5, '2026-12-23T09:00:00Z'), latest: reading(9, '2026-12-23T10:00:00Z') }, t)
+    expect(w.headline).toBe('NIHSS worse: up 4 points from the visit’s best')
+    expect(w.detail).toBe('Best so far 5 (lowest) at 09:00 · now 9 at 10:00')
+  })
+  it('NIHSS going down is better, never "up"', () => {
+    const w = warningWording({ flowsheet: 'nihss', best: reading(14, '2026-12-23T09:00:00Z'), latest: reading(5, '2026-12-23T10:00:00Z') }, t)
+    expect(w.headline).toBe('NIHSS better: down 9 points from the visit’s best')
+  })
+  it('GCS going down is worse, and equal totals say unchanged', () => {
+    expect(warningWording({ flowsheet: 'gcs', best: reading(15, '2026-12-23T09:00:00Z'), latest: reading(13, '2026-12-23T10:00:00Z') }, t).headline).toBe('GCS worse: down 2 points from the visit’s best')
+    expect(warningWording({ flowsheet: 'gcs', best: reading(14, '2026-12-23T09:00:00Z'), latest: reading(15, '2026-12-23T10:00:00Z') }, t).headline).toBe('GCS better: up 1 point from the visit’s best')
+    expect(warningWording({ flowsheet: 'nihss', best: reading(6, '2026-12-23T09:00:00Z'), latest: reading(6, '2026-12-23T10:00:00Z') }, t).headline).toBe('NIHSS unchanged from the visit’s best')
+  })
+})
 
 describe('the item lists, as the contract gives them', () => {
   const [nihss, gcs] = FLOWSHEET_DEFINITIONS
@@ -355,7 +374,7 @@ describe('the trend, the history and the warnings (part B-a)', () => {
     await show(visit({ warnings: [raised, { ...raised, id: 'w2', acknowledgedAt: new Date(T0).toISOString() }, { ...raised, id: 'w3', withdrawnAt: new Date(T0).toISOString() }] }))
     const list = screen.getByRole('list', { name: 'Warnings' })
     expect(list.querySelectorAll('li')).toHaveLength(1)
-    expect(list.textContent).toContain('NIHSS up 4 from the visit’s best')
+    expect(list.textContent).toContain('NIHSS worse: up 4 points from the visit’s best')
     expect(list.textContent).toContain('(pending)')
   })
 
