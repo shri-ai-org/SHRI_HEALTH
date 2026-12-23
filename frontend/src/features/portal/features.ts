@@ -12,6 +12,12 @@ export const PORTAL_ENABLED = import.meta.env.DEV
  */
 export const demoSignInOn = (): boolean => import.meta.env.VITE_FEATURE_DEMO_SIGN_IN === 'on'
 
+/** Stage 5 (#635): the "Accent header" theme and the cut portal, VITE_FEATURE_PORTAL_THEME=on; off by default. */
+export const portalThemeOn = (env: Record<string, unknown> = import.meta.env): boolean => env.VITE_FEATURE_PORTAL_THEME === 'on'
+
+/** The classes portalTheme.css hangs on <html> while the portal is mounted and the theme is on. */
+export const PORTAL_THEME_CLASSES = ['portal-theme-family', 'portal-theme-accent'] as const
+
 /**
  * P1 portal features that have no contract yet (MOCK_GUIDE §5d). Their screens stay in the code,
  * hidden from the menus, the home page and the router, until their batch lands; then the switch
@@ -20,18 +26,18 @@ export const demoSignInOn = (): boolean => import.meta.env.VITE_FEATURE_DEMO_SIG
 export const PORTAL_FEATURES = {
   /** Pay bills: payments and the patient ledger (P1, D58). */
   payBills: false,
-  /** Video visits (telehealth). */
-  video: false,
+  /** Video visits (telehealth; #635 Stage 4): on in a build with `VITE_FEATURE_PATIENT_VIDEO=on`, off by default. */
+  video: import.meta.env.VITE_FEATURE_PATIENT_VIDEO === 'on',
   /** Immunizations. */
   immunizations: false,
-} as const
+}
 
 export type PortalFeature = keyof typeof PORTAL_FEATURES
 
 /** The routes each feature owns, so the router and menus hide the same paths. */
 export const FEATURE_PATHS: Record<PortalFeature, string[]> = {
   payBills: ['/billing'],
-  video: ['/video-consult'],
+  video: ['/video-consult', '/video-visit'],
   immunizations: ['/immunizations'],
 }
 
@@ -69,7 +75,16 @@ export const SAMPLE_ONLY_PATHS = [
 const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`)
 
 /** False when the path belongs to a feature that is switched off, or to a sample-only screen with the real API. */
-export function pathEnabled(path: string, realApi: boolean = REAL_API): boolean {
-  if (realApi && SAMPLE_ONLY_PATHS.some((p) => under(path, p))) return false
+/**
+ * The Stage 5 cut (#635, Vimal 7904744725): with VITE_FEATURE_PORTAL_THEME on, the portal shows only
+ * Home, Appointments (with visit summaries), Test Results and Messages; every other area is hidden
+ * from the menu, the home cards and the routes (a hidden address shows "Page not found").
+ */
+export const CUT_PATHS = ['/', '/appointments', '/visit-summaries', '/test-results', '/messages']
+
+export function pathEnabled(path: string, realApi: boolean = REAL_API, cut: boolean = portalThemeOn()): boolean {
+  if (cut && !CUT_PATHS.some((p) => under(path, p))) return false
+  // With the cut on, Messages reads the real API (threads), so it is no longer sample-only.
+  if (realApi && SAMPLE_ONLY_PATHS.some((p) => under(path, p) && !(cut && p === '/messages'))) return false
   return (Object.keys(FEATURE_PATHS) as PortalFeature[]).every((f) => PORTAL_FEATURES[f] || !FEATURE_PATHS[f].some((p) => under(path, p)))
 }
