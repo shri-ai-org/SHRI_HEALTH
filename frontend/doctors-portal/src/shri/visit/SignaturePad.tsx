@@ -9,7 +9,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import { Pill } from '../ui/primitives'
 
-export function SignaturePad({ label, onChange, disabled }: { label: string; onChange: (canvas: HTMLCanvasElement | null) => void; disabled?: boolean }) {
+/** `typed`: the signature is the patient's typed name, not drawn (the card then asks for the agreement box). */
+export function SignaturePad({ label, onChange, disabled }: { label: string; onChange: (canvas: HTMLCanvasElement | null, typed: boolean) => void; disabled?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const drawing = useRef(false)
   const [inked, setInked] = useState(false)
@@ -50,7 +51,7 @@ export function SignaturePad({ label, onChange, disabled }: { label: string; onC
     const g = c?.getContext('2d')
     if (!c || !g || name.trim().length < 2) {
       setInked(false)
-      onChange(null)
+      onChange(null, false)
       return
     }
     g.font = `italic ${Math.round(c.height * 0.28)}px Georgia, serif`
@@ -58,7 +59,7 @@ export function SignaturePad({ label, onChange, disabled }: { label: string; onC
     g.textBaseline = 'middle'
     g.fillText(name.trim(), c.width * 0.05, c.height * 0.55, c.width * 0.9)
     setInked(true)
-    onChange(c)
+    onChange(c, true)
   }
 
   return (
@@ -89,7 +90,7 @@ export function SignaturePad({ label, onChange, disabled }: { label: string; onC
           g.stroke()
           if (!inked) {
             setInked(true)
-            onChange(ref.current)
+            onChange(ref.current, false)
           }
         }}
         onPointerUp={() => {
@@ -107,7 +108,7 @@ export function SignaturePad({ label, onChange, disabled }: { label: string; onC
             wipe()
             setTyped('')
             setInked(false)
-            onChange(null)
+            onChange(null, false)
           }}
         >
           Clear

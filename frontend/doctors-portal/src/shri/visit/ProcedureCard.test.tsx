@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Consent, ProcedureDetails } from '../../../../src/api/generated/model'
 import { axeViolations } from '../../../../src/test/axe'
-import type { Outcome, ProcedureDraft } from '../../../shri-health/procedureNote'
+import { renderSignedForm, type Outcome, type ProcedureDraft, type SignedHow } from '../../../shri-health/procedureNote'
 import { ProcedureCard, type ProcedureData } from './ProcedureCard'
 
 vi.mock('@/store/session', async (actual) => ({ ...(await actual<object>()), useCurrentStaff: () => ({ id: 'u1', name: 'Test Clinician' }) }))
@@ -14,9 +14,12 @@ const CONSENT = { id: 'c1', patientId: 'p1', kind: 'procedure', decision: 'permi
 const DRAFT: ProcedureDraft = { noteId: 'n1', etag: '"1"', sections: [{ id: 's1', title: 'Procedure', required: true }, { id: 's2', title: 'Complications', required: false }] }
 
 function setup(o: { consent?: Outcome<Consent>; sign?: Array<Outcome<null> & { etag?: string }> } = {}) {
-  const calls = { consent: 0, start: 0, signed: [] as Array<[ProcedureDraft, ProcedureDetails, Record<string, string>]> }
+  const calls = { consent: 0, start: 0, how: [] as SignedHow[], signed: [] as Array<[ProcedureDraft, ProcedureDetails, Record<string, string>]> }
   const data: ProcedureData = {
-    render: () => Promise.resolve(new Blob(['png'], { type: 'image/png' })),
+    render: (_p, _s, _at, how) => {
+      calls.how.push(how)
+      return Promise.resolve(new Blob(['png'], { type: 'image/png' }))
+    },
     consent: () => {
       calls.consent++
       return Promise.resolve(o.consent ?? { kind: 'done', value: CONSENT })
@@ -78,12 +81,37 @@ describe('ProcedureCard', () => {
     fireEvent.change(name, { target: { value: 'Alex Rivera' } })
     expect(screen.getByRole('img', { name: "Patient's signature: signed" })).toBeTruthy()
     const signed = screen.getByRole('button', { name: 'Patient signed' }) as HTMLButtonElement
+    // A typed name needs the patient's agreement box first (Vimal, 23 Dec).
+    expect(signed.disabled).toBe(true)
+    const agree = screen.getByRole('checkbox', { name: 'I agree to this procedure' })
+    fireEvent.click(agree)
     expect(signed.disabled).toBe(false)
     fireEvent.change(name, { target: { value: '' } })
     expect(signed.disabled).toBe(true)
+    expect(screen.queryByRole('checkbox', { name: 'I agree to this procedure' })).toBeNull()
     fireEvent.change(name, { target: { value: 'Alex Rivera' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'I agree to this procedure' }))
     fireEvent.click(signed)
     await waitFor(() => expect(s.calls).toMatchObject({ consent: 1, start: 1 }))
+    expect(s.calls.how).toEqual([{ witness: 'Test Clinician', typedName: true }])
+  })
+
+  it('shows the witness, and a drawn signature needs no agreement box', async () => {
+    const s = setup()
+    await show(s.data)
+    expect(screen.getByText('Witness: Test Clinician')).toBeTruthy()
+    await signAsPatient()
+    expect(screen.queryByRole('checkbox', { name: 'I agree to this procedure' })).toBeNull()
+    expect(s.calls.how).toEqual([{ witness: 'Test Clinician', typedName: false }])
+  })
+
+  it('writes the witness and how it was signed onto the form', async () => {
+    const text: string[] = []
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect() {}, drawImage() {}, measureText: () => ({ width: 10 }), fillText: (t: string) => text.push(t) } as never)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(new Blob(['png'])))
+    await renderSignedForm('lumbar puncture', document.createElement('canvas'), 'Dec 23, 2026, 4:30 PM', { witness: 'Test Clinician', typedName: true })
+    expect(text).toContain('Witnessed by Test Clinician')
+    expect(text).toContain('Signed by typed name on Dec 23, 2026, 4:30 PM (Pacific time)')
   })
 
   it('records the consent, starts the note, and signs it once with the details', async () => {
