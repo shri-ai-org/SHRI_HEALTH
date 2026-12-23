@@ -24,9 +24,15 @@ export function hasUnsavedNote(encounterId: string): boolean {
   return Object.entries(text).some(([key, value]) => (saved[key] ?? '') !== value)
 }
 
-export function VisitNote({ encounter, patient }: { encounter: Encounter; patient: Patient }) {
+/**
+ * `onePage`: the note inside the one-page consultation (#635 Stage 2), whose user signs with the
+ * bar's Sign & finish. The diagnoses card and that button are the only ones, so the editor's own
+ * ICD-10 card, Draft badge and Save draft / Sign bar are left out while the note is a draft.
+ */
+export function VisitNote({ encounter, patient, onePage }: { encounter: Encounter; patient: Patient; onePage?: boolean }) {
   const navigate = useNavigate()
   const saveDraft = useClinical((s) => s.saveDraft)
+  const draftOnPage = useClinical((s) => Boolean(onePage) && (s.notes[encounter.id]?.status ?? 'draft') === 'draft')
   // As the consultation screen: the patient instructions are a section with the API only.
   const seeds = REAL_API ? [...noteSeedsFor(patient.id), INSTRUCTIONS_SEED] : noteSeedsFor(patient.id)
 
@@ -55,16 +61,21 @@ export function VisitNote({ encounter, patient }: { encounter: Encounter; patien
       seeds={seeds}
       scribeModel="scribe v5.1.2"
       onSigned={() => navigate('/')}
+      showCoding={!onePage}
       frame={({ chips, actions, actionBar, body }) => (
         <section aria-label="Visit note" className="flex min-w-0 flex-col gap-[16px]">
-          <div className="flex flex-wrap items-center gap-[8px]">
-            {chips}
-            <div className="ml-auto flex flex-wrap items-center gap-[8px]">{actions}</div>
-          </div>
+          {!draftOnPage && (
+            <div className="flex flex-wrap items-center gap-[8px]">
+              {chips}
+              <div className="ml-auto flex flex-wrap items-center gap-[8px]">{actions}</div>
+            </div>
+          )}
           {body}
-          <div role="toolbar" aria-label="Note actions" className="flex flex-wrap items-center gap-[12px] rounded-[16px] bg-sh-inner px-[14px] py-[10px]">
-            {actionBar}
-          </div>
+          {!draftOnPage && (
+            <div role="toolbar" aria-label="Note actions" className="flex flex-wrap items-center gap-[12px] rounded-[16px] bg-sh-inner px-[14px] py-[10px]">
+              {actionBar}
+            </div>
+          )}
         </section>
       )}
     />
