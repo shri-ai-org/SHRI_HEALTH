@@ -20,6 +20,7 @@ function handlers(over: Partial<PreRegistrationHandlers> = {}): PreRegistrationH
     load: vi.fn().mockResolvedValue({ kind: 'ok', items: [PENDING] }),
     accept: vi.fn().mockResolvedValue({ kind: 'done', patientId: 'p-1' }),
     facilities: vi.fn().mockResolvedValue([]),
+    reject: vi.fn().mockResolvedValue({ kind: 'done' }),
     ...over,
   }
 }
@@ -48,6 +49,24 @@ describe('PreRegistrationsPanel', () => {
     await waitFor(() => expect(h.accept).toHaveBeenCalledWith(PENDING.id, expect.objectContaining({ idDocumentType: 'drivers-license' }), false))
     expect(await screen.findByText('Alex Testpatient is registered.')).toBeTruthy()
     expect(h.load).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects with a reason, needs detail for Other, and says nothing is sent', async () => {
+    const h = handlers()
+    render(<PreRegistrationsPanel handlers={h} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Alex Testpatient' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reject pre-registration' }))
+    expect(await screen.findByText('Choose why you are rejecting it')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(/Reason for rejecting/), { target: { value: 'other' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reject pre-registration' }))
+    expect(await screen.findByText('Say why')).toBeTruthy()
+    expect(h.reject).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText(/More detail/), { target: { value: 'Test sign-up by staff' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reject pre-registration' }))
+    await waitFor(() => expect(h.reject).toHaveBeenCalledWith(PENDING.id, { reasonCode: 'other', reasonText: 'Test sign-up by staff' }))
+    expect(await screen.findByText("Alex Testpatient's pre-registration is rejected. Nothing is sent to them.")).toBeTruthy()
+    expect(await axeViolations()).toEqual([])
   })
 
   it('asks for a reason after a possible duplicate and accepts anyway with it', async () => {
