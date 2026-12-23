@@ -12,7 +12,7 @@ const loadNoteTemplates = vi.hoisted(() => vi.fn())
 vi.mock('../../../shri-health/noteTemplates', async (actual) => ({ ...(await actual<object>()), loadNoteTemplates }))
 
 const template = (id: string, code: string, name: string): NoteTemplate => ({ id, code, name, noteTypeLoinc: '34117-2', sections: [], active: true, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' })
-const TEMPLATES = [template('t-soap', 'SOAP', 'SOAP note'), template('t-new', 'NEW-VISIT', 'New patient visit'), template('t-fu', 'FOLLOW-UP', 'Follow-up visit'), template('t-proc', 'PROCEDURE', 'Procedure note')]
+const TEMPLATES = [template('t-soap', 'SOAP', 'SOAP note'), template('t-new', 'NEW-VISIT', 'New patient visit'), template('t-fu', 'FOLLOW-UP', 'Follow-up visit'), template('t-proc', 'PROCEDURE', 'Procedure note'), template('t-rad', 'RADIOLOGY', 'Radiology report')]
 
 describe('the smart H&P rules (W14)', () => {
   it('is off unless the build turns it on', () => {
@@ -33,13 +33,24 @@ describe('the smart H&P rules (W14)', () => {
     expect(layout).toEqual([
       { key: 'chiefComplaint', title: 'Chief complaint', required: true, fromChart: false },
       { key: 'pastHistory', title: 'Past medical history', required: false, fromChart: true },
+      // A code we don't know still shows, under the server's title, so nothing is signed unseen.
+      { key: 'section:99999-9', title: 'Unknown', required: false, fromChart: false },
     ])
     expect(isTemplateLayout(layout)).toBe(true)
+    expect(isTemplateLayout([{ key: 'section:99999-9', title: 'Unknown', required: false, fromChart: false }])).toBe(true)
     expect(isTemplateLayout([{ key: 'subjective', title: 'Subjective', required: true, fromChart: false }])).toBe(false)
     expect(templateSeeds(layout).map((s) => [s.key, s.label, s.optional, s.tag])).toEqual([
       ['chiefComplaint', 'Chief complaint', false, undefined],
       ['pastHistory', 'Past medical history', true, 'from the chart'],
+      ['section:99999-9', 'Unknown', true, undefined],
     ])
+  })
+
+  it('shows every section of an Annual physical, immunizations included', () => {
+    const codes = ['10154-3', '10164-2', '11348-0', '10160-0', '48765-2', '10187-3', '29545-1', '11369-6', '51847-2']
+    const layout = layoutFrom(codes.map((code) => ({ id: code, code, title: code, text: '', required: false, entrySource: 'clinician' }) as NoteSection), TEMPLATE_KEY_BY_CODE)
+    expect(layout).toHaveLength(codes.length)
+    expect(layout.find((l) => l.title === '11369-6')?.key).toBe('immunizations')
   })
 })
 
@@ -52,7 +63,7 @@ describe('NoteTemplatePicker', () => {
   })
   afterEach(cleanup)
 
-  it('lists the templates (not the procedure note), SOAP first chosen, no chart box for SOAP', async () => {
+  it('lists the templates (not the procedure note or the radiology report), SOAP first chosen, no chart box for SOAP', async () => {
     render(<NoteTemplatePicker encounterId="e1" />)
     expect(((await screen.findByRole('radio', { name: 'SOAP note' })) as HTMLInputElement).checked).toBe(true)
     expect(screen.getAllByRole('radio')).toHaveLength(3)

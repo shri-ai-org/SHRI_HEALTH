@@ -44,7 +44,7 @@ import { problemCopy } from '../../src/design-system/problem/problem'
 import { rxNormProduct } from './formulary'
 import { maybeEncounter } from './encounter'
 import { read } from './resource'
-import { layoutFrom, smartHpOn, TEMPLATE_KEY_BY_CODE, type NoteLayoutSection } from './noteTemplates'
+import { layoutFrom, sectionKey, smartHpOn, TEMPLATE_KEY_BY_CODE, type NoteLayoutSection } from './noteTemplates'
 import { finished } from './aiChart'
 import { WAITING_STATUSES, pollStatus } from './rxStatusPoll'
 import { AiFeatureDown } from './aiStatus'
@@ -65,6 +65,8 @@ export type { SectionProvenance }
 const SOAP_KEY_BY_CODE: Record<string, string> = { '61150-9': 'subjective', '61149-1': 'objective', '51848-0': 'assessment', '18776-5': 'plan', '69730-0': 'instructions' }
 // W14: with the smart H&P on, a template's own sections are the note's too.
 const KEY_BY_CODE: Record<string, string> = smartHpOn() ? { ...SOAP_KEY_BY_CODE, ...TEMPLATE_KEY_BY_CODE } : SOAP_KEY_BY_CODE
+// W14: with the smart H&P on, a section with a code we don't know still shows (under the server's title).
+const keyFor = (code: string): string | undefined => (smartHpOn() ? sectionKey(code, KEY_BY_CODE) : KEY_BY_CODE[code])
 const SOAP_TEMPLATE_CODE = 'SOAP'
 
 /** What the store keeps per encounter besides the screen's NoteRecord. */
@@ -96,7 +98,7 @@ interface AiSection {
 function pendingAi(n: Note): Record<string, AiSection> {
   const out: Record<string, AiSection> = {}
   for (const sec of n.sections) {
-    const key = KEY_BY_CODE[sec.code]
+    const key = keyFor(sec.code)
     if (!key || !sec.aiSuggestionId) continue
     const decided = sec.aiDecision !== undefined && sec.aiDecision !== 'pending'
     out[key] = { suggestionId: sec.aiSuggestionId, text: sec.aiSuggestion?.suggestedText ?? sec.text, decided }
@@ -322,7 +324,10 @@ function restoredCode(encounterId: string): string | undefined {
 
 function fromNote(encounterId: string, n: Note, local?: NoteRecord): NoteRecord {
   const text: Record<string, string> = {}
-  for (const s of n.sections) if (KEY_BY_CODE[s.code]) text[KEY_BY_CODE[s.code]] = s.text
+  for (const s of n.sections) {
+    const key = keyFor(s.code)
+    if (key) text[key] = s.text
+  }
   const signed = n.status === 'final' || n.status === 'amended'
   // An undecided AI section is the ghost draft (publishAi), never the clinician's text.
   const undecided = signed ? [] : Object.entries(pendingAi(n)).filter(([, a]) => !a.decided).map(([k]) => k)
@@ -355,7 +360,7 @@ function serverFrom(n: Note, etag: string | null): Server {
   const sectionIds: Record<string, string> = {}
   const saved: Record<string, string> = {}
   for (const s of n.sections) {
-    const key = KEY_BY_CODE[s.code]
+    const key = keyFor(s.code)
     if (key) {
       sectionIds[key] = s.id
       saved[key] = s.text
@@ -922,7 +927,7 @@ export const useClinical = create<NoteState>()((set, get) => {
         text: local?.text ?? {},
         provenance: local?.provenance ?? {},
         suggestions: Object.fromEntries(Object.entries(pendingAi(n)).filter(([, a]) => !a.decided).map(([k, a]) => [k, { suggestionId: a.suggestionId, text: a.text }])),
-        serverText: Object.fromEntries(n.sections.filter((s) => KEY_BY_CODE[s.code]).map((s) => [KEY_BY_CODE[s.code], s.text])),
+        serverText: Object.fromEntries(n.sections.filter((s) => keyFor(s.code)).map((s) => [keyFor(s.code), s.text])),
       })
       useDraftOffers.getState().setFor(encounterId, merged.offers)
       const record: NoteRecord = { ...drafted, text: merged.text, provenance: Object.fromEntries(Object.entries(merged.provenance).filter(([, v]) => v !== undefined)) as NoteRecord['provenance'], code: local?.code ?? drafted.code }
