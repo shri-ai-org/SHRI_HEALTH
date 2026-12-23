@@ -24,6 +24,7 @@ from app.core import (
     long_running,
     me_api,
     password_help_api,
+    portal_accounts_api,
     portal_auth_api,
     portal_sign_in,
     public_form,
@@ -95,6 +96,7 @@ def _legacy_app(settings: Settings) -> FastAPI:
     application.include_router(events.router, prefix=API_PREFIX)
     application.include_router(long_running.router, prefix=API_PREFIX)
     break_glass_api.register(application, settings)  # added after the registry
+    portal_accounts_api.register(application, settings)  # added after the registry
     admin_api.register(application, settings)  # added after the registry
     integration_admin_api.register(application, settings)  # added after the registry
     include_module_routers(application)
