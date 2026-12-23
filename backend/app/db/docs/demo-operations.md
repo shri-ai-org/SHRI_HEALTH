@@ -60,8 +60,8 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | the demo clinic's time zone | `America/Los_Angeles` | `up` ran without a reset | Reset |
 | the demo clinic's main office's time zone | `America/Los_Angeles` | The same | Reset |
 | no demo-clinic facility outside Pacific or Eastern time | `0` | The same | Reset |
-| visits today with demo.doctor | at least `6` | Reset before the clinic's day started, or `up` only | Reset after 13:30 IST |
-| Linda Thompson's visit is the first of today's seeded visits | Linda's patient ID | Reset before the clinic's day started, or a seed older than this guide | Reset after 13:30 IST |
+| visits today with demo.doctor | at least `6` | The last reset was more than 13 days ago (the demo visits are booked for the reset day and the next 13), or `up` only | Reset |
+| Linda Thompson's visit is the first of today's seeded visits | Linda's patient ID | The last reset was more than 13 days ago, or a seed older than this guide | Reset |
 | the 11 shown patients | `11` | Seed data missing | Reset; if it stays, Anand |
 | portal accounts active on their charts | `4` | The same | Reset; if it stays, Anand |
 | David Nguyen's chart restricted | `True` | The same | Reset; if it stays, Anand |
@@ -77,7 +77,7 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | the history-search patients' lab reports (demo data pack 2) | `46` | A seed older than demo data pack 2, or `up` only | Reset |
 | Robert Miller's metformin is a signed order, sent and filled | `1` | A seed older than demo data pack 2, or `up` only | Reset |
 | demo.doctor's open unsigned notes and results to review | `1 and 1` | A rehearsal signed Sandra Coleman's note or acknowledged her HbA1c | Reset |
-| demo.doctor's visits in the 30 days before and after the demo day (around today) | `4 and 4` | A reset on an earlier day (the dates count from the reset day), or `up` only | Reset |
+| demo.doctor's visits in the 30 days before and after the demo day (the reset day) | `4 and 4` | A seed older than demo data pack 2, or `up` only | Reset |
 
 ## The shown patients
 

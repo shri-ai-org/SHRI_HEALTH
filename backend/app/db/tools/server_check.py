@@ -125,6 +125,8 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
     clinic = f"'{CLINIC_A}'::uuid"
     zone = demo.CLINIC_ZONE.key
     today = f"DATE '{day.isoformat()}'" if day else f"(now() AT TIME ZONE '{zone}')::date"
+    demo_day = (f"(SELECT (start AT TIME ZONE '{zone}')::date FROM clinical.appointment "
+                f"WHERE id = '{sid(demo.APPOINTMENT, 3)}')")
     shown = ", ".join(f"'{sid(demo.PATIENT, p.n)}'" for p in demo.SHOWN_PATIENTS)
     accounts = [(demo.DEMO_PATIENT_SUBJECT, demo.DEMO_PORTAL_PATIENT),
                 *((subject, n) for _, n, _, subject in demo.PORTAL_USERS)]
@@ -292,12 +294,13 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               f"'{sid(demo.DEMO_USER, 3)}' AND id IN ('{sid(cohort.WORK_ITEM, 1)}', "
               f"'{sid(cohort.WORK_ITEM, 2)}')", "1 and 1", fix=RESET),
         # Past visits with demo.doctor in the 30 days before the demo day, and revisits booked
-        # in the 30 days after it (Vimal's item 6), around today (the clinic's day): the seed's
-        # own bookings (their fixed IDs), so a rehearsal's revisit doesn't count.
+        # in the 30 days after it (Vimal's item 6): the seed's own bookings (their fixed IDs), so
+        # a rehearsal's revisit doesn't count. The demo day is the day of Linda's demo-day visit
+        # (her fixed ID), not today, so the count holds on every day of book_window's two weeks.
         Check("demo.doctor's visits in the 30 days before and after the demo day",
               "SELECT count(*) FILTER (WHERE a.status = 'fulfilled' AND d < anchor) || ' and ' "
               "|| count(*) FILTER (WHERE a.status = 'booked' AND d > anchor) FROM ("
-              f"SELECT a.status, (a.start AT TIME ZONE '{zone}')::date AS d, {today} "
+              f"SELECT a.status, (a.start AT TIME ZONE '{zone}')::date AS d, {demo_day} "
               "AS anchor FROM clinical.appointment a JOIN "
               "clinical.appointment_participant x ON x.appointment_id = a.id WHERE "
               f"a.tenant_id = {clinic} AND x.actor_practitioner_id = '{sid(PRACTITIONER, 3)}' "

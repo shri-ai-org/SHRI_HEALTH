@@ -15,10 +15,11 @@ The reset has two halves. Dropping and recreating the database, with its databas
    (``cohort.py``: the history-search patients, the demo doctor's consultations and pending
    items, Robert Miller's prescription), the stroke patients, Robert Miller's visit today,
    checked in and roomed with his recording consent and a new HbA1c (``visit_today.py``), two
-   telehealth visits with demo.doctor (``telehealth.py``), and
-   last the DICOM cases (``cases.py``, Lorraine Harrington's CT, only when ``SEED_CASES_DIR``
-   lists one); the images and the summaries are stored encrypted, so the file store and the
-   key service must be reachable, and the image store too for a DICOM case;
+   telehealth visits with demo.doctor (``telehealth.py``), the DICOM cases (``cases.py``,
+   Lorraine Harrington's CT, only when ``SEED_CASES_DIR`` lists one), and last the demo
+   patients' visits on the 13 days after the demo day (``demo.book_window``); the images and
+   the summaries are stored encrypted, so the file store and the key service must be
+   reachable, and the image store too for a DICOM case;
 5. check the result and print a short summary: the migration head, and the demo clinic's
    patients and appointments, read inside that clinic as row-level security requires. The
    reset fails (a non-zero exit and one line) unless the clinic has at least 520 patients, its
@@ -59,6 +60,7 @@ from app.db.seed.demo import (
     PATIENT,
     PATIENTS,
     PORTAL_USERS,
+    book_window,
     load_demo,
     population,
 )
@@ -117,6 +119,8 @@ def reset(engine: Engine) -> ResetSummary:
     visit_today.run(engine)
     telehealth.run(engine)
     cases.run(engine)
+    with Session(engine) as db, db.begin():
+        book_window(db)
     with Session(engine) as db, db.begin():
         found = summary(db)
         problems = verify(db, found)

@@ -1,18 +1,30 @@
 /**
  * The consultation page's Prescriptions and Orders cards (#635 Stage 2 part 2, the approved stopgap,
  * Vimal 7938559955): each lists the visit's drafts and opens the existing screen to add, change or
- * sign them. The inline editor replaces the buttons on Tue 29.
+ * sign them. Behind VITE_FEATURE_INLINE_DRAFTS (off by default) the Prescriptions card edits the drafts in
+ * place (Vimal's Stage 2 cut, Tue 29): add a drug, set the dose and directions, accept or reject the AI's
+ * suggestions; signing, the pharmacy and safety alerts stay on the Prescriptions screen, one click away.
+ * The Orders card does the same for lab orders: search a test, pick the priority, add a draft, accept
+ * or reject the AI's order suggestions; signing and sending stay on the Orders screen.
  */
 import { ExternalLink, FlaskConical, Lock, Pill as PillIcon, RotateCcw, type LucideIcon } from 'lucide-react'
-import { Component, Suspense, useEffect, type ReactNode } from 'react'
+import { Component, Suspense, useEffect, useId, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
+import { newIdempotencyKey } from '../../../../src/api/client'
 import type { Order, Prescription } from '../../../../src/api/generated/model'
 import { cardId, type VisitCard } from '../../../shri-health/beforeSigning'
+import { useClinical } from '../../../shri-health/clinical'
+import { useFormulary } from '../../../shri-health/formulary'
+import { draftOrder, orderRights, PRIORITY_LABELS, problemText, searchLabTests, type LabTest } from '../../../shri-health/labOrders'
+import { signedInUser } from '../../../shri-health/opd'
 import { conceptText } from '../../../shri-health/overview'
 import { forget } from '../../../shri-health/resource'
 import { ordersKey, prescriptionsKey, readDraftOrders, readDraftPrescriptions, type Drafts } from '../../../shri-health/visitDrafts'
+import { inlineDraftsOn } from '../../../shri-health/visitSuggestions'
+import { newLine, ROUTE_FREQUENCIES } from '../logic/rx'
 import { Icon, Pill } from '../ui/primitives'
+import { SuggestionChips } from './SuggestionChips'
 
 function Frame({ card, icon, title, children }: { card: VisitCard; icon: LucideIcon; title: string; children: ReactNode }) {
   const titleId = `${card}-title`
@@ -52,12 +64,195 @@ function Prescriptions({ encounterId }: { encounterId: string }) {
   )
 }
 
+const field = 'min-h-[36px] rounded-[10px] bg-sh-control px-[10px] text-[13px] text-sh-text max-[1023px]:min-h-[44px]'
+
+/** The visit's prescriptions from the clinical store the Prescriptions screen uses, edited in place. */
+function InlinePrescriptions({ encounterId }: { encounterId: string }) {
+  const navigate = useNavigate()
+  const uid = useId()
+  const rx = useClinical((s) => s.rx)
+  useClinical((s) => s.prescriptions[encounterId])
+  const server = useClinical((s) => s.rxServer)
+  const addRxLine = useClinical((s) => s.addRxLine)
+  const editRxLine = useClinical((s) => s.editRxLine)
+  const [search, setSearch] = useState('')
+  const matches = useFormulary(search).slice(0, 5)
+  const rec = rx(encounterId)
+  const mayPrescribe = signedInUser()?.roles.some((r) => r === 'MD' || r === 'APP') ?? false
+  const editable = mayPrescribe && rec.status === 'draft'
+  const lines = (rec.added ?? []).filter((l) => !rec.removedLines.includes(l.id))
+  const alerts = lines.reduce((n, l) => n + (server[l.id]?.alerts?.filter((a) => !a.override).length ?? 0), 0)
+  const add = (drug: string) => {
+    if (addRxLine(encounterId, newLine(drug))) setSearch('')
+  }
+  return (
+    <>
+      {editable && <SuggestionChips encounterId={encounterId} kind="prescription" onAccepted={() => forget(`rx:${encounterId}`)} />}
+      {lines.length === 0 ? (
+        <p className="text-[13px] text-sh-text-2">No prescriptions for this visit yet.</p>
+      ) : (
+        <ul className="flex flex-col">
+          {lines.map((l) => {
+            const edit = rec.edits?.[l.id] ?? {}
+            const dose = edit.dose ?? (l.dose === '—' ? '' : l.dose)
+            const how = edit.routeFrequency ?? `${l.route} · ${l.frequency}`
+            const pending = l.id.startsWith('pending:')
+            return (
+              <li key={l.id} className="flex flex-col gap-[6px] border-t border-sh-line py-[8px] text-[13px] first:border-t-0">
+                <span className="font-semibold">{l.drug}{pending && <span className="ml-[6px] font-normal text-sh-text-2">Saving…</span>}</span>
+                {editable && !pending ? (
+                  <div className="flex gap-[8px]">
+                    <input aria-label={`Dose for ${l.drug}`} placeholder="Dose, e.g. 500 mg" value={dose} className={`${field} w-[40%] min-w-0 max-w-[180px]`}
+                      onChange={(e) => editRxLine(encounterId, l.id, { dose: e.target.value })} />
+                    <select aria-label={`Route and frequency for ${l.drug}`} value={ROUTE_FREQUENCIES.includes(how) ? how : ''} className={`${field} min-w-0 flex-1 sm:max-w-[240px]`}
+                      onChange={(e) => editRxLine(encounterId, l.id, { routeFrequency: e.target.value })}>
+                      <option value="" disabled>Route and frequency</option>
+                      {ROUTE_FREQUENCIES.map((o) => <option key={o} value={o}>{o}</option>)}
+                    </select>
+                  </div>
+                ) : (
+                  !pending && <span className="text-sh-text-2">{[dose, how].filter(Boolean).join(' · ')}</span>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {alerts > 0 && <p role="status" className="mt-[8px] rounded-[12px] bg-sh-warn-bg px-[10px] py-[6px] text-[12px] text-sh-warn-fg">{alerts === 1 ? '1 safety alert' : `${alerts} safety alerts`} to review on the Prescriptions screen.</p>}
+      {editable && (
+        <div className="mt-[10px]">
+          <label htmlFor={`${uid}-drug`} className="mb-[4px] block text-[12px] font-semibold text-sh-text-2">Add a drug</label>
+          <input id={`${uid}-drug`} type="search" autoComplete="off" placeholder="Type 2 or more letters" value={search} className={`${field} w-full max-w-[440px]`}
+            aria-controls={matches.length > 0 ? `${uid}-matches` : undefined} onChange={(e) => setSearch(e.target.value)} />
+          {matches.length > 0 && (
+            <ul id={`${uid}-matches`} aria-label="Matching drugs" className="mt-[6px] flex max-w-[440px] flex-col gap-[4px]">
+              {matches.map((m) => (
+                <li key={m.drug}>
+                  <button type="button" className="w-full rounded-[10px] px-[10px] py-[6px] text-left text-[13px] text-sh-text hover:bg-sh-hover-strong max-[1023px]:min-h-[44px]" onClick={() => add(m.drug)}>{m.drug}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {!mayPrescribe && <p className="mt-[8px] inline-flex items-center gap-[6px] text-[12px] text-sh-text-2"><Icon icon={Lock} size={12} />Only an MD or APP can change prescriptions.</p>}
+      <Pill variant="control" size="sm" icon={ExternalLink} className="mt-[10px] max-[1023px]:min-h-[44px]" onClick={() => navigate(`/encounter/${encounterId}/rx`)}>
+        {editable ? 'Sign, pharmacy and alerts' : 'Open prescriptions'}
+      </Pill>
+    </>
+  )
+}
+
 function Orders({ patientId, encounterId }: { patientId: string; encounterId: string }) {
   const navigate = useNavigate()
   return (
     <List<Order> drafts={readDraftOrders(patientId, encounterId)} none="No draft orders for this visit."
       line={(o) => o.display}
       openLabel="Open orders" onOpen={() => navigate(`/encounter/${encounterId}/orders`)} />
+  )
+}
+
+const PRIORITIES = Object.keys(PRIORITY_LABELS) as Order['priority'][]
+
+/** Lab tests matching the search, after typing pauses; a failed search says so. */
+function useLabTests(q: string): { tests: LabTest[]; problem?: string } {
+  const [found, setFound] = useState<{ tests: LabTest[]; problem?: string }>({ tests: [] })
+  const query = q.trim()
+  useEffect(() => {
+    if (query.length < 2) {
+      setFound({ tests: [] })
+      return
+    }
+    let current = true
+    const t = window.setTimeout(() => {
+      void searchLabTests(query).then((r) => {
+        if (current) setFound(r.kind === 'ok' ? { tests: r.tests.slice(0, 5) } : { tests: [], problem: problemText(r.problem) })
+      })
+    }, 300)
+    return () => {
+      current = false
+      window.clearTimeout(t)
+    }
+  }, [query])
+  return found
+}
+
+/** The visit's draft orders, with a lab-test search to add one in place. */
+function InlineOrders({ patientId, encounterId }: { patientId: string; encounterId: string }) {
+  const navigate = useNavigate()
+  const uid = useId()
+  const [, setTick] = useState(0)
+  const [search, setSearch] = useState('')
+  const [priority, setPriority] = useState<Order['priority']>('routine')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [key, setKey] = useState(newIdempotencyKey)
+  const { tests, problem: searchProblem } = useLabTests(search)
+  const rights = orderRights()
+  // The Orders screen changes the drafts too: read them again whenever the card comes back.
+  useEffect(() => () => forget(ordersKey(encounterId)), [encounterId])
+  const drafts = readDraftOrders(patientId, encounterId)
+  const reread = () => {
+    forget(ordersKey(encounterId))
+    setTick((t) => t + 1)
+  }
+  const add = async (test: LabTest) => {
+    setBusy(true)
+    setProblem('')
+    const r = await draftOrder({ patientId, encounterId, testId: test.id, priority }, key)
+    setBusy(false)
+    setKey(newIdempotencyKey())
+    if (r.kind === 'done') {
+      setSearch('')
+      reread()
+    } else {
+      setProblem(r.problem.kind === 'duplicate' ? `${problemText(r.problem)} To order it anyway, give a reason on the Orders screen.` : problemText(r.problem))
+    }
+  }
+  if (drafts.denied) return <p className="inline-flex items-center gap-[6px] text-[13px] text-sh-text-2"><Icon icon={Lock} size={14} />Not available for your role.</p>
+  return (
+    <>
+      {rights.draft && <SuggestionChips encounterId={encounterId} kind="order" onAccepted={reread} />}
+      {drafts.items.length === 0 ? (
+        <p className="text-[13px] text-sh-text-2">No draft orders for this visit yet.</p>
+      ) : (
+        <ul className="flex flex-col">
+          {drafts.items.map((o) => (
+            <li key={o.id} className="flex flex-wrap items-baseline justify-between gap-[8px] border-t border-sh-line py-[8px] text-[13px] first:border-t-0">
+              <span className="font-semibold">{o.display}</span>
+              <span className="text-[12px] text-sh-text-2">{PRIORITY_LABELS[o.priority]} · draft</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {rights.draft && (
+        <div className="mt-[10px]">
+          <label htmlFor={`${uid}-test`} className="mb-[4px] block text-[12px] font-semibold text-sh-text-2">Add a lab test</label>
+          <div className="flex max-w-[440px] gap-[8px]">
+            <input id={`${uid}-test`} type="search" autoComplete="off" placeholder="Type 2 or more letters" value={search} className={`${field} min-w-0 flex-1`}
+              aria-controls={tests.length > 0 ? `${uid}-tests` : undefined} onChange={(e) => setSearch(e.target.value)} />
+            <select aria-label="Priority" value={priority} className={`${field} w-[112px]`} onChange={(e) => setPriority(e.target.value as Order['priority'])}>
+              {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
+            </select>
+          </div>
+          {tests.length > 0 && (
+            <ul id={`${uid}-tests`} aria-label="Matching lab tests" className="mt-[6px] flex max-w-[440px] flex-col gap-[4px]">
+              {tests.map((t) => (
+                <li key={t.id}>
+                  <button type="button" disabled={busy} className="w-full rounded-[10px] px-[10px] py-[6px] text-left text-[13px] text-sh-text hover:bg-sh-hover-strong disabled:opacity-60 max-[1023px]:min-h-[44px]" onClick={() => void add(t)}>
+                    {t.name}<span className="ml-[6px] text-[12px] text-sh-text-2">{[t.providerName, t.requiresFasting ? 'fasting' : ''].filter(Boolean).join(' · ')}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {(problem || searchProblem) && <p role="alert" className="mt-[6px] text-[12px] text-sh-warn-fg">{problem || searchProblem}</p>}
+        </div>
+      )}
+      <Pill variant="control" size="sm" icon={ExternalLink} className="mt-[10px] max-[1023px]:min-h-[44px]" onClick={() => navigate(`/encounter/${encounterId}/orders`)}>
+        {rights.draft ? 'Sign and send orders' : 'Open orders'}
+      </Pill>
+    </>
   )
 }
 
@@ -88,11 +283,12 @@ function useForgetOnUnmount(cacheKey: string) {
 }
 
 export function PrescriptionsCard({ encounterId }: { encounterId: string }) {
-  useForgetOnUnmount(prescriptionsKey(encounterId))
+  const rxKey = inlineDraftsOn() ? `rx:${encounterId}` : prescriptionsKey(encounterId)
+  useForgetOnUnmount(rxKey)
   return (
     <Frame card="prescriptions" icon={PillIcon} title="Prescriptions">
-      <ReadFailed cacheKey={prescriptionsKey(encounterId)} what="Prescriptions">
-        <Suspense fallback={loading('prescriptions')}><Prescriptions encounterId={encounterId} /></Suspense>
+      <ReadFailed cacheKey={rxKey} what="Prescriptions">
+        <Suspense fallback={loading('prescriptions')}>{inlineDraftsOn() ? <InlinePrescriptions encounterId={encounterId} /> : <Prescriptions encounterId={encounterId} />}</Suspense>
       </ReadFailed>
     </Frame>
   )
@@ -103,7 +299,7 @@ export function OrdersCard({ patientId, encounterId }: { patientId: string; enco
   return (
     <Frame card="orders" icon={FlaskConical} title="Orders">
       <ReadFailed cacheKey={ordersKey(encounterId)} what="Orders">
-        <Suspense fallback={loading('orders')}><Orders patientId={patientId} encounterId={encounterId} /></Suspense>
+        <Suspense fallback={loading('orders')}>{inlineDraftsOn() ? <InlineOrders patientId={patientId} encounterId={encounterId} /> : <Orders patientId={patientId} encounterId={encounterId} />}</Suspense>
       </ReadFailed>
     </Frame>
   )
