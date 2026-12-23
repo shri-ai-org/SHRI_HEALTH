@@ -60,19 +60,42 @@ def test_a_request_seeded_on_reset_day_is_still_waiting_on_every_day_of_the_wind
     assert day < pre_registration.RETENTION_DAYS
 
 
-def test_the_link_code_is_one_the_table_accepts() -> None:
-    assert re.fullmatch(r"[A-Za-z0-9_-]{16,64}", pre_registration.CODE)
+def test_the_code_comes_only_from_the_server_s_settings(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(pre_registration.CODE_VARIABLE, raising=False)
+    assert pre_registration.configured_code() is None
+    monkeypatch.setenv(pre_registration.CODE_VARIABLE, "  ")
+    assert pre_registration.configured_code() is None
+    monkeypatch.setenv(pre_registration.CODE_VARIABLE, " a-Valid_code-0123456 ")
+    assert pre_registration.configured_code() == "a-Valid_code-0123456"
+
+
+@pytest.mark.parametrize(
+    "bad", ["short-code", "has a space in it ok", "x" * 65, "semi;colon-0123456"])
+def test_an_invalid_code_is_refused_without_showing_it(
+        monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
+    monkeypatch.setenv(pre_registration.CODE_VARIABLE, bad)
+    with pytest.raises(ValueError) as refused:
+        pre_registration.configured_code()
+    assert bad.strip() not in str(refused.value)
+
+
+def test_without_a_code_the_seed_touches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    monkeypatch.delenv(pre_registration.CODE_VARIABLE, raising=False)
+    engine: Any = object()                      # never used: no connection is made
+    assert pre_registration.run(engine) == 0
 
 
 # ============================================================================== in the database
 
-def _write(**kwargs: Any) -> int:
+def _write(code: str | None, **kwargs: Any) -> int:
     async def go() -> int:
         engine = _as_migrator()
         try:
             async with engine.begin() as conn:
                 async with AsyncSession(bind=conn) as db:
-                    return await pre_registration.write(db, FakeCipher(), **kwargs)
+                    return await pre_registration.write(db, FakeCipher(), code, **kwargs)
         finally:
             await engine.dispose()
     return asyncio.run(go())
@@ -102,8 +125,8 @@ def _audit_rows(admin_engine: Engine, tenant: uuid.UUID) -> int:
 def test_the_link_is_turned_on_and_two_requests_wait_after_any_number_of_runs(
         admin_engine: Engine) -> None:
     tenant, code = make_tenant(admin_engine), f"seed-test-{uuid.uuid4().hex[:12]}"
-    assert _write(tenant=tenant, new_code=code) == 2
-    assert _write(tenant=tenant, new_code=code) == 2           # a rerun sends, stores nothing
+    assert _write(code, tenant=tenant) == 2
+    assert _write(code, tenant=tenant) == 2                    # a rerun sends, stores nothing
     assert tuple(_tenant(admin_engine, tenant)) == (code, True)
     rows = _requests(admin_engine, tenant)
     assert sorted(r.idempotency_key for r in rows) == sorted(
@@ -122,26 +145,23 @@ def test_the_link_is_turned_on_and_two_requests_wait_after_any_number_of_runs(
 
 @pytest.mark.db
 @SKIP_WITHOUT_DATABASE
-def test_a_code_the_clinic_already_has_is_kept(admin_engine: Engine) -> None:
-    tenant, own = make_tenant(admin_engine), f"own-code-{uuid.uuid4().hex[:12]}"
+def test_the_server_s_code_replaces_an_earlier_one(admin_engine: Engine) -> None:
+    tenant, old = make_tenant(admin_engine), f"old-code-{uuid.uuid4().hex[:12]}"
     with admin_engine.begin() as c:
         c.execute(text("UPDATE admin.tenant SET pre_registration_code = :c, "
-                       "pre_registration_enabled = true WHERE id = :t"), {"c": own, "t": tenant})
-    assert _write(tenant=tenant, new_code=f"seed-test-{uuid.uuid4().hex[:12]}") == 2
-    assert tuple(_tenant(admin_engine, tenant)) == (own, True)
+                       "pre_registration_enabled = false WHERE id = :t"), {"c": old, "t": tenant})
+    new = f"seed-test-{uuid.uuid4().hex[:12]}"
+    assert _write(new, tenant=tenant) == 2
+    assert tuple(_tenant(admin_engine, tenant)) == (new, True)
     assert len(_requests(admin_engine, tenant)) == 2
 
 
 @pytest.mark.db
 @SKIP_WITHOUT_DATABASE
-def test_a_form_the_clinic_turned_off_stays_off_and_gets_nothing(admin_engine: Engine) -> None:
-    tenant, own = make_tenant(admin_engine), f"off-code-{uuid.uuid4().hex[:12]}"
-    with admin_engine.begin() as c:
-        c.execute(text("UPDATE admin.tenant SET pre_registration_code = :c, "
-                       "pre_registration_enabled = false WHERE id = :t"),
-                  {"c": own, "t": tenant})
-    assert _write(tenant=tenant, new_code=f"seed-test-{uuid.uuid4().hex[:12]}") == 0
-    assert tuple(_tenant(admin_engine, tenant)) == (own, False)
+def test_without_a_code_the_form_stays_off_and_gets_nothing(admin_engine: Engine) -> None:
+    tenant = make_tenant(admin_engine)
+    assert _write(None, tenant=tenant) == 0
+    assert tuple(_tenant(admin_engine, tenant)) == (None, False)
     assert _requests(admin_engine, tenant) == [] and _audit_rows(admin_engine, tenant) == 0
 
 

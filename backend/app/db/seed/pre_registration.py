@@ -2,11 +2,13 @@
 two synthetic requests waiting in the front office's queue, so "Accept" and "Reject" have
 something to show after a reset.
 
-- **The link:** ``admin.tenant.pre_registration_code`` (``CODE``, fixed) and
-  ``pre_registration_enabled`` for the demo clinic, set once; a code the clinic already has is
-  kept, and a form the clinic turned off stays off (nothing is sent). The form is public by
-  design (D96), so on a demo server anyone with the link can submit to it: only synthetic data
-  is ever entered there.
+- **The link (D96, amended 23 Dec):** only when the server's private settings give the seed a
+  code (``SHRI_PREREG_CODE``, from OpenBao or a ``deploy.env`` secret), the demo clinic's
+  ``pre_registration_code`` becomes it and ``pre_registration_enabled`` is set. Without one the
+  clinic is left as it is and nothing is sent, so the form stays off on a fresh reset. The code
+  is never in the repository and never printed: an invalid one is refused without showing it.
+  The form is public by design, so on a demo server anyone with the link can submit to it: only
+  synthetic data is ever entered there.
 - **The requests** (``REQUESTS``): realistic invented names (D112) and the demo's fictional
   contact details (555-01xx numbers, example.com addresses). They arrive as the form's own do:
   checked against the contract's ``PreRegistrationDetails``, each value encrypted through core's
@@ -18,6 +20,7 @@ something to show after a reset.
   takes it as the same request again.
 - **The 14-day window** (``demo.WINDOW_DAYS``): a pending request is kept for 30 days from its
   arrival (``RETENTION_DAYS``, the purge in 0009), so both stay in the queue on every day of it.
+  A shorter demo purge would shorten that.
 
 As shri_migrator, after the demo layer, with the key service the environment configures (as
 ``linda.py``). Synthetic data only.
@@ -26,6 +29,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -45,8 +50,11 @@ from app.modules.patients.public_form import FieldCipher
 #: Kinds of fixed ID (app/db/CLAUDE.md's table), after #694's 100: a seeded request's
 #: Idempotency-Key (n = the request).
 PRE_REGISTRATION_KEY = 101
-#: The demo clinic's pre-registration link (``ck_tenant_pre_registration_code_format``).
-CODE = "riverbend-demo-preregistration"
+#: Where the demo clinic's link code comes from: the server's private settings, never the
+#: repository (D96, amended 23 Dec).
+CODE_VARIABLE = "SHRI_PREREG_CODE"
+#: ``ck_tenant_pre_registration_code_format``.
+CODE_FORMAT = re.compile(r"[A-Za-z0-9_-]{16,64}")
 #: How long a pending request stays before the purge (0009's 30 days).
 RETENTION_DAYS = 30
 #: Where a seeded request "came from": the documentation address range (RFC 5737).
@@ -92,22 +100,32 @@ _SUBMIT = text("SELECT admin.submit_pre_registration(:code, :key, :hash, CAST(:d
                "true, CAST(:ip AS inet), 'demo seed', 'seed-pre-registration')")
 
 
-async def write(db: AsyncSession, cipher: FieldCipher, *, tenant: uuid.UUID = CLINIC_A,
-                new_code: str = CODE) -> int:
-    """The link and both requests in the caller's transaction; returns how many requests it
-    sent (a rerun sends them again and stores nothing). ``tenant`` and ``new_code`` are the
-    demo clinic and its code except in tests."""
+def configured_code() -> str | None:
+    """``SHRI_PREREG_CODE``, or None when it isn't set; ValueError (without the value) when it
+    isn't a code the table accepts."""
+    code = os.environ.get(CODE_VARIABLE, "").strip()
+    if not code:
+        return None
+    if not CODE_FORMAT.fullmatch(code):
+        raise ValueError(f"{CODE_VARIABLE} is not a pre-registration code (16 to 64 letters, "
+                         "digits, '-' or '_')")
+    return code
+
+
+async def write(db: AsyncSession, cipher: FieldCipher, code: str | None, *,
+                tenant: uuid.UUID = CLINIC_A) -> int:
+    """The link and both requests in the caller's transaction, only with a ``code``; returns
+    how many requests it sent (a rerun sends them again and stores nothing). ``tenant`` is the
+    demo clinic except in tests."""
+    if code is None:
+        return 0
     await db.execute(text("SELECT set_config('app.current_tenant_id', :t, true), "
                           "set_config('app.correlation_id', 'seed-pre-registration', true)"),
                      {"t": str(tenant)})
     await db.execute(text("UPDATE admin.tenant SET pre_registration_code = :code, "
                           "pre_registration_enabled = true WHERE id = :t "
-                          "AND pre_registration_code IS NULL"), {"code": new_code, "t": tenant})
-    code = (await db.execute(text("SELECT pre_registration_code FROM admin.tenant WHERE id = :t "
-                                  "AND pre_registration_enabled"),
-                             {"t": tenant})).scalar_one_or_none()
-    if code is None:
-        return 0
+                          "AND (pre_registration_code IS DISTINCT FROM :code "
+                          "OR NOT pre_registration_enabled)"), {"code": code, "t": tenant})
     for request in REQUESTS:
         body = request.body()
         await db.execute(_SUBMIT, {
@@ -117,22 +135,27 @@ async def write(db: AsyncSession, cipher: FieldCipher, *, tenant: uuid.UUID = CL
     return len(REQUESTS)
 
 
-async def load_pre_registration(engine: AsyncEngine, cipher: FieldCipher) -> int:
+async def load_pre_registration(engine: AsyncEngine, cipher: FieldCipher, code: str | None
+                                ) -> int:
     async with AsyncSession(engine) as db, db.begin():
-        return await write(db, cipher)
+        return await write(db, cipher, code)
 
 
 def run(engine: Engine) -> int:
-    """``load_pre_registration`` for the seed's synchronous callers, with core's key service
-    from the environment (a ValueError names what's missing)."""
+    """``load_pre_registration`` for the seed's synchronous callers, with the code and core's
+    key service from the environment (a ValueError names what's missing); nothing without a
+    code."""
     require_dev_environment()
+    code = configured_code()
+    if code is None:
+        return 0
     async_engine = create_async_engine(engine.url.set(drivername="postgresql+psycopg"),
                                        poolclass=NullPool)
 
     async def go() -> int:
         keys = FieldCrypto(get_settings())
         try:
-            return await load_pre_registration(async_engine, keys)
+            return await load_pre_registration(async_engine, keys, code)
         finally:
             await keys.aclose()
             await async_engine.dispose()
