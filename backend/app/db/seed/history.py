@@ -1081,17 +1081,18 @@ async def _visit(store: fs.SqlFhirStore, db: AsyncSession, patient_id: uuid.UUID
 
 
 async def _nurse_visit(store: fs.SqlFhirStore, db: AsyncSession, patient_id: uuid.UUID,
-                       reading: Reading) -> None:
+                       reading: Reading, visit_id: uuid.UUID | None = None) -> None:
     """A walk-in nurse check at the main office, as the MA records it under the demo doctor's
     supervision: a short unscheduled visit (D16) with its vitals, no booking and no note.
-    Vitals are listed through a visit at the user's facilities, so a reading always has one."""
+    Vitals are listed through a visit at the user's facilities, so a reading always has one.
+    ``visit_id``: a fixed ID for a check written on its own, found again by a rerun (#694)."""
     await _as_user(db, MA_USER)
     start = _at(reading.day)
     checks = "blood pressure, pulse, weight" + (" and oxygen saturation" if reading.spo2 else "")
     written = await store.create_encounter(db, fs.EncounterIn(
         patient_id=patient_id, facility_id=FACILITY_A, status="arrived", started_at=start,
         participants=(fs.ParticipantIn(practitioner_id=DOCTOR),),   # supervising (incident-to)
-        reasons=(fs.Coded(text=f"Nurse visit: {checks} check"),)))
+        reasons=(fs.Coded(text=f"Nurse visit: {checks} check"),)), _seed_id=visit_id)
     await store.set_encounter_status(db, written.id, "in-progress",
                                      at=start + dt.timedelta(minutes=5))
     await store.record_vitals(db, patient_id, written.id, _vitals(reading, None),
