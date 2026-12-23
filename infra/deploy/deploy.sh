@@ -295,7 +295,7 @@ load_env() {
                SHRI_WEB_PROCEDURE_NOTE=on \
                SHRI_WEB_INLINE_DRAFTS=on \
                SHRI_WEB_PRE_REGISTRATION=on \
-               SHRI_WEB_PORTAL_THEME=on
+               SHRI_WEB_PORTAL_THEME=off  # on once the portal's message routes land (#475)
     else
         export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
                SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off \
