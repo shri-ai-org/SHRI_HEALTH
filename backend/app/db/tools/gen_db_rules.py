@@ -85,8 +85,9 @@ NO_ROLE_ACCESS = {"consumed_logout_token"}
 #: Clinic tables no service role may read or write, under the usual clinic policy: only their
 #: owner's SECURITY DEFINER functions do. work_item_reply (0039): the portal's and the staff's
 #: message functions, so neither side can write as the other. fhir_client (#554, migration
-#: 0041): lookup_fhir_client(), for shri_fhir_reader's token check.
-DEFINER_ONLY = {"fhir_client", "work_item_reply"}
+#: 0041): lookup_fhir_client(), for shri_fhir_reader's token check. portal_record_export (0053):
+#: the portal's export function, portal_file() and the maintenance job's export purge.
+DEFINER_ONLY = {"fhir_client", "portal_record_export", "work_item_reply"}
 #: shri_app privileges that replace the defaults below. pre_registration (D96, A51): rows come
 #: only from admin.submit_pre_registration() (shri_public, migration 0009); the front desk
 #: reads the queue and records its decision, nothing else.
