@@ -73,7 +73,7 @@ function Overview({ patientId, openEncounterId }: { patientId: string; openEncou
       <OverviewCard icon={ClipboardList} title="Problems" line={summary(lines.problems, 'None recorded')}>
         <List items={lines.problems} empty="No problems recorded." />
       </OverviewCard>
-      <OverviewCard icon={TriangleAlert} title="Allergies" line={summary(lines.allergies, 'No known allergies recorded')}>
+      <OverviewCard icon={TriangleAlert} title="Allergies" line={summary(lines.allergies, 'Allergies not recorded')}>
         <List items={lines.allergies} empty="No allergies recorded." />
       </OverviewCard>
       <OverviewCard icon={PillIcon} title="Medications" line={summary(lines.medications, 'No active medications')}>
