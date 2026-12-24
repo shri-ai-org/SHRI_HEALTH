@@ -190,13 +190,28 @@ export type SectionKey = 'subjective' | 'objective' | 'assessment' | 'plan'
  * instructions (LOINC 69730-0, D73): optional, printed on the after-visit summary, and drafted by
  * "Draft with AI" like the others, so it needs its own decision before Sign.
  */
-export type NoteKey = SectionKey | 'instructions'
+export type NoteKey = SectionKey | 'instructions' | TemplateSectionKey
+
+/** SHRI_HEALTH (W14): a template's own sections (New patient visit, Annual physical, Follow-up), with the API. */
+export type TemplateSectionKey =
+  | 'chiefComplaint'
+  | 'presentIllness'
+  | 'pastHistory'
+  | 'familyHistory'
+  | 'socialHistory'
+  | 'medications'
+  | 'allergies'
+  | 'reviewOfSystems'
+  | 'physicalExam'
+  | 'assessmentPlan'
 
 export interface NoteSectionSeed {
   key: NoteKey
   /** Optional sections may be left empty; the SOAP four need text. */
   optional?: boolean
   label: string
+  /** SHRI_HEALTH (W14): a short tag beside the field, e.g. "from the chart". */
+  tag?: string
   /** Which capability drafted it. */
   ai: string
   gate: Gate

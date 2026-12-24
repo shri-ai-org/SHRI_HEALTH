@@ -44,6 +44,7 @@ import { problemCopy } from '../../src/design-system/problem/problem'
 import { rxNormProduct } from './formulary'
 import { maybeEncounter } from './encounter'
 import { read } from './resource'
+import { layoutFrom, sectionKey, smartHpOn, TEMPLATE_KEY_BY_CODE, type NoteLayoutSection } from './noteTemplates'
 import { finished } from './aiChart'
 import { WAITING_STATUSES, pollStatus } from './rxStatusPoll'
 import { AiFeatureDown } from './aiStatus'
@@ -61,13 +62,19 @@ export type { SectionProvenance }
 /** The screen's four sections, by their LOINC section codes (the SOAP template). */
 // The patient instructions (69730-0, D73) are a section like the others: "Draft with AI" drafts them,
 // and Sign needs their decision too, so the note shows them (optional, printed on the summary).
-const KEY_BY_CODE: Record<string, string> = { '61150-9': 'subjective', '61149-1': 'objective', '51848-0': 'assessment', '18776-5': 'plan', '69730-0': 'instructions' }
+const SOAP_KEY_BY_CODE: Record<string, string> = { '61150-9': 'subjective', '61149-1': 'objective', '51848-0': 'assessment', '18776-5': 'plan', '69730-0': 'instructions' }
+// W14: with the smart H&P on, a template's own sections are the note's too.
+const KEY_BY_CODE: Record<string, string> = smartHpOn() ? { ...SOAP_KEY_BY_CODE, ...TEMPLATE_KEY_BY_CODE } : SOAP_KEY_BY_CODE
+// W14: with the smart H&P on, a section with a code we don't know still shows (under the server's title).
+const keyFor = (code: string): string | undefined => (smartHpOn() ? sectionKey(code, KEY_BY_CODE) : KEY_BY_CODE[code])
 const SOAP_TEMPLATE_CODE = 'SOAP'
 
 /** What the store keeps per encounter besides the screen's NoteRecord. */
 interface Server {
   noteId?: string
   etag?: string
+  /** The note's sections in the template's order (W14). */
+  layout?: NoteLayoutSection[]
   /** Section id by the screen's key. */
   sectionIds: Record<string, string>
   /** The text last saved, by key: autosave writes only when something changed. */
@@ -91,7 +98,7 @@ interface AiSection {
 function pendingAi(n: Note): Record<string, AiSection> {
   const out: Record<string, AiSection> = {}
   for (const sec of n.sections) {
-    const key = KEY_BY_CODE[sec.code]
+    const key = keyFor(sec.code)
     if (!key || !sec.aiSuggestionId) continue
     const decided = sec.aiDecision !== undefined && sec.aiDecision !== 'pending'
     out[key] = { suggestionId: sec.aiSuggestionId, text: sec.aiSuggestion?.suggestedText ?? sec.text, decided }
@@ -159,6 +166,8 @@ interface NoteState {
   /** The note's ICD-10 code (on screen; M8: kept across a reload through the visit's diagnoses). */
   setNoteCode: (encounterId: string, code: string | undefined, label?: string) => void
   saveDraft: (encounterId: string, how?: 'manual' | 'auto') => void
+  /** W14: starts the visit's note from a template, its history from the chart when asked. */
+  startNote: (encounterId: string, templateId: string, prefillFromChart: boolean) => Promise<void>
   /** Resolves to the status the server gives the note, or null when it refused to sign it. */
   signNote: (args: { encounterId: string; by: string; registrationNo: string; canSign: boolean }) => Promise<NoteStatus | null>
   addendum: (args: { encounterId: string; body: string; by: string; registrationNo: string }) => void
@@ -315,7 +324,10 @@ function restoredCode(encounterId: string): string | undefined {
 
 function fromNote(encounterId: string, n: Note, local?: NoteRecord): NoteRecord {
   const text: Record<string, string> = {}
-  for (const s of n.sections) if (KEY_BY_CODE[s.code]) text[KEY_BY_CODE[s.code]] = s.text
+  for (const s of n.sections) {
+    const key = keyFor(s.code)
+    if (key) text[key] = s.text
+  }
   const signed = n.status === 'final' || n.status === 'amended'
   // An undecided AI section is the ghost draft (publishAi), never the clinician's text.
   const undecided = signed ? [] : Object.entries(pendingAi(n)).filter(([, a]) => !a.decided).map(([k]) => k)
@@ -348,13 +360,13 @@ function serverFrom(n: Note, etag: string | null): Server {
   const sectionIds: Record<string, string> = {}
   const saved: Record<string, string> = {}
   for (const s of n.sections) {
-    const key = KEY_BY_CODE[s.code]
+    const key = keyFor(s.code)
     if (key) {
       sectionIds[key] = s.id
       saved[key] = s.text
     }
   }
-  return { noteId: n.id, etag: etag ?? undefined, sectionIds, saved, queue: Promise.resolve(), ai: pendingAi(n) }
+  return { noteId: n.id, etag: etag ?? undefined, layout: layoutFrom(n.sections, KEY_BY_CODE), sectionIds, saved, queue: Promise.resolve(), ai: pendingAi(n) }
 }
 
 function toastProblem(error: unknown, title: string) {
@@ -915,7 +927,7 @@ export const useClinical = create<NoteState>()((set, get) => {
         text: local?.text ?? {},
         provenance: local?.provenance ?? {},
         suggestions: Object.fromEntries(Object.entries(pendingAi(n)).filter(([, a]) => !a.decided).map(([k, a]) => [k, { suggestionId: a.suggestionId, text: a.text }])),
-        serverText: Object.fromEntries(n.sections.filter((s) => KEY_BY_CODE[s.code]).map((s) => [KEY_BY_CODE[s.code], s.text])),
+        serverText: Object.fromEntries(n.sections.filter((s) => keyFor(s.code)).map((s) => [keyFor(s.code), s.text])),
       })
       useDraftOffers.getState().setFor(encounterId, merged.offers)
       const record: NoteRecord = { ...drafted, text: merged.text, provenance: Object.fromEntries(Object.entries(merged.provenance).filter(([, v]) => v !== undefined)) as NoteRecord['provenance'], code: local?.code ?? drafted.code }
@@ -939,6 +951,15 @@ export const useClinical = create<NoteState>()((set, get) => {
         }
       })()
     },
+
+    startNote: (encounterId, templateId, prefillFromChart) =>
+      enqueue(encounterId, async () => {
+        if (get().server[encounterId]?.noteId) return
+        const res = await createNote(encounterId, { templateId, ...(prefillFromChart ? { prefillFromChart: true } : {}) }, { 'Idempotency-Key': newIdempotencyKey() })
+        const n = res.data as Note
+        set({ notes: { ...get().notes, [encounterId]: fromNote(encounterId, n) } })
+        setServer(encounterId, serverFrom(n, etagOf(res)))
+      }),
 
     saveDraft: (encounterId, how = 'manual') => {
       if (get().note(encounterId).status !== 'draft') return
