@@ -134,7 +134,7 @@ The per-endpoint assignment is in [ENDPOINT_INVENTORY.md](ENDPOINT_INVENTORY.md)
 | Encounters and notes (Vimal) | `encounters:read`, `encounters:create`, `encounters:update`, `encounters:close`, `encounters:entered-in-error`, `vitals:read`, `vitals:create`, `vitals:entered-in-error`, `diagnoses:create`, `diagnoses:remove`, `diagnoses:entered-in-error`, `codes:read`, `notes:read`, `notes:create`, `notes:update`, `notes:sign`, `notes:cosign`, `notes:entered-in-error`, `note-addenda:create`, `favorites:read`, `favorites:update`, `after-visit-summaries:create`, `cosign-rules:read`, `cosign-rules:create`, `cosign-rules:update` |
 | History (Vimal) | `problems:read\|create\|update\|entered-in-error`, `allergies:read\|create\|update\|entered-in-error`, `family-history:read\|create\|entered-in-error`, `social-history:read\|create\|entered-in-error`, `surgical-history:read\|create\|entered-in-error` |
 | AI (Vimal) | `encounter-audio:create`, `transcriptions:read`, `transcriptions:create`, `note-drafts:create`, `chart-summaries:read`, `chart-summaries:create`, `ai-suggestions:decision`, `ai-settings:read`, `ai-settings:update`, `chart-questions:create`, `imaging-analyses:read\|create` (stroke CT, research use only; D133) |
-| Medications (Thulasi) | `medications:read`, `medications:create`, `medications:discontinue`, `medication-reconciliations:create`, `prescriptions:read`, `prescriptions:create`, `prescriptions:update` (drafts only, T31), `prescriptions:entered-in-error` (drafts only, T13/T34), `prescriptions:safety-check`, `prescriptions:sign-and-send`, `prescriptions:cancel`, `prescriptions:change`, `alerts:override`, `refill-requests:read`, `refill-requests:respond`, `pharmacies:read`, `medication-history:fetch` |
+| Medications (Thulasi) | `medications:read`, `medications:create`, `medications:discontinue`, `medication-reconciliations:create`, `prescriptions:read`, `prescriptions:create`, `prescriptions:update` (drafts only, T31), `prescriptions:entered-in-error` (drafts only, T13/T34), `prescriptions:safety-check`, `prescriptions:sign-and-send`, `prescriptions:cancel`, `prescriptions:change`, `alerts:override`, `refill-requests:read`, `refill-requests:respond`, `pharmacies:read`, `medication-history:fetch`, `therapy-plans:read\|create\|update\|change-status\|entered-in-error` (#635 W10) |
 | Orders and results (Thulasi) | `lab-compendium:read`, `orders:read`, `orders:create`, `orders:medical-necessity-check`, `orders:sign-and-send`, `orders:cancel`, `orders:entered-in-error` (T13), `results:read`, `results:acknowledge`, `unmatched-results:read`, `unmatched-results:match`, `unmatched-results:reject` (T13/T34), `in-office-results:create`, `order-sets:read`, `nurse-communications:create\|read\|complete` (D135) |
 | Imaging studies (Vimal, D132) | `imaging-studies:read`, `imaging-studies:import`, `imaging-studies:entered-in-error` |
 | Video visits (Thulasi, D134) | `video-visits:start`, `video-visits:join` (staff); `portal-video-visits:join` (`PAT`) |
@@ -210,6 +210,8 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | `nurse-communications:create` (D135) ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
 | `video-visits:start` (D134: virtual check-in and the room, in one transaction) ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
 | `video-visits:join` (D134: a 2-minute join token for one room) ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
+| `therapy-plans:read` (#635 W10: a patient's therapy plans; the chart rules apply, D37, D138) ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
+| `therapy-plans:create\|update\|change-status\|entered-in-error` (#635 W10: a plan never orders or sends a medicine; prescribing keeps its own permissions and safety alerts, D97, D99) ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
 | `nurse-communications:read\|complete` (D135) ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `unmatched-results:*` ‡ | – | – | ✓ | ✓ | – | – | – | – | – | – |
 | `imaging-studies:read` (D132: open a study in the viewer; each viewing is audited) ‡ | – | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
@@ -252,6 +254,7 @@ Notes on the matrix:
 - 2026-11-02 (T50, D98): `appointments:check-out` and `follow-ups:decline` (FD, ADM) and `after-visit-summaries:read` (FD, MA, RN, MD, APP, ADM) join the matrix, with core.
 - 2026-12-15 (Vimal; #635 W2, W3, W7, W17): `follow-ups:book` (D136), `order-sets:read`, `nurse-communications:*` (D135) and `imaging-analyses:*` (D133) join the matrix, with core. "With provider" is MD and APP only (#655). ‡ rows wait for the clinical advisors (Q21).
 - 2026-12-15 (Vimal; D132): `imaging-studies:read|import|entered-in-error` join the matrix, with core. ‡ rows wait for the clinical advisors (Q21).
+- 2026-12-24 (Vimal; #635 W10): `therapy-plans:read` (MA, RN, MD, APP) and `therapy-plans:create|update|change-status|entered-in-error` (MD, APP) join the matrix, with core. ‡ rows wait for the clinical advisors (Q21).
 
 ### 4.4 Matrix gaps filled in core — gap, pending clinical advisors
 
