@@ -5,7 +5,7 @@
  */
 export const SOURCE_CODE_URL = '/source.tar.gz'
 
-/** Shown on every portal page, signed in or not: every network user is offered the source. */
+/** Shown on every portal page, signed in or not: every network user is offered the source. Callers keep it 44 px tall and underlined (a link inside footer text). */
 export function SourceCodeLink({ className }: { className?: string }) {
   return (
     <a href={SOURCE_CODE_URL} className={className ?? 'underline-offset-2 hover:underline'}>

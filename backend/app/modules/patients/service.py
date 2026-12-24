@@ -149,21 +149,19 @@ def _identifier(i: schemas.PatientIdentifierCreate) -> IdentifierIn:
                         assigner_display=i.assigner, supporting_document_id=i.document_id)
 
 
-def home_facility(facilities: frozenset[UUID], asked: UUID | None, *, required: bool = True
-                  ) -> UUID | None:
+def home_facility(facilities: frozenset[UUID], asked: UUID | None) -> UUID | None:
     """The patient's home facility (D138 (1a); patients.yaml ``PatientCreate.homeFacilityId``):
     the one asked for, which must be one of the user's (404 otherwise, as for a facility that
     does not exist, API_STANDARDS §12); omitted, the user's only facility. A user with several
-    facilities must name one (422), unless ``required`` is off (accepting a pre-registration,
-    whose contract has no such field yet): then none is recorded. A user with no facility
-    records none."""
+    facilities must name one (422), when registering and when accepting a pre-registration
+    (Vimal, 22 Dec). A user with no facility records none."""
     if asked is not None:
         if asked not in facilities:
             raise NotFound()
         return asked
     if len(facilities) == 1:
         return next(iter(facilities))
-    if facilities and required:
+    if facilities:
         raise business_rule("body", "/homeFacilityId", "required")
     return None
 
@@ -285,7 +283,7 @@ async def search(db: AsyncSession, repo: PatientRepository, criteria: schemas.Se
 
 async def create_registered(db: AsyncSession, repo: PatientRepository, store: FhirStore,
                             body: schemas.PatientCreate, *, today: date,
-                            facilities: frozenset[UUID], facility_required: bool = True,
+                            facilities: frozenset[UUID],
                             entry_source: str = "clinician") -> UUID:
     """The registration rules (D44, D41, the duplicate check) and the write, without the commit,
     so a caller that writes more in the same transaction (accepting a pre-registration, D96)
@@ -299,7 +297,7 @@ async def create_registered(db: AsyncSession, repo: PatientRepository, store: Fh
         if mrn_system and identifier.system == mrn_system:
             # An MRN only ever comes from the practice's counter (D41).
             raise business_rule("body", f"/identifiers/{n}/system", "not-allowed-value")
-    home = home_facility(facilities, body.home_facility_id, required=facility_required)
+    home = home_facility(facilities, body.home_facility_id)
     await check_provider(db, repo, body.general_practitioner_id)
     if body.duplicate_check == "default":
         new = Person(family=body.name.family, given=tuple(body.name.given),

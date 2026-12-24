@@ -17,9 +17,15 @@ The filter (every item must match, AND):
   the medication list (D28): a signed prescription (intent ``order``) or a reported medication
   (intent ``plan``), never a draft, refill request, cancelled or entered-in-error one.
   ``active_only``: status ``active``.
-- ``labs``: a LOINC code, a laboratory result, ``final``, ``amended`` or ``corrected`` only (the
-  observation statuses the schema has; ``appended`` is a report status and is accepted on the
-  report), and never one in a report that isn't final. ``date_from``/``date_to`` (the
+- ``labs``: a LOINC code, a laboratory result or a vital sign (BMI, 39156-5; #694), ``final``,
+  ``amended`` or ``corrected`` only (the observation statuses the schema has; ``appended`` is a
+  report status and is accepted on the report), and never one in a report that isn't final.
+  The code is the observation's own or one of its components': systolic (8480-6) and
+  diastolic (8462-4) blood pressure are the components of the blood-pressure panel (85354-9),
+  so the record cited is the panel, the value compared is the component's, and with
+  ``latest_only`` each patient's latest panel decides. "140/90 or more" is two searches,
+  systolic 140 or more and diastolic 90 or more, joined by the caller (one filter's items are
+  AND). ``date_from``/``date_to`` (the
   contract's ``from``/``to``) are the clinic's local dates (``admin.tenant.timezone``), both
   inclusive. A comparison needs ``comparator``, ``value`` and ``unit`` together; it compares
   the result's quantity, and a result given as a bound (``>60``) matches only when the bound
@@ -88,6 +94,9 @@ MAX_PAGE = 50
 #: ``gen_db_rules.PORTAL_RESULT_STATUSES``); a report may also be ``appended``.
 RESULT_STATUSES = ("final", "amended", "corrected")
 REPORT_STATUSES = ("final", "amended", "corrected", "appended")
+#: The observations a lab criterion reads (#694): lab results, and vital signs (BMI, and blood
+#: pressure by its systolic and diastolic components).
+LAB_CATEGORIES = ("laboratory", "vital-signs")
 #: Labels that keep a record from matching (D86).
 HIDDEN_LABELS = ("PSY",)
 COMPARATORS = ("gt", "ge", "lt", "le", "eq")
@@ -318,18 +327,28 @@ WHERE r.medication_codeable_concept_system = :rxnorm
        OR (r.intent = 'order' AND r.ext_signed_at IS NOT NULL))
   AND NOT (r.meta_security && CAST(:hidden AS varchar[])) {only}"""
 
-# The lab rows of one criterion: its code, a final result, in the window.
+# The lab rows of one criterion: its code, a final result or vital sign, in the window. The
+# code is the observation's own (``m`` from the observation) or one of its components' (from
+# ``observation_component``: systolic 8480-6 in a blood-pressure panel); either way the record
+# is the observation, and its value the coded part's.
 _LAB_ROWS = """
-SELECT {chart} AS chart_id, o.id AS record_id, o.value_quantity_value AS v,
-       o.value_quantity_comparator AS vc, o.value_quantity_code AS ucum,
-       o.value_quantity_unit AS unit,
+SELECT {chart} AS chart_id, o.id AS record_id, m.v, m.vc, m.ucum, m.unit,
        coalesce(o.effective_date_time, o.effective_period_start, o.effective_instant) AS at
 FROM clinical.observation o
-WHERE o.code_system = :loinc AND o.code_code = :{p}_code
-  AND o.status = ANY(CAST(:results AS text[]))
+JOIN (SELECT x.id AS observation_id, x.value_quantity_value AS v,
+             x.value_quantity_comparator AS vc, x.value_quantity_code AS ucum,
+             x.value_quantity_unit AS unit
+        FROM clinical.observation x WHERE x.code_system = :loinc AND x.code_code = :{p}_code
+      UNION ALL
+      SELECT c.observation_id, c.value_quantity_value, c.value_quantity_comparator,
+             c.value_quantity_code, c.value_quantity_unit
+        FROM clinical.observation_component c
+       WHERE c.code_system = :loinc AND c.code_code = :{p}_code) m ON m.observation_id = o.id
+WHERE o.status = ANY(CAST(:results AS text[]))
   AND NOT (o.meta_security && CAST(:hidden AS varchar[]))
   AND EXISTS (SELECT 1 FROM clinical.observation_category k
-               WHERE k.observation_id = o.id AND k.category_code = 'laboratory')
+               WHERE k.observation_id = o.id
+                 AND k.category_code = ANY(CAST(:categories AS text[])))
   AND NOT EXISTS (SELECT 1 FROM clinical.diagnostic_report_result l
                     JOIN clinical.diagnostic_report d ON d.id = l.diagnostic_report_id
                    WHERE l.observation_id = o.id
@@ -471,6 +490,7 @@ def _base_params(user: CurrentUser, f: HistoryFilter) -> dict[str, Any]:
             "visit_from": f.visit_reasons_from, "visit_to": f.visit_reasons_to,
             "hidden": list(HIDDEN_LABELS), "restricted": list(RESTRICTED_LABELS),
             "results": list(RESULT_STATUSES), "reports": list(REPORT_STATUSES),
+            "categories": list(LAB_CATEGORIES),
             "facilities": sorted(user.facility_ids),
             "age_from": f.age_from, "age_to": f.age_to, "gender": f.gender}
 

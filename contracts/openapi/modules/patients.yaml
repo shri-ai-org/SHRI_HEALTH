@@ -6140,6 +6140,10 @@ components:
           maxLength: 500
           description: Why it is not a duplicate.
           x-phi: clinical
+        homeFacilityId:
+          $ref: ../components/schemas/Id.yaml
+          description: "The new patient's home facility (D138), as `PatientCreate.homeFacilityId`: one of the user's facilities (`404` otherwise, API_STANDARDS §12). Omitted: the user's only facility; a user with several facilities must send it (`422`). The screen pre-fills the user's current working facility. Ignored with `patientId`: a linked patient keeps their home facility."
+          x-phi: internal-id
       required:
       - identityVerified
       - idDocumentType

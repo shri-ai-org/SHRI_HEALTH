@@ -263,6 +263,12 @@
   grantorRelatedPersonId:
     columns: [consent.ext_grantor_related_person_id]
     note: a related person of the same patient (same-patient key)
+  encounterId:
+    columns: [consent.ext_encounter_id]
+    path: /ai/recording-consents
+    note: >-
+      the visit an ambient-recording consent covers (one consent, one visit; migration 0052),
+      a same-patient key; no other kind names one
 
 "Duplicates, merges":
   undoneAt:

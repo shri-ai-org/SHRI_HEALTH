@@ -442,6 +442,8 @@ class ConsentIn:
     verified_with_related_person_id: uuid.UUID | None = None
     verification_date: datetime | None = None
     entry_source: str = "clinician"
+    #: The visit a recording consent covers (ambient-recording only; migration 0050).
+    encounter_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -1562,12 +1564,14 @@ async def _record_assessment(db: AsyncSession, patient_id: uuid.UUID, encounter_
 async def _verify_assessment(db: AsyncSession, entry_id: uuid.UUID, if_version: int | None,
                              at: datetime) -> Written:
     """``verify_assessment`` at ``at``: the transaction's time there; only the demo seed's
-    stroke stay passes an earlier one (``seed/stroke_stay.py``), never after the transaction."""
+    stroke stay passes an earlier one (``seed/stroke_stay.py``), never before the entry was
+    taken and never after the transaction, as the warning helpers' times."""
     entry = await _assessment(db, entry_id, if_version)
     if entry.status != "preliminary":
         raise InvalidTransition(entry.status)
-    if at > await _db_now(db):
-        raise InvalidInput("a verification is never in the future")
+    if (entry.effective_date_time is not None and at < entry.effective_date_time) \
+            or at > await _db_now(db):
+        raise InvalidInput("a verification follows its entry and is never in the future")
     entry.status = "final"
     entry.verified_by_user_id = (await _current_user(db)).id
     entry.verified_at = at
@@ -1818,6 +1822,8 @@ class SqlFhirStore:
         if data.kind not in _CONSENT_OF_KIND:
             raise InvalidInput(f"unknown consent kind {data.kind!r}")
         scope, categories = _CONSENT_OF_KIND[data.kind]
+        if data.encounter_id is not None and data.kind != "ambient-recording":
+            raise InvalidInput("only a recording consent names a visit", field="encounterId")
         if data.categories and ({(c.system, c.code) for c in data.categories}
                                 != {(c.system, c.code) for c in categories}):
             raise InvalidInput(f"a {data.kind} consent's category is set by its kind")
@@ -1838,7 +1844,7 @@ class SqlFhirStore:
             ext_grantor_related_person_id=data.grantor_related_person_id,
             source_attachment_binary_object_id=data.source_attachment_binary_object_id,
             source_document_reference_id=data.source_document_reference_id,
-            entry_source=data.entry_source)
+            ext_encounter_id=data.encounter_id, entry_source=data.entry_source)
         db.add(await _new(db, consent))
         await db.flush()
         db.add_all(ConsentCategory(consent_id=consent.id, category_system=c.system,
@@ -1856,7 +1862,10 @@ class SqlFhirStore:
         return await _written(db, consent)
 
     # ------------------------------------------------------------------------- Encounter
-    async def create_encounter(self, db: AsyncSession, data: EncounterIn) -> Written:
+    async def create_encounter(self, db: AsyncSession, data: EncounterIn, *,
+                               _seed_id: uuid.UUID | None = None) -> Written:
+        """``_seed_id``: the demo seed's fixed ID for a visit without a booking, so a rerun
+        finds it (#694); no other caller passes one."""
         await _not_merged(db, data.patient_id)
         start = data.started_at or await _db_now(db)
         enc = Encounter(status=data.status, class_=data.class_code,
@@ -1865,6 +1874,8 @@ class SqlFhirStore:
                         service_provider_organization_id=data.service_provider_organization_id,
                         ext_self_pay=data.self_pay,
                         ext_place_of_service_code=data.place_of_service_code)
+        if _seed_id is not None:
+            enc.id = _seed_id
         db.add(await _new(db, enc))
         await db.flush()
         db.add(EncounterStatusHistory(encounter_id=enc.id, status=data.status,
