@@ -66,6 +66,17 @@ def test_the_days_other_results_are_counted_not_shown() -> None:
     assert (cell.value.value if cell.value else None, cell.more_on_day) == (10.8, 1)
 
 
+def test_more_than_fifty_others_on_a_day_is_capped_at_fifty() -> None:
+    """Vimal's #661 note: the schema caps moreOnDay at 50, so 52 results of one analyte on one
+    day must not fail the response."""
+    base = datetime(2026, 12, 10, 0, 0, tzinfo=UTC)
+    many = [lab("718-7", D1, base.replace(minute=i % 60, hour=i // 60), 11.0) for i in range(52)]
+    latest = max(r.collected_at for r in many)
+    grid = comparison.build(PATIENT, [(D1, latest)], many, comparison.GROUPS, None)
+    (cell,) = grid.groups[0].rows[0].cells
+    assert cell.more_on_day == 50
+
+
 def test_groups_filter_order_and_imaging_cells() -> None:
     scan = Result(report_id=uuid.uuid4(), observation_id=None, group="imaging", system=LOINC,
                   code="24725-4", display="CT Head", collected_at=AT1, collected_on=D1,

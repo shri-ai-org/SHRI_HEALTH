@@ -50,6 +50,7 @@ GROUP_BY_CLASS: dict[str, GroupKind] = {
     "UA": "other-lab", "MICRO": "other-lab", "ABXBACT": "other-lab",
 }
 MAX_IMPRESSION = 200
+MAX_MORE_ON_DAY = 50
 MAX_ROWS = 500
 
 
@@ -105,7 +106,7 @@ def _cell(r: Result, column: str, row_unit: str | None, more: int) -> schemas.Re
         interpretation=r.interpretation if r.interpretation in INTERPRETATIONS else None,
         status=r.status,
         unit_differs=(None if imaging else (r.value is not None and (r.unit or None) != row_unit)),
-        more_on_day=more or None,
+        more_on_day=min(more, MAX_MORE_ON_DAY) or None,  # the schema caps it; 50 means 50 or more
         impression=(impression[:MAX_IMPRESSION] or None) if imaging else None,
         image_count=min(r.image_count, 3) if imaging else None)
 
