@@ -9,7 +9,8 @@ sets the user the database's `owner_only` policy reads, claims an optional Idemp
 create (x-idempotency) and writes the x-audit rows with the change. A user only ever sees their
 own notes: another user's note is `404`.
 
-The staff inbox's own operations (#476) are not built here yet.
+The staff inbox's own operations (#476: items, their threads, replies and new messages) are in
+``items_api``, whose routes this router includes.
 """
 
 from __future__ import annotations
@@ -23,9 +24,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import CurrentUser, require, tenant_db
 
 from . import schemas, service
+from .items_api import router as items_router
 from .repository import SqlTodoNoteRepository, TodoNoteRepository
 
 router = APIRouter(tags=["inbox"])
+router.include_router(items_router)
 
 
 def repository() -> TodoNoteRepository:
