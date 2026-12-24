@@ -84,7 +84,8 @@ export function basketFor(proposed: Parameters<typeof screenBasketFor>[0], rec: 
       quantity,
       quantityUnit,
       refills: edit.refills ?? 0,
-      gaps: stated ? line.gaps : [...line.gaps, QUANTITY_GAP],
+      // A line the server has signed is final: nothing on it is still to state (Vimal's audit, 8017699378).
+      gaps: useClinical.getState().rxServer[line.id]?.signed ? [] : stated ? line.gaps : [...line.gaps, QUANTITY_GAP],
       notes: serverNotes(line.id),
       stop,
       // The override this screen recorded (the prescriber's reason), else the server's (gap 18).
