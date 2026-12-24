@@ -69,6 +69,11 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     expect(await axeViolations()).toEqual([])
   })
 
+  it('keeps every visit card at full height so the column scrolls instead of cards overlapping', async () => {
+    await show(false)
+    expect(screen.getByLabelText('Visit').className).toContain('[&>*]:shrink-0')
+  })
+
   it('has no video panel for an in-person visit', async () => {
     await show(false)
     expect(screen.queryByRole('region', { name: 'Video visit' })).toBeNull()

@@ -163,7 +163,9 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       )}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-[12px] min-[1024px]:grid-cols-[360px_minmax(0,1fr)] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
         <OverviewColumn patientId={ws.patient.id} />
-        <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto" aria-label="Visit">
+        {/* Cards keep their full height and the column scrolls: Card is min-h-0, so without shrink-0 a
+            card squeezed to its header and the next card drew over it (Vimal's audit, 8017699378). */}
+        <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto [&>*]:shrink-0" aria-label="Visit">
           {/* A telehealth visit has its video panel on top of the visit (Stage 4, #720; Vimal, 7368530465). */}
           {ws.telehealth && ws.appointment && (
             <VideoVisitPanel appointmentId={ws.appointment.id} patientId={ws.patient.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
