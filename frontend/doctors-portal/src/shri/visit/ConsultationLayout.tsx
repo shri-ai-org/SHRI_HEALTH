@@ -169,7 +169,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
             <VideoVisitPanel appointmentId={ws.appointment.id} patientId={ws.patient.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
           )}
           <div id={cardId('note')} tabIndex={-1} className="outline-none">{visit}</div>
-          {access.visit && <DiagnosesCard encounterId={encounterId} />}
+          {access.visit && <DiagnosesCard encounterId={encounterId} readOnly={state === 'done'} />}
           {access.visit && <PrescriptionsCard encounterId={encounterId} />}
           {access.visit && <OrdersCard patientId={ws.patient.id} encounterId={encounterId} />}
           {/* #635 W9: consent signed on screen, then the procedure note (MD and APP; VITE_FEATURE_PROCEDURE_NOTE). */}
