@@ -46,6 +46,19 @@ function serve(routes: Record<string, Array<() => Response>>) {
   }
 }
 
+/**
+ * Renders the provider signed in and waits until its wake-up listeners are attached: they are added
+ * in an effect after the signed-in render, so the text alone can show before they listen.
+ */
+async function renderSignedIn() {
+  const listen = vi.spyOn(window, 'addEventListener')
+  render(<SessionProvider><Who /></SessionProvider>)
+  expect(await screen.findByText('Signed in at Test Clinic')).toBeInTheDocument()
+  await waitFor(() => expect(listen.mock.calls.some(([type]) => type === 'visibilitychange')).toBe(true))
+  await act(async () => {})
+  listen.mockRestore()
+}
+
 function Who() {
   const { state } = useSession()
   return <p>{state.status === 'signed-in' ? `Signed in at ${state.session.organization.name}` : state.status}</p>
@@ -100,8 +113,7 @@ describe('SessionProvider', () => {
 
   it('reads the session once when a hidden tab is shown again after a minute', async () => {
     const server = serve({ 'GET /api/v1/auth/session': [() => ok(session(30))] })
-    render(<SessionProvider><Who /></SessionProvider>)
-    expect(await screen.findByText('Signed in at Test Clinic')).toBeInTheDocument()
+    await renderSignedIn()
     const reads = () => server.calls().filter((c) => c === 'GET /api/v1/auth/session').length
     const start = Date.now()
     const clock = vi.spyOn(Date, 'now')
