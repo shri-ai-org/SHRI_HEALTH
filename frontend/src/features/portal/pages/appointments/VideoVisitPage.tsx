@@ -10,7 +10,7 @@ import { AsyncPanel, Card, formatLongDay, PageHeader } from '../../ui'
 import { cameraChanged, FALLBACK_START, POOR_GRACE_MS, qualityChanged, shouldSwitchOff, switchedOff } from '../../audioOnly'
 import { QUALITY_HINT, QUALITY_LABEL, useConnectionQuality, type ConnectionQuality } from '../../connectionQuality'
 import { useVideoJoin } from '../../useVideoJoin'
-import { joinWindow, REFUSAL_TEXT } from '../../videoVisit'
+import { isJoinableVideoVisit, REFUSAL_TEXT, videoJoinWindow } from '../../videoVisit'
 import { loadPortalJitsi, patientRoomOptions, type PortalJitsiApi } from '../../videoRoom'
 
 /*
@@ -35,8 +35,8 @@ export function VideoVisitPage({ appointmentId }: { appointmentId: string }) {
 function VideoVisit({ appointment: a }: { appointment: PortalAppointment }) {
   const api = usePortalApi()
   const [now, setNow] = useState(() => new Date())
-  const win = joinWindow(a.startAt, now)
-  const usable = a.telehealth && a.status === 'booked'
+  const win = videoJoinWindow(a, now)
+  const usable = isJoinableVideoVisit(a)
   // Before the window opens, look again each 30 s so Join appears on time without a reload.
   useEffect(() => {
     if (win.open || !usable) return

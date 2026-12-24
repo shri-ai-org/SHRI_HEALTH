@@ -4,7 +4,7 @@ import { formatTime, Spinner, todayIn } from '../../../design-system'
 import { usePortalApi } from '../api/portalApi'
 import { useResource } from '../api/useResource'
 import { pathEnabled } from '../features'
-import { joinWindow } from '../videoVisit'
+import { isJoinableVideoVisit, videoJoinWindow } from '../videoVisit'
 import { Link } from '../router'
 import { useSession } from '../session'
 import { formatLongDay, PageHeader } from '../ui'
@@ -34,7 +34,7 @@ const ALERTS = 3
 export function HomePage() {
   const api = usePortalApi()
   const { session } = useSession()
-  const alerts = useResource(() => api.listAppointments('upcoming').then((list) => list.filter((a) => a.status === 'booked').slice(0, ALERTS)), [])
+  const alerts = useResource(() => api.listAppointments('upcoming').then((list) => list.filter((a) => a.status === 'booked' || isJoinableVideoVisit(a)).slice(0, ALERTS)), [])
   // When the page opened, for "today" in each facility's zone.
   const [now] = useState(() => new Date())
 
@@ -93,7 +93,7 @@ export function HomePage() {
                             : `You have an appointment on ${formatLongDay(a.startAt, a.timeZone)} at ${formatTime(a.startAt, a.timeZone)}.`}
                         </span>
                       </Link>
-                      {a.telehealth && joinWindow(a.startAt, now).open && pathEnabled('/video-visit') ? (
+                      {isJoinableVideoVisit(a) && videoJoinWindow(a, now).open && pathEnabled('/video-visit') ? (
                         <Link
                           to={`/video-visit/${a.id}`}
                           className="mt-1.5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800"
