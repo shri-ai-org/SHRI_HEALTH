@@ -737,11 +737,12 @@ sync_clients() {
 }
 
 # A page's Content-Security-Policy may name a script-src only for video visits: exactly 'self' and
-# the video origin (D134), never 'unsafe-inline' or anything else; without video, none at all.
+# the video origin (D134), never 'unsafe-inline' or anything else; without video, 'self' at most.
 script_src_ok() {
     local script
     script="$(printf '%s' "$1" | tr -d '\r' | grep -i "^content-security-policy:" | grep -oi "script-src[^;]*" || true)"
-    [ -z "$script" ] && return 0
+    # 'self' alone adds nothing over default-src 'self' (the template's value with video off).
+    case "$script" in ""|"script-src 'self'") return 0 ;; esac
     [ "${SHRI_VIDEO:-false}" = true ] && [ "$script" = "script-src 'self' $SHRI_VIDEO_PUBLIC_URL" ]
 }
 
