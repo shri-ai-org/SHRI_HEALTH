@@ -21,10 +21,11 @@ describe('patient video visit rules (#635 Stage 4)', () => {
     expect(REFUSAL_TEXT[r.kind]).toMatch(/doctor will join shortly/)
   })
 
-  it('asks for consent first, and stops asking', () => {
+  it('a missing consent keeps the patient in the waiting room: the clinician records it (no red dead end)', () => {
     const r = joinRefusal(new ApiError(problem(409, 'consent-required')))
     expect(r).toEqual({ kind: 'consent' })
-    expect(nextAskInMs(r)).toBeNull()
+    expect(nextAskInMs(r)).toBe(POLL_MS)
+    expect(REFUSAL_TEXT[r.kind]).toMatch(/stay on this page/)
   })
 
   it('waits at least as long as Retry-After on 429', () => {

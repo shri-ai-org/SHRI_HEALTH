@@ -58,6 +58,8 @@ export function NeuroChecksPage() {
   const readAt = state.status === 'ready' ? state.readAt : undefined
   const serverNow = list && readAt ? serverNowOf(list, readAt, now) : now
   const rows = list?.items ?? []
+  // A failed read with nothing read before shows only the error: never "No neuro checks to do" beside it.
+  const failedEmpty = state.status === 'failed' && rows.length === 0
 
   return (
     <div>
@@ -72,91 +74,93 @@ export function NeuroChecksPage() {
           <p role="alert" className="inline-flex flex-wrap items-center gap-2 text-sm text-critical-fg">
             <AlertTriangle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             {state.message}
-            <Button size="sm" variant="secondary" onClick={() => void refreshNeuroWorklist()}>
+            <Button size="sm" variant="secondary" className="min-h-11" onClick={() => void refreshNeuroWorklist()}>
               <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
               Try again
             </Button>
           </p>
         ) : null}
-        <Card accentTone="info">
-          {state.status === 'loading' ? (
-            <p className="p-4 text-sm text-ink-muted">Reading the neuro checks…</p>
-          ) : rows.length === 0 ? (
-            <EmptyState icon={Activity} title="No neuro checks to do" description="Open visits with neuro checks ordered, or a NIHSS or GCS in the last 12 hours, show here." />
-          ) : (
-            <ResponsiveTable<NeuroCheckWorklistItem>
-              rows={rows}
-              rowKey={(r) => r.encounterId}
-              rowLabel={(r) => r.patientName}
-              caption="Neuro checks"
-              columns={[
-                {
-                  key: 'patient',
-                  header: 'Patient',
-                  mobile: 'title',
-                  cell: (r) => (
-                    <>
-                      <span className="block font-semibold text-ink">{r.patientName}</span>
-                      <span className="block text-xs text-ink-subtle">{[STEP_LABEL[r.visitStep], r.roomName].filter(Boolean).join(' · ')}</span>
-                    </>
-                  ),
-                },
-                {
-                  key: 'status',
-                  header: 'Check',
-                  mobile: 'aside',
-                  cell: (r) => (
-                    <>
-                      <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge>
-                      <span className="mt-1 block text-xs text-ink-subtle">
-                        {[intervalText(r), r.nextDueAt ? `${formatClock(Date.parse(r.nextDueAt))}, ${dueText(r.nextDueAt, serverNow)}` : undefined].filter(Boolean).join(' · ')}
+        {failedEmpty ? null : (
+          <Card accentTone="info">
+            {state.status === 'loading' ? (
+              <p className="p-4 text-sm text-ink-muted">Reading the neuro checks…</p>
+            ) : rows.length === 0 ? (
+              <EmptyState icon={Activity} title="No neuro checks to do" description="Open visits with neuro checks ordered, or a NIHSS or GCS in the last 12 hours, show here." />
+            ) : (
+              <ResponsiveTable<NeuroCheckWorklistItem>
+                rows={rows}
+                rowKey={(r) => r.encounterId}
+                rowLabel={(r) => r.patientName}
+                caption="Neuro checks"
+                columns={[
+                  {
+                    key: 'patient',
+                    header: 'Patient',
+                    mobile: 'title',
+                    cell: (r) => (
+                      <>
+                        <span className="block font-semibold text-ink">{r.patientName}</span>
+                        <span className="block text-xs text-ink-subtle">{[STEP_LABEL[r.visitStep], r.roomName].filter(Boolean).join(' · ')}</span>
+                      </>
+                    ),
+                  },
+                  {
+                    key: 'status',
+                    header: 'Check',
+                    mobile: 'aside',
+                    cell: (r) => (
+                      <>
+                        <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge>
+                        <span className="mt-1 block text-xs text-ink-subtle">
+                          {[intervalText(r), r.nextDueAt ? `${formatClock(Date.parse(r.nextDueAt))}, ${dueText(r.nextDueAt, serverNow)}` : undefined].filter(Boolean).join(' · ')}
+                        </span>
+                      </>
+                    ),
+                  },
+                  {
+                    key: 'last',
+                    header: 'Last check',
+                    className: 'whitespace-nowrap text-ink-muted',
+                    cell: (r) => (r.lastCheckAt ? formatClock(Date.parse(r.lastCheckAt)) : 'None yet'),
+                  },
+                  {
+                    key: 'scores',
+                    header: 'Latest scores',
+                    className: 'text-ink-muted',
+                    cell: (r) =>
+                      [r.lastNihss ? `NIHSS ${r.lastNihss.total}` : undefined, r.lastGcs ? `GCS ${r.lastGcs.total}` : undefined].filter(Boolean).join(' · ') || '—',
+                  },
+                  {
+                    key: 'attention',
+                    header: 'Needs attention',
+                    cell: (r) => (
+                      <span className="flex flex-wrap gap-1">
+                        {r.openWarnings > 0 ? <Badge tone="critical">{r.openWarnings === 1 ? '1 warning' : `${r.openWarnings} warnings`}</Badge> : null}
+                        {r.pendingVerification > 0 ? <Badge tone="warning">{r.pendingVerification === 1 ? '1 to verify' : `${r.pendingVerification} to verify`}</Badge> : null}
                       </span>
-                    </>
-                  ),
-                },
-                {
-                  key: 'last',
-                  header: 'Last check',
-                  className: 'whitespace-nowrap text-ink-muted',
-                  cell: (r) => (r.lastCheckAt ? formatClock(Date.parse(r.lastCheckAt)) : 'None yet'),
-                },
-                {
-                  key: 'scores',
-                  header: 'Latest scores',
-                  className: 'text-ink-muted',
-                  cell: (r) =>
-                    [r.lastNihss ? `NIHSS ${r.lastNihss.total}` : undefined, r.lastGcs ? `GCS ${r.lastGcs.total}` : undefined].filter(Boolean).join(' · ') || '—',
-                },
-                {
-                  key: 'attention',
-                  header: 'Needs attention',
-                  cell: (r) => (
-                    <span className="flex flex-wrap gap-1">
-                      {r.openWarnings > 0 ? <Badge tone="critical">{r.openWarnings === 1 ? '1 warning' : `${r.openWarnings} warnings`}</Badge> : null}
-                      {r.pendingVerification > 0 ? <Badge tone="warning">{r.pendingVerification === 1 ? '1 to verify' : `${r.pendingVerification} to verify`}</Badge> : null}
-                    </span>
-                  ),
-                },
-                ...(mayRecord
-                  ? [
-                      {
-                        key: 'actions',
-                        header: <span className="sr-only">Actions</span>,
-                        label: 'Actions',
-                        mobile: 'actions' as const,
-                        cell: (r: NeuroCheckWorklistItem) => (
-                          <Button size="sm" variant="secondary" onClick={() => openFlow('stroke-flowsheet', { encounter: r.encounterId })}>
-                            <Activity className="h-3.5 w-3.5" strokeWidth={1.75} />
-                            Flowsheet
-                          </Button>
-                        ),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-          )}
-        </Card>
+                    ),
+                  },
+                  ...(mayRecord
+                    ? [
+                        {
+                          key: 'actions',
+                          header: <span className="sr-only">Actions</span>,
+                          label: 'Actions',
+                          mobile: 'actions' as const,
+                          cell: (r: NeuroCheckWorklistItem) => (
+                            <Button size="sm" variant="secondary" onClick={() => openFlow('stroke-flowsheet', { encounter: r.encounterId })}>
+                              <Activity className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              Flowsheet
+                            </Button>
+                          ),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            )}
+          </Card>
+        )}
         {state.status === 'ready' ? <p className="text-xs text-ink-subtle">Updated {formatClock(state.readAt)}.</p> : null}
       </div>
     </div>

@@ -45,12 +45,21 @@ export const TEMPLATE_KEY_BY_CODE: Record<string, string> = {
   '10187-3': 'reviewOfSystems',
   '29545-1': 'physicalExam',
   '51847-2': 'assessmentPlan',
+  '11369-6': 'immunizations',
   // W13: the Radiology report template (RADIOLOGY, note type 18748-4).
   '55111-9': 'exam',
   '18785-6': 'studyReason',
   '18834-2': 'comparison',
   '18782-3': 'findings',
   '19005-8': 'impression',
+}
+
+/** Templates a visit note never starts from: they have their own screens (W9, W13). */
+export const NON_VISIT_TEMPLATE_CODES: readonly string[] = ['PROCEDURE', 'RADIOLOGY']
+
+/** A section's key; a code we don't know still shows, under the server's title, so nothing is signed unseen. */
+export function sectionKey(code: string, keyByCode: Record<string, string>): string {
+  return keyByCode[code] ?? `section:${code}`
 }
 
 /** One section of the note as the server has it, in the template's order. */
@@ -65,15 +74,15 @@ export interface NoteLayoutSection {
 export function layoutFrom(sections: NoteSection[], keyByCode: Record<string, string>): NoteLayoutSection[] {
   const out: NoteLayoutSection[] = []
   for (const s of sections) {
-    const key = keyByCode[s.code]
-    if (key && !out.some((o) => o.key === key)) out.push({ key, title: s.title, required: s.required, fromChart: s.entrySource === 'imported' })
+    const key = sectionKey(s.code, keyByCode)
+    if (!out.some((o) => o.key === key)) out.push({ key, title: s.title, required: s.required, fromChart: s.entrySource === 'imported' })
   }
   return out
 }
 
 /** Whether the note is laid out by a template other than SOAP (it has a section SOAP doesn't). */
 export function isTemplateLayout(layout: NoteLayoutSection[] | undefined): boolean {
-  return !!layout && layout.some((s) => Object.values(TEMPLATE_KEY_BY_CODE).includes(s.key))
+  return !!layout && layout.some((s) => Object.values(TEMPLATE_KEY_BY_CODE).includes(s.key) || s.key.startsWith('section:'))
 }
 
 /** The practice's active note templates a visit note can start from. */

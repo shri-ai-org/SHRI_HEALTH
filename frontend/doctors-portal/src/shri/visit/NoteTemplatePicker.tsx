@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react'
 import type { NoteTemplate } from '../../../../src/api/generated/model'
 import { ApiError } from '../../../../src/api/client'
 import { useClinical } from '../../../shri-health/clinical'
-import { loadNoteTemplates, offersPrefill } from '../../../shri-health/noteTemplates'
+import { loadNoteTemplates, NON_VISIT_TEMPLATE_CODES, offersPrefill } from '../../../shri-health/noteTemplates'
 import { PROCEDURE_TEMPLATE_CODE } from '../../../shri-health/procedureNote'
 import { Card, Pill } from '../ui/primitives'
 
@@ -32,7 +32,7 @@ export function NoteTemplatePicker({ encounterId }: { encounterId: string }) {
       (all) => {
         if (!live) return
         // The procedure note has its own card (W9).
-        const templates = all.filter((t) => t.code !== PROCEDURE_TEMPLATE_CODE)
+        const templates = all.filter((t) => t.code !== PROCEDURE_TEMPLATE_CODE && !NON_VISIT_TEMPLATE_CODES.includes(t.code))
         setLoad({ state: 'ready', templates })
         setChosen((c) => c ?? (templates.find((t) => t.code === 'SOAP') ?? templates[0])?.id ?? null)
       },

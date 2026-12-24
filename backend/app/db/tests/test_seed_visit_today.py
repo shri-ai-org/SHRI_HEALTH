@@ -135,7 +135,8 @@ def test_his_vitals_at_rooming_show_bmi(seeded: None) -> None:
         "85354-9": (None, None),                         # blood pressure: two components
         "8867-4": (Decimal(71), "/min"), "29463-7": (Decimal(199), "[lb_av]"),
         "8302-2": (Decimal(70), "[in_i]"), "8310-5": (Decimal("98.4"), "[degF]"),
-        "59408-5": (Decimal(97), "%"), "9279-1": (Decimal(16), "/min")}
+        "59408-5": (Decimal(97), "%"), "9279-1": (Decimal(16), "/min"),
+        "39156-5": (Decimal("28.6"), "kg/m2")}            # from 199 lb and 70 in (#694)
     assert {r.effective_date_time for r in rows} == {rows[0].occurred_at}
 
 

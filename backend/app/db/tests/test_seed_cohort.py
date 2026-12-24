@@ -9,15 +9,20 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import re
+import uuid
 from collections.abc import Iterator
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.core.deps import CLINIC_A
+from app.core.deps import CLINIC_A, FACILITY_A, CurrentUser
+from app.db import fhir_store as fs
+from app.db import history_search as hs
 from app.db.seed import cohort, demo, history, results
+from app.db.seed.history import DOCTOR_USER
 from app.db.seed.starter import sid
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
 from app.db.tests.test_seed import migrator_engine
@@ -367,7 +372,7 @@ def test_each_example_search_finds_who_the_plan_says(seeded: None, admin_engine:
             "S5": t2d & metformin & {p for p, (latest, _) in egfr.items() if latest < 45},
             "S6": problems("E11.9", False),
         }
-        names = {k: _names(c, v) for k, v in found.items()}
+        names = {k: _names(c, set(v)) for k, v in found.items()}
         chest = [r.start.astimezone(ZONE).date() for r in reasons
                  if "chest pain" in r.reason_code_text.lower()]
     assert names == {
@@ -378,6 +383,110 @@ def test_each_example_search_finds_who_the_plan_says(seeded: None, admin_engine:
         "S3": {"Walter"}, "S4": {"Raymond"}, "S5": {"Walter"},
         "S6": {"Robert", "Yolanda", "Diane"}}, names
     assert chest == [demo.DEMO_DAY - dt.timedelta(days=28)]
+
+
+def test_bmi_is_recorded_with_the_height_and_weight_it_comes_from() -> None:
+    """#694: kg/m2 from the pounds and inches the MA entered, to one decimal."""
+    assert history.bmi(Decimal("216"), Decimal("71")) == Decimal("30.1")
+    assert history.bmi(Decimal("200"), Decimal("70")) == Decimal("28.7")
+    vitals = {v.type: v for v in history._vitals(history.VITALS[2][0], Decimal("70"))}
+    assert vitals["bmi"].value == fs.Measured(
+        history.bmi(history.VITALS[2][0].weight_lb, Decimal("70")), "kg/m2")
+    assert "bmi" not in {v.type for v in history._vitals(history.VITALS[2][0], None)}
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
+def test_obesity_and_blood_pressure_searches_on_the_seed(seeded: None,
+                                                          admin_engine: Engine) -> None:
+    """#694, through the history search itself, as demo.doctor: a latest BMI of 30 or more,
+    and blood pressure by its systolic and diastolic components (the latest panel, or any).
+    "Uncontrolled hypertension" is I10 with a latest systolic of 140 or more, or I10 with a
+    latest diastolic of 90 or more (two searches joined, as Vimal's alternatives run them):
+    Harold Foster, through his nurse check a week before the demo day."""
+    user = CurrentUser(id=DOCTOR_USER, organization_id=CLINIC_A, roles=frozenset({"MD"}),
+                       facility_ids=frozenset({FACILITY_A}), display_name="Demo doctor")
+
+    def lab(code: str, value: str, unit: str, latest: bool = True) -> hs.HistoryFilter:
+        return hs.HistoryFilter(labs=(hs.LabCriterion(code, "ge", Decimal(value), unit,
+                                                      latest_only=latest),))
+
+    searches = {"obese": lab("39156-5", "30", "kg/m2"),
+                "obese ever": lab("39156-5", "30", "kg/m2", latest=False),
+                "systolic": lab("8480-6", "140", "mm[Hg]"),
+                "diastolic": lab("8462-4", "90", "mm[Hg]"),
+                "systolic ever": lab("8480-6", "140", "mm[Hg]", latest=False)}
+    hypertension = (hs.ConditionCriterion("I10"),)
+    for name, part in (("I10 and systolic", "systolic"), ("I10 and diastolic", "diastolic")):
+        searches[name] = hs.HistoryFilter(conditions=hypertension, labs=searches[part].labs)
+
+    async def go() -> dict[str, set[uuid.UUID]]:
+        engine = _as_migrator()
+        try:
+            async with AsyncSession(engine) as db, db.begin():
+                await db.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"),
+                                 {"t": str(CLINIC_A)})
+                return {k: set((await hs.search_by_history(db, f, user=user)).patient_ids)
+                        & set(SEEDED) for k, f in searches.items()}
+        finally:
+            await engine.dispose()
+
+    found = asyncio.run(go())
+    with admin_engine.connect() as c:
+        names = {k: _names(c, set(v)) for k, v in found.items()}
+    assert names == {"obese": {"Harold", "Sandra"},
+                     "obese ever": {"Robert", "Harold", "Yolanda", "Sandra"},
+                     "systolic": {"Harold"}, "diastolic": {"Harold"},
+                     "systolic ever": {"Robert", "Harold"},
+                     "I10 and systolic": {"Harold"}, "I10 and diastolic": {"Harold"}}, names
+    assert names["I10 and systolic"] | names["I10 and diastolic"] == {"Harold"}
+
+
+WINDOW = range(14)     # the demo day and the 13 days after it (#746's booked window)
+
+
+@pytest.mark.parametrize("reset", RESET_DAYS)
+def test_harolds_nurse_check_is_after_his_visits_and_before_every_day_of_the_window(
+        reset: dt.date) -> None:
+    """146/92 a week before the demo day: after his last visit, never on the demo day, and in
+    the past on each of the 14 days the demo may run on, so his latest reading stays it."""
+    harold = next(p for p in cohort.patients(reset) if p.person.n == cohort.HAROLD)
+    check = cohort.harold_check(reset)
+    assert check.bp == (146, 92) and check.day == reset - dt.timedelta(days=7)
+    assert all(v.day(reset) < check.day for v in harold.visits)
+    for k in WINDOW:
+        assert check.day < reset + dt.timedelta(days=k), k
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
+def test_harolds_nurse_check_is_written_once_by_its_fixed_id(seeded: None,
+                                                            admin_engine: Engine) -> None:
+    """One walk-in nurse check (no booking, no note) with its vitals, at the main office; his
+    six booked visits and their notes are as before."""
+    with admin_engine.connect() as c:
+        visit = c.execute(text(
+            "SELECT e.status, e.appointment_id, e.ext_facility_id, e.period_start, "
+            "(SELECT count(*) FROM clinical.composition n WHERE n.encounter_id = e.id) AS notes, "
+            "(SELECT array_agg(o.code_code ORDER BY o.code_code) FROM clinical.observation o "
+            " WHERE o.encounter_id = e.id) AS vitals, "
+            "(SELECT array_agg(k.value_quantity_value ORDER BY k.sequence) "
+            " FROM clinical.observation o JOIN clinical.observation_component k "
+            " ON k.observation_id = o.id WHERE o.encounter_id = e.id) AS bp "
+            "FROM clinical.encounter e WHERE e.id = :e"),
+            {"e": sid(cohort.NURSE_CHECK, cohort.HAROLD)}).one()
+        booked = c.execute(text(
+            "SELECT count(*) FILTER (WHERE appointment_id IS NOT NULL), "
+            "count(*) FILTER (WHERE appointment_id IS NULL) FROM clinical.encounter "
+            "WHERE subject_patient_id = :p AND status <> 'entered-in-error'"),
+            {"p": sid(demo.PATIENT, cohort.HAROLD)}).one()
+    assert (visit.status, visit.appointment_id, visit.ext_facility_id, visit.notes) == (
+        "finished", None, FACILITY_A, 0)
+    assert visit.period_start.astimezone(ZONE).date() == cohort.harold_check().day
+    assert visit.vitals == ["29463-7", "85354-9", "8867-4"]       # weight, BP, pulse; no BMI
+    assert visit.bp == [Decimal(146), Decimal(92)]
+    harold = next(p for p in cohort.patients() if p.person.n == cohort.HAROLD)
+    assert tuple(booked) == (len(harold.visits), 1)
 
 
 @SKIP_WITHOUT_DATABASE

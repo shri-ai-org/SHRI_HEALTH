@@ -384,6 +384,97 @@ async def test_preliminary_and_unfinished_report_results_never_match(
     assert await _ids(database, clinic, F(labs=(Lab("4548-4"),))) == {final}
 
 
+# ====================================================================== vital signs (#694)
+BMI, SYSTOLIC, DIASTOLIC = "39156-5", "8480-6", "8462-4"
+
+
+async def _vitals(database: Database, clinic: dict[str, Any], patient: uuid.UUID,
+                  encounter: uuid.UUID, at: dt.datetime, *, bmi: str | None = None,
+                  bp: tuple[int, int] | None = None) -> dict[str, uuid.UUID]:
+    """Vitals as the MA records them at the visit: each kind's Observation ID."""
+    vitals = (() if bmi is None else (
+        fs.VitalIn(type="bmi", value=fs.Measured(Decimal(bmi), "kg/m2")),)) + (
+        () if bp is None else (fs.VitalIn(
+            type="blood-pressure", systolic=fs.Measured(Decimal(bp[0]), "mm[Hg]"),
+            diastolic=fs.Measured(Decimal(bp[1]), "mm[Hg]")),))
+    async with session(database, clinic) as s:
+        written = await STORE.record_vitals(s, patient, encounter, vitals, effective_at=at)
+        await s.commit()
+    return {v.type: w.id for v, w in zip(vitals, written, strict=True)}
+
+
+async def test_bmi_is_read_from_the_vital_signs(database: Database, clinic: dict[str, Any]
+                                               ) -> None:
+    """"Obese patients": a latest BMI of 30 or more, a vital sign, not a lab result."""
+    obese, enc = await _patient(database, clinic, "Abbott", "Ann")
+    was_obese, enc2 = await _patient(database, clinic, "Baker", "Ben")
+    await _vitals(database, clinic, obese, enc, NOW - dt.timedelta(days=200), bmi="29.4")
+    latest = (await _vitals(database, clinic, obese, enc, NOW - dt.timedelta(days=20),
+                            bmi="30.0"))["bmi"]
+    await _vitals(database, clinic, was_obese, enc2, NOW - dt.timedelta(days=200), bmi="31.2")
+    await _vitals(database, clinic, was_obese, enc2, NOW - dt.timedelta(days=20), bmi="29.9")
+
+    page = await _search(database, clinic, F(labs=(
+        Lab(BMI, "ge", Decimal("30"), "kg/m2", latest_only=True),)))
+    assert page.patient_ids == (obese,)
+    assert page.items[0].matches == (hs.Match("labs[0]", "Observation", (latest,)),)
+    assert await _ids(database, clinic, F(labs=(Lab(BMI, "ge", Decimal("30"), "kg/m2"),))) == {
+        obese, was_obese}                                  # any reading, not only the latest
+
+
+async def test_blood_pressure_by_its_systolic_and_diastolic_components(
+        database: Database, clinic: dict[str, Any]) -> None:
+    """"Uncontrolled hypertension": the latest panel with systolic 140 or more, or diastolic 90
+    or more. Each component is its own search; the record cited is the panel."""
+    systolic, enc = await _patient(database, clinic, "Abbott", "Ann")      # 150/85
+    diastolic, enc2 = await _patient(database, clinic, "Baker", "Ben")     # 132/94
+    controlled, enc3 = await _patient(database, clinic, "Cole", "Cy")      # was 160/100
+    await _vitals(database, clinic, systolic, enc, NOW - dt.timedelta(days=90), bp=(128, 80))
+    panel = (await _vitals(database, clinic, systolic, enc, NOW - dt.timedelta(days=10),
+                           bp=(150, 85)))["blood-pressure"]
+    await _vitals(database, clinic, diastolic, enc2, NOW - dt.timedelta(days=10), bp=(132, 94))
+    await _vitals(database, clinic, controlled, enc3, NOW - dt.timedelta(days=90), bp=(160, 100))
+    await _vitals(database, clinic, controlled, enc3, NOW - dt.timedelta(days=10), bp=(126, 78))
+
+    high_systolic = Lab(SYSTOLIC, "ge", Decimal("140"), "mm[Hg]", latest_only=True)
+    high_diastolic = Lab(DIASTOLIC, "ge", Decimal("90"), "mm[Hg]", latest_only=True)
+    page = await _search(database, clinic, F(labs=(high_systolic,)))
+    assert page.patient_ids == (systolic,)
+    assert page.items[0].matches == (hs.Match("labs[0]", "Observation", (panel,)),)
+    assert await _ids(database, clinic, F(labs=(high_diastolic,))) == {diastolic}
+    either = (await _ids(database, clinic, F(labs=(high_systolic,)))
+              | await _ids(database, clinic, F(labs=(high_diastolic,))))
+    assert either == {systolic, diastolic}
+    # Any reading, not only the latest: the controlled patient's old 160/100 counts too.
+    assert await _ids(database, clinic, F(labs=(Lab(SYSTOLIC, "ge", Decimal("140"),
+                                                    "mm[Hg]"),))) == {systolic, controlled}
+    # Both in one filter are AND, on the same patient (not necessarily the same panel).
+    assert await _ids(database, clinic, F(labs=(high_systolic, Lab(
+        DIASTOLIC, "ge", Decimal("80"), "mm[Hg]", latest_only=True)))) == {systolic}
+
+
+async def test_entered_in_error_and_psy_vitals_never_match(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    pid, enc = await _patient(database, clinic)
+    every = (Lab(BMI), Lab(SYSTOLIC), Lab(DIASTOLIC))
+    wrong = await _vitals(database, clinic, pid, enc, NOW - dt.timedelta(days=10), bmi="33.0",
+                          bp=(170, 100))
+    for lab in every:
+        assert await _ids(database, clinic, F(labs=(lab,))) == {pid}, lab
+    async with session(database, clinic) as s:
+        for vital in wrong.values():
+            await STORE.vital_entered_in_error(s, vital, fs.Reason(text="Wrong patient"))
+        await s.commit()
+    for lab in every:
+        assert await _ids(database, clinic, F(labs=(lab,))) == set(), lab
+    labelled = await _vitals(database, clinic, pid, enc, NOW - dt.timedelta(days=5), bmi="33.0",
+                             bp=(170, 100))
+    for vital in labelled.values():
+        _set(admin_engine, "observation", vital, "meta_security", ["PSY"])
+    for lab in every:
+        assert await _ids(database, clinic, F(labs=(lab,))) == set(), lab
+
+
 # ====================================================================== never match
 async def test_entered_in_error_refuted_and_psy_records_never_match(
         database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:

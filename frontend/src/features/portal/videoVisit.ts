@@ -21,7 +21,7 @@ export function joinWindow(startAt: string, now: Date): JoinWindow {
 /** What a refused join means for the patient's screen. */
 export type JoinRefusal =
   | { kind: 'waiting' } // the clinician hasn't started the visit: stay in the waiting room
-  | { kind: 'consent' } // telehealth consent isn't on file: ask for it first
+  | { kind: 'consent' } // telehealth consent isn't on file: the clinician asks for it, so keep waiting
   | { kind: 'slow-down'; retryInMs: number } // too many joins: wait as the server says
   | { kind: 'signed-out' } // the portal session ended
   | { kind: 'not-found' } // no such video visit for this patient
@@ -46,7 +46,7 @@ export function joinRefusal(error: unknown, now: number = Date.now()): JoinRefus
 /** Plain words for each refusal (U.S. English, patient-facing). */
 export const REFUSAL_TEXT: Record<JoinRefusal['kind'], string> = {
   waiting: 'Your doctor will join shortly. You can stay on this page.',
-  consent: 'Before your first video visit, please agree to receive care by video.',
+  consent: 'Your doctor will ask you to agree to care by video when the visit starts. You can stay on this page.',
   'slow-down': 'Still connecting. We will try again in a moment.',
   'signed-out': 'You were signed out. Please sign in again to join your visit.',
   'not-found': 'We could not find this video visit. Please check your appointments.',
@@ -58,6 +58,7 @@ export const REFUSAL_TEXT: Record<JoinRefusal['kind'], string> = {
 export function nextAskInMs(refusal: JoinRefusal): number | null {
   switch (refusal.kind) {
     case 'waiting':
+    case 'consent':
       return POLL_MS
     case 'slow-down':
     case 'offline':

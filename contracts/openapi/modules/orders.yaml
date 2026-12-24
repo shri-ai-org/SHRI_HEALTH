@@ -2601,8 +2601,7 @@ paths:
                           unitDiffers: false
         "400":
           $ref: ../components/responses/BadRequest.yaml
-          description: 400. `malformed-request` (an unknown group, or `columns` outside 1 to 12); `invalid-cursor` (the cursor
-            is malformed or expired).
+          description: 400. `invalid-cursor` (the cursor is malformed or expired).
         "401":
           $ref: ../components/responses/Unauthorized.yaml
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
@@ -2613,6 +2612,9 @@ paths:
         "404":
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such patient in this clinic).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (an unknown group, or `columns` outside 1 to 12; API_STANDARDS §9.3).
         "429":
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).

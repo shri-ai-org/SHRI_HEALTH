@@ -22,6 +22,11 @@ The development stack (`infra/compose/docker-compose.yml`) with the overlay `doc
 | The MA's stroke flowsheet at rooming (#682) | `VITE_FEATURE_STROKE_FLOWSHEET` (front office) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 | The visit workspace and its stroke flowsheet panel (#635 W17) | `VITE_FEATURE_VISIT_WORKSPACE` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 | The one-page consultation layout of the visit workspace (#635 Stage 2) | `VITE_FEATURE_CONSULTATION_V2` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Previous notes on the visit (#635 W4, #759) | `VITE_FEATURE_PREVIOUS_NOTES` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Results comparison (#635 W5, #760) | `VITE_FEATURE_RESULTS_COMPARISON` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Order sets on the visit's orders (#635 W2, #763) | `VITE_FEATURE_ORDER_SETS` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Nurse communications (#635 W3, #765) | `VITE_FEATURE_NURSE_COMMUNICATION` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Procedure notes (#635 W9, #769) | `VITE_FEATURE_PROCEDURE_NOTE` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 
 ## Host setup (once)
 

@@ -83,17 +83,21 @@ def test_the_image_line_expects_the_demo_manifests_counts() -> None:
 
 def test_the_demo_checks_pass_on_the_seed_and_name_what_is_missing(
         admin_engine: Engine, migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
-    """After the demo seed, its history, its results, Linda's extras and demo data pack 2,
-    every demo check passes but the code lists (the test database has none loaded); an AI
-    feature switched off fails its own line."""
-    from app.db.seed import demo
+    """After the demo seed, its history, its results, Linda's extras and messages and demo data
+    pack 2, every demo check passes but the code lists (the test database has none loaded); an
+    AI feature switched off fails its own line."""
+    from app.db.seed import demo, messages
     from app.db.tests.test_seed_cohort import seed_all
 
     seed_all(migrator_engine, monkeypatch)      # every layer, demo data pack 2 included
+    messages.run(migrator_engine)               # Linda's message threads (#479)
     with admin_engine.connect() as conn:
         failed = {c.name for c, v in sc.run(conn, sc.demo_checks(demo.DEMO_DAY)) if not c.passes(v)}
         # The test image folder holds two synthetic images, not the demo server's 18 (D131).
-        assert failed <= {"ICD-10-CM codes loaded", "RxNorm codes loaded", IMAGES}, failed
+        # seed_all leaves out Robert Miller's visit today (its own tests write it and roll it
+        # back), so his ninth HbA1c is missing here; the test above checks that line's FAIL.
+        assert failed <= {"ICD-10-CM codes loaded", "RxNorm codes loaded", IMAGES,
+                          "Robert Miller has 9 HbA1c values"}, failed
         conn.rollback()
         conn.execute(text("UPDATE admin.ai_feature_setting SET is_enabled = false, "
                           "reason = 'rehearsal (synthetic)' WHERE feature = 'chart-summary' "
@@ -182,7 +186,9 @@ def test_a_digit_in_a_seeded_name_fails_its_line(
 
 def test_roberts_hba1c_and_care_gap_lines(
         admin_engine: Engine, migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
-    """On the seed, Robert Miller has his 8 HbA1c values. His care-gap line counts 4 open gaps
+    """Robert Miller's HbA1c line expects 9: the 8 seed/results.py writes, which this test
+    loads, and the new one seed/visit_today.py adds, so a server without it fails and is told to
+    reset. His care-gap line counts 4 open gaps
     on 15 Dec 2026 once admin.care_gaps() exists (#484, migration 0034); before that, it says
     so and is not a failure."""
     from sqlalchemy.orm import Session
@@ -195,13 +201,15 @@ def test_roberts_hba1c_and_care_gap_lines(
         demo.load_demo(db)
     _load()
     lines = {c.name: c for c in sc.demo_checks(demo.DEMO_DAY)}
-    a1c = lines["Robert Miller has 8 HbA1c values"]
+    a1c = lines["Robert Miller has 9 HbA1c values"]
     gaps = lines["Robert Miller has 4 open care gaps as of the demo day"]
     assert "DATE '2026-12-15'" in gaps.sql and "('due', 'overdue')" in gaps.sql
     with admin_engine.connect() as conn:
         installed = conn.execute(text(sc.CARE_GAPS[0])).scalar_one()
         got = dict((c.name, v) for c, v in sc.run(conn, [a1c, gaps]))
-    assert got[a1c.name] == "8" and a1c.passes("8") and not a1c.passes("3")
+    assert got[a1c.name] == "8" and a1c.passes("9") and not a1c.passes("8")
+    assert sc.line(a1c, "8").startswith(
+        "FAIL  Robert Miller has 9 HbA1c values: 8 (expected 9); reset")
     if installed:
         assert got[gaps.name] == "4" and sc.line(gaps, "4") == (
             "PASS  Robert Miller has 4 open care gaps as of the demo day: 4")
@@ -227,6 +235,34 @@ def test_a_check_that_needs_a_later_migration_is_skipped_until_it_lands(
     assert later.passes("n/a: later") and sc.line(later, "n/a: later") == "SKIP  later: n/a: later"
     assert sc.line(present, "1") == "PASS  present: 1"
     assert not sc.Check("x", "SELECT 1", "1").skipped("n/a")
+
+
+def test_lindas_message_threads_fail_when_one_is_closed(
+        admin_engine: Engine, migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The seed's three threads, open, pass; one closed in a rehearsal fails and asks for a
+    reset. The line carries a count only, never a subject or a message."""
+    from sqlalchemy.orm import Session
+
+    from app.db.seed import demo, messages
+
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    with Session(migrator_engine) as db, db.begin():
+        demo.load_demo(db)
+    messages.run(migrator_engine)
+    [line] = [c for c in sc.demo_checks(demo.DEMO_DAY)
+              if c.name == "Linda Thompson's seeded message threads, open"]
+    with admin_engine.connect() as conn:
+        [(_, got)] = sc.run(conn, [line])
+        assert (got, line.passes(got)) == ("3", True)
+        conn.execute(text("UPDATE admin.work_item SET status = 'cancelled' WHERE id = :t"),
+                     {"t": messages.thread_ids()[0]})
+        [(_, closed)] = sc.run(conn, [line])
+        conn.rollback()                                     # nothing is kept
+    failed = sc.line(line, closed)
+    assert failed == ("FAIL  Linda Thompson's seeded message threads, open: 2 (expected 3); "
+                      + sc.RESET)
+    assert not any(t.subject in failed or any(m.body in failed for m in t.messages)
+                   for t in messages.THREADS)
 
 
 def test_an_at_least_check_takes_more_but_not_fewer() -> None:
