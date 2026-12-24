@@ -15,17 +15,23 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type {
+  ActivateTherapyPlanHeaders,
   AlertOverride,
   BadRequestResponse,
+  CompleteTherapyPlanHeaders,
   ConflictResponse,
   CreatePrescriptionHeaders,
+  CreateTherapyPlanHeaders,
   ForbiddenResponse,
+  HoldTherapyPlanHeaders,
   Id,
   InternalErrorResponse,
   ListEncounterPrescriptionsParams,
   ListMedicationsParams,
   ListPharmaciesParams,
   ListRefillRequestsParams,
+  ListTherapyPlansParams,
+  MarkTherapyPlanEnteredInErrorHeaders,
   Medication,
   MedicationCreate,
   MedicationList,
@@ -45,16 +51,51 @@ import type {
   RefillRequestList,
   RefillRequestResponse,
   RespondToRefillRequestHeaders,
+  RevokeTherapyPlanHeaders,
   SafetyAlert,
   SafetyCheckResult,
   SignAndSendPrescriptionHeaders,
+  TherapyPlan,
+  TherapyPlanCreate,
+  TherapyPlanEnteredInError,
+  TherapyPlanList,
+  TherapyPlanPatch,
+  TherapyPlanStatusChange,
   TooManyRequestsResponse,
   UnauthorizedResponse,
   UnprocessableContentResponse,
-  UpdatePrescriptionHeaders
+  UpdatePrescriptionHeaders,
+  UpdateTherapyPlanHeaders
 } from '../../model';
 
 import { apiFetch } from '../../../client';
+
+// https://stackoverflow.com/questions/49579094/typescript-conditional-types-filter-out-readonly-properties-pick-only-requir/49579497#49579497
+type IfEquals<X, Y, A = X, B = never> = (<T>() => T extends X ? 1 : 2) extends <
+T,
+>() => T extends Y ? 1 : 2
+? A
+: B;
+
+type WritableKeys<T> = {
+[P in keyof T]-?: IfEquals<
+  { [Q in P]: T[P] },
+  { -readonly [Q in P]: T[P] },
+  P
+>;
+}[keyof T];
+
+type UnionToIntersection<U> =
+  (U extends any ? (k: U)=>void : never) extends ((k: infer I)=>void) ? I : never;
+type DistributeReadOnlyOverUnions<T> = T extends any ? NonReadonly<T> : never;
+
+type Writable<T> = Pick<T, WritableKeys<T>>;
+type NonReadonly<T> = [T] extends [UnionToIntersection<T>] ? {
+  [P in keyof Writable<T>]: T[P] extends object
+    ? NonReadonly<NonNullable<T[P]>>
+    : T[P];
+} : DistributeReadOnlyOverUnions<T>;
+
 
 export type listPharmaciesResponse200 = {
   data: PharmacyList
@@ -1244,6 +1285,869 @@ return apiFetch<respondToRefillRequestResponse>(getRespondToRefillRequestUrl(ref
     method: 'POST',
     headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
     body: JSON.stringify(refillRequestResponse)
+  }
+);}
+
+
+export type listTherapyPlansResponse200 = {
+  data: TherapyPlanList
+  status: 200
+}
+
+export type listTherapyPlansResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listTherapyPlansResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listTherapyPlansResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listTherapyPlansResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type listTherapyPlansResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type listTherapyPlansResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listTherapyPlansResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listTherapyPlansResponseSuccess = (listTherapyPlansResponse200) & {
+  headers: Headers;
+};
+export type listTherapyPlansResponseError = (listTherapyPlansResponse400 | listTherapyPlansResponse401 | listTherapyPlansResponse403 | listTherapyPlansResponse404 | listTherapyPlansResponse422 | listTherapyPlansResponse429 | listTherapyPlansResponse500) & {
+  headers: Headers;
+};
+
+export type listTherapyPlansResponse = (listTherapyPlansResponseSuccess | listTherapyPlansResponseError)
+
+export const getListTherapyPlansUrl = (patientId: Id,
+    params?: ListTherapyPlansParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/patients/${patientId}/therapy-plans?${stringifiedParams}` : `/patients/${patientId}/therapy-plans`
+}
+
+/**
+ * The patient's therapy plans (#635 W10), newest first; entered-in-error plans are left out. Reads and writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138), and every read is audited. A `medication` activity never orders or sends anything: the medicine is still prescribed through the prescriptions operations, where the fixed safety alerts run (D97, D99); the plan only links the signed prescription.
+ * @summary List a patient's therapy plans
+ */
+export const listTherapyPlans = async (patientId: Id,
+    params?: ListTherapyPlansParams, options?: Parameters<typeof apiFetch>[1]): Promise<listTherapyPlansResponse> => {
+
+  return apiFetch<listTherapyPlansResponse>(getListTherapyPlansUrl(patientId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createTherapyPlanResponse201 = {
+  data: TherapyPlan
+  status: 201
+}
+
+export type createTherapyPlanResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createTherapyPlanResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createTherapyPlanResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createTherapyPlanResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type createTherapyPlanResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type createTherapyPlanResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type createTherapyPlanResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createTherapyPlanResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type createTherapyPlanResponseSuccess = (createTherapyPlanResponse201) & {
+  headers: Headers;
+};
+export type createTherapyPlanResponseError = (createTherapyPlanResponse400 | createTherapyPlanResponse401 | createTherapyPlanResponse403 | createTherapyPlanResponse404 | createTherapyPlanResponse409 | createTherapyPlanResponse422 | createTherapyPlanResponse429 | createTherapyPlanResponse500) & {
+  headers: Headers;
+};
+
+export type createTherapyPlanResponse = (createTherapyPlanResponseSuccess | createTherapyPlanResponseError)
+
+export const getCreateTherapyPlanUrl = (patientId: Id,) => {
+
+
+
+
+  return `/patients/${patientId}/therapy-plans`
+}
+
+/**
+ * Creates a draft plan with its activities (#635 W10). The title, the note and a session's description may be typed or dictated; a medication's dose, route and frequency are prescription fields, typed only (D126). A linked prescription must be this patient's. Reads and writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138), and every read is audited. A `medication` activity never orders or sends anything: the medicine is still prescribed through the prescriptions operations, where the fixed safety alerts run (D97, D99); the plan only links the signed prescription.
+ * @summary Start a therapy plan
+ */
+export const createTherapyPlan = async (patientId: Id,
+    therapyPlanCreate: NonReadonly<TherapyPlanCreate>,
+    headers: CreateTherapyPlanHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<createTherapyPlanResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<createTherapyPlanResponse>(getCreateTherapyPlanUrl(patientId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(therapyPlanCreate)
+  }
+);}
+
+
+export type getTherapyPlanResponse200 = {
+  data: TherapyPlan
+  status: 200
+}
+
+export type getTherapyPlanResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getTherapyPlanResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getTherapyPlanResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getTherapyPlanResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type getTherapyPlanResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type getTherapyPlanResponseSuccess = (getTherapyPlanResponse200) & {
+  headers: Headers;
+};
+export type getTherapyPlanResponseError = (getTherapyPlanResponse401 | getTherapyPlanResponse403 | getTherapyPlanResponse404 | getTherapyPlanResponse429 | getTherapyPlanResponse500) & {
+  headers: Headers;
+};
+
+export type getTherapyPlanResponse = (getTherapyPlanResponseSuccess | getTherapyPlanResponseError)
+
+export const getGetTherapyPlanUrl = (therapyPlanId: Id,) => {
+
+
+
+
+  return `/therapy-plans/${therapyPlanId}`
+}
+
+/**
+ * One plan with its activities and its ETag (#635 W10). Reads and writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138), and every read is audited. A `medication` activity never orders or sends anything: the medicine is still prescribed through the prescriptions operations, where the fixed safety alerts run (D97, D99); the plan only links the signed prescription.
+ * @summary Read a therapy plan
+ */
+export const getTherapyPlan = async (therapyPlanId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getTherapyPlanResponse> => {
+
+  return apiFetch<getTherapyPlanResponse>(getGetTherapyPlanUrl(therapyPlanId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type updateTherapyPlanResponse200 = {
+  data: TherapyPlan
+  status: 200
+}
+
+export type updateTherapyPlanResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type updateTherapyPlanResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type updateTherapyPlanResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type updateTherapyPlanResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type updateTherapyPlanResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type updateTherapyPlanResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type updateTherapyPlanResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type updateTherapyPlanResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type updateTherapyPlanResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type updateTherapyPlanResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type updateTherapyPlanResponseSuccess = (updateTherapyPlanResponse200) & {
+  headers: Headers;
+};
+export type updateTherapyPlanResponseError = (updateTherapyPlanResponse400 | updateTherapyPlanResponse401 | updateTherapyPlanResponse403 | updateTherapyPlanResponse404 | updateTherapyPlanResponse409 | updateTherapyPlanResponse412 | updateTherapyPlanResponse422 | updateTherapyPlanResponse428 | updateTherapyPlanResponse429 | updateTherapyPlanResponse500) & {
+  headers: Headers;
+};
+
+export type updateTherapyPlanResponse = (updateTherapyPlanResponseSuccess | updateTherapyPlanResponseError)
+
+export const getUpdateTherapyPlanUrl = (therapyPlanId: Id,) => {
+
+
+
+
+  return `/therapy-plans/${therapyPlanId}`
+}
+
+/**
+ * Changes a draft plan (#635 W10): its title, dates, note and activities (the list given replaces the old one). An active, on-hold, completed or revoked plan changes only through its actions. Typed and dictated fields as on create (D126). Reads and writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138), and every read is audited. A `medication` activity never orders or sends anything: the medicine is still prescribed through the prescriptions operations, where the fixed safety alerts run (D97, D99); the plan only links the signed prescription.
+ * @summary Edit a draft therapy plan
+ */
+export const updateTherapyPlan = async (therapyPlanId: Id,
+    therapyPlanPatch: NonReadonly<TherapyPlanPatch>,
+    headers: UpdateTherapyPlanHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<updateTherapyPlanResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<updateTherapyPlanResponse>(getUpdateTherapyPlanUrl(therapyPlanId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(therapyPlanPatch)
+  }
+);}
+
+
+export type activateTherapyPlanResponse200 = {
+  data: TherapyPlan
+  status: 200
+}
+
+export type activateTherapyPlanResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type activateTherapyPlanResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type activateTherapyPlanResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type activateTherapyPlanResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type activateTherapyPlanResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type activateTherapyPlanResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type activateTherapyPlanResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type activateTherapyPlanResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type activateTherapyPlanResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type activateTherapyPlanResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type activateTherapyPlanResponseSuccess = (activateTherapyPlanResponse200) & {
+  headers: Headers;
+};
+export type activateTherapyPlanResponseError = (activateTherapyPlanResponse400 | activateTherapyPlanResponse401 | activateTherapyPlanResponse403 | activateTherapyPlanResponse404 | activateTherapyPlanResponse409 | activateTherapyPlanResponse412 | activateTherapyPlanResponse422 | activateTherapyPlanResponse428 | activateTherapyPlanResponse429 | activateTherapyPlanResponse500) & {
+  headers: Headers;
+};
+
+export type activateTherapyPlanResponse = (activateTherapyPlanResponseSuccess | activateTherapyPlanResponseError)
+
+export const getActivateTherapyPlanUrl = (therapyPlanId: Id,) => {
+
+
+
+
+  return `/therapy-plans/${therapyPlanId}/activate`
+}
+
+/**
+ * A draft or on-hold plan becomes active. The reason is optional; the change and its time and user are kept in the plan's history (#635 W10). Needs the plan's current ETag. The plan's medicines stay on their own prescriptions: this action neither orders, stops nor sends any (D97, D99). Reads and writes follow the chart rules (D37, D138).
+ * @summary Start or resume a therapy plan
+ */
+export const activateTherapyPlan = async (therapyPlanId: Id,
+    therapyPlanStatusChange: TherapyPlanStatusChange,
+    headers: ActivateTherapyPlanHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<activateTherapyPlanResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<activateTherapyPlanResponse>(getActivateTherapyPlanUrl(therapyPlanId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(therapyPlanStatusChange)
+  }
+);}
+
+
+export type holdTherapyPlanResponse200 = {
+  data: TherapyPlan
+  status: 200
+}
+
+export type holdTherapyPlanResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type holdTherapyPlanResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type holdTherapyPlanResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type holdTherapyPlanResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type holdTherapyPlanResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type holdTherapyPlanResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type holdTherapyPlanResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type holdTherapyPlanResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type holdTherapyPlanResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type holdTherapyPlanResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type holdTherapyPlanResponseSuccess = (holdTherapyPlanResponse200) & {
+  headers: Headers;
+};
+export type holdTherapyPlanResponseError = (holdTherapyPlanResponse400 | holdTherapyPlanResponse401 | holdTherapyPlanResponse403 | holdTherapyPlanResponse404 | holdTherapyPlanResponse409 | holdTherapyPlanResponse412 | holdTherapyPlanResponse422 | holdTherapyPlanResponse428 | holdTherapyPlanResponse429 | holdTherapyPlanResponse500) & {
+  headers: Headers;
+};
+
+export type holdTherapyPlanResponse = (holdTherapyPlanResponseSuccess | holdTherapyPlanResponseError)
+
+export const getHoldTherapyPlanUrl = (therapyPlanId: Id,) => {
+
+
+
+
+  return `/therapy-plans/${therapyPlanId}/hold`
+}
+
+/**
+ * An active plan goes on hold; a reason is required. The reason is required; the change and its time and user are kept in the plan's history (#635 W10). Needs the plan's current ETag. The plan's medicines stay on their own prescriptions: this action neither orders, stops nor sends any (D97, D99). Reads and writes follow the chart rules (D37, D138).
+ * @summary Put a therapy plan on hold
+ */
+export const holdTherapyPlan = async (therapyPlanId: Id,
+    therapyPlanStatusChange: TherapyPlanStatusChange,
+    headers: HoldTherapyPlanHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<holdTherapyPlanResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<holdTherapyPlanResponse>(getHoldTherapyPlanUrl(therapyPlanId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(therapyPlanStatusChange)
+  }
+);}
+
+
+export type completeTherapyPlanResponse200 = {
+  data: TherapyPlan
+  status: 200
+}
+
+export type completeTherapyPlanResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type completeTherapyPlanResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type completeTherapyPlanResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type completeTherapyPlanResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type completeTherapyPlanResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type completeTherapyPlanResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type completeTherapyPlanResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type completeTherapyPlanResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type completeTherapyPlanResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type completeTherapyPlanResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type completeTherapyPlanResponseSuccess = (completeTherapyPlanResponse200) & {
+  headers: Headers;
+};
+export type completeTherapyPlanResponseError = (completeTherapyPlanResponse400 | completeTherapyPlanResponse401 | completeTherapyPlanResponse403 | completeTherapyPlanResponse404 | completeTherapyPlanResponse409 | completeTherapyPlanResponse412 | completeTherapyPlanResponse422 | completeTherapyPlanResponse428 | completeTherapyPlanResponse429 | completeTherapyPlanResponse500) & {
+  headers: Headers;
+};
+
+export type completeTherapyPlanResponse = (completeTherapyPlanResponseSuccess | completeTherapyPlanResponseError)
+
+export const getCompleteTherapyPlanUrl = (therapyPlanId: Id,) => {
+
+
+
+
+  return `/therapy-plans/${therapyPlanId}/complete`
+}
+
+/**
+ * An active or on-hold plan is completed. The reason is optional; the change and its time and user are kept in the plan's history (#635 W10). Needs the plan's current ETag. The plan's medicines stay on their own prescriptions: this action neither orders, stops nor sends any (D97, D99). Reads and writes follow the chart rules (D37, D138).
+ * @summary Complete a therapy plan
+ */
+export const completeTherapyPlan = async (therapyPlanId: Id,
+    therapyPlanStatusChange: TherapyPlanStatusChange,
+    headers: CompleteTherapyPlanHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<completeTherapyPlanResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<completeTherapyPlanResponse>(getCompleteTherapyPlanUrl(therapyPlanId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(therapyPlanStatusChange)
+  }
+);}
+
+
+export type revokeTherapyPlanResponse200 = {
+  data: TherapyPlan
+  status: 200
+}
+
+export type revokeTherapyPlanResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type revokeTherapyPlanResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type revokeTherapyPlanResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type revokeTherapyPlanResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type revokeTherapyPlanResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type revokeTherapyPlanResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type revokeTherapyPlanResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type revokeTherapyPlanResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type revokeTherapyPlanResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type revokeTherapyPlanResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type revokeTherapyPlanResponseSuccess = (revokeTherapyPlanResponse200) & {
+  headers: Headers;
+};
+export type revokeTherapyPlanResponseError = (revokeTherapyPlanResponse400 | revokeTherapyPlanResponse401 | revokeTherapyPlanResponse403 | revokeTherapyPlanResponse404 | revokeTherapyPlanResponse409 | revokeTherapyPlanResponse412 | revokeTherapyPlanResponse422 | revokeTherapyPlanResponse428 | revokeTherapyPlanResponse429 | revokeTherapyPlanResponse500) & {
+  headers: Headers;
+};
+
+export type revokeTherapyPlanResponse = (revokeTherapyPlanResponseSuccess | revokeTherapyPlanResponseError)
+
+export const getRevokeTherapyPlanUrl = (therapyPlanId: Id,) => {
+
+
+
+
+  return `/therapy-plans/${therapyPlanId}/revoke`
+}
+
+/**
+ * A draft, active or on-hold plan is revoked; a reason is required. The reason is required; the change and its time and user are kept in the plan's history (#635 W10). Needs the plan's current ETag. The plan's medicines stay on their own prescriptions: this action neither orders, stops nor sends any (D97, D99). Reads and writes follow the chart rules (D37, D138).
+ * @summary Stop a therapy plan early
+ */
+export const revokeTherapyPlan = async (therapyPlanId: Id,
+    therapyPlanStatusChange: TherapyPlanStatusChange,
+    headers: RevokeTherapyPlanHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<revokeTherapyPlanResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<revokeTherapyPlanResponse>(getRevokeTherapyPlanUrl(therapyPlanId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(therapyPlanStatusChange)
+  }
+);}
+
+
+export type markTherapyPlanEnteredInErrorResponse200 = {
+  data: TherapyPlan
+  status: 200
+}
+
+export type markTherapyPlanEnteredInErrorResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type markTherapyPlanEnteredInErrorResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type markTherapyPlanEnteredInErrorResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type markTherapyPlanEnteredInErrorResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type markTherapyPlanEnteredInErrorResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type markTherapyPlanEnteredInErrorResponse412 = {
+  data: PreconditionFailedResponse
+  status: 412
+}
+
+export type markTherapyPlanEnteredInErrorResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type markTherapyPlanEnteredInErrorResponse428 = {
+  data: PreconditionRequiredResponse
+  status: 428
+}
+
+export type markTherapyPlanEnteredInErrorResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type markTherapyPlanEnteredInErrorResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type markTherapyPlanEnteredInErrorResponseSuccess = (markTherapyPlanEnteredInErrorResponse200) & {
+  headers: Headers;
+};
+export type markTherapyPlanEnteredInErrorResponseError = (markTherapyPlanEnteredInErrorResponse400 | markTherapyPlanEnteredInErrorResponse401 | markTherapyPlanEnteredInErrorResponse403 | markTherapyPlanEnteredInErrorResponse404 | markTherapyPlanEnteredInErrorResponse409 | markTherapyPlanEnteredInErrorResponse412 | markTherapyPlanEnteredInErrorResponse422 | markTherapyPlanEnteredInErrorResponse428 | markTherapyPlanEnteredInErrorResponse429 | markTherapyPlanEnteredInErrorResponse500) & {
+  headers: Headers;
+};
+
+export type markTherapyPlanEnteredInErrorResponse = (markTherapyPlanEnteredInErrorResponseSuccess | markTherapyPlanEnteredInErrorResponseError)
+
+export const getMarkTherapyPlanEnteredInErrorUrl = (therapyPlanId: Id,) => {
+
+
+
+
+  return `/therapy-plans/${therapyPlanId}/entered-in-error`
+}
+
+/**
+ * A plan written by mistake becomes entered-in-error with a reason and its Provenance; nothing is deleted (D14). It leaves the chart and every list. The reason is required; the change and its time and user are kept in the plan's history (#635 W10). Needs the plan's current ETag. The plan's medicines stay on their own prescriptions: this action neither orders, stops nor sends any (D97, D99). Reads and writes follow the chart rules (D37, D138).
+ * @summary Mark a therapy plan wrong
+ */
+export const markTherapyPlanEnteredInError = async (therapyPlanId: Id,
+    therapyPlanEnteredInError: TherapyPlanEnteredInError,
+    headers: MarkTherapyPlanEnteredInErrorHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<markTherapyPlanEnteredInErrorResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<markTherapyPlanEnteredInErrorResponse>(getMarkTherapyPlanEnteredInErrorUrl(therapyPlanId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(therapyPlanEnteredInError)
   }
 );}
 
