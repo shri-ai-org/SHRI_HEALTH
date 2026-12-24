@@ -736,6 +736,15 @@ sync_clients() {
         python3 -I "$REPO/infra/keycloak/sync-client-urls.py"
 }
 
+# A page's Content-Security-Policy may name a script-src only for video visits: exactly 'self' and
+# the video origin (D134), never 'unsafe-inline' or anything else; without video, none at all.
+script_src_ok() {
+    local script
+    script="$(printf '%s' "$1" | tr -d '\r' | grep -i "^content-security-policy:" | grep -oi "script-src[^;]*" || true)"
+    [ -z "$script" ] && return 0
+    [ "${SHRI_VIDEO:-false}" = true ] && [ "$script" = "script-src 'self' $SHRI_VIDEO_PUBLIC_URL" ]
+}
+
 check() {
     # Our edge, as this host reaches it (127.0.0.1, the paths without the base path), and what it
     # must say about the public address. Behind a host's Nginx, the public address is checked
@@ -826,9 +835,10 @@ check() {
                  "strict-transport-security: $SHRI_HSTS" "cache-control: no-store"; do
             printf '%s' "$headers" | tr -d '\r' | grep -qi "^$h" || die "$1 is missing the header: $h"
         done
-        # Inline scripts are allowed on Keycloak's pages only, never on ours.
-        ! printf '%s' "$headers" | tr -d '\r' | grep -i "^content-security-policy:" | grep -qi "script-src" \
-            || die "$1's Content-Security-Policy has a script-src: only Keycloak's pages may run inline scripts"
+        # Inline scripts are allowed on Keycloak's pages only, never on ours; a script-src only for
+        # Jitsi's script from the video origin (script_src_ok).
+        script_src_ok "$headers" \
+            || die "$1's Content-Security-Policy has a script-src other than the video origin's: only Keycloak's pages may run inline scripts"
     done
     # Keycloak's sign-in page keeps the security headers, with its own policy (nginx /kc/).
     headers="$("${curl[@]}" -o /dev/null -D - "$E/kc/realms/shri-staff/account")" || true
@@ -908,8 +918,7 @@ check() {
             for h in "strict-transport-security: max-age=" "content-security-policy: default-src 'self'" "x-frame-options: DENY"; do
                 printf '%s' "$headers" | tr -d '\r' | grep -qi "^$h" || die "$P/ is missing the header: $h"
             done
-            ! printf '%s' "$headers" | tr -d '\r' | grep -i "^content-security-policy:" | grep -qi "script-src" \
-                || die "$P/ allows inline scripts: only Keycloak's pages may"
+            script_src_ok "$headers" || die "$P/ allows inline scripts: only Keycloak's pages may"
             # Keycloak's page through the host: its own policy, still never framed (host-nginx /kc/).
             headers="$("${pub[@]}" -o /dev/null -D - "$location")"
             printf '%s' "$headers" | tr -d '\r' | grep -i "^content-security-policy:" \
@@ -1046,6 +1055,34 @@ EOF
     printf '%s' "$kc_proxy" | grep -q "proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT/kc/;" \
         && printf '%s' "$kc_proxy" | grep -q "script-src 'self' 'unsafe-inline'" \
         || die "host-nginx: could not build the /kc/ block"
+    # With video visits (D134, a host of its own only), the screens that open them, /clinician/ and
+    # /portal/, keep our edge's policy, which allows Jitsi's script and frame from the video origin
+    # only; the image viewer (/clinician/viewer) keeps this host's policy. The path goes through
+    # unchanged (proxy_pass without a path).
+    local video_pages=""
+    if [ "${SHRI_VIDEO:-false}" = true ]; then
+        local as_is edge_csp
+        as_is="$(printf '%s\n' "$proxy" | sed "s|proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT/;|proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT;|")"
+        edge_csp="$(printf '%s\n' "$as_is" | sed "/proxy_hide_header Content-Security-Policy;/d; /add_header Content-Security-Policy /d")"
+        if ! grep -q "proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT;" <<<"$as_is" \
+                || grep -q "Content-Security-Policy" <<<"$edge_csp"; then
+            die "host-nginx: could not build the video screens' blocks"
+        fi
+        video_pages="$(cat <<EOF
+    location ^~ /clinician/viewer {
+$as_is
+    }
+
+    location ^~ /clinician/ {
+$edge_csp
+    }
+
+    location ^~ /portal/ {
+$edge_csp
+    }
+EOF
+)"
+    fi
     # Mailpit's UI at <base path>/mail/, on a demo host only: the host's Nginx asks for the
     # demo-admin password (the htpasswd hash only, copied here; the password stays in the state
     # dir), and Mailpit checks it again. Its webroot is this path, so the path goes through as is.
@@ -1117,6 +1154,7 @@ server {
     $log
 
 $mail
+$video_pages
     location ^~ /kc/ {
 $kc_proxy
     }
