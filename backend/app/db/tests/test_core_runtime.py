@@ -221,6 +221,7 @@ def test_lookup_session_finds_live_sessions_of_any_clinic_before_one_is_set(
     ("admin.lookup_portal_session(text)", "shri_app"),
     ("admin.lookup_portal_account(text)", "shri_app"),
     ("admin.redeem_portal_invitation(text, date)", "shri_app"),
+    ("admin.prepare_portal_invitation_email(uuid, text)", "shri_integration"),   # 0055
     ("admin.end_backchannel_sessions(text, timestamp with time zone, text, text)", "shri_app"),
 ])
 def test_cross_clinic_functions_are_narrow(admin_engine: Engine, function: str,
