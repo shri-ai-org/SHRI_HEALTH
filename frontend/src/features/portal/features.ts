@@ -78,9 +78,11 @@ const under = (path: string, prefix: string) => path === prefix || path.startsWi
 /**
  * The Stage 5 cut (#635, Vimal 7904744725): with VITE_FEATURE_PORTAL_THEME on, the portal shows only
  * Home, Appointments (with visit summaries), Test Results and Messages; every other area is hidden
- * from the menu, the home cards and the routes (a hidden address shows "Page not found").
+ * from the menu, the home cards and the routes (a hidden address shows "Page not found"). The video
+ * visit page belongs to Appointments, so it stays in the cut; its own switch
+ * (VITE_FEATURE_PATIENT_VIDEO) still decides whether it shows.
  */
-export const CUT_PATHS = ['/', '/appointments', '/visit-summaries', '/test-results', '/messages']
+export const CUT_PATHS = ['/', '/appointments', '/visit-summaries', '/test-results', '/messages', '/video-visit']
 
 export function pathEnabled(path: string, realApi: boolean = REAL_API, cut: boolean = portalThemeOn()): boolean {
   if (cut && !CUT_PATHS.some((p) => under(path, p))) return false

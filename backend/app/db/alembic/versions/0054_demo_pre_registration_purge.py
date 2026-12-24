@@ -24,11 +24,10 @@ admin.purge_expired_runtime_rows(), whose 30-day rule for every clinic is unchan
 
 The downgrade drops the function and the guard, then the key's settings and its definition.
 
-Number: 0054, after the open stack's 0051 to 0053 (#463, #482, #480), on main's 0050; renumbered
-onto whichever head is on main at push time (provisional).
+Number: 0054 on main's 0053 (#480), the next free number at push time.
 
 Revision ID: 0054
-Revises: 0050
+Revises: 0053
 Create Date: 2026-12-23
 """
 from __future__ import annotations
@@ -36,7 +35,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0054"
-down_revision = "0050"
+down_revision = "0053"
 branch_labels = None
 depends_on = None
 

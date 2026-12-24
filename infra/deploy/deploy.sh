@@ -292,7 +292,10 @@ load_env() {
                SHRI_WEB_RESULTS_COMPARISON=on \
                SHRI_WEB_ORDER_SETS=on \
                SHRI_WEB_NURSE_COMMUNICATION=on \
-               SHRI_WEB_PROCEDURE_NOTE=on
+               SHRI_WEB_PROCEDURE_NOTE=on \
+               SHRI_WEB_INLINE_DRAFTS=on \
+               SHRI_WEB_PRE_REGISTRATION=on \
+               SHRI_WEB_PORTAL_THEME=off  # on once the portal's message routes land (#475)
     else
         export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
                SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off \
@@ -302,7 +305,17 @@ load_env() {
                SHRI_WEB_RESULTS_COMPARISON=off \
                SHRI_WEB_ORDER_SETS=off \
                SHRI_WEB_NURSE_COMMUNICATION=off \
-               SHRI_WEB_PROCEDURE_NOTE=off
+               SHRI_WEB_PROCEDURE_NOTE=off \
+               SHRI_WEB_INLINE_DRAFTS=off \
+               SHRI_WEB_PRE_REGISTRATION=off \
+               SHRI_WEB_PORTAL_THEME=off
+    fi
+    # The patient's video visit page (#635 Stage 4): built "on" only with SHRI_VIDEO=true (the
+    # Jitsi and TURN stack, W1, D134), "off" everywhere else.
+    if [ "${SHRI_VIDEO:-false}" = true ]; then
+        export SHRI_WEB_PATIENT_VIDEO=on
+    else
+        export SHRI_WEB_PATIENT_VIDEO=off
     fi
     SHRI_MAILPIT_UI_PORT="${SHRI_MAILPIT_UI_PORT:-8025}"
     [[ "$SHRI_MAILPIT_UI_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || die "SHRI_MAILPIT_UI_PORT is a port number"

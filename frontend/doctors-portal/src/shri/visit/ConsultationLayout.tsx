@@ -27,6 +27,7 @@ import { FollowUpCard } from './FollowUpCard'
 import { OverviewColumn } from './OverviewColumn'
 import { PatientBar } from './PatientBar'
 import { ProcedureCard } from './ProcedureCard'
+import { hasUnsavedNote } from './VisitNote'
 import { procedureNoteOn } from '../../../shri-health/procedureNote'
 
 export function ConsultationLayout({ encounterId, access, visit }: { encounterId: string; access: WorkspaceAccess; visit: ReactNode }) {
@@ -74,10 +75,31 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
   }
   const unavailable = unavailableReason(ws)
 
+  /** Draft with AI: the visit's standing consent (#750) starts listening at once; without one, ask. */
+  function draft() {
+    const standing = ws.recordingConsent && !ws.recordingConsent.withdrawnAt ? ws.recordingConsent : undefined
+    if (!standing) return setAmbient((a) => ambientNext(a, 'open'))
+    setNotice('')
+    setConsentId(standing.id)
+    setAmbient('listening')
+    listen.start()
+  }
+
+  /** The note's typed text is saved before the visit is wrapped up or signed; false if it wasn't. */
+  async function noteSaved() {
+    useClinical.getState().saveDraft(encounterId, 'auto')
+    await useClinical.getState().server[encounterId]?.queue
+    return !hasUnsavedNote(encounterId)
+  }
+
   async function onAction(action: VisitAction) {
     setNotice('')
     if (action === 'next') return navigate('/')
     setBusy(true)
+    if ((action === 'wrap-up' || action === 'sign') && !(await noteSaved())) {
+      setBusy(false)
+      return setNotice('Your latest note text could not be saved, so nothing changed. Try again.')
+    }
     const result =
       action === 'start'
         ? await startVisit(encounterId)
@@ -113,7 +135,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       now={clinicNow()}
       busy={busy || Boolean(unavailable)}
       onAction={(a) => void onAction(a)}
-      onDraft={() => setAmbient((a) => ambientNext(a, 'open'))}
+      onDraft={draft}
     />
   )
 
@@ -154,7 +176,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           {procedureNoteOn() && access.finish && <ProcedureCard encounterId={encounterId} patientId={ws.patient.id} />}
           {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
           {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} />}
-          {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} />}
+          {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} busy={busy || Boolean(unavailable)} onSign={access.finish ? () => void onAction('sign') : undefined} />}
         </div>
       </div>
     </div>

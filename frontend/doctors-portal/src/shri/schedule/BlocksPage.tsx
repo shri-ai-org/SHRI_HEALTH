@@ -153,8 +153,8 @@ export function BlocksPage() {
                     <Icon icon={SESSION_ICON[e.title] ?? Stethoscope} size={12} className="mt-[2px] shrink-0 text-sh-text-3" />
                     <span className="min-w-0">
                       <span className="block tabular-nums">
-                        {format(e.at, 'HH:mm')}
-                        {e.until ? `–${format(e.until, 'HH:mm')}` : ''}
+                        {format(e.at, 'h:mm a')}
+                        {e.until ? `–${format(e.until, 'h:mm a')}` : ''}
                       </span>
                       <span className="block truncate text-sh-text-2" title={e.title}>
                         {e.title}

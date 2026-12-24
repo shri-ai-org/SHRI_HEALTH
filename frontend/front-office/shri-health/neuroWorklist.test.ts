@@ -156,6 +156,7 @@ describe('the neuro checks worklist (#758)', () => {
     api.listNeuroCheckWorklist.mockResolvedValueOnce({ status: 500, data: {} })
     page()
     expect(await screen.findByRole('alert')).toHaveTextContent('Try again')
+    expect(screen.queryByText('No neuro checks to do')).toBeNull()
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })))
     expect((await screen.findAllByText('Test Patient1')).length).toBeGreaterThan(0)
     expect(screen.queryByRole('alert')).toBeNull()
