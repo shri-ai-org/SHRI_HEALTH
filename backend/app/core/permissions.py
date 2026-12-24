@@ -79,6 +79,8 @@ CATALOGUE: frozenset[str] = _expand(
     "results:read|acknowledge", "unmatched-results:read|match|reject", "in-office-results:create",
     "order-sets:read",  # order sets, reference data (D135, #640)
     "nurse-communications:read|create|complete",  # nurse communication orders (D135, #640)
+    # Video visits (Thulasi; D134, #635 W1): start and end (MD, APP), join a room (MD, APP, RN, MA)
+    "video-visits:start|join",
     # Files, setup, billing, documents (Anand)
     "files:create|read", "practice-setup:read|create|update", "onboarding:import",
     # T38: the payer directory (GET /payers, #230–231), read-only, for the roles that add insurance
@@ -158,6 +160,9 @@ _FILES = _expand("files:create|read")  # gap: not in the draft matrix
 # quarantine and the file scanner); MD and APP mark one entered-in-error.
 _IMAGING_READ = _expand("imaging-studies:read")
 _IMAGING_IMPORT = _expand("imaging-studies:import")
+# D134 (#635 W1): MD and APP start and end a video visit; MD, APP, RN and MA join one.
+_VIDEO_START = _expand("video-visits:start")
+_VIDEO_JOIN = _expand("video-visits:join")
 _CLINICIAN_WRITE = _expand(
     "encounters:create|update|close", "diagnoses:create|remove", "notes:create|update|sign",
     "note-addenda:create", "after-visit-summaries:create", "problems:create|update",
@@ -181,7 +186,7 @@ _MD = frozenset().union(
     _ROOMING, _AI_CLINICAL,
     _CLINICAL_ENTERED_IN_ERROR, _MED_READ, _RX_DRAFT, _RX_PRESCRIBE, _ORDER_DRAFT, _ORDER_SIGN,
     _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _NURSE_COMMS, _IMAGING_READ,
-    _IMAGING_IMPORT, _FLOWSHEET_VERIFY, _FLOWSHEET_WARNINGS,
+    _IMAGING_IMPORT, _FLOWSHEET_VERIFY, _FLOWSHEET_WARNINGS, _VIDEO_START, _VIDEO_JOIN,
     _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
             "nurse-communications:create",  # D135
             "follow-ups:book",  # D136: only their own visit's revisit (the scheduling service)
@@ -214,7 +219,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ,
         _ROOMING, _MED_READ,
         _ORDER_READ, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _NURSE_COMMS, _IMAGING_READ,
-        _IMAGING_IMPORT,
+        _IMAGING_IMPORT, _VIDEO_JOIN,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 "codes:read", "medication-reconciliations:create", "medications:create",
                 "medication-history:fetch", "in-office-results:create", "patients:break-glass",
@@ -225,7 +230,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ, _ROOMING,
         _CLINICAL_ENTERED_IN_ERROR,
         _MED_READ, _MED_RECORD, _ORDER_DRAFT, _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES,
-        _AVS_READ, _NURSE_COMMS, _IMAGING_READ, _IMAGING_IMPORT, _FLOWSHEET_VERIFY,
+        _AVS_READ, _NURSE_COMMS, _IMAGING_READ, _IMAGING_IMPORT, _FLOWSHEET_VERIFY, _VIDEO_JOIN,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 # Nursing notes only: the notes service refuses other note types for RN (T42).
                 "notes:create|update|sign", "note-addenda:create",
@@ -308,11 +313,11 @@ def is_known_permission(permission: str) -> bool:
 # portal-messages:create (writing to and replying to the care team) and portal-records:export
 # (the patient's own record as PDF or FHIR R4) came with the portal batch's contract (#398);
 # portal-refill-requests:create (asking to refill one of their own prescriptions) with the
-# refills contract (#400).
+# refills contract (#400); portal-video-visits:join (joining their own video visit) with D134.
 PATIENT_PERMISSIONS: frozenset[str] = _expand(
     "portal-profile:read|request-change", "portal-appointments:read|create|cancel|reschedule",
     "portal-booking:read", "portal-records:read|export", "portal-messages:create",
-    "portal-refill-requests:create",
+    "portal-refill-requests:create", "portal-video-visits:join",
 )
 
 
