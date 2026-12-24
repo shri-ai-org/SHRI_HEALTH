@@ -7,6 +7,7 @@ import type { PortalAppointment, VideoVisitJoin } from '../../../../api/generate
 import { axeViolations } from '../../../../test/axe'
 import { PortalApiContext, type PortalApi } from '../../api/portalApi'
 import { PortalRouter } from '../../router'
+import { JoinVideo } from './AppointmentPages'
 import { VideoVisitPage } from './VideoVisitPage'
 
 // Synthetic data only (D12).
@@ -208,5 +209,34 @@ describe('VideoVisitPage', () => {
     setup({ getAppointment: async () => appointment({ telehealth: false }), joinMyVideoVisit: join })
     expect(await screen.findByText('This appointment is not an upcoming video visit.')).toBeInTheDocument()
     expect(join).not.toHaveBeenCalled()
+  })
+  // Vimal 8022688179: "Start consultation" checks the patient in, so the portal sees checked-in.
+  it.each([
+    ['an hour before the start', -60],
+    ['after the end time', 60],
+  ])('a checked-in video visit joins at once, %s', async (_when, offsetMin) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() + offsetMin * 60_000) })
+    const join = vi.fn(async () => { throw waitingError() })
+    setup({ getAppointment: async () => appointment({ status: 'checked-in' }), joinMyVideoVisit: join })
+    await waitFor(() => expect(join).toHaveBeenCalledWith(APPT_ID))
+    expect(screen.queryByText('This appointment is not an upcoming video visit.')).not.toBeInTheDocument()
+  })
+
+  it('a checked-in in-person appointment gets no call', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 5 * 60_000) })
+    const join = vi.fn()
+    setup({ getAppointment: async () => appointment({ status: 'checked-in', telehealth: false }), joinMyVideoVisit: join })
+    expect(await screen.findByText('This appointment is not an upcoming video visit.')).toBeInTheDocument()
+    expect(join).not.toHaveBeenCalled()
+  })
+
+  it('the visit details show Join video visit at once for a checked-in video visit', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 60 * 60_000) })
+    render(
+      <PortalRouter>
+        <JoinVideo appointment={appointment({ status: 'checked-in' })} />
+      </PortalRouter>,
+    )
+    expect(screen.getByRole('button', { name: 'Join video visit' })).toBeInTheDocument()
   })
 })
