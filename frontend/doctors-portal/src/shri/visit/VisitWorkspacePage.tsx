@@ -15,7 +15,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import { maybeEncounter } from '../../../shri-health/encounter'
 import { patientByAnyId } from '../../../shri-health/kit'
-import { currentWorkspaceAccess, type WorkspaceAccess } from '../../../shri-health/visitWorkspace'
+import { previousNotesOn } from '../../../shri-health/previousNotes'
+import { consultationV2On, currentWorkspaceAccess, type WorkspaceAccess } from '../../../shri-health/visitWorkspace'
 import { signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
 import type { VisitAction } from '../../../shri-health/visitState'
 
@@ -28,10 +29,12 @@ import { useModalLayer } from '../ui/layers'
 import { Card, Icon } from '../ui/primitives'
 import { Scrim } from '../ui/Scrim'
 
+import { ConsultationLayout } from './ConsultationLayout'
 import { SidePanel, SidePanelProvider, useSidePanel } from './SidePanel'
 import { StrokeFlowsheet } from './StrokeFlowsheet'
 import { VisitChartResults } from './VisitChartResults'
 import { VisitNote } from './VisitNote'
+import { VisitPreviousNotes } from './VisitPreviousNotes'
 import { VisitStateBar } from './VisitStateBar'
 import { VisitTabs, type VisitTabKey } from './VisitTabs'
 
@@ -77,6 +80,7 @@ function Workspace({ id }: { id: string | undefined }) {
           {/* A result opened from the drawer shows in the side panel, so the drawer closes. */}
           <VisitChartResults patient={patient} onOpened={() => setDrawer(null)} />
         </Suspense>
+        {previousNotesOn() && <VisitPreviousNotes patientId={encounter.patientId} encounterId={encounter.id} onOpened={() => setDrawer(null)} />}
         <WorkInProgressPanel why={WHY.chart} />
       </div>
     </Column>
@@ -85,7 +89,7 @@ function Workspace({ id }: { id: string | undefined }) {
     <Column title="Assist" icon={Sparkles}>
       <div className="flex flex-col gap-[16px]">
         <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading the stroke flowsheet…</p>}>
-          <StrokeFlowsheet encounterId={encounter.id} />
+          <StrokeFlowsheet patientId={encounter.patientId} encounterId={encounter.id} />
         </Suspense>
         <WorkInProgressPanel why={WHY.assist} />
       </div>
@@ -99,6 +103,24 @@ function Workspace({ id }: { id: string | undefined }) {
       <ScreenFrame screenId={SCREEN_ID} patient={patient} heading="Visit" actionBar={bar}>
         <div data-visit-workspace="">{chart}</div>
       </ScreenFrame>
+    )
+
+  // Stage 2 (#635): one page for the whole visit, behind VITE_FEATURE_CONSULTATION_V2.
+  if (consultationV2On())
+    return (
+      <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading the visit…</p>}>
+        <ConsultationLayout
+          encounterId={encounter.id}
+          access={access}
+          visit={
+            <VisitWithPanel>
+              <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading the note…</p>}>
+                <VisitNote encounter={encounter} patient={patient} onePage={access.finish} />
+              </Suspense>
+            </VisitWithPanel>
+          }
+        />
+      </Suspense>
     )
 
   const drawerButtons = (

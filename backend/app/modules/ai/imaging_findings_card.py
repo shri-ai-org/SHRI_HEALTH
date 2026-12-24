@@ -68,6 +68,7 @@ CREDITS = {
     "TotalSegmentator cerebral_bleed": "Bleed segmentation: TotalSegmentator, open source",
     "BLAST-CT": "Bleed segmentation: BLAST-CT, open source",
     "PyPeT": "Perfusion maps: PyPeT, open source",
+    "Shri AI perfusion (oSVD)": "Perfusion maps: Shri AI's own deconvolution (oSVD), open source",
     "DeepISLES": "Lesion segmentation powered by DeepISLES, open source",
 }
 

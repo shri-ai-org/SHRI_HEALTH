@@ -264,6 +264,7 @@ services:
         VITE_FEATURE_AI_ASSISTANT: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_AI_MORNING_BRIEF: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_AI_DIFFERENTIAL: ${SHRI_WEB_AI:-off}
+        VITE_FEATURE_AMBIENT_DRAFT: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_DEMO_SIGN_IN: ${SHRI_WEB_DEMO_SIGN_IN:-off}
         # The screens' password help (reset by email): "on" only with SHRI_DEMO=true (deploy.sh),
         # where Keycloak's mail goes to Mailpit; "off" everywhere else.
@@ -283,6 +284,16 @@ services:
         VITE_FEATURE_PREPARE_NOTE: ${SHRI_WEB_PREPARE_NOTE:-off}
         VITE_FEATURE_VISIT_WORKSPACE: ${SHRI_WEB_VISIT_WORKSPACE:-off}
         VITE_FEATURE_STROKE_FLOWSHEET: ${SHRI_WEB_STROKE_FLOWSHEET:-off}
+        VITE_FEATURE_CONSULTATION_V2: ${SHRI_WEB_CONSULTATION_V2:-off}
+        VITE_FEATURE_PREVIOUS_NOTES: ${SHRI_WEB_PREVIOUS_NOTES:-off}
+        VITE_FEATURE_RESULTS_COMPARISON: ${SHRI_WEB_RESULTS_COMPARISON:-off}
+        VITE_FEATURE_ORDER_SETS: ${SHRI_WEB_ORDER_SETS:-off}
+        VITE_FEATURE_NURSE_COMMUNICATION: ${SHRI_WEB_NURSE_COMMUNICATION:-off}
+        VITE_FEATURE_PROCEDURE_NOTE: ${SHRI_WEB_PROCEDURE_NOTE:-off}
+        VITE_FEATURE_INLINE_DRAFTS: ${SHRI_WEB_INLINE_DRAFTS:-off}
+        VITE_FEATURE_PRE_REGISTRATION: ${SHRI_WEB_PRE_REGISTRATION:-off}
+        VITE_FEATURE_PORTAL_THEME: ${SHRI_WEB_PORTAL_THEME:-off}
+        VITE_FEATURE_PATIENT_VIDEO: ${SHRI_WEB_PATIENT_VIDEO:-off}
     # SHRI_BIND is 127.0.0.1 behind a shared host's Nginx (deploy.sh sets it from SHRI_PUBLIC_URL),
     # so only that host reaches us; 0.0.0.0 on a host of our own.
     ports: !override

@@ -126,6 +126,11 @@ SHRI_DEMO_DAY=
 # seed's runs only (never the running API) as /seed-images, with SEED_IMAGES_DIR pointing at it.
 # An absolute path, e.g. /etc/shri/seed-images; empty: the seed's own default.
 SHRI_SEED_IMAGES=
+# Demo hosts only (D131, D133): the host folder with the imaging-AI demo cases (imaging-ai-cases/,
+# with its manifest.json), copied there by hand, never through git. Mounted read-only into the
+# seed's runs only (never the running API) as /seed-cases, with SEED_CASES_DIR pointing at it; the
+# seed stores the studies in Orthanc through the API's own ORTHANC_URL. Empty: no cases.
+SHRI_SEED_CASES=
 # true: build and run shri-imaging-ai, the stroke CT models (D133, research use only): CPU only,
 # no network, a few GB of image. Only with SHRI_DEMO=true (demo and research cases only).
 SHRI_IMAGING_AI=false
@@ -281,11 +286,36 @@ load_env() {
     if [ "${SHRI_DEMO:-false}" = true ]; then
         export SHRI_WEB_LAB_ORDERS=on SHRI_WEB_REFILL_REQUESTS=on SHRI_WEB_HISTORY_SEARCH=on \
                SHRI_WEB_TODO_NOTES=on SHRI_WEB_ADMIN_AI_SETTINGS=on SHRI_WEB_PREPARE_NOTE=on \
-               SHRI_WEB_VISIT_WORKSPACE=on SHRI_WEB_STROKE_FLOWSHEET=on
+               SHRI_WEB_VISIT_WORKSPACE=on SHRI_WEB_STROKE_FLOWSHEET=on \
+               SHRI_WEB_CONSULTATION_V2=on \
+               SHRI_WEB_PREVIOUS_NOTES=on \
+               SHRI_WEB_RESULTS_COMPARISON=on \
+               SHRI_WEB_ORDER_SETS=on \
+               SHRI_WEB_NURSE_COMMUNICATION=on \
+               SHRI_WEB_PROCEDURE_NOTE=on \
+               SHRI_WEB_INLINE_DRAFTS=on \
+               SHRI_WEB_PRE_REGISTRATION=on \
+               SHRI_WEB_PORTAL_THEME=off  # on once the portal's message routes land (#475)
     else
         export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
                SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off \
-               SHRI_WEB_VISIT_WORKSPACE=off SHRI_WEB_STROKE_FLOWSHEET=off
+               SHRI_WEB_VISIT_WORKSPACE=off SHRI_WEB_STROKE_FLOWSHEET=off \
+               SHRI_WEB_CONSULTATION_V2=off \
+               SHRI_WEB_PREVIOUS_NOTES=off \
+               SHRI_WEB_RESULTS_COMPARISON=off \
+               SHRI_WEB_ORDER_SETS=off \
+               SHRI_WEB_NURSE_COMMUNICATION=off \
+               SHRI_WEB_PROCEDURE_NOTE=off \
+               SHRI_WEB_INLINE_DRAFTS=off \
+               SHRI_WEB_PRE_REGISTRATION=off \
+               SHRI_WEB_PORTAL_THEME=off
+    fi
+    # The patient's video visit page (#635 Stage 4): built "on" only with SHRI_VIDEO=true (the
+    # Jitsi and TURN stack, W1, D134), "off" everywhere else.
+    if [ "${SHRI_VIDEO:-false}" = true ]; then
+        export SHRI_WEB_PATIENT_VIDEO=on
+    else
+        export SHRI_WEB_PATIENT_VIDEO=off
     fi
     SHRI_MAILPIT_UI_PORT="${SHRI_MAILPIT_UI_PORT:-8025}"
     [[ "$SHRI_MAILPIT_UI_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || die "SHRI_MAILPIT_UI_PORT is a port number"
@@ -307,6 +337,14 @@ load_env() {
         SEED_IMAGE_ARGS=(-v "$SHRI_SEED_IMAGES:/seed-images:ro" -e SEED_IMAGES_DIR=/seed-images)
     else
         SEED_IMAGE_ARGS=()  # unset: the seed's own default
+    fi
+    SHRI_SEED_CASES="${SHRI_SEED_CASES:-}"
+    if [ -n "$SHRI_SEED_CASES" ]; then
+        # D131, D133: de-identified research cases, kept outside the repository; demo hosts only.
+        [ "${SHRI_DEMO:-false}" = true ] || die "SHRI_SEED_CASES needs SHRI_DEMO=true (D133: demo cases)"
+        [[ "$SHRI_SEED_CASES" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "SHRI_SEED_CASES is an absolute path"
+        [ -f "$SHRI_SEED_CASES/manifest.json" ] || die "SHRI_SEED_CASES has no manifest.json: $SHRI_SEED_CASES"
+        SEED_IMAGE_ARGS+=(-v "$SHRI_SEED_CASES:/seed-cases:ro" -e SEED_CASES_DIR=/seed-cases)
     fi
     PROJECT="${SHRI_PROJECT:-shri-deploy}"
     [[ "$PROJECT" =~ ^shri-[a-z0-9-]+$ ]] || die "SHRI_PROJECT must start with shri- (lower case, digits, -)"

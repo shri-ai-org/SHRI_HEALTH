@@ -47,6 +47,8 @@ import { ResultDetailPage } from '../results/ResultDetailPage'
 import { ResultsInboxPage } from '../results/ResultsInboxPage'
 import { BlocksPage } from '../schedule/BlocksPage'
 import { ReferralsPage } from '../schedule/ReferralsPage'
+import { SentReferralsPage } from '../schedule/SentReferralsPage'
+import { referralsApiOn } from '../../../shri-health/referrals'
 import { SessionTemplatesPage } from '../schedule/SessionTemplatesPage'
 import { ActivatePage } from '../stroke/ActivatePage'
 import { AiConsolePage } from '../stroke/AiConsolePage'
@@ -97,7 +99,8 @@ export const SCREEN_COMPONENTS: Partial<Record<string, ComponentType>> = {
   'S-06-18': BriefPage,
   'S-05-04': SessionTemplatesPage,
   'S-05-05': BlocksPage,
-  'S-05-06': ReferralsPage,
+  // #606: with the API and VITE_FEATURE_REFERRALS_API=on, the sent referrals; otherwise the sample triage queue.
+  'S-05-06': typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__ && referralsApiOn() ? SentReferralsPage : ReferralsPage,
   'S-16-08': AdrReportPage,
   'S-08-03': InpatientsPage,
   'S-08-04': ProgressNotePage,
