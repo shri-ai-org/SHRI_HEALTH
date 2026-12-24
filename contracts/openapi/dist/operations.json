@@ -34,6 +34,17 @@
    "path": "/api/v1/ai/imaging-analyses/{imagingAnalysisId}/acknowledge",
    "permission": "imaging-analyses:create"
   },
+  "activateTherapyPlan": {
+   "audit": {
+    "action": "U",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/therapy-plans/{therapyPlanId}/activate",
+   "permission": "therapy-plans:change-status"
+  },
   "addAllergy": {
    "audit": {
     "action": "C",
@@ -363,6 +374,17 @@
    "method": "GET",
    "path": "/api/v1/portal/auth/callback",
    "permission": "public"
+  },
+  "completeTherapyPlan": {
+   "audit": {
+    "action": "U",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/therapy-plans/{therapyPlanId}/complete",
+   "permission": "therapy-plans:change-status"
   },
   "completeUpload": {
    "audit": {
@@ -792,6 +814,17 @@
    "method": "POST",
    "path": "/api/v1/referrals",
    "permission": "orders:sign-and-send"
+  },
+  "createTherapyPlan": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "patientId"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/patients/{patientId}/therapy-plans",
+   "permission": "therapy-plans:create"
   },
   "createTodoNote": {
    "audit": {
@@ -1711,6 +1744,17 @@
    "path": "/api/v1/status-board",
    "permission": "status-board:read"
   },
+  "getTherapyPlan": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/therapy-plans/{therapyPlanId}",
+   "permission": "therapy-plans:read"
+  },
   "getTranscription": {
    "audit": {
     "action": "R",
@@ -1754,6 +1798,17 @@
    "method": "GET",
    "path": "/api/v1/encounters/{encounterId}/workspace",
    "permission": "encounters:read"
+  },
+  "holdTherapyPlan": {
+   "audit": {
+    "action": "U",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/therapy-plans/{therapyPlanId}/hold",
+   "permission": "therapy-plans:change-status"
   },
   "joinMyVideoVisit": {
    "audit": {
@@ -2608,6 +2663,17 @@
    "path": "/api/v1/patients/{patientId}/surgical-history",
    "permission": "surgical-history:read"
   },
+  "listTherapyPlans": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/therapy-plans",
+   "permission": "therapy-plans:read"
+  },
   "listTodoNotes": {
    "audit": {
     "action": "R",
@@ -2791,6 +2857,17 @@
    "method": "POST",
    "path": "/api/v1/patients/{patientId}/surgical-history/{surgicalHistoryId}/entered-in-error",
    "permission": "surgical-history:entered-in-error"
+  },
+  "markTherapyPlanEnteredInError": {
+   "audit": {
+    "action": "E",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/therapy-plans/{therapyPlanId}/entered-in-error",
+   "permission": "therapy-plans:entered-in-error"
   },
   "markVitalEnteredInError": {
    "audit": {
@@ -3152,6 +3229,17 @@
    "method": "POST",
    "path": "/api/v1/patients/{patientId}/portal-invitations/{invitationId}/revoke",
    "permission": "portal-invitations:revoke"
+  },
+  "revokeTherapyPlan": {
+   "audit": {
+    "action": "U",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "required",
+   "method": "POST",
+   "path": "/api/v1/therapy-plans/{therapyPlanId}/revoke",
+   "permission": "therapy-plans:change-status"
   },
   "runEligibilityCheck": {
    "audit": {
@@ -3685,6 +3773,17 @@
    "method": "PATCH",
    "path": "/api/v1/patients/{patientId}/related-persons/{relatedPersonId}",
    "permission": "patients:update"
+  },
+  "updateTherapyPlan": {
+   "audit": {
+    "action": "U",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "PATCH",
+   "path": "/api/v1/therapy-plans/{therapyPlanId}",
+   "permission": "therapy-plans:update"
   },
   "updateTodoNote": {
    "audit": {

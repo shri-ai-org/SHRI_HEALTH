@@ -581,6 +581,20 @@ paths:
     $ref: 'modules/medications.yaml#/paths/~1refill-requests'
   /refill-requests/{refillRequestId}/respond:
     $ref: 'modules/medications.yaml#/paths/~1refill-requests~1{refillRequestId}~1respond'
+  /patients/{patientId}/therapy-plans:
+    $ref: 'modules/medications.yaml#/paths/~1patients~1{patientId}~1therapy-plans'
+  /therapy-plans/{therapyPlanId}:
+    $ref: 'modules/medications.yaml#/paths/~1therapy-plans~1{therapyPlanId}'
+  /therapy-plans/{therapyPlanId}/activate:
+    $ref: 'modules/medications.yaml#/paths/~1therapy-plans~1{therapyPlanId}~1activate'
+  /therapy-plans/{therapyPlanId}/hold:
+    $ref: 'modules/medications.yaml#/paths/~1therapy-plans~1{therapyPlanId}~1hold'
+  /therapy-plans/{therapyPlanId}/complete:
+    $ref: 'modules/medications.yaml#/paths/~1therapy-plans~1{therapyPlanId}~1complete'
+  /therapy-plans/{therapyPlanId}/revoke:
+    $ref: 'modules/medications.yaml#/paths/~1therapy-plans~1{therapyPlanId}~1revoke'
+  /therapy-plans/{therapyPlanId}/entered-in-error:
+    $ref: 'modules/medications.yaml#/paths/~1therapy-plans~1{therapyPlanId}~1entered-in-error'
   /patients/{patientId}/payments:
     $ref: 'modules/billing.yaml#/paths/~1patients~1{patientId}~1payments'
   /payments/card-session:
