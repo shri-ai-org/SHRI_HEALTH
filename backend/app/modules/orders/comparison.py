@@ -175,7 +175,7 @@ SELECT r.id AS report_id, o.id AS observation_id, o.status, o.code_system, o.cod
          WHERE i.observation_id = o.id ORDER BY i.id LIMIT 1) AS interpretation,
        (SELECT p.value FROM admin.code_system s
           JOIN admin.concept k ON k.code_system_id = s.id AND k.code = o.code_code
-          JOIN admin.concept_property p ON p.concept_id = k.id AND p.property = 'CLASS'
+          JOIN admin.concept_property p ON p.concept_id = k.id AND p.property = 'class'
          WHERE s.uri = o.code_system ORDER BY p.value LIMIT 1) AS loinc_class
 {_FROM}
 JOIN clinical.diagnostic_report_result l ON l.diagnostic_report_id = r.id
