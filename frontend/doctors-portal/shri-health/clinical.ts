@@ -44,7 +44,7 @@ import { problemCopy } from '../../src/design-system/problem/problem'
 import { rxNormProduct } from './formulary'
 import { maybeEncounter } from './encounter'
 import { read } from './resource'
-import { layoutFrom, sectionKey, smartHpOn, TEMPLATE_KEY_BY_CODE, type NoteLayoutSection } from './noteTemplates'
+import { layoutFrom, sectionKey, templateNotesOn, TEMPLATE_KEY_BY_CODE, type NoteLayoutSection } from './noteTemplates'
 import { finished } from './aiChart'
 import { WAITING_STATUSES, pollStatus } from './rxStatusPoll'
 import { AiFeatureDown } from './aiStatus'
@@ -63,10 +63,10 @@ export type { SectionProvenance }
 // The patient instructions (69730-0, D73) are a section like the others: "Draft with AI" drafts them,
 // and Sign needs their decision too, so the note shows them (optional, printed on the summary).
 const SOAP_KEY_BY_CODE: Record<string, string> = { '61150-9': 'subjective', '61149-1': 'objective', '51848-0': 'assessment', '18776-5': 'plan', '69730-0': 'instructions' }
-// W14: with the smart H&P on, a template's own sections are the note's too.
-const KEY_BY_CODE: Record<string, string> = smartHpOn() ? { ...SOAP_KEY_BY_CODE, ...TEMPLATE_KEY_BY_CODE } : SOAP_KEY_BY_CODE
-// W14: with the smart H&P on, a section with a code we don't know still shows (under the server's title).
-const keyFor = (code: string): string | undefined => (smartHpOn() ? sectionKey(code, KEY_BY_CODE) : KEY_BY_CODE[code])
+// W14, W13: with template notes on, a template's own sections are the note's too.
+const KEY_BY_CODE: Record<string, string> = templateNotesOn() ? { ...SOAP_KEY_BY_CODE, ...TEMPLATE_KEY_BY_CODE } : SOAP_KEY_BY_CODE
+// W14: with template notes on, a section with a code we don't know still shows (under the server's title).
+const keyFor = (code: string): string | undefined => (templateNotesOn() ? sectionKey(code, KEY_BY_CODE) : KEY_BY_CODE[code])
 const SOAP_TEMPLATE_CODE = 'SOAP'
 
 /** What the store keeps per encounter besides the screen's NoteRecord. */
@@ -156,7 +156,7 @@ interface NoteState {
   applyScribeDraft: (encounterId: string, keys: string[], drafts?: Partial<Record<string, string>>) => string[]
   /** "Draft with AI" (AI-01): the dictated text to createNoteDraft; resolves with the drafted section keys. */
   /** `ambient` with the visit's `recordingConsentId`: the text is the visit as listened to (#635 Stage 2). */
-  draftWithAi: (encounterId: string, transcript: string, opts?: { includeChartHistory?: boolean; ambient?: { recordingConsentId: string } }) => Promise<string[]>
+  draftWithAi: (encounterId: string, transcript: string, opts?: { includeChartHistory?: boolean; ambient?: { recordingConsentId: string }; templateCode?: string }) => Promise<string[]>
   /**
    * The AI visit summary's decision (#406), in the note's queue so no save sends an old ETag:
    * accepted or edited saves the note first and reads it again after; rejected only decides
@@ -900,8 +900,10 @@ export const useClinical = create<NoteState>()((set, get) => {
     draftWithAi: async (encounterId, transcript, opts) => {
       if (get().note(encounterId).status !== 'draft') return []
       const templates = (await listNoteTemplates({ limit: 100 })).data as NoteTemplateList
-      const soap = templates.items.find((t) => t.code === SOAP_TEMPLATE_CODE)
-      if (!soap) throw new Error('The practice has no SOAP note template (see SCREEN_PORT.md, gap 2).')
+      // W13: the radiology report drafts from its own template; every other draft is SOAP.
+      const code = opts?.templateCode ?? SOAP_TEMPLATE_CODE
+      const soap = templates.items.find((t) => t.code === code)
+      if (!soap) throw new Error(`The practice has no ${code} note template (see SCREEN_PORT.md, gap 2).`)
       let op: Operation
       try {
         const res = await createNoteDraft({ encounterId, dictation: transcript, templateId: soap.id, ...(opts?.includeChartHistory ? { includeChartHistory: true } : {}), ...(opts?.ambient ? { mode: 'ambient' as const, recordingConsentId: opts.ambient.recordingConsentId } : {}) }, { 'Idempotency-Key': newIdempotencyKey() })

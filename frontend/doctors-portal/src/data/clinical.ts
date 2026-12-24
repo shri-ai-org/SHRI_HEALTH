@@ -192,7 +192,7 @@ export type SectionKey = 'subjective' | 'objective' | 'assessment' | 'plan'
  */
 export type NoteKey = SectionKey | 'instructions' | TemplateSectionKey
 
-/** SHRI_HEALTH (W14): a template's own sections (New patient visit, Annual physical, Follow-up), with the API. */
+/** SHRI_HEALTH (W14, W13): a template's own sections (New patient visit, Annual physical, Follow-up, Radiology report), with the API. */
 export type TemplateSectionKey =
   | 'chiefComplaint'
   | 'presentIllness'
@@ -204,6 +204,11 @@ export type TemplateSectionKey =
   | 'reviewOfSystems'
   | 'physicalExam'
   | 'assessmentPlan'
+  | 'exam'
+  | 'studyReason'
+  | 'comparison'
+  | 'findings'
+  | 'impression'
 
 export interface NoteSectionSeed {
   key: NoteKey
