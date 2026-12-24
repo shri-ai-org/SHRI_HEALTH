@@ -312,6 +312,9 @@ services:
       SHRI_PUBLIC_PORT: ${SHRI_PUBLIC_PORT:-443}
       SHRI_HSTS: ${SHRI_HSTS:-max-age=31536000; includeSubDomains}
       SHRI_REAL_IP: ${SHRI_REAL_IP:-}
+      # The video origin the portal pages may load Jitsi's script and frame from (deploy.sh):
+      # a leading space and the origin with SHRI_VIDEO=true, empty otherwise.
+      SHRI_VIDEO_CSP: ${SHRI_VIDEO_CSP:-}
     volumes: !override
       - ../deploy/nginx:/etc/nginx/templates:ro
       - ${TLS_CERT_FILE:?}:/etc/nginx/certs/server.crt:ro
@@ -374,7 +377,7 @@ services:
 
   # Video visits (D134, W1): our own Jitsi and coturn, only with SHRI_VIDEO=true (deploy.sh adds
   # the profile and reads the four secrets from OpenBao). Never the public meet.jit.si. The web
-  # client is reached only through our edge on SHRI_VIDEO_PORT (nginx/video.conf.template); media
+  # client is reached only through our edge (nginx/video.conf.template), on SHRI_VIDEO_HOSTNAME or SHRI_VIDEO_PORT; media
   # and TURN are published on the host, which the security group opens (test-server
   # enable_video). TURN credentials are short-lived, made from the shared secret; room names are
   # random and carry nothing about the patient.
@@ -385,8 +388,8 @@ services:
     cpus: 0.5
     logging: *video-logging
     environment:
-      PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
-      TURN_HOST: ${SHRI_HOSTNAME:?}
+      PUBLIC_URL: ${SHRI_VIDEO_PUBLIC_URL:-https://localhost:8443}
+      TURN_HOST: ${SHRI_VIDEO_TURN_HOST:-}  # empty with SHRI_VIDEO_TURN=false: no TURN offered
       DISABLE_HTTPS: "1"  # our edge holds the certificate and proxies to port 80
 
   jitsi-prosody:
@@ -395,8 +398,8 @@ services:
     cpus: 0.5
     logging: *video-logging
     environment:
-      PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
-      TURN_HOST: ${SHRI_HOSTNAME:?}
+      PUBLIC_URL: ${SHRI_VIDEO_PUBLIC_URL:-https://localhost:8443}
+      TURN_HOST: ${SHRI_VIDEO_TURN_HOST:-}  # empty with SHRI_VIDEO_TURN=false: no TURN offered
 
   jitsi-jicofo:
     restart: unless-stopped
@@ -404,7 +407,7 @@ services:
     cpus: 0.5
     logging: *video-logging
     environment:
-      PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
+      PUBLIC_URL: ${SHRI_VIDEO_PUBLIC_URL:-https://localhost:8443}
       JICOFO_MAX_MEMORY: 512m
 
   jitsi-jvb:
@@ -413,16 +416,20 @@ services:
     cpus: 1.5
     logging: *video-logging
     ports: !override
-      - "10000:10000/udp"
+      # The media port (deploy.sh SHRI_VIDEO_MEDIA_PORT, default 10000): the bridge listens and
+      # advertises on the same number it is published on.
+      - "${SHRI_VIDEO_MEDIA_PORT:-10000}:${SHRI_VIDEO_MEDIA_PORT:-10000}/udp"
     environment:
-      PUBLIC_URL: https://${SHRI_HOSTNAME:?}:${SHRI_VIDEO_PORT:-8443}
+      PUBLIC_URL: ${SHRI_VIDEO_PUBLIC_URL:-https://localhost:8443}
+      JVB_PORT: ${SHRI_VIDEO_MEDIA_PORT:-10000}
       JVB_ADVERTISE_IPS: ${SHRI_VIDEO_PUBLIC_IP:-127.0.0.1}
       VIDEOBRIDGE_MAX_MEMORY: 768m
 
   coturn:
     # As in development, plus the public address it advertises and the relay range published
     # (the same 49160-49200 as --min-port/--max-port). Relaying to private and loopback
-    # addresses stays refused.
+    # addresses stays refused. Only with SHRI_VIDEO_TURN=true (deploy.sh adds the profile).
+    profiles: !override ["video-turn"]
     restart: unless-stopped
     mem_limit: 256m
     cpus: 0.5
