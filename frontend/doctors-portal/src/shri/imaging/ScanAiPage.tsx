@@ -11,6 +11,7 @@
 
 import { Printer, ScanLine, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 
 import type { ImagingAnalysis } from '../../../../src/api/generated/model'
@@ -30,7 +31,7 @@ import { ScreenFrame } from '../app/ScreenFrame'
 import { recordPath } from '../logic/record'
 import { EmptyState } from '../ui/EmptyState'
 import { Card, Pill, PillTag, Skeleton } from '../ui/primitives'
-import { ScanSlices } from './ScanSlices'
+import { OUTLINE_CAUTION, ScanSlices } from './ScanSlices'
 
 const NOTICE = 'Research use only, not for diagnosis.'
 const APART = "The title comes from the analysis stored for this scan: each model only looks for what it was trained on, and doesn't decide between stroke and tumor."
@@ -96,7 +97,8 @@ function Analysis({
     <ScreenFrame
       screenId="S-15-04"
       patient={p}
-      sub={`${title} · ${modalityName(study.modalities)} of ${scanDate}`}
+      heading={title}
+      sub={`${modalityName(study.modalities)} of ${scanDate}`}
       chips={
         <>
           <PillTag tone="pend" size="sm" icon={ScanLine}>
@@ -114,7 +116,7 @@ function Analysis({
       }
       actions={
         <div className="flex flex-wrap gap-[8px]">
-          {onViewer ? (
+          {onViewer && report && report.images.length > 0 ? (
             <Pill variant="control" size="md" icon={ScanLine} onClick={onViewer}>
               Report images
             </Pill>
@@ -128,7 +130,7 @@ function Analysis({
         </div>
       }
     >
-      <style>{`@media print { body * { visibility: hidden } .scan-print, .scan-print * { visibility: visible } .scan-print { display: block !important; position: absolute; inset: 0 0 auto 0; color: black; background: white } @page { margin: 12mm } }`}</style>
+      <style>{`@media print { body { background: white !important } body > *:not(.scan-print) { display: none !important } .scan-print { display: block !important; color: black } @page { margin: 12mm } }`}</style>
       <p className="mb-[12px] text-[13px] text-sh-text-2">{APART}</p>
       <div className="grid grid-cols-1 gap-[16px] xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0">
@@ -272,7 +274,8 @@ function Printed({
   credit?: string
 }) {
   const card = a.status === 'succeeded' && a.acknowledgedAt ? a.findingsCard : undefined
-  return (
+  // Outside the app's own tree, so that nothing else is on the printed page.
+  return createPortal(
     <div className="scan-print hidden text-[11px]/[1.45]">
       <h1 className="text-[18px] font-semibold">{title}</h1>
       <p>
@@ -297,6 +300,7 @@ function Printed({
           {card.limits.map((t) => (
             <p key={t}>May miss: {t}</p>
           ))}
+          {a.overlaySeriesUid && <p>{OUTLINE_CAUTION}</p>}
           <p>
             {a.model ? `${a.model.name} ${a.model.version}` : 'Model not recorded'}
             {a.precomputed && ' · Precomputed'}
@@ -312,6 +316,7 @@ function Printed({
         </>
       )}
       {credit && <p className="mt-[8px]">Images: {credit}</p>}
-    </div>
+    </div>,
+    document.body,
   )
 }

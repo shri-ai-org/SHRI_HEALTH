@@ -18,7 +18,7 @@ import type { Patient } from '@/data/kit'
 
 import { usePatientImagingReports, type ImagingReportRow } from '../../../shri-health/results'
 import { formatClinicDateTime } from '../../../shri-health/format'
-import { KIND_TITLE, modalityName, shownAnalysis, useAnalysedScans } from '../../../shri-health/scanAi'
+import { KIND_TITLE, shownAnalysis, useAnalysedScans } from '../../../shri-health/scanAi'
 import { ILLUSTRATIVE, canView, illustrativeSeries, loadImages, type LoadedImage } from '../logic/imagingImages'
 import { recordPath } from '../logic/record'
 import { useImaging } from '../state/imaging'
@@ -137,7 +137,7 @@ export function ImagingOverviewCard({ patient: p, className }: { patient: Patien
               <p className="mt-[8px] flex flex-wrap items-center gap-[8px] text-[13px] text-sh-text-2">
                 <StatusChip word="AI analysis" tone="warn" />
                 <span>
-                  {KIND_TITLE[analysis.kind]} · {modalityName(scan.study.modalities)} · research use only
+                  {KIND_TITLE[analysis.kind]} · research use only
                 </span>
               </p>
             </div>
@@ -180,7 +180,7 @@ export function ImagingOverviewCard({ patient: p, className }: { patient: Patien
             ) : (
               <p className="mt-[10px] text-[14px] text-sh-text-2">No impression has been written yet.</p>
             )}
-            {!canView(report) && <p className="mt-[10px] text-[13px] text-sh-text-2">No image is attached to this report.</p>}
+            {!scan && !canView(report) && <p className="mt-[10px] text-[13px] text-sh-text-2">No image is attached to this report.</p>}
           </div>
         </div>
       )}

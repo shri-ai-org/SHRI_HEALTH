@@ -23,6 +23,8 @@ const CT_WINDOWS: { key: string; label: string; window: Window }[] = [
   { key: 'bone', label: 'Bone', window: { center: 500, width: 3000 } },
 ]
 
+export const OUTLINE_CAUTION = "The AI outline can include small areas that aren't the finding and miss some that are: check it against the scan."
+
 type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; images: ScanImages }
 
 export function ScanSlices({
@@ -162,6 +164,7 @@ export function ScanSlices({
               </label>
             )}
           </div>
+          {outline && outlineOn && <p className="text-[13px] text-sh-text-2">{OUTLINE_CAUTION}</p>}
         </>
       )}
     </div>
