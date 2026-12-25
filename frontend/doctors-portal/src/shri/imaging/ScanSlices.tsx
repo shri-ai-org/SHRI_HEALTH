@@ -32,7 +32,7 @@ export const OUTLINE_CAUTION = "The AI outline can include small areas that aren
 const SCAN_CAUTIONS: Record<string, string> = {
   // Lorraine Harrington's 2021 head CT: 32.5 mL of the 37.55 mL is one clot, the rest small separate spots.
   '2.25.94754453985907733050745137262999769556':
-    'In this result, about 5 of the 37.55 mL are small separate spots away from the main clot. The ones at the front look like normal brain, not blood.',
+    'In this result, about 5 of the 37.5 mL are small separate spots away from the main clot. The ones at the front look like normal brain, not blood.',
 }
 
 export function outlineCaution(studyUid: string): string {
