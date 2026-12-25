@@ -1,0 +1,252 @@
+// SHRI_HEALTH data layer: the AI analysis page of one scan (D132, D133, D137).
+//   studies     ⇐ listPatientImagingStudies, then listImagingAnalyses for each: only a study with an
+//                 analysis has an AI page
+//   slices      ⇐ the DICOMweb proxy of that one study (search, series, metadata, one frame at a time),
+//                 so every read passes the API's chart check and is audited
+//   acknowledge ⇐ acknowledgeImagingAnalysis: the research-use notice (D133 rule 1)
+// The findings card is the server's fixed template, shown as sent. A role, clinic or server without
+// the feature gets an empty list, and the Overview's card then works as it did before.
+
+import { useEffect, useState } from 'react'
+
+import { API_BASE, ApiError, newIdempotencyKey } from '../../src/api/client'
+import { acknowledgeImagingAnalysis, listImagingAnalyses } from '../../src/api/generated/endpoints/ai/ai'
+import {
+  getImagingStudy,
+  listPatientImagingStudies,
+  retrieveDicomwebSeriesMetadata,
+  searchDicomwebSeries,
+  searchDicomwebStudies,
+} from '../../src/api/generated/endpoints/imaging/imaging'
+import type { ImagingAnalysis, ImagingAnalysisKind, ImagingStudy } from '../../src/api/generated/model'
+
+/** Off unless the build sets VITE_FEATURE_SCAN_AI=on. */
+export function scanAiOn(env: Record<string, unknown> = import.meta.env): boolean {
+  return env.VITE_FEATURE_SCAN_AI === 'on'
+}
+
+export type ScanStudy = ImagingStudy
+
+export interface AnalysedScan {
+  study: ScanStudy
+  /** Newest first. */
+  analyses: ImagingAnalysis[]
+}
+
+/** The page's title: from the stored analysis, never from the picture. */
+export const KIND_TITLE: Record<ImagingAnalysisKind, string> = {
+  bleed: 'Brain bleed on CT',
+  perfusion: 'Brain perfusion on CT',
+  ischemic: 'Stroke on MRI',
+}
+
+export function modalityName(modalities: readonly string[]): string {
+  if (modalities.includes('MR')) return 'MRI'
+  if (modalities.includes('CT')) return 'CT'
+  return modalities.join(', ') || 'Scan'
+}
+
+/** The analysis the page shows: the newest finished one, otherwise the newest of any status. */
+export function shownAnalysis(analyses: readonly ImagingAnalysis[]): ImagingAnalysis | undefined {
+  return analyses.find((a) => a.status === 'succeeded') ?? analyses[0]
+}
+
+/** No AI here: the switch is off, the role may not read it, or the server has no model. */
+function unavailableHere(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return false
+  return e.status === 403 || e.status === 404 || e.status === 503 || e.code === 'feature-disabled'
+}
+
+export async function loadAnalysedScans(patientId: string): Promise<AnalysedScan[]> {
+  try {
+    const res = await listPatientImagingStudies(patientId, { limit: 50 })
+    if (res.status !== 200) return []
+    const found = await Promise.all(
+      res.data.items
+        .filter((s) => s.status !== 'entered-in-error')
+        .map(async (summary) => {
+          const list = await listImagingAnalyses({ imagingStudyId: summary.id, limit: 25 })
+          const analyses = list.status === 200 ? [...list.data.items].sort((a, b) => b.requestedAt.localeCompare(a.requestedAt)) : []
+          if (analyses.length === 0) return undefined
+          // The full study has the UID the images are read by, and the credit (D131).
+          const read = await getImagingStudy(summary.id)
+          return read.status === 200 ? { study: read.data, analyses } : undefined
+        }),
+    )
+    return found.filter((s) => s !== undefined).sort((a, b) => (b.study.startedAt ?? '').localeCompare(a.study.startedAt ?? ''))
+  } catch (e) {
+    if (unavailableHere(e)) return []
+    throw e
+  }
+}
+
+export type ScansRead = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; scans: AnalysedScan[] }
+
+export function useAnalysedScans(patientId: string, on: boolean = scanAiOn()): [ScansRead, (a: ImagingAnalysis) => void] {
+  const [read, setRead] = useState<ScansRead>(on ? { state: 'loading' } : { state: 'ready', scans: [] })
+  useEffect(() => {
+    if (!on) return
+    let live = true
+    setRead({ state: 'loading' })
+    loadAnalysedScans(patientId).then(
+      (scans) => live && setRead({ state: 'ready', scans }),
+      () => live && setRead({ state: 'failed' }),
+    )
+    return () => {
+      live = false
+    }
+  }, [patientId, on])
+  const replace = (next: ImagingAnalysis) =>
+    setRead((r) =>
+      r.state === 'ready' ? { ...r, scans: r.scans.map((s) => ({ ...s, analyses: s.analyses.map((a) => (a.id === next.id ? next : a)) })) } : r,
+    )
+  return [read, replace]
+}
+
+export async function acknowledgeScanAnalysis(imagingAnalysisId: string): Promise<ImagingAnalysis> {
+  const res = await acknowledgeImagingAnalysis(imagingAnalysisId, { 'Idempotency-Key': newIdempotencyKey() })
+  if (res.status !== 200) throw new Error('The acknowledgement could not be saved')
+  return res.data
+}
+
+// ---- Slices ---------------------------------------------------------------------------------
+
+export interface Slice {
+  sop: string
+  /** The frame to ask for, from 1 (an outline keeps every slice in one instance). */
+  frame: number
+  /** Position along the body, in mm; the outline is matched to the scan by it. */
+  z: number
+}
+
+export interface Series {
+  seriesUid: string
+  rows: number
+  columns: number
+  /** Row and column spacing in mm, for the right shape on screen. */
+  spacing: [number, number]
+  bits: 8 | 16
+  signed: boolean
+  slope: number
+  intercept: number
+  window?: { center: number; width: number }
+  /** Rows run left to right and columns front to back, so the patient's right is on the left. */
+  axial: boolean
+  slices: Slice[]
+}
+
+type Dataset = Record<string, { Value?: unknown[] } | undefined>
+
+const values = (d: Dataset | undefined, tag: string): unknown[] => d?.[tag]?.Value ?? []
+const text = (d: Dataset, tag: string) => String(values(d, tag)[0] ?? '')
+const num = (d: Dataset, tag: string, fallback: number) => {
+  const n = Number(values(d, tag)[0])
+  return Number.isFinite(n) && values(d, tag).length > 0 ? n : fallback
+}
+const item = (d: Dataset | undefined, tag: string) => values(d, tag)[0] as Dataset | undefined
+
+/** The series as the viewer needs it, from its DICOMweb metadata, slices ordered by position. */
+export function readSeries(seriesUid: string, instances: Dataset[]): Series {
+  const first = instances[0]
+  if (!first) throw new Error('The series has no images')
+  const slices: Slice[] = []
+  for (const d of instances) {
+    const sop = text(d, '00080018')
+    const perFrame = values(d, '52009230') as Dataset[]
+    if (perFrame.length > 0) {
+      perFrame.forEach((f, i) => slices.push({ sop, frame: i + 1, z: Number(values(item(f, '00209113'), '00200032')[2] ?? i) }))
+    } else {
+      slices.push({ sop, frame: 1, z: Number(values(d, '00200032')[2] ?? num(d, '00200013', slices.length)) })
+    }
+  }
+  slices.sort((a, b) => b.z - a.z) // head first
+  const spacing = values(first, '00280030').map(Number)
+  const orientation = values(first, '00200037').map((v) => Math.round(Number(v)))
+  const center = num(first, '00281050', NaN)
+  const width = num(first, '00281051', NaN)
+  return {
+    seriesUid,
+    rows: num(first, '00280010', 0),
+    columns: num(first, '00280011', 0),
+    spacing: spacing.length === 2 ? [spacing[0]!, spacing[1]!] : [1, 1],
+    bits: num(first, '00280100', 16) === 8 ? 8 : 16,
+    signed: num(first, '00280103', 0) === 1,
+    slope: num(first, '00281053', 1),
+    intercept: num(first, '00281052', 0),
+    ...(Number.isFinite(center) && Number.isFinite(width) ? { window: { center, width } } : {}),
+    axial: orientation.join(',') === '1,0,0,0,1,0',
+    slices,
+  }
+}
+
+export interface ScanImages {
+  image: Series
+  /** The AI's outline, in its own series; absent when the result has none. */
+  outline?: Series
+}
+
+async function metadata(studyId: string, studyUid: string, seriesUid: string): Promise<Series> {
+  const res = await retrieveDicomwebSeriesMetadata(studyId, studyUid, seriesUid)
+  if (res.status !== 200) throw new Error('The scan could not be read')
+  return readSeries(seriesUid, res.data as unknown as Dataset[])
+}
+
+/** The scan's series (the one with most images) and, when asked for, the outline's. */
+export async function loadScanImages(study: ScanStudy, overlaySeriesUid?: string): Promise<ScanImages> {
+  // Opening the study first: the API records the viewing before any image is sent (D132).
+  await searchDicomwebStudies(study.id)
+  const res = await searchDicomwebSeries(study.id, study.studyInstanceUid)
+  if (res.status !== 200) throw new Error('The scan could not be read')
+  const series = (res.data as unknown as Dataset[])
+    .map((d) => ({ uid: text(d, '0020000E'), count: num(d, '00201209', 0), modality: text(d, '00080060') }))
+    .filter((s) => s.uid && s.uid !== overlaySeriesUid && s.modality !== 'SEG')
+    .sort((a, b) => b.count - a.count)[0]
+  if (!series) throw new Error('The scan has no images')
+  const image = await metadata(study.id, study.studyInstanceUid, series.uid)
+  const outline = overlaySeriesUid ? await metadata(study.id, study.studyInstanceUid, overlaySeriesUid) : undefined
+  return { image, ...(outline ? { outline } : {}) }
+}
+
+/** The bytes of one frame, from the `multipart/related` answer. */
+export function framePixels(body: Uint8Array, length: number): Uint8Array {
+  for (let i = 0; i + 3 < body.length; i++) {
+    if (body[i] === 13 && body[i + 1] === 10 && body[i + 2] === 13 && body[i + 3] === 10) {
+      if (body.length < i + 4 + length) break
+      return body.slice(i + 4, i + 4 + length)
+    }
+  }
+  throw new Error('The image could not be read')
+}
+
+export async function loadFrame(study: ScanStudy, series: Series, slice: Slice): Promise<Uint8Array> {
+  const path = `/imaging-studies/${study.id}/dicomweb/studies/${study.studyInstanceUid}/series/${series.seriesUid}/instances/${slice.sop}/frames/${slice.frame}`
+  const res = await fetch(`${API_BASE}${path}`, {
+    credentials: 'same-origin',
+    headers: { Accept: 'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.1' },
+  })
+  if (!res.ok) throw new Error('The image could not be read')
+  return framePixels(new Uint8Array(await res.arrayBuffer()), series.rows * series.columns * (series.bits / 8))
+}
+
+export interface Window {
+  center: number
+  width: number
+}
+
+/** Grey pixels (RGBA) for one slice in a window, with the outline painted over it. */
+export function paint(series: Series, pixels: Uint8Array, window: Window, outline?: Uint8Array): Uint8ClampedArray {
+  const size = series.rows * series.columns
+  const out = new Uint8ClampedArray(size * 4)
+  const view = new DataView(pixels.buffer, pixels.byteOffset, pixels.byteLength)
+  const low = window.center - window.width / 2
+  for (let i = 0; i < size; i++) {
+    const raw = series.bits === 8 ? view.getUint8(i) : series.signed ? view.getInt16(i * 2, true) : view.getUint16(i * 2, true)
+    const grey = ((raw * series.slope + series.intercept - low) / window.width) * 255
+    const marked = outline !== undefined && outline[i]! > 0
+    out[i * 4] = marked ? grey * 0.45 + 140 : grey
+    out[i * 4 + 1] = marked ? grey * 0.45 + 30 : grey
+    out[i * 4 + 2] = marked ? grey * 0.45 + 30 : grey
+    out[i * 4 + 3] = 255
+  }
+  return out
+}

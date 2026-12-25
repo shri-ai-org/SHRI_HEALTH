@@ -18,9 +18,11 @@ import type { Patient } from '@/data/kit'
 
 import { usePatientImagingReports, type ImagingReportRow } from '../../../shri-health/results'
 import { formatClinicDateTime } from '../../../shri-health/format'
+import { KIND_TITLE, modalityName, shownAnalysis, useAnalysedScans } from '../../../shri-health/scanAi'
 import { ILLUSTRATIVE, canView, illustrativeSeries, loadImages, type LoadedImage } from '../logic/imagingImages'
 import { recordPath } from '../logic/record'
 import { useImaging } from '../state/imaging'
+import { ScanSlices } from '../imaging/ScanSlices'
 import { Workstation } from '../imaging/viewer/Workstation'
 import { Dialog } from '../ui/Dialog'
 import { Pill, Skeleton } from '../ui/primitives'
@@ -74,8 +76,18 @@ function useReportImages(report: ImagingReportRow | undefined): [Load, () => voi
 export function ImagingOverviewCard({ patient: p, className }: { patient: Patient; className?: string }) {
   const navigate = useNavigate()
   const imaging = usePatientImagingReports(p.id)
-  // The latest report with an image; otherwise the latest report.
-  const report = imaging.items.find(canView) ?? imaging.items[0]
+  // Scans with an AI analysis (none while the feature is off): the card opens on one by default.
+  const [scans] = useAnalysedScans(p.id)
+  const analysed = scans.state === 'ready' ? scans.scans : []
+  const [picked, setPicked] = useState<string>()
+  // The one picked; else the report of an analysed scan; else the latest with an image; else the latest.
+  const report =
+    imaging.items.find((r) => r.id === picked) ??
+    imaging.items.find((r) => analysed.some((s) => s.study.reportId === r.id)) ??
+    imaging.items.find(canView) ??
+    imaging.items[0]
+  const scan = analysed.find((s) => s.study.reportId === report?.id)
+  const analysis = scan && shownAnalysis(scan.analyses)
   const [load, onImageError] = useReportImages(report)
   const [open, setOpen] = useState(false)
 
@@ -94,7 +106,42 @@ export function ImagingOverviewCard({ patient: p, className }: { patient: Patien
       ) : (
         // The mock's report viewer: the image big on top, then the study, its type, who and when, and the impression.
         <div className="flex flex-col gap-[12px]">
-          {canView(report) ? (
+          {analysed.length > 0 && imaging.items.length > 1 && (
+            <label className="flex items-center gap-[8px] text-[13px] text-sh-text-2">
+              Scan
+              <select
+                value={report.id}
+                onChange={(e) => setPicked(e.target.value)}
+                className="min-w-0 flex-1 rounded-[10px] border border-sh-line bg-sh-card px-[10px] py-[6px] text-[13px] text-sh-text"
+              >
+                {imaging.items.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} · {when(r.studiedAt)}
+                    {analysed.some((s) => s.study.reportId === r.id) ? ' · AI analysis' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {scan && analysis ? (
+            <div>
+              {/* This scan's own picture, never another's: the click opens its analysis. */}
+              <button
+                type="button"
+                onClick={() => navigate(`/radiology/study/${scan.study.id}/view?patient=${p.id}&ai=1`)}
+                aria-label={`Open the AI analysis of ${report.name}`}
+                className="block w-full rounded-[16px] outline-offset-2 transition-shadow duration-150 hover:shadow-[0_0_0_3px_var(--accent)] focus-visible:outline-2 focus-visible:outline-sh-accent"
+              >
+                <ScanSlices key={scan.study.id} study={scan.study} compact />
+              </button>
+              <p className="mt-[8px] flex flex-wrap items-center gap-[8px] text-[13px] text-sh-text-2">
+                <StatusChip word="AI analysis" tone="warn" />
+                <span>
+                  {KIND_TITLE[analysis.kind]} · {modalityName(scan.study.modalities)} · research use only
+                </span>
+              </p>
+            </div>
+          ) : canView(report) ? (
             <div>
               {load.state === 'ready' ? (
                 <button
