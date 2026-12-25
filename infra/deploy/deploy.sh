@@ -884,6 +884,8 @@ host_nginx() {
 # ends at /dicomweb/...), nor does any page's query string through the Referer (the viewer's page
 # URL names studies). The capture names are prefixed: map captures are global variables.
 map $uri $shri_log_uri {
+    # D96: the public pre-registration form's practice link code is a secret; never logged.
+    "~^(?<shri_log_pre>.*/portal/practices)/[^/]+(?<shri_log_post>.*)$" "${shri_log_pre}/...${shri_log_post}";
     "~^(?<shri_log_keep>.*/dicomweb)/" "${shri_log_keep}/...";
     default $uri;
 }
