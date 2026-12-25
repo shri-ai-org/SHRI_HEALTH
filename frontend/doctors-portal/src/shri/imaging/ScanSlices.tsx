@@ -8,9 +8,12 @@ import { useEffect, useRef, useState } from 'react'
 
 import {
   loadFrame,
+  largestOutlineSlice,
   loadScanImages,
   paint,
   type ScanImages,
+  type Series,
+  type Slice,
   type ScanStudy,
   type Window,
 } from '../../../shri-health/scanAi'
@@ -24,6 +27,18 @@ const CT_WINDOWS: { key: string; label: string; window: Window }[] = [
 ]
 
 export const OUTLINE_CAUTION = "The AI outline can include small areas that aren't the finding and miss some that are: check it against the scan."
+
+/** What we saw on a seeded scan's outline, by its study UID. Belongs with the result once it has a field. */
+const SCAN_CAUTIONS: Record<string, string> = {
+  // Lorraine Harrington's 2021 head CT: 32.5 mL of the 37.55 mL is one clot, the rest small separate spots.
+  '2.25.94754453985907733050745137262999769556':
+    'In this result, about 5 of the 37.55 mL are small separate spots away from the main clot. The ones at the front look like normal brain, not blood.',
+}
+
+export function outlineCaution(studyUid: string): string {
+  const seen = SCAN_CAUTIONS[studyUid]
+  return seen ? `${seen} ${OUTLINE_CAUTION}` : OUTLINE_CAUTION
+}
 
 type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; images: ScanImages }
 
@@ -47,21 +62,31 @@ export function ScanSlices({
   const [failedSlice, setFailedSlice] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const frames = useRef(new Map<string, Promise<Uint8Array>>())
+  const cachedFrame = (series: Series, s: Slice) => {
+    const key = `${series.seriesUid}/${s.sop}/${s.frame}`
+    let found = frames.current.get(key)
+    if (!found) {
+      found = loadFrame(study, series, s)
+      frames.current.set(key, found)
+      found.catch(() => frames.current.delete(key))
+    }
+    return found
+  }
 
   useEffect(() => {
     let live = true
     frames.current = new Map()
     setLoad({ state: 'loading' })
     setIndex(undefined)
-    loadScanImages(study, compact ? undefined : overlaySeriesUid).then(
-      (images) => {
+    loadScanImages(study, compact ? undefined : overlaySeriesUid)
+      .then(async (images) => {
+        // With the outline shown, open on the slice where it is largest; without it, in the middle.
+        const open = await largestOutlineSlice(images.image, images.outline, (series, slice) => cachedFrame(series, slice))
         if (!live) return
-        // Open where the outline is: the middle of the slices it has, else the middle of the scan.
-        setIndex(Math.floor(images.image.slices.length / 2))
+        setIndex(open)
         setLoad({ state: 'ready', images })
-      },
-      () => live && setLoad({ state: 'failed' }),
-    )
+      })
+      .catch(() => live && setLoad({ state: 'failed' }))
     return () => {
       live = false
     }
@@ -76,18 +101,8 @@ export function ScanSlices({
     const slice = image.slices[index]
     if (!slice) return
     let live = true
-    const frame = (series: typeof image, s: typeof slice) => {
-      const key = `${series.seriesUid}/${s.sop}/${s.frame}`
-      let found = frames.current.get(key)
-      if (!found) {
-        found = loadFrame(study, series, s)
-        frames.current.set(key, found)
-        found.catch(() => frames.current.delete(key))
-      }
-      return found
-    }
     const over = outline && outlineOn ? outline.slices.find((s) => Math.abs(s.z - slice.z) < 0.5) : undefined
-    Promise.all([frame(image, slice), over && outline ? frame(outline, over) : Promise.resolve(undefined)]).then(
+    Promise.all([cachedFrame(image, slice), over && outline ? cachedFrame(outline, over) : Promise.resolve(undefined)]).then(
       ([pixels, mask]) => {
         const ctx = canvas.current?.getContext('2d')
         if (!live || !canvas.current || !ctx) return
@@ -164,7 +179,7 @@ export function ScanSlices({
               </label>
             )}
           </div>
-          {outline && outlineOn && <p className="text-[13px] text-sh-text-2">{OUTLINE_CAUTION}</p>}
+          {outline && outlineOn && <p className="text-[13px] text-sh-text-2">{outlineCaution(study.studyInstanceUid)}</p>}
         </>
       )}
     </div>

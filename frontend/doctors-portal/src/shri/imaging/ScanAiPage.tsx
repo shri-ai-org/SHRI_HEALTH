@@ -31,7 +31,7 @@ import { ScreenFrame } from '../app/ScreenFrame'
 import { recordPath } from '../logic/record'
 import { EmptyState } from '../ui/EmptyState'
 import { Card, Pill, PillTag, Skeleton } from '../ui/primitives'
-import { OUTLINE_CAUTION, ScanSlices } from './ScanSlices'
+import { outlineCaution, ScanSlices } from './ScanSlices'
 
 const NOTICE = 'Research use only, not for diagnosis.'
 const APART = "The title comes from the analysis stored for this scan: each model only looks for what it was trained on, and doesn't decide between stroke and tumor."
@@ -174,6 +174,7 @@ function Analysis({
         slice={slice}
         report={report ? (report.impression ?? report.text) : undefined}
         credit={study.attribution ? `${study.attribution.text} (${study.attribution.license})` : undefined}
+        caution={outlineCaution(study.studyInstanceUid)}
       />
     </ScreenFrame>
   )
@@ -264,6 +265,7 @@ function Printed({
   slice,
   report,
   credit,
+  caution,
 }: {
   patientName: string
   title: string
@@ -272,6 +274,7 @@ function Printed({
   slice?: { url: string; number: number; of: number }
   report?: string
   credit?: string
+  caution: string
 }) {
   const card = a.status === 'succeeded' && a.acknowledgedAt ? a.findingsCard : undefined
   // Outside the app's own tree, so that nothing else is on the printed page.
@@ -300,7 +303,7 @@ function Printed({
           {card.limits.map((t) => (
             <p key={t}>May miss: {t}</p>
           ))}
-          {a.overlaySeriesUid && <p>{OUTLINE_CAUTION}</p>}
+          {a.overlaySeriesUid && <p>{caution}</p>}
           <p>
             {a.model ? `${a.model.name} ${a.model.version}` : 'Model not recorded'}
             {a.precomputed && ' · Precomputed'}

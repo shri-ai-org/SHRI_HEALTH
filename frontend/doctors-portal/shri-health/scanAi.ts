@@ -228,6 +228,33 @@ export async function loadFrame(study: ScanStudy, series: Series, slice: Slice):
   return framePixels(new Uint8Array(await res.arrayBuffer()), series.rows * series.columns * (series.bits / 8))
 }
 
+/**
+ * The image slice to open on: where the outline covers most. The middle of the scan when there is no
+ * outline, it marks nothing, or it can't be read.
+ */
+export async function largestOutlineSlice(
+  image: Series,
+  outline: Series | undefined,
+  load: (series: Series, slice: Slice) => Promise<Uint8Array>,
+): Promise<number> {
+  const middle = Math.floor(image.slices.length / 2)
+  if (!outline) return middle
+  const areas: number[] = []
+  try {
+    // A few at a time: an outline has a frame for every slice it touches.
+    for (let i = 0; i < outline.slices.length; i += 8) {
+      const frames = await Promise.all(outline.slices.slice(i, i + 8).map((s) => load(outline, s)))
+      areas.push(...frames.map((f) => f.reduce((n, v) => n + (v > 0 ? 1 : 0), 0)))
+    }
+  } catch {
+    return middle
+  }
+  const most = areas.reduce((best, area, i) => (area > areas[best]! ? i : best), 0)
+  if (!areas[most]) return middle
+  const found = image.slices.findIndex((s) => Math.abs(s.z - outline.slices[most]!.z) < 0.5)
+  return found < 0 ? middle : found
+}
+
 export interface Window {
   center: number
   width: number

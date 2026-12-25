@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ImagingAnalysis } from '../../src/api/generated/model'
-import { framePixels, paint, readSeries, scanAiOn, shownAnalysis, type Series } from './scanAi'
+import { framePixels, largestOutlineSlice, paint, readSeries, scanAiOn, shownAnalysis, type Series } from './scanAi'
 
 const tag = (...Value: unknown[]) => ({ Value })
 const instance = (sop: string, z: number) => ({
@@ -57,5 +57,15 @@ describe('the scan AI page', () => {
     expect(shownAnalysis([a('2', 'failed'), a('1', 'succeeded')])?.id).toBe('1')
     expect(shownAnalysis([a('2', 'failed')])?.id).toBe('2')
     expect(shownAnalysis([])).toBeUndefined()
+  })
+
+  it('opens on the slice with the largest outline, in the middle without one', async () => {
+    const image = readSeries('1.2', [instance('a', 1), instance('b', 2), instance('c', 3), instance('d', 4), instance('e', 5)])
+    const outline = readSeries('1.3', [instance('p', 2), instance('q', 4)])
+    const masks: Record<string, Uint8Array> = { p: Uint8Array.of(1, 1, 1, 0), q: Uint8Array.of(1, 0, 0, 0) }
+    const load = async (_: Series, s: { sop: string }) => masks[s.sop]!
+    expect(await largestOutlineSlice(image, outline, load)).toBe(3) // head first: z 5,4,3,2,1
+    expect(await largestOutlineSlice(image, undefined, load)).toBe(2)
+    expect(await largestOutlineSlice(image, outline, () => Promise.reject(new Error('no')))).toBe(2)
   })
 })
