@@ -10,6 +10,7 @@ import {
   joinVideoVisit,
   startVideoVisit,
 } from '../../src/api/generated/endpoints/scheduling/scheduling'
+import { recordConsent } from '../../src/api/generated/endpoints/patients/patients'
 import type { VideoVisit, VideoVisitJoin } from '../../src/api/generated/model'
 
 /** A started video visit, with the version that ending it needs (If-Match). */
@@ -48,6 +49,20 @@ async function attempt<T>(run: () => Promise<T>): Promise<VideoResult<T>> {
   } catch (error) {
     return { ok: false, ...videoRefusal(error) }
   }
+}
+
+/**
+ * The patient agrees aloud to care by video: the clinician records it (recordConsent, kind
+ * `telehealth`, verbal, now), so a start refused with `consent-required` can go ahead.
+ */
+export function recordTelehealthConsent(patientId: string, now: Date = new Date()): Promise<VideoResult<void>> {
+  return attempt(async () => {
+    await recordConsent(
+      patientId,
+      { kind: 'telehealth', decision: 'permit', signatureMethod: 'verbal', signedAt: now.toISOString() },
+      { 'Idempotency-Key': newIdempotencyKey() },
+    )
+  })
 }
 
 /** Start the appointment's video visit, or pick up the one already started (the API answers both). */

@@ -85,8 +85,9 @@ NO_ROLE_ACCESS = {"consumed_logout_token"}
 #: Clinic tables no service role may read or write, under the usual clinic policy: only their
 #: owner's SECURITY DEFINER functions do. work_item_reply (0039): the portal's and the staff's
 #: message functions, so neither side can write as the other. fhir_client (#554, migration
-#: 0041): lookup_fhir_client(), for shri_fhir_reader's token check.
-DEFINER_ONLY = {"fhir_client", "work_item_reply"}
+#: 0041): lookup_fhir_client(), for shri_fhir_reader's token check. portal_record_export (0053):
+#: the portal's export function, portal_file() and the maintenance job's export purge.
+DEFINER_ONLY = {"fhir_client", "portal_record_export", "work_item_reply"}
 #: shri_app privileges that replace the defaults below. pre_registration (D96, A51): rows come
 #: only from admin.submit_pre_registration() (shri_public, migration 0009); the front desk
 #: reads the queue and records its decision, nothing else.
@@ -905,9 +906,11 @@ def fhir_lookup_denied_sql() -> str:
 -- facade (and anyone who takes it over) cannot use it to learn which: the client gets the
 -- same 404 either way (D22). Restricted: a security event (access denied). Not found: an
 -- ordinary failed read, so the compliance officer's security log holds only restricted hits.
+-- Every name in the body is schema-qualified, so search_path is pinned to pg_catalog, pg_temp
+-- like every definer function (migration 0051; 0006 created it with pg_catalog, clinical, audit).
 CREATE FUNCTION audit.record_fhir_lookup_denied(p_resource_type text, p_resource_id uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER
-SET search_path = pg_catalog, clinical, audit AS $$
+SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   v_tenant uuid := NULLIF(current_setting('app.current_tenant_id', true), '')::uuid;
   v_user uuid := NULLIF(current_setting('app.current_user_id', true), '')::uuid;

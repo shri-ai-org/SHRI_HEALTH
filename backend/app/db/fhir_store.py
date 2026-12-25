@@ -1862,7 +1862,10 @@ class SqlFhirStore:
         return await _written(db, consent)
 
     # ------------------------------------------------------------------------- Encounter
-    async def create_encounter(self, db: AsyncSession, data: EncounterIn) -> Written:
+    async def create_encounter(self, db: AsyncSession, data: EncounterIn, *,
+                               _seed_id: uuid.UUID | None = None) -> Written:
+        """``_seed_id``: the demo seed's fixed ID for a visit without a booking, so a rerun
+        finds it (#694); no other caller passes one."""
         await _not_merged(db, data.patient_id)
         start = data.started_at or await _db_now(db)
         enc = Encounter(status=data.status, class_=data.class_code,
@@ -1871,6 +1874,8 @@ class SqlFhirStore:
                         service_provider_organization_id=data.service_provider_organization_id,
                         ext_self_pay=data.self_pay,
                         ext_place_of_service_code=data.place_of_service_code)
+        if _seed_id is not None:
+            enc.id = _seed_id
         db.add(await _new(db, enc))
         await db.flush()
         db.add(EncounterStatusHistory(encounter_id=enc.id, status=data.status,

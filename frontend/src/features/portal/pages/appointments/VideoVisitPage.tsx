@@ -1,5 +1,5 @@
 import { Clock, LogOut, Video } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { PortalAppointment, VideoVisitJoin } from '../../../../api/generated/model'
 import { Alert, Button, formatTime } from '../../../../design-system'
 import { cn } from '../../../../design-system/lib/cn'
@@ -7,9 +7,10 @@ import { usePortalApi } from '../../api/portalApi'
 import { useResource } from '../../api/useResource'
 import { Link } from '../../router'
 import { AsyncPanel, Card, formatLongDay, PageHeader } from '../../ui'
+import { cameraChanged, FALLBACK_START, POOR_GRACE_MS, qualityChanged, shouldSwitchOff, switchedOff } from '../../audioOnly'
 import { QUALITY_HINT, QUALITY_LABEL, useConnectionQuality, type ConnectionQuality } from '../../connectionQuality'
 import { useVideoJoin } from '../../useVideoJoin'
-import { joinWindow, REFUSAL_TEXT } from '../../videoVisit'
+import { isJoinableVideoVisit, REFUSAL_TEXT, videoJoinWindow } from '../../videoVisit'
 import { loadPortalJitsi, patientRoomOptions, type PortalJitsiApi } from '../../videoRoom'
 
 /*
@@ -34,8 +35,8 @@ export function VideoVisitPage({ appointmentId }: { appointmentId: string }) {
 function VideoVisit({ appointment: a }: { appointment: PortalAppointment }) {
   const api = usePortalApi()
   const [now, setNow] = useState(() => new Date())
-  const win = joinWindow(a.startAt, now)
-  const usable = a.telehealth && a.status === 'booked'
+  const win = videoJoinWindow(a, now)
+  const usable = isJoinableVideoVisit(a)
   // Before the window opens, look again each 30 s so Join appears on time without a reload.
   useEffect(() => {
     if (win.open || !usable) return
@@ -118,6 +119,19 @@ function CallFrame({ join, onLeave }: { join: VideoVisitJoin; onLeave: () => voi
     leaveRef.current = onLeave
   })
   const { quality, reportFailure } = useConnectionQuality()
+  const roomRef = useRef<PortalJitsiApi | null>(null)
+  // The camera is only touched once the patient is in the room, never on Jitsi's pre-join screen.
+  const [joined, setJoined] = useState(false)
+  const [camera, setCamera] = useState(FALLBACK_START)
+  const [seenQuality, setSeenQuality] = useState(quality)
+  if (seenQuality !== quality) {
+    setSeenQuality(quality)
+    setCamera((c) => qualityChanged(c, quality))
+  }
+  const qualityRef = useRef(quality)
+  useEffect(() => {
+    qualityRef.current = quality
+  }, [quality])
 
   useEffect(() => {
     let live = true
@@ -126,32 +140,114 @@ function CallFrame({ join, onLeave }: { join: VideoVisitJoin; onLeave: () => voi
       .then((Jitsi) => {
         if (!live || !host.current) return
         room = new Jitsi(join.domain, patientRoomOptions(join.roomName, join.token, host.current))
+        roomRef.current = room
         room.addListener('readyToClose', () => leaveRef.current())
         // The call's own trouble signals: the media connection failed, or the device slept.
         room.addListener('peerConnectionFailure', () => reportFailure())
         room.addListener('suspendDetected', () => reportFailure())
+        room.addListener('videoConferenceJoined', () => live && setJoined(true))
+        room.addListener('videoMuteStatusChanged', (e) => {
+          if (live) setCamera((c) => cameraChanged(c, !(e as { muted?: boolean } | undefined)?.muted, qualityRef.current))
+        })
       })
       .catch((e: unknown) => live && setFailed(e instanceof Error ? e.message : 'The video service could not be reached.'))
     return () => {
       live = false
+      roomRef.current = null
       room?.dispose()
     }
   }, [join.domain, join.roomName, join.token, reportFailure])
 
+  // Audio-only fallback: Poor for POOR_GRACE_MS turns the patient's camera off (asking the call first,
+  // so a camera that is already off is never toggled on).
+  const switchOff = joined && shouldSwitchOff(camera, quality)
+  useEffect(() => {
+    if (!switchOff) return
+    let live = true
+    const t = setTimeout(() => {
+      const room = roomRef.current
+      void room?.isVideoMuted().then((muted) => {
+        if (!live || roomRef.current !== room) return
+        if (muted) return setCamera((c) => cameraChanged(c, false, 'poor'))
+        room?.executeCommand('toggleVideo')
+        setCamera(switchedOff)
+      })
+    }, POOR_GRACE_MS)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [switchOff])
+
+  const cameraOn = () => {
+    const room = roomRef.current
+    void room?.isVideoMuted().then((muted) => {
+      if (muted && roomRef.current === room) room?.executeCommand('toggleVideo')
+    })
+  }
+
   if (failed) return <Alert tone="critical" title={`${failed} Please try again in a moment.`} />
+  return <FullScreen quality={quality} camera={camera} cameraOn={cameraOn} onLeave={onLeave} host={host} />
+}
+
+/*
+ * The call fills the whole screen on phones and desktops (QA 23 Dec): the room on top, one bar at
+ * the bottom with the quality dot and Leave, and the audio-only notice above them, so Leave never
+ * moves. Above the portal header and menus (z-40), below dialogs (z-50) so the session warning still
+ * shows. The page behind doesn't scroll while the call is open.
+ */
+function FullScreen({
+  quality,
+  camera,
+  cameraOn,
+  onLeave,
+  host,
+}: {
+  quality: ConnectionQuality
+  camera: { autoOff: boolean }
+  cameraOn: () => void
+  onLeave: () => void
+  host: RefObject<HTMLDivElement | null>
+}) {
+  const self = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const before = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    self.current?.focus()
+    return () => {
+      document.body.style.overflow = before
+    }
+  }, [])
   return (
-    <section aria-label="Video visit" className="flex flex-col gap-3">
-      <div ref={host} className="h-[min(78dvh,46rem)] min-h-[26rem] w-full overflow-hidden rounded-2xl bg-ink" />
-      <div className="flex items-center justify-between gap-3">
-        <QualityDot quality={quality} />
-        <Button variant="outline" icon={<LogOut aria-hidden="true" size={16} />} onClick={onLeave}>
-          Leave visit
-        </Button>
+    <section ref={self} tabIndex={-1} aria-label="Video visit" className="fixed inset-0 z-[45] flex flex-col bg-ink outline-none">
+      <div ref={host} className="min-h-0 w-full flex-1" />
+      <div className="flex flex-col gap-3 border-t border-border-soft bg-surface-1 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {camera.autoOff ? (
+          <Alert
+            tone="warning"
+            title="Your camera is off to keep the sound clear."
+            actions={
+              <Button variant="outline" icon={<Video aria-hidden="true" size={16} />} onClick={cameraOn}>
+                Turn camera on
+              </Button>
+            }
+          >
+            {quality === 'poor'
+              ? 'The connection is weak. Your doctor can still hear you.'
+              : 'Your camera is still off. Turn it on when you’re ready.'}
+          </Alert>
+        ) : (
+          <p role="status" aria-live="polite" className="text-sm text-ink-muted empty:hidden">
+            {QUALITY_HINT[quality]}
+          </p>
+        )}
+        <div className="flex items-center justify-between gap-3">
+          <QualityDot quality={quality} />
+          <Button variant="outline" icon={<LogOut aria-hidden="true" size={16} />} onClick={onLeave}>
+            Leave visit
+          </Button>
+        </div>
       </div>
-      {/* Below the row, so Leave never moves when the hint appears. */}
-      <p role="status" aria-live="polite" className="text-sm text-ink-muted empty:hidden">
-        {QUALITY_HINT[quality]}
-      </p>
     </section>
   )
 }

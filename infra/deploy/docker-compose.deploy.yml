@@ -16,6 +16,11 @@
 # Paths are written "../deploy/…": the same folder whether compose resolves them from
 # infra/compose or from here. Synthetic data only, on every host this runs on.
 
+# The video services' json logs are capped (dep's disk can't grow; Vimal, #743).
+x-video-logging: &video-logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
 services:
   keycloak-db:
     mem_limit: 128m
@@ -264,6 +269,7 @@ services:
         VITE_FEATURE_AI_ASSISTANT: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_AI_MORNING_BRIEF: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_AI_DIFFERENTIAL: ${SHRI_WEB_AI:-off}
+        VITE_FEATURE_AMBIENT_DRAFT: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_DEMO_SIGN_IN: ${SHRI_WEB_DEMO_SIGN_IN:-off}
         # The screens' password help (reset by email): "on" only with SHRI_DEMO=true (deploy.sh),
         # where Keycloak's mail goes to Mailpit; "off" everywhere else.
@@ -284,16 +290,31 @@ services:
         VITE_FEATURE_VISIT_WORKSPACE: ${SHRI_WEB_VISIT_WORKSPACE:-off}
         VITE_FEATURE_STROKE_FLOWSHEET: ${SHRI_WEB_STROKE_FLOWSHEET:-off}
         VITE_FEATURE_CONSULTATION_V2: ${SHRI_WEB_CONSULTATION_V2:-off}
+        VITE_FEATURE_PREVIOUS_NOTES: ${SHRI_WEB_PREVIOUS_NOTES:-off}
+        VITE_FEATURE_RESULTS_COMPARISON: ${SHRI_WEB_RESULTS_COMPARISON:-off}
+        VITE_FEATURE_ORDER_SETS: ${SHRI_WEB_ORDER_SETS:-off}
+        VITE_FEATURE_NURSE_COMMUNICATION: ${SHRI_WEB_NURSE_COMMUNICATION:-off}
+        VITE_FEATURE_PROCEDURE_NOTE: ${SHRI_WEB_PROCEDURE_NOTE:-off}
+        VITE_FEATURE_INLINE_DRAFTS: ${SHRI_WEB_INLINE_DRAFTS:-off}
+        VITE_FEATURE_PRE_REGISTRATION: ${SHRI_WEB_PRE_REGISTRATION:-off}
+        VITE_FEATURE_PORTAL_THEME: ${SHRI_WEB_PORTAL_THEME:-off}
+        VITE_FEATURE_PATIENT_VIDEO: ${SHRI_WEB_PATIENT_VIDEO:-off}
     # SHRI_BIND is 127.0.0.1 behind a shared host's Nginx (deploy.sh sets it from SHRI_PUBLIC_URL),
     # so only that host reaches us; 0.0.0.0 on a host of our own.
     ports: !override
       - "${SHRI_BIND:-0.0.0.0}:${SHRI_HTTPS_PORT:-443}:443"
+      # Jitsi's web client (video visits, D134): public with SHRI_VIDEO=true (127.0.0.1 behind a
+      # host's Nginx), otherwise a random loopback port nobody uses (deploy.sh SHRI_VIDEO_PUBLISH).
+      - "${SHRI_VIDEO_PUBLISH:-127.0.0.1:}:8443"
     environment:
       SHRI_HOSTNAME: ${SHRI_HOSTNAME:?}
       SHRI_HTTPS_PORT: ${SHRI_HTTPS_PORT:-443}
       SHRI_PUBLIC_PORT: ${SHRI_PUBLIC_PORT:-443}
       SHRI_HSTS: ${SHRI_HSTS:-max-age=31536000; includeSubDomains}
       SHRI_REAL_IP: ${SHRI_REAL_IP:-}
+      # The video origin the portal pages may load Jitsi's script and frame from (deploy.sh):
+      # a leading space and the origin with SHRI_VIDEO=true, empty otherwise.
+      SHRI_VIDEO_CSP: ${SHRI_VIDEO_CSP:-}
     volumes: !override
       - ../deploy/nginx:/etc/nginx/templates:ro
       - ${TLS_CERT_FILE:?}:/etc/nginx/certs/server.crt:ro
@@ -353,6 +374,71 @@ services:
     image: shri-health/api:${SHRI_RELEASE:?run through deploy.sh}
     profiles: ["tools"]
     networks: [default]
+
+  # Video visits (D134, W1): our own Jitsi and coturn, only with SHRI_VIDEO=true (deploy.sh adds
+  # the profile and reads the four secrets from OpenBao). Never the public meet.jit.si. The web
+  # client is reached only through our edge (nginx/video.conf.template), on SHRI_VIDEO_HOSTNAME or SHRI_VIDEO_PORT; media
+  # and TURN are published on the host, which the security group opens (test-server
+  # enable_video). TURN credentials are short-lived, made from the shared secret; room names are
+  # random and carry nothing about the patient.
+  jitsi-web:
+    ports: !reset []
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    logging: *video-logging
+    environment:
+      PUBLIC_URL: ${SHRI_VIDEO_PUBLIC_URL:-https://localhost:8443}
+      TURN_HOST: ${SHRI_VIDEO_TURN_HOST:-}  # empty with SHRI_VIDEO_TURN=false: no TURN offered
+      DISABLE_HTTPS: "1"  # our edge holds the certificate and proxies to port 80
+
+  jitsi-prosody:
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    logging: *video-logging
+    environment:
+      PUBLIC_URL: ${SHRI_VIDEO_PUBLIC_URL:-https://localhost:8443}
+      TURN_HOST: ${SHRI_VIDEO_TURN_HOST:-}  # empty with SHRI_VIDEO_TURN=false: no TURN offered
+
+  jitsi-jicofo:
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 0.5
+    logging: *video-logging
+    environment:
+      PUBLIC_URL: ${SHRI_VIDEO_PUBLIC_URL:-https://localhost:8443}
+      JICOFO_MAX_MEMORY: 512m
+
+  jitsi-jvb:
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 1.5
+    logging: *video-logging
+    ports: !override
+      # The media port (deploy.sh SHRI_VIDEO_MEDIA_PORT, default 10000): the bridge listens and
+      # advertises on the same number it is published on.
+      - "${SHRI_VIDEO_MEDIA_PORT:-10000}:${SHRI_VIDEO_MEDIA_PORT:-10000}/udp"
+    environment:
+      PUBLIC_URL: ${SHRI_VIDEO_PUBLIC_URL:-https://localhost:8443}
+      JVB_PORT: ${SHRI_VIDEO_MEDIA_PORT:-10000}
+      JVB_ADVERTISE_IPS: ${SHRI_VIDEO_PUBLIC_IP:-127.0.0.1}
+      VIDEOBRIDGE_MAX_MEMORY: 768m
+
+  coturn:
+    # As in development, plus the public address it advertises and the relay range published
+    # (the same 49160-49200 as --min-port/--max-port). Relaying to private and loopback
+    # addresses stays refused. Only with SHRI_VIDEO_TURN=true (deploy.sh adds the profile).
+    profiles: !override ["video-turn"]
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    logging: *video-logging
+    ports: !override
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "49160-49200:49160-49200/udp"
+    entrypoint: ["/bin/sh", "-c", "[ -n \"$$TURN_SECRET\" ] || { echo 'JITSI_TURN_SECRET is not set' >&2; exit 1; }; exec turnserver --no-tls --fingerprint --stale-nonce --use-auth-secret --static-auth-secret=\"$$TURN_SECRET\" --realm=${SHRI_HOSTNAME:?} --external-ip=${SHRI_VIDEO_PUBLIC_IP:-127.0.0.1} --listening-port=3478 --min-port=49160 --max-port=49200 --no-multicast-peers --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=::1 --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255 --simple-log --log-file=stdout"]
 
 volumes:
   openbao:

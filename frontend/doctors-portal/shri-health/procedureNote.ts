@@ -191,8 +191,14 @@ export async function saveAndSign(
   }
 }
 
-/** The form the patient signed, as a PNG: procedure, statement, signature, Pacific date and time. */
-export async function renderSignedForm(procedure: string, signature: HTMLCanvasElement, signedAtLabel: string): Promise<Blob> {
+/** How the consent was signed: the witnessing staff member (the signed-in user) and whether the patient typed their name. */
+export interface SignedHow {
+  witness: string
+  typedName: boolean
+}
+
+/** The form the patient signed, as a PNG: procedure, statement, signature, witness, how and when it was signed (Pacific). */
+export async function renderSignedForm(procedure: string, signature: HTMLCanvasElement, signedAtLabel: string, how: SignedHow): Promise<Blob> {
   const c = document.createElement('canvas')
   c.width = 1200
   c.height = 760
@@ -218,6 +224,7 @@ export async function renderSignedForm(procedure: string, signature: HTMLCanvasE
   g.drawImage(signature, 60, y + 40, 640, 240)
   g.fillStyle = '#374151'
   g.font = '22px sans-serif'
-  g.fillText(`Signed electronically on ${signedAtLabel} (Pacific time)`, 60, c.height - 60)
+  g.fillText(`Witnessed by ${how.witness}`, 60, c.height - 96)
+  g.fillText(`${how.typedName ? 'Signed by typed name' : 'Signed electronically'} on ${signedAtLabel} (Pacific time)`, 60, c.height - 60)
   return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('No image'))), 'image/png'))
 }

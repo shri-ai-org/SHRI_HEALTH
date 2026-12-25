@@ -183,7 +183,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
       <footer className="border-t-4 border-(--accent) bg-surface-1">
         <div className="mx-auto max-w-7xl px-4 py-4 text-xs text-ink-subtle">
           <strong className="text-danger">For a medical emergency, call 911.</strong>{MESSAGES ? ' Messages are not for urgent needs.' : ''}{' '}
-          <SourceCodeLink className="text-ink-muted" />
+          <SourceCodeLink className="inline-flex min-h-11 items-center text-ink-muted underline underline-offset-2" />
         </div>
       </footer>
     </div>

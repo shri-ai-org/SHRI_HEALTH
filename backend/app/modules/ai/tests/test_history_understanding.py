@@ -20,6 +20,8 @@ import datetime as dt
 import zlib
 from typing import Any
 
+import pytest
+
 from app.modules.ai import assistant_routing as routing
 from app.modules.ai import clinical_concepts as cc
 from app.modules.ai import history_translation as ht
@@ -43,7 +45,9 @@ ICD.update({"E11": "Type 2 diabetes mellitus", "E10": "Type 1 diabetes mellitus"
             "F32": "Depressive episode", "F41": "Other anxiety disorders",
             "K76": "Other diseases of liver", "M10": "Gout",
             "E11.65": "Type 2 diabetes mellitus with hyperglycemia",
-            "E10.65": "Type 1 diabetes mellitus with hyperglycemia"})
+            "E10.65": "Type 1 diabetes mellitus with hyperglycemia",
+            "R73.01": "Impaired fasting glucose", "R73.02": "Impaired glucose tolerance",
+            "R73.03": "Prediabetes"})
 ICD.update({code: f"Condition {code}" for code in ("I11", "I12", "I13", "I15", "I16")})
 _ICD_NAMES = {"osteoporosis": "M81", "depression": "F32", "anxiety": "F41", "gout": "M10",
               "sleep apnea": "G47", "fatty liver": "K76"}
@@ -126,6 +130,9 @@ A1C, LDL, EGFR, BMI, SBP = "4548-4", "13457-7", "98979-8", "39156-5", "8480-6"
 
 #: (expected criteria, wordings). 60 population questions.
 POPULATION: list[tuple[dict[str, Any], list[str]]] = [
+    ({"lab": [(A1C, "ge", "5.7"), (A1C, "lt", "6.5")]},
+     ["patient with high risk of diabetes", "patients at risk for diabetes",
+      "who has a high diabetes risk"]),
     ({"cond": ["E11"], "lab": [(A1C, "ge", "9")]},
      ["which patients have uncontroled diabeties", "pts with uncontrolled DM2",
       "show me poorly controlled diabetics"]),
@@ -414,8 +421,34 @@ def test_uncontrolled_hypertension_is_either_reading() -> None:
     assert not [u for u in mapped.unmapped if "hypertension" in u["term"]]
 
 
+def test_high_risk_of_diabetes_becomes_criteria_and_never_another_high_risk_code() -> None:
+    mapped, _ = read("patient with high risk of diabetes")
+    assert mapped.concepts == ["diabetes-risk"]
+    assert "conditions" not in mapped.filter
+    assert [[c["code"] for c in a["conditions"]] for a in mapped.filter["anyOf"]] == [
+        ["R73.03"], ["R73.01"], ["R73.02"]]
+    assert any("family history" in u["term"] for u in mapped.unmapped)
+
+
 def test_pass_rate_is_at_least_95_percent_with_no_dead_end() -> None:
     total, passed, dead, failures = evaluate()
     report = "\n".join(failures)
     assert dead == 0, report
     assert passed / total >= 0.95, f"{passed}/{total}\n{report}"
+
+
+@pytest.mark.parametrize(("term", "code", "display", "taken"), [
+    ("high risk of heart disease", "Z72.51", "High risk heterosexual behavior", False),
+    ("high risk diabetes", "O09.90", "Supervision of high risk pregnancy", False),
+    ("drinking", "F10.20", "Alcohol dependence, uncomplicated", False),
+    ("heart attack", "I21.9", "Acute myocardial infarction, unspecified", True),
+    ("sugar diabetes", "E11.9", "Type 2 diabetes mellitus without complications", True),
+])
+def test_a_best_guess_is_never_sensitive_or_generic_only(term: str, code: str, display: str,
+                                                        taken: bool) -> None:
+    assert ht._best_guess_ok(term, code, display) is taken
+
+
+def test_generic_words_alone_name_no_condition() -> None:
+    assert ht._generic_only("high risk") and ht._generic_only("at risk of")
+    assert not ht._generic_only("high cholesterol")

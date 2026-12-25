@@ -22,6 +22,16 @@ The development stack (`infra/compose/docker-compose.yml`) with the overlay `doc
 | The MA's stroke flowsheet at rooming (#682) | `VITE_FEATURE_STROKE_FLOWSHEET` (front office) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 | The visit workspace and its stroke flowsheet panel (#635 W17) | `VITE_FEATURE_VISIT_WORKSPACE` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 | The one-page consultation layout of the visit workspace (#635 Stage 2) | `VITE_FEATURE_CONSULTATION_V2` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Previous notes on the visit (#635 W4, #759) | `VITE_FEATURE_PREVIOUS_NOTES` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Results comparison (#635 W5, #760) | `VITE_FEATURE_RESULTS_COMPARISON` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Order sets on the visit's orders (#635 W2, #763) | `VITE_FEATURE_ORDER_SETS` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Nurse communications (#635 W3, #765) | `VITE_FEATURE_NURSE_COMMUNICATION` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Procedure notes (#635 W9, #769) | `VITE_FEATURE_PROCEDURE_NOTE` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| Inline drafts on the visit (#635 Stage 2) | `VITE_FEATURE_INLINE_DRAFTS` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
+| The pre-registration queue (D96) | `VITE_FEATURE_PRE_REGISTRATION` (front office) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else. Real patients wait for the newer ALTCHA format (Q33) |
+| The new patient portal theme (#635 Stage 5) | `VITE_FEATURE_PORTAL_THEME` (patient portal) is built `off` everywhere for now: it needs the portal's message routes (#475). Then `on` only with `SHRI_DEMO=true` |
+| The patient's video visit page (#635 Stage 4) | `VITE_FEATURE_PATIENT_VIDEO` (patient portal) is built `on` only with `SHRI_VIDEO=true` (`deploy.sh`, W1), `off` everywhere else |
+| Draft with AI on the visit page (#742) | `VITE_FEATURE_AMBIENT_DRAFT` (doctors' portal) is built `on` only with `SHRI_DEMO_AI_SCREENS=true`, which needs `SHRI_DEMO=true` (`deploy.sh`, like the other AI screens), `off` everywhere else. Synthetic data only (D12, Q36); the clinic's AI switch still applies |
 
 ## Host setup (once)
 
@@ -253,6 +263,17 @@ Orthanc (D132) holds the imaging studies that the viewer reads through the API's
 - **Credentials:** the API's one Orthanc user is `shri-api`. `deploy.sh` makes its password once in the state dir (`orthanc-password`, mode 600) and gives it to Orthanc and the API only, as for the database roles and the lab hook secret. It's never printed. To rotate it, delete the file and run `up`.
 - **Configuration:** `infra/compose/orthanc/orthanc.json` is passed on the command line, so the image's `ORTHANC__*` variables and its default plugins are ignored. Only DICOMweb is loaded, under `/dicom-web/`. Authentication is on, the DICOM port, Lua and file-system writes are off, and patient names stay out of Orthanc's own log.
 - **Data and backups:** the `orthanc` volume, on the host's encrypted disk. On a demo host every study is a de-identified open-archive image (D131) that the seed loader can load again, so none needs a separate backup. A backup of imported studies comes with Q25's recovery targets, before any real patient's images.
+
+## Video visits (Jitsi and coturn; D134)
+
+Off by default. With `SHRI_VIDEO=true`, `SHRI_VIDEO_PUBLIC_IP` (the host's public IPv4 address) and `SHRI_VIDEO_PORT` (default 8443), `deploy.sh up` starts our own Jitsi (web, prosody, jicofo, jvb) and coturn. It never uses the public meet.jit.si.
+
+- **Secrets:** the Jitsi token key (`VIDEO_APP_SECRET`), coturn's shared secret (`JITSI_TURN_SECRET`) and Jitsi's two internal passwords are generated once into OpenBao (`secret/shri-health/api`) and read from there on every start. They are never in the settings file, which refuses them. coturn gives out short-lived credentials made from the shared secret, never a fixed password.
+- **Rooms:** only with a 2-minute token from the API; room names are random and carry nothing about the patient. Join links hold the token in the query, so the video edge logs nothing.
+- **Ports:** Jitsi's web client on `https://<hostname>:SHRI_VIDEO_PORT`; media on `SHRI_VIDEO_MEDIA_PORT`/udp (default 10000); TURN 3478 (only with `SHRI_VIDEO_TURN=true`; off by default, no coturn runs) udp and tcp; coturn's relay range 49160-49200/udp. Open them in the security group (`enable_video` in `infra/terraform/test-server`). Relaying to private and loopback addresses is refused.
+- **A hostname of its own** (`SHRI_VIDEO_HOSTNAME`, for example `meet.shri-ai.org`; behind a host's Nginx only): Jitsi is served on 443 of that name instead of `SHRI_VIDEO_PORT`. `deploy.sh host-nginx` writes `<state>/host-nginx/<name>.conf`; install it in sites-available and sites-enabled in place of any other site with that `server_name`, with the name's own certificate (`HOST_VIDEO_TLS_CERT`/`HOST_VIDEO_TLS_KEY`, default Let's Encrypt's). The patient portal and the doctors' portal allow Jitsi's script and frame from that origin only (CSP).
+- **Behind a host's Nginx** (`SHRI_SITE_URL`, a host of its own): our video edge listens on `127.0.0.1:SHRI_VIDEO_LOCAL_PORT` (default 9444), and `deploy.sh host-nginx` also writes `<hostname>.video.conf` for the public port. Install it like the site file. A path under a shared host isn't supported.
+- **Disk and memory:** the five images are about 0.92 GB to download (about 2.5 GB on disk). The limits add up to 2.5 GB of memory (jvb 1 GB, jicofo 768 MB, the others 256 MB each).
 
 ## Mailpit (demo hosts only)
 
