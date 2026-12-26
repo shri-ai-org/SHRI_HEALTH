@@ -53,7 +53,7 @@ export function ScanSlices({
   overlaySeriesUid?: string
   /** The card's still picture: one slice, no controls. */
   compact?: boolean
-  onSlice?: (dataUrl: string, number: number, of: number) => void
+  onSlice?: (dataUrl: string, number: number, of: number, axial: boolean) => void
 }) {
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [index, setIndex] = useState<number | undefined>()
@@ -111,7 +111,7 @@ export function ScanSlices({
         data.data.set(paint(image, pixels, window, mask))
         ctx.putImageData(data, 0, 0)
         setFailedSlice(false)
-        onSlice?.(canvas.current.toDataURL('image/png'), index + 1, image.slices.length)
+        onSlice?.(canvas.current.toDataURL('image/png'), index + 1, image.slices.length, image.axial)
       },
       () => live && setFailedSlice(true),
     )
@@ -147,9 +147,9 @@ export function ScanSlices({
           </>
         )}
       </div>
+      {failedSlice && <p role="alert" className="text-[13px] text-sh-text">This slice couldn't be loaded.</p>}
       {!compact && (
         <>
-          {failedSlice && <p role="alert" className="text-[13px] text-sh-text">This slice couldn't be loaded.</p>}
           <label className="flex items-center gap-[10px] text-[13px] tabular-nums text-sh-text-2">
             <span className="shrink-0">
               Slice {index + 1} of {image.slices.length}

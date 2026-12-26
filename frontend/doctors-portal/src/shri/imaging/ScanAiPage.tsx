@@ -88,7 +88,7 @@ function Analysis({
   const p = patient(patientId)
   const reports = usePatientImagingReports(patientId)
   const report = reports.items.find((r) => r.id === study.reportId)
-  const [slice, setSlice] = useState<{ url: string; number: number; of: number }>()
+  const [slice, setSlice] = useState<{ url: string; number: number; of: number; axial: boolean }>()
   const seen = a.status === 'succeeded' && !!a.acknowledgedAt
   const title = KIND_TITLE[a.kind]
   const scanDate = study.startedAt ? formatClinicDateTime(study.startedAt) : 'date not recorded'
@@ -137,7 +137,7 @@ function Analysis({
           <ScanSlices
             study={study}
             overlaySeriesUid={seen ? a.overlaySeriesUid : undefined}
-            onSlice={(url, number, of) => setSlice({ url, number, of })}
+            onSlice={(url, number, of, axial) => setSlice({ url, number, of, axial })}
           />
           {study.attribution && (
             <p className="mt-[10px] text-[12px]/[1.5] text-sh-text-2">
@@ -168,11 +168,12 @@ function Analysis({
       </div>
       <Printed
         patientName={patientName}
+        patientDetail={[p.uhid && `MRN ${p.uhid}`, p.age ? `${p.age} ${p.sex}` : p.sex].filter(Boolean).join(' · ')}
         title={title}
         scanDate={scanDate}
         a={a}
         slice={slice}
-        report={report ? (report.impression ?? report.text) : undefined}
+        report={report ? [report.impression, report.text].filter(Boolean).join('\n\n') || undefined : undefined}
         credit={study.attribution ? `${study.attribution.text} (${study.attribution.license})` : undefined}
         caution={outlineCaution(study.studyInstanceUid)}
       />
@@ -259,6 +260,7 @@ function Findings({ a, onChanged }: { a: ImagingAnalysis; onChanged: (a: Imaging
 /** The one page that prints: the slice on screen, the findings as the API gives them, the report. */
 function Printed({
   patientName,
+  patientDetail,
   title,
   scanDate,
   a,
@@ -268,10 +270,11 @@ function Printed({
   caution,
 }: {
   patientName: string
+  patientDetail: string
   title: string
   scanDate: string
   a: ImagingAnalysis
-  slice?: { url: string; number: number; of: number }
+  slice?: { url: string; number: number; of: number; axial: boolean }
   report?: string
   credit?: string
   caution: string
@@ -282,7 +285,7 @@ function Printed({
     <div className="scan-print hidden text-[11px]/[1.45]">
       <h1 className="text-[18px] font-semibold">{title}</h1>
       <p>
-        {patientName} · scan of {scanDate}
+        {patientName} · {patientDetail} · scan of {scanDate}
       </p>
       <p className="font-semibold">{a.researchUseNotice ?? NOTICE}</p>
       {slice && (
@@ -290,6 +293,7 @@ function Printed({
           <img src={slice.url} alt="" className="max-h-[90mm] bg-black" />
           <figcaption>
             Slice {slice.number} of {slice.of}
+            {slice.axial && " · the patient's right is on the left of the image"}
           </figcaption>
         </figure>
       )}

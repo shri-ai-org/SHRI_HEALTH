@@ -33,11 +33,11 @@ export interface AnalysedScan {
   analyses: ImagingAnalysis[]
 }
 
-/** The page's title: from the stored analysis, never from the picture. */
+/** The page's title: from the stored analysis, never from the picture. It names what was looked for, so it never reads as a finding (running, failed, unacknowledged or nothing found). */
 export const KIND_TITLE: Record<ImagingAnalysisKind, string> = {
-  bleed: 'Brain bleed on CT',
-  perfusion: 'Brain perfusion on CT',
-  ischemic: 'Stroke on MRI',
+  bleed: 'CT brain bleed analysis',
+  perfusion: 'CT brain perfusion analysis',
+  ischemic: 'MRI stroke analysis',
 }
 
 export function modalityName(modalities: readonly string[]): string {
