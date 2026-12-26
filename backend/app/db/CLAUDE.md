@@ -123,7 +123,9 @@ never ends the first. An `ambient-recording` consent may name the visit it cover
 (`ConsentIn.encounter_id`, `consent.ext_encounter_id`, a same-patient key, migration 0050; no
 other kind names one, `InvalidInput` at `encounterId`), and a recording
 (`admin.audio_recording`) is refused when its consent is a withdrawal (provision `deny`) or
-covers another visit (`shri_audio_consent_check`); a consent with no visit covers any.
+covers another visit (`shri_audio_consent_check`); a consent with no visit covers any. A
+recording, its consent and its visit always belong to one patient: the recording's same-patient
+keys to `consent` and `encounter` refuse anything else, so no migration adds a check for it.
 
 Every resource row a helper writes records `created_by_user_id` (a new row) and
 `updated_by_user_id` from `app.current_user_id`. Times the helpers set themselves (Provenance
