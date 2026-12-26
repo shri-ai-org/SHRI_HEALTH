@@ -57,11 +57,12 @@ function TrendRow({ t }: { t: OverviewTrend }) {
   )
 }
 
-function Overview({ patientId }: { patientId: string }) {
+function Overview({ patientId, openEncounterId }: { patientId: string; openEncounterId?: string }) {
   const r = readOverview(patientId)
   if (r.denied) return <EmptyState icon={Lock} why="You do not have access to this patient's overview." />
   const o = r.overview
-  const lines = overviewLines(o)
+  // The visit on screen is not a past one (visual audit, item 12).
+  const lines = overviewLines({ ...o, visits: o.visits?.filter((v) => v.id !== openEncounterId) })
   const past = o.medications?.past ?? []
   const trendsHidden = o.unavailable.includes('trends-vitals') && o.unavailable.includes('trends-labs')
   return (
@@ -72,7 +73,7 @@ function Overview({ patientId }: { patientId: string }) {
       <OverviewCard icon={ClipboardList} title="Problems" line={summary(lines.problems, 'None recorded')}>
         <List items={lines.problems} empty="No problems recorded." />
       </OverviewCard>
-      <OverviewCard icon={TriangleAlert} title="Allergies" line={summary(lines.allergies, 'No known allergies recorded')}>
+      <OverviewCard icon={TriangleAlert} title="Allergies" line={summary(lines.allergies, 'Allergies not recorded')}>
         <List items={lines.allergies} empty="No allergies recorded." />
       </OverviewCard>
       <OverviewCard icon={PillIcon} title="Medications" line={summary(lines.medications, 'No active medications')}>
@@ -130,12 +131,12 @@ function Loading() {
   )
 }
 
-export function OverviewColumn({ patientId }: { patientId: string }) {
+export function OverviewColumn({ patientId, openEncounterId }: { patientId: string; openEncounterId?: string }) {
   return (
     <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto" aria-label="Patient overview">
       <OverviewBoundary patientId={patientId}>
         <Suspense fallback={<Loading />}>
-          <Overview patientId={patientId} />
+          <Overview patientId={patientId} openEncounterId={openEncounterId} />
         </Suspense>
       </OverviewBoundary>
     </div>
