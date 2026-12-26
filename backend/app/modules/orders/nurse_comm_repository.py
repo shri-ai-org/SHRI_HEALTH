@@ -93,6 +93,7 @@ class NurseCommRepository(Protocol):
     async def role_code(self, db: AsyncSession, role_id: UUID) -> str | None: ...
     async def roles_at(self, db: AsyncSession, user_id: UUID, facility_id: UUID | None
                        ) -> frozenset[str]: ...
+    async def active_user(self, db: AsyncSession, user_id: UUID) -> bool: ...
     async def create(self, db: AsyncSession, data: NurseCommIn, user_id: UUID) -> UUID: ...
     async def nurse_comm(self, db: AsyncSession, comm_id: UUID) -> NurseCommRow | None: ...
     async def for_patient(self, db: AsyncSession, patient_id: UUID, *, status: str | None,
@@ -108,6 +109,7 @@ class NurseCommRepository(Protocol):
 
 
 _ROLE = text("SELECT code FROM admin.role WHERE id = :id")
+_ACTIVE_USER = text("SELECT 1 FROM admin.app_user WHERE id = :id AND is_active")
 # A user's roles valid today at this facility (or at every facility: facility_id NULL).
 _ROLES_AT = text("""
 SELECT DISTINCT r.code FROM admin.user_role ur JOIN admin.role r ON r.id = ur.role_id
@@ -191,6 +193,9 @@ class SqlNurseCommRepository:
         rows = (await db.execute(_ROLES_AT, {"user": user_id, "facility": facility_id})
                 ).scalars().all()
         return frozenset(rows)
+
+    async def active_user(self, db: AsyncSession, user_id: UUID) -> bool:
+        return (await db.execute(_ACTIVE_USER, {"id": user_id})).first() is not None
 
     async def create(self, db: AsyncSession, data: NurseCommIn, user_id: UUID) -> UUID:
         """Created and signed in one step, with its Provenance and inbox item (no commit)."""

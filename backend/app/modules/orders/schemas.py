@@ -320,3 +320,58 @@ class OrderBatch(Out):
     created_by: StaffRef
     signed_at: datetime | None = None
     signed_by: StaffRef | None = None
+
+
+# ---------------------------------------------------------- nurse communications (D135, W3)
+NurseCommunicationStatus = Literal["active", "completed", "revoked", "entered-in-error"]
+
+
+class InboxAssigneeInput(Closed):
+    type: Literal["user", "role"]
+    id: UUID
+
+
+class NurseCommunicationCreate(Closed):
+    patient_id: UUID
+    encounter_id: UUID
+    instruction: Annotated[str, StringConstraints(min_length=3, max_length=1000)]
+    priority: OrderPriority = "routine"
+    assignee: InboxAssigneeInput
+    due_at: datetime | None = None
+
+
+class NurseCommunication(Out):
+    id: UUID
+    patient_id: UUID
+    encounter_id: UUID
+    instruction: str = Field(max_length=1000)
+    priority: OrderPriority
+    assignee: InboxAssigneeInput
+    due_at: datetime | None = None
+    status: NurseCommunicationStatus
+    ordered_at: datetime
+    ordered_by: StaffRef
+    completed_at: datetime | None = None
+    completed_by: StaffRef | None = None
+    completion_note: str | None = Field(default=None, max_length=500)
+    cancelled_at: datetime | None = None
+    cancelled_by: StaffRef | None = None
+    cancel_reason: str | None = Field(default=None, max_length=500)
+    inbox_item_id: UUID
+
+
+class NurseCommunicationList(Out):
+    items: Annotated[list[NurseCommunication], Field(max_length=100)]
+    next_cursor: str | None = None
+
+
+class NurseCommunicationComplete(Closed):
+    note: Note | None = None
+
+
+class NurseCommunicationCancel(Closed):
+    reason: Reason
+
+
+class NurseCommunicationEnteredInError(Closed):
+    reason: Annotated[str, StringConstraints(min_length=1, max_length=500)]
