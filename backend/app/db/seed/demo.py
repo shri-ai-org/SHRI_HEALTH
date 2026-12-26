@@ -653,11 +653,34 @@ def _book(db: Session, p: DemoPatient, visits: dict[str, uuid.UUID], n: int,
     db.flush()
 
 
-#: The named demo patients' visits are booked on the demo day and on each of the next 13 days
-#: (Vimal on #85, 7888143872), so "today's visits" are there whenever dep is deployed in those
-#: two weeks, without a reset at San Jose's midnight or a daily job.
-WINDOW_DAYS = 14
+#: The named demo patients' visits are booked on the demo day and on each of the next 13 working
+#: days (Vimal on #85, 7888143872), so "today's visits" are there whenever dep is deployed in
+#: those weeks, without a reset at San Jose's midnight or a daily job. Working days only (#85
+#: 8019148512, agreed by Vimal in 8019173763): no Saturday, Sunday or ``CLOSED_DAYS``, so Linda
+#: Thompson's portal shows no visit on a weekend, Christmas or New Year's Day. Thirteen working
+#: days rather than the old two calendar weeks without their weekends, so every working day the
+#: old window covered is still covered and each patient still has 13 copies.
+WINDOW_WORKING_DAYS = 13
+#: The clinic's closed days besides weekends, as (month, day) in San Jose, every year.
+CLOSED_DAYS = ((12, 25), (1, 1))
 _ACTIVE = ("booked", "arrived", "checked-in", "pending")
+
+
+def is_working_day(day: dt.date) -> bool:
+    """Monday to Friday and not one of ``CLOSED_DAYS`` (a day in the clinic's zone)."""
+    return day.weekday() < 5 and (day.month, day.day) not in CLOSED_DAYS
+
+
+def window_days(demo_day: dt.date) -> list[dt.date]:
+    """The ``WINDOW_WORKING_DAYS`` working days after ``demo_day``, in order (the demo day itself
+    is booked whatever day it is: the reset's day, or SHRI_DEMO_DAY's)."""
+    days: list[dt.date] = []
+    day = demo_day
+    while len(days) < WINDOW_WORKING_DAYS:
+        day += dt.timedelta(days=1)
+        if is_working_day(day):
+            days.append(day)
+    return days
 
 
 def window_n(day: dt.date, patient: int) -> int:
@@ -666,12 +689,13 @@ def window_n(day: dt.date, patient: int) -> int:
 
 
 def book_window(db: Session, now: dt.datetime | None = None) -> int:
-    """Each named demo patient's visit on each of the 13 days after the demo day: a booked copy
-    of the demo day's (same type, provider, room and reason) at the same clock time in San Jose.
-    The demo day's own visits are unchanged. Runs after every other layer, so a copy that would
-    overlap a visit its provider or patient already has (pack 2's revisits, the stroke patients'
-    bookings, a rehearsal's) is left out instead of failing the reset. A copy already booked is
-    kept, and none starts before ``now``. Returns how many it booked."""
+    """Each named demo patient's visit on each of the 13 working days after the demo day
+    (``window_days``): a booked copy of the demo day's (same type, provider, room and reason)
+    at the same clock time in San Jose. The demo day's own visits are unchanged. Runs after
+    every other layer, so a copy that would overlap a visit its provider or patient already has
+    (pack 2's revisits, the stroke patients' bookings, a rehearsal's) is left out instead of
+    failing the reset. A copy already booked is kept, and none starts before ``now``. Returns
+    how many it booked."""
     now = now or dt.datetime.now(dt.UTC)
     # As load_starter: the rule functions name tables without a schema. This transaction only.
     db.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
@@ -690,8 +714,7 @@ def book_window(db: Session, now: dt.datetime | None = None) -> int:
         if first is None or p.visit is None:
             continue
         local = first.start.astimezone(CLINIC_ZONE)
-        for k in range(1, WINDOW_DAYS):
-            day = local.date() + dt.timedelta(days=k)
+        for day in window_days(local.date()):
             start = dt.datetime.combine(day, local.time(), tzinfo=CLINIC_ZONE)
             end = start + dt.timedelta(minutes=_visit_minutes(p))
             if start <= now or db.get(M["appointment"], sid(APPOINTMENT, window_n(day, n))):

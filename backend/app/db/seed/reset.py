@@ -19,7 +19,7 @@ The reset has two halves. Dropping and recreating the database, with its databas
    (``telehealth.py``), the clinic's pre-registration link and two requests waiting in its
    queue (``pre_registration.py``), the DICOM cases (``cases.py``, Lorraine Harrington's CT,
    only when ``SEED_CASES_DIR`` lists one), and last the demo patients' visits on the 13
-   days after the demo day (``demo.book_window``); the images, the summaries and the
+   working days after the demo day (``demo.book_window``); the images, the summaries and the
    requests' details are stored encrypted, so the file store and the key service must be
    reachable, and the image store too for a DICOM case;
 5. check the result and print a short summary: the migration head, and the demo clinic's

@@ -60,8 +60,8 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | the demo clinic's time zone | `America/Los_Angeles` | `up` ran without a reset | Reset |
 | the demo clinic's main office's time zone | `America/Los_Angeles` | The same | Reset |
 | no demo-clinic facility outside Pacific or Eastern time | `0` | The same | Reset |
-| visits today with demo.doctor | at least `6` | The last reset was more than 13 days ago (the demo visits are booked for the reset day and the next 13), or `up` only | Reset |
-| Linda Thompson's visit is the first of today's seeded visits | Linda's patient ID | The last reset was more than 13 days ago, or a seed older than this guide | Reset |
+| visits today with demo.doctor | at least `6` | Today is a Saturday, Sunday, 25 Dec or 1 Jan in San Jose (the demo visits are booked for the reset day and the next 13 working days, never on those), the last reset was more than 13 working days ago, or `up` only | On a working day, reset |
+| Linda Thompson's visit is the first of today's seeded visits | Linda's patient ID | The same, or a seed older than this guide | On a working day, reset |
 | the 11 shown patients | `11` | Seed data missing | Reset; if it stays, Anand |
 | portal accounts active on their charts | `4` | The same | Reset; if it stays, Anand |
 | David Nguyen's chart restricted | `True` | The same | Reset; if it stays, Anand |
