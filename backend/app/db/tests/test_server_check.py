@@ -48,8 +48,8 @@ def test_a_clinic_table_without_row_security_and_a_superuser_fail(admin_engine: 
 
 def test_a_service_role_or_public_able_to_create_in_a_named_schema_fails(
         admin_engine: Engine) -> None:
-    """0029's writing definer functions pin search_path to clinical, admin, audit, public: only
-    their owner may create there, never another service role or PUBLIC."""
+    """The service roles' search_path names clinical, admin, audit and public: only their owner
+    may create there, never another service role or PUBLIC."""
     name = "only shri_migrator may create in clinical, admin, audit and public"
     for grant in ("GRANT CREATE ON SCHEMA admin TO shri_portal",
                   "GRANT CREATE ON SCHEMA public TO PUBLIC"):
@@ -58,6 +58,32 @@ def test_a_service_role_or_public_able_to_create_in_a_named_schema_fails(
             failed = {c.name for c, v in sc.run(conn, sc.checks(0)) if v != c.expected}
             tx.rollback()
         assert name in failed, grant
+
+
+@pytest.mark.parametrize("probe", [
+    # a definer function with the old four-schema path (0029's)
+    "CREATE FUNCTION admin.server_check_probe() RETURNS void LANGUAGE sql SECURITY DEFINER "
+    "SET search_path = clinical, admin, audit, public, pg_temp AS 'SELECT NULL'",
+    # a definer function with none
+    "CREATE FUNCTION audit.server_check_probe() RETURNS void LANGUAGE sql SECURITY DEFINER "
+    "AS 'SELECT NULL'",
+    # a trigger function (invoker) with none
+    "CREATE FUNCTION public.server_check_probe() RETURNS trigger LANGUAGE plpgsql "
+    "AS 'BEGIN RETURN NEW; END'",
+    # pg_temp first: a temporary table could shadow one in pg_catalog's place
+    "CREATE FUNCTION clinical.server_check_probe() RETURNS trigger LANGUAGE plpgsql "
+    "SET search_path = pg_temp, pg_catalog AS 'BEGIN RETURN NEW; END'",
+])
+def test_a_trigger_or_definer_function_not_pinned_fails(admin_engine: Engine,
+                                                         probe: str) -> None:
+    """0051: every trigger and definer function runs with search_path pg_catalog, pg_temp."""
+    name = "every trigger and definer function pins search_path to pg_catalog, pg_temp"
+    with admin_engine.connect() as conn, conn.begin() as tx:
+        assert name not in {c.name for c, v in sc.run(conn, sc.checks(0)) if v != c.expected}
+        conn.execute(text(probe))
+        failed = {c.name for c, v in sc.run(conn, sc.checks(0)) if v != c.expected}
+        tx.rollback()
+    assert name in failed
 
 
 def test_a_query_that_fails_is_a_failed_check_not_a_crash(admin_engine: Engine) -> None:
@@ -83,13 +109,14 @@ def test_the_image_line_expects_the_demo_manifests_counts() -> None:
 
 def test_the_demo_checks_pass_on_the_seed_and_name_what_is_missing(
         admin_engine: Engine, migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
-    """After the demo seed, its history, its results, Linda's extras and demo data pack 2,
-    every demo check passes but the code lists (the test database has none loaded); an AI
-    feature switched off fails its own line."""
-    from app.db.seed import demo
+    """After the demo seed, its history, its results, Linda's extras and messages and demo data
+    pack 2, every demo check passes but the code lists (the test database has none loaded); an
+    AI feature switched off fails its own line."""
+    from app.db.seed import demo, messages
     from app.db.tests.test_seed_cohort import seed_all
 
     seed_all(migrator_engine, monkeypatch)      # every layer, demo data pack 2 included
+    messages.run(migrator_engine)               # Linda's message threads (#479)
     with admin_engine.connect() as conn:
         failed = {c.name for c, v in sc.run(conn, sc.demo_checks(demo.DEMO_DAY)) if not c.passes(v)}
         # The test image folder holds two synthetic images, not the demo server's 18 (D131).
@@ -234,6 +261,34 @@ def test_a_check_that_needs_a_later_migration_is_skipped_until_it_lands(
     assert later.passes("n/a: later") and sc.line(later, "n/a: later") == "SKIP  later: n/a: later"
     assert sc.line(present, "1") == "PASS  present: 1"
     assert not sc.Check("x", "SELECT 1", "1").skipped("n/a")
+
+
+def test_lindas_message_threads_fail_when_one_is_closed(
+        admin_engine: Engine, migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The seed's three threads, open, pass; one closed in a rehearsal fails and asks for a
+    reset. The line carries a count only, never a subject or a message."""
+    from sqlalchemy.orm import Session
+
+    from app.db.seed import demo, messages
+
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    with Session(migrator_engine) as db, db.begin():
+        demo.load_demo(db)
+    messages.run(migrator_engine)
+    [line] = [c for c in sc.demo_checks(demo.DEMO_DAY)
+              if c.name == "Linda Thompson's seeded message threads, open"]
+    with admin_engine.connect() as conn:
+        [(_, got)] = sc.run(conn, [line])
+        assert (got, line.passes(got)) == ("3", True)
+        conn.execute(text("UPDATE admin.work_item SET status = 'cancelled' WHERE id = :t"),
+                     {"t": messages.thread_ids()[0]})
+        [(_, closed)] = sc.run(conn, [line])
+        conn.rollback()                                     # nothing is kept
+    failed = sc.line(line, closed)
+    assert failed == ("FAIL  Linda Thompson's seeded message threads, open: 2 (expected 3); "
+                      + sc.RESET)
+    assert not any(t.subject in failed or any(m.body in failed for m in t.messages)
+                   for t in messages.THREADS)
 
 
 def test_an_at_least_check_takes_more_but_not_fewer() -> None:

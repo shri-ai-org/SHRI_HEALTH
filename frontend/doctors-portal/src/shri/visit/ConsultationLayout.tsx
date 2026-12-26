@@ -27,6 +27,7 @@ import { FollowUpCard } from './FollowUpCard'
 import { OverviewColumn } from './OverviewColumn'
 import { PatientBar } from './PatientBar'
 import { ProcedureCard } from './ProcedureCard'
+import { hasUnsavedNote } from './VisitNote'
 import { procedureNoteOn } from '../../../shri-health/procedureNote'
 
 export function ConsultationLayout({ encounterId, access, visit }: { encounterId: string; access: WorkspaceAccess; visit: ReactNode }) {
@@ -74,10 +75,31 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
   }
   const unavailable = unavailableReason(ws)
 
+  /** Draft with AI: the visit's standing consent (#750) starts listening at once; without one, ask. */
+  function draft() {
+    const standing = ws.recordingConsent && !ws.recordingConsent.withdrawnAt ? ws.recordingConsent : undefined
+    if (!standing) return setAmbient((a) => ambientNext(a, 'open'))
+    setNotice('')
+    setConsentId(standing.id)
+    setAmbient('listening')
+    listen.start()
+  }
+
+  /** The note's typed text is saved before the visit is wrapped up or signed; false if it wasn't. */
+  async function noteSaved() {
+    useClinical.getState().saveDraft(encounterId, 'auto')
+    await useClinical.getState().server[encounterId]?.queue
+    return !hasUnsavedNote(encounterId)
+  }
+
   async function onAction(action: VisitAction) {
     setNotice('')
     if (action === 'next') return navigate('/')
     setBusy(true)
+    if ((action === 'wrap-up' || action === 'sign') && !(await noteSaved())) {
+      setBusy(false)
+      return setNotice('Your latest note text could not be saved, so nothing changed. Try again.')
+    }
     const result =
       action === 'start'
         ? await startVisit(encounterId)
@@ -113,7 +135,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       now={clinicNow()}
       busy={busy || Boolean(unavailable)}
       onAction={(a) => void onAction(a)}
-      onDraft={() => setAmbient((a) => ambientNext(a, 'open'))}
+      onDraft={draft}
     />
   )
 
@@ -141,20 +163,22 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       )}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-[12px] min-[1024px]:grid-cols-[360px_minmax(0,1fr)] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
         <OverviewColumn patientId={ws.patient.id} />
-        <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto" aria-label="Visit">
+        {/* Cards keep their full height and the column scrolls: Card is min-h-0, so without shrink-0 a
+            card squeezed to its header and the next card drew over it (Vimal's audit, 8017699378). */}
+        <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto [&>*]:shrink-0" aria-label="Visit">
           {/* A telehealth visit has its video panel on top of the visit (Stage 4, #720; Vimal, 7368530465). */}
           {ws.telehealth && ws.appointment && (
-            <VideoVisitPanel appointmentId={ws.appointment.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
+            <VideoVisitPanel appointmentId={ws.appointment.id} patientId={ws.patient.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
           )}
           <div id={cardId('note')} tabIndex={-1} className="outline-none">{visit}</div>
-          {access.visit && <DiagnosesCard encounterId={encounterId} />}
+          {access.visit && <DiagnosesCard encounterId={encounterId} readOnly={state === 'done'} />}
           {access.visit && <PrescriptionsCard encounterId={encounterId} />}
           {access.visit && <OrdersCard patientId={ws.patient.id} encounterId={encounterId} />}
           {/* #635 W9: consent signed on screen, then the procedure note (MD and APP; VITE_FEATURE_PROCEDURE_NOTE). */}
           {procedureNoteOn() && access.finish && <ProcedureCard encounterId={encounterId} patientId={ws.patient.id} />}
           {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
           {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} />}
-          {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} />}
+          {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} busy={busy || Boolean(unavailable)} onSign={access.finish ? () => void onAction('sign') : undefined} />}
         </div>
       </div>
     </div>

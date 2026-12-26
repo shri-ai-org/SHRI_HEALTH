@@ -188,12 +188,13 @@ def test_the_portal_csrf_key_is_not_the_staff_one() -> None:
 
 
 # --------------------------------------------------------------- require_patient (PAT)
-def test_pat_holds_only_the_eleven_portal_permissions() -> None:
+def test_pat_holds_only_the_twelve_portal_permissions() -> None:
     assert PATIENT_PERMISSIONS == {
         "portal-profile:read", "portal-profile:request-change", "portal-appointments:read",
         "portal-appointments:create", "portal-appointments:cancel",
         "portal-appointments:reschedule", "portal-booking:read", "portal-records:read",
-        "portal-records:export", "portal-messages:create", "portal-refill-requests:create"}
+        "portal-records:export", "portal-messages:create", "portal-refill-requests:create",
+        "portal-video-visits:join"}  # D134: their own video visit
 
 
 @pytest.mark.parametrize("permission", ["portal-messages:create", "portal-records:export",

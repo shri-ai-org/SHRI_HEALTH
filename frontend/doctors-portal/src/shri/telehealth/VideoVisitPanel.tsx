@@ -6,7 +6,8 @@
  *                       picks up a visit already started), then joinVideoVisit, then the room;
  *   In the call         who it's with and for how long, or "Waiting for … to join"; End video visit;
  *   Left the room       Rejoin (a fresh 2-minute token) or End video visit;
- *   Refused             the reason in words: a missing telehealth consent names what to do.
+ *   Refused             the reason in words; a missing telehealth consent offers "<Name> agrees:
+ *                       record and start" (recordConsent, verbal), then starts again.
  *
  * The join answer goes to the video client only: never stored, logged or put in one of our URLs.
  */
@@ -18,6 +19,7 @@ import type { VideoVisit, VideoVisitJoin } from '../../../../src/api/generated/m
 import {
   endVideo,
   joinVideo,
+  recordTelehealthConsent,
   roomOf,
   startAndJoin,
   type StartedVideoVisit,
@@ -40,6 +42,7 @@ const clock = (s: number) =>
 
 export function VideoVisitPanel({
   appointmentId,
+  patientId,
   patientFirstName,
   clinicianName,
   onStarted,
@@ -48,6 +51,8 @@ export function VideoVisitPanel({
 }: {
   /** The telehealth appointment. */
   appointmentId: string
+  /** The patient, for recording a verbal telehealth consent when the start asks for one. */
+  patientId?: string
   /** Said while waiting: "Waiting for Maria to join". */
   patientFirstName: string
   /** The name the clinician joins the room with. */
@@ -67,6 +72,13 @@ export function VideoVisitPanel({
     if (!result.ok) return setState({ kind: 'refused', reason: result.reason, message: result.message })
     setState({ kind: 'in-call', started: result.value.started, join: result.value.join })
     onStarted?.(result.value.started.visit)
+  }
+
+  async function consentAndStart(id: string) {
+    setState({ kind: 'busy', word: 'Recording the consent…' })
+    const recorded = await recordTelehealthConsent(id)
+    if (!recorded.ok) return setState({ kind: 'refused', reason: recorded.reason, message: recorded.message })
+    await start()
   }
 
   async function rejoin(started: StartedVideoVisit) {
@@ -94,7 +106,7 @@ export function VideoVisitPanel({
       {state.kind === 'idle' && (
         <div className="flex flex-col items-start gap-[10px]">
           <p className="text-[14px] text-sh-text-2">Starting checks the patient in and starts the consultation.</p>
-          <Pill variant="primary" icon={Video} onClick={() => void start()}>
+          <Pill variant="primary" icon={Video} className="max-[1023px]:min-h-[44px]" onClick={() => void start()}>
             Start video visit
           </Pill>
         </div>
@@ -111,9 +123,18 @@ export function VideoVisitPanel({
           <p className="flex items-start gap-[8px] text-[14px] text-sh-text">
             <Icon icon={AlertTriangle} size={16} className="mt-[2px] shrink-0 text-sh-warn-fg" /> {state.message}
           </p>
+          {state.reason === 'consent-required' && patientId && (
+            <>
+              <p className="text-[14px] text-sh-text-2">Ask {patientFirstName}: “Do you agree to receive care by video today?”</p>
+              <Pill variant="primary" icon={CheckCircle2} className="max-[1023px]:min-h-[44px]" onClick={() => void consentAndStart(patientId)}>
+                {patientFirstName} agrees: record and start
+              </Pill>
+            </>
+          )}
           {state.reason !== 'not-allowed' && state.reason !== 'unavailable' && (
             <Pill
               variant="control"
+              className="max-[1023px]:min-h-[44px]"
               onClick={() => void (state.started && state.reason !== 'ended' ? rejoin(state.started) : start())}
             >
               Try again

@@ -1,3 +1,5 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
 import { CUT_PATHS, pathEnabled, SAMPLE_ONLY_PATHS } from './features'
 
 // M4: with the real API, the screens still on sample data are hidden; with the contract mock they
@@ -45,5 +47,31 @@ describe('Stage 5 cut (VITE_FEATURE_PORTAL_THEME)', () => {
   it('changes nothing with the flag off', () => {
     expect(pathEnabled('/prescriptions', true, false)).toBe(true)
     expect(pathEnabled('/health-issues', false, false)).toBe(true)
+  })
+})
+
+// Video test blocker (24 Dec): with the theme on, the cut hid the video visit, so Join vanished and
+// /video-visit/<id> said "Page not found". The video page follows only its own switch, in both theme states.
+describe('video visit with the Stage 5 cut', () => {
+  const visit = '/video-visit/00000000-0000-4000-8000-0000000000a1'
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
+
+  it('shows the video visit in both theme states when video is on', async () => {
+    vi.stubEnv('VITE_FEATURE_PATIENT_VIDEO', 'on')
+    vi.resetModules()
+    const { pathEnabled: enabled } = await import('./features')
+    for (const cut of [true, false]) {
+      expect(enabled('/video-visit', true, cut)).toBe(true)
+      expect(enabled(visit, true, cut)).toBe(true)
+    }
+    // The old sample Video Consult page stays outside the cut.
+    expect(enabled('/video-consult', true, true)).toBe(false)
+  })
+
+  it('keeps it hidden in both theme states when video is off', () => {
+    for (const cut of [true, false]) expect(pathEnabled(visit, true, cut)).toBe(false)
   })
 })
