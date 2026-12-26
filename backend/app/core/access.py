@@ -52,10 +52,9 @@ from app.core.db import DATABASE_INFO_KEY
 from app.core.deps import CurrentUser
 from app.core.errors import Forbidden, NotFound
 from app.core.request_id import current_request_id
+from app.core.sensitivity import RESTRICTED_LABELS as RESTRICTED_LABELS  # re-exported
 
 log = logging.getLogger(__name__)
-
-RESTRICTED_LABELS = ("R", "V")  # patient.meta_security: restricted, very restricted
 
 # How long the refusal row may wait for a lock the request itself holds (see the docstring).
 REFUSAL_LOCK_TIMEOUT = "2s"

@@ -51,9 +51,11 @@ def chart(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """The gaps the function returns, and what the chart check does (``None``: it passes)."""
     state: dict[str, Any] = {"gaps": [], "refuse": None, "calls": []}
 
-    async def care_gaps(db: Any, patient_id: UUID) -> list[db_care_gaps.CareGap]:
+    async def care_gaps(db: Any, patient_id: UUID, *, user: CurrentUser
+                        ) -> list[db_care_gaps.CareGap]:
         state["calls"].append("gaps")
         assert patient_id == PATIENT
+        state["asker"] = user                           # the sensitivity labels are per asker
         return list(state["gaps"])
 
     async def ensure(db: Any, user: CurrentUser, patient_id: UUID) -> None:
@@ -79,6 +81,7 @@ async def test_every_readable_gap_is_listed_whatever_records_it_rests_on(
         "influenza-vaccine"}
     assert listed["partial"] is False
     assert chart["calls"] == ["chart", "gaps"]          # the chart check first
+    assert chart["asker"] is DOCTOR
 
 
 async def test_a_chart_the_user_may_not_open_gives_nothing(chart: dict[str, Any]) -> None:

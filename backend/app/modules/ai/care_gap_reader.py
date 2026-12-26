@@ -14,6 +14,8 @@ what the contract says that operation does, as the asker:
   (``timeline:read``: core has no immunization permission; immunizations are read in the
   timeline), ``vital-each-visit`` (``vitals:read``), plus the rule's alternative measure. A rule
   code this module doesn't know (a clinic's own rule) is left out too, and the list is partial.
+- a gap resting on a record with a sensitivity label the asker may not see is left out whole
+  (``app.db.care_gaps``, given the asker), and doesn't make the list partial;
 - ``problems:read`` (the operation's own permission, for the Conditions that put the patient in
   scope) is checked by rule_lines.reader before this is called;
 - **the whole chart** (D138): access is decided per patient by the chart check; once the user
@@ -71,7 +73,7 @@ async def visible_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID
                        ) -> tuple[list[db_care_gaps.CareGap], bool]:
     """The patient's care gaps the user may read (the module's rules), and whether any was left
     out. The caller has checked the chart (``ensure_chart_access``)."""
-    found = await db_care_gaps.care_gaps(db, patient_id)
+    found = await db_care_gaps.care_gaps(db, patient_id, user=user)
     kept = [g for g in found if readable(user, g.rule_code)]
     return kept, len(kept) < len(found)
 

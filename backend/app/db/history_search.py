@@ -53,9 +53,14 @@ Scope, always:
   one (D103): records of a patient merged into a surviving one count for the surviving one;
 - patients at the user's facilities: the patient (or one merged into it) has a visit or an
   appointment, not entered-in-error, at one of them. A user with no facility finds nobody;
-- restricted charts (``R`` or ``V``, core's ``RESTRICTED_LABELS``) are left out of the page and
-  of the count (D125), whoever asks, care team included;
-- records labelled ``PSY`` and ``entered-in-error`` records never match.
+- restricted charts (``R`` or ``V``, ``app.core.sensitivity``'s ``RESTRICTED_LABELS``) are left
+  out of the page and of the count (D125), whoever asks, care team included;
+- a record that carries a sensitivity label (``app.core.sensitivity``'s ``SENSITIVE_LABELS``;
+  for a lab result, its own or its report's) matches only for a user who may see that label on
+  its chart (``labelled_records.sees_label``: the care team, and never PSY, SUD or ETH);
+  otherwise it is left out as if it weren't there. The labels found on the charts that could
+  match are read first, and the function is asked once per chart and label;
+- ``entered-in-error`` records never match.
 
 Output: ``HistoryPage``: the count, one page (at most 50) of patient IDs by family name then
 given name (the patient search's order), and for each patient the record IDs that met each
@@ -82,8 +87,9 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.access import RESTRICTED_LABELS
 from app.core.deps import CurrentUser
+from app.core.sensitivity import RESTRICTED_LABELS, SENSITIVE_LABELS
+from app.db import labelled_records
 from app.db.models import systems
 
 #: The contract's limits (#504: HistorySearchFilter, HistorySearchRequest).
@@ -97,8 +103,6 @@ REPORT_STATUSES = ("final", "amended", "corrected", "appended")
 #: The observations a lab criterion reads (#694): lab results, and vital signs (BMI, and blood
 #: pressure by its systolic and diastolic components).
 LAB_CATEGORIES = ("laboratory", "vital-signs")
-#: Labels that keep a record from matching (D86).
-HIDDEN_LABELS = ("PSY",)
 COMPARATORS = ("gt", "ge", "lt", "le", "eq")
 #: Legal sex, administrative gender (``ck_patient_gender_codes``; the contract's
 #: ``AdministrativeGender``).
@@ -295,14 +299,27 @@ zone(name) AS (
 _CHART = "coalesce((SELECT g.chart_id FROM merged g WHERE g.member_id = {col}), {col})"
 _ONLY = "AND {col} = ANY(CAST(:subjects AS uuid[]))"
 
+# A record is left out when it carries a label of ``:hidden`` (the sensitivity labels) that the
+# user may not see on its chart: ``:shown`` holds the ("<chart>:<label>") pairs they may.
+# Each criterion's rows also carry ``labels`` (a result's own and its reports'), read first
+# with nothing hidden (``_shown``).
+_SHOWN = """NOT EXISTS (SELECT 1 FROM unnest({labels}) AS s(label)
+                 WHERE s.label = ANY(CAST(:hidden AS varchar[]))
+                   AND NOT (CAST({chart} AS text) || ':' || s.label)
+                           = ANY(CAST(:shown AS text[])))"""
+_RESULT_LABELS = """(o.meta_security || ARRAY(
+  SELECT unnest(d.meta_security) FROM clinical.diagnostic_report_result l
+    JOIN clinical.diagnostic_report d ON d.id = l.diagnostic_report_id
+   WHERE l.observation_id = o.id))"""
+
 _CONDITION = """
-SELECT {chart} AS chart_id, c.id AS record_id
+SELECT {chart} AS chart_id, c.id AS record_id, c.meta_security AS labels
 FROM clinical.condition c
 WHERE c.code_system = :icd10cm
   AND (c.code_code = :{p}_code OR (:{p}_desc AND starts_with(c.code_code, :{p}_code)))
   AND c.verification_status IS DISTINCT FROM 'entered-in-error'
   AND c.verification_status IS DISTINCT FROM 'refuted'
-  AND NOT (c.meta_security && CAST(:hidden AS varchar[]))
+  AND {shown}
   AND ((c.clinical_status IN ('active', 'recurrence', 'relapse')
         AND EXISTS (SELECT 1 FROM clinical.condition_category k WHERE k.condition_id = c.id
                       AND k.category_code = 'problem-list-item'))
@@ -312,7 +329,7 @@ WHERE c.code_system = :icd10cm
                          AND v.status = 'finished'))) {only}"""
 
 _MEDICATION = """
-SELECT {chart} AS chart_id, r.id AS record_id
+SELECT {chart} AS chart_id, r.id AS record_id, r.meta_security AS labels
 FROM clinical.medication_request r
 WHERE r.medication_codeable_concept_system = :rxnorm
   AND (r.medication_codeable_concept_code = :{p}_code OR EXISTS (
@@ -325,14 +342,14 @@ WHERE r.medication_codeable_concept_system = :rxnorm
   AND (NOT :{p}_active OR r.status = 'active')
   AND ((r.intent = 'plan' AND r.reported_boolean)
        OR (r.intent = 'order' AND r.ext_signed_at IS NOT NULL))
-  AND NOT (r.meta_security && CAST(:hidden AS varchar[])) {only}"""
+  AND {shown} {only}"""
 
 # The lab rows of one criterion: its code, a final result or vital sign, in the window. The
 # code is the observation's own (``m`` from the observation) or one of its components' (from
 # ``observation_component``: systolic 8480-6 in a blood-pressure panel); either way the record
 # is the observation, and its value the coded part's.
 _LAB_ROWS = """
-SELECT {chart} AS chart_id, o.id AS record_id, m.v, m.vc, m.ucum, m.unit,
+SELECT {chart} AS chart_id, o.id AS record_id, {labels} AS labels, m.v, m.vc, m.ucum, m.unit,
        coalesce(o.effective_date_time, o.effective_period_start, o.effective_instant) AS at
 FROM clinical.observation o
 JOIN (SELECT x.id AS observation_id, x.value_quantity_value AS v,
@@ -345,15 +362,14 @@ JOIN (SELECT x.id AS observation_id, x.value_quantity_value AS v,
         FROM clinical.observation_component c
        WHERE c.code_system = :loinc AND c.code_code = :{p}_code) m ON m.observation_id = o.id
 WHERE o.status = ANY(CAST(:results AS text[]))
-  AND NOT (o.meta_security && CAST(:hidden AS varchar[]))
+  AND {shown}
   AND EXISTS (SELECT 1 FROM clinical.observation_category k
                WHERE k.observation_id = o.id
                  AND k.category_code = ANY(CAST(:categories AS text[])))
   AND NOT EXISTS (SELECT 1 FROM clinical.diagnostic_report_result l
                     JOIN clinical.diagnostic_report d ON d.id = l.diagnostic_report_id
                    WHERE l.observation_id = o.id
-                     AND (d.status <> ALL(CAST(:reports AS text[]))
-                          OR d.meta_security && CAST(:hidden AS varchar[])))
+                     AND d.status <> ALL(CAST(:reports AS text[])))
   AND (CAST(:{p}_from AS date) IS NULL
        OR coalesce(o.effective_date_time, o.effective_period_start, o.effective_instant)
           >= (CAST(:{p}_from AS date)::timestamp AT TIME ZONE (SELECT name FROM zone)))
@@ -376,7 +392,7 @@ _COMPARE = {
 # A visit with no facility (an unscheduled telephone or documentation-only visit, D16) counts
 # too: its window is in the clinic's zone, and its chart is still scoped by the user's facilities.
 _VISIT = """
-SELECT {chart} AS chart_id, e.id AS record_id
+SELECT {chart} AS chart_id, e.id AS record_id, e.meta_security AS labels
 FROM clinical.encounter e LEFT JOIN admin.facility vf ON vf.id = e.ext_facility_id
 WHERE e.status NOT IN ('entered-in-error', 'cancelled')
   AND (e.ext_facility_id IS NULL OR e.ext_facility_id = ANY(CAST(:facilities AS uuid[])))
@@ -388,7 +404,7 @@ WHERE e.status NOT IN ('entered-in-error', 'cancelled')
        OR (coalesce(e.period_start, e.created_at)
            AT TIME ZONE coalesce(vf.timezone, (SELECT name FROM zone)))::date
           <= CAST(:visit_to AS date))
-  AND NOT (e.meta_security && CAST(:hidden AS varchar[]))
+  AND {shown}
   AND EXISTS (SELECT 1 FROM clinical.encounter_reason r WHERE r.encounter_id = e.id
                 AND (r.reason_code_text ILIKE :{p}_word ESCAPE '\\'
                      OR r.reason_code_display ILIKE :{p}_word ESCAPE '\\')) {only}"""
@@ -446,6 +462,8 @@ _KINDS = {"conditions": "Condition", "medications": "MedicationRequest",
           "labs": "Observation", "visit_reasons": "Encounter"}
 _SUBJECT_COLUMN = {"conditions": "c.subject_patient_id", "medications": "r.subject_patient_id",
                    "labs": "o.subject_patient_id", "visit_reasons": "e.subject_patient_id"}
+_LABELS = {"conditions": "c.meta_security", "medications": "r.meta_security",
+           "labs": _RESULT_LABELS, "visit_reasons": "e.meta_security"}
 
 
 def escape_like(word: str) -> str:
@@ -454,10 +472,15 @@ def escape_like(word: str) -> str:
     return f"%{escaped}%"
 
 
-def _fragment(kind: str, p: str, item: Any, params: dict[str, Any], *, page: bool) -> str:
-    """One criterion's ``(chart_id, record_id)`` rows; its values go into ``params``."""
+def _fragment(kind: str, p: str, item: Any, params: dict[str, Any], *, page: bool,
+              gather: bool = False) -> str:
+    """One criterion's ``(chart_id, record_id, labels)`` rows; its values go into ``params``.
+    ``gather`` (``_shown``): for a lab, every result of the code in the window, whatever its
+    value or unit and latest or not, so the labels of whichever result decides are read."""
     col = _SUBJECT_COLUMN[kind]
-    fixed = {"p": p, "chart": _CHART.format(col=col), "only": _ONLY.format(col=col) if page else ""}
+    chart = _CHART.format(col=col)
+    fixed = {"p": p, "chart": chart, "only": _ONLY.format(col=col) if page else "",
+             "labels": _LABELS[kind], "shown": _SHOWN.format(labels=_LABELS[kind], chart=chart)}
     if kind == "conditions":
         params[f"{p}_code"], params[f"{p}_desc"] = item.code, bool(item.include_descendants)
         return _CONDITION.format(**fixed)
@@ -470,6 +493,8 @@ def _fragment(kind: str, p: str, item: Any, params: dict[str, Any], *, page: boo
     params[f"{p}_code"] = item.code
     params[f"{p}_from"], params[f"{p}_to"] = item.date_from, item.date_to
     rows = _LAB_ROWS.format(**fixed)
+    if gather:
+        return f"SELECT x.chart_id, x.record_id, x.labels FROM ({rows}) x"
     if item.latest_only:
         rows = (f"SELECT DISTINCT ON (y.chart_id) y.* FROM ({rows}) y "
                 "ORDER BY y.chart_id, y.at DESC, y.record_id DESC")
@@ -481,28 +506,53 @@ def _fragment(kind: str, p: str, item: Any, params: dict[str, Any], *, page: boo
         params[f"{p}_value"] = item.value
         keep.append("x.v IS NOT NULL AND " + _COMPARE[item.comparator].format(
             v=f"CAST(:{p}_value AS numeric)"))
-    return (f"SELECT x.chart_id, x.record_id FROM ({rows}) x "
+    return (f"SELECT x.chart_id, x.record_id, x.labels FROM ({rows}) x "
             f"WHERE {' AND '.join(keep)}")
 
 
-def _base_params(user: CurrentUser, f: HistoryFilter) -> dict[str, Any]:
+def _base_params(user: CurrentUser, f: HistoryFilter, shown: list[str]) -> dict[str, Any]:
     return {"icd10cm": systems.ICD10CM, "rxnorm": systems.RXNORM, "loinc": systems.LOINC,
             "visit_from": f.visit_reasons_from, "visit_to": f.visit_reasons_to,
-            "hidden": list(HIDDEN_LABELS), "restricted": list(RESTRICTED_LABELS),
+            "hidden": list(SENSITIVE_LABELS), "shown": shown,
+            "restricted": list(RESTRICTED_LABELS),
             "results": list(RESULT_STATUSES), "reports": list(REPORT_STATUSES),
             "categories": list(LAB_CATEGORIES),
             "facilities": sorted(user.facility_ids),
             "age_from": f.age_from, "age_to": f.age_to, "gender": f.gender}
 
 
-def _fragments(f: HistoryFilter, params: dict[str, Any], *, page: bool = False
-               ) -> list[tuple[str, str, str]]:
+def _fragments(f: HistoryFilter, params: dict[str, Any], *, page: bool = False,
+               gather: bool = False) -> list[tuple[str, str, str]]:
     """(criterion key, kind, SQL) per criterion, parameters numbered q0, q1 ..."""
     out = []
     for n, (key, item) in enumerate(f.criteria()):
         kind = key.split("[", 1)[0]
-        out.append((key, kind, _fragment(kind, f"q{n}", item, params, page=page)))
+        out.append((key, kind, _fragment(kind, f"q{n}", item, params, page=page,
+                                         gather=gather)))
     return out
+
+
+def _hits(parts: list[tuple[str, str, str]]) -> str:
+    return "\nINTERSECT\n".join(f"SELECT DISTINCT chart_id FROM ({sql}) q{n}"
+                                 for n, (_, _, sql) in enumerate(parts))
+
+
+async def _shown(db: AsyncSession, f: HistoryFilter, user: CurrentUser) -> list[str]:
+    """The ("<chart>:<label>") pairs this user may see among the sensitivity labels on the
+    records that could match, on the charts in scope: read with nothing hidden, then each pair
+    asked of ``labelled_records.sees_label``."""
+    params = {**_base_params(user, f, []), "hidden": [], "sensitive": list(SENSITIVE_LABELS)}
+    parts = _fragments(f, params, gather=True)
+    found = "\nUNION ALL\n".join(f"SELECT g{n}.chart_id, g{n}.labels FROM ({sql}) g{n}"
+                                  for n, (_, _, sql) in enumerate(parts))
+    statement = (f"{_WITH},\nhits AS ({_hits(parts)}),\n{_SCOPED}\n"
+                 f"SELECT DISTINCT u.chart_id, s.label FROM ({found}) u, "
+                 "unnest(u.labels) AS s(label)\n"
+                 "WHERE u.chart_id IN (SELECT id FROM scoped) "
+                 "AND s.label = ANY(CAST(:sensitive AS varchar[]))")
+    pairs = (await db.execute(text(statement), params)).all()
+    return [f"{chart}:{label}" for chart, label in pairs
+            if await labelled_records.sees_label(db, user, chart, label)]
 
 
 # ------------------------------------------------------------------------------------ search
@@ -521,26 +571,26 @@ async def search_by_history(db: AsyncSession, f: HistoryFilter, *, user: Current
     criteria = audit_criteria(f)
     if not user.facility_ids:
         return HistoryPage(0, (), offset, limit, criteria)
-    params = _base_params(user, f)
+    shown = await _shown(db, f, user)
+    params = _base_params(user, f, shown)
     parts = _fragments(f, params)
-    hits = "\nINTERSECT\n".join(f"SELECT DISTINCT chart_id FROM ({sql}) q{n}"
-                                for n, (_, _, sql) in enumerate(parts))
-    statement = f"{_WITH},\nhits AS ({hits}),\n{_SCOPED}\n{_PAGE}"
+    statement = f"{_WITH},\nhits AS ({_hits(parts)}),\n{_SCOPED}\n{_PAGE}"
     rows = (await db.execute(text(statement), {**params, "limit": limit, "offset": offset})
             ).all()
     total = int(rows[0].total) if rows else 0
     ids = [r.id for r in rows if r.id is not None]
-    matches = await _matches(db, f, user, ids) if ids else {}
+    matches = await _matches(db, f, user, ids, shown) if ids else {}
     items = tuple(HistoryHit(pid, matches.get(pid, ())) for pid in ids)
     return HistoryPage(total, items, offset, limit, criteria)
 
 
 async def _matches(db: AsyncSession, f: HistoryFilter, user: CurrentUser,
-                   page: list[uuid.UUID]) -> dict[uuid.UUID, tuple[Match, ...]]:
+                   page: list[uuid.UUID], shown: list[str]
+                   ) -> dict[uuid.UUID, tuple[Match, ...]]:
     """The records behind each criterion, for the page's patients only (at most 50, and the
     patients merged into them), read through the patient indexes."""
     subjects = list((await db.execute(text(_SUBJECTS), {"page": page})).scalars())
-    params = _base_params(user, f)
+    params = _base_params(user, f, shown)
     parts = _fragments(f, params, page=True)
     union = "\nUNION ALL\n".join(
         f"SELECT {n} AS criterion, z.chart_id, z.record_id FROM ({sql}) z"

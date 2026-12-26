@@ -5,7 +5,9 @@ met, due, overdue or unknown from her own records (labs filed through record_ord
 record_report, vitals through record_vitals); a patient without diabetes gets only the
 preventive rules of her age. Entered-in-error and preliminary results never count, and another
 clinic sees nothing. Every result has a reason and typed records (contract #493), and a rule code
-outside the contract's pattern is refused. Synthetic data only.
+outside the contract's pattern is refused. Given the asker, a gap resting on a record with a
+sensitivity label is left out whole unless the asker is on the care team, and always for PSY,
+SUD and ETH. Synthetic data only.
 """
 from __future__ import annotations
 
@@ -27,6 +29,7 @@ from app.db.models.admin.practice import PLATFORM_CARE_GAP_RULES
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE, make_tenant
 from app.db.tests.test_fhir_store import STORE, _create, clinic, database, session
 from app.db.tests.test_fhir_store_visits import _facility
+from app.db.tests.test_labelled_records import care_team, user
 
 __all__ = ["_facility", "clinic", "database"]   # fixtures, used by name
 pytestmark = [pytest.mark.db, SKIP_WITHOUT_DATABASE]
@@ -273,6 +276,67 @@ async def test_without_diabetes_only_the_preventive_rules_of_her_age(
     fifty_five, _ = await _patient(database, clinic, TODAY - dt.timedelta(days=20272))  # 55.5
     assert set(await _gaps(database, clinic, fifty_five)) == {
         "influenza-vaccine", "pneumococcal-vaccine", "colorectal-cancer-screening"}
+
+
+def _label(admin: Engine, table: str, row_id: uuid.UUID, labels: list[str]) -> None:
+    """A record's security labels, set as the superuser around the final-record guards (a label
+    arrives with the record in real use)."""
+    with admin.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text(f"UPDATE clinical.{table} SET meta_security = "  # noqa: S608 (test table)
+                       "CAST(:l AS varchar[]) WHERE id = :i"), {"l": labels, "i": row_id})
+
+
+async def _report_of(database: Database, clinic: dict[str, Any], result: uuid.UUID
+                     ) -> uuid.UUID:
+    """The report a result is in."""
+    async with session(database, clinic) as s:
+        report: uuid.UUID = (await s.execute(text(
+            "SELECT diagnostic_report_id FROM clinical.diagnostic_report_result "
+            "WHERE observation_id = :o"), {"o": result})).scalar_one()
+    return report
+
+
+async def test_a_gap_resting_on_a_labelled_record_is_left_out_whole(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    org = _organization(admin_engine, clinic["tenant"])
+    patient, enc = await _patient(database, clinic, dt.date(1955, 5, 1), diabetic=True)
+    a1c = await _lab(database, clinic, org, patient, enc, HBA1C, HBA1C, "7.1", "%",
+                     NOW - dt.timedelta(days=90))
+    acr = await _lab(database, clinic, org, patient, enc, ACR, ACR, "18", "mg/g",
+                     NOW - dt.timedelta(days=350))
+    async with session(database, clinic) as s:
+        flu = M["immunization"](status="completed", vaccine_code_system=systems.CVX,
+                                vaccine_code_code="150", patient_id=patient,
+                                occurrence_date_time=NOW - dt.timedelta(days=400))
+        s.add(flu)
+        await s.commit()
+    acr_report = await _report_of(database, clinic, acr)
+    every = await _gaps(database, clinic, patient)
+
+    async def asked() -> dict[str, CareGap]:
+        async with session(database, clinic) as s:
+            return {g.rule_code: g for g in await care_gaps(s, patient, TODAY,
+                                                            user=user(clinic))}
+
+    assert await asked() == every                             # nothing labelled yet
+    _label(admin_engine, "observation", a1c, ["HIV"])
+    _label(admin_engine, "diagnostic_report", acr_report, ["SOC"])   # the result's report
+    _label(admin_engine, "immunization", flu.id, ["R"])
+    assert await _gaps(database, clinic, patient) == every    # without the asker: unchanged
+    hidden = {"diabetes-hba1c", "diabetes-urine-acr", "influenza-vaccine"}
+    assert await asked() == {k: g for k, g in every.items() if k not in hidden}
+    care_team(admin_engine, clinic, patient)
+    assert await asked() == every                             # the care team sees them all
+
+    (condition,) = {r.resource_id for r in every["diabetes-hba1c"].population_evidence}
+    for label in ("PSY", "SUD", "ETH"):                       # never, care team included
+        _label(admin_engine, "observation", a1c, [label])
+        _label(admin_engine, "condition", condition, [])
+        assert set(await asked()) == set(every) - {"diabetes-hba1c"}, label
+        _label(admin_engine, "observation", a1c, [])
+        _label(admin_engine, "condition", condition, [label])  # the diabetes problem itself
+        assert set(await asked()) == set(every) - DIABETES_RULES, label
 
 
 async def test_another_clinic_sees_nothing(database: Database, clinic: dict[str, Any],
