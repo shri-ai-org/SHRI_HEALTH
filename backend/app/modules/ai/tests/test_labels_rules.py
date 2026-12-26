@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.ai import api, rule_lines
+from app.modules.ai.labels import SensitivityGate
 from app.modules.ai.schemas import SourceRef
 
 SOURCE = {"text": "A guideline.", "citation": "Public domain, 2026."}
@@ -91,3 +92,12 @@ def test_no_rule_applies_is_never_said_when_rules_were_left_out() -> None:
         "partial": True, "gaps": []}, patient)
     assert lines.lines == ()
     assert lines.unavailable
+
+
+async def test_a_therapy_plan_is_never_given_to_the_ai() -> None:
+    """D142: the gate has no rule for CarePlan yet, so every one counts as labelled. A reader
+    that adds therapy plans must add their label query to labels.py and change this test."""
+    plan = uuid4()
+    hidden = await SensitivityGate().labelled(
+        cast(AsyncSession, None), [SourceRef(resource_type="CarePlan", resource_id=plan)])
+    assert hidden == {("CarePlan", plan)}
