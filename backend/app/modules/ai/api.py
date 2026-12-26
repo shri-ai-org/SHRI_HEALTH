@@ -743,8 +743,8 @@ def assistant_visits(repo: Annotated[AIRepository, Depends(repository)]) -> assi
         visits = tuple(assistant.Visit(
             appointment_id=a.id, patient_id=a.patient.id, patient_name=a.patient.display_name,
             start_at=a.start_at,
-            local_time=a.start_at.astimezone(ZoneInfo(zones.get(a.facility_id, "UTC"))
-                                             ).strftime("%a %d %b %H:%M"),
+            local_time=assistant.clock_time(a.start_at.astimezone(
+                ZoneInfo(zones.get(a.facility_id, "UTC")))),
             type_name=a.appointment_type.name, status=a.visit_status or a.status)
             for a in found)
         return assistant.Read(visits=visits, unavailable=(why,) if why else ())

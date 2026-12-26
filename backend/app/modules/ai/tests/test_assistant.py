@@ -98,7 +98,9 @@ def test_care_gaps_today_lists_open_gaps_with_due_dates_and_leaves_out_closed_ch
     gaps = {ROBERT: [{"title": "Diabetic eye exam", "status": "overdue",
                       "nextDueDate": "2026-10-01"},
                      {"title": "Influenza vaccine", "status": "met"}],
-            LINDA: [{"title": "Mammogram", "status": "due", "nextDueDate": "2027-01-10"}]}
+            LINDA: [{"title": "Mammogram", "status": "due", "nextDueDate": "2027-01-10"},
+                    # Never done: the rules give no date, so it is due now.
+                    {"title": "Lipid panel", "status": "due"}]}
 
     async def reader(db: object, user: object, patient_id: object) -> dict[str, object]:
         if patient_id == hidden:
@@ -110,16 +112,22 @@ def test_care_gaps_today_lists_open_gaps_with_due_dates_and_leaves_out_closed_ch
                                "Follow-up", "booked"))
     out, unavailable = asyncio.run(a.gaps_today(None, None, visits, reader))  # type: ignore[arg-type]
     text, table = out
-    assert "2 open care gaps among today's 3 patients" in text["text"]
+    assert "3 open care gaps among today's 3 patients" in text["text"]
     assert table["columns"] == ["Patient", "Care gap", "Status", "Due"]
     # Overdue first; a met gap is not listed; the closed chart is counted, never named.
     assert [r["cells"] for r in table["rows"]] == [
         ["Robert Miller", "Diabetic eye exam", "overdue", "2026-10-01"],
+        ["Linda Thompson", "Lipid panel", "due", "Now"],
         ["Linda Thompson", "Mammogram", "due", "2027-01-10"]]
     assert table["rows"][0]["link"] == {"resourceType": "Patient", "resourceId": str(ROBERT)}
     assert table["rows"][0]["_patient"] == str(ROBERT)
     assert unavailable == ["1 chart you can't open"]
     assert "Restricted Person" not in str(out)
+
+
+def test_a_visit_time_is_written_on_the_12_hour_clock() -> None:
+    assert a.clock_time(dt.datetime(2026, 12, 24, 17, 15)) == "Thu 24 Dec 5:15 PM"
+    assert a.clock_time(dt.datetime(2026, 12, 24, 0, 5)) == "Thu 24 Dec 12:05 AM"
 
 
 def test_no_gaps_today_says_so_and_offers_questions() -> None:

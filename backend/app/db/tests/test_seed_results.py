@@ -107,7 +107,8 @@ def test_the_values_match_the_signed_notes() -> None:
         ("2025-06-10", "7.6", False), ("2025-12-09", "7.9", False), ("2026-03-10", "7.4", True),
         ("2026-06-16", "7.2", False), ("2026-09-15", "7.1", True)]     # 6 lab, 2 point-of-care
     assert all(s.point_of_care == (s.done[1] == results.POC) for s in S)
-    assert [s for s in S if s.point_of_care and s.patient != 2] == []
+    # Point-of-care: Robert's two HbA1c tests and James Wilson's three peak flows (#515).
+    assert {(s.patient, s.code) for s in S if s.point_of_care} == {(2, "4548-4"), (4, "19935-6")}
     ldl = dict(values(2, "13457-7"))
     assert {d.isoformat(): int(v) for d, v in ldl.items()} == {
         "2023-11-14": 98, "2024-11-19": 104, "2025-12-09": 108, "2026-06-16": 92,
