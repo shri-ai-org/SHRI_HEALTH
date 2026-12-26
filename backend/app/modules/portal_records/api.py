@@ -75,3 +75,8 @@ async def download_portal_file_content(
 from .records_api import router as _records_router  # noqa: E402 (after this module's routes)
 
 router.include_router(_records_router)
+
+# Secure messages (#398; messages_api.py), on this module's router.
+from .messages_api import router as _messages_router  # noqa: E402 (after this module's routes)
+
+router.include_router(_messages_router)
