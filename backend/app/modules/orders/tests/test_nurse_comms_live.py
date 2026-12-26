@@ -91,7 +91,7 @@ def test_order_signs_it_and_queues_one_inbox_item(
     signed = _sql(practice, "SELECT status, category_code, ext_signed_at FROM "
                   "clinical.service_request sr JOIN clinical.service_request_category c "
                   "ON c.service_request_id = sr.id WHERE sr.id = :o", o=comm["id"])[0]
-    assert (signed.status, signed.category_code) == ("active", "nurse-communication")
+    assert (signed.status, signed.category_code) == ("active", "9632001")
     assert signed.ext_signed_at is not None
     assert _sql(practice, "SELECT count(*) AS n FROM clinical.provenance "
                 "WHERE target_resource_type = 'ServiceRequest' AND target_id = :o",

@@ -1,7 +1,8 @@
 """Nurse communications' storage (D135; #635 W3): a ``clinical.service_request`` of category
-``nurse-communication`` (code SNOMED CT 9632001, nursing procedure), signed on create with its Provenance (D8), and its one
-inbox item (``admin.work_item``, item_type ``nurse-communication``, subject the order), written
-in the caller's one transaction through its tenant session (RLS forced).
+and code SNOMED CT 9632001 (nursing procedure), the contract's ``nurse-communication``, signed
+on create with its Provenance (D8), and its one inbox item (``admin.work_item``, item_type
+``nurse-communication``, subject the order), written in the caller's one transaction through
+its tenant session (RLS forced).
 
 Where each part lives:
   instruction      the order's first note (its author the ordering practitioner), and the inbox
@@ -39,9 +40,9 @@ from .order_repository import (
     _version,
 )
 
-NURSING = ("9632001", "Nursing procedure")  # SNOMED CT: the order's code
-#: The category the contract names (``nurse-communication``), in our own code system.
-CATEGORY = (f"{systems.SHRI_CS}/order-category", "nurse-communication", "Nurse communication")
+#: SNOMED CT nursing procedure: the order's category and code. The contract's
+#: ``nurse-communication`` category would need its own code system registered (a migration).
+NURSING = ("9632001", "Nursing procedure")
 UPDATE = (systems.V3_DATA_OPERATION, "UPDATE", None)
 #: Inbox priority (1 first): stat sorts first and sets the urgent badge (D77).
 INBOX_PRIORITY = {"stat": 1, "asap": 2, "urgent": 2, "routine": 3}
@@ -214,10 +215,8 @@ class SqlNurseCommRepository:
             ext_signed_at=now, ext_signed_by_user_id=user_id,
             ext_signed_by_practitioner_id=data.practitioner_id,
             created_by_user_id=user_id, updated_by_user_id=user_id)
-        category_system, category_code, category_display = CATEGORY
-        order.category = [ServiceRequestCategory(category_system=category_system,
-                                                 category_code=category_code,
-                                                 category_display=category_display)]
+        order.category = [ServiceRequestCategory(category_system=systems.SNOMED,
+                                                 category_code=code, category_display=display)]
         db.add(order)
         await db.flush()
         db.add(Annotation(service_request_id=order.id, text=data.instruction, time=now,
