@@ -1,7 +1,7 @@
 """A portal invitation email through the real outbox worker, as shri_integration: a Brevo error is
 retried with backoff and then dead-lettered, never dropped, and the log has no address or token.
-Brevo is a fake; the invitation's address comes from a stand-in until Anand's
-admin.prepare_portal_invitation_email exists (#85). Needs TEST_DATABASE_URL; skipped otherwise.
+Brevo is a fake, and so is the storage: admin.prepare_portal_invitation_email itself (0055) is
+tested in app/db/tests/test_portal_invitation_email.py. Needs TEST_DATABASE_URL; skipped otherwise.
 Synthetic data only; the key is a placeholder."""
 
 from __future__ import annotations
