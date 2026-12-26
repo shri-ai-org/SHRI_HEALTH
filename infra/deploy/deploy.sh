@@ -346,6 +346,31 @@ load_env() {
     else
         DEMO_DAY_ARGS=()   # unset: the seed's own default, the day it runs
     fi
+    # The demo clinic's pre-registration link code (D96, amended 23 Dec): demo hosts only. Read
+    # from this settings file, generated into it once if missing, and never printed. Only the
+    # seed gets it (PREREG_ARGS: the name, so the value never shows in a process list), which
+    # turns the link on with it, and only once SHRI_PREREG_ON=true: Vimal sets that when the
+    # banner and the 7-day purge are in too. Until then the link stays off.
+    if [ "${SHRI_DEMO:-false}" = true ]; then
+        if [ -z "${SHRI_PREREG_CODE:-}" ]; then
+            SHRI_PREREG_CODE="$(secret 16)"
+            printf '\n# Pre-registration link code, demo only (D96); never share it in the repo or a log.\nSHRI_PREREG_CODE=%s\n' \
+                "$SHRI_PREREG_CODE" >>"$ENV_FILE"
+            say "Generated SHRI_PREREG_CODE in $ENV_FILE (not shown)"
+        fi
+        [[ "$SHRI_PREREG_CODE" =~ ^[A-Za-z0-9_-]{16,64}$ ]] \
+            || die "SHRI_PREREG_CODE is 16 to 64 letters, digits, - or _"
+        export SHRI_PREREG_CODE
+        case "${SHRI_PREREG_ON:-false}" in
+            true) PREREG_ARGS=(-e SHRI_PREREG_CODE) ;;
+            false) PREREG_ARGS=() ;;
+            *) die "SHRI_PREREG_ON is true or false" ;;
+        esac
+    else
+        [ "${SHRI_PREREG_ON:-false}" = false ] || die "SHRI_PREREG_ON needs SHRI_DEMO=true"
+        unset SHRI_PREREG_CODE
+        PREREG_ARGS=()
+    fi
     SHRI_SEED_IMAGES="${SHRI_SEED_IMAGES:-}"
     if [ -n "$SHRI_SEED_IMAGES" ]; then
         # D131: real, de-identified images, kept outside the repository; demo hosts only.
@@ -574,8 +599,10 @@ video_secrets() {
 
 # The scheduled purges, as shri_maintenance (it may only EXECUTE the purge functions; D23): the files
 # purge (unusable uploads, and expired My records exports once 0032 lands), then core's runtime
-# purge (0005). One one-shot container from the API's image; the role's login travels in the
-# environment, never on a command line. An hourly host timer runs it (deploy.sh maintenance-timer).
+# purge (0005), and on a demo server (SHRI_DEMO=true) the demo pre-registration purge (0054). One
+# one-shot container from the API's image (the api service's environment, SHRI_DEMO included); the
+# role's login travels in the environment, never on a command line. An hourly host timer runs it
+# (deploy.sh maintenance-timer).
 maintain() {
     MAINTENANCE_DATABASE_URL="postgresql+asyncpg://shri_maintenance:${SHRI_MAINTENANCE_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MAINTENANCE_DATABASE_URL --entrypoint sh api \
@@ -630,7 +657,7 @@ demo_reset() {
     # This host holds synthetic data only, and the demo never runs in production (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
+        "${DEMO_DAY_ARGS[@]}" "${PREREG_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
 }
 
 load_codes() {
@@ -682,7 +709,7 @@ reset() {
     # SEED_ALLOW_STAGING=1 (#159); this host is a demo host (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
+        "${DEMO_DAY_ARGS[@]}" "${PREREG_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
     load_codes
     say "Demo accounts (Keycloak, fixed IDs)"
     KC_URL="http://127.0.0.1:${SHRI_KC_ADMIN_PORT:-8081}/kc" KC_ADMIN="$KEYCLOAK_ADMIN" \
@@ -1000,6 +1027,8 @@ host_nginx() {
 # ends at /dicomweb/...), nor does any page's query string through the Referer (the viewer's page
 # URL names studies). The capture names are prefixed: map captures are global variables.
 map $uri $shri_log_uri {
+    # D96: the public pre-registration form's practice link code is a secret; never logged.
+    "~^(?<shri_log_pre>.*/portal/practices)/[^/]+(?<shri_log_post>.*)$" "${shri_log_pre}/...${shri_log_post}";
     "~^(?<shri_log_keep>.*/dicomweb)/" "${shri_log_keep}/...";
     default $uri;
 }

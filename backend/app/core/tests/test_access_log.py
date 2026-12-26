@@ -67,6 +67,11 @@ def test_core_logs_the_same_path() -> None:
         "/api/v1/imaging-studies/0b1c/dicomweb/…"
     assert loggable_path("/api/v1/files/0b1c/content?token=x") == "/api/v1/files/0b1c/content?…"
     assert loggable_path("/api/v1/imaging-studies/0b1c") == "/api/v1/imaging-studies/0b1c"
+    # The pre-registration link code (D96) opens the public form: never in a log line.
+    code = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+    assert loggable_path(f"/api/v1/portal/practices/{code}/pre-registrations") == \
+        "/api/v1/portal/practices/…/pre-registrations"
+    assert loggable_path(f"/api/v1/portal/practices/{code}?x=1") == "/api/v1/portal/practices/…?…"
 
 
 def test_paths_without_a_query_are_left_alone() -> None:
