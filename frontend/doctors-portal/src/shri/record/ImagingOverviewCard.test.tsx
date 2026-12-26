@@ -31,7 +31,16 @@ vi.mock('../logic/imagingImages', async (importOriginal) => ({
   loadImages: (images: (typeof IMAGE)[]) => Promise.resolve(images.map((image) => ({ image, src: 'blob:test-image' }))),
 }))
 
+// Synthetic study and credit: the card must show the credit of whatever picture it draws.
+let analysedScans: unknown[] = []
+vi.mock('../../../shri-health/scanAi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../shri-health/scanAi')>()),
+  useAnalysedScans: () => [{ state: 'ready', scans: analysedScans }],
+}))
+vi.mock('../imaging/ScanSlices', () => ({ ScanSlices: () => <div data-testid="scan-picture" /> }))
+
 beforeEach(() => {
+  analysedScans = []
   list = { items: [REPORT], denied: false } as ReadList<ImagingReportRow>
   HTMLElement.prototype.requestFullscreen = vi.fn(() => Promise.resolve())
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
@@ -48,6 +57,18 @@ function renderCard() {
 }
 
 describe('ImagingOverviewCard', () => {
+  it("shows an analysed scan's credit under its picture (D131)", () => {
+    analysedScans = [
+      {
+        study: { id: 'study-1', reportId: 'rep-1', modalities: ['CT'], attribution: { text: 'Test Collection (2023)', license: 'CC BY 4.0', changes: 'converted to DICOM' } },
+        analyses: [{ id: 'a-1', kind: 'bleed', status: 'completed', requestedAt: '2026-12-26T10:00:00Z', findings: {} }],
+      },
+    ]
+    renderCard()
+    expect(screen.getByTestId('scan-picture')).toBeTruthy()
+    expect(screen.getByText(/Images: Test Collection \(2023\) \(CC BY 4\.0\) · converted to DICOM/)).toBeTruthy()
+  })
+
   it('shows the image with crisp pixels, the impression and the illustrative note', async () => {
     renderCard()
     const img = await screen.findByRole('img', { name: 'Lumbar spine MRI, sagittal T2' })
