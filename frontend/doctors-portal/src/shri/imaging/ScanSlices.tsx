@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 
+import type { ImagingAnalysis } from '../../../../src/api/generated/model'
 import {
   loadFrame,
   largestOutlineSlice,
@@ -28,16 +29,25 @@ const CT_WINDOWS: { key: string; label: string; window: Window }[] = [
 
 export const OUTLINE_CAUTION = "The AI outline can include small areas that aren't the finding and miss some that are: check it against the scan."
 
-/** What we saw on a seeded scan's outline, by its study UID. Belongs with the result once it has a field. */
-const SCAN_CAUTIONS: Record<string, string> = {
-  // Lorraine Harrington's 2021 head CT: 32.5 mL of the 37.55 mL is one clot, the rest small separate spots.
-  '2.25.94754453985907733050745137262999769556':
-    'In this result, about 5 of the 37.5 mL are small separate spots away from the main clot. The ones at the front look like normal brain, not blood.',
-}
+/**
+ * What we saw on one stored result: the seeded, precomputed bleed result of one scan, known by the
+ * scan and its volume. A new run of the same scan never gets it. Belongs with the result once it has
+ * a field for it.
+ */
+const RESULT_CAUTIONS = [
+  {
+    // Lorraine Harrington's 2021 head CT: 32.5 mL of the 37.55 mL is one clot, the rest small separate spots.
+    studyUid: '2.25.94754453985907733050745137262999769556',
+    bleedVolumeMl: 37.55,
+    text: 'In this result, about 5 of the 37.5 mL are small separate spots away from the main clot. The ones at the front look like normal brain, not blood.',
+  },
+]
 
-export function outlineCaution(studyUid: string): string {
-  const seen = SCAN_CAUTIONS[studyUid]
-  return seen ? `${seen} ${OUTLINE_CAUTION}` : OUTLINE_CAUTION
+export function outlineCaution(studyUid: string, result?: Pick<ImagingAnalysis, 'precomputed' | 'findings'>): string {
+  const seen = result?.precomputed
+    ? RESULT_CAUTIONS.find((c) => c.studyUid === studyUid && c.bleedVolumeMl === result.findings?.bleedVolumeMl)
+    : undefined
+  return seen ? `${seen.text} ${OUTLINE_CAUTION}` : OUTLINE_CAUTION
 }
 
 type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; images: ScanImages }
@@ -47,12 +57,15 @@ export function ScanSlices({
   overlaySeriesUid,
   compact = false,
   onSlice,
+  caution = OUTLINE_CAUTION,
 }: {
   study: ScanStudy
   /** The outline's series; leave out to show the scan alone. */
   overlaySeriesUid?: string
   /** The card's still picture: one slice, no controls. */
   compact?: boolean
+  /** What to check on the outline; see outlineCaution. */
+  caution?: string
   onSlice?: (dataUrl: string, number: number, of: number, axial: boolean) => void
 }) {
   const [load, setLoad] = useState<Load>({ state: 'loading' })
@@ -179,7 +192,7 @@ export function ScanSlices({
               </label>
             )}
           </div>
-          {outline && outlineOn && <p className="text-[13px] text-sh-text-2">{outlineCaution(study.studyInstanceUid)}</p>}
+          {outline && outlineOn && <p className="text-[13px] text-sh-text-2">{caution}</p>}
         </>
       )}
     </div>

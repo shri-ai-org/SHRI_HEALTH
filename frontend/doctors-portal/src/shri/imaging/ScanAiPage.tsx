@@ -137,6 +137,7 @@ function Analysis({
           <ScanSlices
             study={study}
             overlaySeriesUid={seen ? a.overlaySeriesUid : undefined}
+            caution={outlineCaution(study.studyInstanceUid, a)}
             onSlice={(url, number, of, axial) => setSlice({ url, number, of, axial })}
           />
           {study.attribution && (
@@ -175,7 +176,7 @@ function Analysis({
         slice={slice}
         report={report ? [report.impression, report.text].filter(Boolean).join('\n\n') || undefined : undefined}
         credit={study.attribution ? `${study.attribution.text} (${study.attribution.license})` : undefined}
-        caution={outlineCaution(study.studyInstanceUid)}
+        caution={outlineCaution(study.studyInstanceUid, a)}
       />
     </ScreenFrame>
   )

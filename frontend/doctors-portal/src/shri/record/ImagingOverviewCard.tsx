@@ -73,13 +73,20 @@ function useReportImages(report: ImagingReportRow | undefined): [Load, () => voi
   return [load, onImageError]
 }
 
+/** The scan each chart's card was left on, so coming back from its page doesn't reset the list. */
+const pickedScans = new Map<string, string>()
+
 export function ImagingOverviewCard({ patient: p, className }: { patient: Patient; className?: string }) {
   const navigate = useNavigate()
   const imaging = usePatientImagingReports(p.id)
   // Scans with an AI analysis (none while the feature is off): the card opens on one by default.
   const [scans] = useAnalysedScans(p.id)
   const analysed = scans.state === 'ready' ? scans.scans : []
-  const [picked, setPicked] = useState<string>()
+  const [picked, setPickedState] = useState(() => pickedScans.get(p.id))
+  const setPicked = (reportId: string) => {
+    pickedScans.set(p.id, reportId)
+    setPickedState(reportId)
+  }
   // The one picked; else the report of an analysed scan; else the latest with an image; else the latest.
   const report =
     imaging.items.find((r) => r.id === picked) ??
@@ -106,6 +113,10 @@ export function ImagingOverviewCard({ patient: p, className }: { patient: Patien
       ) : (
         // The mock's report viewer: the image big on top, then the study, its type, who and when, and the impression.
         <div className="flex flex-col gap-[12px]">
+          {/* A read that failed is said so: the AI entry never just disappears. */}
+          {scans.state === 'failed' && (
+            <p role="alert" className="text-[13px] text-sh-text">AI analysis: Result unavailable. It couldn't be loaded; open the chart again to retry.</p>
+          )}
           {analysed.length > 0 && imaging.items.length > 1 && (
             <label className="flex items-center gap-[8px] text-[13px] text-sh-text-2">
               Scan
