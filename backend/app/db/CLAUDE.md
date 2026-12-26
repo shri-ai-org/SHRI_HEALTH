@@ -303,9 +303,22 @@ chart read. Every item carries `kind`, `resource_type`, `resource_id` and `date`
   17856-6, 4549-2). `Forbidden` without `results:read`.
 - **Never returned:** entered-in-error records; drafts (an unsigned prescription, a refill
   request); results not `final`, `amended`, `corrected` or `appended` (the portal's set,
-  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't; anything labelled `PSY`,
-  and the results of a `PSY` report. Visits and vitals only at the user's facilities.
+  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't; anything labelled `PSY`.
+  Lab results (the timeline's and `lab_series`) read the one sensitivity-label list
+  (`app.core.sensitivity`): a result carrying a label, or in a report that does, shows only to
+  a user who may see that label on the chart (`labelled_records.sees_label`, below). Visits
+  and vitals only at the user's facilities.
 - A merged chart reads as one (`chart_patient_ids()`, `Timeline.chart_patient_ids`).
+
+**Who sees a labelled record, `app.db.labelled_records`.** The chart reads here (history
+search, the care-gap list given the asker, the timeline's lab results) use
+`app.core.sensitivity`'s one list, `SENSITIVE_LABELS` (R, V, PSY, SUD, ETH, HIV, SEX, SOC, CEL;
+the AI module re-exports it). `sees_label(db, user, patient_id, label)` is the one place that
+decides who may see a record carrying one: the patient's current care team (D37), never for
+PSY, SUD or ETH (`NEVER_OPENED`), the care team included. `hidden_labels(db, user, patient_id,
+found)` asks it once per label a read found and returns the labels to leave out. A record the
+user may not see is left out as if it weren't there; a care gap resting on one is left out
+whole.
 
 **The to-do notes, `app.db.todo_notes`** (D128; #508's `listTodoNotes`, `createTodoNote`,
 `updateTodoNote`; migration 0037), on the same rules (the request's session, never commits):
@@ -764,7 +777,8 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   influenza rule still names only the ACIP schedule's title and year). `code` is
   contract #493's `ruleId` (`^[a-z0-9][a-z0-9-]{1,63}$`, a CHECK). Every rule is
   `to-be-reviewed-by-a-clinician` until a reviewed migration says otherwise.
-  `app.db.care_gaps.care_gaps(db, patient_id, as_of)` (dataclasses) calls
+  `app.db.care_gaps.care_gaps(db, patient_id, as_of, *, user=None)` (dataclasses; given the
+  asker, without the gaps resting on a record they may not see, `labelled_records`) calls
   `admin.care_gaps(:patient, :as_of)`, SECURITY INVOKER, `EXECUTE` for
   `shri_app` only: the caller's row security applies (another clinic's patient: no rows), and
   break-glass for a restricted chart stays the caller's check (D37). One row per active rule

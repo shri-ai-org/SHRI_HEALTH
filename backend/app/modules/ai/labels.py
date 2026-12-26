@@ -21,16 +21,13 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.enums import SecurityLabel
+from app.core.sensitivity import SENSITIVE_LABELS
 
 from .schemas import SourceRef
 
-#: The confidentiality levels that say nothing sensitive (low, moderate, normal).
-_ORDINARY = frozenset({SecurityLabel.LOW, SecurityLabel.MODERATE, SecurityLabel.NORMAL})
-
-#: Every other label: R, V, PSY, SUD, ETH, HIV, SEX, SOC, CEL.
-SENSITIVE_LABELS: tuple[str, ...] = tuple(
-    label.value for label in SecurityLabel if label not in _ORDINARY)
+#: SENSITIVE_LABELS (R, V, PSY, SUD, ETH, HIV, SEX, SOC, CEL): the one shared list, in
+#: app.core.sensitivity, re-exported for the AI module's readers.
+__all__ = ["CLOSED", "SENSITIVE_LABELS", "SensitivityGate"]
 
 #: The FHIR types an AI line may cite, each with its query (all FHIR-shaped tables, with
 #: meta_security). A record is labelled when it carries a label itself or belongs to a labelled
