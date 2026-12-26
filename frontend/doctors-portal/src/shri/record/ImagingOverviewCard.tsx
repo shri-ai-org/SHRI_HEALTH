@@ -151,6 +151,13 @@ export function ImagingOverviewCard({ patient: p, className }: { patient: Patien
                   {KIND_TITLE[analysis.kind]} · research use only
                 </span>
               </p>
+              {/* A real, licensed image carries its credit wherever it is shown (D131). */}
+              {scan.study.attribution && (
+                <p className="mt-[4px] text-[11px] text-sh-text-2">
+                  Images: {scan.study.attribution.text} ({scan.study.attribution.license})
+                  {scan.study.attribution.changes && ` · ${scan.study.attribution.changes}`}
+                </p>
+              )}
             </div>
           ) : canView(report) ? (
             <div>
