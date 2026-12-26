@@ -42,7 +42,9 @@ const REAL: ProcedureData = { render: renderSignedForm, consent: signConsent, st
 
 const label = 'flex flex-col gap-[4px] text-[13px] font-semibold text-sh-text-2'
 
-export function ProcedureCard({ encounterId, patientId, data = REAL }: { encounterId: string; patientId: string; data?: ProcedureData }) {
+export function ProcedureCard({ encounterId, patientId, data = REAL, canAdd = true }: { encounterId: string; patientId: string; data?: ProcedureData; canAdd?: boolean }) {
+  // Most visits have no procedure: the card asks for one only once the clinician adds it.
+  const [added, setAdded] = useState(false)
   const [procedure, setProcedure] = useState('')
   const [signature, setSignature] = useState<HTMLCanvasElement | null>(null)
   // A typed-name signature is an alternative to the drawn one (Vimal, 23 Dec): it needs the agreement box.
@@ -116,6 +118,17 @@ export function ProcedureCard({ encounterId, patientId, data = REAL }: { encount
         </p>
       </Card>
     )
+
+  if (!added) {
+    if (!canAdd) return null
+    return (
+      <div>
+        <Pill variant="control" size="xl" icon={Plus} onClick={() => setAdded(true)}>
+          Add a procedure note
+        </Pill>
+      </div>
+    )
+  }
 
   if (!draft)
     return (
