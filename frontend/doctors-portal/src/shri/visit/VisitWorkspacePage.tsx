@@ -33,6 +33,7 @@ import { ConsultationLayout } from './ConsultationLayout'
 import { SidePanel, SidePanelProvider, useSidePanel } from './SidePanel'
 import { StrokeFlowsheet } from './StrokeFlowsheet'
 import { VisitChartResults } from './VisitChartResults'
+import { VisitChartScans } from './VisitChartScans'
 import { VisitNote } from './VisitNote'
 import { VisitPreviousNotes } from './VisitPreviousNotes'
 import { VisitStateBar } from './VisitStateBar'
@@ -79,6 +80,9 @@ function Workspace({ id }: { id: string | undefined }) {
         <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading test results…</p>}>
           {/* A result opened from the drawer shows in the side panel, so the drawer closes. */}
           <VisitChartResults patient={patient} onOpened={() => setDrawer(null)} />
+        </Suspense>
+        <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading scans…</p>}>
+          <VisitChartScans patient={patient} onOpened={() => setDrawer(null)} />
         </Suspense>
         {previousNotesOn() && <VisitPreviousNotes patientId={encounter.patientId} encounterId={encounter.id} onOpened={() => setDrawer(null)} />}
         <WorkInProgressPanel why={WHY.chart} />

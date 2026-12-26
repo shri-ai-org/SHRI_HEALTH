@@ -12,12 +12,14 @@
  *                     (#386) has "View image", which opens them in the study viewer (S-15-04).
  */
 
-import { FlaskConical, Image as ImageIcon, ScrollText } from 'lucide-react'
+import { FlaskConical, Image as ImageIcon, ScanLine, ScrollText } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import type { Patient } from '@/data/kit'
 
+import type { ImagingStudySummary } from '../../../../src/api/generated/model'
 import { formatClinicDateTime } from '../../../shri-health/format'
+import { studyPagePath, usePatientImagingStudies } from '../../../shri-health/imagingStudies'
 import { usePatientImagingReports, usePatientLabResults, type ImagingReportRow, type LabAnalyte, type LabReport } from '../../../shri-health/results'
 import { cn } from '../lib/cn'
 import { canView, viewerPath } from '../logic/imagingImages'
@@ -184,6 +186,11 @@ export function ApiResultsCard({ patient: p, className }: { patient: Patient; cl
 
 export function ApiReports({ patient: p }: { patient: Patient }) {
   const imaging = usePatientImagingReports(p.id)
+  // SHRI_HEALTH: the chart's DICOM studies (D132). A report's own study opens from its line; a study
+  // with no report on this list is listed under it, so every scan on the chart can be opened.
+  const studies = usePatientImagingStudies(p.id)
+  const reportIds = new Set(imaging.items.map((r) => r.id))
+  const unlinked = studies.items.filter((s) => !s.reportId || !reportIds.has(s.reportId))
   return (
     <SectionCard title="Imaging reports" icon={ScrollText} tone="accent" count={imaging.denied ? undefined : imaging.items.length}>
       {imaging.denied ? (
@@ -193,15 +200,16 @@ export function ApiReports({ patient: p }: { patient: Patient }) {
       ) : (
         <ul className="flex flex-col" aria-label="Imaging reports">
           {imaging.items.map((r, i) => (
-            <ImagingLine key={r.id} patient={p} report={r} first={i === 0} />
+            <ImagingLine key={r.id} patient={p} report={r} first={i === 0} study={studies.items.find((s) => s.reportId === r.id)} />
           ))}
         </ul>
       )}
+      {unlinked.length > 0 && <UnlinkedStudies patient={p} studies={unlinked} />}
     </SectionCard>
   )
 }
 
-function ImagingLine({ patient: p, report: r, first }: { patient: Patient; report: ImagingReportRow; first: boolean }) {
+function ImagingLine({ patient: p, report: r, first, study }: { patient: Patient; report: ImagingReportRow; first: boolean; study?: ImagingStudySummary }) {
   const navigate = useNavigate()
   return (
     <li className={first ? 'pb-[16px]' : 'border-t border-sh-line py-[16px]'} aria-label={r.name}>
@@ -228,6 +236,8 @@ function ImagingLine({ patient: p, report: r, first }: { patient: Patient; repor
               <p className="mt-[4px] whitespace-pre-line text-[13px]/[1.55] text-sh-text-2">{r.text}</p>
             </div>
           )}
+          {/* SHRI_HEALTH: a report whose study is on the chart opens it in the image viewer (D132). */}
+          {study && <OpenStudy patient={p} study={study} />}
           {/* SHRI_HEALTH: a report with illustrative images opens them in the study viewer (#386). */}
           {canView(r) && (
             <div className="mt-[12px] flex flex-wrap items-center gap-[10px]">
@@ -242,6 +252,39 @@ function ImagingLine({ patient: p, report: r, first }: { patient: Patient; repor
         </div>
       </div>
     </li>
+  )
+}
+
+/** "Open in viewer" for one DICOM study on the chart (D132), with what it holds. */
+function OpenStudy({ patient: p, study: s }: { patient: Patient; study: ImagingStudySummary }) {
+  const navigate = useNavigate()
+  return (
+    <div className="mt-[12px] flex flex-wrap items-center gap-[10px]">
+      <Pill variant="primary" size="md" icon={ScanLine} onClick={() => navigate(studyPagePath(p.id, s.id))}>
+        Open in viewer
+      </Pill>
+      <span className="text-[13px] tabular-nums text-sh-text-2">
+        {s.modalities.join(', ')} · {s.seriesCount} series, {s.instanceCount} {s.instanceCount === 1 ? 'image' : 'images'}
+      </span>
+    </div>
+  )
+}
+
+/** Studies on the chart that no report on this list names (uploaded from another facility, for example). */
+function UnlinkedStudies({ patient: p, studies }: { patient: Patient; studies: ImagingStudySummary[] }) {
+  return (
+    <div className="mt-[8px] border-t border-sh-line pt-[16px]">
+      <p className="text-[13px] font-semibold text-sh-text-2">Scans without a report here</p>
+      <ul className="mt-[4px] flex flex-col" aria-label="Scans without a report here">
+        {studies.map((s) => (
+          <li key={s.id} className="py-[8px]" aria-label={s.description ?? 'Imaging study'}>
+            <p className="text-[15px] font-semibold text-sh-text">{s.description ?? 'Imaging study'}</p>
+            <p className="mt-[2px] text-[13px] tabular-nums text-sh-text-2">Performed {when(s.startedAt)}</p>
+            <OpenStudy patient={p} study={s} />
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
