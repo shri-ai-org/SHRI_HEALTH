@@ -41,14 +41,13 @@ export interface OverviewLines {
   careGaps: string[] | undefined
 }
 
-/** `current`: the visit being worked on, which is not one of the past visits. */
-export function overviewLines(o: PatientOverview, current?: string): OverviewLines {
+export function overviewLines(o: PatientOverview): OverviewLines {
   const gone = (k: PatientOverview['unavailable'][number]) => o.unavailable.includes(k)
   return {
     allergies: gone('allergies') ? undefined : (o.allergies ?? []).filter((a) => a.verificationStatus !== 'entered-in-error').map((a) => conceptText(a.code)),
     problems: gone('problems') ? undefined : (o.problems ?? []).filter((p) => p.verificationStatus !== 'entered-in-error').map((p) => conceptText(p.code)),
     medications: gone('medications') ? undefined : (o.medications?.active ?? []).map((m) => [conceptText(m.medication), m.dosageText].filter(Boolean).join(' ')),
-    visits: gone('visits') ? undefined : (o.visits ?? []).filter((v) => v.id !== current).map((v) => [formatDate(v.startedAt), v.types?.[0] ? conceptText(v.types[0]) : 'Visit'].join(' · ')),
+    visits: gone('visits') ? undefined : (o.visits ?? []).map((v) => [formatDate(v.startedAt), v.types?.[0] ? conceptText(v.types[0]) : 'Visit'].join(' · ')),
     results: gone('results') ? undefined : (o.results ?? []).map((r) => `${r.title} ${formatDate(r.effectiveAt)}`),
     careGaps: gone('care-gaps') ? undefined : (o.careGaps ?? []).map((g) => (g.nextDueDate ? `${g.title} (${g.status === 'overdue' ? 'overdue since' : 'due'} ${formatDate(g.nextDueDate)})` : g.title)),
   }

@@ -35,16 +35,6 @@ afterEach(() => {
 })
 
 describe('OverviewColumn (#635 Stage 2)', () => {
-  it('leaves the visit being worked on out of Past visits', async () => {
-    const visit = (id: string, startedAt: string) => ({ id, status: 'in-progress', class: 'AMB', facilityId: 'f1', startedAt })
-    getPatientOverview.mockResolvedValue({ status: 200, data: { ...OVERVIEW, visits: [visit('now', '2026-12-26T18:00:00Z'), visit('before', '2026-03-02T18:00:00Z')] } })
-    render(<OverviewColumn patientId="p1" encounterId="now" />)
-    const past = await screen.findByRole('button', { name: /Past visits/ })
-    expect(past.textContent).toContain('2026')
-    expect(past.textContent).not.toContain('Dec')
-    expect(past.textContent).not.toContain('12/26')
-  })
-
   it('shows vitals open and the other cards as one line, and opens a card on click', async () => {
     getPatientOverview.mockResolvedValue({ status: 200, data: OVERVIEW })
     render(<OverviewColumn patientId="p1" />)
