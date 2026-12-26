@@ -57,11 +57,11 @@ function TrendRow({ t }: { t: OverviewTrend }) {
   )
 }
 
-function Overview({ patientId }: { patientId: string }) {
+function Overview({ patientId, encounterId }: { patientId: string; encounterId?: string }) {
   const r = readOverview(patientId)
   if (r.denied) return <EmptyState icon={Lock} why="You do not have access to this patient's overview." />
   const o = r.overview
-  const lines = overviewLines(o)
+  const lines = overviewLines(o, encounterId)
   const past = o.medications?.past ?? []
   const trendsHidden = o.unavailable.includes('trends-vitals') && o.unavailable.includes('trends-labs')
   return (
@@ -130,12 +130,12 @@ function Loading() {
   )
 }
 
-export function OverviewColumn({ patientId }: { patientId: string }) {
+export function OverviewColumn({ patientId, encounterId }: { patientId: string; encounterId?: string }) {
   return (
     <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto" aria-label="Patient overview">
       <OverviewBoundary patientId={patientId}>
         <Suspense fallback={<Loading />}>
-          <Overview patientId={patientId} />
+          <Overview patientId={patientId} encounterId={encounterId} />
         </Suspense>
       </OverviewBoundary>
     </div>

@@ -28,6 +28,12 @@ const URGENCY_TONE: Record<Urgency, Tone> = { critical: 'crit', warning: 'warn',
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 
 export function NeedsAction({ className }: { className?: string }) {
+  // With the API nothing feeds it yet (results and referrals aren't connected), so it isn't shown.
+  if (REAL_API) return null
+  return <NeedsActionCard className={className} />
+}
+
+function NeedsActionCard({ className }: { className?: string }) {
   const d = useMyDay()
   const [showRanking, setShowRanking] = useState(false)
   const ordered = d.ordered(showRanking)
@@ -42,26 +48,6 @@ export function NeedsAction({ className }: { className?: string }) {
         : warning > 0
           ? { text: `${warning} ${warning === 1 ? 'warning' : 'warnings'}`, tone: 'warn' as const }
           : { text: `${ordered.length} pending`, tone: 'pend' as const }
-  // With the API: the card and its two columns, no sample items (gap 63).
-  if (REAL_API) {
-    return (
-      <Card className={className} title="Needs Action">
-        <div className="grid grid-cols-[minmax(0,1.25fr)_1px_minmax(0,1fr)] gap-[18px] max-md:grid-cols-1">
-          <section aria-label="Attention" className="min-w-0">
-            <SectionLabel className="mb-[8px]">Attention</SectionLabel>
-            {/* The sample's quiet empty line, in place of a large empty card. */}
-            <p className="text-[14px] text-sh-text-2">Nothing here yet. Results and referrals aren't connected yet.</p>
-          </section>
-          <div className="w-px self-stretch bg-sh-line max-md:hidden" aria-hidden="true" />
-          <section aria-label="Tasks" className="min-w-0">
-            <SectionLabel className="mb-[8px]">Tasks</SectionLabel>
-            <p className="text-[14px] text-sh-text-2">Nothing here yet. Notes to sign and co-sign requests will come from the inbox.</p>
-          </section>
-        </div>
-      </Card>
-    )
-  }
-
   return (
     <Card
       className={className}
