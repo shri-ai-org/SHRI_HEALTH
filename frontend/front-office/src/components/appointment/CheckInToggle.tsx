@@ -62,7 +62,8 @@ export function CheckInToggle({
   }
 
   if (appointment.status === 'Confirmed') {
-    if (!rights.checkIn) return null
+    // Where the list shows status (pressedLabel), the button was the status too: say it in words.
+    if (!rights.checkIn) return pressedLabel ? <Badge tone="neutral" size="sm">Not arrived</Badge> : null
     return (
       <Button
         size="sm"
