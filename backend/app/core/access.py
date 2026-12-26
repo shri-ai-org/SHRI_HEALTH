@@ -33,6 +33,18 @@ UPDATE` for an If-Match check, say) or has written an audit row in its open tran
 connection waits for this one. It gives up after REFUSAL_LOCK_TIMEOUT, so the request fails
 with a 500 (fail closed) instead of hanging.
 
+Labelled records on an ordinary chart (sensitivity labels such as HIV on the records
+themselves, not on the patient): a chart read that would return them asks
+
+    await sees_labelled_records(db, user, patient_id, label)
+
+True for the patient's care team and for a user holding a current break-glass grant (the
+request's audit rows are then marked ETREAT, as above); otherwise the read leaves them out.
+Psychotherapy notes (PSY) and substance-use disorder records under 42 CFR Part 2 (SUD, ETH) are
+never opened this way, by the care team or a grant (D86; D138 (3); Vimal, 23 Dec, on #793:
+Part 2's medical-emergency access is on #635's before-pilot list): for them it's always False.
+`labelled_access()` is its read-only sibling, used by the break-glass route.
+
 The front-desk exceptions (SECURITY_MODEL §5.2 rule 2: search, and booking and check-in, with
 name and appointment only) do not call ensure_chart_access; they call `chart_access()` to
 know whether they may show more than that (e.g. the status board's reason for visit, D60).
@@ -60,21 +72,31 @@ RESTRICTED_LABELS = ("R", "V")  # patient.meta_security: restricted, very restri
 # How long the refusal row may wait for a lock the request itself holds (see the docstring).
 REFUSAL_LOCK_TIMEOUT = "2s"
 
-_CHART = text("""
-SELECT p.meta_security && CAST(:labels AS varchar[]) AS restricted,
-       EXISTS (
+# The user is on the patient's care team today (D37), and holds a current grant (D53).
+_CARE_TEAM = """EXISTS (
          SELECT 1 FROM admin.care_team_member m
          LEFT JOIN admin.app_user u ON u.practitioner_id = m.practitioner_id
          WHERE m.patient_id = p.id
            AND (m.user_id = :user_id OR u.id = :user_id)
            AND m.period_start <= current_date
            AND (m.period_end IS NULL OR m.period_end >= current_date)
-       ) AS care_team,
-       EXISTS (
+       )"""
+_GRANTED = """EXISTS (
          SELECT 1 FROM audit.break_glass_access g
          WHERE g.patient_id = p.id AND g.user_id = :user_id
            AND g.granted_at <= now() AND g.expires_at > now()
-       ) AS granted,
+       )"""
+
+_LABELLED = text(f"""
+SELECT {_CARE_TEAM} AS care_team, {_GRANTED} AS granted
+FROM clinical.patient p
+WHERE p.id = :patient_id
+""")  # noqa: S608 (fixed fragments, no input)
+
+_CHART = text(f"""
+SELECT p.meta_security && CAST(:labels AS varchar[]) AS restricted,
+       {_CARE_TEAM} AS care_team,
+       {_GRANTED} AS granted,
        EXISTS (
          SELECT 1 FROM clinical.appointment a
          WHERE a.subject_patient_id = p.id AND a.status <> 'entered-in-error'
@@ -95,7 +117,7 @@ SELECT p.meta_security && CAST(:labels AS varchar[]) AS restricted,
        ) AS placed
 FROM clinical.patient p
 WHERE p.id = :patient_id
-""")
+""")  # noqa: S608 (fixed fragments, no input)
 
 RESTRICTED = "break-glass-required: restricted chart"
 ELSEWHERE = "break-glass-required: not at the user's facilities"
@@ -194,6 +216,44 @@ async def _decide(db: AsyncSession, user: CurrentUser,
 async def chart_access(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> ChartAccess:
     """How the user may open this chart. Reads only; writes no audit row."""
     return (await _decide(db, user, patient_id))[0]
+
+
+# Labels no care-team place or break-glass grant opens (D86; D138 (3)): psychotherapy notes,
+# and 42 CFR Part 2 records (SUD, and ETH, alcohol use, which Part 2 covers too) until Part 2's
+# emergency access is built (Vimal, 23 Dec, #793).
+NEVER_OPENED = frozenset({"PSY", "SUD", "ETH"})
+
+
+async def labelled_access(db: AsyncSession, user: CurrentUser,
+                          patient_id: UUID) -> ChartAccess:
+    """Whether the user sees this chart's labelled records in full: CARE_TEAM, BREAK_GLASS (a
+    current grant), BLOCKED (they stay hidden) or NOT_FOUND. Says nothing about whether the
+    chart has any. Reads only; writes no audit row, and marks nothing."""
+    row = (await db.execute(_LABELLED, {"patient_id": patient_id,
+                                        "user_id": user.id})).one_or_none()
+    if row is None:
+        return ChartAccess.NOT_FOUND
+    if row.care_team:
+        return ChartAccess.CARE_TEAM
+    if row.granted:
+        return ChartAccess.BREAK_GLASS
+    return ChartAccess.BLOCKED
+
+
+async def sees_labelled_records(db: AsyncSession, user: CurrentUser, patient_id: UUID,
+                                label: str) -> bool:
+    """For a chart read the user is already allowed (ensure_chart_access first): whether it may
+    include the chart's records carrying this sensitivity label. Never for PSY, SUD or ETH
+    (NEVER_OPENED).
+    Through a grant, the request's audit rows are marked ETREAT, as for a restricted chart."""
+    if label in NEVER_OPENED:
+        return False
+    access = await labelled_access(db, user, patient_id)
+    if access is ChartAccess.BREAK_GLASS:
+        trail = db.info.get(audit.TRAIL_STATE)
+        if trail is not None:
+            trail.purpose_of_use = "ETREAT"
+    return access.allowed
 
 
 async def ensure_chart_access(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> ChartAccess:
