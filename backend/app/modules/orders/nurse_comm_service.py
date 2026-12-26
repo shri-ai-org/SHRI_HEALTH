@@ -47,10 +47,10 @@ def _staff(user_id: UUID | None, name: str | None) -> schemas.StaffRef | None:
 def to_comm(row: NurseCommRow) -> schemas.NurseCommunication:
     return schemas.NurseCommunication(
         id=row.id, patient_id=row.patient_id, encounter_id=row.encounter_id,
-        instruction=row.instruction[:1000], priority=row.priority,  # type: ignore[arg-type]
-        assignee=schemas.InboxAssigneeInput(type=row.assignee_type,  # type: ignore[arg-type]
+        instruction=row.instruction[:1000], priority=row.priority,
+        assignee=schemas.InboxAssigneeInput(type=row.assignee_type,
                                             id=row.assignee_id),
-        due_at=row.due_at, status=row.status,  # type: ignore[arg-type]
+        due_at=row.due_at, status=row.status,
         ordered_at=row.ordered_at,
         ordered_by=_staff(row.ordered_by, row.ordered_by_name)
         or schemas.StaffRef(id=row.id, display_name=""),

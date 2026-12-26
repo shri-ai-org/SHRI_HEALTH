@@ -122,10 +122,10 @@ WHERE ur.user_id = :user
 _ITEM = text("""
 INSERT INTO admin.work_item (id, tenant_id, item_type, status, priority, title, body,
     assigned_user_id, assigned_role_id, facility_id, due_at, patient_id, encounter_id,
-    service_request_id, created_by_user_id, updated_by_user_id)
+    service_request_id, escalation_level, created_by_user_id, updated_by_user_id)
 VALUES (gen_random_uuid(), CAST(current_setting('app.current_tenant_id') AS uuid),
     'nurse-communication', 'open', :priority, 'Nurse communication', :body, :user_assignee,
-    :role_assignee, :facility, :due, :patient, :visit, :order, :by, :by)
+    :role_assignee, :facility, :due, :patient, :visit, :order, 0, :by, :by)
 RETURNING id
 """)
 _SELECT = """
@@ -157,8 +157,10 @@ LIMIT :limit OFFSET :offset
 """)
 _CLOSE_ITEM = text("""
 UPDATE admin.work_item
-SET status = :status, completed_at = CASE WHEN :status = 'completed' THEN now() END,
-    completed_by_user_id = CASE WHEN :status = 'completed' THEN CAST(:user AS uuid) END,
+SET status = CAST(:status AS text),
+    completed_at = CASE WHEN CAST(:status AS text) = 'completed' THEN now() END,
+    completed_by_user_id = CASE WHEN CAST(:status AS text) = 'completed'
+                                THEN CAST(:user AS uuid) END,
     updated_by_user_id = :user
 WHERE service_request_id = :order AND item_type = 'nurse-communication'
   AND status IN ('open', 'in-progress', 'on-hold')

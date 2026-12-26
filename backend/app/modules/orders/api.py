@@ -318,16 +318,15 @@ async def get_nurse_communication(
             response_model=schemas.NurseCommunicationList, response_model_exclude_none=True)
 async def list_patient_nurse_communications(
     user: Annotated[CurrentUser, Depends(require("nurse-communications:read"))],
-    patient_id: PatientId, request: Request, db: DB, comms: Comms, check: Check,
-    audit: Audit, limit: Limit = 25, cursor: Cursor = None,
+    patient_id: PatientId, db: DB, comms: Comms, check: Check,
+    limit: Limit = 25, cursor: Cursor = None,
     comm_status: Annotated[schemas.NurseCommunicationStatus | None,
                            Query(alias="status")] = None,
 ) -> schemas.NurseCommunicationList:
     found = await nurse_comm_service.for_patient(db, comms, check, user, patient_id,
                                                  status=comm_status, limit=limit,
                                                  cursor=cursor)
-    audit(request, [patient_id])  # x-audit patient "patientId"
-    return found
+    return found  # audited from the path (x-audit patient "patientId")
 
 
 @router.post(f"{COMM}/complete", operation_id="completeNurseCommunication",
