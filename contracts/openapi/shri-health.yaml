@@ -72,7 +72,7 @@ tags:
   description: Superbills, claims, payments, remittances, billing reports.
   x-owner: anand
 - name: documents
-  description: Documents, outbound faxes, fax inbox.
+  description: Documents (the Media tab), scan cover sheets, outbound faxes, fax inbox.
   x-owner: anand
 - name: ccda
   description: C-CDA import and export.
@@ -599,6 +599,14 @@ paths:
     $ref: 'modules/billing.yaml#/paths/~1patients~1{patientId}~1payments'
   /payments/card-session:
     $ref: 'modules/billing.yaml#/paths/~1payments~1card-session'
+  /patients/{patientId}/documents:
+    $ref: 'modules/documents.yaml#/paths/~1patients~1{patientId}~1documents'
+  /patients/{patientId}/cover-sheets:
+    $ref: 'modules/documents.yaml#/paths/~1patients~1{patientId}~1cover-sheets'
+  /cover-sheets/lookup:
+    $ref: 'modules/documents.yaml#/paths/~1cover-sheets~1lookup'
+  /cover-sheets/{coverSheetId}/file:
+    $ref: 'modules/documents.yaml#/paths/~1cover-sheets~1{coverSheetId}~1file'
   /inbox:
     $ref: 'modules/inbox.yaml#/paths/~1inbox'
   /inbox/summary:
