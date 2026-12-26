@@ -380,6 +380,27 @@ def test_reading_refuses(client: Any, practice: Practice, lab: Lab,
         assert response.status_code == 403 and response.json()["code"] == "break-glass-required"
 
 
+def test_an_order_from_another_facility_is_read_but_not_changed(
+        client: Any, practice: Practice, lab: Lab) -> None:
+    """D138: the whole chart is read at any facility of the clinic (2); changes stay with the
+    user's own facilities (2a)."""
+    draft = _create(client, practice, lab).json()
+    _sql(practice, "UPDATE clinical.encounter SET ext_facility_id = :f WHERE id = :e",
+         f=practice.other_facility, e=lab.encounter)
+    url = f"{API}/orders/{draft['id']}"
+    assert client("md").get(url).status_code == 200
+    kaia = str(practice.patients["kaia"])
+    listed = client("md").get(f"{API}/orders", params={"patientId": kaia,
+                                                       "encounterId": lab.encounter})
+    assert listed.status_code == 200, listed.text
+    assert [o["id"] for o in listed.json()["items"]] == [draft["id"]]
+    assert _sign(client, draft["id"]).status_code == 404
+    assert client("md").post(f"{url}/entered-in-error", json={"reason": "Wrong patient."},
+                             headers={"If-Match": '"1"', **_key()}).status_code == 404
+    assert _sql(practice, "SELECT status FROM clinical.service_request WHERE id = :o",
+                o=draft["id"])[0][0] == "draft"
+
+
 # ------------------------------------------------------------------------ sign and send
 def test_sign_and_send_queues_the_lab_order_in_the_same_transaction(
         client: Any, practice: Practice, lab: Lab) -> None:

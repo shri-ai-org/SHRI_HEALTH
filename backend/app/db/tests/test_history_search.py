@@ -223,7 +223,8 @@ async def test_each_filter_finds_its_patient_and_cites_the_records(
 
     page = await _search(database, clinic, F(conditions=(C("E11.9"),)))
     assert (page.count, page.patient_ids) == (1, (pid,))
-    assert page.items[0].matches == (hs.Match("conditions[0]", "Condition", (problem,)),)
+    assert page.items[0].matches == (
+        hs.Match("conditions[0]", "Condition", (problem,), ("E11.9",)),)
     page = await _search(database, clinic, F(medications=(Med(METFORMIN_IN),)))
     assert page.items[0].matches == (
         hs.Match("medications[0]", "MedicationRequest", (med,)),)
@@ -252,6 +253,36 @@ async def test_conditions_follow_the_icd10_hierarchy(database: Database,
     assert await _ids(database, clinic, F(conditions=(C("E11.9", False),))) == {plain}
     page = await _search(database, clinic, F(conditions=(C("E11"),)), limit=1)
     assert page.items[0].matches[0].resource_ids == (diagnosis.condition.id,)
+
+
+async def test_one_condition_item_matches_any_of_its_codes(database: Database,
+                                                           clinic: dict[str, Any]) -> None:
+    """``any_of`` (#787, #788): one item, several codes, any one matches, each with its
+    descendants as a single code would; a match names the codes its records met."""
+    pressure, _ = await _patient(database, clinic, "Abbott", "Ann")
+    sugar, _ = await _patient(database, clinic, "Baker", "Ben")
+    neither, _ = await _patient(database, clinic, "Cole", "Cy")
+    i10 = await _problem(database, clinic, pressure, "I10")
+    e1165 = await _problem(database, clinic, sugar, "E11.65")
+    await _problem(database, clinic, neither, "E11.9")
+
+    group = C("I10", any_of=("E11.6",))
+    assert await _ids(database, clinic, F(conditions=(group,))) == {pressure, sugar}
+    assert await _ids(database, clinic, F(conditions=(C("I10", any_of=("E11.65",)),))
+                      ) == {pressure, sugar}
+    assert await _ids(database, clinic, F(conditions=(C("E11.65", any_of=("I10",)),))
+                      ) == {pressure, sugar}                 # the order of the codes is free
+    # Without descendants each code matches only itself.
+    assert await _ids(database, clinic, F(conditions=(C("I10", False, ("E11.6",)),))
+                      ) == {pressure}
+    assert await _ids(database, clinic, F(conditions=(C("I10", False, ("E11.65",)),))
+                      ) == {pressure, sugar}
+    page = await _search(database, clinic, F(conditions=(group,)))
+    assert {h.patient_id: h.matches for h in page.items} == {
+        pressure: (hs.Match("conditions[0]", "Condition", (i10,), ("I10",)),),
+        sugar: (hs.Match("conditions[0]", "Condition", (e1165,), ("E11.6",)),)}
+    # Still one item of an AND: both patients must also meet the other item.
+    assert await _ids(database, clinic, F(conditions=(group, C("E11")))) == {sugar}
 
 
 async def test_medications_match_by_ingredient_and_active_only(
@@ -382,6 +413,97 @@ async def test_preliminary_and_unfinished_report_results_never_match(
                    "diagnostic_report_result WHERE observation_id = :o", o=obs)[0]
     _set(admin_engine, "diagnostic_report", report.diagnostic_report_id, "status", "partial")
     assert await _ids(database, clinic, F(labs=(Lab("4548-4"),))) == {final}
+
+
+# ====================================================================== vital signs (#694)
+BMI, SYSTOLIC, DIASTOLIC = "39156-5", "8480-6", "8462-4"
+
+
+async def _vitals(database: Database, clinic: dict[str, Any], patient: uuid.UUID,
+                  encounter: uuid.UUID, at: dt.datetime, *, bmi: str | None = None,
+                  bp: tuple[int, int] | None = None) -> dict[str, uuid.UUID]:
+    """Vitals as the MA records them at the visit: each kind's Observation ID."""
+    vitals = (() if bmi is None else (
+        fs.VitalIn(type="bmi", value=fs.Measured(Decimal(bmi), "kg/m2")),)) + (
+        () if bp is None else (fs.VitalIn(
+            type="blood-pressure", systolic=fs.Measured(Decimal(bp[0]), "mm[Hg]"),
+            diastolic=fs.Measured(Decimal(bp[1]), "mm[Hg]")),))
+    async with session(database, clinic) as s:
+        written = await STORE.record_vitals(s, patient, encounter, vitals, effective_at=at)
+        await s.commit()
+    return {v.type: w.id for v, w in zip(vitals, written, strict=True)}
+
+
+async def test_bmi_is_read_from_the_vital_signs(database: Database, clinic: dict[str, Any]
+                                               ) -> None:
+    """"Obese patients": a latest BMI of 30 or more, a vital sign, not a lab result."""
+    obese, enc = await _patient(database, clinic, "Abbott", "Ann")
+    was_obese, enc2 = await _patient(database, clinic, "Baker", "Ben")
+    await _vitals(database, clinic, obese, enc, NOW - dt.timedelta(days=200), bmi="29.4")
+    latest = (await _vitals(database, clinic, obese, enc, NOW - dt.timedelta(days=20),
+                            bmi="30.0"))["bmi"]
+    await _vitals(database, clinic, was_obese, enc2, NOW - dt.timedelta(days=200), bmi="31.2")
+    await _vitals(database, clinic, was_obese, enc2, NOW - dt.timedelta(days=20), bmi="29.9")
+
+    page = await _search(database, clinic, F(labs=(
+        Lab(BMI, "ge", Decimal("30"), "kg/m2", latest_only=True),)))
+    assert page.patient_ids == (obese,)
+    assert page.items[0].matches == (hs.Match("labs[0]", "Observation", (latest,)),)
+    assert await _ids(database, clinic, F(labs=(Lab(BMI, "ge", Decimal("30"), "kg/m2"),))) == {
+        obese, was_obese}                                  # any reading, not only the latest
+
+
+async def test_blood_pressure_by_its_systolic_and_diastolic_components(
+        database: Database, clinic: dict[str, Any]) -> None:
+    """"Uncontrolled hypertension": the latest panel with systolic 140 or more, or diastolic 90
+    or more. Each component is its own search; the record cited is the panel."""
+    systolic, enc = await _patient(database, clinic, "Abbott", "Ann")      # 150/85
+    diastolic, enc2 = await _patient(database, clinic, "Baker", "Ben")     # 132/94
+    controlled, enc3 = await _patient(database, clinic, "Cole", "Cy")      # was 160/100
+    await _vitals(database, clinic, systolic, enc, NOW - dt.timedelta(days=90), bp=(128, 80))
+    panel = (await _vitals(database, clinic, systolic, enc, NOW - dt.timedelta(days=10),
+                           bp=(150, 85)))["blood-pressure"]
+    await _vitals(database, clinic, diastolic, enc2, NOW - dt.timedelta(days=10), bp=(132, 94))
+    await _vitals(database, clinic, controlled, enc3, NOW - dt.timedelta(days=90), bp=(160, 100))
+    await _vitals(database, clinic, controlled, enc3, NOW - dt.timedelta(days=10), bp=(126, 78))
+
+    high_systolic = Lab(SYSTOLIC, "ge", Decimal("140"), "mm[Hg]", latest_only=True)
+    high_diastolic = Lab(DIASTOLIC, "ge", Decimal("90"), "mm[Hg]", latest_only=True)
+    page = await _search(database, clinic, F(labs=(high_systolic,)))
+    assert page.patient_ids == (systolic,)
+    assert page.items[0].matches == (hs.Match("labs[0]", "Observation", (panel,)),)
+    assert await _ids(database, clinic, F(labs=(high_diastolic,))) == {diastolic}
+    either = (await _ids(database, clinic, F(labs=(high_systolic,)))
+              | await _ids(database, clinic, F(labs=(high_diastolic,))))
+    assert either == {systolic, diastolic}
+    # Any reading, not only the latest: the controlled patient's old 160/100 counts too.
+    assert await _ids(database, clinic, F(labs=(Lab(SYSTOLIC, "ge", Decimal("140"),
+                                                    "mm[Hg]"),))) == {systolic, controlled}
+    # Both in one filter are AND, on the same patient (not necessarily the same panel).
+    assert await _ids(database, clinic, F(labs=(high_systolic, Lab(
+        DIASTOLIC, "ge", Decimal("80"), "mm[Hg]", latest_only=True)))) == {systolic}
+
+
+async def test_entered_in_error_and_psy_vitals_never_match(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    pid, enc = await _patient(database, clinic)
+    every = (Lab(BMI), Lab(SYSTOLIC), Lab(DIASTOLIC))
+    wrong = await _vitals(database, clinic, pid, enc, NOW - dt.timedelta(days=10), bmi="33.0",
+                          bp=(170, 100))
+    for lab in every:
+        assert await _ids(database, clinic, F(labs=(lab,))) == {pid}, lab
+    async with session(database, clinic) as s:
+        for vital in wrong.values():
+            await STORE.vital_entered_in_error(s, vital, fs.Reason(text="Wrong patient"))
+        await s.commit()
+    for lab in every:
+        assert await _ids(database, clinic, F(labs=(lab,))) == set(), lab
+    labelled = await _vitals(database, clinic, pid, enc, NOW - dt.timedelta(days=5), bmi="33.0",
+                             bp=(170, 100))
+    for vital in labelled.values():
+        _set(admin_engine, "observation", vital, "meta_security", ["PSY"])
+    for lab in every:
+        assert await _ids(database, clinic, F(labs=(lab,))) == set(), lab
 
 
 # ====================================================================== never match
@@ -684,6 +806,7 @@ async def test_visit_words_are_literal_text(database: Database, clinic: dict[str
 async def test_a_crafted_code_is_refused_before_any_sql(database: Database,
                                                         clinic: dict[str, Any]) -> None:
     for f in (F(conditions=(C("E11' OR '1'='1"),)), F(conditions=(C("E11%"),)),
+              F(conditions=(C("E11", any_of=("I10') OR ('1'='1",)),)),
               F(medications=(Med("6809 OR 1=1"),)), F(labs=(Lab("4548-4; --"),))):
         with pytest.raises(hs.InvalidHistoryFilter):
             await _search(database, clinic, f)
@@ -702,6 +825,10 @@ async def test_unknown_codes_names_codes_missing_from_our_tables(
         ("lab", "99999-9")}
     assert ("condition", "E11") not in {(m.kind, m.code) for m in missing}
     assert ("medication", METFORMIN_IN) not in {(m.kind, m.code) for m in missing}
+    # An item's other codes are checked too (no release has E11.ZZZZ).
+    async with session(database, clinic) as s:
+        missing = await hs.unknown_codes(s, F(conditions=(C("E11", any_of=("I10", "E11.ZZZZ")),)))
+    assert [(m.kind, m.code) for m in missing] == [("condition", "E11.ZZZZ")]
 
 
 # ====================================================================== validation (no SQL)
@@ -712,6 +839,12 @@ async def test_unknown_codes_names_codes_missing_from_our_tables(
     F(visit_reasons=tuple("word" for _ in range(6))),
     F(conditions=(C("e11"),)),
     F(conditions=(C("U07.1"),)),                     # U is not an ICD-10-CM chapter letter
+    F(conditions=(C("A00", any_of=tuple(f"E{n}" for n in range(10, 22))),)),   # 13 codes
+    F(conditions=(C("I10", any_of=("I10",)),)),      # a code twice
+    F(conditions=(C("I10", any_of=("I11", "I11")),)),
+    F(conditions=(C("I10", any_of=("i11",)),)),
+    F(conditions=(C("I10", any_of=("",)),)),
+    F(conditions=(C("I10", any_of=("I11%",)),)),
     F(medications=(Med("12345678901"),)),
     F(labs=(Lab("4548"),)),
     F(labs=(Lab("4548-4", "gt"),)),
@@ -738,6 +871,11 @@ def test_the_contracts_rules_are_checked_again(f: hs.HistoryFilter) -> None:
         hs.validate(f)
 
 
+def test_a_condition_item_takes_up_to_twelve_codes() -> None:
+    hs.validate(F(conditions=(C("E10", any_of=tuple(f"E{n}" for n in range(11, 22))),)))
+    hs.validate(F(conditions=(C("I10", any_of=("I11", "I12", "I13", "I15", "I16")),)))
+
+
 def test_the_audit_criteria_hold_codes_and_parameters() -> None:
     f = F(conditions=(C("E11"),), medications=(Med("6809", True),),
           labs=(Lab("4548-4", "ge", Decimal("9.0"), "%", dt.date(2025, 1, 1), None, True),),
@@ -750,3 +888,7 @@ def test_the_audit_criteria_hold_codes_and_parameters() -> None:
         "visitReasons": ["chest pain"], "visitReasonsFrom": None, "visitReasonsTo": None,
         "ageFrom": None, "ageTo": None, "gender": None}
     assert hs.escape_like("a%b_c\\d") == "%a\\%b\\_c\\\\d%"
+    group = F(conditions=(C("I10", any_of=("I11", "I12")), C("E11", False)))
+    assert hs.audit_criteria(group)["conditions"] == [
+        {"code": "I10", "includeDescendants": True, "anyOf": ["I10", "I11", "I12"]},
+        {"code": "E11", "includeDescendants": False}]

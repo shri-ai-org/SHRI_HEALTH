@@ -164,7 +164,10 @@ _REFERRALS = text(_COLUMNS + "WHERE " + _IS_REFERRAL + """
   AND sr.status <> 'entered-in-error'
   AND (CAST(:patient AS uuid) IS NULL OR sr.subject_patient_id = CAST(:patient AS uuid))
   AND (CAST(:sender AS uuid) IS NULL OR sr.ext_signed_by_user_id = CAST(:sender AS uuid))
-  AND (sr.encounter_id IS NULL OR e.ext_facility_id = ANY(CAST(:facilities AS uuid[])))
+  -- One patient's referrals: every facility of the clinic (D138 (2)); the user's own sent
+  -- list across patients: their facilities.
+  AND (CAST(:patient AS uuid) IS NOT NULL OR sr.encounter_id IS NULL
+       OR e.ext_facility_id = ANY(CAST(:facilities AS uuid[])))
   AND (CAST(:status AS text) IS NULL OR (""" + _STATUS + """) = CAST(:status AS text))
   AND NOT (""" + _HIDDEN + """)
 ORDER BY sr.ext_signed_at DESC NULLS LAST, sr.id DESC

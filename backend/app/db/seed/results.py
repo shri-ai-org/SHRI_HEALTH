@@ -121,6 +121,12 @@ LOINC = {
     "79086-5": "CT Chest for screening WO contrast",
     "37699-6": "XR Foot - right 3 Views",
     "43774-9": "US Kidney - bilateral",
+    # the stroke patients' head imaging (seed/stroke.py; NLM's service, 14 Dec 2026)
+    "30799-1": "CT Head WO contrast",
+    "36881-1": "MRA Head vessels WO contrast",
+    "6301-6": "INR in Platelet poor plasma by Coagulation assay",
+    "5902-2": "Prothrombin time (PT)",
+    "37498-3": "CTA Head vessels and Neck vessels W contrast IV",
 }
 #: The clinical short name of each code, the CodeableConcept's `text`, which the screens show
 #: (Vimal's A6 on #85); the coding keeps the LOINC code and NLM's long name above as `display`.
@@ -184,6 +190,11 @@ SHORT = {
     "79086-5": "Low-dose CT chest, lung cancer screening",
     "37699-6": "XR right foot, 3 views",
     "43774-9": "US kidneys, bilateral",
+    "30799-1": "CT head without contrast",
+    "36881-1": "MR angiography, head",
+    "6301-6": "INR",
+    "5902-2": "Prothrombin time",
+    "37498-3": "CT angiography, head and neck",
 }
 
 
@@ -220,6 +231,7 @@ RANGES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
     ("19926-5", ""): ("%", "70", None), ("20152-5", ""): ("%", "80", None),
     ("20155-8", ""): ("L", None, None), ("69970-2", ""): ("%", "70", None),
     ("19935-6", ""): ("L/min", None, None),
+    ("6301-6", ""): ("{INR}", "0.8", "1.2"), ("5902-2", ""): ("s", "11.0", "13.5"),
 }
 
 
@@ -235,8 +247,9 @@ class Study:
     values: tuple[tuple[str, str], ...] = ()
     findings: tuple[str, ...] = ()
     impression: str | None = None
-    #: A point-of-care test at the visit (Robert Miller's HbA1c in March and September 2026):
-    #: done by the practice itself and reported at once, a result like any lab's.
+    #: A point-of-care test at the visit (Robert Miller's HbA1c in March and September 2026,
+    #: James Wilson's peak flows): done by the practice itself and reported at once, a result
+    #: like any lab's.
     point_of_care: bool = False
     #: Drawn on the morning of a later visit (``EARLY``), on the order of the visit before, and
     #: reported within half an hour: a result that visit's signed note quotes is reported before
@@ -361,8 +374,8 @@ STUDIES: tuple[Study, ...] = (
           _cbc("7.4", "5.0", "15.1", "44.5", "89", "245") + (("711-2", "0.52"), ("713-8", "7.0"))),
     Study(4, D(2025, 12, 2), "81459-0", (D(2025, 12, 2), T(10, 30)), "Asthma, not controlled",
           _spiro("3.02", "4.38", "69", "76", "3.48", "76")),
-    Study(4, D(2025, 12, 2), "19935-6", (D(2025, 12, 2), MORNING), "Asthma",
-          (("19935-6", "410"),)),
+    Study(4, D(2025, 12, 2), "19935-6", (D(2025, 12, 2), POC), "Asthma",
+          (("19935-6", "410"),), point_of_care=True),
     Study(4, D(2025, 12, 2), "36643-5", (D(2025, 12, 2), T(14, 0)),
           "Asthma with recurrent wheeze",
           findings=("Technique: PA and lateral views of the chest.",
@@ -370,12 +383,12 @@ STUDIES: tuple[Study, ...] = (
                     "pneumothorax. Normal heart size and mediastinal contours. No "
                     "hyperinflation."),
           impression="Normal chest radiograph."),
-    Study(4, D(2026, 3, 31), "19935-6", (D(2026, 3, 31), MORNING), "Asthma on controller",
-          (("19935-6", "500"),)),
+    Study(4, D(2026, 3, 31), "19935-6", (D(2026, 3, 31), POC), "Asthma on controller",
+          (("19935-6", "500"),), point_of_care=True),
     Study(4, D(2026, 8, 11), "81459-0", (D(2026, 8, 11), T(10, 30)), "Asthma on controller",
           _spiro("3.52", "4.45", "79", "88", "3.66", "82")),
-    Study(4, D(2026, 8, 11), "19935-6", (D(2026, 8, 11), MORNING), "Asthma on controller",
-          (("19935-6", "530"),)),
+    Study(4, D(2026, 8, 11), "19935-6", (D(2026, 8, 11), POC), "Asthma on controller",
+          (("19935-6", "530"),), point_of_care=True),
     # ---------------------------------- 5 Patricia Davis, 61: breast cancer survivor, anastrozole
     Study(5, D(2026, 1, 13), "58410-2", (D(2026, 1, 13), MORNING), "Oncology follow-up",
           _cbc("5.8", "4.4", "13.2", "39.4", "90", "228")),
@@ -614,7 +627,7 @@ async def _images(db: AsyncSession, files: SeedFiles, s: Study,
     generated file)."""
     stored = []
     for image in listed:
-        if (image.patient, image.study_loinc) != (s.patient, s.code):
+        if not image.fits(s.patient, s.code, s.done[0]):
             continue
         file_id = await store_generated(db, files.store, files.crypto, purpose="imaging",
                                         data=image.data, content_type=image.content_type)
@@ -626,10 +639,12 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
     """Writes the studies of each history patient who has none yet; returns how many patients
     it wrote to. As shri_migrator, in the demo clinic, as the demo doctor. The manifest is
     checked before anything is written (``ManifestMismatch``)."""
+    from app.db.seed import stroke  # the later layer, which imports this one
+
     store, written, listed = fs.SqlFhirStore(), set(), manifest()
     for i in listed:
-        if not any((s.patient, s.code, s.category) == (i.patient, i.study_loinc, "RAD")
-                   for s in STUDIES):
+        if not any(s.category == "RAD" and i.fits(s.patient, s.code, s.done[0])
+                   for s in STUDIES) and not stroke.has_report_for(i):
             raise ManifestMismatch(f"{i.file}: no imaging report of patient {i.patient} "
                                    f"with LOINC {i.study_loinc}")
     async with AsyncSession(engine, expire_on_commit=False) as db, db.begin():

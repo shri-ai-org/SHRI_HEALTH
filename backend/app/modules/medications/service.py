@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import base64
 import binascii
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access import require_facility
 from app.core.deps import CurrentUser
 from app.core.errors import (
+    AppError,
     Conflict,
     Forbidden,
     InvalidCursor,
@@ -105,8 +106,12 @@ def if_match_version(header: str | None) -> int:
     raise PreconditionFailed()  # a weak or malformed tag never matches a strong one
 
 
-def stale(version: int) -> PreconditionFailed:
-    return PreconditionFailed(headers={"ETag": etag(version)})
+def stale(version: int, record_id: UUID | None = None) -> PreconditionFailed:
+    """412 with the current ETag; ``recordId`` names the record when one request holds several
+    (Sign & finish)."""
+    if record_id is None:
+        return PreconditionFailed(headers={"ETag": etag(version)})
+    return PreconditionFailed(headers={"ETag": etag(version)}, recordId=str(record_id))
 
 
 def encode_cursor(offset: int) -> str:
@@ -285,14 +290,13 @@ async def list_encounter_prescriptions(db: AsyncSession, repo: MedicationReposit
                                       *, limit: int, cursor: str | None
                                       ) -> tuple[schemas.PrescriptionList, UUID]:
     """A visit's prescriptions, drafts included, oldest first (gap 82). 404 for a visit the clinic
-    can't see or at a facility not the user's; 403 for a restricted chart without a grant or
-    care-team membership (D37). Returns the visit's patient too, for the audit row."""
+    can't see; 403 for a chart the user may not open (core's check: D37, D138). A read, so a
+    visit at any facility of the clinic is shown (D138 (2)). Returns the visit's patient too,
+    for the audit row."""
     offset = decode_cursor(cursor)
     encounter = await repo.encounter(db, encounter_id)
     if encounter is None:
         raise NotFound()
-    if encounter.facility_id is not None:
-        require_facility(user, encounter.facility_id)
     await check(db, user, encounter.patient_id)
     size = min(limit, PAGE_MAX)
     ids = await repo.encounter_prescriptions(db, encounter_id, limit=size + 1, offset=offset)
@@ -344,8 +348,19 @@ async def record_medication(db: AsyncSession, repo: MedicationRepository, check:
 # ------------------------------------------------------------------------ prescriptions
 async def readable(db: AsyncSession, repo: MedicationRepository, check: ChartCheck,
                    user: CurrentUser, prescription_id: UUID) -> PrescriptionRow:
-    """404 for another clinic's prescription or one written in a visit at a facility not the
-    user's; 403 for a restricted chart without a grant or care-team membership (D37)."""
+    """For reads: 404 for another clinic's prescription; 403 for a chart the user may not open
+    (core's check: D37, D138). Written at any facility of the clinic, it is shown (D138 (2))."""
+    row = await repo.prescription(db, prescription_id)
+    if row is None:
+        raise NotFound()
+    await check(db, user, row.patient_id)
+    return row
+
+
+async def writable(db: AsyncSession, repo: MedicationRepository, check: ChartCheck,
+                   user: CurrentUser, prescription_id: UUID) -> PrescriptionRow:
+    """For changes: as ``readable``, and 404 for one written in a visit at a facility not the
+    user's, since writes stay with the user's own facilities (D138 (2a))."""
     row = await repo.prescription(db, prescription_id)
     if row is None:
         raise NotFound()
@@ -365,9 +380,9 @@ def require_prescriber(user: CurrentUser) -> None:
 
 async def prescribable(db: AsyncSession, repo: MedicationRepository, check: ChartCheck,
                        user: CurrentUser, prescription_id: UUID) -> PrescriptionRow:
-    """The role rule (D110), then the prescription as ``readable`` finds it."""
+    """The role rule (D110), then the prescription as ``writable`` finds it."""
     require_prescriber(user)
-    return await readable(db, repo, check, user, prescription_id)
+    return await writable(db, repo, check, user, prescription_id)
 
 
 async def _prescriber(db: AsyncSession, repo: MedicationRepository, user: CurrentUser) -> None:
@@ -539,7 +554,7 @@ async def override(db: AsyncSession, repo: MedicationRepository, check: ChartChe
     prescription_id = await repo.alert_prescription(db, alert_id)
     if prescription_id is None:
         raise NotFound()
-    row = await readable(db, repo, check, user, prescription_id)
+    row = await writable(db, repo, check, user, prescription_id)
     if row.status != "draft":
         raise Conflict(code="invalid-state-transition", currentState=row.status)
     alert = next((a for a in row.alerts if a.id == alert_id), None)
@@ -593,6 +608,57 @@ async def sign_and_send(db: AsyncSession, repo: MedicationRepository, partner: P
     await partner.announce(db, TRANSMISSION_UPDATED, row.id,
                            {"transmissionStatus": "queued"}, **scope)
     return row
+
+
+# ------------------------------------------------------------- Sign & finish (#635 Stage 2)
+@dataclass(frozen=True)
+class VisitItem:
+    """One draft listed in Sign & finish: its ID and the ETag the clinician last read."""
+    id: UUID
+    version: str
+
+
+def _for_item(error: AppError, record_id: UUID, pointer: str) -> AppError:
+    """The refusal names its item: ``recordId``, and body pointers under the item's own."""
+    errors = error.extensions.get("errors")
+    if isinstance(errors, list):
+        error.extensions["errors"] = [
+            {**e, "pointer": pointer + e["pointer"]} if e.get("in") == "body" else e
+            for e in errors]
+    error.extensions["recordId"] = str(record_id)
+    return error
+
+
+async def sign_and_send_for_visit(db: AsyncSession, repo: MedicationRepository, partner: Partner,
+                                  user: CurrentUser, encounter_id: UUID, patient_id: UUID,
+                                  items: Sequence[VisitItem], *, pointer: str = "/prescriptions"
+                                  ) -> list[PrescriptionRow]:
+    """``signAndFinishEncounter`` (#706): signs and sends each listed draft of this visit under
+    the usual ``sign_and_send`` rules, in the caller's one transaction (no commit). The caller
+    has opened the chart, checked that the visit is at one of the user's facilities (D138 (2a))
+    and holds the encounter's lock; the drafts are locked here, in ID order, so the lock order
+    is always encounter, then drafts. A draft of another visit or patient (or one the clinic
+    can't see) is ``422 invalid-reference``. Every refusal names its item (``recordId``, and
+    body pointers under ``/prescriptions/{i}``); the caller rolls back, so nothing is kept."""
+    if not items:
+        return []
+    require_prescriber(user)  # D110
+    ids = [item.id for item in items]
+    repeated = [n for n, i in enumerate(ids) if i in ids[:n]]
+    if repeated:
+        raise ValidationFailed(errors=[field_error("body", f"{pointer}/{n}/id",
+                                                   "conflicting-fields") for n in repeated])
+    await repo.lock_prescriptions(db, ids)
+    signed = []
+    for n, item in enumerate(items):
+        row = await repo.prescription(db, item.id)
+        if row is None or row.encounter_id != encounter_id or row.patient_id != patient_id:
+            raise _for_item(business_rule("/id", "invalid-reference"), item.id, f"{pointer}/{n}")
+        try:
+            signed.append(await sign_and_send(db, repo, partner, user, row, item.version))
+        except AppError as error:
+            raise _for_item(error, item.id, f"{pointer}/{n}") from None
+    return signed
 
 
 # ------------------------------------------------------- the NewRx, for the erx adapter

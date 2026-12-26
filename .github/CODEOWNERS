@@ -30,6 +30,7 @@
 /backend/app/modules/encounters/          @vimalshriai
 /backend/app/modules/history/             @vimalshriai
 /backend/app/modules/ai/                  @vimalshriai
+/backend/app/modules/imaging/             @vimalshriai
 /backend/app/modules/medications/         @thulasishriai-ui
 /backend/app/modules/orders/              @thulasishriai-ui
 /backend/app/modules/practice_setup/      @anandshriai

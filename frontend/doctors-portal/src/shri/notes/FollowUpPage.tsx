@@ -25,6 +25,8 @@ import {
   type Unit,
 } from '../../../shri-health/followUp'
 import { ScreenFrame } from '../app/ScreenFrame'
+import { Select, TextArea, TextInput } from '../ui/forms'
+import { Pill } from '../ui/primitives'
 import { VoiceField } from '../ui/VoiceField'
 
 const UNITS: Unit[] = ['day', 'week', 'month']
@@ -122,14 +124,14 @@ export function FollowUpPage() {
   if (error && !state) {
     return (
       <ScreenFrame screenId="S-06-19" heading="Follow-up request">
-        <p role="alert" className="text-sm text-danger">{error.message}</p>
+        <p role="alert" className="text-sm text-sh-crit-fg">{error.message}</p>
       </ScreenFrame>
     )
   }
   if (!state) {
     return (
       <ScreenFrame screenId="S-06-19" heading="Follow-up request">
-        <p className="text-sm text-ink-subtle">Loading the visit…</p>
+        <p className="text-sm text-sh-text-2">Loading the visit…</p>
       </ScreenFrame>
     )
   }
@@ -139,14 +141,14 @@ export function FollowUpPage() {
     <ScreenFrame screenId="S-06-19" heading="Follow-up request"
                  sub="Ask the front desk to book a revisit. They book it at check-out.">
       <section aria-labelledby="fu-current" className="mb-6">
-        <h2 id="fu-current" className="text-sm font-semibold">This visit's request</h2>
+        <h2 id="fu-current" className="text-sm font-semibold text-sh-text">This visit's request</h2>
         {current ? (
-          <p data-testid="fu-status" className="text-sm">
+          <p data-testid="fu-status" className="text-sm text-sh-text">
             {intervalLabel(current.interval.value, current.interval.unit)} —{' '}
             {STATUS_TEXT[current.status] ?? current.status}
           </p>
         ) : (
-          <p data-testid="fu-status" className="text-sm text-ink-subtle">No revisit asked for yet.</p>
+          <p data-testid="fu-status" className="text-sm text-sh-text-2">No revisit asked for yet.</p>
         )}
       </section>
 
@@ -161,53 +163,50 @@ export function FollowUpPage() {
           }}
         >
           <fieldset className="flex items-end gap-2">
-            <legend className="text-sm font-medium">See the patient again in</legend>
+            <legend className="mb-1 text-sm font-medium text-sh-text-2">See the patient again in</legend>
             <label className="grid text-sm">
               <span className="sr-only">Number</span>
-              <input type="number" min={1} max={LIMITS[form.unit]} required value={form.value}
-                     aria-invalid={!valid}
-                     onChange={(ev) => setForm({ ...form, value: Number(ev.target.value) })}
-                     className="w-24 rounded border px-2 py-1" />
+              <TextInput type="number" min={1} max={LIMITS[form.unit]} required value={form.value}
+                         aria-invalid={!valid}
+                         onChange={(ev) => setForm({ ...form, value: Number(ev.target.value) })}
+                         className="w-24" />
             </label>
             <label className="grid text-sm">
               <span className="sr-only">Unit</span>
-              <select value={form.unit} onChange={(ev) => setForm({ ...form, unit: ev.target.value as Unit })}
-                      className="rounded border px-2 py-1">
+              <Select value={form.unit} onChange={(ev) => setForm({ ...form, unit: ev.target.value as Unit })}
+                      className="w-32">
                 {UNITS.map((u) => <option key={u} value={u}>{u}s</option>)}
-              </select>
+              </Select>
             </label>
           </fieldset>
-          <label className="grid text-sm">
+          <label className="grid gap-1 text-sm text-sh-text-2">
             Kind of visit (optional)
-            <select value={form.appointmentTypeId}
-                    onChange={(ev) => setForm({ ...form, appointmentTypeId: ev.target.value })}
-                    className="rounded border px-2 py-1">
+            <Select value={form.appointmentTypeId}
+                    onChange={(ev) => setForm({ ...form, appointmentTypeId: ev.target.value })}>
               <option value="">Any</option>
               {choices.types.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-            </select>
+            </Select>
           </label>
-          <label className="grid text-sm">
+          <label className="grid gap-1 text-sm text-sh-text-2">
             With (optional)
-            <select value={form.providerId}
-                    onChange={(ev) => setForm({ ...form, providerId: ev.target.value })}
-                    className="rounded border px-2 py-1">
+            <Select value={form.providerId}
+                    onChange={(ev) => setForm({ ...form, providerId: ev.target.value })}>
               <option value="">Any provider</option>
               {choices.providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            </select>
+            </Select>
           </label>
           {/* D126: the mic shows only with VITE_FEATURE_DICTATION_FIELDS=on; without it the box is as it was. */}
-          <div className="grid text-sm">
+          <div className="grid gap-1 text-sm text-sh-text-2">
             <label htmlFor="follow-up-note">Note for the front desk (optional)</label>
             <VoiceField id="follow-up-note" label="Note for the front desk" mic="flag" value={form.note}
                         onChange={(note) => setForm({ ...form, note })}
-                        box={<textarea id="follow-up-note" maxLength={500} value={form.note}
+                        box={<TextArea id="follow-up-note" maxLength={500} value={form.note}
                                        onChange={(ev) => setForm({ ...form, note: ev.target.value })}
-                                       className="rounded border px-2 py-1" rows={2} />} />
+                                       rows={2} />} />
           </div>
-          <button type="submit" disabled={!valid || busy}
-                  className="inline-flex w-fit items-center gap-2 rounded bg-brand px-3 py-1.5 text-sm text-white disabled:opacity-50">
-            <CalendarClock size={16} aria-hidden /> {open ? 'Change the follow-up' : 'Ask for a follow-up'}
-          </button>
+          <Pill type="submit" variant="primary" size="lg" icon={CalendarClock} disabled={!valid || busy} className="w-fit">
+            {open ? 'Change the follow-up' : 'Ask for a follow-up'}
+          </Pill>
         </form>
       )}
 
@@ -221,21 +220,20 @@ export function FollowUpPage() {
             void act(() => withdrawFollowUp(state, reason), 'Follow-up withdrawn.')
           }}
         >
-          <div className="grid text-sm">
+          <div className="grid gap-1 text-sm text-sh-text-2">
             <label htmlFor="follow-up-withdraw-reason">Reason for withdrawing</label>
             <VoiceField id="follow-up-withdraw-reason" label="Reason for withdrawing" mic="flag" value={reason} onChange={setReason}
-                        box={<input id="follow-up-withdraw-reason" required maxLength={500} value={reason}
-                                    onChange={(ev) => setReason(ev.target.value)} className="rounded border px-2 py-1" />} />
+                        box={<TextInput id="follow-up-withdraw-reason" required maxLength={500} value={reason}
+                                        onChange={(ev) => setReason(ev.target.value)} />} />
           </div>
-          <button type="submit" disabled={!reason.trim() || busy}
-                  className="inline-flex w-fit items-center gap-2 rounded border px-3 py-1.5 text-sm disabled:opacity-50">
-            <Undo2 size={16} aria-hidden /> Withdraw
-          </button>
+          <Pill type="submit" variant="outline" size="lg" icon={Undo2} disabled={!reason.trim() || busy} className="w-fit">
+            Withdraw
+          </Pill>
         </form>
       )}
 
-      {notice && <p role="status" data-testid="fu-notice" className="mt-4 text-sm">{notice}</p>}
-      {error && <p role="alert" className="mt-4 text-sm text-danger">{error.message}</p>}
+      {notice && <p role="status" data-testid="fu-notice" className="mt-4 text-sm text-sh-text">{notice}</p>}
+      {error && <p role="alert" className="mt-4 text-sm text-sh-crit-fg">{error.message}</p>}
     </ScreenFrame>
   )
 }

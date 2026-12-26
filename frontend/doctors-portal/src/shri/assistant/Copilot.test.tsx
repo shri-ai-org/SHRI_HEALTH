@@ -151,6 +151,11 @@ describe('Copilot answers', () => {
     await askStarter()
     expect(screen.getByRole('status').textContent).toBe('Looking in the chart…')
   })
+
+  it('asks about this chart in the empty ask box', async () => {
+    renderAt('/patient/p1/record', () => new Promise(() => undefined))
+    expect(await screen.findByPlaceholderText('Ask about this chart…')).toBeTruthy()
+  })
 })
 
 describe('Copilot refusals', () => {
@@ -253,6 +258,12 @@ describe('Copilot dashboard mode (#508)', () => {
       fireEvent.click(starter)
     })
     expect(screen.getByRole('status').textContent).toBe('Looking it up…')
+  })
+
+  it('asks about your patients in the empty ask box, never about a chart (0.5a)', async () => {
+    renderDashboard(new Promise(() => undefined))
+    expect(await screen.findByPlaceholderText('Ask about your patients…')).toBeTruthy()
+    expect(screen.queryByPlaceholderText('Ask about this chart…')).toBeNull()
   })
 
   it('offers the dashboard’s questions and draws a table, a prioritized list and patient cards, passing axe', async () => {

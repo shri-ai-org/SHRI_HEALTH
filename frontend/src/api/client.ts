@@ -11,6 +11,9 @@
  *   switch on `problem.code`. The generated functions' error variants (`…Response412` and the
  *   rest) are therefore never returned: catch `ApiError` instead. A resolved call is always 2xx.
  * - A `401` from any call (user or background) tells the session layer, via `onUnauthenticated`.
+ * - After a quiet minute (a tab coming back, a window focused again), the first call goes alone and
+ *   the others wait for its answer (at most 10 seconds), so the server refreshes the sign-in tokens
+ *   on one call rather than on all of them at once (#635 Plan v2 0.2, the early sign-out).
  */
 import { isProblem, type Problem } from '../design-system'
 
@@ -136,6 +139,50 @@ export function ifMatch(etag: string): { 'If-Match': string } {
   return { 'If-Match': etag }
 }
 
+// ---- One call first after a quiet minute --------------------------------------------------
+
+/** No call for this long: the next one goes alone (the server may refresh the tokens on it). */
+export const QUIET_MS = 60_000
+/** The others wait for the first one's answer at most this long. */
+export const FIRST_CALL_WAIT_MS = 10_000
+
+let lastCallAt = -Infinity
+let firstCall: Promise<void> | null = null
+
+/**
+ * Decides, before any `await`, whether this call goes alone (it opens the way with `done`) or waits
+ * for the call that does. Calls made in the same moment see the same decision.
+ */
+function takeTurn(): { wait: Promise<void> | null; done: () => void } {
+  const nowMs = Date.now()
+  const wait = firstCall
+  if (wait === null && nowMs - lastCallAt >= QUIET_MS) {
+    let open!: () => void
+    const mine = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const timer = setTimeout(() => open(), FIRST_CALL_WAIT_MS)
+    firstCall = mine
+    lastCallAt = nowMs
+    return {
+      wait: null,
+      done: () => {
+        clearTimeout(timer)
+        if (firstCall === mine) firstCall = null
+        open()
+      },
+    }
+  }
+  lastCallAt = nowMs
+  return { wait, done: () => undefined }
+}
+
+/** For tests: forget the last call, so the next one is treated as the first after a quiet minute. */
+export function resetFirstCallForTests(): void {
+  lastCallAt = -Infinity
+  firstCall = null
+}
+
 // ---- The mutator ----------------------------------------------------------------------------
 
 /**
@@ -149,10 +196,18 @@ export async function apiFetch<T>(url: string, init: ApiRequestInit = {}): Promi
   const method = (requestInit.method ?? 'GET').toUpperCase()
   const unsafe = !SAFE_METHODS.has(method)
 
-  if (unsafe && csrfToken === null) await loadCsrfToken()
+  const turn = takeTurn()
+  if (turn.wait !== null) await turn.wait
 
-  let res = await send(url, method, requestInit, unsafe)
-  let body = await readBody(res)
+  let res: Response
+  let body: unknown
+  try {
+    if (unsafe && csrfToken === null) await loadCsrfToken()
+    res = await send(url, method, requestInit, unsafe)
+    body = await readBody(res)
+  } finally {
+    turn.done()
+  }
 
   if (unsafe && res.status === 403 && isProblem(body) && body.code === 'csrf-check-failed') {
     // The token rotates at login (another tab may have signed in again). The server rejected the

@@ -1,0 +1,172 @@
+/*
+ * Patient portal theme (#635 Stage 5, Direction A + "Accent header"). A layer on the portal only:
+ * it redefines the design-system color variables inside `.portal-theme-family.portal-theme-accent`,
+ * which PortalApp puts on <html> only while the portal is mounted and only when
+ * VITE_FEATURE_PORTAL_THEME=on (off by default). The shared tokens, the front office and the
+ * doctors' portal are untouched; without the classes nothing changes. This file is the one place
+ * the portal's theme values live. Every text and control pair below was checked for WCAG AA in
+ * light and dark (Stage 5 audit, 21 Dec: 34 screens at 1440, 390 and dark).
+ */
+
+/* ---- Base: "Family" — the doctors' portal's visual language in the patient
+ * portal's own accent. Neutral flat surfaces, no gradients or shadows, 20 px cards, pill buttons and
+ * borderless pill chips, one accent (teal-blue) for actions and states only. Deliberate differences
+ * from the doctors' portal, for accessibility: fields keep a 1 px border at 3:1, controls stay 44 px. */
+.portal-theme-family {
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --color-bg: #f2f2f4;
+  --color-surface-1: #ffffff;
+  --color-surface-2: #f5f5f7;
+  --color-surface-3: #ececf0;
+  --color-border: #8a8a94;
+  --color-border-soft: #ececf0;
+  --color-border-strong: #6c6c76;
+  --color-focus: #0f6680;
+  --color-ink: #111114;
+  --color-ink-muted: #55555f;
+  --color-ink-subtle: #6c6c76;
+  --color-primary-50: #e4f1f5;
+  --color-primary-100: #cbe4ec;
+  --color-primary-200: #9ccbd9;
+  --color-primary-500: #157a97;
+  --color-primary-600: #0f6680;
+  --color-primary-700: #0b546a;
+  --color-info-bg: #e4f1f5;
+  --color-info-fg: #0b546a;
+  --color-success-bg: #e3f7ea;
+  --color-success-fg: #16693a;
+  --color-warning-bg: #fff0e0;
+  --color-warning-fg: #8a4b0c;
+  --color-critical-bg: #ffe8e8;
+  --color-critical-fg: #c42f2f;
+  font-family: var(--font-sans);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+/* Per-area accent colors are decoration: neutral here. Cards lose their colored border and stripe. */
+.portal-theme-family .portal,
+.portal-theme-family [class*='accent-'] {
+  --accent: var(--color-primary-600);
+  --accent-2: var(--color-primary-600);
+  --accent-soft: var(--color-surface-1);
+  --accent-line: transparent;
+  --accent-text: var(--color-ink);
+}
+.portal-theme-family [class*='border-l-4'] { border-left-width: 0; }
+/* Flat: no gradients, no shadows; the header is a white bar with a hairline, the banner a plain title. */
+.portal-theme-family :is([class*='bg-linear'], .portal-header, .portal-banner) {
+  background-image: none !important;
+  background-color: var(--color-surface-1) !important;
+  color: var(--color-ink) !important;
+}
+.portal-theme-family :is([class*='bg-linear'], .portal-header, .portal-banner) [class*='text-white'] { color: inherit !important; }
+.portal-theme-family :is([class*='bg-linear'], .portal-banner) [class*='bg-white/'] { background-color: var(--color-surface-3) !important; box-shadow: none !important; }
+.portal-theme-family span[aria-hidden='true'][class*='rounded-full'][class*='bg-white']:not([class*='text-indigo']) { display: none; }
+/* Header controls keep a 44 px target at every width (the account menu holds only the initials at 390). */
+.portal-theme-family header.portal-header button { min-width: 44px; }
+.portal-theme-family header.portal-header { border-bottom: 1px solid var(--color-border-soft); }
+.portal-theme-family .portal-header.min-h-dvh { background-color: var(--color-bg) !important; }
+.portal-theme-family .portal-banner { padding-left: 0; padding-right: 0; background-color: transparent !important; }
+.portal-theme-family [class*='shadow'] { box-shadow: none !important; }
+/* Shape: 20 px cards, 14 px inner tiles and fields, pill buttons and chips. */
+.portal-theme-family :is(.rounded-2xl, .rounded-3xl) { border-radius: 20px; }
+.portal-theme-family .rounded-xl { border-radius: 14px; }
+.portal-theme-family :is(button, a)[class*='rounded-lg'][class*='font-semibold'] { border-radius: 9999px; font-weight: 500; }
+.portal-theme-family :is(button, a)[class*='min-h-12'] { min-height: 44px; }
+.portal-theme-family :is(input, select, textarea)[class*='rounded-lg'] { border-radius: 14px; }
+.portal-theme-family [class*='rounded-md'][class*='border'][class*='text-xs'] { border-radius: 9999px; border-color: transparent; font-weight: 500; }
+/* Secondary buttons are neutral controls; icon tiles are neutral, icons ink, thin strokes. */
+.portal-theme-family [class*='bg-primary-50'][class*='border-primary-200'] { background-color: var(--color-surface-3); color: var(--color-ink); border-color: transparent; }
+.portal-theme-family li[class*='bg-primary-50'] { background-color: var(--color-surface-3); color: var(--color-ink); }
+.portal-theme-family svg.lucide { stroke-width: 1.8; }
+/* Type: three weights only (400/500/600), calm titles. */
+.portal-theme-family .font-bold { font-weight: 600; }
+.portal-theme-family h1 { letter-spacing: -0.01em; }
+.portal-theme-family :is(section > div[class*='border-b'] :is(h2, h3)) { font-size: 14px; }
+.dark .portal-theme-family,
+.dark.portal-theme-family {
+  --color-bg: #0e0f12;
+  --color-surface-1: #17181d;
+  --color-surface-2: #1d1e24;
+  --color-surface-3: #25262d;
+  --color-border: #7d7f8a;
+  --color-border-soft: #2a2b33;
+  --color-border-strong: #9a9ca6;
+  --color-focus: #5fb7d3;
+  --color-ink: #ececf1;
+  --color-ink-muted: #b4b4bd;
+  --color-ink-subtle: #9a9aa4;
+  --color-primary-50: #10303b;
+  --color-primary-100: #143b48;
+  --color-primary-200: #1d5466;
+  --color-primary-500: #5fb7d3;
+  --color-primary-600: #0f6680;
+  --color-primary-700: #8fd0e4;
+  --color-info-bg: #10303b;
+  --color-info-fg: #a6dbeb;
+  --color-success-bg: #10291b;
+  --color-success-fg: #8ee0ad;
+  --color-warning-bg: #33230f;
+  --color-warning-fg: #f6c08a;
+  --color-critical-bg: #3a1616;
+  --color-critical-fg: #f8a5a5;
+}
+/* Cards carry no outline (as in the doctors' portal); hairline dividers inside lists stay. */
+.portal-theme-family :is(section, a, li, div)[class*='border-border-soft']:not([class*='divide']) { border-color: transparent; }
+/* Page titles at a working size, not a hero; outline buttons become neutral filled pills. */
+.portal-theme-family .portal-banner h1 { font-size: 24px; line-height: 1.25; }
+.portal-theme-family :is(button, a)[class*='rounded-lg'][class*='border-border'] { background-color: var(--color-surface-3); border-color: transparent; }
+/* Small former gradient tiles (monograms, shortcut icons) become neutral tiles, ink on gray. */
+.portal-theme-family [class*='bg-linear'][class*='size-'] { background-color: var(--color-surface-3) !important; }
+
+/* ---- The theme (Minalini's pick, 21 Dec; Vimal 7904744725): "Accent header" = Family + a flat accent top bar with white
+ * text and an accent left edge on the focal card. Used together: class="portal-theme-family
+ * portal-theme-accent". One accent (#0f6680) for actions and states only. ----------------------- */
+.portal-theme-accent header.portal-header {
+  background-color: var(--color-primary-600) !important;
+  color: #ffffff !important;
+  border-bottom: 0;
+}
+.portal-theme-accent header.portal-header [class*='text-white'] { color: #ffffff !important; }
+/* The focal card: the first portal card on a page, the sign-in card and Home's "Next up". */
+.portal-theme-accent :is(section, form)[class*='shadow-card']:not(:is(section, form)[class*='shadow-card'] ~ :is(section, form)[class*='shadow-card']),
+.portal-theme-accent main.portal.accent-brand,
+.portal-theme-accent section[aria-labelledby='next-h'] {
+  border-left: 4px solid var(--color-primary-600) !important;
+}
+/* The portal shell's own hard-coded indigo and extra-bold: the accent and the three-weight scale. */
+.portal-theme-family [class*='text-indigo-800'] { color: var(--color-primary-700) !important; }
+.portal-theme-family .font-extrabold { font-weight: 600; }
+/* Audit fixes (21 Dec): the page root's radial background, fixed-white tiles in the shell (logo,
+ * current nav item) keep a dark teal in both modes, and accent text stays light enough in dark. */
+.portal-theme-family .portal-page { background: var(--color-bg) !important; }
+.portal-theme-family [class*='bg-white'][class*='text-indigo-800'] { color: #0b546a !important; }
+.dark .portal-theme-family :is(.text-primary-600, .text-primary-500),
+.dark.portal-theme-family :is(.text-primary-600, .text-primary-500) { color: var(--color-primary-700); }
+.portal-theme-family { --color-danger: #c42f2f; }
+.dark .portal-theme-family,
+.dark.portal-theme-family { --color-danger: #f8a5a5; }
+.portal-theme-family footer[class*='border-t-4'] { border-top-width: 1px; border-top-color: var(--color-border-soft); }
+/* Table checkboxes (Messages list): a 44 px invisible hit area around the same 20 px box. The
+ * negative margin keeps the same layout box as the native checkbox, so the list does not move. */
+.portal-theme-family :is(td, th) > input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 44px;
+  height: 44px;
+  margin: -12px;
+  border: 0;
+  cursor: pointer;
+  background: center / 20px 20px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='1' y='1' width='18' height='18' rx='4' fill='%23ffffff' stroke='%236c6c76' stroke-width='2'/%3E%3C/svg%3E");
+}
+.portal-theme-family :is(td, th) > input[type='checkbox']:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' rx='4' fill='%230f6680'/%3E%3Cpath d='M5 10.5l3.2 3.2L15 7' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.portal-theme-family :is(td, th) > input[type='checkbox']:indeterminate {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' rx='4' fill='%230f6680'/%3E%3Cpath d='M5.5 10h9' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.portal-theme-family :is(td, th) > input[type='checkbox']:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -10px; border-radius: 8px; }
+.dark .portal-theme-family :is(td, th) > input[type='checkbox']:not(:checked):not(:indeterminate),
+.dark.portal-theme-family :is(td, th) > input[type='checkbox']:not(:checked):not(:indeterminate) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='1' y='1' width='18' height='18' rx='4' fill='%2317181d' stroke='%239a9ca6' stroke-width='2'/%3E%3C/svg%3E");
+}

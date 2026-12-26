@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
+  Activity,
   BedDouble,
   CalendarClock,
   CalendarDays,
@@ -39,6 +40,7 @@ import { todayKey } from '../domain/time'
 import { isServerAppointment, loadAppointments, markNoShowOnServer } from '../../shri-health/scheduling'
 import { problemMessage } from '../../shri-health/client'
 import { useMayRoom } from '../../shri-health/rooming'
+import { strokeFlowsheetOn } from '../../shri-health/strokeFlowsheet'
 import { REAL_API } from '../../shri-health/client'
 import { CurrencyIcon } from '../utils/billing'
 
@@ -124,6 +126,16 @@ export function OutpatientsPage() {
         Check out
       </Button>
     )
+    // The stroke flowsheet at any step of an open visit and as often as needed: checked in, roomed or
+    // with the provider, until check-out (Vimal, 22 Dec, #635 section B item 2; the server refuses
+    // after check-out). Rooming isn't required.
+    const flowsheetButton = (appointmentId: string) =>
+      mayRoom && strokeFlowsheetOn() ? (
+        <Button size="sm" variant="secondary" onClick={() => openFlow('stroke-flowsheet', { appointment: appointmentId })}>
+          <Activity className="h-3.5 w-3.5" strokeWidth={1.75} />
+          Stroke flowsheet
+        </Button>
+      ) : null
     const admit = row.patient && !REAL_API ? (
       <Button size="sm" variant="secondary" onClick={() => openFlow('admit', { uhid: row.patient!.patientId })}>
         <BedDouble className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -187,6 +199,7 @@ export function OutpatientsPage() {
                 <Badge tone="teal" className="px-2">
                   Roomed
                 </Badge>
+                {flowsheetButton(appointmentId)}
                 {checkOutButton(appointmentId)}
               </>
             )
@@ -200,6 +213,7 @@ export function OutpatientsPage() {
                   Room patient
                 </Button>
               ) : null}
+              {flowsheetButton(appointmentId)}
             </>
           )
         }
@@ -215,7 +229,14 @@ export function OutpatientsPage() {
       case 'in-room':
         // On the server a visit is "done" only once checked out (VisitStatus has no "ready" state),
         // so check-out opens from the room (SCREEN_PORT gap 53).
-        if (REAL_API) return row.appointment ? checkOutButton(row.appointment.appointmentId) : null
+        if (REAL_API) {
+          return row.appointment ? (
+            <>
+              {flowsheetButton(row.appointment.appointmentId)}
+              {checkOutButton(row.appointment.appointmentId)}
+            </>
+          ) : null
+        }
         return token ? <>{admit}</> : null
       case 'done':
         // Admission is usually advised in the doctor's room.

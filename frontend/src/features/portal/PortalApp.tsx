@@ -4,22 +4,25 @@ import type { PortalSession } from '../../api/generated/model'
 import { useActivityKeepAlive } from '../../api/activityKeepAlive'
 import { IdleTimeoutWarning, Spinner } from '../../design-system'
 import { PortalApiContext, type PortalApi } from './api/portalApi'
-import { demoSignInOn, pathEnabled, REAL_API } from './features'
+import { demoSignInOn, pathEnabled, PORTAL_THEME_CLASSES, portalThemeOn, REAL_API } from './features'
 import { connected, PASSWORD_HELP_PATHS, PASSWORD_HELP_STATUS_PATH, passwordHelpOn } from './passwordHelp'
 import { PasswordHelpRequestPage, PasswordHelpStatusPage } from './pages/auth/PasswordHelpPages'
 import { PasswordHelpPreviewBar, previewHandlers } from './pages/auth/PasswordHelpPreview'
 import './portal.css'
+import './portalTheme.css'
 import { PortalShell } from './PortalShell'
 import { matchPath, PortalRouter, useRouter } from './router'
 import { SessionContext, type SessionApi } from './session'
 import { DemographicsPage, ESignaturePage } from './pages/AccountPages'
 import { AppointmentsPage, UpcomingAppointmentPage, VideoConsultPage, VisitSummaryPage } from './pages/appointments/AppointmentPages'
+import { VideoVisitPage } from './pages/appointments/VideoVisitPage'
 import { SchedulePage } from './pages/appointments/SchedulePage'
 import { SetUpAccountPage } from './pages/auth/SetUpAccountPage'
 import { SignInPage, type SignedOutReason } from './pages/auth/SignInPage'
 import { BillingPage } from './pages/BillingPage'
 import { HomePage } from './pages/HomePage'
 import { ComposePage, MessagesPage } from './pages/MessagePages'
+import { MessageThreadPage, MessageThreadsPage, NewMessagePage } from './pages/MessageThreadPages'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PatientEducationPage, PrescriptionsPage, RefillConfirmationPage } from './pages/PrescriptionPages'
 import { PatientDocumentsPage, ReportsPage } from './pages/records/DocumentsAndReportsPages'
@@ -37,6 +40,23 @@ import {
 } from './pages/records/RecordPages'
 
 type Route = { pattern: string; render: (p: Record<string, string>) => ReactNode }
+
+/** The old sample folders (Inbox, Sent, Trash), shown only without the real API. */
+const MESSAGE_FOLDER_ROUTES: Route[] = [
+  { pattern: '/messages', render: () => <MessagesPage folder="inbox" /> },
+  { pattern: '/messages/inbox', render: () => <MessagesPage folder="inbox" /> },
+  { pattern: '/messages/sent', render: () => <MessagesPage folder="sent" /> },
+  { pattern: '/messages/trash', render: () => <MessagesPage folder="trash" /> },
+  { pattern: '/messages/compose', render: () => <ComposePage /> },
+]
+
+/** The Stage 5 cut: threads on the real API. `/messages/inbox` stays as the menu's address. */
+const MESSAGE_THREAD_ROUTES: Route[] = [
+  { pattern: '/messages', render: () => <MessageThreadsPage /> },
+  { pattern: '/messages/inbox', render: () => <MessageThreadsPage /> },
+  { pattern: '/messages/compose', render: () => <NewMessagePage /> },
+  { pattern: '/messages/:threadId', render: (p) => <MessageThreadPage threadId={p.threadId ?? ''} /> },
+]
 
 /** The old portal's screens, at readable URLs that carry only opaque IDs (D13). */
 const ROUTES: Route[] = [
@@ -59,15 +79,12 @@ const ROUTES: Route[] = [
   { pattern: '/appointments/:appointmentId', render: (p) => <UpcomingAppointmentPage appointmentId={p.appointmentId ?? ''} /> },
   { pattern: '/appointments/:appointmentId/reschedule', render: (p) => <SchedulePage rescheduleId={p.appointmentId ?? ''} /> },
   { pattern: '/visit-summaries/:visitSummaryId', render: (p) => <VisitSummaryPage visitSummaryId={p.visitSummaryId ?? ''} /> },
-  { pattern: '/messages', render: () => <MessagesPage folder="inbox" /> },
-  { pattern: '/messages/inbox', render: () => <MessagesPage folder="inbox" /> },
-  { pattern: '/messages/sent', render: () => <MessagesPage folder="sent" /> },
-  { pattern: '/messages/trash', render: () => <MessagesPage folder="trash" /> },
-  { pattern: '/messages/compose', render: () => <ComposePage /> },
+  ...(portalThemeOn() ? MESSAGE_THREAD_ROUTES : MESSAGE_FOLDER_ROUTES),
   { pattern: '/prescriptions', render: () => <PrescriptionsPage /> },
   { pattern: '/prescriptions/requests/:refillRequestId', render: (p) => <RefillConfirmationPage refillRequestId={p.refillRequestId ?? ''} /> },
   { pattern: '/billing', render: () => <BillingPage /> },
   { pattern: '/video-consult', render: () => <VideoConsultPage /> },
+  { pattern: '/video-visit/:appointmentId', render: (p) => <VideoVisitPage appointmentId={p.appointmentId ?? ''} /> },
   { pattern: '/patient-education', render: () => <PatientEducationPage /> },
   { pattern: '/demographics', render: () => <DemographicsPage /> },
   { pattern: '/e-signature', render: () => <ESignaturePage /> },
@@ -177,7 +194,18 @@ function PasswordHelpRoute({ path }: { path: string }) {
   )
 }
 
+/** Puts the Stage 5 theme on <html> while the portal is mounted (flag on), and takes it off after. */
+function usePortalTheme(on: boolean = portalThemeOn()): void {
+  useEffect(() => {
+    if (!on) return
+    const root = document.documentElement
+    root.classList.add(...PORTAL_THEME_CLASSES)
+    return () => root.classList.remove(...PORTAL_THEME_CLASSES)
+  }, [on])
+}
+
 export function PortalApp({ api }: { api: PortalApi }) {
+  usePortalTheme()
   return (
     <PortalApiContext.Provider value={api}>
       <PortalRouter>

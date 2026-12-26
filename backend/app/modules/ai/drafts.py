@@ -59,6 +59,7 @@ from app.db.models.enums import AIDecision, AIFeature
 from app.modules.encounters.ai_drafts import SectionForDecision
 from app.modules.encounters.repository import EncounterHead
 
+from . import ambient
 from .chart_context import ChartReader
 from .repository import AIRepository
 from .schemas import (
@@ -154,8 +155,17 @@ def _template_ok(template: TemplateView | None, user: CurrentUser) -> TemplateVi
 async def create_note_draft(db: AsyncSession, gateway: Gateway, drafts: Drafts,
                             transcripts: Transcripts, check: ChartCheck, template_of: Template,
                             chart: ChartReader, user: CurrentUser, body: NoteDraftCreate,
-                            name_patient: NamePatient, history: Any = None) -> Operation:
+                            name_patient: NamePatient, history: Any = None,
+                            ambient_repo: Any = None, find: Any = None) -> Operation:
+    """createNoteDraft. In ``ambient`` mode (#635 Stage 2, ambient.py) the visit's text is its
+    conversation: the patient's agreement must stand for the visit (``ambient_repo``), and the
+    draft's suggestions are recorded with codes from our tables (``find``)."""
     dictation = _one_source(body)
+    ambient_mode = body.mode == "ambient"
+    if not ambient_mode and body.recording_consent_id is not None:
+        raise _business_rule("/recordingConsentId", "not-allowed-value")
+    if ambient_mode and body.recording_consent_id is None:
+        raise ambient.consent_needed()
     await ensure_enabled(db, gateway.repo, AIFeature.AMBIENT_DOCUMENTATION)
     head = None
     if dictation is not None:
@@ -169,6 +179,8 @@ async def create_note_draft(db: AsyncSession, gateway: Gateway, drafts: Drafts,
         raise _business_rule("/dictation", "required")
     template = _template_ok(await template_of(db, body.template_id), user)
     encounter = await drafts.ready(db, check, user, encounter_id, template.note_type_loinc)
+    if ambient_mode:
+        await ambient.require_consent(db, ambient_repo, body.recording_consent_id, encounter.id)
     context = await chart(db, user, encounter.patient_id, encounter.id)
     chart_text, history_sources = context.text(), ()
     if body.include_chart_history:
@@ -195,7 +207,7 @@ async def create_note_draft(db: AsyncSession, gateway: Gateway, drafts: Drafts,
         title=template.name, template_id=template.id,
         patient_context=await gateway.repo.patient_context(db, encounter.patient_id),
         sources=sources, transcription_id=head.id if head else None, segments=segments,
-        dictated=head is None, chart=chart_text)
+        dictated=head is None, chart=chart_text, ambient=ambient_mode)
     operation = await create_operation(db, NOTE_DRAFT_KIND)
     try:
         result = await gateway.draft_note(db, request)
@@ -210,6 +222,8 @@ async def create_note_draft(db: AsyncSession, gateway: Gateway, drafts: Drafts,
         done = await finish_operation(db, operation.id, "failed", error=problem_body(
             "service-unavailable", "The AI output failed validation (ai-output-rejected)"))
     else:
+        if ambient_mode and find is not None:
+            await ambient.record(db, gateway.repo, find, request, result)
         done = await finish_operation(db, operation.id, "succeeded",
                                       result=("note", result.note.note_id))
     name_patient(encounter.patient_id)

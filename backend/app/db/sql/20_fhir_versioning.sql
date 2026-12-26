@@ -157,6 +157,17 @@ CREATE CONSTRAINT TRIGGER trg_family_member_history_history AFTER INSERT OR UPDA
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION shri_fhir_history('FamilyMemberHistory');
 
+CREATE OR REPLACE FUNCTION clinical.shri_snapshot_imaging_study(p_id uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT to_jsonb(r) || jsonb_build_object('_children', jsonb_build_object(
+      'imaging_study_source_file', coalesce((SELECT jsonb_agg(to_jsonb(c1) ORDER BY c1.created_at, c1.id) FROM clinical.imaging_study_source_file c1 WHERE c1.imaging_study_id = r.id), '[]'::jsonb)))
+  FROM clinical.imaging_study r WHERE r.id = p_id
+$$;
+CREATE TRIGGER trg_imaging_study_version BEFORE INSERT OR UPDATE ON clinical.imaging_study
+  FOR EACH ROW EXECUTE FUNCTION shri_fhir_version();
+CREATE CONSTRAINT TRIGGER trg_imaging_study_history AFTER INSERT OR UPDATE ON clinical.imaging_study
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION shri_fhir_history('ImagingStudy');
+
 CREATE OR REPLACE FUNCTION clinical.shri_snapshot_immunization(p_id uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
   SELECT to_jsonb(r) || jsonb_build_object('_children', jsonb_build_object(
       'annotation', coalesce((SELECT jsonb_agg(to_jsonb(c1) ORDER BY c1.created_at, c1.id) FROM clinical.annotation c1 WHERE c1.immunization_id = r.id), '[]'::jsonb)))
@@ -486,6 +497,8 @@ CREATE TRIGGER trg_human_name_touch AFTER INSERT OR UPDATE OR DELETE ON clinical
   FOR EACH ROW EXECUTE FUNCTION shri_fhir_touch_parent('patient_id', 'patient', 'meta_last_updated', 'practitioner_id', 'practitioner', 'meta_last_updated', 'related_person_id', 'related_person', 'meta_last_updated', 'patient_contact_id', 'patient_contact', 'updated_at');
 CREATE TRIGGER trg_identifier_touch AFTER INSERT OR UPDATE OR DELETE ON clinical.identifier
   FOR EACH ROW EXECUTE FUNCTION shri_fhir_touch_parent('patient_id', 'patient', 'meta_last_updated', 'practitioner_id', 'practitioner', 'meta_last_updated', 'organization_id', 'organization', 'meta_last_updated', 'location_id', 'location', 'meta_last_updated', 'related_person_id', 'related_person', 'meta_last_updated', 'encounter_id', 'encounter', 'meta_last_updated', 'coverage_id', 'coverage', 'meta_last_updated', 'document_reference_id', 'document_reference', 'meta_last_updated');
+CREATE TRIGGER trg_imaging_study_source_file_touch AFTER INSERT OR UPDATE OR DELETE ON clinical.imaging_study_source_file
+  FOR EACH ROW EXECUTE FUNCTION shri_fhir_touch_parent('imaging_study_id', 'imaging_study', 'meta_last_updated');
 CREATE TRIGGER trg_medication_ingredient_touch AFTER INSERT OR UPDATE OR DELETE ON clinical.medication_ingredient
   FOR EACH ROW EXECUTE FUNCTION shri_fhir_touch_parent('medication_id', 'medication', 'meta_last_updated');
 CREATE TRIGGER trg_medication_request_reason_touch AFTER INSERT OR UPDATE OR DELETE ON clinical.medication_request_reason
@@ -548,5 +561,5 @@ CREATE TRIGGER trg_service_request_specimen_touch AFTER INSERT OR UPDATE OR DELE
   FOR EACH ROW EXECUTE FUNCTION shri_fhir_touch_parent('service_request_id', 'service_request', 'meta_last_updated');
 
 CREATE OR REPLACE FUNCTION clinical.shri_resource_table(resource_type text) RETURNS text
-LANGUAGE sql IMMUTABLE AS $$ SELECT CASE resource_type WHEN 'AllergyIntolerance' THEN 'allergy_intolerance' WHEN 'Appointment' THEN 'appointment' WHEN 'Composition' THEN 'composition' WHEN 'Condition' THEN 'condition' WHEN 'Consent' THEN 'consent' WHEN 'Coverage' THEN 'coverage' WHEN 'DetectedIssue' THEN 'detected_issue' WHEN 'DiagnosticReport' THEN 'diagnostic_report' WHEN 'DocumentReference' THEN 'document_reference' WHEN 'Encounter' THEN 'encounter' WHEN 'FamilyMemberHistory' THEN 'family_member_history' WHEN 'Immunization' THEN 'immunization' WHEN 'Location' THEN 'location' WHEN 'Medication' THEN 'medication' WHEN 'MedicationDispense' THEN 'medication_dispense' WHEN 'MedicationRequest' THEN 'medication_request' WHEN 'MedicationStatement' THEN 'medication_statement' WHEN 'Observation' THEN 'observation' WHEN 'Organization' THEN 'organization' WHEN 'Patient' THEN 'patient' WHEN 'Practitioner' THEN 'practitioner' WHEN 'PractitionerRole' THEN 'practitioner_role' WHEN 'Procedure' THEN 'procedure' WHEN 'Provenance' THEN 'provenance' WHEN 'RelatedPerson' THEN 'related_person' WHEN 'Schedule' THEN 'schedule' WHEN 'ServiceRequest' THEN 'service_request' WHEN 'Specimen' THEN 'specimen' END $$;
+LANGUAGE sql IMMUTABLE AS $$ SELECT CASE resource_type WHEN 'AllergyIntolerance' THEN 'allergy_intolerance' WHEN 'Appointment' THEN 'appointment' WHEN 'Composition' THEN 'composition' WHEN 'Condition' THEN 'condition' WHEN 'Consent' THEN 'consent' WHEN 'Coverage' THEN 'coverage' WHEN 'DetectedIssue' THEN 'detected_issue' WHEN 'DiagnosticReport' THEN 'diagnostic_report' WHEN 'DocumentReference' THEN 'document_reference' WHEN 'Encounter' THEN 'encounter' WHEN 'FamilyMemberHistory' THEN 'family_member_history' WHEN 'ImagingStudy' THEN 'imaging_study' WHEN 'Immunization' THEN 'immunization' WHEN 'Location' THEN 'location' WHEN 'Medication' THEN 'medication' WHEN 'MedicationDispense' THEN 'medication_dispense' WHEN 'MedicationRequest' THEN 'medication_request' WHEN 'MedicationStatement' THEN 'medication_statement' WHEN 'Observation' THEN 'observation' WHEN 'Organization' THEN 'organization' WHEN 'Patient' THEN 'patient' WHEN 'Practitioner' THEN 'practitioner' WHEN 'PractitionerRole' THEN 'practitioner_role' WHEN 'Procedure' THEN 'procedure' WHEN 'Provenance' THEN 'provenance' WHEN 'RelatedPerson' THEN 'related_person' WHEN 'Schedule' THEN 'schedule' WHEN 'ServiceRequest' THEN 'service_request' WHEN 'Specimen' THEN 'specimen' END $$;
 

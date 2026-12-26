@@ -379,6 +379,11 @@ def _order(r: Any) -> OrderRow:
 
 
 # ---------------------------------------------------------------------------- the store
+_LOCK_ORDERS = text(
+    "SELECT id FROM clinical.service_request WHERE id = ANY(CAST(:ids AS uuid[])) "
+    "ORDER BY id FOR UPDATE")
+
+
 class OrderRepository(Protocol):
     async def tests(self, db: AsyncSession, *, query: str | None, category: str | None,
                     limit: int, offset: int, test_id: UUID | None = None
@@ -389,6 +394,8 @@ class OrderRepository(Protocol):
     async def has_recent_active(self, db: AsyncSession, patient_id: UUID, code: Code
                                 ) -> bool: ...
     async def order(self, db: AsyncSession, order_id: UUID) -> OrderRow | None: ...
+    async def lock_orders(self, db: AsyncSession, ids: Sequence[UUID]) -> None:
+        """Row locks on these orders, in ID order (Sign & finish, #635 Stage 2)."""
     async def orders(self, db: AsyncSession, patient_id: UUID, *, encounter_id: UUID | None,
                      tracking: str | None, limit: int, offset: int) -> list[OrderRow]: ...
     async def create_draft(self, db: AsyncSession, data: DraftIn, user_id: UUID) -> UUID: ...
@@ -438,6 +445,9 @@ class SqlOrderRepository:
         return bool((await db.execute(_DUPLICATE, {
             "patient": patient_id, "system": code.system, "code": code.code,
             "days": DUPLICATE_DAYS})).scalar_one())
+
+    async def lock_orders(self, db: AsyncSession, ids: Sequence[UUID]) -> None:
+        await db.execute(_LOCK_ORDERS, {"ids": sorted(ids)})
 
     async def order(self, db: AsyncSession, order_id: UUID) -> OrderRow | None:
         r = (await db.execute(_ORDER, _params() | {"id": order_id})).one_or_none()

@@ -164,6 +164,12 @@ def test_an_unknown_feature_fails_at_import_time() -> None:
         require_feature("no-such-feature")
 
 
+def test_the_imaging_analysis_defaults_are_the_roles_that_hold_its_permissions() -> None:
+    holders = {role for role, granted in ROLE_PERMISSIONS.items()
+               if granted & {"imaging-analyses:read", "imaging-analyses:create"}}
+    assert role_features.FEATURE_DEFAULTS["imaging-analysis"] == holders == {"MD", "APP", "RN"}
+
+
 def test_the_assistant_defaults_are_d128s_clinical_roles() -> None:
     assert role_features.FEATURE_DEFAULTS["assistant"] == {"MD", "APP", "RN", "MA"}
     # Every default role can ask at all (chart-questions:create); FD can too, for scheduling

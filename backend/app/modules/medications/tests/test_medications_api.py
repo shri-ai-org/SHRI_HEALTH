@@ -530,7 +530,10 @@ def test_a_facility_not_the_users(as_user: Client, world: World) -> None:
         visit, patient, "in-progress", FACILITY_B))
     world.put(world.row(UUID(rx["id"])).__class__(**{
         **world.row(UUID(rx["id"])).__dict__, "facility_id": FACILITY_B}))
-    assert as_user("md").get(f"{API}/prescriptions/{rx['id']}").status_code == 404
+    # Read from another facility of the clinic: shown (D138 (2)); changed: 404 (D138 (2a)).
+    assert as_user("md").get(f"{API}/prescriptions/{rx['id']}").status_code == 200
+    assert as_user("md").post(f"{API}/prescriptions/{rx['id']}/sign-and-send", headers={
+        "If-Match": '"1"', "Idempotency-Key": str(uuid4())}).status_code == 404
 
 
 # ------------------------------------------------------------- D110: MD and APP prescribe

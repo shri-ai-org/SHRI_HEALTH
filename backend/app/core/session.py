@@ -416,29 +416,48 @@ async def session_from_cookie(request: Request) -> StaffSession:
         await s.commit()
     session = StaffSession(found.session_id, token, found.tenant_id, found.user_id, idle,
                            row.expires_at, row.tokens_refreshed_at)
-    stale = datetime.now(UTC) - row.tokens_refreshed_at > timedelta(
-        minutes=settings.token_refresh_minutes)
-    if stale:
-        await _refresh_tokens(request, session, row.keycloak_refresh_token_enc)
+    if tokens_are_stale(row.tokens_refreshed_at, settings):
+        await _refresh_tokens(request, session)
     return session
 
 
-async def _refresh_tokens(request: Request, session: StaffSession, refresh_enc: str) -> None:
+def tokens_are_stale(refreshed_at: datetime, settings: Settings) -> bool:
+    return datetime.now(UTC) - refreshed_at > timedelta(minutes=settings.token_refresh_minutes)
+
+
+async def _refresh_tokens(request: Request, session: StaffSession) -> None:
+    """Refresh Keycloak's tokens under the session row's lock, once. Keycloak accepts each refresh
+    token once (revokeRefreshToken, refreshTokenMaxReuse 0), so two requests at the same moment
+    (two tabs, a tab coming back, a page's parallel calls) must not both send it: the second
+    would be refused and sign the user out. A request that waited on the lock re-reads the row,
+    finds the tokens fresh and uses them. A refusal still ends our session (D94)."""
     keycloak: Keycloak | None = getattr(request.app.state, "keycloak", None)
     if keycloak is None:
         raise ServiceUnavailable("Sign-in is not configured")
-    refresh_token = (await decrypt_field(request.app, refresh_enc)).decode()
-    try:
-        tokens = await keycloak.refresh(refresh_token)
-    except KeycloakRefused:
-        # Disabled, or the Keycloak session ended: the D94 backstop ends ours too.
-        await revoke(request, session, reason="identity-provider-refused-refresh")
-        raise Unauthorized("Your session has ended; sign in again",
-                           code="session-expired") from None
     db: Database = request.app.state.db
-    access = await encrypt_field(request.app, tokens.access_token.encode())
-    refresh = await encrypt_field(request.app, tokens.refresh_token.encode())
+    settings: Settings = request.app.state.settings
     async with db.tenant_session(session.tenant_id, session.user_id, current_request_id()) as s:
+        row = (await s.execute(_READ, {"id": session.id})).one_or_none()
+        if row is None:  # revoked while this request waited
+            raise Unauthorized("Your session has ended; sign in again", code="session-expired")
+        if not tokens_are_stale(row.tokens_refreshed_at, settings):
+            await s.rollback()  # another request refreshed them while this one waited
+            return
+        refresh_token = (await decrypt_field(request.app, row.keycloak_refresh_token_enc)).decode()
+        try:
+            tokens = await keycloak.refresh(refresh_token)
+        except KeycloakRefused:
+            # Disabled, or the Keycloak session ended: the D94 backstop ends ours too. In this
+            # transaction, since it holds the row's lock.
+            await s.execute(_REVOKE, {"id": session.id})
+            await s.run_sync(lambda sync: audit.insert_rows(sync.connection(), [_security_row(
+                request, session.tenant_id, session.user_id, "logout", "session", session.id,
+                "identity-provider-refused-refresh")]))
+            await s.commit()
+            raise Unauthorized("Your session has ended; sign in again",
+                               code="session-expired") from None
+        access = await encrypt_field(request.app, tokens.access_token.encode())
+        refresh = await encrypt_field(request.app, tokens.refresh_token.encode())
         await s.execute(_NEW_TOKENS, {"id": session.id, "access": access, "refresh": refresh})
         await s.commit()
 

@@ -73,6 +73,8 @@ class Consent(Base, ClinicalResourceMixin):
                         "provision_period_end >= provision_period_start", name="period_order"),
         CheckConstraint("status <> 'active' OR ext_signature_method IS NOT NULL",
                         name="active_has_method"),
+        CheckConstraint("ext_encounter_id IS NULL OR ext_kind = 'ambient-recording'",
+                        name="visit_for_recording_only"),
         Index("ix_consent_patient_kind", "patient_id", "ext_kind", "status"),
     )
 
@@ -94,6 +96,10 @@ class Consent(Base, ClinicalResourceMixin):
     ext_policy_version: Mapped[str | None] = mapped_column(String(40))
     ext_grantor_related_person_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("clinical.related_person.id"))       # guardian consenting for a minor
+    #: The visit a recording consent covers (#635 Stage 2: one consent, one visit; migration
+    #: 0050), a same-patient key; only an ambient-recording consent names one.
+    ext_encounter_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("clinical.encounter.id", use_alter=True))
 
     category = children("ConsentCategory", "consent_id", None, spread=True)
     performer = children("ConsentPerformer", "consent_id", None, spread=True)

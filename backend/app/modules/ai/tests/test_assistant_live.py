@@ -47,17 +47,23 @@ NOT_BUILT = {"results to acknowledge (not available yet)", "messages (not availa
              "to-do notes (not available yet)"}
 
 
-def _demo_user(n: int, role: str, name: str) -> CurrentUser:
+#: A facility of the demo clinic where none of the seed's appointments are.
+ELSEWHERE = uuid.uuid4()
+
+
+def _demo_user(n: int, role: str, name: str, facility: uuid.UUID = FACILITY_A) -> CurrentUser:
     return CurrentUser(id=sid(demo.DEMO_USER, n), organization_id=CLINIC_A,
-                       roles=frozenset({role}), facility_ids=frozenset({FACILITY_A}),
+                       roles=frozenset({role}), facility_ids=frozenset({facility}),
                        display_name=name)
 
 
 @pytest.fixture
 def users() -> dict[str, CurrentUser]:
-    """The seed's demo doctor (linked to Robert Miller's provider) and MA, plus dev users for the
-    switch and the refusals."""
+    """The seed's demo doctor (linked to Robert Miller's provider), the same doctor working only
+    at another facility of the clinic, and the MA, plus dev users for the switch and the
+    refusals."""
     return {"doctor": _demo_user(3, "MD", "Rowan318 Halvorsen64"),
+            "elsewhere": _demo_user(3, "MD", "Rowan318 Halvorsen64", ELSEWHERE),
             "ma": _demo_user(2, "MA", "Tobias289 Lindqvist45"),
             "adm": DEV_USERS["adm"], "md": DEV_USERS["md"], "dsp": DEV_USERS["dsp"]}
 
@@ -231,6 +237,24 @@ def test_history_search_is_named_not_guessed(
         on = _settings(client, {"clinicEnabled": True, "features": [{
             "feature": "history-search", "enabled": True}]})
         assert on.status_code == 200, on.text
+
+
+def test_todays_care_gaps_list_only_patients_at_the_users_facilities(
+        client: Client, on_the_day: dt.datetime, claude_server: StubClaudeServer) -> None:
+    """A list across patients (D138): today's care gaps come from the asker's own appointments
+    at their facilities. Robert Miller's visit is at the demo facility, so the same doctor
+    working only elsewhere is never shown him, by name or by link."""
+    _summary_on(client)
+    claude_server.reply = json.dumps({"text": "Care gaps of today's patients."})
+    here = _ask(client, "doctor", {"question": "Care gaps today", "intent": "care-gaps-today"})
+    table = _block(here, "Care gaps of today's patients")
+    assert any(r["cells"][0] == "Robert Miller" for r in table["rows"])
+    assert {"resourceType": "Patient", "resourceId": str(ROBERT)} in [
+        r["link"] for r in table["rows"]]
+    there = _ask(client, "elsewhere", {"question": "Care gaps today",
+                                       "intent": "care-gaps-today"})
+    shown = json.dumps(there["blocks"])
+    assert "Robert Miller" not in shown and str(ROBERT) not in shown, shown
 
 
 def test_refusals(client: Client, on_the_day: dt.datetime,

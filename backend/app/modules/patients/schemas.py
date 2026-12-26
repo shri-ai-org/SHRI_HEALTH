@@ -136,6 +136,9 @@ class PatientCreate(Closed):
     address: Address | None = None
     employer: Employer | None = None
     general_practitioner_id: UUID | None = None  # a provider from GET /booking/providers
+    #: The facility the patient is registered at (D138 (1a)): one of the user's; omitted, the
+    #: user's only facility (service.home_facility).
+    home_facility_id: UUID | None = None
     identifiers: Annotated[list[PatientIdentifierCreate], Field(max_length=10)] = []
     duplicate_check: Literal["default", "override"] = "default"
     duplicate_override_reason: Annotated[str, _text(500)] | None = None
@@ -180,6 +183,7 @@ class Patient(Out):
     address: Address | None = None
     employer: Employer | None = None
     general_practitioner_id: UUID | None = None
+    home_facility_id: UUID | None = None  # D138 (1a); read-only, set at registration
     identifiers: list[PatientIdentifier] = []
     preferred_pharmacy: PharmacyRef | None = None
     #: The current consent of each kind recorded (D120; patients.yaml PatientConsent).
@@ -224,6 +228,8 @@ class PatientSummary(Out):
 
 class PatientSummaryList(Out):
     items: list[PatientSummary]
+    #: True when nobody matched as typed and these are near spellings (#635 W15).
+    close_matches: bool | None = None
     next_cursor: str | None = None
 
 
@@ -417,7 +423,7 @@ class EnteredInErrorRequest(Closed):
 
 # ----------------------------------------------------------------------------------- consents
 ConsentKind = Literal["treatment", "privacy-notice", "ambient-recording", "telehealth", "research",
-                      "information-sharing", "financial"]
+                      "information-sharing", "financial", "procedure"]
 
 
 class ConsentCreate(Closed):
@@ -550,6 +556,9 @@ class PreRegistrationAccept(Closed):
     patient_id: UUID | None = None
     duplicate_check: Literal["default", "override"] = "default"
     duplicate_override_reason: Annotated[str, _text(500)] | None = None
+    #: D138 (1a), as at registration: one of the user's facilities; required with several
+    #: (Vimal, 22 Dec). Ignored with ``patient_id``: a linked patient keeps their own.
+    home_facility_id: UUID | None = None
 
 
 class PreRegistrationReject(Closed):
@@ -571,10 +580,19 @@ class HistorySearchCondition(Closed):
     include_descendants: bool = True
 
 
+class HistorySearchMedicationAlternative(Closed):
+    code: RxCui
+    display: Annotated[str, _text(200)] | None = None
+
+
 class HistorySearchMedication(Closed):
     code: RxCui
     display: Annotated[str, _text(200)] | None = None
     active_only: bool = False
+    #: A medicine class (#635 Plan v2 0.1): any one of these ingredients matches; ``code`` is
+    #: the first of them. At least two; at most 12.
+    any_of: Annotated[list[HistorySearchMedicationAlternative],
+                      Field(min_length=2, max_length=12)] | None = None
 
 
 class HistorySearchLab(Closed):
@@ -586,6 +604,11 @@ class HistorySearchLab(Closed):
     date_from: date | None = Field(default=None, alias="from")
     date_to: date | None = Field(default=None, alias="to")
     latest_only: bool = False
+
+
+class HistorySearchAlternative(Closed):
+    """Or these (#635 0.1): a patient matches the filter's items, or all of these."""
+    conditions: Annotated[list[HistorySearchCondition], Field(min_length=1, max_length=3)]
 
 
 class HistorySearchFilter(Closed):
@@ -601,6 +624,10 @@ class HistorySearchFilter(Closed):
     age_from: Annotated[int, Field(ge=0, le=130)] | None = None
     age_to: Annotated[int, Field(ge=0, le=130)] | None = None
     gender: Gender | None = None
+    #: Or any of these (a concept's coded alternative, such as E11.65 for uncontrolled
+    #: diabetes; #635 0.1): each runs with this filter's age and legal sex; results are joined.
+    any_of: Annotated[list[HistorySearchAlternative], Field(min_length=1, max_length=3)] | None \
+        = None
 
 
 class HistorySearchRequest(Closed):

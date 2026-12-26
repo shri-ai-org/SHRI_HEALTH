@@ -659,6 +659,28 @@ ALTER TABLE clinical.identifier ENABLE ROW LEVEL SECURITY;
 ALTER TABLE clinical.identifier FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON clinical.identifier USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT, INSERT, UPDATE (status, precomputed, completed_at, model_name, model_version, model_license, runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml, overlay_series_uid, failure_reason, acknowledged_at, acknowledged_by_user_id, updated_at, updated_by_user_id) ON admin.imaging_analysis TO shri_app;
+ALTER TABLE admin.imaging_analysis ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.imaging_analysis FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.imaging_analysis USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+GRANT SELECT ON admin.imaging_analysis_precomputed TO shri_app;
+ALTER TABLE admin.imaging_analysis_precomputed ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.imaging_analysis_precomputed FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.imaging_analysis_precomputed USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+GRANT SELECT ON clinical.imaging_study TO shri_fhir_reader;
+GRANT SELECT, INSERT, UPDATE (status, meta_last_updated, updated_at, updated_by_user_id) ON clinical.imaging_study TO shri_app;
+ALTER TABLE clinical.imaging_study ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinical.imaging_study FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON clinical.imaging_study USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+GRANT SELECT ON clinical.imaging_study_source_file TO shri_fhir_reader;
+GRANT SELECT, INSERT ON clinical.imaging_study_source_file TO shri_app;
+ALTER TABLE clinical.imaging_study_source_file ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinical.imaging_study_source_file FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON clinical.imaging_study_source_file USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
 GRANT SELECT ON clinical.immunization TO shri_fhir_reader;
 GRANT SELECT, INSERT, UPDATE ON clinical.immunization TO shri_app;
 ALTER TABLE clinical.immunization ENABLE ROW LEVEL SECURITY;
@@ -888,6 +910,16 @@ ALTER TABLE admin.operation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.operation FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.operation USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT, INSERT, UPDATE (status, signed_at, signed_by_user_id, status_reason, updated_at, updated_by_user_id) ON admin.order_batch TO shri_app;
+ALTER TABLE admin.order_batch ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.order_batch FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.order_batch USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+GRANT SELECT, INSERT ON admin.order_batch_order TO shri_app;
+ALTER TABLE admin.order_batch_order ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.order_batch_order FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.order_batch_order USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
 GRANT SELECT, INSERT, UPDATE ON admin.order_set TO shri_app;
 ALTER TABLE admin.order_set ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.order_set FORCE ROW LEVEL SECURITY;
@@ -939,6 +971,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON clinical.patient_general_practitioner TO
 ALTER TABLE clinical.patient_general_practitioner ENABLE ROW LEVEL SECURITY;
 ALTER TABLE clinical.patient_general_practitioner FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON clinical.patient_general_practitioner USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+GRANT SELECT ON admin.patient_home_facility_move TO shri_app;
+ALTER TABLE admin.patient_home_facility_move ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.patient_home_facility_move FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.patient_home_facility_move USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
 GRANT SELECT ON clinical.patient_link TO shri_fhir_reader;
 GRANT SELECT, INSERT, UPDATE, DELETE ON clinical.patient_link TO shri_app;
@@ -1000,10 +1037,14 @@ ALTER TABLE admin.portal_change_request ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.portal_change_request FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.portal_change_request USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
-GRANT SELECT, INSERT, UPDATE ON admin.portal_invitation TO shri_app;
+GRANT SELECT, INSERT (patient_id, code_hmac, issued_by_user_id, expires_at, used_at, revoked_at, failed_tries, id, tenant_id, created_at, updated_at, created_by_user_id, updated_by_user_id, sent_to_hash, sent_to_masked), UPDATE (patient_id, code_hmac, issued_by_user_id, expires_at, used_at, revoked_at, failed_tries, id, tenant_id, created_at, updated_at, created_by_user_id, updated_by_user_id, sent_to_hash, sent_to_masked) ON admin.portal_invitation TO shri_app;
 ALTER TABLE admin.portal_invitation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.portal_invitation FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.portal_invitation USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+ALTER TABLE admin.portal_record_export ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.portal_record_export FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.portal_record_export USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
 GRANT SELECT, INSERT, UPDATE ON admin.portal_session TO shri_app;
 ALTER TABLE admin.portal_session ENABLE ROW LEVEL SECURITY;
@@ -1323,6 +1364,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON admin.user_role TO shri_app;
 ALTER TABLE admin.user_role ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.user_role FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.user_role USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
+GRANT SELECT, INSERT, UPDATE (status, patient_joined_at, ended_at, ended_by_user_id, updated_at, updated_by_user_id) ON admin.video_visit TO shri_app;
+ALTER TABLE admin.video_visit ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.video_visit FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.video_visit USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
 GRANT SELECT, INSERT ON admin.visit_flow_event TO shri_app;
 ALTER TABLE admin.visit_flow_event ENABLE ROW LEVEL SECURITY;

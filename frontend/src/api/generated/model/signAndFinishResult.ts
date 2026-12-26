@@ -17,6 +17,8 @@
 import type { Encounter } from './encounter';
 import type { FollowUpRequest } from './followUpRequest';
 import type { Note } from './note';
+import type { Order } from './order';
+import type { Prescription } from './prescription';
 import type { SignAndFinishResultNextPatient } from './signAndFinishResultNextPatient';
 
 /**
@@ -31,4 +33,14 @@ export interface SignAndFinishResult {
   followUp?: FollowUpRequest;
   /** The next waiting patient of the clinician's day, for the waiting list to highlight; absent when nobody is waiting. */
   nextPatient?: SignAndFinishResultNextPatient;
+  /**
+     * The prescriptions signed in this transaction, each with its `transmission` queued. Absent when none were given.
+     * @maxItems 20
+     */
+  prescriptions?: Prescription[];
+  /**
+     * The orders signed in this transaction. Absent when none were given.
+     * @maxItems 50
+     */
+  orders?: Order[];
 }

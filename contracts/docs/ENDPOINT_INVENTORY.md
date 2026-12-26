@@ -79,6 +79,41 @@ This is the checklist for Stage 4: an endpoint is "done" when its contract exist
 | 356 | POST | `/encounters/{encounterId}/wrap-up` | V | Cl | `encounters:update` | pw | – | | | FR-ENC-01 | #635 | **New** (W17): the checklist before Sign & finish (D73's guards) |
 | 357 | POST | `/encounters/{encounterId}/sign-and-finish` | V | Cl | `notes:sign` | sign | R | ✓ | | FR-ENC-01, §3.8 | #635 | **New** (W17): sign the note, release the instructions, book the follow-up and close the encounter in one transaction |
 | 358 | POST | `/encounters/{encounterId}/follow-up/book` | V | Cl | `follow-ups:book` (new; MD, APP) | pw | R | | | FR-SCH-02 | #635 | **New** (D136): the clinician books their own visit's follow-up |
+| 359 | GET | `/order-sets` | T | Cl | `order-sets:read` (new) | – | – |  | | | #635 | **New** (W2 (D135): the practice's order sets (reference data)); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 360 | GET | `/order-sets/{orderSetId}` | T | Cl | `order-sets:read` | – | – |  | | | #635 | **New** (W2: one order set with its items); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 361 | POST | `/order-sets/{orderSetId}/apply` | T | Cl | `orders:create` | pw | R |  | | | #635 | **New** (W2: the chosen items as draft orders, all or none, as one batch); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 362 | GET | `/order-batches/{orderBatchId}` | T | Cl | `orders:read` | pr | – |  | | | #635 | **New** (W2: a batch with its orders); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 363 | POST | `/order-batches/{orderBatchId}/sign-and-send` | T | Cl | `orders:sign-and-send` | sign | R | ✓ | | | #635 | **New** (W2: sign once: every draft of the batch, all or none); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 364 | GET | `/orderables` | T | Cl | `lab-compendium:read` | – | – |  | | | #635 | **New** (W2: one search across tests, referrals, nurse communications and order sets); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 365 | POST | `/nurse-communications` | T | Cl | `nurse-communications:create` (new) | sign | R |  | | | #635 | **New** (W3 (D135): a nurse communication order, signed on create, with its inbox item); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 366 | GET | `/nurse-communications/{nurseCommunicationId}` | T | Cl | `nurse-communications:read` (new) | pr | – |  | | | #635 | **New** (W3: one nurse communication); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 367 | GET | `/patients/{patientId}/nurse-communications` | T | Cl | `nurse-communications:read` | pr | – |  | | | #635 | **New** (W3: a patient's nurse communications); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 368 | POST | `/nurse-communications/{nurseCommunicationId}/complete` | T | Cl | `nurse-communications:complete` (new) | pw | O | ✓ | | | #635 | **New** (W3: done, with the time and the user; completes its inbox item (D77)); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 369 | POST | `/nurse-communications/{nurseCommunicationId}/cancel` | T | Cl | `orders:cancel` | pw | O | ✓ | | | #635 | **New** (W3: the ordering clinician withdraws it); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 370 | POST | `/nurse-communications/{nurseCommunicationId}/entered-in-error` | T | Cl | `orders:entered-in-error` | pw | R | ✓ | | | #635 | **New** (W3: written by mistake (D14)); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 371 | GET | `/patients/{patientId}/results-comparison` | T | Cl | `results:read` | pr | – |  | | | #635 | **New** (W5: results over time as a grid by group and date); x-owner Thulasi, written by Vimal's Claude from her drafts |
+| 372 | POST | `/appointments/{appointmentId}/video-visit` | T | Cl | `video-visits:start` (new; MD, APP) | pw | O | | | §3.8 | #635 | **New** (W1, D134): start the video visit; virtual check-in (D16) and telehealth consent; x-owner Thulasi |
+| 373 | GET | `/appointments/{appointmentId}/video-visit` | T | Cl | `appointments:read` | pr | – | | | §3.8 | #635 | **New** (W1): the appointment's video visit; x-owner Thulasi |
+| 374 | POST | `/video-visits/{videoVisitId}/join` | T | Cl | `video-visits:join` (new; MD, APP, RN, MA) | pr | – | | | §3.8 | #635 | **New** (W1): a 2-minute room token for staff, never in a URL; x-owner Thulasi |
+| 375 | POST | `/video-visits/{videoVisitId}/end` | T | Cl | `video-visits:start` | pw | O | ✓ | | §3.8 | #635 | **New** (W1): end the call for everyone; x-owner Thulasi |
+| 376 | POST | `/portal/me/appointments/{appointmentId}/video-visit/join` | T | Cl | `portal-video-visits:join` (new; PAT) | pr (patient session) | – | | | §3.8 | #635 | **New** (W1, D84): the patient joins their own video visit; x-owner Thulasi |
+| 377 | GET | `/patients/{patientId}/notes` | V | Cl | `notes:read` | pr | – | | | FR-ENC-01 | #635 | **New** (W4): all of a patient's notes with filters by kind, author and visit; outside records labelled with their source |
+| 378 | GET | `/patients/{patientId}/flowsheet-entries` | V | Cl | `vitals:read` | pr | – | | | FR-ENC-01 | #635 | **New** (W8): NIHSS or GCS scores over time |
+| 379 | POST | `/encounters/{encounterId}/flowsheet-entries` | V | Cl | `vitals:create` | pw | R | | | FR-ENC-01 | #635 | **New** (W8): one NIHSS or GCS assessment |
+| 380 | POST | `/flowsheet-entries/{entryId}/entered-in-error` | V | Cl | `vitals:entered-in-error` | pw | R | | | FR-ENC-01 | #635 | **New** (W8): a wrong entry (D14) |
+| 381 | POST | `/ai/imaging-analyses` | V | Cl | `imaging-analyses:create` (new; MD, APP) | ai | O | | ✓ | — | #635 | **New** (W7, D133): stroke CT analysis (bleed or perfusion), research use only, queued in the `shri-imaging-ai` container |
+| 382 | GET | `/ai/imaging-analyses` | V | Cl | `imaging-analyses:read` (new; MD, APP, RN) | pr | – | | | — | #635 | **New** (W7): a study's analyses |
+| 383 | GET | `/ai/imaging-analyses/{imagingAnalysisId}` | V | Cl | `imaging-analyses:read` | pr | – | | | — | #635 | **New** (W7): one analysis with provenance, findings, overlay and the research-use notice |
+| 384 | POST | `/ai/imaging-analyses/{imagingAnalysisId}/acknowledge` | V | Cl | `imaging-analyses:create` | ai | O | | | — | #635 | **New** (W7): the clinician acknowledges the research-use notice |
+| 385 | POST | `/flowsheet-entries/{entryId}/correct` | V | Cl | `vitals:create` | pw | R | | | FR-ENC-01 | #635 | **New** (W8): the right entry in place of a wrong one, which stays with its reason |
+| 386 | GET | `/encounters/{encounterId}/neuro-checks` | V | Cl | `vitals:read` | pr | – | | | FR-ENC-01 | #635 | **New** (W8): the neuro-check interval, the next check and whether it's late |
+| 387 | POST | `/encounters/{encounterId}/neuro-checks` | V | Cl | `orders:sign-and-send` (MD, APP) | pw | R | | | FR-ENC-01 | #635 | **New** (W8): order neuro checks or change the interval (15, 20, 30 or 60 minutes) |
+| 388 | POST | `/encounters/{encounterId}/neuro-checks/stop` | V | Cl | `orders:sign-and-send` (MD, APP) | pw | R | | | FR-ENC-01 | #635 | **New** (W8): stop the neuro checks |
+| 393 | GET | `/neuro-checks` | V | Cl | `vitals:read` | pr | – | | | FR-ENC-01 | #635 | **New** (W8, D140; Vimal, 22 Dec, section B item 3): the neuro checks worklist, open visits at the user's facilities with checks ordered or an entry in the last 12 hours, overdue first; patients the user may not open are left out (D138 (4)) |
+| 389 | POST | `/flowsheet-entries/{entryId}/verify` | V | Cl | `flowsheets:verify` (new; RN, MD, APP) | pw | R | | | FR-ENC-01 | #635 | **New** (W8): an RN, MD or APP verifies an MA's pending entry |
+| 390 | POST | `/flowsheet-warnings/{warningId}/acknowledge` | V | Cl | `flowsheet-warnings:acknowledge` (new; MD, APP) | pw | R | | | FR-ENC-01 | #635 | **New** (W8): the doctor has seen a deterioration warning |
+| 391 | POST | `/ai/flowsheet-summaries` | V | Ad | `chart-summaries:create` | ai | S | | ✓ | §3.4 | #635 | **New** (W8): an AI summary of the NIHSS and GCS trend, verified entries only |
+| 392 | GET | `/ai/flowsheet-summaries/{flowsheetSummaryId}` | V | Ad | `chart-summaries:read` | pr | – | | | §3.4 | #635 | **New** (W8): the summary with the readings each sentence cites |
 | 303 | GET | `/encounters/{encounterId}/after-visit-summary/download-url` | V | Cl | `after-visit-summaries:read` | pr | – | | | FR-ENC-06 | Demo | **New** (D98): the front desk prints the latest signed after-visit summary at check-out |
 | 304 | GET | `/portal/bot-challenge` | T | C | `public` | – | – | | | FR-PAT-02 | Demo | **New** (D96, amended 2026-10-28): the ALTCHA challenge for the public pre-registration form; no session and no practice code; each solved challenge is accepted once |
 | 305 | GET | `/files/{fileId}/content` | A | F | `authenticated` | ex | – | | | §3.9 | Demo | **New** (D105): where every download link points; a one-time token bound to the user and the file, about one minute; decrypts as it streams; every download audited |
@@ -235,6 +270,21 @@ This is the checklist for Stage 4: an endpoint is "done" when its contract exist
 | 114 | GET | `/ai-settings` | V | Ad | `ai-settings:read` | adm | – | | | §3.4 kill switch, §3.10 | B7 | **Written** 2026-11-02 (`getAiSettings`): the clinic switch and one switch per AI-01 and AI-02 feature (D68) |
 | 115 | PUT | `/ai-settings` | V | Ad | `ai-settings:update` | adm | – | ✓ | | §3.4 | B7 | **Written** 2026-11-02 (`replaceAiSettings`): features left out keep their setting; a `reason` to turn one off |
 
+## 6a. Imaging studies and the DICOM viewer — Vimal (D132)
+
+Written 2026-12-11 (`imaging.yaml`, tag `imaging`). OHIF v3 under `/clinician/viewer/` reads only these routes; Orthanc is internal only. Every study maps to its chart through an `ImagingStudy` row (Anand), never a UID alone. Permissions are core's (Thulasi): `imaging-studies:read` (MD, APP, RN, MA), `imaging-studies:import` (FD, MA, RN, MD, APP), `imaging-studies:entered-in-error` (MD, APP).
+
+| # | Method | Path | Owner | Store | Permission | Audit | Idem | IfM | 202 | FRS | B | Change |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 346 | GET | `/patients/{patientId}/imaging-studies` | V | Cl | `imaging-studies:read` | pr | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`listPatientImagingStudies`): summaries, newest first; `reportId` filter for a report's "Open images"; entered-in-error left out unless asked for; only studies at the user's facilities |
+| 347 | GET | `/imaging-studies/{imagingStudyId}` | V | Cl | `imaging-studies:read` | pr | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`getImagingStudy`): **the audited open**; starts a 4-hour viewing for this user and study; returns `dicomwebRoot`, the Study Instance UID, counts, `reportId` and the D131 attribution |
+| 348 | POST | `/imaging-studies/{imagingStudyId}/entered-in-error` | V | Cl | `imaging-studies:entered-in-error` | pw | – | | | D14 | D132 | **New** 2026-12-11 (`markImagingStudyEnteredInError`): reason required, Provenance; leaves the chart and the viewer at once; its original UID no longer counts as a duplicate, so it can be imported again to the right chart, under new UIDs |
+| 349 | POST | `/patients/{patientId}/imaging-study-imports` | V | F+Cl | `imaging-studies:import` | pw | S | | ✓ | FR-ORD-02 | D132 | **New** 2026-12-11 (`createImagingStudyImport`): files uploaded with purpose `dicom-import` and scanned clean (D105); kept at `facilityId`, one of the user's (theirs if they have one); `409 patient-mismatch` (name, date of birth or MRN) unless `mismatchReason`, `409 duplicate-study` within the clinic; each import stored under its own new UIDs; then STOW-RS to the image store and the `ImagingStudy` row in the background (operation kind `imaging.import`) |
+| 350 | GET | `/imaging-studies/{imagingStudyId}/dicomweb/studies` | V | F | `imaging-studies:read` | – (viewing) | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`searchDicomwebStudies`, QIDO-RS): always this one study; query parameters ignored; answers only within a viewing #347 opened; path below `/dicomweb/` and query string never logged |
+| 351 | GET | `/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series` | V | F | `imaging-studies:read` | – (viewing) | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`searchDicomwebSeries`, QIDO-RS): the UID must be the row's (`404` otherwise) |
+| 352 | GET | `/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/metadata` | V | F | `imaging-studies:read` | – (viewing) | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`retrieveDicomwebSeriesMetadata`, WADO-RS): frame `BulkDataURI`s rewritten to the proxy, other bulk-data references removed; no image-store address leaves the API |
+| 353 | GET | `/imaging-studies/{imagingStudyId}/dicomweb/studies/{studyInstanceUid}/series/{seriesInstanceUid}/instances/{sopInstanceUid}/frames/{frameList}` | V | F | `imaging-studies:read` | – (viewing) | – | | | FR-ORD-02 | D132 | **New** 2026-12-11 (`retrieveDicomwebFrames`, WADO-RS): `multipart/related`, streamed; `Accept` passed on, `406` when the store can't produce it |
+
 ## 7. Medications and prescriptions — Thulasi (signed off, issue #3)
 
 | # | Method | Path | Owner | Store | Permission | Audit | Idem | IfM | 202 | FRS | B | Change |
@@ -256,6 +306,15 @@ This is the checklist for Stage 4: an endpoint is "done" when its contract exist
 | 129 | POST | `/refill-requests/{refillRequestId}/respond` | T | Cl | `refill-requests:respond` | pw | R | | | FR-MED-01 | B5 | Answers both renewal and change requests (T35). **Written** 2026-11-17 (Thulasi's spec on #85) (`respondToRefillRequest`): `approve` creates a draft prescription (`newPrescriptionId`) that the prescriber safety-checks, signs and sends as any other (D99, D25); `decline` needs a reason; MD and APP only (D110); audited `pw` (was `sg`: approving signs nothing) |
 | 130 | GET | `/pharmacies` | T | Ad | `pharmacies:read` | – | – | | | FR-PAT-01, FR-MED-01 | B1 | Query `q`, `postalCode`, `mailOrder` (pharmacy data, not PHI). **Moved to batch 1** (D50, 2026-10-24); contract written |
 | 131 | POST | `/patients/{patientId}/medication-history/fetch` | T | Cl | `medication-history:fetch` | pr | R | | ✓ | FR-MED-01 | B5 | |
+| 394 | GET | `/patients/{patientId}/therapy-plans` | T | Cl | `therapy-plans:read` | pr | – |  | | #635 W10 | #635 | **Written** 2026-12-24 (Thulasi's spec on #635) (`listTherapyPlans`): newest first; entered-in-error left out; chart rules (D37, D138) |
+| 395 | POST | `/patients/{patientId}/therapy-plans` | T | Cl | `therapy-plans:create` | pw | R |  | | #635 W10 | #635 | (`createTherapyPlan`): a draft; a medicine activity never orders or sends (D97, D99) |
+| 396 | GET | `/therapy-plans/{therapyPlanId}` | T | Cl | `therapy-plans:read` | pr | – |  | | #635 W10 | #635 | (`getTherapyPlan`) |
+| 397 | PATCH | `/therapy-plans/{therapyPlanId}` | T | Cl | `therapy-plans:update` | pw | – | ✓ | | #635 W10 | #635 | (`updateTherapyPlan`): drafts only |
+| 398 | POST | `/therapy-plans/{therapyPlanId}/activate` | T | Cl | `therapy-plans:change-status` | pw | R | ✓ | | #635 W10 | #635 | (`activateTherapyPlan`): draft or on hold to active |
+| 399 | POST | `/therapy-plans/{therapyPlanId}/hold` | T | Cl | `therapy-plans:change-status` | pw | R | ✓ | | #635 W10 | #635 | (`holdTherapyPlan`): reason required |
+| 400 | POST | `/therapy-plans/{therapyPlanId}/complete` | T | Cl | `therapy-plans:change-status` | pw | R | ✓ | | #635 W10 | #635 | (`completeTherapyPlan`) |
+| 401 | POST | `/therapy-plans/{therapyPlanId}/revoke` | T | Cl | `therapy-plans:change-status` | pw | R | ✓ | | #635 W10 | #635 | (`revokeTherapyPlan`): reason required |
+| 402 | POST | `/therapy-plans/{therapyPlanId}/entered-in-error` | T | Cl | `therapy-plans:entered-in-error` | pw | R | ✓ | | #635 W10 | #635 | (`markTherapyPlanEnteredInError`): nothing deleted (D14) |
 
 ## 8. Orders and results — Thulasi (signed off, issue #3)
 
@@ -323,10 +382,13 @@ This is the checklist for Stage 4: an endpoint is "done" when its contract exist
 | 202 | GET | `/reports/ar-aging` | A | C | `billing-reports:read` | pr | – | | | FR-RCM-03 | B6 | |
 | 203 | GET | `/reports/charges-payments` | A | C | `billing-reports:read` | pr | – | | | FR-RCM-03 | B6 | |
 | 204 | GET | `/documents` | A | Cl+F | `documents:read` | pr | – | | | §3.9 | B3 | |
-| 205 | GET | `/patients/{patientId}/documents` | A | Cl+F | `documents:read` | pr | – | | | §3.9 | B3 | |
+| 205 | GET | `/patients/{patientId}/documents` | A | Cl+F | `documents:read` | pr | – | | | §3.9, #635 W11 | #635 | **Written** 2026-12-26 (#635 W11, Anand) (`listPatientDocuments`): the Media tab; filters `category`, `encounterId`, `dateFrom`, `dateTo`; newest `documentDate` first; superseded and entered-in-error left out; chart rules (D37, D138) |
 | 206 | POST | `/documents` | A | Cl+F | `documents:create` | pw | S | | | §3.9 | B3 | |
 | 207 | GET | `/documents/{documentId}` | A | Cl+F | `documents:read` | pr | – | | | §3.9 | B3 | Single GET implied by CAT |
 | 208 | PATCH | `/documents/{documentId}` | A | Cl+F | `documents:update` | pw | – | ✓ | | §3.9 | B3 | |
+| 403 | POST | `/patients/{patientId}/cover-sheets` | A | Ad+F | `documents:create` | pw | S | | | §3.9, #635 W11 | #635 | **New** (W11, Anand, 2026-12-26) (`createCoverSheet`): a scan cover sheet with a typed short code (8 characters, check character, unique per clinic, never reused, 30 days, files once) and its printable PDF (file purpose `cover-sheet`); the server never decodes a barcode (provisional, Vimal to confirm) |
+| 404 | POST | `/cover-sheets/lookup` | A | Ad | `documents:create` | pr | – | | | §3.9, #635 W11 | #635 | **New** (W11) (`lookUpCoverSheet`): the sheet and its patient's summary from the typed code, in the body, never the URL; used and expired sheets returned with their status |
+| 405 | POST | `/cover-sheets/{coverSheetId}/file` | A | Cl+F | `documents:create` | pw | S | | | §3.9, #635 W11 | #635 | **New** (W11) (`fileCoverSheetScan`): files an uploaded scan (purpose `document`) as a document of the sheet's patient, visit and order; a sheet files once |
 | 209 | POST | `/faxes` | A | Ad+F | `faxes:create` | ex | R | | | §3.9 | B3 | Reaches a partner |
 | 210 | GET | `/fax-inbox` | A | Ad+F | `fax-inbox:read` | pr | – | | | §3.9 | B3 | |
 | 211 | POST | `/fax-inbox/{faxId}/file` | A | Ad+F | `fax-inbox:file` | pw | – | | | §3.9 | B3 | |

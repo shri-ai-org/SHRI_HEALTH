@@ -100,6 +100,16 @@ def test_an_event_goes_to_users_who_may_read_its_subject() -> None:
     assert not deliverable(event, _user("DSP"))  # the shared display reads the board, not this
 
 
+def test_a_flowsheet_event_goes_to_those_who_read_vital_signs() -> None:
+    event = _event("flowsheet.entry-saved", f"flowsheet/{uuid4()}", facility_id=FACILITY)
+    for role in ("MA", "RN", "MD", "APP"):
+        assert deliverable(event, _user(role))
+    for role in ("FD", "BIL", "ADM", "SUP", "DSP"):
+        assert not deliverable(event, _user(role))
+    assert not deliverable(event, _user("MD", facility=OTHER_FACILITY))
+    assert SOURCES["flowsheet"] == "/encounters"
+
+
 def test_an_event_at_another_facility_is_not_sent() -> None:
     assert not deliverable(_event(facility_id=OTHER_FACILITY), _user("FD"))
     assert deliverable(_event(facility_id=None), _user("FD"))  # practice-wide

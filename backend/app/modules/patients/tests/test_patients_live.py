@@ -21,6 +21,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings
 from app.core.deps import CLINIC_A, CLINIC_B, DEV_USER_HEADER, DEV_USERS, CurrentUser, current_user
+from app.db.models import systems
 from app.db.tests import builders as b
 from app.db.tests.conftest import (
     TEST_DATABASE_URL,
@@ -54,19 +55,37 @@ def clinics() -> Iterator[dict[UUID, UUID]]:
     admin.dispose()
 
 
+def _office(session: Any) -> UUID:
+    """The fresh clinic's one facility, where its users work: registration records it as the
+    patient's home facility (D138 (1a)), and the database refuses a facility that doesn't exist."""
+    site = b.M["location"](name="Live test office", physical_type_code="si",
+                           physical_type_system=systems.LOCATION_PHYSICAL_TYPE)
+    session.add(site)
+    session.flush()
+    office = b.M["facility"](location_id=site.id, code="LIVE", name="Live test office",
+                             timezone="America/Los_Angeles")
+    session.add(office)
+    session.flush()
+    return UUID(str(office.id))
+
+
 @pytest.fixture
 def users(clinics: dict[UUID, UUID]) -> dict[str, CurrentUser]:
     """A real user in its fresh clinic for each dev user name, with that dev user's roles."""
     engine = create_engine(sync_url(), poolclass=NullPool)
     switch_to_role(engine, "shri_app")
     signed: dict[str, CurrentUser] = {}
+    homes: dict[UUID, UUID] = {}
     for name in SIGNS_IN_AS:
         dev = DEV_USERS[name]
         session = open_session(engine, clinics[dev.organization_id])
+        if dev.organization_id not in homes:
+            homes[dev.organization_id] = _office(session)
         made = b.practitioner(session, "Lindqvist58", name.replace("-", ""))
         session.commit()
         signed[name] = CurrentUser(id=made["user"].id, organization_id=clinics[dev.organization_id],
-                                   roles=dev.roles, facility_ids=dev.facility_ids,
+                                   roles=dev.roles,
+                                   facility_ids=frozenset({homes[dev.organization_id]}),
                                    display_name=dev.display_name)
         session.close()
     engine.dispose()
@@ -423,7 +442,12 @@ def test_a_typed_search_matches_the_start_of_any_name_or_the_mrn(client: Any) ->
     assert abe["id"] in ids(f"ma QZA{tag}")                        # first name + last name
     assert ids(f"zz QZA{tag}") == []                               # every word must match
     assert abe["id"] in ids(abe["mrn"][:-1].lower())               # the MRN's start
-    assert ids(f"%{tag}") == [] and ids(f"_za{tag}") == []         # literal, never a pattern
+    for pattern in ("%", "_", "%%%%%%", "______", f"%{tag}"):      # literal, never a pattern
+        assert ids(pattern) == [], pattern
+    near = client("fd").post("/api/v1/patients/search",
+                             json={"criteria": {"query": f"_za{tag}"}}).json()
+    assert near["closeMatches"] is True  # not a match as typed: one letter off (#635 W15)
+    assert [i["id"] for i in near["items"]] == [abe["id"], zed["id"]]  # the nearest first
 
 
 def _directory_pharmacy(name: str, *, active: bool = True) -> str:
@@ -475,3 +499,34 @@ def test_preferred_pharmacy_against_the_real_helpers(client: Any) -> None:
     assert closed.status_code == 422 and closed.json()["code"] == "business-rule-violation"
     assert client("md").put(put, json={"pharmacyId": first},
                             headers={"If-Match": tag}).status_code == 403
+
+
+def test_near_matches_stay_in_the_clinic_and_are_audited(
+        client: Any, clinics: dict[UUID, UUID]) -> None:
+    """#635 W15 on the real tables: the candidates come under row security, a restricted chart
+    shows as in any search, and every patient shown is in the audit trail."""
+    tag = "".join(chr(ord("a") + int(c, 16)) for c in uuid.uuid4().hex[:6])
+    made = client("fd").post("/api/v1/patients", json=_body(f"Vandermeer{tag}", identifiers=[]))
+    assert made.status_code == 201, made.text
+    patient = made.json()
+
+    def found(who: str, typed: str) -> dict[str, Any]:
+        response = client(who).post("/api/v1/patients/search", json={"criteria": {"query": typed}})
+        assert response.status_code == 200, (typed, response.text)
+        body: dict[str, Any] = response.json()
+        return body
+
+    assert "closeMatches" not in found("fd", f"vandermeer{tag}")
+    for typed in (f"vandemeer{tag}", f"vnadermeer{tag} 3/9/1984", f"van dermeer{tag}",
+                  f"vandermer{tag}old", f"vandemeer{tag} 217-555-0110"):
+        near = found("fd", typed)
+        assert [i["id"] for i in near["items"]] == [patient["id"]], typed
+        assert near["closeMatches"] is True, typed
+    assert found("md-b", f"vandemeer{tag}") == {"items": []}  # another clinic
+    engine = create_engine(sync_url(), poolclass=NullPool)
+    with engine.connect() as db:
+        shown = db.execute(text(
+            "SELECT count(*) FROM audit.audit_event WHERE patient_id = :p "
+            "AND category = 'phi-read'"), {"p": patient["id"]}).scalar_one()
+    engine.dispose()
+    assert shown >= 6  # each search that showed the patient

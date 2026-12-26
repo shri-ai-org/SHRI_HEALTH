@@ -26,4 +26,5 @@ export const ListConsentsKind = {
   research: 'research',
   'information-sharing': 'information-sharing',
   financial: 'financial',
+  procedure: 'procedure',
 } as const;

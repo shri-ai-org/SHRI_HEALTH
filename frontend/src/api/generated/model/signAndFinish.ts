@@ -16,6 +16,7 @@
  */
 import type { FollowUpBooking } from './followUpBooking';
 import type { Id } from './id';
+import type { SignAndFinishItem } from './signAndFinishItem';
 
 /**
  * Sign & finish (#635 W17): the note to sign, and optionally the revisit to book.
@@ -25,4 +26,14 @@ export interface SignAndFinish {
   noteId: Id;
   /** Book the revisit in the same transaction (D136; needs `follow-ups:book` and the attending clinician). */
   followUp?: FollowUpBooking;
+  /**
+     * This visit's draft prescriptions to sign and send in the same transaction (#635 Stage 2), each under `signAndSendPrescription`'s rules: MD and APP only (D110), a safety check on the current version with every `high` alert overridden (D97, D99), and sending through the outbox (D25). Needs `prescriptions:sign-and-send` as well. A refusal names the prescription in `errors` and nothing is signed.
+     * @maxItems 20
+     */
+  prescriptions?: SignAndFinishItem[];
+  /**
+     * This visit's draft orders to sign and send in the same transaction (#635 Stage 2), each under `signAndSendOrder`'s rules. Needs `orders:sign-and-send` as well. A refusal names the order in `errors` and nothing is signed.
+     * @maxItems 50
+     */
+  orders?: SignAndFinishItem[];
 }

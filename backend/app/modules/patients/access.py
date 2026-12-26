@@ -63,7 +63,8 @@ class _Helpers:
             module.StaleVersion: lambda e: store.StaleVersion(e.current_version),
             module.ResourceNotFound: lambda e: store.ResourceNotFound(),
             module.InvalidTransition: lambda e: store.InvalidTransition(e.current_state),
-            module.InvalidInput: lambda e: store.InvalidInput(str(e)),
+            module.InvalidInput: lambda e: store.InvalidInput(
+                str(e), field=getattr(e, "field", None)),
         }
 
     def _theirs(self, value: Any) -> Any:

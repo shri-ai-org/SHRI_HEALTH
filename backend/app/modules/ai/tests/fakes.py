@@ -139,6 +139,13 @@ class FakeAIRepository:
                               rec.encounter_id, rec.content, decision.value,
                               self.requested_by.get(suggestion_id))
 
+    async def latest_own(self, db: AsyncSession, user_id: UUID, encounter_id: UUID,
+                         target_resource_type: str) -> SuggestionHead | None:
+        mine = [i for i, rec in self.suggestions.items() if rec.encounter_id == encounter_id
+                and rec.target_resource_type == target_resource_type
+                and self.requested_by.get(i) == user_id]
+        return await self.suggestion(db, mine[-1]) if mine else None
+
     async def suggestion_views(self, db: AsyncSession, ids: Any) -> dict[UUID, AiSuggestion]:
         return {}
 

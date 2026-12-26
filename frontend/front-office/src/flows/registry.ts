@@ -6,6 +6,7 @@ import { DischargeFlow } from './discharge/DischargeFlow'
 import { RescheduleFlow } from './reschedule/RescheduleFlow'
 import { CheckOutFlow } from './checkout/CheckOutFlow'
 import { RoomingFlow } from './rooming/RoomingFlow'
+import { StrokeFlowsheetFlow } from './strokeFlowsheet/StrokeFlowsheetFlow'
 
 export interface FlowProps {
   params: FlowParams
@@ -32,4 +33,6 @@ export const FLOWS: Partial<Record<FlowName, ComponentType<FlowProps>>> = {
   // Check-out at the desk (D98): new, no source screen (Minalini's exception of 2026-11-04).
   checkout: CheckOutFlow,
   rooming: RoomingFlow,
+  // W8: the MA's stroke flowsheet, its own action next to Room patient (#85, 7760817064).
+  'stroke-flowsheet': StrokeFlowsheetFlow,
 }

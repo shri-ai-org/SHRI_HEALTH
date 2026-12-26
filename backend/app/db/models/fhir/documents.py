@@ -27,6 +27,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, ClinicalResourceMixin, FhirChildMixin, ProvenanceMixin, enum_type
@@ -174,6 +175,11 @@ class Composition(Base, ClinicalResourceMixin):
                         "ext_cosign_returned_at IS NOT NULL ELSE "
                         "ext_cosign_return_comment IS NULL AND ext_cosign_returned_at IS NULL END",
                         name="return_comment_while_returned"),
+        # A procedure note's details (#635 W9, migration 0046): one JSON object, its shape the
+        # encounters service's check.
+        CheckConstraint("ext_procedure_details IS NULL OR "
+                        "jsonb_typeof(ext_procedure_details) = 'object'",
+                        name="procedure_details_object"),
     )
 
     status: Mapped[str] = code("status", CompositionStatus, required=True,
@@ -203,6 +209,11 @@ class Composition(Base, ClinicalResourceMixin):
         ForeignKey("clinical.practitioner.id"))
     ext_cosign_return_comment: Mapped[str | None] = mapped_column(String(2000))
     ext_cosign_returned_at: Mapped[datetime | None]
+    # A procedure note's structured details (#635 W9, migration 0046): the contract's
+    # procedureDetails (asaClass, sedation, medicationsGiven, consentId), NULL on other notes.
+    # Signed with the note when present, and frozen with it.
+    ext_procedure_details: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB(none_as_null=True))
 
     author = children("CompositionAuthor", "composition_id", None, spread=True)
     attester = children("CompositionAttester", "composition_id", "attester", order_by="time")

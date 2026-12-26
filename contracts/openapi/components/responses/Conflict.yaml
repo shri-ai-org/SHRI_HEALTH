@@ -1,5 +1,5 @@
 description: >-
-  409. Conflicts with the current state. Codes: `invalid-state-transition`, `record-locked`, `booking-conflict`, `possible-duplicate`, `duplicate-order`, `patient-merged`, `idempotency-request-in-progress`, `feature-disabled`, `consent-required`.
+  409. Conflicts with the current state. Codes: `invalid-state-transition`, `record-locked`, `booking-conflict`, `possible-duplicate`, `duplicate-order`, `patient-mismatch`, `duplicate-study`, `patient-merged`, `idempotency-request-in-progress`, `feature-disabled`, `consent-required`.
 headers:
   X-Request-ID:
     $ref: '../headers/XRequestId.yaml'
@@ -24,5 +24,9 @@ content:
         $ref: '../examples/ProblemBookingConflict.yaml'
       patient-merged:
         $ref: '../examples/ProblemPatientMerged.yaml'
+      patient-mismatch:
+        $ref: '../examples/ProblemPatientMismatch.yaml'
+      duplicate-study:
+        $ref: '../examples/ProblemDuplicateStudy.yaml'
       idempotency-request-in-progress:
         $ref: '../examples/ProblemIdempotencyRequestInProgress.yaml'

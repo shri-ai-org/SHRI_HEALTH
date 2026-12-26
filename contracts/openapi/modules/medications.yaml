@@ -1561,8 +1561,1375 @@ paths:
         '500':
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /patients/{patientId}/therapy-plans:
+    parameters:
+    - name: patientId
+      in: path
+      required: true
+      description: Patient ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: listTherapyPlans
+      summary: List a patient's therapy plans
+      description: 'The patient''s therapy plans (#635 W10), newest first; entered-in-error plans are left out. Reads and
+        writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138), and
+        every read is audited. A `medication` activity never orders or sends anything: the medicine is still prescribed through
+        the prescriptions operations, where the fixed safety alerts run (D97, D99); the plan only links the signed prescription.'
+      tags:
+      - medications
+      x-owner: thulasi
+      x-permission: therapy-plans:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: patientId
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: ../components/parameters/Limit.yaml
+      - $ref: ../components/parameters/Cursor.yaml
+      - name: status
+        in: query
+        required: false
+        description: Only this status.
+        schema:
+          $ref: '#/components/schemas/TherapyPlanStatus'
+      responses:
+        '200':
+          description: One page.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TherapyPlanList'
+              examples:
+                page:
+                  summary: One page
+                  value:
+                    items:
+                    - title: Secondary stroke prevention and physiotherapy
+                      id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+                      patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      status: active
+                      start: '2026-11-20'
+                      end: '2027-02-20'
+                      activities: []
+                      createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      createdAt: '2026-11-20T15:30:00Z'
+                      updatedAt: '2026-11-20T15:40:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: '400. `invalid-cursor` (the cursor is expired or tampered with).'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: '401. `unauthenticated` (no valid session); `session-expired` (the session ended).'
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: '403. `permission-denied` (the role lacks `therapy-plans:read`); `break-glass-required` (the patient''s
+            chart is restricted and the user holds no break-glass grant and is not on the care team (D37, D138)).'
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: '404. `not-found` (no such patient in this clinic or the user''s facilities).'
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field or a parameter is invalid).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: '429. `rate-limited` (too many requests).'
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: '500. `internal-error` (unexpected error).'
+    post:
+      operationId: createTherapyPlan
+      summary: Start a therapy plan
+      description: 'Creates a draft plan with its activities (#635 W10). The title, the note and a session''s description
+        may be typed or dictated; a medication''s dose, route and frequency are prescription fields, typed only (D126). A
+        linked prescription must be this patient''s. Reads and writes follow the chart rules: a restricted chart needs a break-glass
+        grant or care-team membership (D37, D138), and every read is audited. A `medication` activity never orders or sends
+        anything: the medicine is still prescribed through the prescriptions operations, where the fixed safety alerts run
+        (D97, D99); the plan only links the signed prescription.'
+      tags:
+      - medications
+      x-owner: thulasi
+      x-permission: therapy-plans:create
+      x-audit:
+        action: C
+        category: phi-write
+        patient: patientId
+      x-idempotency: required
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TherapyPlanCreate'
+            examples:
+              plan:
+                summary: A medicine and weekly sessions
+                value:
+                  encounterId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                  title: Secondary stroke prevention and physiotherapy
+                  start: '2026-11-20'
+                  end: '2027-02-20'
+                  activities:
+                  - kind: medication
+                    medication:
+                      codings:
+                      - system: http://www.nlm.nih.gov/research/umls/rxnorm
+                        code: '243670'
+                        display: aspirin 81 MG Oral Tablet
+                      text: Aspirin 81 mg tablet
+                    dose: 81 mg
+                    route: by mouth
+                    frequency: once daily
+                  - kind: session
+                    description: Physiotherapy, gait and balance
+                    sessionCount: 12
+                    repeatEvery:
+                      value: 1
+                      unit: week
+      responses:
+        '201':
+          description: The draft plan.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TherapyPlan'
+              examples:
+                plan:
+                  summary: Draft
+                  value:
+                    id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                    title: Secondary stroke prevention and physiotherapy
+                    status: draft
+                    start: '2026-11-20'
+                    end: '2027-02-20'
+                    activities:
+                    - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                      kind: medication
+                      medication:
+                        codings:
+                        - system: http://www.nlm.nih.gov/research/umls/rxnorm
+                          code: '243670'
+                          display: aspirin 81 MG Oral Tablet
+                        text: Aspirin 81 mg tablet
+                      dose: 81 mg
+                      route: by mouth
+                      frequency: once daily
+                    - id: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      kind: session
+                      description: Physiotherapy, gait and balance
+                      sessionCount: 12
+                      repeatEvery:
+                        value: 1
+                        unit: week
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-11-20T15:30:00Z'
+                    updatedAt: '2026-11-20T15:30:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: '400. `malformed-request` (the body is not parseable JSON).'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: '401. `unauthenticated` (no valid session); `session-expired` (the session ended).'
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: '403. `permission-denied` (the role lacks `therapy-plans:create`); `break-glass-required` (the patient''s
+            chart is restricted and the user holds no break-glass grant and is not on the care team (D37, D138)); `csrf-check-failed`
+            (missing or wrong CSRF header or Origin).'
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: '404. `not-found` (no such patient in this clinic or the user''s facilities).'
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: '409. `patient-merged` (the patient was merged into another; D103); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).'
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field or a parameter is invalid); `idempotency-key-reused` (the Idempotency-Key
+            was used with a different body).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: '429. `rate-limited` (too many requests).'
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: '500. `internal-error` (unexpected error).'
+  /therapy-plans/{therapyPlanId}:
+    parameters:
+    - name: therapyPlanId
+      in: path
+      required: true
+      description: Therapy plan ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: getTherapyPlan
+      summary: Read a therapy plan
+      description: 'One plan with its activities and its ETag (#635 W10). Reads and writes follow the chart rules: a restricted
+        chart needs a break-glass grant or care-team membership (D37, D138), and every read is audited. A `medication` activity
+        never orders or sends anything: the medicine is still prescribed through the prescriptions operations, where the fixed
+        safety alerts run (D97, D99); the plan only links the signed prescription.'
+      tags:
+      - medications
+      x-owner: thulasi
+      x-permission: therapy-plans:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: The plan.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TherapyPlan'
+              examples:
+                plan:
+                  summary: Active
+                  value:
+                    id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                    title: Secondary stroke prevention and physiotherapy
+                    status: active
+                    start: '2026-11-20'
+                    end: '2027-02-20'
+                    activities:
+                    - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                      kind: medication
+                      medication:
+                        codings:
+                        - system: http://www.nlm.nih.gov/research/umls/rxnorm
+                          code: '243670'
+                          display: aspirin 81 MG Oral Tablet
+                        text: Aspirin 81 mg tablet
+                      dose: 81 mg
+                      route: by mouth
+                      frequency: once daily
+                    - id: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      kind: session
+                      description: Physiotherapy, gait and balance
+                      sessionCount: 12
+                      repeatEvery:
+                        value: 1
+                        unit: week
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-11-20T15:30:00Z'
+                    updatedAt: '2026-11-20T15:40:00Z'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: '401. `unauthenticated` (no valid session); `session-expired` (the session ended).'
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: '403. `permission-denied` (the role lacks `therapy-plans:read`); `break-glass-required` (the patient''s
+            chart is restricted and the user holds no break-glass grant and is not on the care team (D37, D138)).'
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: '404. `not-found` (no such therapy plan in this clinic or the user''s facilities).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: '429. `rate-limited` (too many requests).'
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: '500. `internal-error` (unexpected error).'
+    patch:
+      operationId: updateTherapyPlan
+      summary: Edit a draft therapy plan
+      description: 'Changes a draft plan (#635 W10): its title, dates, note and activities (the list given replaces the old
+        one). An active, on-hold, completed or revoked plan changes only through its actions. Typed and dictated fields as
+        on create (D126). Reads and writes follow the chart rules: a restricted chart needs a break-glass grant or care-team
+        membership (D37, D138), and every read is audited. A `medication` activity never orders or sends anything: the medicine
+        is still prescribed through the prescriptions operations, where the fixed safety alerts run (D97, D99); the plan only
+        links the signed prescription.'
+      tags:
+      - medications
+      x-owner: thulasi
+      x-permission: therapy-plans:update
+      x-audit:
+        action: U
+        category: phi-write
+        patient: result
+      x-concurrency: if-match-required
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IfMatch.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TherapyPlanPatch'
+            examples:
+              end:
+                summary: A later end date
+                value:
+                  end: '2027-03-20'
+      responses:
+        '200':
+          description: The plan.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TherapyPlan'
+              examples:
+                plan:
+                  summary: Draft
+                  value:
+                    id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                    title: Secondary stroke prevention and physiotherapy
+                    status: draft
+                    start: '2026-11-20'
+                    end: '2027-02-20'
+                    activities:
+                    - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                      kind: medication
+                      medication:
+                        codings:
+                        - system: http://www.nlm.nih.gov/research/umls/rxnorm
+                          code: '243670'
+                          display: aspirin 81 MG Oral Tablet
+                        text: Aspirin 81 mg tablet
+                      dose: 81 mg
+                      route: by mouth
+                      frequency: once daily
+                    - id: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      kind: session
+                      description: Physiotherapy, gait and balance
+                      sessionCount: 12
+                      repeatEvery:
+                        value: 1
+                        unit: week
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-11-20T15:30:00Z'
+                    updatedAt: '2026-11-20T15:35:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: '400. `malformed-request` (the body is not parseable JSON).'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: '401. `unauthenticated` (no valid session); `session-expired` (the session ended).'
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: '403. `permission-denied` (the role lacks `therapy-plans:update`); `break-glass-required` (the patient''s
+            chart is restricted and the user holds no break-glass grant and is not on the care team (D37, D138)); `csrf-check-failed`
+            (missing or wrong CSRF header or Origin).'
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: '404. `not-found` (no such therapy plan in this clinic or the user''s facilities).'
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: '409. `invalid-state-transition` (the plan is not a draft; the problem carries `currentState`).'
+        '412':
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: '412. `precondition-failed` (the `If-Match` value is not the plan''s current ETag).'
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field or a parameter is invalid).'
+        '428':
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: '428. `precondition-required` (the `If-Match` header is missing).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: '429. `rate-limited` (too many requests).'
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: '500. `internal-error` (unexpected error).'
+  /therapy-plans/{therapyPlanId}/activate:
+    parameters:
+    - name: therapyPlanId
+      in: path
+      required: true
+      description: Therapy plan ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: activateTherapyPlan
+      summary: Start or resume a therapy plan
+      description: 'A draft or on-hold plan becomes active. The reason is optional; the change and its time and user are kept
+        in the plan''s history (#635 W10). Needs the plan''s current ETag. The plan''s medicines stay on their own prescriptions:
+        this action neither orders, stops nor sends any (D97, D99). Reads and writes follow the chart rules (D37, D138).'
+      tags:
+      - medications
+      x-owner: thulasi
+      x-permission: therapy-plans:change-status
+      x-audit:
+        action: U
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-concurrency: if-match-required
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      - $ref: ../components/parameters/IfMatch.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TherapyPlanStatusChange'
+            examples:
+              reason:
+                summary: With a reason
+                value:
+                  reason: Reviewed at the visit.
+      responses:
+        '200':
+          description: The plan.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TherapyPlan'
+              examples:
+                plan:
+                  summary: Active
+                  value:
+                    id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                    title: Secondary stroke prevention and physiotherapy
+                    status: active
+                    start: '2026-11-20'
+                    end: '2027-02-20'
+                    activities:
+                    - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                      kind: medication
+                      medication:
+                        codings:
+                        - system: http://www.nlm.nih.gov/research/umls/rxnorm
+                          code: '243670'
+                          display: aspirin 81 MG Oral Tablet
+                        text: Aspirin 81 mg tablet
+                      dose: 81 mg
+                      route: by mouth
+                      frequency: once daily
+                    - id: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      kind: session
+                      description: Physiotherapy, gait and balance
+                      sessionCount: 12
+                      repeatEvery:
+                        value: 1
+                        unit: week
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-11-20T15:30:00Z'
+                    updatedAt: '2026-11-21T09:00:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: '400. `malformed-request` (the body is not parseable JSON).'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: '401. `unauthenticated` (no valid session); `session-expired` (the session ended).'
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: '403. `permission-denied` (the role lacks `therapy-plans:change-status`); `break-glass-required` (the
+            patient''s chart is restricted and the user holds no break-glass grant and is not on the care team (D37, D138));
+            `csrf-check-failed` (missing or wrong CSRF header or Origin).'
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: '404. `not-found` (no such therapy plan in this clinic or the user''s facilities).'
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: '409. `invalid-state-transition` (the plan is not draft or on-hold; the problem carries `currentState`);
+            `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).'
+        '412':
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: '412. `precondition-failed` (the `If-Match` value is not the plan''s current ETag).'
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field or a parameter is invalid); `idempotency-key-reused` (the Idempotency-Key
+            was used with a different body).'
+        '428':
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: '428. `precondition-required` (the `If-Match` header is missing).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: '429. `rate-limited` (too many requests).'
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: '500. `internal-error` (unexpected error).'
+  /therapy-plans/{therapyPlanId}/hold:
+    parameters:
+    - name: therapyPlanId
+      in: path
+      required: true
+      description: Therapy plan ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: holdTherapyPlan
+      summary: Put a therapy plan on hold
+      description: 'An active plan goes on hold; a reason is required. The reason is required; the change and its time and
+        user are kept in the plan''s history (#635 W10). Needs the plan''s current ETag. The plan''s medicines stay on their
+        own prescriptions: this action neither orders, stops nor sends any (D97, D99). Reads and writes follow the chart rules
+        (D37, D138).'
+      tags:
+      - medications
+      x-owner: thulasi
+      x-permission: therapy-plans:change-status
+      x-audit:
+        action: U
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-concurrency: if-match-required
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      - $ref: ../components/parameters/IfMatch.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TherapyPlanStatusChange'
+            examples:
+              reason:
+                summary: With a reason
+                value:
+                  reason: Admitted to hospital.
+      responses:
+        '200':
+          description: The plan.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TherapyPlan'
+              examples:
+                plan:
+                  summary: On-hold
+                  value:
+                    id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                    title: Secondary stroke prevention and physiotherapy
+                    status: on-hold
+                    start: '2026-11-20'
+                    end: '2027-02-20'
+                    activities:
+                    - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                      kind: medication
+                      medication:
+                        codings:
+                        - system: http://www.nlm.nih.gov/research/umls/rxnorm
+                          code: '243670'
+                          display: aspirin 81 MG Oral Tablet
+                        text: Aspirin 81 mg tablet
+                      dose: 81 mg
+                      route: by mouth
+                      frequency: once daily
+                    - id: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      kind: session
+                      description: Physiotherapy, gait and balance
+                      sessionCount: 12
+                      repeatEvery:
+                        value: 1
+                        unit: week
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-11-20T15:30:00Z'
+                    updatedAt: '2026-11-21T09:00:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: '400. `malformed-request` (the body is not parseable JSON).'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: '401. `unauthenticated` (no valid session); `session-expired` (the session ended).'
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: '403. `permission-denied` (the role lacks `therapy-plans:change-status`); `break-glass-required` (the
+            patient''s chart is restricted and the user holds no break-glass grant and is not on the care team (D37, D138));
+            `csrf-check-failed` (missing or wrong CSRF header or Origin).'
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: '404. `not-found` (no such therapy plan in this clinic or the user''s facilities).'
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: '409. `invalid-state-transition` (the plan is not active; the problem carries `currentState`); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).'
+        '412':
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: '412. `precondition-failed` (the `If-Match` value is not the plan''s current ETag).'
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field or a parameter is invalid); `idempotency-key-reused` (the Idempotency-Key
+            was used with a different body).'
+        '428':
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: '428. `precondition-required` (the `If-Match` header is missing).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: '429. `rate-limited` (too many requests).'
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: '500. `internal-error` (unexpected error).'
+  /therapy-plans/{therapyPlanId}/complete:
+    parameters:
+    - name: therapyPlanId
+      in: path
+      required: true
+      description: Therapy plan ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: completeTherapyPlan
+      summary: Complete a therapy plan
+      description: 'An active or on-hold plan is completed. The reason is optional; the change and its time and user are kept
+        in the plan''s history (#635 W10). Needs the plan''s current ETag. The plan''s medicines stay on their own prescriptions:
+        this action neither orders, stops nor sends any (D97, D99). Reads and writes follow the chart rules (D37, D138).'
+      tags:
+      - medications
+      x-owner: thulasi
+      x-permission: therapy-plans:change-status
+      x-audit:
+        action: U
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-concurrency: if-match-required
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      - $ref: ../components/parameters/IfMatch.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TherapyPlanStatusChange'
+            examples:
+              reason:
+                summary: With a reason
+                value:
+                  reason: Reviewed at the visit.
+      responses:
+        '200':
+          description: The plan.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TherapyPlan'
+              examples:
+                plan:
+                  summary: Completed
+                  value:
+                    id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                    title: Secondary stroke prevention and physiotherapy
+                    status: completed
+                    start: '2026-11-20'
+                    end: '2027-02-20'
+                    activities:
+                    - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                      kind: medication
+                      medication:
+                        codings:
+                        - system: http://www.nlm.nih.gov/research/umls/rxnorm
+                          code: '243670'
+                          display: aspirin 81 MG Oral Tablet
+                        text: Aspirin 81 mg tablet
+                      dose: 81 mg
+                      route: by mouth
+                      frequency: once daily
+                    - id: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      kind: session
+                      description: Physiotherapy, gait and balance
+                      sessionCount: 12
+                      repeatEvery:
+                        value: 1
+                        unit: week
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-11-20T15:30:00Z'
+                    updatedAt: '2026-11-21T09:00:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: '400. `malformed-request` (the body is not parseable JSON).'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: '401. `unauthenticated` (no valid session); `session-expired` (the session ended).'
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: '403. `permission-denied` (the role lacks `therapy-plans:change-status`); `break-glass-required` (the
+            patient''s chart is restricted and the user holds no break-glass grant and is not on the care team (D37, D138));
+            `csrf-check-failed` (missing or wrong CSRF header or Origin).'
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: '404. `not-found` (no such therapy plan in this clinic or the user''s facilities).'
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: '409. `invalid-state-transition` (the plan is not active or on-hold; the problem carries `currentState`);
+            `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).'
+        '412':
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: '412. `precondition-failed` (the `If-Match` value is not the plan''s current ETag).'
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field or a parameter is invalid); `idempotency-key-reused` (the Idempotency-Key
+            was used with a different body).'
+        '428':
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: '428. `precondition-required` (the `If-Match` header is missing).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: '429. `rate-limited` (too many requests).'
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: '500. `internal-error` (unexpected error).'
+  /therapy-plans/{therapyPlanId}/revoke:
+    parameters:
+    - name: therapyPlanId
+      in: path
+      required: true
+      description: Therapy plan ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: revokeTherapyPlan
+      summary: Stop a therapy plan early
+      description: 'A draft, active or on-hold plan is revoked; a reason is required. The reason is required; the change and
+        its time and user are kept in the plan''s history (#635 W10). Needs the plan''s current ETag. The plan''s medicines
+        stay on their own prescriptions: this action neither orders, stops nor sends any (D97, D99). Reads and writes follow
+        the chart rules (D37, D138).'
+      tags:
+      - medications
+      x-owner: thulasi
+      x-permission: therapy-plans:change-status
+      x-audit:
+        action: U
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-concurrency: if-match-required
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      - $ref: ../components/parameters/IfMatch.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TherapyPlanStatusChange'
+            examples:
+              reason:
+                summary: With a reason
+                value:
+                  reason: Bleeding on aspirin.
+      responses:
+        '200':
+          description: The plan.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TherapyPlan'
+              examples:
+                plan:
+                  summary: Revoked
+                  value:
+                    id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                    title: Secondary stroke prevention and physiotherapy
+                    status: revoked
+                    start: '2026-11-20'
+                    end: '2027-02-20'
+                    activities:
+                    - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                      kind: medication
+                      medication:
+                        codings:
+                        - system: http://www.nlm.nih.gov/research/umls/rxnorm
+                          code: '243670'
+                          display: aspirin 81 MG Oral Tablet
+                        text: Aspirin 81 mg tablet
+                      dose: 81 mg
+                      route: by mouth
+                      frequency: once daily
+                    - id: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      kind: session
+                      description: Physiotherapy, gait and balance
+                      sessionCount: 12
+                      repeatEvery:
+                        value: 1
+                        unit: week
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-11-20T15:30:00Z'
+                    updatedAt: '2026-11-21T09:00:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: '400. `malformed-request` (the body is not parseable JSON).'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: '401. `unauthenticated` (no valid session); `session-expired` (the session ended).'
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: '403. `permission-denied` (the role lacks `therapy-plans:change-status`); `break-glass-required` (the
+            patient''s chart is restricted and the user holds no break-glass grant and is not on the care team (D37, D138));
+            `csrf-check-failed` (missing or wrong CSRF header or Origin).'
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: '404. `not-found` (no such therapy plan in this clinic or the user''s facilities).'
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: '409. `invalid-state-transition` (the plan is not draft, active or on-hold; the problem carries `currentState`);
+            `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).'
+        '412':
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: '412. `precondition-failed` (the `If-Match` value is not the plan''s current ETag).'
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field or a parameter is invalid); `idempotency-key-reused` (the Idempotency-Key
+            was used with a different body).'
+        '428':
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: '428. `precondition-required` (the `If-Match` header is missing).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: '429. `rate-limited` (too many requests).'
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: '500. `internal-error` (unexpected error).'
+  /therapy-plans/{therapyPlanId}/entered-in-error:
+    parameters:
+    - name: therapyPlanId
+      in: path
+      required: true
+      description: Therapy plan ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: markTherapyPlanEnteredInError
+      summary: Mark a therapy plan wrong
+      description: 'A plan written by mistake becomes entered-in-error with a reason and its Provenance; nothing is deleted
+        (D14). It leaves the chart and every list. The reason is required; the change and its time and user are kept in the
+        plan''s history (#635 W10). Needs the plan''s current ETag. The plan''s medicines stay on their own prescriptions:
+        this action neither orders, stops nor sends any (D97, D99). Reads and writes follow the chart rules (D37, D138).'
+      tags:
+      - medications
+      x-owner: thulasi
+      x-permission: therapy-plans:entered-in-error
+      x-audit:
+        action: E
+        category: phi-write
+        patient: result
+      x-idempotency: required
+      x-concurrency: if-match-required
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKey.yaml
+      - $ref: ../components/parameters/IfMatch.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TherapyPlanEnteredInError'
+            examples:
+              reason:
+                summary: With a reason
+                value:
+                  reason: Started on the wrong patient.
+      responses:
+        '200':
+          description: The plan.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TherapyPlan'
+              examples:
+                plan:
+                  summary: Entered-in-error
+                  value:
+                    id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+                    patientId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                    encounterId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                    title: Secondary stroke prevention and physiotherapy
+                    status: entered-in-error
+                    start: '2026-11-20'
+                    end: '2027-02-20'
+                    activities:
+                    - id: 4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a
+                      kind: medication
+                      medication:
+                        codings:
+                        - system: http://www.nlm.nih.gov/research/umls/rxnorm
+                          code: '243670'
+                          display: aspirin 81 MG Oral Tablet
+                        text: Aspirin 81 mg tablet
+                      dose: 81 mg
+                      route: by mouth
+                      frequency: once daily
+                    - id: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+                      kind: session
+                      description: Physiotherapy, gait and balance
+                      sessionCount: 12
+                      repeatEvery:
+                        value: 1
+                        unit: week
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-11-20T15:30:00Z'
+                    updatedAt: '2026-11-21T09:00:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: '400. `malformed-request` (the body is not parseable JSON).'
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: '401. `unauthenticated` (no valid session); `session-expired` (the session ended).'
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: '403. `permission-denied` (the role lacks `therapy-plans:entered-in-error`); `break-glass-required`
+            (the patient''s chart is restricted and the user holds no break-glass grant and is not on the care team (D37,
+            D138)); `csrf-check-failed` (missing or wrong CSRF header or Origin).'
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: '404. `not-found` (no such therapy plan in this clinic or the user''s facilities).'
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: '409. `invalid-state-transition` (the plan is not any status but entered-in-error; the problem carries
+            `currentState`); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).'
+        '412':
+          $ref: ../components/responses/PreconditionFailed.yaml
+          description: '412. `precondition-failed` (the `If-Match` value is not the plan''s current ETag).'
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: '422. `validation-failed` (a body field or a parameter is invalid); `idempotency-key-reused` (the Idempotency-Key
+            was used with a different body).'
+        '428':
+          $ref: ../components/responses/PreconditionRequired.yaml
+          description: '428. `precondition-required` (the `If-Match` header is missing).'
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: '429. `rate-limited` (too many requests).'
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: '500. `internal-error` (unexpected error).'
 components:
   schemas:
+    TherapyPlanStatus:
+      description: 'A therapy plan''s status (FHIR `CarePlan.status` without `unknown`; #635 W10).'
+      type: string
+      enum:
+      - draft
+      - active
+      - on-hold
+      - completed
+      - revoked
+      - entered-in-error
+    TherapyPlanRepeat:
+      description: How often a session repeats.
+      type: object
+      additionalProperties: false
+      required:
+      - value
+      - unit
+      properties:
+        value:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 52
+          description: Every this many units.
+          x-phi: clinical
+        unit:
+          type: string
+          enum:
+          - day
+          - week
+          description: Days or weeks.
+          x-phi: none
+    TherapyPlanActivity:
+      description: 'One repeating part of a plan (FHIR `CarePlan.activity`): a medicine (`kind: medication`, with `medication`,
+        and `dose`, `route` and `frequency` typed, never dictated, D126) or a session (`kind: session`, with `description`,
+        `sessionCount` and `repeatEvery`). A medication activity never orders or sends anything; the medicine is prescribed
+        through the prescriptions operations, where the fixed safety alerts run (D97, D99), and `prescriptionId` links the
+        prescription once it exists: the same patient''s, and the same visit''s when the plan has one.'
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          readOnly: true
+          description: Activity ID.
+          x-phi: internal-id
+        kind:
+          type: string
+          enum:
+          - medication
+          - session
+          description: A medicine or a session.
+          x-phi: none
+        medication:
+          $ref: ../components/schemas/CodeableConcept.yaml
+          description: 'The medicine (`kind: medication` only): RxNorm, or text when no code fits.'
+          x-phi: clinical
+        dose:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 'The dose, as written ("81 mg"); `kind: medication` only. Typed, never dictated (D126).'
+          x-phi: clinical
+        route:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 'The route ("by mouth"); `kind: medication` only. Typed, never dictated (D126).'
+          x-phi: clinical
+        frequency:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 'How often ("once daily"); `kind: medication` only. Typed, never dictated (D126).'
+          x-phi: clinical
+        prescriptionId:
+          $ref: ../components/schemas/Id.yaml
+          description: 'The prescription that orders this medicine, once written (`kind: medication` only): the same patient''s,
+            and the same visit''s when the plan has a visit. Linking it neither signs nor sends it.'
+          x-phi: internal-id
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 'What the session is ("Physiotherapy, gait and balance"); `kind: session` only. Typed or dictated (D126).'
+          x-phi: clinical
+        sessionCount:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 365
+          description: 'How many sessions; `kind: session` only.'
+          x-phi: clinical
+        repeatEvery:
+          $ref: '#/components/schemas/TherapyPlanRepeat'
+          description: 'How often a session repeats; `kind: session` only.'
+          x-phi: clinical
+    TherapyPlan:
+      description: 'A therapy plan (#635 W10): a FHIR `CarePlan` with `intent` fixed to `plan`, its repeating medicines or
+        sessions, a start and an optional end, and a status. The ETag header carries its version.'
+      type: object
+      required:
+      - id
+      - patientId
+      - title
+      - status
+      - start
+      - activities
+      - createdBy
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Therapy plan ID.
+          x-phi: internal-id
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit the plan was made in, when it was.
+          x-phi: internal-id
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The plan's name. Typed or dictated (D126).
+          x-phi: clinical
+        status:
+          $ref: '#/components/schemas/TherapyPlanStatus'
+          description: Status.
+          x-phi: clinical
+        statusReason:
+          type: string
+          maxLength: 500
+          description: The reason given with the latest status change, when one was.
+          x-phi: clinical
+        start:
+          $ref: ../components/schemas/Date.yaml
+          description: The first day.
+          x-phi: clinical
+        end:
+          $ref: ../components/schemas/Date.yaml
+          description: The last day; absent while open-ended.
+          x-phi: clinical
+        note:
+          type: string
+          maxLength: 2000
+          description: A note. Typed or dictated (D126).
+          x-phi: clinical
+        activities:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/TherapyPlanActivity'
+          description: The plan's medicines and sessions.
+          x-phi: clinical
+        createdBy:
+          $ref: ../components/schemas/Id.yaml
+          description: Who made the plan.
+          x-phi: none
+        createdAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was made.
+          x-phi: none
+        updatedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it last changed.
+          x-phi: none
+    TherapyPlanList:
+      description: A patient's therapy plans, newest first.
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/TherapyPlan'
+          description: The items on this page.
+          x-phi: clinical
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    TherapyPlanCreate:
+      description: Body to start a draft therapy plan.
+      type: object
+      additionalProperties: false
+      required:
+      - title
+      - start
+      - activities
+      properties:
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit the plan is made in, if any; it must be this patient's.
+          x-phi: internal-id
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The plan's name. Typed or dictated (D126).
+          x-phi: clinical
+        start:
+          $ref: ../components/schemas/Date.yaml
+          description: The first day.
+          x-phi: clinical
+        end:
+          $ref: ../components/schemas/Date.yaml
+          description: The last day, on or after `start`; leave out for an open-ended plan.
+          x-phi: clinical
+        note:
+          type: string
+          maxLength: 2000
+          description: A note. Typed or dictated (D126).
+          x-phi: clinical
+        activities:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/TherapyPlanActivity'
+          description: The plan's medicines and sessions.
+          x-phi: clinical
+    TherapyPlanPatch:
+      description: Changes to a draft plan; only the fields given change, and `activities` replaces the whole list.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The plan's name. Typed or dictated (D126).
+          x-phi: clinical
+        start:
+          $ref: ../components/schemas/Date.yaml
+          description: The first day.
+          x-phi: clinical
+        end:
+          $ref: ../components/schemas/Date.yaml
+          description: The last day, on or after `start`.
+          x-phi: clinical
+        note:
+          type: string
+          maxLength: 2000
+          description: A note. Typed or dictated (D126).
+          x-phi: clinical
+        activities:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/TherapyPlanActivity'
+          description: The plan's medicines and sessions, replacing the old list.
+          x-phi: clinical
+    TherapyPlanStatusChange:
+      description: Body of a status action; `reason` is required to hold or revoke a plan.
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Why. Typed or dictated (D126).
+          x-phi: clinical
+    TherapyPlanEnteredInError:
+      description: Body to mark a plan wrong.
+      type: object
+      additionalProperties: false
+      required:
+      - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Why.
+          x-phi: clinical
     PharmacyDirectoryAddress:
       description: A pharmacy's address from the directory.
       type: object

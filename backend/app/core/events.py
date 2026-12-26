@@ -70,7 +70,7 @@ MAX_INT = 9007199254740991
 SOURCES: Mapping[str, str] = {
     "patient": "/patients", "pre-registration": "/patients",
     "appointment": "/scheduling", "eligibility": "/scheduling",
-    "encounter": "/encounters", "note": "/notes",
+    "encounter": "/encounters", "note": "/notes", "flowsheet": "/encounters",
     "prescription": "/medications", "refill-request": "/medications",
     "order": "/orders", "result": "/orders", "unmatched-result": "/orders",
     "file": "/documents", "fax": "/documents", "claim": "/billing",
@@ -89,6 +89,7 @@ READ_PERMISSION: Mapping[str, str] = {
     "patient": "patients:read", "pre-registration": "pre-registrations:read",
     "appointment": "appointments:read", "eligibility-check": "eligibility-checks:read",
     "encounter": "encounters:read", "note": "notes:read",
+    "flowsheet": "vitals:read",  # the stroke flowsheet (W8): its subject is the encounter's ID
     "prescription": "prescriptions:read", "order": "orders:read", "result": "results:read",
     "unmatched-result": "unmatched-results:read", "fax": "fax-inbox:read",
     "claim": "claims:read", "communication": "communications:read", "file": "files:read",

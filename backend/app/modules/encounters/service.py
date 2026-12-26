@@ -19,6 +19,7 @@ import re
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -156,12 +157,14 @@ def page[T](items: list[T], limit: int, offset: int) -> tuple[list[T], str | Non
 # --------------------------------------------------------------- check-in, undo (scheduling)
 async def open_for_check_in(db: AsyncSession, *, patient_id: UUID, facility_id: UUID,
                             appointment_id: UUID, provider_id: UUID | None,
-                            reason_for_visit: str | None, self_pay: bool, at: datetime) -> UUID:
+                            reason_for_visit: str | None, self_pay: bool, at: datetime,
+                            class_code: Literal["AMB", "VR"] = "AMB") -> UUID:
     """The visit's encounter, status ``arrived`` (D16): the appointment's provider as primary
-    performer, its reason for visit, and ``selfPay`` (#74)."""
+    performer, its reason for visit, ``selfPay`` (#74) and its class: ``AMB`` at the desk,
+    ``VR`` for a video visit (D134)."""
     written = await _STORE.create_encounter(db, EncounterIn(
         patient_id=patient_id, facility_id=facility_id, appointment_id=appointment_id,
-        status="arrived", started_at=at, self_pay=self_pay,
+        class_code=class_code, status="arrived", started_at=at, self_pay=self_pay,
         participants=(ParticipantIn(practitioner_id=provider_id),) if provider_id else (),
         reasons=(Coded(text=reason_for_visit),) if reason_for_visit else ()))
     return written.id

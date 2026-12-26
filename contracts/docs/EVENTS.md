@@ -105,6 +105,9 @@ data: {"specversion":"1.0","id":"4d6f…","type":"appointment.checked-in",…}
 | `eligibility.completed` | eligibility-check | `appointmentId`, `coverageStatus` | Vimal (eligibility) | Front-desk screens | Browser |
 | `encounter.opened` | encounter | `patientId` | Vimal (encounters) | Clinician lists | Browser |
 | `encounter.status-changed` | encounter | `status` | Vimal | Status board | Browser |
+| `flowsheet.entry-saved` | flowsheet (the encounter's ID) | `entryId`, `flowsheet`, `change` (`new`, `corrected` or `entered-in-error`), `verification`, `warning` (true when the visit has an unacknowledged deterioration warning) | Vimal | The stroke flowsheet panel and the rooming screen (#635 W8) | Browser |
+| `flowsheet.entry-verified` | flowsheet | `entryId`, `flowsheet` | Vimal | The same; the AI trend summary is asked for again | Browser |
+| `flowsheet.updated` | flowsheet | `change` (`interval` or `warning-acknowledged`) | Vimal | The same | Browser |
 | `encounter.closed` | encounter | `patientId` | Vimal | **Anand (superbill)** | Internal (+ browser) |
 | `encounter.entered-in-error` | encounter | — | Vimal | Anand (billing) | Internal. Also raised by undo check-in (D55) |
 | `note.signed` | note | `encounterId`, `cosignStatus` | Vimal (notes) | Anand (inbox: remove "unsigned note", add co-sign task) | Internal + browser |

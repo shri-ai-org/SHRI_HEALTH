@@ -29,4 +29,5 @@ export const ConsentCreateKind = {
   research: 'research',
   'information-sharing': 'information-sharing',
   financial: 'financial',
+  procedure: 'procedure',
 } as const;

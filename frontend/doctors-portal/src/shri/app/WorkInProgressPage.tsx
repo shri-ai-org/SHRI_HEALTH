@@ -25,6 +25,15 @@ const COPY: Record<WorkInProgressFeature, { screenId: string; heading: string; w
   },
 }
 
+/** The same "Work in progress" message for a part of a screen (a column or a panel), not a page. */
+export function WorkInProgressPanel({ why, className }: { why: string; className?: string }) {
+  return (
+    <section aria-label="Work in progress" className={className}>
+      <EmptyState icon={Construction} why={why} compact />
+    </section>
+  )
+}
+
 export function WorkInProgressPage({ feature }: { feature: WorkInProgressFeature }) {
   const copy = COPY[feature]
   return (

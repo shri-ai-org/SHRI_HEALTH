@@ -22,6 +22,7 @@ import type { Id } from './id';
 import type { NoteAddendum } from './noteAddendum';
 import type { NoteSection } from './noteSection';
 import type { NoteStatus } from './noteStatus';
+import type { ProcedureDetails } from './procedureDetails';
 import type { Timestamp } from './timestamp';
 
 /**
@@ -77,4 +78,6 @@ export interface Note {
   createdAt: Timestamp;
   /** Last change. */
   updatedAt: Timestamp;
+  /** Procedure notes only (#635 W9). */
+  procedureDetails?: ProcedureDetails;
 }

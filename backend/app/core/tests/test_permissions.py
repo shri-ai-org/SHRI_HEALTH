@@ -188,15 +188,23 @@ def test_matrix_rows(role: str, permission: str, allowed: bool) -> None:
 # appointments and ask for changes through inbox tasks (D67); CO has no scheduling writes.
 SCHEDULE_WRITES = [
     "appointments:create", "appointments:update", "appointments:cancel",
-    "appointments:check-in", "appointments:undo-check-in", "appointments:reschedule",
+    "appointments:undo-check-in", "appointments:reschedule",
 ]
 SCHEDULE_WRITERS = {"FD", "ADM"}
+# D139: the medical assistant checks patients in too; every other clinician stays read-only.
+CHECK_IN_ROLES = {"FD", "MA", "ADM"}
 
 
 @pytest.mark.parametrize("permission", SCHEDULE_WRITES)
 @pytest.mark.parametrize("role", sorted(ROLE_PERMISSIONS))
 def test_appointments_rows(role: str, permission: str) -> None:
     assert roles_allow({role}, permission) is (role in SCHEDULE_WRITERS), (role, permission)
+
+
+@pytest.mark.parametrize("role", sorted(ROLE_PERMISSIONS))
+def test_check_in_is_the_desk_the_admin_and_the_medical_assistant(role: str) -> None:
+    """D139: MA checks in; RN, MD, APP and the rest stay read-only on appointments (D67)."""
+    assert roles_allow({role}, "appointments:check-in") is (role in CHECK_IN_ROLES), role
 
 
 def test_permissions_of_several_roles_combine() -> None:
@@ -217,8 +225,57 @@ def test_todo_notes_go_to_exactly_the_roles_that_have_the_inbox() -> None:
         assert todo == expected, role
 
 
+@pytest.mark.parametrize(("permission", "roles"), [
+    ("imaging-studies:read", {"MD", "APP", "RN", "MA"}),
+    ("imaging-studies:import", {"FD", "MA", "RN", "MD", "APP"}),
+    ("imaging-studies:entered-in-error", {"MD", "APP"}),
+])
+def test_imaging_studies_go_to_exactly_d132s_roles(permission: str, roles: set[str]) -> None:
+    holders = {role for role, granted in ROLE_PERMISSIONS.items() if permission in granted}
+    assert holders == roles
+
+
+def test_imaging_study_conflicts_are_409s() -> None:
+    from app.core.errors import CATALOGUE as PROBLEMS
+    assert PROBLEMS["patient-mismatch"].status == PROBLEMS["duplicate-study"].status == 409
+
+
 def test_history_search_is_for_the_clinical_roles_only() -> None:
     """D125: MD, APP, RN and MA; never the front desk, billing, admin or anyone else."""
     holders = {role for role, granted in ROLE_PERMISSIONS.items()
                if "patients:history-search" in granted}
     assert holders == {"MD", "APP", "RN", "MA"}
+
+
+def test_flowsheet_verification_and_warnings_go_to_the_roles_w8_names() -> None:
+    """#670 (W8): RN, MD and APP verify an MA's entry; only MD and APP acknowledge a warning.
+    Entering stays vitals:create and reading vitals:read."""
+    def holders(permission: str) -> set[str]:
+        return {role for role, granted in ROLE_PERMISSIONS.items() if permission in granted}
+    assert holders("flowsheets:verify") == {"RN", "MD", "APP"}
+    assert holders("flowsheet-warnings:acknowledge") == {"MD", "APP"}
+    assert holders("vitals:create") == {"MA", "RN", "MD", "APP"}
+
+
+# D135 and D136 (#635 W2, W3, W17): exactly these roles, every role checked, not samples.
+NEW_IN_D135_D136 = {
+    "order-sets:read": {"MD", "APP", "RN"},
+    "nurse-communications:create": {"MD", "APP"},
+    "nurse-communications:read": {"MD", "APP", "RN", "MA"},
+    "nurse-communications:complete": {"MD", "APP", "RN", "MA"},
+    "follow-ups:book": {"MD", "APP"},
+    "imaging-analyses:create": {"MD", "APP"},  # D133: run and acknowledge the notice
+    "imaging-analyses:read": {"MD", "APP", "RN"},  # D133: RN reads only
+}
+
+
+@pytest.mark.parametrize("permission", sorted(NEW_IN_D135_D136))
+def test_order_sets_nurse_communications_and_follow_up_booking_rows(permission: str) -> None:
+    holders = {role for role, granted in ROLE_PERMISSIONS.items() if permission in granted}
+    assert holders == NEW_IN_D135_D136[permission]
+
+
+def test_clinicians_still_book_nothing_but_their_own_follow_up() -> None:
+    """D136 adds follow-ups:book only; D67's appointment writes stay with FD and ADM."""
+    for role in ("MD", "APP", "RN", "MA"):
+        assert not any(roles_allow({role}, p) for p in SCHEDULE_WRITES), role

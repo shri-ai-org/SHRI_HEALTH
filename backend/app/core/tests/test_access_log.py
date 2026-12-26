@@ -5,7 +5,7 @@ import secrets
 
 from fastapi import FastAPI
 
-from app.core.access_log import ACCESS_LOGGER, DropSecretQueries, register
+from app.core.access_log import ACCESS_LOGGER, DropSecretQueries, loggable_path, register
 from app.core.config import Settings
 
 TOKEN = f"{secrets.token_urlsafe(24)}.{secrets.token_urlsafe(32)}"  # made at run time
@@ -46,6 +46,27 @@ def test_every_query_is_dropped() -> None:
     DropSecretQueries().filter(record)
     message = record.getMessage()
     assert "dateFrom" not in message and "/api/v1/appointments?…" in message
+
+
+UID = "1.2.840.113619.2.55.3.20240924.1"  # a made-up UID with a date in it
+
+
+def test_the_dicomweb_proxys_uids_are_dropped() -> None:
+    """D132, D13: study, series and instance UIDs after /dicomweb/ never reach the log."""
+    path = (f"/api/v1/imaging-studies/0b1c/dicomweb/studies/{UID}/series/{UID}.2"
+            f"/instances/{UID}.3/frames/1")
+    record = _record(path + "?accept=x")
+    DropSecretQueries().filter(record)
+    message = record.getMessage()
+    assert UID not in message and "accept" not in message
+    assert "/api/v1/imaging-studies/0b1c/dicomweb/…" in message
+
+
+def test_core_logs_the_same_path() -> None:
+    assert loggable_path(f"/api/v1/imaging-studies/0b1c/dicomweb/studies/{UID}") == \
+        "/api/v1/imaging-studies/0b1c/dicomweb/…"
+    assert loggable_path("/api/v1/files/0b1c/content?token=x") == "/api/v1/files/0b1c/content?…"
+    assert loggable_path("/api/v1/imaging-studies/0b1c") == "/api/v1/imaging-studies/0b1c"
 
 
 def test_paths_without_a_query_are_left_alone() -> None:

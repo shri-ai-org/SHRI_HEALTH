@@ -26,6 +26,8 @@ T50_GRANTS: dict[str, tuple[str, ...]] = {
     "follow-ups:decline": ("FD", "ADM"),
     "after-visit-summaries:read": ("FD", "MA", "RN", "MD", "APP", "ADM"),
     "follow-ups:book": ("MD", "APP"),  # D136 (#635 W17), Thulasi's core change
+    "flowsheets:verify": ("RN", "MD", "APP"),  # #635 W8 (Vimal, 16 Dec), Thulasi's core change
+    "flowsheet-warnings:acknowledge": ("MD", "APP"),
 }
 
 
@@ -41,11 +43,13 @@ def grant(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _modules() -> list[ModuleType]:
-    """The API modules with routes waiting for T50 or D136."""
+    """The API modules with routes waiting for T50, D136 or W8."""
     from app.modules.encounters import api as encounters
+    from app.modules.encounters import flowsheets_api as flowsheets
     from app.modules.encounters import workspace_api as workspace
     from app.modules.scheduling import api as scheduling
-    return [m for m in (encounters, workspace, scheduling) if hasattr(m, "mount_pending_routes")]
+    return [m for m in (encounters, workspace, flowsheets, scheduling)
+            if hasattr(m, "mount_pending_routes")]
 
 
 def mount(app: FastAPI) -> None:

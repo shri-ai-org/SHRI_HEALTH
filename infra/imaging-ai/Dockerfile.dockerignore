@@ -1,0 +1,9 @@
+# The build context is the repository root; send only what the image needs.
+*
+!infra/imaging-ai/requirements.lock
+!infra/imaging-ai/weights.json
+!infra/imaging-ai/fetch_weights.py
+!infra/imaging-ai/runner.py
+!infra/imaging-ai/tests/test_runner.py
+!.github/licences/check_python.py
+!.github/licences/allowed.json

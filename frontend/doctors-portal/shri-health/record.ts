@@ -12,6 +12,7 @@ import { useClinical } from './clinical'
 import { encounterOfToday } from './opd'
 import { clinicDate, clinicNow } from './format'
 import { read } from './resource'
+import { consultationPageOn, workspacePath } from './visitWorkspace'
 import { getNote, listEncounterNotes, listNoteVersions, listPatientEncounters } from '../../src/api/generated/endpoints/encounters/encounters'
 import { listAppointments } from '../../src/api/generated/endpoints/scheduling/scheduling'
 import type { AppointmentSummary, NoteStatus } from '../../src/api/generated/model'
@@ -33,10 +34,12 @@ export function recordPath(p: Pick<Patient, 'id'>, section: RecordSection): stri
   return section === 'record' ? `/patient/${p.id}` : `/patient/${p.id}/${section}`
 }
 
-/** "Start consultation": the note of the patient's visit today, from the status board. */
-export function consultPath(p: Pick<Patient, 'id'>): string | undefined {
+/** "Start consultation": the patient's visit today, from the status board: the Stage 2 visit
+ *  page when it is on (consultationPageOn), otherwise the visit's note. */
+export function consultPath(p: Pick<Patient, 'id'>, pageOn: boolean = consultationPageOn()): string | undefined {
   const encounterId = encounterOfToday(p.id)
-  return encounterId ? `/encounter/${encounterId}/note` : undefined
+  if (!encounterId) return undefined
+  return pageOn ? workspacePath(encounterId) : `/encounter/${encounterId}/note`
 }
 
 // ---- Past consultation notes -----------------------------------------------------------------

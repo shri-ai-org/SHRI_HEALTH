@@ -36,7 +36,8 @@ pytestmark = [
 
 COVERED = {"createDifferential", "getDifferential", "createMorningBrief", "getMorningBrief",
            "createVisitSummary", "getVisitSummary", "createCodingSuggestion",
-           "getCodingSuggestion", "decideSuggestedCode"}
+           "getCodingSuggestion", "decideSuggestedCode", "createFlowsheetSummary",
+           "getFlowsheetSummary"}
 
 
 def _visit(client: Any, practice: Practice, *, at_a2: bool, front_desk: str) -> str:
@@ -82,7 +83,18 @@ def test_the_brief_differential_and_visit_summary_follow_the_facility_rules(
     brief = client("md").post(f"{API}/ai/morning-briefs", json={"date": _today()})
     assert brief.json()["status"] == "succeeded", brief.text
     brief_id = brief.json()["result"]["id"]
+    trend = client("md").post(f"{API}/ai/flowsheet-summaries", json={"encounterId": at_a1})
+    assert trend.json()["status"] == "succeeded", trend.text  # no scores: nothing to compare
+    trend_id = trend.json()["result"]["id"]
     rows = [
+        Row("createFlowsheetSummary", "md", "POST", f"{API}/ai/flowsheet-summaries", 404,
+            json={"encounterId": at_a2}, note="a visit at A2"),
+        Row("createFlowsheetSummary", "md-b", "POST", f"{API}/ai/flowsheet-summaries", 404,
+            json={"encounterId": at_a1}, note="another clinic"),
+        Row("getFlowsheetSummary", "md", "GET", f"{API}/ai/flowsheet-summaries/{trend_id}", 200,
+            shown=(at_a1,)),
+        Row("getFlowsheetSummary", "md-b", "GET", f"{API}/ai/flowsheet-summaries/{trend_id}",
+            404, hidden=(at_a1,)),
         Row("createDifferential", "md", "POST", f"{API}/ai/differentials", 404,
             json={"encounterId": at_a2}, note="a visit at A2"),
         Row("createDifferential", "md-b", "POST", f"{API}/ai/differentials", 404,

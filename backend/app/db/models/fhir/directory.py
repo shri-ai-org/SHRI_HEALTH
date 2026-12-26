@@ -104,6 +104,10 @@ class Patient(Base, ClinicalResourceMixin):
     multiple_birth_integer: Mapped[int | None] = integer("multipleBirthInteger")
     managing_organization_id: Mapped[uuid.UUID | None] = ref(
         "managingOrganization", "organization", "Organization")
+    # The facility the patient was registered at, their home facility (D138 (1a), #704;
+    # migration 0047): the contract's homeFacilityId. Not a FHIR element.
+    ext_home_facility_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("admin.facility.id", use_alter=True))
     # US Core extensions (race / ethnicity detail rows in patient_race_ethnicity)
     ext_birthsex: Mapped[str | None] = mapped_column(
         enum_type(BirthSex), info={"fhir_ext": US_CORE_BIRTHSEX, "fhir_type": "code"})

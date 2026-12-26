@@ -5,11 +5,13 @@ its admin API) and Transit are fakes (httpx.MockTransport). A real Keycloak, wit
 code, is test_portal_keycloak_live.py. Needs TEST_DATABASE_URL; skipped otherwise. Synthetic
 data only; secrets made at run time."""
 
+import asyncio
 import base64
 import json
 import secrets
 import time
 from collections.abc import AsyncIterator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import date
 from typing import Any
@@ -572,3 +574,38 @@ async def test_the_portal_database_role_shows_only_the_sessions_chart(
         await s.rollback()
     await portal_db.dispose()
     assert role == "shri_portal" and seen == {chart["patient"]} and names == 0
+
+
+async def test_portal_requests_at_the_same_moment_refresh_once_and_stay_signed_in(
+        app: Any, client: TestClient, realm: FakeRealm, chart: dict[str, Any],
+        admin_engine: Engine) -> None:  # noqa: F811
+    # As for staff (#635 0.2): the realm accepts each refresh token once, so two tabs refreshing
+    # together must send it once, or the second is refused and the patient is signed out.
+    await _signed_in(app, client, realm, chart, admin_engine)
+    used: set[str] = set()
+    refreshes: list[str] = []
+
+    async def single_use(request: httpx.Request) -> httpx.Response:
+        form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+        if form.get("grant_type") == "refresh_token":
+            reused = form["refresh_token"] in used
+            refreshes.append("reused" if reused else "refresh")
+            if reused:
+                return httpx.Response(400, json={"error": "invalid_grant"})
+            used.add(form["refresh_token"])
+            await asyncio.sleep(0.3)
+        return realm(request)
+
+    app.state.portal_keycloak = portal.PortalKeycloak(app.state.settings,
+                                                      transport=httpx.MockTransport(single_use))
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE admin.portal_session SET tokens_refreshed_at = now() - interval "
+                       "'6 minutes' WHERE patient_id = :p"), {"p": chart["patient"]})
+    csrf = client.get("/api/v1/portal/auth/session").json()["csrfToken"]
+    ok = {"Origin": ORIGIN, "X-CSRF-Token": csrf}
+    with ThreadPoolExecutor(4) as pool:
+        codes = list(pool.map(
+            lambda _: client.post("/api/v1/portal/auth/refresh", headers=ok).status_code,
+            range(4)))
+    assert codes == [200] * 4 and refreshes == ["refresh"]
+    assert client.get("/api/v1/portal/auth/session").status_code == 200

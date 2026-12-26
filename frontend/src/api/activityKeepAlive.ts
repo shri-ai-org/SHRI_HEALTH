@@ -7,10 +7,34 @@ import { useEffect, useRef } from 'react'
  * is reported at once; more activity in that minute is reported when the minute is up, so the last
  * minute before the warning still counts.
  *
+ * The time of the last report is shared by every tab of the app (`localStorage`, a time only), so
+ * activity in several tabs still sends one report a minute, and a tab never waits on a minute
+ * that another tab has already reported (#635 Plan v2 0.2).
+ *
  * Inside the warning window (the last `warnBeforeMs` before `idleExpiresAt`) nothing is reported:
  * only "Stay signed in" keeps the session then, so a stray mouse movement never hides the warning.
  */
 export const KEEP_ALIVE_EVERY_MS = 60_000
+
+/** Where the tabs share the time of the last report: a number only, no user or patient data. */
+export const KEEP_ALIVE_KEY = 'shri.session.keepAliveAt'
+
+function sharedLastSent(): number {
+  try {
+    const value = Number(window.localStorage.getItem(KEEP_ALIVE_KEY))
+    return Number.isFinite(value) && value > 0 ? value : -Infinity
+  } catch {
+    return -Infinity // no storage (private mode): each tab keeps its own minute
+  }
+}
+
+function shareLastSent(at: number): void {
+  try {
+    window.localStorage.setItem(KEEP_ALIVE_KEY, String(at))
+  } catch {
+    // no storage: nothing to share
+  }
+}
 
 const EVENTS = ['mousemove', 'mousedown', 'click', 'keydown', 'wheel', 'scroll', 'touchstart', 'pointerdown'] as const
 
@@ -46,11 +70,12 @@ export function useActivityKeepAlive({ idleExpiresAt, warnBeforeMs, refresh, now
       pending = false
       if (inWarning()) return
       lastSent = Date.now()
+      shareLastSent(lastSent)
       void latest.current.refresh().catch(() => undefined)
     }
     const onActivity = () => {
       if (inWarning()) return
-      const wait = lastSent + KEEP_ALIVE_EVERY_MS - Date.now()
+      const wait = Math.max(lastSent, sharedLastSent()) + KEEP_ALIVE_EVERY_MS - Date.now()
       if (wait <= 0) return send()
       if (pending) return
       pending = true

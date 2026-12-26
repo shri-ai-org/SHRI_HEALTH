@@ -115,6 +115,9 @@ class NoteDraftRequest:
     segments: tuple[Segment, ...] = ()
     dictated: bool = False
     chart: str | None = None
+    #: The visit's conversation, listened to with the patient's consent: the ambient prompt, which
+    #: also suggests diagnoses, prescriptions, orders and a follow-up (ambient.py).
+    ambient: bool = False
 
 
 @dataclass(frozen=True)
@@ -173,6 +176,9 @@ class DraftResult:
     confidence: str
     unknowns: tuple[str, ...]
     dropped: tuple[str, ...] = field(default=())   # JSON pointers of model output dropped
+    #: The ambient draft's suggestions as the model wrote them (terms, not codes), pruned to the
+    #: schema; ambient.py finds their codes and records them.
+    suggestions: tuple[dict[str, Any], ...] = field(default=())
 
 
 # ===================================================================== contract bodies (Pydantic)
@@ -201,6 +207,11 @@ class NoteDraftCreate(Closed):
     template_id: UUID
     #: "Prepare today's note" (D127, #519): the patient's chart as context only.
     include_chart_history: bool = False
+    #: ``ambient``: the text is the visit's conversation, listened to after the patient agreed
+    #: (``recording_consent_id``, createRecordingConsent); it also suggests diagnoses,
+    #: prescriptions, orders and a follow-up (#635 Stage 2, ambient.py).
+    mode: Literal["dictation", "ambient"] = "dictation"
+    recording_consent_id: UUID | None = None
 
 
 class AiSuggestionDecision(Closed):
@@ -485,12 +496,35 @@ class HistorySearchUnmapped(Out):
     kind: UnmappedKind
 
 
+class HistorySearchCorrection(Out):
+    """A term read differently from how it was typed; its criterion is in the filter."""
+    term: str
+    understood_as: str
+    kind: str
+    code: str
+
+
+class HistorySearchSuggestion(Out):
+    """A near miss for the clinician to confirm ("Did you mean HbA1c?"); its criterion (the
+    contract's HistorySearchCondition, Medication or Lab, camelCase) is not in the filter."""
+    term: str
+    did_you_mean: str
+    kind: str
+    condition: dict[str, Any] | None = None
+    medication: dict[str, Any] | None = None
+    lab: dict[str, Any] | None = None
+
+
 class HistorySearchTranslation(Out):
     id: UUID
     #: The contract's HistorySearchFilter, already in its camelCase shape (every code from our
     #: code tables; history_translation.map_terms).
     filter: dict[str, Any]
     unmapped: list[HistorySearchUnmapped]
+    corrections: list[HistorySearchCorrection] = []
+    suggestions: list[HistorySearchSuggestion] = []
+    #: Two or three questions that work, when part of the text couldn't be searched (#635 0.1).
+    suggested_questions: list[str] = []
     ai_generated: Literal[True] = True
     generated_by: AiGeneratedBy
     created_at: datetime
@@ -547,6 +581,36 @@ class VisitSummary(Out):
     created_at: datetime
 
 
+class FlowsheetSummaryCreate(Closed):
+    encounter_id: UUID
+
+
+class FlowsheetSummaryReading(Out):
+    entry_id: UUID
+    total: int
+    effective_at: datetime
+    verification: Literal["verified"]  # a pending score is never used
+
+
+class FlowsheetSummaryStatement(Out):
+    text: str
+    readings: list[FlowsheetSummaryReading]
+
+
+class FlowsheetSummary(Out):
+    """The AI trend summary of the stroke flowsheet (#635 W8), with the label screens show."""
+    id: UUID
+    patient_id: UUID
+    encounter_id: UUID
+    statements: list[FlowsheetSummaryStatement]
+    insufficient_evidence: bool
+    latest_verified_at: datetime | None = None
+    ai_generated: Literal[True] = True
+    label: Literal["AI summary — research use only"] = "AI summary — research use only"
+    generated_by: AiGeneratedBy
+    created_at: datetime
+
+
 class CodingSuggestionCreate(Closed):
     encounter_id: UUID
 
@@ -581,3 +645,109 @@ class CodingSuggestion(Out):
 class SuggestedCodeDecision(Closed):
     decision: Literal["accepted", "rejected"]
     reason: Annotated[str, StringConstraints(min_length=1, max_length=500)] | None = None
+
+
+# ------------------------------------------------------------------ ambient drafting (#635 Stage 2)
+#: ``ai_suggestion.target_resource_type`` of one ambient suggestion; ``target_id`` is the draft
+#: that accepting it created.
+AMBIENT_SUGGESTION = "ambient-suggestion"
+AmbientKind = Literal["diagnosis", "prescription", "order", "follow-up"]
+AmbientRecordType = Literal["diagnosis", "prescription", "order", "follow-up-request"]
+FollowUpUnit = Literal["day", "week", "month"]
+
+
+class RecordingConsentCreate(Closed):
+    encounter_id: UUID
+    patient_agreed: Literal[True]
+
+
+class RecordingConsent(Out):
+    id: UUID
+    encounter_id: UUID
+    patient_id: UUID
+    agreed_at: datetime
+    recorded_by: ClinicianRef
+    withdrawn_at: datetime | None = None
+
+
+class AiProposalCode(Out):
+    system: str
+    code: str
+    display: str
+
+
+class ProposalInterval(Out):
+    value: int
+    unit: FollowUpUnit
+
+
+class AiProposal(Out):
+    code: AiProposalCode | None = None
+    dosage_text: str | None = None
+    order_kind: Literal["lab", "imaging", "referral"] | None = None
+    interval: ProposalInterval | None = None
+
+
+class AmbientCreatedRecord(Out):
+    type: AmbientRecordType
+    id: UUID
+
+
+class AmbientSuggestion(Out):
+    id: UUID
+    encounter_id: UUID
+    patient_id: UUID
+    note_id: UUID | None = None
+    kind: AmbientKind
+    proposal: AiProposal
+    confidence: str
+    rationale: str
+    decision: str
+    decided_at: datetime | None = None
+    decided_by: ClinicianRef | None = None
+    rejection_reason: str | None = None
+    created_record: AmbientCreatedRecord | None = None
+    generated_by: AiGeneratedBy
+    created_at: datetime
+
+
+class AmbientSuggestionList(Out):
+    items: list[AmbientSuggestion]
+    next_cursor: str | None = None
+
+
+class AmbientSuggestionDecision(Closed):
+    decision: Literal["accepted", "rejected"]
+    reason: Annotated[str, StringConstraints(min_length=1, max_length=500)] | None = None
+
+
+#: The model's ambient suggestions, as terms: the server finds every code in our own code tables
+#: (ambient.py), never one the model writes (D125's rule, D127 rule 2).
+AMBIENT_SUGGESTIONS_SCHEMA: dict[str, Any] = {
+    "type": "array",
+    "maxItems": 12,
+    "items": {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["kind", "term", "rationale"],
+        "properties": {
+            "kind": {"type": "string", "enum": ["diagnosis", "prescription", "order",
+                                                "follow-up"]},
+            "term": {"type": "string", "minLength": 1, "maxLength": 200},
+            "dosageText": {"type": "string", "maxLength": 500},
+            "orderKind": {"type": "string", "enum": ["lab", "imaging"]},
+            "intervalValue": {"type": "integer", "minimum": 1, "maximum": 365},
+            "intervalUnit": {"type": "string", "enum": ["day", "week", "month"]},
+            "confidence": {"type": "string", "enum": ["low", "medium"]},
+            "rationale": {"type": "string", "minLength": 1, "maxLength": 1000},
+        },
+    },
+}
+#: The ambient draft: the note draft's sections and unknowns, plus the suggestions.
+AMBIENT_DRAFT_SCHEMA: dict[str, Any] = {
+    **{k: v for k, v in NOTE_DRAFT_SCHEMA.items() if k not in ("$id", "title", "description")},
+    "$id": "shri-health:ai:ambient-draft/1",
+    "title": "Ambient note draft (model output)",
+    "properties": {**NOTE_DRAFT_SCHEMA["properties"],
+                   "suggestions": AMBIENT_SUGGESTIONS_SCHEMA},
+}

@@ -27,6 +27,8 @@ import { TextLink } from './bits'
 import { RecordFrame } from './RecordFrame'
 import { FlagChip, RecordEmpty, RecordRow, RecordRows, SectionCard, StatusChip } from './recordUi'
 import { usePatientProblems } from '../../../shri-health/history'
+import { vitalsFor } from '../../../shri-health/vitals'
+import { usCharted } from './VitalsCard'
 
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 
@@ -48,7 +50,10 @@ function Condition({ patient: p }: { patient: Patient }) {
   const problems = useProblemsFor(p.id)
   // SHRI_HEALTH: a role that may not read the problem list (403 permission-denied) is told so.
   const denied = REAL_API ? usePatientProblems(p.id).denied : false
-  const vitals = VITALS[p.id] ?? []
+  // SHRI_HEALTH: with the API, the patient's recorded vitals, as the Vitals card reads them; the
+  // sample table had none, so the tab said nothing was charted (Vimal's audit, 8017699378).
+  const vitals = REAL_API ? vitalsFor(p.id).rows : (VITALS[p.id] ?? [])
+  const charted = vitals.reduce<Date | undefined>((latest, v) => (!latest || v.at > latest ? v.at : latest), undefined)
   const risk = RISK_STRIPS[p.id]
 
   return (
@@ -203,9 +208,9 @@ function Condition({ patient: p }: { patient: Patient }) {
           icon={Activity}
           tone="accent"
           right={
-            vitals[0] && (
+            charted && (
               <span className="text-[13px] tabular-nums text-sh-text-2">
-                {formatDate(vitals[0].at)} {formatTime(vitals[0].at)}
+                {REAL_API ? `charted ${usCharted(charted)}` : `${formatDate(charted)} ${formatTime(charted)}`}
               </span>
             )
           }

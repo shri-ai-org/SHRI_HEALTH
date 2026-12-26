@@ -69,16 +69,18 @@ declare global {
 let loading: Promise<JitsiCtor> | null = null
 
 /** Jitsi's own script, from the Jitsi server, once per page. A page that already has it (a test's stand-in) uses that. */
-export function loadJitsi(): Promise<JitsiCtor> {
+export function loadJitsi(domain: string = jitsiDomain()): Promise<JitsiCtor> {
   if (window.JitsiMeetExternalAPI) return Promise.resolve(window.JitsiMeetExternalAPI)
   if (!loading) {
     loading = new Promise<JitsiCtor>((resolve, reject) => {
       const s = document.createElement('script')
-      s.src = `https://${jitsiDomain()}/external_api.js`
+      // The visit's own video host (D134: joinVideoVisit names it), else this device's setting.
+      s.src = `https://${domain}/external_api.js`
       s.async = true
       s.onload = () => (window.JitsiMeetExternalAPI ? resolve(window.JitsiMeetExternalAPI) : reject(new Error('The video service did not load.')))
       s.onerror = () => {
         loading = null
+        s.remove()
         reject(new Error('The video service could not be reached.'))
       }
       document.head.appendChild(s)

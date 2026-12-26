@@ -92,14 +92,57 @@ export interface NoteAuthoringProps {
   bannerExtra?: ReactNode
 }
 
+/** The parts of the note editor a host lays out: the note screen in its ScreenFrame, the visit page in its Note tab. */
+export interface NoteEditorParts {
+  /** Draft, Co-sign pending or Signed, and the visit's number. */
+  chips: ReactNode
+  /** Draft with AI, Prepare today's note, and the host's own actions. */
+  actions: ReactNode
+  /** Save draft and Sign while a draft; Print and Addendum once signed. */
+  actionBar: ReactNode
+  /** The note itself: banners, sections, the code card and the addenda. */
+  body: ReactNode
+}
+
+export interface NoteEditorProps extends Omit<NoteAuthoringProps, 'screenId' | 'rail' | 'railTitle' | 'railBadge' | 'bannerExtra'> {
+  /** Lays out the editor's parts; the sign, addendum and print dialogs are the editor's own. */
+  frame: (parts: NoteEditorParts) => ReactNode
+}
+
+const SOAP_AND_INSTRUCTIONS: readonly NoteKey[] = ['subjective', 'objective', 'assessment', 'plan', 'instructions']
+
 interface CodeOption {
   icd10: string
   label: string
   leaf: boolean
 }
 
-export function NoteAuthoring({
-  screenId,
+/** The note screen: the note editor in its ScreenFrame, as before the editor was shared (W17). */
+export function NoteAuthoring({ screenId, rail, railTitle = 'Suggestions', railBadge, bannerExtra, ...editor }: NoteAuthoringProps) {
+  return (
+    <NoteEditor
+      {...editor}
+      frame={({ chips, actions, actionBar, body }) => (
+        <ScreenFrame
+          screenId={screenId}
+          patient={editor.patient}
+          bannerExtra={bannerExtra}
+          chips={chips}
+          actions={actions}
+          rail={rail}
+          railTitle={railTitle}
+          railBadge={railBadge}
+          actionBar={actionBar}
+        >
+          {body}
+        </ScreenFrame>
+      )}
+    />
+  )
+}
+
+/** The note editor without a frame: its rules, state and dialogs, with the parts its host lays out. */
+export function NoteEditor({
   encounter: enc,
   patient: p,
   seeds,
@@ -107,17 +150,14 @@ export function NoteAuthoring({
   onDraftAll,
   onPrepareNote,
   headerActions,
-  rail,
-  railTitle = 'Suggestions',
-  railBadge,
   banner,
   noteTop,
   afterAssessment,
   extraGroups,
   onSigned,
   showCoding = true,
-  bannerExtra,
-}: NoteAuthoringProps) {
+  frame,
+}: NoteEditorProps) {
   const navigate = useNavigate()
   const may = useMayOpenPath()
   const me = useCurrentStaff()
@@ -264,6 +304,9 @@ export function NoteAuthoring({
     })
   }
 
+  /** W14: the sections of a template note that aren't SOAP or the patient instructions (empty for a SOAP note). */
+  const templateSeeds = seeds.filter((s) => !SOAP_AND_INSTRUCTIONS.includes(s.key))
+
   const section = (seed: NoteSectionSeed) => (
     <Section
       key={seed.key}
@@ -293,11 +336,8 @@ export function NoteAuthoring({
 
   return (
     <>
-      <ScreenFrame
-        screenId={screenId}
-        patient={p}
-        bannerExtra={bannerExtra}
-        chips={
+      {frame({
+        chips: (
           <>
             <PillTag tone={locked ? 'neu' : 'warn'} size="sm" icon={locked ? Lock : PenLine}>
               {record.status === 'signed' ? 'Signed' : record.status === 'cosign-pending' ? 'Co-sign pending' : 'Draft'}
@@ -310,8 +350,8 @@ export function NoteAuthoring({
               </PillTag>
             )}
           </>
-        }
-        actions={
+        ),
+        actions: (
           <>
             {/* One emphasised action: the scribe — an AI affordance, so absent with AI off (§1.5). */}
             {!locked && onDraftAll && aiActive && (
@@ -345,12 +385,8 @@ export function NoteAuthoring({
             )}
             {headerActions}
           </>
-        }
-        rail={rail}
-        railTitle={railTitle}
-        railBadge={railBadge}
-        actionBar={
-          locked ? (
+        ),
+        actionBar: locked ? (
             <>
               <span className="flex items-center gap-[8px] text-[13px] text-sh-text-2">
                 <Icon icon={Lock} size={14} />
@@ -422,9 +458,9 @@ export function NoteAuthoring({
                 </Pill>
               </div>
             </>
-          )
-        }
-      >
+          ),
+        body: (
+          <>
         {locked && (
           <LockedBanner
             by={`${record.signedBy ?? me.name}${record.coSignedBy ? `, co-signed by ${record.coSignedBy}` : ''}`}
@@ -461,14 +497,26 @@ export function NoteAuthoring({
 
         {noteTop}
 
+        {/* SHRI_HEALTH (W14): a note started from a template other than SOAP shows the template's sections, in its order. */}
+        {templateSeeds.length > 0 && (
+          <Card titleSize="sm" title="Visit note">
+            <div className="grid grid-cols-1 gap-[20px]">{templateSeeds.map(section)}</div>
+            {afterAssessment}
+          </Card>
+        )}
+
         {/* S · O · A · P, then the code. The order a note is spoken in. */}
-        <Card titleSize="sm" title="Subjective and objective">
-          <div className="grid grid-cols-1 gap-[20px] lg:grid-cols-2">{seeds.filter((s) => s.key === 'subjective' || s.key === 'objective').map(section)}</div>
-        </Card>
-        <Card titleSize="sm" title="Assessment and plan">
-          <div className="grid grid-cols-1 gap-[20px] lg:grid-cols-2">{seeds.filter((s) => s.key === 'assessment' || s.key === 'plan').map(section)}</div>
-          {afterAssessment}
-        </Card>
+        {templateSeeds.length === 0 && (
+          <>
+            <Card titleSize="sm" title="Subjective and objective">
+              <div className="grid grid-cols-1 gap-[20px] lg:grid-cols-2">{seeds.filter((s) => s.key === 'subjective' || s.key === 'objective').map(section)}</div>
+            </Card>
+            <Card titleSize="sm" title="Assessment and plan">
+              <div className="grid grid-cols-1 gap-[20px] lg:grid-cols-2">{seeds.filter((s) => s.key === 'assessment' || s.key === 'plan').map(section)}</div>
+              {afterAssessment}
+            </Card>
+          </>
+        )}
         {/* SHRI_HEALTH: the patient instructions (69730-0), with the API only: optional, printed on the after-visit summary. */}
         {seeds.some((s) => s.key === 'instructions') && (
           <Card titleSize="sm" title="Patient instructions">
@@ -594,7 +642,9 @@ export function NoteAuthoring({
             <p className="mt-[12px] text-[12px] text-sh-text-3">The original entry above is unchanged. A signed record is amended, never edited.</p>
           </Card>
         )}
-      </ScreenFrame>
+          </>
+        ),
+      })}
 
       <ConfirmDialog
         open={confirmSign}
@@ -711,6 +761,11 @@ function Section({
   }
 
   const field = (
+    <>
+    {/* SHRI_HEALTH (W14): e.g. "from the chart" on a section the server filled from the chart. */}
+    {seed.tag && (
+      <span className="mb-[6px] inline-flex rounded-full bg-sh-inner px-[10px] py-[2px] text-[12px] font-medium text-sh-text-2">{seed.tag}</span>
+    )}
     <VoiceField
       id={touchpointId}
       label={seed.label}
@@ -722,6 +777,7 @@ function Section({
       disabled={locked}
       placeholder={rejected ? `Draft rejected. Dictate or type the ${seed.label.toLowerCase()}…` : undefined}
     />
+    </>
   )
 
   if (!isScribe)

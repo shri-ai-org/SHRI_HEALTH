@@ -11,6 +11,7 @@
     ai           the Claude API key (from OpenBao)
     email        the partner worker's email: Brevo's key (OpenBao only), the team allowlist, Mailpit
     password_help  demo-only "Forgot password?" (D123) and its staff-realm service account
+    video        video visits on our own Jitsi (D134): host, issuer and the token key
 
 They combine into one Settings object with the same environment variable names, defaults and
 validation as before the split; `app.core.config` re-exports it, so imports don't change.
@@ -33,19 +34,20 @@ from app.core.settings.auth import AuthFields, AuthMode
 from app.core.settings.base import BaseFields, Environment
 from app.core.settings.email import OPENBAO_ONLY, EmailFields
 from app.core.settings.events import EventsFields
-from app.core.settings.files import OBJECT_STORE_FIELDS, FilesFields
+from app.core.settings.files import OBJECT_STORE_FIELDS, ORTHANC_FIELDS, FilesFields
 from app.core.settings.openbao import OpenBaoFields
 from app.core.settings.outbox import OutboxFields
 from app.core.settings.password_help import PasswordHelpFields
 from app.core.settings.portal import PortalFields
 from app.core.settings.public_form import PublicFormFields
+from app.core.settings.video import VideoFields
 
 __all__ = ["AuthMode", "Environment", "OpenBaoSource", "Settings", "get_settings"]
 
 
 class Settings(BaseFields, AuthFields, PortalFields, OpenBaoFields, PublicFormFields,
                OutboxFields, EventsFields, FilesFields, AiFields, EmailFields,
-               PasswordHelpFields):
+               PasswordHelpFields, VideoFields):
     model_config = SettingsConfigDict(env_file=None, extra="ignore", case_sensitive=False)
 
     @model_validator(mode="after")
@@ -111,6 +113,18 @@ class Settings(BaseFields, AuthFields, PortalFields, OpenBaoFields, PublicFormFi
         if missing and len(missing) < len(OBJECT_STORE_FIELDS):
             raise ValueError(f"The file store is not configured: set {', '.join(missing)}")
         return self
+
+    @model_validator(mode="after")
+    def _orthanc_complete(self) -> "Settings":
+        missing = self.missing(*ORTHANC_FIELDS)
+        if missing and len(missing) < len(ORTHANC_FIELDS):
+            raise ValueError(f"Orthanc is not configured: set {', '.join(missing)}")
+        return self
+
+    @property
+    def imaging_configured(self) -> bool:
+        """D132: without Orthanc, every imaging route answers 503 service-unavailable."""
+        return not self.missing(*ORTHANC_FIELDS)
 
     def missing(self, *fields: str) -> list[str]:
         """The environment variables of `fields` that are unset or empty, for startup errors

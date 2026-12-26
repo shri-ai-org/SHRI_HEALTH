@@ -35,4 +35,6 @@ export interface PreRegistrationAccept {
      * @maxLength 500
      */
   duplicateOverrideReason?: string;
+  /** The new patient's home facility (D138), as `PatientCreate.homeFacilityId`: one of the user's facilities (`404` otherwise, API_STANDARDS §12). Omitted: the user's only facility; a user with several facilities must send it (`422`). The screen pre-fills the user's current working facility. Ignored with `patientId`: a linked patient keeps their home facility. */
+  homeFacilityId?: Id;
 }

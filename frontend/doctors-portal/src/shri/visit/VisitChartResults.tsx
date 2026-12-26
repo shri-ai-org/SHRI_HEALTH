@@ -1,0 +1,58 @@
+/**
+ * W17 (#635), wiring B2a: the chart column's test results in the visit workspace. Each lab report is
+ * a row; pressing it opens the full report in the side panel, beside the visit, without leaving it
+ * (Vimal's spec, 7691606971). Read only, from shri-health/results.ts; every time is the clinic's.
+ */
+
+import { FlaskConical } from 'lucide-react'
+
+import type { Patient } from '@/data/kit'
+
+import { formatClinicDateTime } from '../../../shri-health/format'
+import { usePatientLabResults } from '../../../shri-health/results'
+import { LabReportCard } from '../record/ApiResults'
+import { EmptyState } from '../ui/EmptyState'
+import { Icon } from '../ui/primitives'
+
+import { useSidePanel } from './SidePanel'
+
+export function VisitChartResults({ patient, onOpened }: { patient: Patient; onOpened?: () => void }) {
+  const labs = usePatientLabResults(patient.id)
+  const panel = useSidePanel()
+  if (labs.denied) return <p className="text-[13px] text-sh-text-2">Your role can’t read test results.</p>
+  if (labs.items.length === 0) return <EmptyState compact icon={FlaskConical} why="No test results on file yet." />
+  return (
+    <section aria-label="Test results" className="flex flex-col gap-[8px]">
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">Test results</h3>
+      <ul className="flex flex-col gap-[8px]">
+        {labs.items.map((r) => {
+          const outside = r.analytes.filter((a) => a.outside).length
+          const at = r.collectedAt ?? r.issuedAt
+          return (
+            <li key={r.id}>
+              <button
+                type="button"
+                onClick={() => {
+                  panel.open({ title: r.name, content: <LabReportCard report={r} /> })
+                  onOpened?.()
+                }}
+                className="flex min-h-[44px] w-full flex-col gap-[2px] rounded-[14px] bg-sh-inner px-[12px] py-[8px] text-left hover:bg-sh-hover"
+              >
+                <span className="flex w-full items-center justify-between gap-[8px]">
+                  <span className="min-w-0 truncate text-[14px] font-semibold text-sh-text">{r.name}</span>
+                  {outside > 0 && (
+                    <span className="inline-flex shrink-0 items-center gap-[4px] text-[12px] font-semibold text-sh-warn-fg">
+                      <Icon icon={FlaskConical} size={13} />
+                      {outside} outside range
+                    </span>
+                  )}
+                </span>
+                <span className="text-[12px] tabular-nums text-sh-text-2">{at ? formatClinicDateTime(at) : 'date not recorded'}</span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}

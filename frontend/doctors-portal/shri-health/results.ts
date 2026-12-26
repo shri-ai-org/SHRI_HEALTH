@@ -136,7 +136,7 @@ function imagingReport(r: ImagingReport): ImagingReportRow {
 }
 
 /** Every page of one list (up to MAX_PAGES), or `denied` on 403 permission-denied. */
-async function allPages<A, T>(fetchPage: (cursor?: string) => Promise<{ status: number; data: unknown }>, map: (item: A) => T, what: string): Promise<ReadList<T>> {
+export async function allPages<A, T>(fetchPage: (cursor?: string) => Promise<{ status: number; data: unknown }>, map: (item: A) => T, what: string): Promise<ReadList<T>> {
   const items: T[] = []
   let cursor: string | undefined
   try {

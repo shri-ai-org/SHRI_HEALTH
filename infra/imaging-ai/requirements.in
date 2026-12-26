@@ -1,0 +1,7 @@
+# The models' top-level packages for the shri-imaging-ai image (D133). Ranges live here; exact
+# versions and hashes in requirements.lock, made by make_lock.py (releases at least 7 days old).
+totalsegmentator==2.18.0   # Apache-2.0: the cerebral_bleed task and its brain crop
+blast-ct==2.1.0            # Apache-2.0: the backup bleed model
+highdicom==0.29.1          # MIT: DICOM SEG output for the viewer overlay
+antspyx==0.6.1             # Apache-2.0: PyPeT's motion correction (the perfusion job; PyPeT itself is fetched as source)
+torch==2.15.0              # replaced by the CPU-only wheel in the lock (no CUDA packages)

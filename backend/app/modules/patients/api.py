@@ -74,10 +74,12 @@ async def search_patients(
 ) -> schemas.PatientSummaryList:
     service.check_search_criteria(body.criteria)
     offset = service.decode_cursor(body.cursor)
-    found = await repo.search(db, body.criteria, limit=body.limit + 1, offset=offset)
+    found, near = await service.search(db, repo, body.criteria, today=datetime.now(UTC).date(),
+                                       limit=body.limit, offset=offset)
     items, next_cursor = service.page(found, body.limit, offset)
     audit.patients(request, [i.id for i in items])  # x-audit patient "result"
-    return schemas.PatientSummaryList(items=items, next_cursor=next_cursor)
+    return schemas.PatientSummaryList(items=items, next_cursor=next_cursor,
+                                      close_matches=near or None)
 
 
 @router.post("/patients", operation_id="registerPatient", status_code=status.HTTP_201_CREATED,
@@ -90,7 +92,7 @@ async def register_patient(
     if body.duplicate_check == "override" and body.duplicate_override_reason:
         audit.detail(request, "create", body.duplicate_override_reason)  # the override's reason
     created = await service.register(
-        db, repo, store, body, today=datetime.now(UTC).date(),
+        db, repo, store, body, today=datetime.now(UTC).date(), facilities=user.facility_ids,
         name_patient=lambda patient_id: audit.patients(request, [patient_id]),
         write_consents=lambda patient_id: insurance.write_registration_consents(
             db, insurance_repo, store, patient_id, body.consents))

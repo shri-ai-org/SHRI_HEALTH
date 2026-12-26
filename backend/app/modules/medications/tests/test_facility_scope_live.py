@@ -1,7 +1,7 @@
 """The facility and clinic rules for the medications module's visit reads, through scheduling's
-sweep (facility_scope.py): a visit's prescriptions (gap 82) are the visit's facility's, and
-another clinic's are 404. The module's other operations have their own live tests; rows join
-this table as their reads are swept. Synthetic data only."""
+sweep (facility_scope.py): a visit's prescriptions (gap 82) are read from any facility of the
+clinic (D138 (2)), and another clinic's are 404. The module's other operations have their own
+live tests; rows join this table as their reads are swept. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ def test_a_visits_prescriptions_follow_the_facility_and_clinic_rules(
     url = f"{API}/encounters/{rx.encounter}/prescriptions"
     outcomes = sweep(client, practice, [
         Row("listEncounterPrescriptions", "md", "GET", url, 200, shown=(draft,)),
-        Row("listEncounterPrescriptions", "md-a2", "GET", url, 404, hidden=(draft,),
-            note="a visit at A1, read from A2"),
+        Row("listEncounterPrescriptions", "md-a2", "GET", url, 200, shown=(draft,),
+            note="a visit at A1, read from A2: the whole chart (D138 (2))"),
         Row("listEncounterPrescriptions", "md-b", "GET", url, 404, hidden=(draft,)),
     ])
     assert not failures(outcomes), report(failures(outcomes))

@@ -264,12 +264,15 @@ def test_moving_a_referral_refuses(client: Any, practice: Practice, visit: str) 
     missing = client("md").post(f"{API}/referrals/{rid}/status", json={"status": "scheduled"},
                                 headers={"If-Match": '"1"'})
     assert missing.status_code == 400 and missing.json()["code"] == "idempotency-key-missing"
-    # A referral made in a visit at a facility that is not the user's: not found, not listed.
+    # A referral made in a visit at a facility that is not the user's: not moved (writes stay
+    # with the user's facilities, D138 (2a)) and not on their sent list across patients, but
+    # shown in the patient's own list (the whole chart, D138 (2)).
     _sql(practice, "UPDATE clinical.encounter SET ext_facility_id = :f WHERE id = :e",
          f=practice.other_facility, e=visit)
     assert _move(client, rid, "scheduled").status_code == 404
     assert _list(client).json()["items"] == []
-    assert _list(client, patientId=str(practice.patients["kaia"])).json()["items"] == []
+    assert [i["id"] for i in _list(client, patientId=str(practice.patients["kaia"])).json()[
+        "items"]] == [rid]
     # None of the refusals changed it.
     assert _sql(practice, "SELECT status FROM clinical.service_request WHERE id = :r",
                 r=rid)[0][0] == "active"

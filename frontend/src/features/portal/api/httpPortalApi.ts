@@ -2,9 +2,11 @@ import { API_BASE } from '../../../api/client'
 import {
   bookPortalAppointment,
   cancelPortalAppointment,
+  createPortalMessage,
   enrollInPortal,
   getPortalAllergy,
   getPortalAppointment,
+  getPortalMessageThread,
   getPortalProblem,
   getPortalProfile,
   getPortalSession,
@@ -17,14 +19,17 @@ import {
   listPortalBookingProviders,
   listPortalBookingSlots,
   listPortalLabResults,
+  listPortalMessageThreads,
   listPortalMedications,
   listPortalProblems,
   listPortalVisitSummaries,
   listPortalVitals,
   refreshPortalSession,
+  replyToPortalMessageThread,
   requestPortalChange,
   reschedulePortalAppointment,
   signInToPortalForDemo,
+  joinMyVideoVisit,
   signOutOfPortal,
 } from '../../../api/generated/endpoints/portal/portal'
 import { allPages } from '../../scheduling/reference'
@@ -78,6 +83,7 @@ export function createHttpPortalApi(later: PortalLaterApi): PortalApi {
     listAppointments: (when) => allPages((cursor) => ok(listPortalAppointments({ ...page(cursor), ...(when ? { when } : {}) }), 200)),
     getAppointment: (id) => ok(getPortalAppointment(id), 200),
     cancelAppointment: (id, reasonText) => ok(cancelPortalAppointment(id, { reasonText }), 200),
+    joinMyVideoVisit: (id) => ok(joinMyVideoVisit(id), 200),
     listBookingFacilities: () => allPages((cursor) => ok(listPortalBookingFacilities(page(cursor)), 200)),
     listBookingAppointmentTypes: (facilityId) => allPages((cursor) => ok(listPortalBookingAppointmentTypes({ facilityId, ...page(cursor) }), 200)),
     listBookingProviders: (facilityId, appointmentTypeId) =>
@@ -98,6 +104,11 @@ export function createHttpPortalApi(later: PortalLaterApi): PortalApi {
 
     listMedications: () => allPages((cursor) => ok(listPortalMedications(page(cursor)), 200)),
     listLabResults: () => allPages((cursor) => ok(listPortalLabResults(page(cursor)), 200)),
+
+    listMessageThreads: () => allPages((cursor) => ok(listPortalMessageThreads(page(cursor)), 200)),
+    getMessageThread: (id) => ok(getPortalMessageThread(id), 200),
+    createMessage: (input, idempotencyKey) => ok(createPortalMessage(input, { 'Idempotency-Key': idempotencyKey }), 201),
+    replyToMessageThread: (id, body, idempotencyKey) => ok(replyToPortalMessageThread(id, { body }, { 'Idempotency-Key': idempotencyKey }), 200),
   }
   return { ...later, ...contract }
 }

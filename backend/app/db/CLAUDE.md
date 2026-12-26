@@ -57,17 +57,21 @@ schema changes, never for serving a request.
 |---|---|---|
 | `shri_app` | the API | `clinical` + `admin` read/write per table (see `tools/gen_db_rules.py`'s classification); `audit.audit_event` select+insert, never update or delete (0004), `audit.break_glass_access` select+insert; inbox replies only through `EXECUTE` on `admin.inbox_reply` and `admin.inbox_replies`, with no privilege on `work_item_reply` (`gen_db_rules.DEFINER_ONLY`, 0039) |
 | `shri_fhir_reader` | `/fhir` (read-only, machine-token access) | `clinical` schema, `SELECT` only; `audit.audit_event` `INSERT` only (migration 0003); `USAGE` on `admin` and `EXECUTE` on `admin.lookup_fhir_client(token_hash)` only, no admin table (0041, #554) |
-| `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Since #498 (migration 0036), also `SELECT` on `admin.compendium_test`, `admin.lab_provider` and `clinical.annotation`, for the LabOrder it builds at send time; on `clinical.annotation` the RESTRICTIVE policy `integration_order_notes_only` limits it to the notes on orders (`service_request_id IS NOT NULL`), and every table keeps its clinic's `tenant_isolation`. Replies are filed as `shri_app`, by the inbound handlers |
+| `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Since #498 (migration 0036), also `SELECT` on `admin.compendium_test`, `admin.lab_provider` and `clinical.annotation`, for the LabOrder it builds at send time; on `clinical.annotation` the RESTRICTIVE policy `integration_order_notes_only` limits it to the notes on orders (`service_request_id IS NOT NULL`), and every table keeps its clinic's `tenant_isolation`. Since 0055, `EXECUTE` on `admin.prepare_portal_invitation_email(uuid, text)` (D124), with no privilege on the invitation itself. Replies are filed as `shri_app`, by the inbound handlers |
 | `shri_reporting` | approved reports | nothing yet — no reporting views exist; grants come when they do |
 | `shri_migrator` | migrations only, and the development and test seed (`app.db.seed`; on staging only with `SEED_ALLOW_STAGING=1`, the synthetic-only test server, #187); never production onboarding, which needs its own design | owns all three schemas |
-| `shri_maintenance` | the scheduled purges only (D23) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005) and the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014); no table privileges |
+| `shri_maintenance` | the scheduled purges only (D23) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005), the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014), the export purge's `admin.list_expired_exports(integer)` and `admin.delete_expired_exports(uuid[])` (0053), and the demo servers' `admin.purge_demo_pre_registrations()` (0054); no table privileges |
 | `shri_public` | the public pre-registration form (D96), the only write without a sign-in | `USAGE` on `admin` and `EXECUTE` on `admin.submit_pre_registration()`; no table privileges (0009) |
-| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply` |
+| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply`; "My records" only through `EXECUTE` on `admin.portal_clinic()` and `admin.portal_record_export(...)` (0053), no privilege on `binary_object` or `portal_record_export` |
 
 `shri_app`, `shri_integration` and `shri_fhir_reader` also have `USAGE` (never `CREATE`) on
 schema `public`, where the rule functions that every trigger calls live (migration 0003). The
 database image revokes all access to `public` from PUBLIC, so without it no write could fire
-its triggers.
+its triggers. `public.shri_qualified_table(text)` (0051) is the one rule function not left to
+PUBLIC: only `shri_app`, `shri_integration` and `shri_portal` (and its owner, `shri_migrator`)
+may execute it, exactly the roles that write a table whose touch or frozen-child trigger calls
+it. A grant of writes on such a table to another role needs `EXECUTE` too, in the same
+migration; `tests/test_search_path_pin.py` fails until the two sets match.
 
 Role **creation** happens outside this package: locally/CI via
 `infra/compose/postgres/initdb/10-service-roles.sh` (Thulasi); on RDS, by the master role plus
@@ -113,7 +117,13 @@ No identifier other than the MR from `admin.next_mrn()` may use the practice's M
 (`InvalidInput`), so a value the counter hasn't reached yet can't block a registration.
 
 `create_consent` makes the patient's earlier active consent of the same kind `inactive` in the
-same transaction, so the latest one of a kind is the one in force.
+same transaction, so the latest one of a kind is the one in force. A `procedure` consent
+(#635 W9, migration 0046) is the exception: each planned procedure has its own, so a second one
+never ends the first. An `ambient-recording` consent may name the visit it covers
+(`ConsentIn.encounter_id`, `consent.ext_encounter_id`, a same-patient key, migration 0050; no
+other kind names one, `InvalidInput` at `encounterId`), and a recording
+(`admin.audio_recording`) is refused when its consent is a withdrawal (provision `deny`) or
+covers another visit (`shri_audio_consent_check`); a consent with no visit covers any.
 
 Every resource row a helper writes records `created_by_user_id` (a new row) and
 `updated_by_user_id` from `app.current_user_id`. Times the helpers set themselves (Provenance
@@ -123,7 +133,7 @@ transaction's time, which `meta_last_updated` also uses.
 `coverage_entered_in_error` writes its Provenance (agent: the current user's practitioner, or
 their name). `create_consent` sets the FHIR scope and category from the kind, one fixed set
 per kind (agreed on #88; the caller passes no categories): `treatment`, `telehealth` and
-`financial` are scope `treatment` with LOINC `59284-0` only; `privacy-notice` is
+`financial` (and `procedure`) are scope `treatment` with LOINC `59284-0` only; `privacy-notice` is
 `patient-privacy` with `npp` and LOINC `57016-8`; `information-sharing` is `patient-privacy`
 with LOINC `64292-6` and ActCode `IDSCL`; `ambient-recording` is `patient-privacy` with ActCode
 `ICOL`; `research` is `research` with `research`.
@@ -136,6 +146,27 @@ The visit helpers (batch 2), on the same rules:
   value and UCUM unit as entered (D69), blood pressure as two components; at most one per type,
   never in the future; `vital_entered_in_error` sets its status and writes the Provenance, as
   `allergy_entered_in_error` does;
+- `record_assessment(db, patient_id, encounter_id, total, items, *, effective_at, verified)`
+  (NIHSS and GCS, #635 W8; `verified` has no default, so a caller never saves an MA's entry as
+  verified by leaving it out): one Observation at the visit, category `survey` (never
+  `vital-signs`), the total's LOINC code with its score as the quantity in UCUM `{score}`, and
+  each item (`ScoreIn`: LOINC code, name, whole-number score) as a component, in the order
+  given. It refuses a score below 0 or not a whole number, an item twice, items that don't add
+  up to the total, a future time and a merged patient; the codes and ranges are the service's
+  check (the contract's `FlowsheetItem`). An item may instead be untested (`ScoreIn`'s
+  `not_testable`, #668): no score, stored as the component's data-absent-reason `not-performed`
+  with the contract's reason as its text; the total is then the sum of the scored items.
+  **Pending and verified (#670):** verified (an RN's, MD's or APP's entry) it is `final`, with the
+  current user and time in `verified_by_user_id` and `verified_at`; `verified=False` (an MA's) is
+  `preliminary` until `verify_assessment(db, entry_id, *, if_version)` makes it `final` with who
+  and when (`InvalidTransition` with its status otherwise). `correct_assessment(db, entry_id,
+  reason, total, items, *, effective_at, if_version, verified)` marks the wrong one, pending
+  or final, entered in error (NULLIFY Provenance: reason, who, when) and records the right one at
+  the same visit, in one transaction; the right one names the wrong one in FHIR's
+  `observation-replaces` extension, written when it is created (the final-result guard refuses
+  it later), and `fhir_store.replaced_entry_id(observation)` reads it back (the contract's
+  `correctsEntryId`); who may correct whose is the service's check;
+  `vital_entered_in_error` alone marks one entered in error;
 - `create_allergy`, `update_allergy`, `allergy_entered_in_error`: reactions with their
   manifestations, and a note;
 - `add_encounter_diagnosis` and `remove_encounter_diagnosis`: a Condition (category
@@ -241,7 +272,13 @@ author, `cosignStatus` is `pending`), `add_note_addendum` (a new signed Composit
 `appends`; the note becomes `amended`, and a `returned` note `pending` again), `cosign_note`
 and `return_note_to_author` (the named co-signer only, while `pending`: a professional attester
 and its Provenance, `cosigned`; or `returned` with the comment, the note still signed and
-frozen) and `note_entered_in_error`. A section's text is stored escaped in one XHTML div;
+frozen) and `note_entered_in_error`. A procedure note's details (#635 W9, migration 0046) are
+`NoteChanges.procedure_details`, a whole value (a dict replaces what's there, `None` clears it,
+`UNSET` leaves it alone; the encounters service checks its shape and merges), stored in
+`composition.ext_procedure_details` (one JSON object): every version keeps its own in the
+history (`snapshot -> 'ext_procedure_details'`), the signature covers them only when present
+(so every note signed before keeps its digest), and they are frozen once signed like the rest
+of the note. A section's text is stored escaped in one XHTML div;
 `fhir_store.section_text()` reads it back. Signatures carry the SHA-256 of the signed content
 (`_digest`: canonical JSON) in the attester and the Provenance signature.
 
@@ -340,6 +377,22 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   industry,tribal_affiliation}_{system,code,display,text}`, one contract `CodedValue` each. A code
   needs its system, a registered code system (`code_system.uri`); text alone is fine. They are
   not served on `/fhir` yet.
+- **Home facility (D138 (1a), #704, migration 0047):** `patient.ext_home_facility_id`, the
+  contract's `homeFacilityId`: the facility the patient was registered at, an active facility
+  of the patient's own clinic (a clinic-carrying key). `create_patient` takes it as
+  `PatientIn.home_facility_id` and refuses another clinic's, a closed or an unknown facility
+  (`InvalidInput` at `homeFacilityId`); which facility is the registration service's rule.
+  **The lock (migration 0049):** once set, it never changes directly (`shri_home_facility_guard`,
+  P0001 `patient_home_facility_locked`); the one way to move a patient is
+  `fhir_store.move_home_facility(db, patient_id, facility_id, reason, *, if_version)`, which
+  calls `admin.move_patient_home_facility()` (SECURITY DEFINER, `shri_app` only: the request's
+  clinic and active staff user, another active facility of that clinic, a reason of 1 to 500
+  characters) and writes the Provenance with the reason. Each move is an
+  `admin.patient_home_facility_move` row (who, from, to, when, why), insert-only, read-only for
+  `shri_app`. Who may move a patient is the caller's rule. 0047 backfilled every existing patient, clinic by
+  clinic: the facility of the earliest visit or appointment (not entered-in-error, with a
+  facility), else the clinic's busiest active facility, then the first created. Core's D138
+  check (`CHART_ACCESS_BY_FACILITY`) reads it; the demo seed sets `FACILITY_A` for every patient.
 - **Employer (D38):** one `admin.employer` row per patient or related person. Clearing it
   (`employer: null`) deletes the row. Any change to it touches its patient or related person,
   so the ETag changes.
@@ -366,12 +419,17 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
 - **Files (API_STANDARDS §15, migration 0012):** `admin.binary_object.purpose` is the contract's
   `FilePurpose`, and `state` its file state: `pending-upload` → `quarantined` → `clean` or
   `rejected`. Only a clean file is attached or downloaded. An uploaded file is clean only after a
-  clean scan; a receipt, after-visit summary or imaging file, made by the server, is clean from
-  the start. An `imaging` file (0023) is an image on one of the demo seed's imaging reports (D131:
+  clean scan; a receipt, after-visit summary, imaging file or export, made by the server, is
+  clean from the start (an `export`, 0053, is a patient's "My records" file; see below). An
+  `imaging` file (0023) is an image on one of the demo seed's imaging reports (D131:
   real, de-identified images from open archives, never in the repository), its bytes checked
-  against the manifest in `SEED_IMAGES_DIR` (`seed/images.py`); it is never scanned, so no upload may name
-  that purpose, and it is attached through `diagnostic_report_presented_form` and read with
-  `results:read`.
+  against the manifest in `SEED_IMAGES_DIR` (`seed/images.py`: at most 512 KiB each, the orders
+  API's limit; an optional `studyDate` picks one of a patient's reports with the same code); it
+  is never scanned, so no upload may name that purpose, and it is attached through
+  `diagnostic_report_presented_form` and read with `results:read`. A `dicom-import` file (0045,
+  D132) is one uploaded DICOM file an imaging study's import reads (`application/dicom`, up to
+  100 MiB, the virus scanner's limit, #683): scanned like any upload, linked to its study through
+  `imaging_study_source_file`, and never given a download link.
   `wrapped_data_key` is the file's data key as core wraps it, kept only once the file is
   clean, and every clean file has one: its stored bytes are AES-256-GCM ciphertext
   (`app.modules.files.crypto`), and `size_bytes` and `sha256` are the plaintext's. An upload's row is written `pending-upload` in bucket `quarantine` with the declared
@@ -386,6 +444,15 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
     admin.delete_unusable_files(:ids)`, which deletes only rows still unusable and old and
     skips a row another table still references; the job deletes those rows' objects before it
     commits. The 24 hours are fixed in the functions. Every update of a file sets `updated_at`.
+  - **Exports (migration 0053):** a patient's "My records" file, purpose `export`, written only
+    by `admin.portal_record_export()` (below) with `retention_until` 24 hours after its expiry,
+    and one `admin.portal_record_export` row (clinic, patient, file, `format` `pdf` or
+    `fhir-r4`, `expires_at` 15 minutes after `created_at`; no service role has any privilege
+    on it, `gen_db_rules.DEFINER_ONLY`). The same job then calls `SELECT * FROM
+    admin.list_expired_exports(:limit)` and `SELECT id FROM admin.delete_expired_exports(:ids)`
+    as `shri_maintenance`: exports 24 hours past their expiry go, export row and file row
+    together (or neither) and then the object; never a file of another purpose. Narrow
+    policies TO `shri_migrator` (`migrator_export_purge*`) give the two functions that reach.
 - **Idempotency-Key for portal writes (migration 0020):** `admin.idempotency_record` names
   exactly one owner, a staff `user_id` or, for the patient portal's writes, the session's
   `patient_id` (`ck_idempotency_record_one_owner`; the patient keeps the clinic-carrying key).
@@ -408,6 +475,14 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   is 30 days after `created_at` while pending, or after `decided_at` once rejected, and absent
   once accepted. The practice's link is `tenant.pre_registration_code` and
   `pre_registration_enabled`.
+  **On demo servers only (D96, amended 23 Dec; migration 0054):** `SELECT
+  admin.purge_demo_pre_registrations()` as `shri_maintenance` (the hourly job, only with
+  `SHRI_DEMO=true`) deletes every request older than 7 days, accepted ones included, and
+  returns the count. It acts only in the demo seed's clinic (`CLINIC_A`, as 0027) and only while
+  that clinic's `demo.pre_registration_retention_days` setting is `7`; anywhere else it deletes
+  nothing. Only `shri_migrator` (the demo seed) may write that setting
+  (`shri_demo_setting_guard`, P0001 `demo_setting_reserved`), so no practice setting or API
+  request can turn it on. 0009's 30-day rule for every clinic is unchanged.
 - **Follow-up requests (D98, A52, migration 0010):** `clinical.encounter_follow_up`, one per
   visit, a child of the encounter: every change moves the encounter's version, so decline's
   `If-Match` is the encounter's ETag, and the encounter's history keeps each state. /fhir never
@@ -429,6 +504,21 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
       the fifth revokes the invitation.
   - **Invitations:** the code is stored only as its HMAC, and a patient has at most one open
     invitation: revoke the old one before issuing a new one, in the same transaction.
+  - **By email (D124, migration 0055, provisional number):** at issue the API also writes
+    `sent_to_hash` (the address's keyed hash, core's `portal_invitation_secret`) and
+    `sent_to_masked` (`j***@e***.com`, never the address), both or neither, and neither
+    changes afterwards. `SELECT admin.patient_contact_email(:patient_id)` (shri_app, its own
+    row security) gives the chart's email by rank, skipping `old` and ended ones, or NULL. The
+    partner worker calls `SELECT * FROM admin.prepare_portal_invitation_email(:invitation_id,
+    :token_hmac)` as `shri_integration` (its only privilege on these tables): for an unused
+    invitation it sets `email_token_hmac` (the link's keyed hash, unique) and
+    `email_prepared_at`, and returns `address` (the chart's email now), `address_masked`,
+    `clinic_name` and `expires_at`; a used, revoked, expired or unknown one gives no row. A
+    retry replaces the hash (the old link stops working) and writes a `system` audit row with
+    the prepare count, never the token, hash or address. shri_app may write every column but
+    those two, which change only while the invitation is unused, the time only forward (P0001
+    `portal_invitation_email_unused`, `portal_invitation_email_prepared_forward`).
+    `redeem_portal_invitation` takes the code's HMAC or the link's, with the same five tries.
   - **The demo server's sign-in (migration 0027, `SHRI_DEMO` only; real sign-in after the
     demo):** `SELECT * FROM admin.demo_portal_patient(:phone_digits, :birth_date)` as
     `shri_app`, with no clinic set, gives `(tenant_id, patient_id)` only in the demo seed's
@@ -469,8 +559,16 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
     one file's storage fields (`id, bucket, storage_key, wrapped_data_key, size_bytes, sha256,
     content_type, purpose, document_reference_id`) only for a clean `after-visit-summary` file
     on a current, non-draft, non-PSY document of the session patient with no active hold;
-    otherwise no row, the same 404 either way. shri_portal has no privilege on
-    `admin.binary_object` itself.
+    otherwise no row, the same 404 either way. Since 0053 it also gives a clean `export` file of
+    the session patient whose `portal_record_export` row has not expired
+    (`document_reference_id` NULL). shri_portal has no privilege on `admin.binary_object` itself.
+  - **"My records" (migration 0053):** `SELECT name, timezone FROM admin.portal_clinic()` gives
+    the session clinic's name and zone (for the PDF's header). `SELECT
+    admin.portal_record_export(:file_id, :format, :storage_key, :wrapped_data_key,
+    :size_bytes, :sha256)` records the export the API has just sealed and stored under
+    `<clinic>/<file>` and returns its `expires_at`. `P0002` no session patient; `P0001`
+    `portal_record_export_format`, `portal_record_export_file` (another key, no wrapped key,
+    or not 1 byte to 10 MiB) or `portal_record_export_rate_limited` (more than 10 in an hour).
   - **Where a prescription went (migration 0026):** `SELECT * FROM
     admin.portal_prescription_transmissions()` gives `medication_request_id`, `pharmacy_name`
     and `transmission_status` for each signed prescription of the session patient (never a
@@ -507,6 +605,43 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
 - **Change requests (D91):** `admin.portal_change_request`. The patient inserts it pending; the
   front desk sets `status`, `decided_at`, `decided_by_user_id` and `decision_note`. What was
   asked never changes, and a decided request is final.
+- **Neuro checks (#635 W8, contract #668, migration 0043):** a visit's neuro
+  checks are a signed ServiceRequest of the visit with `ext_repeat_minutes` (15, 20, 30 or 60;
+  NULL on every other order). The guard freezes it once signed, so a change of interval revokes
+  the order (`ext_cancel_reason`, e.g. "Interval changed to 15 minutes") and signs a new one: the
+  orders are the contract's history (`orderedBy`/`orderedAt` from the signer and signing time;
+  `endedAt`/`endedBy`/`endReason` from the revoking change). Stopping revokes the current one with
+  the reason. `app.db.neuro_checks.neuro_check_due(db, encounter_id)` returns the active order's
+  interval, when it was signed, the last check (the latest NIHSS or GCS total of the visit, pending
+  or verified)
+  and `next_due_at` (the last check plus the interval, at once with none, never before the order)
+  and `overdue_at` (10 minutes later), or None; `waiting`, `late` or `overdue` is the service's.
+- **Deterioration warnings (#635 W8, contract #670, migration 0043):** a DetectedIssue,
+  deterministic, severity high, from the platform rule `nihss-rise` or `gcs-fall`
+  (`PLATFORM_CDS_RULES`), implicating two scores of one visit: the best total before it and the
+  one that raised it. The encounters service decides when a rule holds (D99); `app.db.neuro_warnings`
+  only stores it: `raise_neuro_warning(db, rule, best_id, latest_id, detail)`,
+  `acknowledge_neuro_warning(db, warning_id)` (a mitigation by the current user's practitioner,
+  once, no reason asked: `action_text` "Acknowledged"), `withdraw_neuro_warning(db, warning_id)`
+  (status `cancelled`: who and when are that version's `updated_by_user_id` and
+  `meta_last_updated`; it stays in the list) and `neuro_warnings(db, encounter_id)` (newest first,
+  withdrawn ones included). A withdrawn warning can't be acknowledged.
+- **Order sets and batches (D135, #640 W2, migration 0044):** an `admin.order_set_item` orders
+  one thing by `kind`: `laboratory` or `imaging` (`compendium_test_id`, the contract's
+  `testId`, or a coded order), `referral` (`referral_specialty`, the contract's `specialty`) or
+  `nurse-communication` (`instruction`); `default_priority`, `default_reason` and
+  `selected_by_default` are the contract's. Applying a set writes one `admin.order_batch`
+  (`draft`) and, for each chosen item, its draft ServiceRequest and an
+  `admin.order_batch_order` row naming the order and the item, in one transaction. A
+  ServiceRequest is in at most one batch; an order joins only a draft batch, of the batch's
+  patient and visit, from an item of the batch's own set (`shri_order_batch_order_guard`), and
+  the batch's orders are insert-only. Signing sets `status` `signed`, `signed_at` and
+  `signed_by_user_id` in one update (all three or none); `entered-in-error` needs
+  `status_reason`. Either is final (`order_batch_final`), and the set, patient, visit and
+  `created_at` never change. `version` is the ETag for signing's `If-Match`, bumped by the
+  database (A41). shri_app may update only the status, signer and reason; nothing is deleted;
+  no other role reads either table. A nurse communication's inbox item is `item_type`
+  `nurse-communication`.
 - **To-do notes (D128, migration 0037):** `admin.todo_note`, one user's own notes. Besides the
   clinic policy, a RESTRICTIVE policy `owner_only` for shri_app (`gen_db_rules.OWNER_ONLY`)
   shows and lets it write only rows whose `user_id` is `app.current_user_id`: no other user,
@@ -514,6 +649,52 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   insert and update, never delete; no other role has any privilege. `done_at` is set exactly
   while `done` (`ck_todo_note_done_has_time`); the owner and `created_at` never change; `version`
   is the ETag, bumped by the database (A41). The contract's `dueDate` is `due_date`.
+- **Imaging studies (D132, #629/#630, migration 0042, provisional number):**
+  `clinical.imaging_study`, a FHIR ImagingStudy (versioned, with its history) for a DICOM study
+  imported into Orthanc: the patient and the facility it was imported at, `status` (`available`,
+  then only `entered-in-error`, final), `store_study_instance_uid` (Orthanc's, unique
+  everywhere) and `original_study_instance_uid` (the files', unique per clinic among live
+  studies: a partial unique index), `modalities` (upper-case DICOM codes), `description`,
+  `started`, the series and instance counts, `diagnostic_report_id` (the same patient's imaging
+  report, a same-patient key), `imported_by_user_id`, `imported_at`, `mismatch_reason` and
+  `attribution` (D131). `clinical.imaging_study_source_file` links the uploaded files an import
+  read, insert-only. shri_app: SELECT and INSERT, and UPDATE of the status and version columns
+  only; never DELETE; shri_portal nothing (staff only); /fhir with 0006's restricted-chart
+  policy. `shri_imaging_study_guard` keeps every other column as the import wrote it. The
+  helpers are `app.db.imaging_studies`: `create_imaging_study(db, ImagingStudyIn)` (CREATE
+  Provenance; `DuplicateImagingStudy(existing_id)` for a live original UID, the contract's
+  `409 duplicate-study`; `InvalidInput` naming the field) and
+  `imaging_study_entered_in_error(db, id, reason, if_version=)` (NULLIFY Provenance). Neither
+  reads Orthanc or the files' bytes: the imaging service does, before calling.
+- **Stroke CT analyses (D133, #647 W7, migration 0045, provisional number):**
+  `admin.imaging_analysis`, one `bleed` or `perfusion` analysis of an imaging study (0042) and
+  that study's patient (a same-patient key). The contract's `requestedAt` is `created_at` and
+  `requestedBy` `requested_by_user_id`; `model` is `model_name`, `model_version` and
+  `model_license`; `findings` are `bleed_volume_ml` (bleed) or `core_volume_ml` and
+  `at_risk_volume_ml` (perfusion), only once `succeeded`; `failureReason` is `failure_reason`,
+  only once `failed`; `completedAt` is set exactly when finished. The `researchUseNotice` is the
+  contract's fixed text, not stored. Status moves forward only (queued, running, succeeded or
+  failed); a finished analysis keeps its result, and `acknowledged_at` and
+  `acknowledged_by_user_id` are recorded once, on a result (`shri_imaging_analysis_guard`). The
+  study, patient, kind and requester never change. shri_app: SELECT, INSERT, and UPDATE of the
+  status, result and acknowledgement columns; never DELETE; no other role. `operation_id` is the
+  202's operation, a plain reference with no foreign key, so the 7-day operation purge never
+  touches the analysis; the study's facility (`imaging_study.facility_id`) is read through the
+  study. `admin.imaging_analysis_precomputed` holds a result computed ahead of time per study and
+  kind (D133), loaded by the seed and read-only for shri_app; "Run" makes an ordinary analysis
+  from it, marked `precomputed`. `imaging-analysis` is an AI feature (its switch, per
+  role, D125).
+- **Video visits (D134, #635 W1, migration 0048):** `admin.video_visit`, one per telehealth
+  appointment (unique), with its visit (`encounter_id`) and patient by same-patient keys, the
+  Jitsi `room_name` (random: exactly 32 lowercase hex characters, a CHECK, so it can never hold
+  a name; unique), `status` (`waiting`, `in-progress`, `ended`), `started_at` and
+  `started_by_user_id`, `patient_joined_at`, and `ended_at` with `ended_by_user_id` (NULL when no
+  staff user ended it). In `admin`, not `clinical`, so /fhir never reads it. Forward only, the
+  join recorded once, ended final (`shri_video_visit_guard`); the visit, room, start and starter
+  never change. shri_app: SELECT, INSERT and UPDATE of the status, join and end; never DELETE.
+  shri_portal: SELECT of the session patient's own visits (never who started or ended one) and
+  UPDATE of `status` and `patient_joined_at` while the visit is open (`portal_own_update`),
+  for joinMyVideoVisit. `version` is the ETag, bumped by the database (A41).
 - **Online booking (A50 (3)):** `admin.online_booking_setting`, one per practice, `version` the
   ETag, holds the window, the notice and the cancel and reschedule cut-offs.
   `admin.online_bookable_type` holds the visit types bookable at each facility; delete a row to
@@ -687,10 +868,12 @@ rerun, for a full-size table).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 519` runs, as the master user, read-only, the
-  six database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
+- `python -m app.db.tools.server_check --patients 522` runs, as the master user, read-only, the
+  database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
-  bypassing row security or a superuser, and the patient count. Each prints PASS or FAIL, and the exit status is 1 if any fails. The URL is
+  bypassing row security or a superuser, only `shri_migrator` able to create in our four
+  schemas, every trigger and definer function pinned to `pg_catalog, pg_temp` (0051), and the
+  patient count. Each prints PASS or FAIL, and the exit status is 1 if any fails. The URL is
   `SERVER_CHECK_DATABASE_URL`, never printed. A laptop built with another pgvector fails that
   line by design.
 - `backup_db.sh [-U <user>] <database> <dir>`: `pg_dump -Fc` as the master user, checked with
@@ -751,7 +934,7 @@ stays, as the test's only allowed overlap.
 | 30 | `C_PAYOR` (demo) | coverage payor | main (demo layer) |
 | 31 | `C_MEMBER` (demo) | coverage member ID | main (demo layer) |
 | 32 | `C_GROUP` (demo) | coverage group class | main (demo layer) |
-| 33 | `APPOINTMENT` (demo) | demo-day appointment | main (demo layer) |
+| 33 | `APPOINTMENT` (demo) | demo-day appointment (`n` = the patient); its copies on the 13 working days after, no weekend, 25 Dec or 1 Jan (`n` = YYYYMMDD * 100 + the patient, `demo.book_window`) | main (demo layer) |
 | 34 | `A_PATIENT` (demo) | its patient participant | main (demo layer) |
 | 35 | `A_PROVIDER` (demo) | its provider participant | main (demo layer) |
 | 36 | `P_PHARMACY` (demo) | patient's preferred pharmacy | main (demo layer) |
@@ -784,6 +967,9 @@ stays, as the test's only allowed overlap.
 | 63 | `LAB_ORDER` (results) | a history study's order (ServiceRequest) | the labs and reports seed |
 | 64 | `LAB_REPORT` (results) | its report (DiagnosticReport) | the labs and reports seed |
 | 65 | `RESULT_ORG` (results) | the lab and the radiology group | the labs and reports seed |
+| 66 | `MESSAGE_THREAD` (messages) | Linda's secure-message thread (`patient-message` work item) | the secure messaging demo data |
+| 67 | `MESSAGE_EVENT` (messages) | its `created` work item event | the secure messaging demo data |
+| 68 | `MESSAGE_REPLY` (messages) | its message (`work_item_reply`), n = thread * 10 + message | the secure messaging demo data |
 | 69 | `LAB_ENDPOINT` (demo) | the demo clinic's lab connection | #507 |
 | 70 | `LAB_PROVIDER` (demo) | the simulated lab provider | #507 |
 | 71 | `COMPENDIUM_TEST` (demo) | its compendium tests | #507 |
@@ -799,13 +985,42 @@ stays, as the test's only allowed overlap.
 | 81 | `WORK_ITEM` (cohort) | demo.doctor's seeded inbox item (unsigned note, result to review) | demo data pack 2 |
 | 82 | `RX_FILL` (cohort) | Robert Miller's metformin fill (RxFill) | demo data pack 2 |
 | 83 | `NOTIFICATION_ENDPOINT` (demo) | the demo clinic's email connection (notification, test) | #592 |
+| 88 | `CASE_STUDY` (cases) | a DICOM case's imaging study (`n` = the case) | Lorraine's CT |
+| 89 | `CASE_FILE` (cases) | its source files (`n` = case * 10000 + the file's place) | Lorraine's CT |
+| 90 | `CASE_PRECOMPUTED` (cases) | its precomputed results (`n` = case * 10 + the result) | Lorraine's CT |
+| 91 | `TODAY_STEP` (visit_today) | Robert Miller's visit step today (`n` 1 checked in, 2 roomed) | #635 Stage 2 |
+| 92 | `TODAY_ROOM` (visit_today) | his exam room today (the encounter's active location) | #635 Stage 2 |
+| 93 | `TODAY_ORDER` (visit_today) | the new HbA1c's order (ServiceRequest) | #635 Stage 2 |
+| 94 | `TODAY_REPORT` (visit_today) | its report (DiagnosticReport), waiting for review | #635 Stage 2 |
+| 95 | `TELE_APPOINTMENT` (telehealth) | a telehealth visit on the demo day (`n` = the patient) | #635 Stage 4 |
+| 96 | `TELE_PATIENT` (telehealth) | its patient participant | #635 Stage 4 |
+| 97 | `TELE_PROVIDER` (telehealth) | its provider participant (demo.doctor) | #635 Stage 4 |
+| 98 | `TELE_LOCATION` (telehealth) | its location participant | #635 Stage 4 |
+| 99 | `TELE_REASON` (telehealth) | its reason | #635 Stage 4 |
+| 100 | `NURSE_CHECK` (cohort) | a walk-in nurse check written on its own (`n` = the patient: Harold Foster's, 146/92, a week before the demo day) | #694 |
+| 101 | `PRE_REGISTRATION_KEY` (pre_registration) | a seeded pre-registration request's Idempotency-Key (`n` = the request; the request's own ID is `admin.submit_pre_registration()`'s) | the demo pre-registration queue |
+| 102 | `RETENTION_SETTING` (pre_registration) | the demo clinic's `demo.pre_registration_retention_days` setting, the 7-day purge's switch (`n` = 1; 0054) | the demo pre-registration purge |
 
-66 to 68 (#479's secure messages) and 69 to 72 (#507's lab provider and compendium) are added
-to this table by their own PRs. Demo data pack 2's patients (n 13 to 19) and their past visits
+The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
+patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
+(orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
+the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind.
+Gerald (n 20) also gets an overnight observation stay (class `AMB`, as the encounters contract
+allows; its reason and a text-only type say "observation stay, overnight"), admitted at 19:40 the
+evening before the reset's day in San Jose and in progress on the demo day
+(`seed/stroke_stay.py`, #635 W8 flowsheet; no appointment, so no schedule count changes): a "Neuro checks" order every 30
+minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one acknowledged
+`nihss-rise` warning. Its times are set through private, seed-only variants that take the time:
+`fhir_store._verify_assessment(db, id, if_version, at)` and
+`neuro_warnings._raise_neuro_warning(..., at)` / `_acknowledge_neuro_warning(db, id, at)`,
+never before what they follow (the entry, the latest score, the warning) and never after the
+transaction's time. The visit is Gerald's only one without an appointment; no
+new kind.
+
+Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
 
-**Reserved by open PRs** (the table lists merged kinds only): 66 to 68 are #479's, which adds
-its own rows. A new kind takes 88 or later. 84 to 87 stay unused, so that nobody reads
+A new kind takes 103 or later. 84 to 87 stay unused, so that nobody reads
 `RX_FILL_BEFORE = 87` in `seed/cohort.py` as a kind: it is a number of days (the first metformin
 fill, 87 days before the demo day), not a kind.
 
@@ -817,6 +1032,11 @@ fill, 87 days before the demo day), not a kind.
 - IDs are UUIDv4 everywhere (D29) — `uuidv7()` is not adopted; it exposes creation time.
 - Collation is C.UTF-8 in every environment (D33).
 - No DELETE on resource tables; corrections use `entered-in-error`.
+- Every trigger function and every `SECURITY DEFINER` function sets `search_path =
+  pg_catalog, pg_temp` and names every table, and every one of our functions, with its schema
+  (`public.shri_changed_columns`, `public.digest`); a table a trigger gets by bare name in its
+  arguments goes through `public.shri_qualified_table()` (migration 0051).
+  `tests/test_search_path_pin.py` and `server_check` fail otherwise, with no exceptions.
 - Schema changes only through a new Alembic revision; never edit `sql_0001/`/`sql_0002/`.
 - Regenerate `sql/*.sql` from the models (`python -m app.db.tools.gen_db_rules`) before writing
   a new migration's embedded SQL — never hand-edit the generated files.

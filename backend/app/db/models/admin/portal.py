@@ -33,7 +33,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import ADMIN_SCHEMA, AdminMixin, Base, UUIDPKMixin, VersionedMixin, enum_type
 from app.db.models.admin.runtime import CIPHERTEXT, SHA256_HEX
-from app.db.models.enums import ChangeRequestStatus, HoldReason, PortalAccountStatus
+from app.db.models.enums import (
+    ChangeRequestStatus,
+    HoldReason,
+    PortalAccountStatus,
+    RecordExportFormat,
+)
 
 #: Failed redemptions after which an invitation is revoked (ADR-0013 §3).
 MAX_INVITATION_TRIES = 5
@@ -46,17 +51,33 @@ _METHODS = ", ".join(f"'{m}'" for m in SIGN_IN_METHODS)
 class PortalInvitation(Base, AdminMixin):
     """An enrolment code the front desk issued in person, after an ID check (ADR-0013 §3).
     Only the code's HMAC (with a key from OpenBao) is stored. 72 hours, single use, and one open
-    invitation per patient: issuing a new one revokes the old one in the same transaction."""
+    invitation per patient: issuing a new one revokes the old one in the same transaction.
+
+    By email (D124, migration 0055): the API writes ``sent_to_hash`` (the address's keyed hash)
+    and ``sent_to_masked`` at issue, and neither changes afterwards (``shri_fixed_columns``).
+    The partner worker's ``admin.prepare_portal_invitation_email()`` sets ``email_token_hmac``
+    (the emailed link's keyed hash) and ``email_prepared_at`` while the invitation is unused;
+    shri_app never writes those two. ``admin.redeem_portal_invitation()`` takes either hash."""
     __tablename__ = "portal_invitation"
     __table_args__ = (
         Index("uq_portal_invitation_code_hmac", "code_hmac", unique=True),
         Index("uq_portal_invitation_one_open", "patient_id", unique=True,
               postgresql_where=text("used_at IS NULL AND revoked_at IS NULL")),
+        Index("uq_portal_invitation_email_token_hmac", "email_token_hmac", unique=True,
+              postgresql_where=text("email_token_hmac IS NOT NULL")),
         CheckConstraint(f"code_hmac {SHA256_HEX}", name="code_hmac_format"),
         CheckConstraint("expires_at > created_at", name="expires_after_issue"),
         CheckConstraint(f"failed_tries BETWEEN 0 AND {MAX_INVITATION_TRIES}",
                         name="failed_tries_range"),
         CheckConstraint("used_at IS NULL OR revoked_at IS NULL", name="used_or_revoked"),
+        CheckConstraint(f"sent_to_hash IS NULL OR sent_to_hash {SHA256_HEX}",
+                        name="sent_to_hash_format"),
+        CheckConstraint("(sent_to_hash IS NULL) = (sent_to_masked IS NULL)",
+                        name="sent_to_together"),
+        CheckConstraint(f"email_token_hmac IS NULL OR email_token_hmac {SHA256_HEX}",
+                        name="email_token_hmac_format"),
+        CheckConstraint("(email_token_hmac IS NULL) = (email_prepared_at IS NULL)",
+                        name="email_prepared_together"),
     )
 
     patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.patient.id"),
@@ -69,6 +90,12 @@ class PortalInvitation(Base, AdminMixin):
     revoked_at: Mapped[datetime | None]
     failed_tries: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0,
                                               server_default=text("0"))
+    #: Written at issue, never changed. NULL on invitations issued before 0055.
+    sent_to_hash: Mapped[str | None] = mapped_column(String(64))
+    sent_to_masked: Mapped[str | None] = mapped_column(String(254))
+    #: Set by the worker only, together, while the invitation is unused.
+    email_token_hmac: Mapped[str | None] = mapped_column(String(64))
+    email_prepared_at: Mapped[datetime | None]
 
 
 class PortalAccount(Base, AdminMixin):
@@ -290,3 +317,29 @@ class ReleaseHold(Base, AdminMixin):
     lifted_at: Mapped[datetime | None]
     lifted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey(f"{ADMIN_SCHEMA}.app_user.id"))
+
+
+class PortalRecordExport(Base, AdminMixin):
+    """A patient's "My records" download (getPortalRecordDownloadUrl, D105; 0053): which file
+    holds it, whose it is, its format and until when the portal serves it (15 minutes). The
+    file is an ``admin.binary_object`` with purpose ``export``, made by the server, encrypted
+    like every stored file. Only ``admin.portal_record_export()`` writes a row (shri_portal has
+    no privilege on this table or on ``binary_object``); ``admin.portal_file()`` serves the
+    file to its own patient until it expires; the maintenance job removes the row and its file
+    24 hours after that (``admin.delete_expired_exports``). A copy, never part of the chart."""
+    __tablename__ = "portal_record_export"
+    __table_args__ = (
+        UniqueConstraint("binary_object_id"),
+        CheckConstraint("expires_at > created_at", name="expires_after_creation"),
+        # The patient's recent exports (the function's rate limit) and the purge's listing.
+        Index("ix_portal_record_export_patient_recent", "tenant_id", "patient_id", "created_at"),
+        Index("ix_portal_record_export_expires_at", "expires_at", "id"),
+    )
+
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.patient.id"),
+                                                  nullable=False)
+    binary_object_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{ADMIN_SCHEMA}.binary_object.id"), nullable=False)
+    format: Mapped[RecordExportFormat] = mapped_column(enum_type(RecordExportFormat),
+                                                       nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(nullable=False)

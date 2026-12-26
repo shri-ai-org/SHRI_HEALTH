@@ -8,7 +8,7 @@ The note templates are Anand's (practice setup, x-owner anand): createNote reads
 module's repository (``template_reader``), the seam the tests replace.
 """
 
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
@@ -16,11 +16,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import CurrentUser, require
 
+from ..history import service as history_service
+from ..history.repository import SqlAllergyRepository, SqlHistoryRepository
+from ..medications import service as medications_service
+from ..medications.repository import SqlMedicationRepository
 from ..practice_setup.repository import SqlSetupRepository
+from . import note_prefill, schemas, service
 from . import notes_schemas as nschemas
 from . import notes_service as nservice
-from . import schemas, service
-from .api import DB, Audit, AuditPatients, Check, Cursor, EncounterId, IfMatch, Limit, Repo, Store
+from .api import (
+    DB,
+    Audit,
+    AuditPatients,
+    Check,
+    Cursor,
+    EncounterId,
+    IfMatch,
+    Limit,
+    PatientId,
+    Repo,
+    Store,
+)
 from .diagnoses_api import DRepo
 from .notes_repository import NoteRepository, SqlNoteRepository
 
@@ -51,7 +67,48 @@ def template_reader() -> nservice.Template:
     return read
 
 
+def chart_history(check: Check) -> note_prefill.ChartHistory:
+    """The smart H&P's chart parts (#635 W14), each read through its own module's service as the
+    clinician: only with its read permission, under the same facility and restricted-chart rules
+    as the clinician's own screens (D37, D138), entered-in-error records left out. A record with
+    a label that keeps it off the timeline (PSY, D86) is left out too: copied into a note's text,
+    it would lose its label."""
+    history = SqlHistoryRepository()
+    notes = SqlNoteRepository()
+
+    async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID
+                   ) -> note_prefill.ChartParts:
+        async def part(permission: str, reader: Any) -> list[Any] | None:
+            if not user.can(permission):
+                return None
+            found, _ = await history_service.page(
+                db, check, user, patient_id, reader, include_entered_in_error=False,
+                limit=note_prefill.LIMIT, cursor=None)
+            return list(found)
+
+        allergies = None
+        if user.can("allergies:read"):
+            allergies, _ = await history_service.list_allergies(
+                db, SqlAllergyRepository(), check, user, patient_id,
+                include_entered_in_error=False, limit=note_prefill.LIMIT, cursor=None)
+        medications = None
+        if user.can("medications:read"):
+            medications = (await medications_service.list_medications(
+                db, SqlMedicationRepository(), check, user, patient_id, status="active",
+                limit=note_prefill.LIMIT, cursor=None)).items
+        parts = note_prefill.ChartParts(
+            problems=await part("problems:read", history.problems),
+            surgeries=await part("surgical-history:read", history.surgical_history),
+            family=await part("family-history:read", history.family_history),
+            social=await part("social-history:read", history.social_history),
+            medications=medications, allergies=allergies)
+        return note_prefill.without(parts, await notes.labelled(db, note_prefill.ids(parts)))
+
+    return read
+
+
 NRepo = Annotated[NoteRepository, Depends(note_repository)]
+History = Annotated[note_prefill.ChartHistory, Depends(chart_history)]
 Templates = Annotated[nservice.Template, Depends(template_reader)]
 NoteId = Annotated[UUID, Path(alias="noteId")]
 
@@ -78,6 +135,24 @@ async def list_encounter_notes(
     return nschemas.NoteList(items=items, next_cursor=next_cursor)
 
 
+@router.get("/patients/{patientId}/notes", operation_id="listPatientNotes",
+            response_model=nschemas.PatientNoteList, response_model_exclude_none=True)
+async def list_patient_notes(
+    user: Annotated[CurrentUser, Depends(require("notes:read"))],
+    patient_id: PatientId, db: DB, nrepo: NRepo, check: Check,
+    kind: nschemas.NoteKind | None = None,
+    author_id: Annotated[UUID | None, Query(alias="authorId")] = None,
+    encounter_id: Annotated[UUID | None, Query(alias="encounterId")] = None,
+    note_status: Annotated[nschemas.NoteStatus | None, Query(alias="status")] = None,
+    limit: Limit = 25, cursor: Cursor = None,
+) -> nschemas.PatientNoteList:
+    """Core audits the read against the path's patientId (x-audit)."""
+    items, next_cursor = await nservice.list_for_patient(
+        db, nrepo, check, user, patient_id, kind=kind, author_id=author_id,
+        encounter_id=encounter_id, status=note_status, limit=limit, cursor=cursor)
+    return nschemas.PatientNoteList(items=items, next_cursor=next_cursor)
+
+
 @router.post("/encounters/{encounterId}/notes", operation_id="createNote",
              status_code=status.HTTP_201_CREATED, response_model=nschemas.Note,
              response_model_exclude_none=True)
@@ -85,11 +160,11 @@ async def create_note(
     user: Annotated[CurrentUser, Depends(require("notes:create"))],
     encounter_id: EncounterId, body: nschemas.NoteCreate, request: Request,
     response: Response, db: DB, repo: Repo, nrepo: NRepo, store: Store, check: Check,
-    audit: Audit, templates: Templates,
+    audit: Audit, templates: Templates, history: History,
 ) -> nschemas.Note:
     """Idempotency-Key is optional (x-idempotency: supported): core claims and replays it."""
     created = await nservice.create(db, repo, nrepo, store, check, templates, user,
-                                    encounter_id, body, _named(request, audit))
+                                    encounter_id, body, _named(request, audit), history)
     response.headers["ETag"] = service.etag(created.version)
     response.headers["Location"] = f"/api/v1/notes/{created.value.id}"
     return created.value

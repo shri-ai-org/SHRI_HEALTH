@@ -1,4 +1,5 @@
-"""Restricted charts and the facility filter against the real schema, as shri_app.
+"""Restricted charts, per-patient facility access (D138) and the facility filter against the
+real schema, as shri_app.
 
 Needs TEST_DATABASE_URL, migrated to head (app/db/tests/conftest.py). Skipped otherwise.
 The routes are stand-ins with real contract operationIds, so they get those operations'
@@ -23,6 +24,7 @@ from app.core.config import Settings
 from app.core.deps import CurrentUser, current_user, require, tenant_db
 from app.core.routing import API_PREFIX
 from app.core.tests.stand_ins import include_first
+from app.db.models import systems
 from app.db.tests import builders as b
 from app.db.tests.conftest import (  # noqa: F401  (fixtures)
     SKIP_WITHOUT_DATABASE,
@@ -98,10 +100,9 @@ def signed_in(chart: dict[str, Any]) -> dict[str, CurrentUser]:
                                 display_name="Elena Rivera")}
 
 
-@pytest.fixture
-def client(signed_in: dict[str, CurrentUser]) -> Iterator[TestClient]:
+def _client(signed_in: dict[str, CurrentUser], **settings: Any) -> Iterator[TestClient]:
     app = create_app(Settings(environment="test", auth_mode="dev_header",
-                              database_url=TEST_DATABASE_URL))
+                              database_url=TEST_DATABASE_URL, **settings))
     switch_to_role(app.state.db.engine.sync_engine, "shri_app")
     include_first(app, _router(), prefix=API_PREFIX)  # ahead of the real module routes
     app.dependency_overrides[current_user] = lambda: signed_in["user"]
@@ -109,6 +110,18 @@ def client(signed_in: dict[str, CurrentUser]) -> Iterator[TestClient]:
         yield c
         assert c.portal is not None
         c.portal.call(app.state.db.dispose)
+
+
+@pytest.fixture
+def client(signed_in: dict[str, CurrentUser]) -> Iterator[TestClient]:
+    """CHART_ACCESS_BY_FACILITY off, the default."""
+    yield from _client(signed_in)
+
+
+@pytest.fixture
+def on_client(signed_in: dict[str, CurrentUser]) -> Iterator[TestClient]:
+    """CHART_ACCESS_BY_FACILITY on (D138 (1))."""
+    yield from _client(signed_in, chart_access_by_facility=True)
 
 
 def _restrict(admin: Engine, patient_id: UUID, label: str = "R") -> None:
@@ -298,3 +311,166 @@ def test_a_lock_taken_before_the_check_fails_closed_instead_of_hanging(
     waited = (dt.datetime.now(dt.UTC) - started).total_seconds()
     assert r.status_code == 500 and r.json()["code"] == "internal-error"
     assert waited < 10, waited  # the refusal row gave up after its lock timeout
+
+
+# ============================================================ D138: chart access per patient
+@pytest.fixture
+def sites(db: Session) -> dict[str, UUID]:  # noqa: F811
+    """Two facilities of the clinic, A and B."""
+    out = {}
+    for code in ("A", "B"):
+        site = b.M["location"](name=f"Site {code}", physical_type_code="si",
+                               physical_type_system=systems.LOCATION_PHYSICAL_TYPE)
+        db.add(site)
+        db.flush()
+        fac = b.M["facility"](location_id=site.id, code=f"SITE{code}", name=f"Site {code}",
+                              timezone="America/New_York")
+        db.add(fac)
+        db.flush()
+        out[code] = fac.id
+    db.commit()
+    return out
+
+
+def _at(signed_in: dict[str, CurrentUser], chart: dict[str, Any], *facilities: UUID) -> None:
+    signed_in["user"] = CurrentUser(id=chart["user_id"], organization_id=chart["tenant"],
+                                    roles=frozenset({"FD", "MD"}),
+                                    facility_ids=frozenset(facilities), display_name="Elena Rivera")
+
+
+def _appointment(admin: Engine, chart: dict[str, Any], facility: UUID | None,
+                 status: str = "booked", patient: UUID | None = None) -> None:
+    start = dt.datetime.now(dt.UTC).replace(microsecond=0) + dt.timedelta(days=2)
+    with admin.begin() as c:
+        c.execute(text(
+            "INSERT INTO clinical.appointment (id, tenant_id, status, subject_patient_id, start, "
+            "\"end\", ext_facility_id, meta_security, extension) "
+            "VALUES (:a, :t, :s, :p, :start, :end, :f, '{}', '[]')"),
+            {"a": uuid4(), "t": chart["tenant"], "s": status, "p": patient or chart["patient"],
+             "start": start, "end": start + dt.timedelta(minutes=20), "f": facility})
+
+
+def _visit(db: Session, chart: dict[str, Any], facility: UUID,  # noqa: F811
+           status: str = "finished") -> None:
+    db.add(b.M["encounter"](status=status, class_="AMB", subject_patient_id=chart["patient"],
+                            period_start=b.NOW, period_end=b.NOW + dt.timedelta(minutes=20),
+                            ext_facility_id=facility))
+    db.commit()
+
+
+def test_d138_a_patient_seen_only_at_another_facility_needs_break_glass(
+        on_client: TestClient, chart: dict[str, Any], sites: dict[str, UUID],
+        signed_in: dict[str, CurrentUser], admin_engine: Engine) -> None:  # noqa: F811
+    _at(signed_in, chart, sites["A"])
+    _appointment(admin_engine, chart, sites["B"])
+    r = on_client.get(f"{API_PREFIX}/patients/{chart['patient']}")
+    assert r.status_code == 403 and r.json()["code"] == "break-glass-required"
+    (row,) = _audit(admin_engine, chart["tenant"])
+    assert (row.action, row.outcome, row.patient_id, row.reason) == (
+        "access-denied", "denied", chart["patient"],
+        "break-glass-required: not at the user's facilities")
+    assert _active(admin_engine, chart["patient"])  # the endpoint's own change was not saved
+
+
+def test_d138_break_glass_opens_it_and_both_the_grant_and_the_access_are_audited(
+        on_client: TestClient, chart: dict[str, Any], sites: dict[str, UUID],
+        signed_in: dict[str, CurrentUser], admin_engine: Engine) -> None:  # noqa: F811
+    _at(signed_in, chart, sites["A"])
+    _appointment(admin_engine, chart, sites["B"])
+    granted = on_client.post(f"{API_PREFIX}/patients/{chart['patient']}/break-glass",
+                          json={"reasonCode": "continuity-of-care"})
+    assert granted.status_code in (200, 201), granted.text
+    r = on_client.get(f"{API_PREFIX}/patients/{chart['patient']}")
+    assert (r.status_code, r.json()) == (200, {"access": "break-glass"})
+    grant, read = _audit(admin_engine, chart["tenant"])
+    assert (grant.action, grant.patient_id) == ("break-glass", chart["patient"])
+    assert (read.action, read.patient_id, read.purpose_of_use) == (
+        "read", chart["patient"], "ETREAT")
+
+
+@pytest.mark.parametrize("placed_by", ["appointment", "visit"])
+def test_d138_an_appointment_or_a_visit_at_the_users_facility_opens_it(
+        on_client: TestClient, chart: dict[str, Any], sites: dict[str, UUID], db: Session,  # noqa: F811
+        signed_in: dict[str, CurrentUser], admin_engine: Engine, placed_by: str) -> None:  # noqa: F811
+    _at(signed_in, chart, sites["A"])
+    _appointment(admin_engine, chart, sites["B"])
+    if placed_by == "appointment":  # booking at A makes the patient at A
+        _appointment(admin_engine, chart, sites["A"])
+    else:
+        _visit(db, chart, sites["A"])
+    r = on_client.get(f"{API_PREFIX}/patients/{chart['patient']}")
+    assert (r.status_code, r.json()) == (200, {"access": "open"})
+
+
+def test_d138_a_user_at_both_facilities_opens_a_shared_patient(
+        on_client: TestClient, chart: dict[str, Any], sites: dict[str, UUID],
+        signed_in: dict[str, CurrentUser], admin_engine: Engine) -> None:  # noqa: F811
+    _at(signed_in, chart, sites["A"], sites["B"])
+    _appointment(admin_engine, chart, sites["B"])
+    assert on_client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {"access": "open"}
+
+
+def test_d138_entered_in_error_and_facility_less_bookings_place_no_one(
+        on_client: TestClient, chart: dict[str, Any], sites: dict[str, UUID],
+        signed_in: dict[str, CurrentUser], admin_engine: Engine) -> None:  # noqa: F811
+    _at(signed_in, chart, sites["A"])
+    _appointment(admin_engine, chart, sites["B"])
+    _appointment(admin_engine, chart, sites["A"], status="entered-in-error")
+    _appointment(admin_engine, chart, None)
+    assert on_client.get(f"{API_PREFIX}/patients/{chart['patient']}").status_code == 403
+
+
+def test_d138_stand_in_a_patient_with_no_appointment_or_visit_opens_at_every_facility(
+        on_client: TestClient, chart: dict[str, Any], sites: dict[str, UUID],
+        signed_in: dict[str, CurrentUser]) -> None:
+    """Until the home facility is stored (#704): then only at the registering facility."""
+    for site in ("A", "B"):
+        _at(signed_in, chart, sites[site])
+        assert on_client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {
+            "access": "open"}
+
+
+def test_d138_a_user_with_no_facility_opens_no_placed_patient(
+        on_client: TestClient, chart: dict[str, Any], sites: dict[str, UUID],
+        signed_in: dict[str, CurrentUser], admin_engine: Engine) -> None:  # noqa: F811
+    _at(signed_in, chart)
+    _appointment(admin_engine, chart, sites["A"])
+    assert on_client.get(f"{API_PREFIX}/patients/{chart['patient']}").status_code == 403
+
+
+def test_d138_the_care_team_of_a_restricted_chart_still_needs_the_patient_at_its_facility(
+        on_client: TestClient, chart: dict[str, Any], sites: dict[str, UUID],
+        signed_in: dict[str, CurrentUser], admin_engine: Engine) -> None:  # noqa: F811
+    _at(signed_in, chart, sites["A"])
+    _restrict(admin_engine, chart["patient"])
+    _care_team(admin_engine, chart, user_id=chart["user_id"])
+    _appointment(admin_engine, chart, sites["B"])
+    r = on_client.get(f"{API_PREFIX}/patients/{chart['patient']}")
+    assert r.status_code == 403
+    assert _audit(admin_engine, chart["tenant"])[-1].reason == (
+        "break-glass-required: not at the user's facilities")
+    _appointment(admin_engine, chart, sites["A"])
+    assert on_client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {
+        "access": "care-team"}
+
+
+def test_d138_a_restricted_chart_at_the_users_facility_still_needs_break_glass(
+        on_client: TestClient, chart: dict[str, Any], sites: dict[str, UUID],
+        signed_in: dict[str, CurrentUser], admin_engine: Engine) -> None:  # noqa: F811
+    _at(signed_in, chart, sites["A"])
+    _restrict(admin_engine, chart["patient"])
+    _appointment(admin_engine, chart, sites["A"])
+    r = on_client.get(f"{API_PREFIX}/patients/{chart['patient']}")
+    assert r.status_code == 403
+    assert _audit(admin_engine, chart["tenant"])[-1].reason == (
+        "break-glass-required: restricted chart")
+
+
+def test_d138_off_by_default_a_patient_seen_elsewhere_still_opens(
+        client: TestClient, chart: dict[str, Any], sites: dict[str, UUID],
+        signed_in: dict[str, CurrentUser], admin_engine: Engine) -> None:  # noqa: F811
+    """Until the front desk can book at any facility (Vimal's change), nothing is blocked."""
+    _at(signed_in, chart, sites["A"])
+    _appointment(admin_engine, chart, sites["B"])
+    assert client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {"access": "open"}
+    assert Settings().chart_access_by_facility is False

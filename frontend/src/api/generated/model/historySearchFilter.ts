@@ -16,6 +16,7 @@
  */
 import type { AdministrativeGender } from './administrativeGender';
 import type { Date } from './date';
+import type { HistorySearchAlternative } from './historySearchAlternative';
 import type { HistorySearchCondition } from './historySearchCondition';
 import type { HistorySearchLab } from './historySearchLab';
 import type { HistorySearchMedication } from './historySearchMedication';
@@ -64,4 +65,10 @@ export interface HistorySearchFilter {
   ageTo?: number;
   /** The chart's legal sex (`Patient.gender`, administrative gender). A chart stored as `unknown` matches only `unknown`. */
   gender?: AdministrativeGender;
+  /**
+     * Or any of these (#635): a patient matches the items above, or all the diagnoses of one alternative (a concept's coded form, such as E11.65 for uncontrolled diabetes). Each alternative runs with this filter's age and legal sex; the results are joined and counted once. Show each as an "or" chip.
+     * @minItems 1
+     * @maxItems 3
+     */
+  anyOf?: HistorySearchAlternative[];
 }

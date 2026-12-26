@@ -28,4 +28,5 @@ export const AiFeatureSettingUpdateFeature = {
   'order-suggestion': 'order-suggestion',
   'history-search': 'history-search',
   assistant: 'assistant',
+  'imaging-analysis': 'imaging-analysis',
 } as const;

@@ -29,6 +29,8 @@ import { jitsiDomain, loadJitsi, type JitsiApi } from './jitsi'
 
 export function JitsiRoom({
   room,
+  domain,
+  jwt,
   displayName,
   waitingFor,
   quiet = false,
@@ -41,6 +43,10 @@ export function JitsiRoom({
   className,
 }: {
   room: string
+  /** The video host the server named for this visit (D134); else this device's setting. */
+  domain?: string
+  /** The server's 2-minute token for this room (D134). Handed to the video client only. */
+  jwt?: string
   displayName: string
   /** In the room with no camera, no microphone and no picture of its own. */
   quiet?: boolean
@@ -80,11 +86,13 @@ export function JitsiRoom({
       setOthers(ids.size)
       cb.current.onOthers?.(ids.size)
     }
-    loadJitsi()
+    const server = domain ?? jitsiDomain()
+    loadJitsi(server)
       .then((Api) => {
         if (disposed || !host.current) return
-        api = new Api(jitsiDomain(), {
+        api = new Api(server, {
           roomName: room,
+          ...(jwt ? { jwt } : {}),
           parentNode: host.current,
           width: '100%',
           height: '100%',
@@ -138,9 +146,9 @@ export function JitsiRoom({
       apiRef.current = null
       api?.dispose()
     }
-    // `quiet` is how the room is joined, fixed for its life.
+    // `quiet` is how the room is joined, fixed for its life; a new token only matters for a new join.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room, displayName])
+  }, [room, displayName, domain])
 
   // Muted: the camera and the microphone off, checked as they are, then turned.
   // Unmuted again after that: both back on.

@@ -244,8 +244,27 @@ def _start(request: Request, session: AsyncSession, *, user: "CurrentUser | None
         user_agent=(request.headers.get("user-agent") or "")[:300] or None, portal=portal,
         clinic_id=clinic_id,
     )
+    from app.core.access import route_facility_scope  # access imports deps, which imports audit
+
+    scope = route_facility_scope(request.scope.get("route"))
+    if user is not None and scope == "clinic" and operation.method != "GET":
+        # D138 (1a): a booking at any facility of the clinic names, in its audit reason, the
+        # facilities of the user who made it. A route's audit_detail may still set another.
+        trail.reason = booked_by(user)
     session.info[TRAIL_STATE] = trail
     setattr(request.state, TRAIL_STATE, trail)
+
+
+def booked_by(user: "CurrentUser") -> str:
+    """The booking user's facilities, for the audit reason (at most 500 characters)."""
+    ids = sorted(str(f) for f in user.facility_ids)
+    shown: list[str] = []
+    for facility in ids:
+        if len(", ".join([*shown, facility])) > 440:
+            break
+        shown.append(facility)
+    more = f" and {len(ids) - len(shown)} more" if len(shown) < len(ids) else ""
+    return f"booked by a user of facilities: {', '.join(shown) or 'none'}{more}"[:500]
 
 
 def _trail(request: Request) -> AuditTrail | None:
@@ -405,6 +424,26 @@ async def record_denial(request: Request, user: "CurrentUser", permission: str) 
     except Exception:
         # The request is refused either way; a lost denial row must still be seen.
         log_failure(log, "Could not audit a permission denial (request %s)", current_request_id())
+
+
+_READ_RECENTLY = text(
+    "SELECT EXISTS (SELECT 1 FROM audit.audit_event WHERE tenant_id = :tenant "
+    "AND actor_user_id = :user_id AND entity_type = :entity_type AND entity_id = :entity_id "
+    "AND action = 'read' AND outcome = 'success' "
+    "AND recorded_at > now() - make_interval(secs => :within_s))")
+
+
+async def read_recently(session: AsyncSession, user: "CurrentUser", entity_type: str,
+                        entity_id: str, within_s: int) -> bool:
+    """True when this user's own successful, audited read of the record (entity type and ID as
+    `entity()` names them) is at most `within_s` seconds old. For work that rides on an audited
+    open instead of auditing itself: the DICOMweb proxy (D132) serves a study's frames only
+    within a viewing that `getImagingStudy` opened. Run in the caller's tenant session, so row
+    security keeps other clinics' rows out as well."""
+    found = await session.execute(_READ_RECENTLY, {
+        "tenant": user.organization_id, "user_id": user.id, "entity_type": entity_type,
+        "entity_id": entity_id, "within_s": within_s})
+    return bool(found.scalar_one())
 
 
 class AuditMiddleware:

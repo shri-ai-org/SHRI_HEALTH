@@ -122,6 +122,7 @@ FROM = {"arrived": "booked", "noshow": "booked", "roomed": "checked-in",
     ("FD", "roomed"), ("FD", "with-provider"),
     ("MA", "with-provider"), ("MA", "arrived"), ("MA", "noshow"),
     ("MD", "roomed"), ("APP", "roomed"), ("RN", "arrived"), ("RN", "noshow"),
+    ("RN", "with-provider"),  # MD and APP only (Vimal, 15 Dec)
 ])
 async def test_a_role_outside_the_step_is_refused_and_nothing_is_written(
         fake: Any, role: str, status: str) -> None:
@@ -139,7 +140,6 @@ async def test_a_role_outside_the_step_is_refused_and_nothing_is_written(
     ("FD", "noshow", ["appointment:noshow"]),
     ("MA", "roomed", ["encounter:triaged", "step:roomed"]),
     ("RN", "roomed", ["encounter:triaged", "step:roomed"]),
-    ("RN", "with-provider", ["encounter:in-progress", "step:with-provider"]),
     ("MD", "with-provider", ["encounter:in-progress", "step:with-provider"]),
     ("APP", "with-provider", ["encounter:in-progress", "step:with-provider"]),
 ])

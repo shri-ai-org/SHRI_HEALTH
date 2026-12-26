@@ -1,0 +1,160 @@
+{
+  "_comment": "Model weights baked into shri-imaging-ai (D133), each checked against its sha256 at build time. TotalSegmentator v2.0.0-weights (Apache-2.0): task 150 cerebral_bleed and task 298, the 6 mm total model it crops the brain with. BLAST-CT (Apache-2.0) at commit ccfa6efb, the commit blast-ct 2.1.0 pins. PyPeT (CT perfusion, the D75 exception) at commit 1e8938c2: its six processing modules and its licence, kept with it as the licence requires; research container on demo servers only, removed before any pilot.",
+  "models": {
+    "cerebral_bleed": {
+      "package": "totalsegmentator",
+      "version": "2.18.0",
+      "weights": "v2.0.0-weights (tasks 150, 298)",
+      "licence": "Apache-2.0"
+    },
+    "blast_ct": {
+      "package": "blast-ct",
+      "version": "2.1.0",
+      "weights": "ccfa6efb6ee269b97d971a96658d78953381c08e",
+      "licence": "Apache-2.0"
+    },
+    "perfusion": {
+      "package": "PyPeT",
+      "version": "1e8938c2088a",
+      "weights": "none (deconvolution, no trained model)",
+      "licence": "LicenseRef-PyPeT"
+    }
+  },
+  "files": [
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/localisation_files/atlas_template_space.nii.gz",
+      "sha256": "dd642826a0b45a7b726d775ca43245332ffb000fed6c0576915278150b597c0c",
+      "to": "blast_ct/localisation_files/atlas_template_space.nii.gz"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/localisation_files/ct_template.nii.gz",
+      "sha256": "59c884694fabe7e3a5d60f59a9315d4a1660a91d0c6d38430cd69c167927159b",
+      "to": "blast_ct/localisation_files/ct_template.nii.gz"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/localisation_files/ct_template_mask.nii.gz",
+      "sha256": "69473fa80c523cbf88c363c51cf7384bc9a938f75836cdccfcc3a81341489517",
+      "to": "blast_ct/localisation_files/ct_template_mask.nii.gz"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_1.torch_model",
+      "sha256": "f15cb328b1948a3cf47386cf8b5e3fa1f9931d9c69b8d2ad413e853d4bb23d39",
+      "to": "blast_ct/saved_models/model_1.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_10.torch_model",
+      "sha256": "5ad3d0ef7cf29dc2d5744022c39ba88d5e3cc1adae08a56ae72a17c78483be69",
+      "to": "blast_ct/saved_models/model_10.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_11.torch_model",
+      "sha256": "877b69e516311aeaac57c44fcfe94fbcdee2934e0ec53e8e811ef907ef1a7aa2",
+      "to": "blast_ct/saved_models/model_11.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_12.torch_model",
+      "sha256": "c6e2c72e22dc260a7554d26c591a22e77c381734d8d1b87c5075def8932219b8",
+      "to": "blast_ct/saved_models/model_12.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_13.torch_model",
+      "sha256": "3bba56b215c4a44272d54b257af39df8a4514c23caa26c91f74004985f6367f1",
+      "to": "blast_ct/saved_models/model_13.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_14.torch_model",
+      "sha256": "0c7957d8a587093a72d8f6abb9d1fd47b04161363c0b54a2ff376a56ba4dd98d",
+      "to": "blast_ct/saved_models/model_14.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_15.torch_model",
+      "sha256": "7fd2e2c2e5a51eaff6fee4b5228095671e214f321eb0057c5788651f4de8538e",
+      "to": "blast_ct/saved_models/model_15.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_2.torch_model",
+      "sha256": "4b87dcc40fa0787b9b189f387deb9be407cdae7dd430c6de9adaacbd5487f955",
+      "to": "blast_ct/saved_models/model_2.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_3.torch_model",
+      "sha256": "a1a997ae421e62f07bc335569881503e9e42d49785a9c3277b0224b3b4245ee9",
+      "to": "blast_ct/saved_models/model_3.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_4.torch_model",
+      "sha256": "6c01edc745a20b2161c6cd6e6b24a1f47a5249d1743a81664e25cc03798804ee",
+      "to": "blast_ct/saved_models/model_4.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_5.torch_model",
+      "sha256": "590d13c658a4aa924dcdbb6929b888fc9a9e03b888b9fa4690de35e325f6b93a",
+      "to": "blast_ct/saved_models/model_5.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_6.torch_model",
+      "sha256": "45d2ce7504c69f6c21db279a7d22b057e1b7ab9e0b9ff7cdfde01e226eaeb79c",
+      "to": "blast_ct/saved_models/model_6.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_7.torch_model",
+      "sha256": "01b4f1b7723c7c08ab97a3b4894684f3dd66bc1f667764f986f2e67079372a57",
+      "to": "blast_ct/saved_models/model_7.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_8.torch_model",
+      "sha256": "58288d50dcf7d248de01b0f8c6a56d614e252189b8eebaf06cadd5c52042fdd0",
+      "to": "blast_ct/saved_models/model_8.torch_model"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/biomedia-mira/blast-ct/ccfa6efb6ee269b97d971a96658d78953381c08e/blast_ct/data/saved_models/model_9.torch_model",
+      "sha256": "bd32e8d4ce115b39a8a338c7dee8e39bfa5f845ac16acc426c931c2049897e63",
+      "to": "blast_ct/saved_models/model_9.torch_model"
+    },
+    {
+      "url": "https://github.com/wasserth/TotalSegmentator/releases/download/v2.0.0-weights/Dataset150_icb_v0.zip",
+      "sha256": "cd9a41917f134dd20f1aba877c7af4cabedf144f0f7aa1c1d16d6376b2425bb4",
+      "unzip_to": "totalseg"
+    },
+    {
+      "url": "https://github.com/wasserth/TotalSegmentator/releases/download/v2.0.0-weights/Dataset298_TotalSegmentator_total_6mm_1559subj.zip",
+      "sha256": "b1832acde46c0f76cc9aba599e49e986c21c94e522ade4d920602b227e9d6c63",
+      "unzip_to": "totalseg"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Marijn311/CT-and-MR-Perfusion-Tool/1e8938c2088a27237e6ff2d230fd408cb08c5aa7/utils/boxNLR.py",
+      "sha256": "52d55a0c95d3d322e971f99f3323bdf30b51e0e952f411e6764ca1a3e3df2853",
+      "to": "pypet/utils/boxNLR.py"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Marijn311/CT-and-MR-Perfusion-Tool/1e8938c2088a27237e6ff2d230fd408cb08c5aa7/utils/determine_aif.py",
+      "sha256": "d731487830c113f842cf5e5ca49f625f179bfff14b6473d8608a6d890a1b0a0d",
+      "to": "pypet/utils/determine_aif.py"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Marijn311/CT-and-MR-Perfusion-Tool/1e8938c2088a27237e6ff2d230fd408cb08c5aa7/utils/generate_mask.py",
+      "sha256": "14970c546261033904991331e510bf36828e2f57c680045418dd7d2b303b0b6a",
+      "to": "pypet/utils/generate_mask.py"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Marijn311/CT-and-MR-Perfusion-Tool/1e8938c2088a27237e6ff2d230fd408cb08c5aa7/utils/generate_perfusion_maps.py",
+      "sha256": "930cfefdecdf4fd107e458ff4b3561dafadb64d2477df41a77529cef52800ba1",
+      "to": "pypet/utils/generate_perfusion_maps.py"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Marijn311/CT-and-MR-Perfusion-Tool/1e8938c2088a27237e6ff2d230fd408cb08c5aa7/utils/load_and_preprocess.py",
+      "sha256": "cac4d48347fde4289e25adc9cf6aaa9f353c3c008a31419004dfadf7d5003ff1",
+      "to": "pypet/utils/load_and_preprocess.py"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Marijn311/CT-and-MR-Perfusion-Tool/1e8938c2088a27237e6ff2d230fd408cb08c5aa7/utils/post_process.py",
+      "sha256": "8b9f44e5b7c2152f9fc100e34944747d96d1615f201014a84a09bcc0bac7f280",
+      "to": "pypet/utils/post_process.py"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Marijn311/CT-and-MR-Perfusion-Tool/1e8938c2088a27237e6ff2d230fd408cb08c5aa7/LICENSE_Modified%20MIT%20License%20for%20Non-Commercial%20Use.md",
+      "sha256": "dea923d52c3559d7e7f640ca926a8deae1e4c39a6ba196af7755d420410a14e3",
+      "to": "pypet/LICENSE.md"
+    }
+  ]
+}

@@ -110,6 +110,8 @@ export interface Patient {
   readonly consents?: readonly PatientConsent[];
   /** The patient's primary provider (FHIR `Patient.generalPractitioner`), chosen from `GET /booking/providers` (D49). Absent when none is chosen. */
   generalPractitionerId?: Id;
+  /** The facility where the patient was registered: their home facility (D138). Absent only for a patient registered before it was recorded and not yet backfilled. */
+  readonly homeFacilityId?: Id;
   /** True when the chart is restricted (sensitive or VIP); opening it needs break-glass unless the user is on the care team (D37). */
   restricted: boolean;
   /** False once the record was merged into another. */

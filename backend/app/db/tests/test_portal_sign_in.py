@@ -104,10 +104,15 @@ def _fails(conn: Connection, sql: str, params: dict[str, Any]) -> Any:
 # ========================================================================= the tables
 @pytest.mark.parametrize("table", ["portal_invitation", "portal_account", "portal_session"])
 def test_shri_app_reads_and_writes_but_never_deletes(admin_engine: Engine, table: str) -> None:
+    """On portal_invitation the writes are column-limited since 0055 (the emailed link's two
+    columns are the worker's; test_portal_invitation_email.py), hence any column."""
     with admin_engine.connect() as c:
-        privs = {p for p in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE") if
-                 c.execute(text("SELECT has_table_privilege('shri_app', :t, :p)"),
+        privs = {p for p in ("SELECT", "INSERT", "UPDATE") if
+                 c.execute(text("SELECT has_any_column_privilege('shri_app', :t, :p)"),
                            {"t": f"admin.{table}", "p": p}).scalar_one()}
+        privs |= {p for p in ("DELETE", "TRUNCATE") if
+                  c.execute(text("SELECT has_table_privilege('shri_app', :t, :p)"),
+                            {"t": f"admin.{table}", "p": p}).scalar_one()}
         assert privs == {"SELECT", "INSERT", "UPDATE"}
         others = [r for r in SERVICE_ROLES if r != "shri_app"]
         for role in others:

@@ -22,7 +22,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../../src/api/generated/endpoints/scheduling/scheduling', async (actual) => ({ ...(await actual<object>()), ...api }))
 
 const { LIVE_TYPES } = await import('./opd')
-const { useProviderDay } = await import('./myday')
+const { dayPatients, ownPatientsToday, useProviderDay } = await import('./myday')
 
 afterEach(() => {
   cleanup()
@@ -83,5 +83,26 @@ describe('My Day live sync', () => {
     expect(result.current.status).toBe('done')
     unmount()
     spy.mockRestore()
+  })
+})
+
+describe('"Patients Today" and "Today\'s schedule" (#635 0.5b)', () => {
+  const row = (id: string, code: string) => ({
+    appointmentId: id, patient: { id: `pt-${id}`, display: 'Synthetic Patient' }, initials: 'SP', startAt: '2026-12-18T17:00:00Z',
+    status: 'arrived', appointmentType: { code, display: code },
+  })
+  const day = (items: object[], appointments: object[] = []) => ({ items, slots: [], appointments }) as never
+
+  it('counts the provider\'s own patients as the schedule lists them, with the clinic beside them', () => {
+    const mine = day([row('a1', 'NEW'), row('a2', 'FU'), row('a3', 'FU')])
+    expect(dayPatients(mine)).toHaveLength(3)
+    expect(ownPatientsToday(mine, 10)).toEqual({ value: 3, sub: '1 new · 10 in the clinic' })
+    expect(ownPatientsToday(mine, 3)).toEqual({ value: 3, sub: '1 new' })
+  })
+
+  it('falls back to the day\'s bookings when the board has no rows for the provider', () => {
+    const booked = day([], [{ id: 'b1', patient: { id: 'pt-b1' }, startAt: '2026-12-21T17:00:00Z', status: 'booked', appointmentType: { code: 'NEW' } }])
+    expect(dayPatients(booked).map((i) => i.appointmentId)).toEqual(['b1'])
+    expect(ownPatientsToday(booked, 0).value).toBe(1)
   })
 })

@@ -11,6 +11,7 @@ with the patients returned), through core's audit hooks.
 
 from __future__ import annotations
 
+import itertools
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -29,6 +30,13 @@ from .repository import PatientRepository
 #: The audit row's reason holds at most 500 characters (core/audit.py).
 AUDIT_REASON = 500
 _POINTER = {"condition": "conditions", "medication": "medications", "lab": "labs"}
+
+#: A medicine class (``anyOf``, #635 Plan v2 0.1) runs one database search per ingredient and
+#: joins the results: at most this many searches per request, each read to at most
+#: ``UNION_PAGES`` pages of ``UNION_PAGE`` patients.
+MAX_ALTERNATIVES = 24
+UNION_PAGE = 50
+UNION_PAGES = 20
 
 #: The clinic's AI and ``history-search`` switches; raises 409 ``feature-disabled``.
 ClinicSwitch = Callable[[AsyncSession], Awaitable[None]]
@@ -72,7 +80,9 @@ def check_filter(f: schemas.HistorySearchFilter) -> None:
 
 def _code_pointer(f: schemas.HistorySearchFilter, kind: str, code: str) -> str:
     items = getattr(f, _POINTER[kind])
-    index = next((i for i, item in enumerate(items) if item.code == code), 0)
+    index = next((i for i, item in enumerate(items)
+                  if item.code == code or any(a.code == code for a in
+                                              (getattr(item, "any_of", None) or ()))), 0)
     return f"/filter/{_POINTER[kind]}/{index}/code"
 
 
@@ -85,6 +95,64 @@ def audit_reason(criteria: dict[str, Any]) -> str:
     return text[:AUDIT_REASON - 12] + "…[truncated]"
 
 
+def alternatives(f: schemas.HistorySearchFilter) -> list[schemas.HistorySearchFilter]:
+    """The filter once per choice of ingredient in its medicine classes (``anyOf``), then once
+    per alternative of the filter's own ``anyOf`` (with its age and legal sex); the filter
+    itself when it has neither. 422 past ``MAX_ALTERNATIVES``."""
+    choices = [[(a.code, a.display) for a in m.any_of] if m.any_of else [(m.code, m.display)]
+               for m in f.medications]
+    total = 1
+    for c in choices:
+        total *= len(c)
+    if total > MAX_ALTERNATIVES:
+        raise _rule([field_error("body", "/filter/medications", "out-of-range")])
+    total += len(f.any_of or ())
+    if total > MAX_ALTERNATIVES:
+        raise _rule([field_error("body", "/filter/anyOf", "out-of-range")])
+    out = []
+    for combo in itertools.product(*choices):
+        meds = [schemas.HistorySearchMedication(code=code, display=display,
+                                                active_only=m.active_only)
+                for (code, display), m in zip(combo, f.medications, strict=True)]
+        out.append(f.model_copy(update={"medications": meds, "any_of": None}))
+    for alt in f.any_of or ():   # or these diagnoses, with the filter's age and legal sex
+        out.append(schemas.HistorySearchFilter(
+            conditions=list(alt.conditions), age_from=f.age_from, age_to=f.age_to,
+            gender=f.gender))
+    return out
+
+
+def _by_name(s: schemas.PatientSummary) -> tuple[str, str, str]:
+    """The database search's order: family name, then given name, then ID."""
+    return (s.name.family.casefold(), " ".join(s.name.given).casefold(), str(s.id))
+
+
+async def _union(db: AsyncSession, backend: HistorySearchBackend, repo: PatientRepository,
+                 user: CurrentUser, alts: list[schemas.HistorySearchFilter], *, limit: int,
+                 offset: int) -> tuple[int, list[schemas.PatientSummary], dict[str, Any]]:
+    """Every alternative's matches, joined, in the database search's order; one page of them."""
+    ids: dict[UUID, None] = {}
+    audit: dict[str, Any] = {}
+    for alt in alts:
+        start = 0
+        for _ in range(UNION_PAGES):
+            found = await backend.search(db, alt, user=user, limit=UNION_PAGE, offset=start)
+            audit = audit or dict(found.audit_criteria)
+            ids.update(dict.fromkeys(found.patient_ids))
+            start += UNION_PAGE
+            if start >= found.count:
+                break
+    every = sorted(await service.summaries(db, repo, list(ids)), key=_by_name)
+    meds = sorted({m.code for a in alts for m in a.medications})
+    if len(meds) > 1:
+        audit["medicationAnyOf"] = meds
+    either = sorted({c.code for a in alts for c in a.conditions} - {
+        c.code for c in alts[0].conditions})
+    if either:
+        audit["conditionsAnyOf"] = either
+    return len(every), every[offset:offset + limit], audit
+
+
 async def search(db: AsyncSession, backend: HistorySearchBackend, repo: PatientRepository,
                  switch: ClinicSwitch, user: CurrentUser,
                  body: schemas.HistorySearchRequest) -> Searched:
@@ -93,19 +161,26 @@ async def search(db: AsyncSession, backend: HistorySearchBackend, repo: PatientR
     await switch(db)
     check_filter(body.filter)
     offset = service.decode_cursor(body.cursor)
-    unknown = await backend.unknown_codes(db, body.filter)
+    alts = alternatives(body.filter)
+    unknown = {(u.kind, u.code): u for alt in alts
+               for u in await backend.unknown_codes(db, alt)}
     if unknown:
         raise _rule([field_error("body", _code_pointer(body.filter, u.kind, u.code),
-                                 "invalid-reference") for u in unknown])
+                                 "invalid-reference") for u in unknown.values()])
     try:
-        found = await backend.search(db, body.filter, user=user, limit=body.limit,
-                                     offset=offset)
+        if len(alts) == 1:
+            found = await backend.search(db, alts[0], user=user, limit=body.limit,
+                                         offset=offset)
+            count, criteria = found.count, found.audit_criteria
+            items = await service.summaries(db, repo, list(found.patient_ids))
+        else:
+            count, items, criteria = await _union(db, backend, repo, user, alts,
+                                                  limit=body.limit, offset=offset)
     except InvalidFilter:
         raise _rule([field_error("body", "/filter", "conflicting-fields")]) from None
-    items = await service.summaries(db, repo, list(found.patient_ids))
     following = offset + body.limit
     return Searched(
         result=schemas.HistorySearchResult(
-            items=items, count=found.count,
-            next_cursor=service.encode_cursor(following) if following < found.count else None),
-        patient_ids=[i.id for i in items], audit_reason=audit_reason(found.audit_criteria))
+            items=items, count=count,
+            next_cursor=service.encode_cursor(following) if following < count else None),
+        patient_ids=[i.id for i in items], audit_reason=audit_reason(criteria))

@@ -10,6 +10,7 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings
 
 # Set together, or not at all.
+ORTHANC_FIELDS = ("orthanc_url", "orthanc_username", "orthanc_password")
 OBJECT_STORE_FIELDS = ("file_store_url", "file_store_access_key_id",
                        "file_store_secret_access_key", "file_store_clean_bucket",
                        "file_store_quarantine_bucket")
@@ -31,3 +32,10 @@ class FilesFields(BaseSettings):
     # clamd, for the upload scan: host:port, tcp://host:port or unix:///path. Unset: every scan
     # is refused (503), so no file is ever called clean unscanned.
     clamd_address: str | None = None
+    # Orthanc, the DICOM store behind the imaging viewer (D132): its address on the internal
+    # network only (e.g. http://orthanc:8042; DICOMweb is under /dicom-web/), and the API's own
+    # Orthanc user. The password comes from OpenBao or the environment, never a file in the
+    # repository. Unset: every imaging route answers 503 service-unavailable.
+    orthanc_url: str | None = None
+    orthanc_username: str | None = None
+    orthanc_password: SecretStr | None = None

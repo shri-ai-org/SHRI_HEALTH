@@ -61,7 +61,8 @@ export function OpdQueuePage() {
   const [view, setView] = useState<'list' | 'board'>('list')
 
   const followUpOnly = params.get('type') === 'follow-up'
-  const rows = followUpOnly ? all.filter((r) => isFollowUp(r.patientId)) : all
+  // Real rows say their own visit kind; `isFollowUp` reads the sample charts, which don't hold them.
+  const rows = followUpOnly ? all.filter((r) => (REAL_API ? r.kind?.label === 'Follow-up' : isFollowUp(r.patientId))) : all
   const counts = opdCounts(rows)
   const roomedCount = rows.filter((r) => r.live === 'Waiting' && visitStep(r)?.roomed).length
   const next = nextToCall(rows)

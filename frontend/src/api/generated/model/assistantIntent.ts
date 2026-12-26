@@ -16,7 +16,7 @@
  */
 
 /**
- * What the bubble is asked (D128). Dashboard mode: `summarize-my-day`, `pending-for-me`, `consultations`, `history-search`. Patient mode: the D127 intents (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`, `follow-up-plan`) and `free-text`. An extensible enum: screens show an unknown value as free text.
+ * What the bubble is asked (D128). Dashboard mode: `summarize-my-day`, `pending-for-me`, `consultations`, `history-search`, `care-gaps-today` (today's patients with their overdue or due care gaps, from the fixed rules; #635). Patient mode: the D127 intents (`history-summary`, `lab-trend`, `medication-concerns`, `care-gaps`, `investigations`, `follow-up-plan`) and `free-text`. An extensible enum: screens show an unknown value as free text.
  * @maxLength 32
  */
 export type AssistantIntent = string;

@@ -1,0 +1,79 @@
+/* The pages shown before the app: signed out, taking you to sign in, sign-in didn't complete, can't
+   reach the server (#635 0.3). They render outside every app's theme: the front office and the
+   doctors' portal build their CSS only from their own sources, so Tailwind classes here may have no
+   CSS at all, and the doctors' portal's dark mode turns the browser's default text white over a light
+   backdrop. So these pages carry their own colours, plain CSS imported by session.tsx and bundled
+   into every app: dark text on a solid white card and a solid dark button, the same in light and
+   dark mode. Contrast (WCAG 2.1): title 18.9:1, text 7.4:1, button 19.6:1, link 8.6:1, card edge
+   3.4:1. */
+.shri-ended {
+  min-height: 100dvh;
+  display: grid;
+  place-items: start center;
+  padding: 96px 16px 16px;
+  box-sizing: border-box;
+}
+.shri-ended-card {
+  color-scheme: light;
+  width: 100%;
+  max-width: 448px;
+  box-sizing: border-box;
+  padding: 28px 24px;
+  text-align: center;
+  background: #ffffff;
+  color: #111114;
+  border: 1px solid #8a8a94;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(17, 17, 20, 0.12);
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.shri-ended-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: #111114;
+}
+.shri-ended-text {
+  margin: 8px 0 0;
+  color: #55555f;
+}
+.shri-ended-note {
+  margin: 8px 0 0;
+  color: #55555f;
+  font-size: 14px;
+}
+.shri-ended-line {
+  margin: 0;
+}
+.shri-ended-button {
+  margin-top: 24px;
+  min-height: 44px;
+  padding: 10px 22px;
+  border: 0;
+  border-radius: 999px;
+  background: #0b0b10;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.shri-ended-button:hover {
+  background: #2a2a33;
+}
+.shri-ended-button:focus-visible,
+.shri-ended-link:focus-visible {
+  outline: 3px solid #1d3fb8;
+  outline-offset: 3px;
+}
+.shri-ended-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.shri-ended-link {
+  color: #1d3fb8;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

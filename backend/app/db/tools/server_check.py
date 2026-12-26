@@ -2,7 +2,7 @@
 each, pass or fail, after ``deploy.sh up`` or ``reset``.
 
     SERVER_CHECK_DATABASE_URL=postgresql+psycopg://postgres:…@host:5432/shri \\
-        python -m app.db.tools.server_check --patients 519
+        python -m app.db.tools.server_check --patients 522
 
 It connects as the master user, read-only: the patient count needs a role that row security
 doesn't hide rows from, and nothing here writes. The URL comes from the environment and is
@@ -23,10 +23,10 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0041"
-#: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500 and demo data pack 2's seven
-#: (app.db.seed.cohort; a test checks it).
-PATIENTS = 519
+HEAD = "0055"
+#: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500, demo data pack 2's seven
+#: (app.db.seed.cohort) and the stroke patients (app.db.seed.stroke; a test checks it).
+PATIENTS = 522
 PGVECTOR = "0.8.2"   # RDS's version (D31); the server image pins it
 #: What a failed demo line needs. The seed's rows come back only with a reset: `deploy.sh up`
 #: adds missing rows and never changes existing ones (the zone, today's visits).
@@ -38,9 +38,10 @@ CARE_GAPS_ON = dt.date(2026, 12, 15)
 #: admin.care_gaps() comes with migration 0034 (#484); before it, its line is not applicable.
 CARE_GAPS = ("SELECT to_regprocedure('admin.care_gaps(uuid,date)') IS NOT NULL",
              "n/a: care_gaps not installed (#484)")
-#: The real, de-identified images on the history patients' reports (D131), by patient: Vimal's
-#: manifest on the demo server's image folder (#628), stored by a reset.
-IMAGES = {2: 6, 3: 1, 4: 2, 5: 2, 6: 1, 7: 6}
+#: The real, de-identified images on the demo patients' reports (D131), by patient: Vimal's
+#: manifest on the demo server's image folder (#628), stored by a reset. The history patients'
+#: reports, and stroke patient 22's 2021 head CT (Vimal's case-1, from Friday 18 Dec's deploy).
+IMAGES = {2: 6, 3: 1, 4: 2, 5: 2, 6: 1, 7: 6, 22: 3}
 IMAGES_FIX = ("copy the image folder, set SHRI_SEED_IMAGES (#628), then reset (D131; Vimal's "
               "manifest, Anand's seed)")
 
@@ -78,10 +79,10 @@ UNFORCED = ("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.re
             "AND NOT (c.relrowsecurity AND c.relforcerowsecurity)")
 
 
-# Who may create objects in the schemas the writing SECURITY DEFINER functions name in their
-# search_path (clinical, admin, audit, public, pg_temp; 0029): only their owner, shri_migrator.
-# Any other service role, or PUBLIC, with CREATE there could shadow a table a trigger names
-# unqualified, so each (schema, role) pair counts, and PUBLIC counts as one.
+# Who may create objects in our four schemas: only their owner, shri_migrator. Since 0046 no
+# trigger or definer function resolves a name through them (the line below), but the service
+# roles' own search_path still names them, so another service role, or PUBLIC, with CREATE
+# there could shadow a table; each (schema, role) pair counts, and PUBLIC counts as one.
 SCHEMA_CREATORS = (
     "SELECT (SELECT count(*) FROM pg_namespace n CROSS JOIN pg_roles r "
     "WHERE n.nspname IN ('clinical', 'admin', 'audit', 'public') "
@@ -91,6 +92,17 @@ SCHEMA_CREATORS = (
     "aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a "
     "WHERE n.nspname IN ('clinical', 'admin', 'audit', 'public') "
     "AND a.grantee = 0 AND a.privilege_type = 'CREATE')")
+
+#: The only search_path a trigger function or a SECURITY DEFINER function may run with (0046).
+PINNED_SEARCH_PATH = "search_path=pg_catalog, pg_temp"
+
+# Trigger functions and SECURITY DEFINER functions in our four schemas that don't run with
+# search_path pinned to pg_catalog, pg_temp: one that does could be made to find another table or
+# function through a schema on the caller's path (Thulasi's #424 review). None is excepted.
+UNPINNED = ("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE n.nspname IN ('clinical', 'admin', 'audit', 'public') "
+            "AND (p.prosecdef OR p.prorettype = 'trigger'::regtype) "
+            f"AND NOT coalesce('{PINNED_SEARCH_PATH}' = ANY (p.proconfig), false)")
 
 
 def checks(patients: int, head: str = HEAD, pgvector: str = PGVECTOR) -> list[Check]:
@@ -108,6 +120,8 @@ def checks(patients: int, head: str = HEAD, pgvector: str = PGVECTOR) -> list[Ch
               "0"),
         Check("only shri_migrator may create in clinical, admin, audit and public",
               SCHEMA_CREATORS, "0"),
+        Check("every trigger and definer function pins search_path to pg_catalog, pg_temp",
+              UNPINNED, "0"),
         Check("demo patients loaded", "SELECT count(*) FROM clinical.patient", str(patients)),
     ]
 
@@ -118,12 +132,14 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
     the clinic's own day, in its zone; a test passes the seed's own `day` (demo.DEMO_DAY), so a
     session that runs past midnight in San Jose still counts the day the seed booked."""
     from app.core.deps import CLINIC_A, FACILITY_A
-    from app.db.seed import cohort, demo, history, results, starter
+    from app.db.seed import cohort, demo, history, messages, results, starter
     from app.db.seed.starter import PRACTITIONER, sid
 
     clinic = f"'{CLINIC_A}'::uuid"
     zone = demo.CLINIC_ZONE.key
     today = f"DATE '{day.isoformat()}'" if day else f"(now() AT TIME ZONE '{zone}')::date"
+    demo_day = (f"(SELECT (start AT TIME ZONE '{zone}')::date FROM clinical.appointment "
+                f"WHERE id = '{sid(demo.APPOINTMENT, 3)}')")
     shown = ", ".join(f"'{sid(demo.PATIENT, p.n)}'" for p in demo.SHOWN_PATIENTS)
     accounts = [(demo.DEMO_PATIENT_SUBJECT, demo.DEMO_PORTAL_PATIENT),
                 *((subject, n) for _, n, _, subject in demo.PORTAL_USERS)]
@@ -222,12 +238,13 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
         Check("history patients short of their imaging reports",
               short_of(studies("RAD"), "diagnostic_report_category", "RAD",
                        "AND r.status = 'final' "), "0", fix=RESET),
-        Check("real images on the history patients' reports (D131; patient:count)",
+        Check("real images on the demo patients' reports (D131; patient:count)",
               "SELECT string_agg(p.n || ':' || (SELECT count(*) FROM "
               "clinical.diagnostic_report_presented_form f JOIN clinical.diagnostic_report r "
               "ON r.id = f.diagnostic_report_id WHERE r.subject_patient_id = "
               "('5eed0017-0000-4000-8000-' || lpad(to_hex(p.n), 12, '0'))::uuid AND r.id::text "
-              f"LIKE '{str(sid(results.LAB_REPORT, 0))[:9]}%'), ' ' ORDER BY p.n) FROM (VALUES "
+              f"SIMILAR TO '({str(sid(results.LAB_REPORT, 0))[:8]}|"
+              f"{str(sid(cohort.COHORT_REPORT, 0))[:8]})-%'), ' ' ORDER BY p.n) FROM (VALUES "
               + ", ".join(f"({n})" for n in IMAGES) + ") p(n)",
               " ".join(f"{n}:{c}" for n, c in IMAGES.items()), fix=IMAGES_FIX),
         Check("history patients short of their vital signs",
@@ -261,14 +278,22 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               "SELECT count(*) FROM clinical.medication_request WHERE subject_patient_id = "
               f"'{sid(demo.PATIENT, 3)}' AND intent = 'order' AND ext_signed_at IS NOT NULL "
               "AND status NOT IN ('draft', 'entered-in-error')", "4", at_least=True, fix=RESET),
-        # Robert Miller, the clinician AI workspace's patient (1 Dec): six lab HbA1c results
-        # and two point-of-care ones, all final laboratory results (seed/results.py).
-        Check("Robert Miller has 8 HbA1c values",
+        # Her secure-message threads (seed/messages.py), by their fixed IDs, still open so the
+        # portal can reply: one a rehearsal closed comes back with a reset.
+        Check("Linda Thompson's seeded message threads, open",
+              "SELECT count(*) FROM admin.work_item WHERE id IN ("
+              + ", ".join(f"'{t}'" for t in messages.thread_ids()) + ") AND patient_id = "
+              f"'{messages.LINDA}' AND item_type = 'patient-message' AND status = 'open'",
+              str(len(messages.THREADS)), fix=RESET),
+        # Robert Miller, the clinician AI workspace's patient (1 Dec): seven lab HbA1c results
+        # and two point-of-care ones, all final laboratory results: six and the two from
+        # seed/results.py, and the new one a week before the demo day (seed/visit_today.py).
+        Check("Robert Miller has 9 HbA1c values",
               "SELECT count(*) FROM clinical.observation o WHERE o.subject_patient_id = "
               f"'{sid(demo.PATIENT, 2)}' AND o.code_system = 'http://loinc.org' "
               "AND o.code_code = '4548-4' AND o.status = 'final' AND EXISTS (SELECT 1 FROM "
               "clinical.observation_category k WHERE k.observation_id = o.id "
-              "AND k.category_code = 'laboratory')", "8", fix=RESET),
+              "AND k.category_code = 'laboratory')", "9", fix=RESET),
         # His story leaves the eye exam, urine ACR, foot exam and influenza vaccine open on the
         # demo day; every other rule is met. Not applicable until #484 adds the function.
         Check("Robert Miller has 4 open care gaps as of the demo day",
@@ -290,12 +315,13 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               f"'{sid(demo.DEMO_USER, 3)}' AND id IN ('{sid(cohort.WORK_ITEM, 1)}', "
               f"'{sid(cohort.WORK_ITEM, 2)}')", "1 and 1", fix=RESET),
         # Past visits with demo.doctor in the 30 days before the demo day, and revisits booked
-        # in the 30 days after it (Vimal's item 6), around today (the clinic's day): the seed's
-        # own bookings (their fixed IDs), so a rehearsal's revisit doesn't count.
+        # in the 30 days after it (Vimal's item 6): the seed's own bookings (their fixed IDs), so
+        # a rehearsal's revisit doesn't count. The demo day is the day of Linda's demo-day visit
+        # (her fixed ID), not today, so the count holds on every day of book_window's window.
         Check("demo.doctor's visits in the 30 days before and after the demo day",
               "SELECT count(*) FILTER (WHERE a.status = 'fulfilled' AND d < anchor) || ' and ' "
               "|| count(*) FILTER (WHERE a.status = 'booked' AND d > anchor) FROM ("
-              f"SELECT a.status, (a.start AT TIME ZONE '{zone}')::date AS d, {today} "
+              f"SELECT a.status, (a.start AT TIME ZONE '{zone}')::date AS d, {demo_day} "
               "AS anchor FROM clinical.appointment a JOIN "
               "clinical.appointment_participant x ON x.appointment_id = a.id WHERE "
               f"a.tenant_id = {clinic} AND x.actor_practitioner_id = '{sid(PRACTITIONER, 3)}' "
@@ -353,7 +379,8 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"pgvector version (default {PGVECTOR})")
     parser.add_argument("--demo", action="store_true",
                         help="also the demo server's readiness: AI, today's visits, the shown "
-                             "patients, portal accounts, results and reports, the alert data")
+                             "patients, portal accounts, results and reports, the alert "
+                             "data, Linda's message threads")
     args = parser.parse_args(argv)
     url = os.environ.get("SERVER_CHECK_DATABASE_URL")
     if not url:

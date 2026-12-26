@@ -174,7 +174,8 @@ async def test_shutdown_closes_every_client_the_registry_opened() -> None:
     application = create_app(_configured())
     opened = [application.state.db, application.state.public_db, application.state.crypto,
               application.state.keycloak, application.state.staff_realm_keys]
-    assert all(opened) and len(application.state.closers) == len(opened)
+    # One more closer than clients: run_after cancels its pending work (core/run_after.py).
+    assert all(opened) and len(application.state.closers) == len(opened) + 1
     await shut_down(application)
     assert application.state.crypto._client.is_closed  # noqa: SLF001
     assert application.state.keycloak._client.is_closed  # noqa: SLF001

@@ -2892,6 +2892,83 @@ paths:
         '500':
           $ref: ../components/responses/InternalError.yaml
           description: 500. `internal-error` (unexpected error).
+  /portal/me/appointments/{appointmentId}/video-visit/join:
+    parameters:
+    - name: appointmentId
+      in: path
+      required: true
+      description: Appointment ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: joinMyVideoVisit
+      summary: Join my video visit
+      description: "The patient joins their own video visit from the portal (D134, D84): the appointment must be the session patient's, otherwise `404`. Until the clinician has started the visit, `409` (the portal shows \"waiting for your clinician\"). The token is valid for that room only, for 2 minutes, never in our URLs or logs; the patient is shown in the call only as \"Patient\". Audited as a chart read with the patient as actor. At most 10 joins a minute."
+      tags:
+      - portal
+      x-owner: thulasi
+      x-permission: portal-video-visits:join
+      x-audit:
+        action: R
+        category: phi-read
+        patient: session
+        actor: patient
+      x-storage: clinical
+      x-release: P1
+      security:
+      - portalSessionCookie: []
+        csrfHeader: []
+      responses:
+        "200":
+          description: "The join answer, as a participant. `Cache-Control: no-store`."
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              description: "Always `no-store`: the join answer is never cached."
+              schema:
+                type: string
+                enum:
+                - no-store
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: ./scheduling.yaml#/components/schemas/VideoVisitJoin
+              examples:
+                example:
+                  summary: Example
+                  value:
+                    domain: video.example.test
+                    roomName: room-example
+                    token: example-token
+                    expiresAt: 2035-12-18T17:02:00Z
+                    role: participant
+        "401":
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid portal session); `session-expired` (the session ended).
+        "403":
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the session lacks `portal-video-visits:join`); `csrf-check-failed` (missing
+            or wrong CSRF header or Origin).
+        "404":
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such appointment of the session patient, or not a telehealth appointment).
+        "409":
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (the clinician hasn't started the visit yet, or it has ended).
+        "429":
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (more than 10 joins a minute).
+        "500":
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+        "503":
+          $ref: ../components/responses/ServiceUnavailable.yaml
+          description: 503. `service-unavailable` (video visits aren't configured on this server).
 components:
   schemas:
     PortalSession:

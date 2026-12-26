@@ -37,15 +37,18 @@ from app.core.role_features import FeatureRateLimited, require_feature
 from app.db import timeline as db_timeline
 from app.db.fhir_store import SqlFhirStore
 from app.db.models import systems
+from app.db.terminology import search as code_search
+from app.modules.codes import synonyms
 from app.modules.encounters import diagnoses_service as encounter_diagnoses
-from app.modules.encounters import notes_service
+from app.modules.encounters import flowsheets_service, notes_service
 from app.modules.encounters import service as encounters_service
 from app.modules.encounters.ai_drafts import EncounterNoteDrafts
 from app.modules.encounters.diagnoses_repository import SqlDiagnosisRepository
 from app.modules.encounters.diagnoses_schemas import DiagnosisCreate
+from app.modules.encounters.flowsheets_repository import SqlFlowsheetRepository
 from app.modules.encounters.notes_repository import SqlNoteRepository
 from app.modules.encounters.repository import EncounterHead, SqlEncounterRepository
-from app.modules.encounters.schemas import Coding
+from app.modules.encounters.schemas import Coding, FollowUpInterval, FollowUpRequestPut
 from app.modules.encounters.service import readable
 from app.modules.files.crypto import FileCrypto, file_crypto
 from app.modules.files.storage import FileStore, file_store
@@ -54,9 +57,13 @@ from app.modules.history.repository import SqlAllergyRepository, SqlHistoryRepos
 from app.modules.medications import api as medications_api
 from app.modules.medications import medication_alerts as medication_alerts_service
 from app.modules.medications import medication_rules, refill_service
+from app.modules.medications import schemas as medication_schemas
 from app.modules.medications import service as medications_service
 from app.modules.medications.repository import SqlMedicationRepository
+from app.modules.orders import order_service
+from app.modules.orders import schemas as order_schemas
 from app.modules.orders import service as orders_service
+from app.modules.orders.order_repository import SqlOrderRepository
 from app.modules.orders.repository import SqlResultsRepository
 from app.modules.patients import history_search as patients_history
 from app.modules.patients.history_search_repository import HelperBackend
@@ -66,18 +73,21 @@ from app.modules.practice_setup.repository import SqlSetupRepository
 from app.modules.scheduling import service as scheduling_service
 from app.modules.scheduling.reference import reference as scheduling_reference
 
-from . import assistant, care_gap_reader, follow_up_plan, rule_lines
+from . import ambient, assistant, care_gap_reader, follow_up_plan, labels, rule_lines
 from . import chart_answers as answers
 from . import chart_context as chart_lines
 from . import chart_summaries as summaries
 from . import coding_suggestions as coding
 from . import differentials as ddx
 from . import drafts as rules
+from . import flowsheet_summaries as trends
 from . import history_translation as ht
+from . import history_understanding as hu
 from . import morning_briefs as briefs
 from . import settings as ai_settings
 from . import summary as summary_lines
 from . import visit_summaries as visits_ai
+from .ambient_repository import AmbientRepository
 from .config import configured_model
 from .model_client import ModelClient
 from .repository import AIRepository, SqlAIRepository
@@ -86,6 +96,9 @@ from .schemas import (
     AiSettingsUpdate,
     AiSuggestion,
     AiSuggestionDecision,
+    AmbientSuggestion,
+    AmbientSuggestionDecision,
+    AmbientSuggestionList,
     AssistantAnswer,
     AssistantQuestionCreate,
     ChartAnswer,
@@ -96,12 +109,16 @@ from .schemas import (
     CodingSuggestionCreate,
     Differential,
     DifferentialCreate,
+    FlowsheetSummary,
+    FlowsheetSummaryCreate,
     LabTrend,
     LabTrendPoint,
     MorningBrief,
     MorningBriefCreate,
     NoteDraftCreate,
     PageType,
+    RecordingConsent,
+    RecordingConsentCreate,
     SourceRef,
     SuggestedCode,
     SuggestedCodeDecision,
@@ -177,12 +194,20 @@ def encounters() -> rules.Encounters:
     return _readable
 
 
+#: Sensitivity labels (D86): what every chart reader below leaves out of the AI's context.
+_GATE = labels.SensitivityGate()
+
+
 def chart_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
                  ) -> chart_lines.ChartReader:
     """What a draft may know of the chart, read through each module's own service as the
-    clinician (chart_context.py): a part is read only with its read permission."""
+    clinician (chart_context.py): a part is read only with its read permission. Nothing with a
+    sensitivity label, and nothing of a restricted chart, is read (labels.py)."""
     async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID, encounter_id: UUID
                    ) -> chart_lines.ChartContext:
+        parts = ("allergies:read", "medications:read", "encounters:read")
+        if not any(user.can(p) for p in parts) or await _GATE.chart_closed(db, patient_id):
+            return chart_lines.ChartContext()   # nothing to read, or a restricted chart
         allergies: tuple[list[str], list[Any]] = ([], [])
         medications: tuple[list[str], list[Any]] = ([], [])
         diagnoses: tuple[list[str], list[Any]] = ([], [])
@@ -190,16 +215,17 @@ def chart_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
             found, _ = await history_service.list_allergies(
                 db, SqlAllergyRepository(), check, user, patient_id,
                 include_entered_in_error=False, limit=chart_lines.LIMIT, cursor=None)
-            allergies = chart_lines.allergy_lines(found)
+            allergies = await _GATE.keep_pairs(db, chart_lines.allergy_lines(found))
         if user.can("medications:read"):
             listed = await medications_service.list_medications(
                 db, SqlMedicationRepository(), check, user, patient_id, status="active",
                 limit=chart_lines.LIMIT, cursor=None)
-            medications = chart_lines.medication_lines(listed.items)
+            medications = await _GATE.keep_pairs(db, chart_lines.medication_lines(listed.items))
         if user.can("encounters:read"):
             visit = await encounters_service.get(db, SqlEncounterRepository(), check, user,
                                                  encounter_id)
-            diagnoses = chart_lines.diagnosis_lines(visit.value.diagnoses)
+            diagnoses = await _GATE.keep_pairs(
+                db, chart_lines.diagnosis_lines(visit.value.diagnoses))
         return chart_lines.ChartContext(
             allergies=tuple(allergies[0]), medications=tuple(medications[0]),
             diagnoses=tuple(diagnoses[0]),
@@ -228,6 +254,10 @@ def _day(moment: datetime | None, time_zone: str | None) -> str:
     return (moment.astimezone(ZoneInfo(time_zone)) if time_zone else moment).date().isoformat()
 
 
+def _cited(line: summary_lines.ChartLine) -> SourceRef:
+    return line.source
+
+
 def summary_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
                    ) -> summaries.SummaryReader:
     """The chart a summary may use, read as the clinician through each module's own service
@@ -237,6 +267,8 @@ def summary_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
     the abnormal ones of the last year, each citing its Observation)."""
     async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID
                    ) -> summary_lines.SummaryChart:
+        if await _GATE.chart_closed(db, patient_id):
+            return summary_lines.SummaryChart(unavailable=(labels.CLOSED,))
         lines: list[summary_lines.ChartLine] = []
         unavailable = ["imaging reports (not in this summary)"]
         if user.can("problems:read"):
@@ -296,7 +328,8 @@ def summary_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
                       for name, source in zip(names, sources, strict=True)]
         else:
             unavailable.append("lab results (no permission)")
-        return summary_lines.SummaryChart(lines=tuple(lines), unavailable=tuple(unavailable))
+        kept = await _GATE.keep(db, lines, _cited)
+        return summary_lines.SummaryChart(lines=tuple(kept), unavailable=tuple(unavailable))
 
     return read
 
@@ -340,6 +373,9 @@ def differential_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
         found = await encounters_service.get(db, SqlEncounterRepository(), check, user,
                                              encounter_id)
         visit = found.value
+        if await _GATE.chart_closed(db, visit.patient_id):
+            return ddx.VisitChart(patient_id=visit.patient_id, visit=(),
+                                  chart=summary_lines.SummaryChart(unavailable=(labels.CLOSED,)))
         here = SourceRef("Encounter", visit.id)
         lines = [summary_lines.ChartLine(f"Reason for visit: {r}", here, "Reason for visit")
                  for r in (chart_lines.label(c) for c in visit.reasons or []) if r]
@@ -375,8 +411,28 @@ def differential_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]
                     lines.append(summary_lines.ChartLine(
                         f"Note, {section.title}: {text[:1500]}",
                         SourceRef("Composition", note.id), f"{note.title}, {section.title}"))
-        return ddx.VisitChart(patient_id=visit.patient_id, visit=tuple(lines),
+        return ddx.VisitChart(patient_id=visit.patient_id,
+                              visit=tuple(await _GATE.keep(db, lines, _cited)),
                               chart=await chart(db, user, visit.patient_id))
+
+    return read
+
+
+def trend_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)]) -> trends.TrendReader:
+    """The visit's verified NIHSS and GCS totals (#635 W8), read as the clinician through the
+    encounters' service: never a pending one, and nothing else of the chart."""
+    async def read(db: AsyncSession, user: CurrentUser, encounter_id: UUID) -> trends.Trend:
+        if not user.can("vitals:read"):
+            raise Forbidden(code="permission-denied")
+        visit = (await encounters_service.get(db, SqlEncounterRepository(), check, user,
+                                              encounter_id)).value
+        entries = await flowsheets_service.verified_totals(
+            db, SqlFlowsheetRepository(), visit.patient_id, encounter_id, trends.MAX_ENTRIES)
+        if await _GATE.chart_closed(db, visit.patient_id):
+            entries = []
+        entries = await _GATE.keep(db, entries, lambda e: SourceRef("Observation", e.id))
+        return trends.Trend(visit.patient_id, visit.time_zone, tuple(
+            trends.VerifiedTotal(e.id, e.flowsheet, e.total, e.effective_at) for e in entries))
 
     return read
 
@@ -387,6 +443,9 @@ def visit_of(check: Annotated[rules.ChartCheck, Depends(chart_check)]) -> summar
                    ) -> tuple[UUID, str | None]:
         found = await encounters_service.get(db, SqlEncounterRepository(), check, user,
                                              encounter_id)
+        if (await _GATE.chart_closed(db, found.value.patient_id)
+                or await _GATE.labelled(db, [SourceRef("Encounter", encounter_id)])):
+            return found.value.patient_id, None
         reasons = [chart_lines.label(r) for r in found.value.reasons or []]
         return found.value.patient_id, "; ".join(r for r in reasons if r) or None
 
@@ -400,10 +459,13 @@ def schedule_reader() -> summaries.SummaryReader:
                    ) -> summary_lines.SummaryChart:
         if not user.can("appointments:read"):
             return summary_lines.SummaryChart(unavailable=("appointments (no permission)",))
+        if await _GATE.chart_closed(db, patient_id):
+            return summary_lines.SummaryChart(unavailable=(labels.CLOSED,))
         found, _, _ = await scheduling_service.patient_history(
             db, scheduling_reference(), user, patient_id, date_from=None, date_to=None,
             limit=20, offset=0)
-        return summary_lines.SummaryChart(lines=tuple(answers.schedule_lines(found)),
+        kept = await _GATE.keep(db, list(answers.schedule_lines(found)), _cited)
+        return summary_lines.SummaryChart(lines=tuple(kept),
                                           unavailable=("clinical records (scheduling only)",))
 
     return read
@@ -445,14 +507,20 @@ def lab_series_reader() -> answers.LabSeriesReader:
     so the answer names it as unavailable instead of drawing an empty chart."""
     async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID, code: str
                    ) -> LabTrend | None:
-        if not user.can("results:read"):
+        if not user.can("results:read") or await _GATE.chart_closed(db, patient_id):
             return None
         series = await db_timeline.lab_series(db, patient_id, code, user=user)
+        hidden = await _GATE.labelled(db, [
+            *(SourceRef("Observation", p.observation_id) for p in series.points),
+            *(SourceRef("DiagnosticReport", p.report_id) for p in series.points
+              if p.report_id is not None)])
         points = [LabTrendPoint(
             observation_id=p.observation_id, effective_at=p.date, value=value,
             unit=(p.unit or "")[:32], interpretation=(p.flag or None) and p.flag[:8],
             reference_range=_trend_range(p), report_id=p.report_id)
-            for p in series.points if (value := _trend_value(p)) is not None]
+            for p in series.points if (value := _trend_value(p)) is not None
+            and ("Observation", p.observation_id) not in hidden
+            and ("DiagnosticReport", p.report_id) not in hidden]
         if not points:
             return None
         return LabTrend(lab_code=code, display=(series.display or code)[:200],
@@ -461,6 +529,50 @@ def lab_series_reader() -> answers.LabSeriesReader:
 
 
 LabSeries = Annotated[answers.LabSeriesReader, Depends(lab_series_reader)]
+
+
+async def _unlabelled_gaps(db: AsyncSession, found: rule_lines.CareGapList
+                           ) -> rule_lines.CareGapList:
+    """The care gaps, without any that rests on a labelled record (its evidence or its
+    population's), before a line is built from them (labels.py); ``partial`` says so."""
+    def rests_on(g: rule_lines.CareGap) -> list[SourceRef]:
+        return [SourceRef(r.resource_type, r.resource_id)
+                for r in (*g.evidence, *g.population_evidence)]
+    hidden = await _GATE.labelled(db, (r for g in found.gaps for r in rests_on(g)))
+    kept = tuple(g for g in found.gaps
+                 if not any((r.resource_type, r.resource_id) in hidden for r in rests_on(g)))
+    return found.model_copy(update={"gaps": kept,
+                                    "partial": found.partial or len(kept) < len(found.gaps)})
+
+
+async def _unlabelled_alerts(db: AsyncSession, found: rule_lines.MedicationRuleAlertList
+                             ) -> rule_lines.MedicationRuleAlertList:
+    """The medication rules' results, without an alert or a rule run that read a labelled
+    record (its medication, its lab, any input), before a line is built (labels.py)."""
+    def alert_refs(a: rule_lines.MedicationRuleAlert) -> list[SourceRef]:
+        return [SourceRef("MedicationRequest", a.medication_id),
+                *([SourceRef("Observation", a.observation_id)]
+                  if a.observation_id is not None else [])]
+
+    def run_refs(e: rule_lines.MedicationRuleEvaluation) -> list[SourceRef]:
+        return [SourceRef(i.resource_type, i.resource_id) for i in e.inputs]
+
+    runs = found.evaluated or ()
+    hidden = await _GATE.labelled(db, [*(r for a in found.alerts for r in alert_refs(a)),
+                                       *(r for e in runs for r in run_refs(e))])
+
+    def clear(refs: list[SourceRef]) -> bool:
+        return not any((r.resource_type, r.resource_id) in hidden for r in refs)
+    kept_runs = tuple(e for e in runs if clear(run_refs(e)))
+    # An alert goes with its rule's run: a run that read a labelled record (an earlier lab the
+    # alert doesn't name, say) takes its alert with it.
+    dropped = {e.rule_id for e in runs} - {e.rule_id for e in kept_runs}
+    alerts = tuple(a for a in found.alerts
+                   if a.rule_id not in dropped and clear(alert_refs(a)))
+    removed = len(alerts) < len(found.alerts) or len(kept_runs) < len(runs)
+    return found.model_copy(update={
+        "alerts": alerts, "partial": found.partial or removed,
+        "evaluated": kept_runs if found.evaluated is not None else None})
 
 
 def rules_reader() -> rule_lines.RulesReader:
@@ -472,12 +584,36 @@ def rules_reader() -> rule_lines.RulesReader:
     with the chart check, each rule's own read permissions and `partial`; `problems:read` is
     checked by the reader."""
     async def medication_alerts(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> Any:
-        return await medication_alerts_service.list_medication_alerts(
-            db, SqlMedicationRepository(), core_access.ensure_chart_access,
-            medication_alerts_service.read_labs, user, patient_id)
-    return rule_lines.reader(care_gaps=care_gap_reader.list_care_gaps,
+        found = rule_lines.shape(rule_lines.MedicationRuleAlertList,
+                                 await medication_alerts_service.list_medication_alerts(
+                                     db, SqlMedicationRepository(),
+                                     core_access.ensure_chart_access,
+                                     medication_alerts_service.read_labs, user, patient_id))
+        return await _unlabelled_alerts(db, found)
+
+    async def care_gaps(db: AsyncSession, user: CurrentUser, patient_id: UUID) -> Any:
+        found = rule_lines.shape(rule_lines.CareGapList,
+                                 await care_gap_reader.list_care_gaps(db, user, patient_id))
+        return await _unlabelled_gaps(db, found)
+
+    read = rule_lines.reader(care_gaps=care_gaps,
                              medication_alerts=medication_alerts,
                              medication_rules=tuple(medication_rules.RULE_INPUTS))
+
+    async def gated(db: AsyncSession, user: CurrentUser, patient_id: UUID, intent: str
+                    ) -> answers.RuleLines:
+        """The rules' lines without any that cite a labelled record, or any of a restricted
+        chart (labels.py): the AI explains them, so it never sees those."""
+        if await _GATE.chart_closed(db, patient_id):
+            return answers.RuleLines(unavailable=(labels.CLOSED,))
+        found = await read(db, user, patient_id, intent)
+        rows = list(zip(found.lines, found.rule_ids, found.due_dates(), strict=True))
+        kept = await _GATE.keep(db, rows, lambda r: r[0].source)
+        return answers.RuleLines(lines=tuple(r[0] for r in kept),
+                                 rule_ids=tuple(r[1] for r in kept),
+                                 unavailable=found.unavailable,
+                                 due=tuple(r[2] for r in kept) if found.due else ())
+    return gated
 
 
 RulesRead = Annotated[rule_lines.RulesReader, Depends(rules_reader)]
@@ -500,6 +636,9 @@ def plan_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)],
 
     async def read(db: AsyncSession, user: CurrentUser, patient_id: UUID,
                    encounter_id: UUID | None) -> follow_up_plan.PlanFacts:
+        if await _GATE.chart_closed(db, patient_id):
+            return follow_up_plan.PlanFacts(visit_day=None, appointments=(), supplies=(),
+                                            lab=None, unavailable=(labels.CLOSED,))
         unavailable: list[str] = []
         visit_day: date | None = None
         if encounter_id is not None:
@@ -544,6 +683,10 @@ def plan_reader(check: Annotated[rules.ChartCheck, Depends(chart_check)],
         lab = await trend(db, user, patient_id, answers.HBA1C)
         if lab is None and not user.can("results:read"):
             unavailable.append("lab values (no permission)")
+        upcoming = await _GATE.keep(db, upcoming,
+                                    lambda u: SourceRef("Appointment", u.appointment_id))
+        supplies = await _GATE.keep(db, supplies,
+                                    lambda s: SourceRef("MedicationRequest", s.medication_id))
         return follow_up_plan.PlanFacts(visit_day=visit_day, appointments=tuple(upcoming),
                                         supplies=tuple(supplies), lab=lab,
                                         unavailable=tuple(unavailable))
@@ -600,8 +743,8 @@ def assistant_visits(repo: Annotated[AIRepository, Depends(repository)]) -> assi
         visits = tuple(assistant.Visit(
             appointment_id=a.id, patient_id=a.patient.id, patient_name=a.patient.display_name,
             start_at=a.start_at,
-            local_time=a.start_at.astimezone(ZoneInfo(zones.get(a.facility_id, "UTC"))
-                                             ).strftime("%a %d %b %H:%M"),
+            local_time=assistant.clock_time(a.start_at.astimezone(
+                ZoneInfo(zones.get(a.facility_id, "UTC")))),
             type_name=a.appointment_type.name, status=a.visit_status or a.status)
             for a in found)
         return assistant.Read(visits=visits, unavailable=(why,) if why else ())
@@ -677,6 +820,18 @@ def _name(p: Any) -> str:
     return " ".join([*(p.name.given or []), p.name.family]).strip()[:200]
 
 
+async def _try_again(db: AsyncSession, repo: AIRepository, limited: AppError) -> str:
+    """The hourly limit's line, with the time it opens again in the clinic's time zone (from
+    Retry-After); the limit itself is core's (role_features), so no number is written here."""
+    try:
+        wait = int((limited.headers or {}).get("Retry-After", ""))
+    except ValueError:
+        return "history search (the hourly limit is reached: try again later)"
+    at = datetime.now(ZoneInfo(await repo.clinic_time_zone(db))) + timedelta(seconds=wait)
+    return (f"history search (the hourly limit is reached: try again at "
+            f"{at.strftime('%I:%M %p').lstrip('0')})")
+
+
 def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(repository)],
                       ai_model: Annotated[ModelClient, Depends(model)]) -> assistant.HistoryReader:
     """History search in the bubble (D125, D128), with the search bar's own rules: the
@@ -695,9 +850,8 @@ def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(re
             return assistant.HistoryRead(unavailable=("history search (not for your role)",))
         try:
             await gate(request, user)
-        except FeatureRateLimited:
-            return assistant.HistoryRead(unavailable=(
-                "history search (30 an hour: try again later)",))
+        except FeatureRateLimited as limited:
+            return assistant.HistoryRead(unavailable=(await _try_again(db, repo, limited),))
         except Forbidden:
             return assistant.HistoryRead(unavailable=("history search (off for your role)",))
         try:
@@ -710,32 +864,56 @@ def assistant_history(request: Request, repo: Annotated[AIRepository, Depends(re
             translation = await ht.translate(db, repo, ai_model, ht.code_tables(db),
                                              text.strip()[:_TEXT_MAX], today)
         except (BudgetReached, ModelUnavailable, OutputRejected):
-            return assistant.HistoryRead(unavailable=("history search (the AI is unavailable)",))
+            # Nothing the rules could read, and no model: questions that work (#635 0.1).
+            return assistant.HistoryRead(blocks=[
+                {"type": "text", "text": "I couldn't read that as a search of your patients."},
+                assistant.suggestions_block(hu.DEFAULT_SUGGESTIONS)])
         found = await repo.suggestion(db, translation)
         content = found.content if found is not None else {}
         filt, unmapped = dict(content.get("filter", {})), list(content.get("unmapped", []))
+        tips = [str(s) for s in content.get("suggestedQuestions", [])][:3] or list(
+            hu.DEFAULT_SUGGESTIONS)
+        # A near miss is never searched without the clinician's yes (D125): the bubble says it.
+        unmapped += [{"term": f"{s['term']} (did you mean {s['didYouMean']}?)"[:200],
+                      "kind": s["kind"]} for s in content.get("suggestions", [])]
         criteria: dict[str, Any] = {"type": "criteria", "title": "Searched for", "filter": filt,
                                     "unmapped": unmapped[:10]}
-        if not any(filt.get(k) for k in _CLINICAL):   # nothing searchable: say so, search nothing
-            return assistant.HistoryRead(blocks=[criteria])
+        not_applied = ("Not applied: " + "; ".join(str(u["term"]) for u in unmapped[:5]) + "."
+                       if unmapped else "")
+        either = [c for alt in filt.get("anyOf", []) for c in alt.get("conditions", [])]
+        if either:   # the concept's coded alternative (#635 0.1), said as the chips can't
+            not_applied = ("Also included: patients diagnosed with " + " or ".join(
+                f"{c.get('display', c['code'])} ({c['code']})" for c in either) + ". "
+                + not_applied).strip()
+        if not any(filt.get(k) for k in _CLINICAL):   # nothing searchable: say so, offer more
+            return assistant.HistoryRead(blocks=[
+                {"type": "text", "text": ("I couldn't turn that into a search. " + not_applied
+                                          ).strip()[:2000]},
+                assistant.suggestions_block(tips)])
         try:
             searched = await patients_history.search(
                 db, HelperBackend(), SqlPatientRepository(), clinic_on, user,
                 HistorySearchRequest.model_validate({"filter": filt, "limit": _BUBBLE_CARDS}))
         except AppError:
-            return assistant.HistoryRead(blocks=[criteria], unavailable=(
+            return assistant.HistoryRead(blocks=[
+                criteria, {"type": "text", "text": "These criteria could not be searched."},
+                assistant.suggestions_block(tips)], unavailable=(
                 "history search (these criteria could not be searched)",))
         core_audit.audit_detail(request, action="read", reason=searched.audit_reason)
         page = searched.result
         if not page.items:
-            return assistant.HistoryRead(blocks=[criteria])
+            return assistant.HistoryRead(blocks=[
+                criteria, {"type": "text", "text": ("No patients match all of these. "
+                                                    + not_applied).strip()[:2000]},
+                assistant.suggestions_block(tips)])
         cards = [{"patientId": str(p.id), "displayName": _name(p), "mrn": p.mrn,
                   "_patient": str(p.id)} for p in page.items]
         shown = (f"{page.count} patient{'s' if page.count != 1 else ''} match"
                  f"{'es' if page.count == 1 else ''}"
-                 + (f"; the first {len(cards)} are below." if page.count > len(cards) else "."))
+                 + (f"; the first {len(cards)} are below." if page.count > len(cards) else ".")
+                 + (" " + not_applied if not_applied else ""))
         return assistant.HistoryRead(blocks=[
-            criteria, {"type": "text", "text": shown},
+            criteria, {"type": "text", "text": shown[:2000]},
             {"type": "patients", "title": "Patients", "patients": cards}])
     return read
 
@@ -746,6 +924,7 @@ VisitReader = Annotated[summaries.VisitOf, Depends(visit_of)]
 IfMatch = Annotated[str | None, Header(alias="If-Match", max_length=128)]
 DayReader = Annotated[briefs.DayReader, Depends(day_reader)]
 DifferentialReader = Annotated[ddx.VisitReader, Depends(differential_reader)]
+FlowsheetTrend = Annotated[trends.TrendReader, Depends(trend_reader)]
 
 
 def coding_reader(visit: DifferentialReader) -> coding.CodingReader:
@@ -794,6 +973,94 @@ CodeLookup = Annotated[coding.CodeLookup, Depends(code_lookup)]
 AddDiagnosis = Annotated[coding.AddDiagnosis, Depends(diagnosis_adder)]
 
 
+# ------------------------------------------------------------- ambient drafting (#635 Stage 2)
+def ambient_finder() -> ambient.Finder:
+    """A suggested term's entry in our own tables (D125's rule): a billable ICD-10-CM code, a
+    prescribable RxNorm product whose name has every word said, or an order catalog test."""
+    async def find(db: AsyncSession, kind: str, term: str) -> ambient.Found | None:
+        if kind == "diagnosis":
+            found, _ = await code_search.search(
+                db, "icd-10-cm", term, also=synonyms.expand("icd-10-cm", term),
+                billable_only=True, limit=1)
+            return ambient.Found(ambient.ICD10CM, found[0].code, found[0].display) \
+                if found else None
+        if kind == "prescription":
+            found, _ = await code_search.search(
+                db, "rxnorm", term, also=synonyms.expand("rxnorm", term), limit=5)
+            product = next((m for m in found if m.drug is not None
+                            and ht._names_words(term, m.display)), None)
+            return ambient.Found(ambient.RXNORM, product.code, product.display) \
+                if product else None
+        tests = await SqlOrderRepository().tests(db, query=term, category=None, limit=1,
+                                                 offset=0)
+        return ambient.Found(ambient.ORDER_CATALOG, tests[0].test_code, tests[0].name,
+                             test_id=tests[0].id) if tests else None
+
+    return find
+
+
+def ambient_actions(check: Check, add: AddDiagnosis) -> ambient.Actions:
+    """What accepting a suggestion creates, each through its own module's rules, in the
+    decision's transaction: a visit diagnosis (addEncounterDiagnosis), the visit's follow-up
+    request (setFollowUpRequest), a draft prescription or a draft order (Thulasi's services,
+    which never commit)."""
+    async def diagnosis(db: AsyncSession, user: CurrentUser, encounter_id: UUID,
+                        patient_id: UUID, content: dict[str, Any], name_patient: Any,
+                        link: Callable[[UUID], Awaitable[None]]) -> UUID:
+        code = content["proposal"]["code"]
+        return await add(db, user, encounter_id, code["code"], code["display"], name_patient,
+                         link)
+
+    async def follow_up(db: AsyncSession, user: CurrentUser, encounter_id: UUID,
+                        patient_id: UUID, content: dict[str, Any], name_patient: Any,
+                        link: Callable[[UUID], Awaitable[None]]) -> UUID:
+        interval = content["proposal"]["interval"]
+        repo = SqlEncounterRepository()
+        head = await repo.head(db, encounter_id)
+        await link(encounter_id)        # a follow-up request is named by its encounter
+        await encounters_service.set_follow_up(
+            db, repo, check, user, encounter_id,
+            FollowUpRequestPut(interval=FollowUpInterval(value=interval["value"],
+                                                         unit=interval["unit"])),
+            encounters_service.etag(head.version), name_patient)
+        return encounter_id
+
+    async def prescription(db: AsyncSession, user: CurrentUser, encounter_id: UUID,
+                           patient_id: UUID, content: dict[str, Any], name_patient: Any,
+                           link: Callable[[UUID], Awaitable[None]]) -> UUID:
+        code = content["proposal"]["code"]
+        row, _ = await medications_service.create_prescription(
+            db, SqlMedicationRepository(), check, user, medication_schemas.PrescriptionCreate(
+                patient_id=patient_id, encounter_id=encounter_id,
+                medication=medication_schemas.CodeableConcept(codings=[
+                    medication_schemas.Coding(system=code["system"], code=code["code"],
+                                              display=code["display"])]),
+                dosage_text=content["proposal"].get("dosageText")))
+        await link(row.id)
+        name_patient(patient_id)
+        await db.commit()
+        return row.id
+
+    async def order(db: AsyncSession, user: CurrentUser, encounter_id: UUID,
+                    patient_id: UUID, content: dict[str, Any], name_patient: Any,
+                    link: Callable[[UUID], Awaitable[None]]) -> UUID:
+        row = await order_service.create_order(
+            db, SqlOrderRepository(), check, user, order_schemas.OrderCreate(
+                patient_id=patient_id, encounter_id=encounter_id,
+                test_id=UUID(content["testId"]), priority="routine"))
+        await link(row.id)
+        name_patient(patient_id)
+        await db.commit()
+        return row.id
+
+    return ambient.Actions(diagnosis=diagnosis, prescription=prescription, order=order,
+                           follow_up=follow_up)
+
+
+AmbientFinder = Annotated[ambient.Finder, Depends(ambient_finder)]
+AmbientActions = Annotated[ambient.Actions, Depends(ambient_actions)]
+
+
 def _named(request: Request, audit: Any) -> rules.NamePatient:
     def name(patient_id: UUID) -> None:
         audit(request, [patient_id])
@@ -810,14 +1077,16 @@ async def create_note_draft(
     user: Annotated[CurrentUser, Depends(require("note-drafts:create"))],
     body: NoteDraftCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
     drafts: Drafts, texts: Texts, check: Check, audit: Audit, templates: Templates,
-    chart: Chart, chart_history: SummaryChartReader,
+    chart: Chart, chart_history: SummaryChartReader, find: AmbientFinder,
 ) -> JSONResponse:
     """Idempotency-Key is optional (x-idempotency: supported): core claims and replays it.
-    With `includeChartHistory` ("prepare today's note"), the chart is read as for a summary."""
+    With `includeChartHistory` ("prepare today's note"), the chart is read as for a summary.
+    In `ambient` mode the patient's agreement must stand for the visit (ambient.py)."""
     gateway = Gateway(repo=repo, model=ai_model, drafts=drafts)
     operation = await rules.create_note_draft(db, gateway, drafts, texts, check, templates,
                                               chart, user, body, _named(request, audit),
-                                              history=chart_history)
+                                              history=chart_history,
+                                              ambient_repo=AmbientRepository(), find=find)
     return accepted(operation)
 
 
@@ -905,7 +1174,8 @@ async def create_assistant_question(
         db, repo, ai_model, check, visits, pending, today, user, body,
         lambda ids: _audit(request, audit, [*ids, *([body.patient_id] if body.patient_id
                                                      else [])]),
-        prepare_chart=prepare_chart, answer_chart=answer_chart, history=history)
+        prepare_chart=prepare_chart, answer_chart=answer_chart, history=history,
+        gaps=care_gap_reader.list_care_gaps if user.can("problems:read") else None)
     return accepted(operation)
 
 
@@ -1001,6 +1271,31 @@ async def get_visit_summary(
     repo: Repo, check: Check, audit: Audit,
 ) -> VisitSummary:
     found = await visits_ai.get(db, repo, check, user, summary_id)
+    _audit(request, audit, [found.patient_id])
+    return found
+
+
+@router.post("/ai/flowsheet-summaries", operation_id="createFlowsheetSummary", status_code=202,
+             responses={202: {"description": "The operation (core's Operation)."}})
+async def create_flowsheet_summary(
+    user: Annotated[CurrentUser, Depends(require("chart-summaries:create"))],
+    body: FlowsheetSummaryCreate, request: Request, db: DB, repo: Repo, ai_model: Model,
+    audit: Audit, trend: FlowsheetTrend,
+) -> JSONResponse:
+    """The stroke flowsheet's trend in words (#635 W8), from the verified scores only."""
+    operation = await trends.create(db, repo, ai_model, trend, user, body,
+                                    lambda ids: _audit(request, audit, ids))
+    return accepted(operation)
+
+
+@router.get("/ai/flowsheet-summaries/{flowsheetSummaryId}", operation_id="getFlowsheetSummary",
+            response_model=FlowsheetSummary, response_model_exclude_none=True)
+async def get_flowsheet_summary(
+    user: Annotated[CurrentUser, Depends(require("chart-summaries:read"))],
+    summary_id: Annotated[UUID, Path(alias="flowsheetSummaryId")], request: Request, db: DB,
+    repo: Repo, check: Check, audit: Audit,
+) -> FlowsheetSummary:
+    found = await trends.get(db, repo, check, user, summary_id)
     _audit(request, audit, [found.patient_id])
     return found
 
@@ -1121,3 +1416,71 @@ async def replace_ai_settings(
 from .history_api import router as _history_router  # noqa: E402
 
 router.include_router(_history_router)
+
+# Stroke CT analyses (#635 W7, D133): core has `imaging-analyses:read|create` and the switch
+# (#654), Anand's table is in (#680), the imaging module is mounted (#630) and core's run_after
+# collects finished jobs. Research use only, not for diagnosis.
+from .imaging_routes import router as _imaging_router  # noqa: E402
+
+router.include_router(_imaging_router)
+
+
+# ------------------------------------------------------------- ambient drafting (#635 Stage 2)
+@router.post("/ai/recording-consents", operation_id="createRecordingConsent",
+             status_code=201, response_model=RecordingConsent,
+             response_model_exclude_none=True)
+async def create_recording_consent(
+    user: Annotated[CurrentUser, Depends(require("transcriptions:create"))],
+    body: RecordingConsentCreate, request: Request, db: DB, repo: Repo, check: Check,
+    audit: Audit, visits: Readable,
+) -> RecordingConsent:
+    """One tap before "Draft with AI" listens (Vimal, 20 Dec: simple for the client demos)."""
+    return await ambient.create_consent(db, AmbientRepository(), repo, SqlFhirStore(), check,
+                                        visits, user, body, _named(request, audit))
+
+
+@router.post("/ai/recording-consents/{recordingConsentId}/withdraw",
+             operation_id="withdrawRecordingConsent", response_model=RecordingConsent,
+             response_model_exclude_none=True)
+async def withdraw_recording_consent(
+    user: Annotated[CurrentUser, Depends(require("transcriptions:create"))],
+    consent_id: Annotated[UUID, Path(alias="recordingConsentId")], request: Request, db: DB,
+    check: Check, audit: Audit,
+) -> RecordingConsent:
+    """Always allowed, AI on or off."""
+    return await ambient.withdraw_consent(db, AmbientRepository(), SqlFhirStore(), check, user,
+                                          consent_id, _named(request, audit))
+
+
+@router.get("/encounters/{encounterId}/ambient-suggestions",
+            operation_id="listAmbientSuggestions", response_model=AmbientSuggestionList,
+            response_model_exclude_none=True)
+async def list_ambient_suggestions(
+    user: Annotated[CurrentUser, Depends(require("note-drafts:create"))],
+    encounter_id: Annotated[UUID, Path(alias="encounterId")], request: Request, db: DB,
+    repo: Repo, check: Check, audit: Audit, visits: Readable,
+    decision: Annotated[str | None, Query(pattern="^(pending|accepted|edited|rejected)$")] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+) -> AmbientSuggestionList:
+    offset = scheduling_service.decode_cursor(cursor)
+    found, more = await ambient.list_suggestions(
+        db, AmbientRepository(), repo, check, visits, user, encounter_id, decision, limit,
+        offset, _named(request, audit))
+    if more:
+        found.next_cursor = scheduling_service.encode_cursor(offset + limit)
+    return found
+
+
+@router.post("/ai/ambient-suggestions/{ambientSuggestionId}/decision",
+             operation_id="decideAmbientSuggestion", response_model=AmbientSuggestion,
+             response_model_exclude_none=True)
+async def decide_ambient_suggestion(
+    user: Annotated[CurrentUser, Depends(require("ai-suggestions:decision"))],
+    suggestion_id: Annotated[UUID, Path(alias="ambientSuggestionId")],
+    body: AmbientSuggestionDecision, request: Request, db: DB, repo: Repo, check: Check,
+    audit: Audit, visits: Readable, actions: AmbientActions,
+) -> AmbientSuggestion:
+    """``accepted`` creates only a draft, in the same transaction (D127 rule 3)."""
+    return await ambient.decide(db, AmbientRepository(), repo, check, visits, actions, user,
+                                suggestion_id, body, _named(request, audit))
