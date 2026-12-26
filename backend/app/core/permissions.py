@@ -223,7 +223,10 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 "codes:read", "medication-reconciliations:create", "medications:create",
                 "medication-history:fetch", "in-office-results:create", "patients:break-glass",
-                "note-templates:read", "chart-questions:create"),
+                "note-templates:read", "chart-questions:create",
+                # D139: checks patients in with the desk's rules and audit (D107 included);
+                # undo, booking, rescheduling, cancelling and check-out stay with FD and ADM.
+                "appointments:check-in"),
     ),
     # Nurse
     "RN": frozenset().union(

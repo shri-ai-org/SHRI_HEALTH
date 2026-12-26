@@ -88,6 +88,12 @@ NO_ROLE_ACCESS = {"consumed_logout_token"}
 #: 0041): lookup_fhir_client(), for shri_fhir_reader's token check. portal_record_export (0053):
 #: the portal's export function, portal_file() and the maintenance job's export purge.
 DEFINER_ONLY = {"fhir_client", "portal_record_export", "work_item_reply"}
+#: admin.portal_invitation's columns shri_app may write (migration 0055): all but the two the
+#: partner worker sets through admin.prepare_portal_invitation_email().
+_INVITATION_APP_COLUMNS = ("patient_id, code_hmac, issued_by_user_id, expires_at, used_at, "
+                           "revoked_at, failed_tries, id, tenant_id, created_at, updated_at, "
+                           "created_by_user_id, updated_by_user_id, sent_to_hash, "
+                           "sent_to_masked")
 #: shri_app privileges that replace the defaults below. pre_registration (D96, A51): rows come
 #: only from admin.submit_pre_registration() (shri_public, migration 0009); the front desk
 #: reads the queue and records its decision, nothing else.
@@ -134,6 +140,11 @@ APP_PRIVS = {
     # Migration 0049 (D138 (1a), the lock on #731): a home facility's moves are written only by
     # admin.move_patient_home_facility(); the API reads them (who moved whom, from where, why).
     "patient_home_facility_move": ["SELECT"],
+    # Migration 0055 (D124): the emailed link's check value and when it was prepared are the
+    # partner worker's, through admin.prepare_portal_invitation_email(); shri_app writes every
+    # other column, as before.
+    "portal_invitation": ["SELECT", f"INSERT ({_INVITATION_APP_COLUMNS})",
+                          f"UPDATE ({_INVITATION_APP_COLUMNS})"],
 }
 
 #: shri_app on the two audit tables: D23/ADR-0011 condition 4 says "audit insert only" for
@@ -249,8 +260,13 @@ GUARDS = {
     "portal_account": [("fixed", "BEFORE UPDATE",
                         "shri_fixed_columns('keycloak_user_id', 'patient_id', "
                         "'sign_in_method')")],
+    # Migration 0055 (D124): nor the address it was sent to; the emailed link's check value
+    # changes only while the invitation is unused, and its time only moves forward.
     "portal_invitation": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('patient_id', "
-                           "'code_hmac', 'issued_by_user_id', 'expires_at')")],
+                           "'code_hmac', 'issued_by_user_id', 'expires_at', 'sent_to_hash', "
+                           "'sent_to_masked')"),
+                          ("email", "BEFORE UPDATE",
+                           "public.shri_portal_invitation_email_guard()")],
     "encounter_follow_up": [("fixed", "BEFORE UPDATE",
                              "shri_fixed_columns('encounter_id', 'patient_id')"),
                             ("guard", "BEFORE UPDATE", "shri_follow_up_guard()")],

@@ -225,7 +225,8 @@ async def test_each_filter_finds_its_patient_and_cites_the_records(
 
     page = await _search(database, clinic, F(conditions=(C("E11.9"),)))
     assert (page.count, page.patient_ids) == (1, (pid,))
-    assert page.items[0].matches == (hs.Match("conditions[0]", "Condition", (problem,)),)
+    assert page.items[0].matches == (
+        hs.Match("conditions[0]", "Condition", (problem,), ("E11.9",)),)
     page = await _search(database, clinic, F(medications=(Med(METFORMIN_IN),)))
     assert page.items[0].matches == (
         hs.Match("medications[0]", "MedicationRequest", (med,)),)
@@ -254,6 +255,36 @@ async def test_conditions_follow_the_icd10_hierarchy(database: Database,
     assert await _ids(database, clinic, F(conditions=(C("E11.9", False),))) == {plain}
     page = await _search(database, clinic, F(conditions=(C("E11"),)), limit=1)
     assert page.items[0].matches[0].resource_ids == (diagnosis.condition.id,)
+
+
+async def test_one_condition_item_matches_any_of_its_codes(database: Database,
+                                                           clinic: dict[str, Any]) -> None:
+    """``any_of`` (#787, #788): one item, several codes, any one matches, each with its
+    descendants as a single code would; a match names the codes its records met."""
+    pressure, _ = await _patient(database, clinic, "Abbott", "Ann")
+    sugar, _ = await _patient(database, clinic, "Baker", "Ben")
+    neither, _ = await _patient(database, clinic, "Cole", "Cy")
+    i10 = await _problem(database, clinic, pressure, "I10")
+    e1165 = await _problem(database, clinic, sugar, "E11.65")
+    await _problem(database, clinic, neither, "E11.9")
+
+    group = C("I10", any_of=("E11.6",))
+    assert await _ids(database, clinic, F(conditions=(group,))) == {pressure, sugar}
+    assert await _ids(database, clinic, F(conditions=(C("I10", any_of=("E11.65",)),))
+                      ) == {pressure, sugar}
+    assert await _ids(database, clinic, F(conditions=(C("E11.65", any_of=("I10",)),))
+                      ) == {pressure, sugar}                 # the order of the codes is free
+    # Without descendants each code matches only itself.
+    assert await _ids(database, clinic, F(conditions=(C("I10", False, ("E11.6",)),))
+                      ) == {pressure}
+    assert await _ids(database, clinic, F(conditions=(C("I10", False, ("E11.65",)),))
+                      ) == {pressure, sugar}
+    page = await _search(database, clinic, F(conditions=(group,)))
+    assert {h.patient_id: h.matches for h in page.items} == {
+        pressure: (hs.Match("conditions[0]", "Condition", (i10,), ("I10",)),),
+        sugar: (hs.Match("conditions[0]", "Condition", (e1165,), ("E11.6",)),)}
+    # Still one item of an AND: both patients must also meet the other item.
+    assert await _ids(database, clinic, F(conditions=(group, C("E11")))) == {sugar}
 
 
 async def test_medications_match_by_ingredient_and_active_only(
@@ -832,6 +863,7 @@ async def test_visit_words_are_literal_text(database: Database, clinic: dict[str
 async def test_a_crafted_code_is_refused_before_any_sql(database: Database,
                                                         clinic: dict[str, Any]) -> None:
     for f in (F(conditions=(C("E11' OR '1'='1"),)), F(conditions=(C("E11%"),)),
+              F(conditions=(C("E11", any_of=("I10') OR ('1'='1",)),)),
               F(medications=(Med("6809 OR 1=1"),)), F(labs=(Lab("4548-4; --"),))):
         with pytest.raises(hs.InvalidHistoryFilter):
             await _search(database, clinic, f)
@@ -850,6 +882,10 @@ async def test_unknown_codes_names_codes_missing_from_our_tables(
         ("lab", "99999-9")}
     assert ("condition", "E11") not in {(m.kind, m.code) for m in missing}
     assert ("medication", METFORMIN_IN) not in {(m.kind, m.code) for m in missing}
+    # An item's other codes are checked too (no release has E11.ZZZZ).
+    async with session(database, clinic) as s:
+        missing = await hs.unknown_codes(s, F(conditions=(C("E11", any_of=("I10", "E11.ZZZZ")),)))
+    assert [(m.kind, m.code) for m in missing] == [("condition", "E11.ZZZZ")]
 
 
 # ====================================================================== validation (no SQL)
@@ -860,6 +896,12 @@ async def test_unknown_codes_names_codes_missing_from_our_tables(
     F(visit_reasons=tuple("word" for _ in range(6))),
     F(conditions=(C("e11"),)),
     F(conditions=(C("U07.1"),)),                     # U is not an ICD-10-CM chapter letter
+    F(conditions=(C("A00", any_of=tuple(f"E{n}" for n in range(10, 22))),)),   # 13 codes
+    F(conditions=(C("I10", any_of=("I10",)),)),      # a code twice
+    F(conditions=(C("I10", any_of=("I11", "I11")),)),
+    F(conditions=(C("I10", any_of=("i11",)),)),
+    F(conditions=(C("I10", any_of=("",)),)),
+    F(conditions=(C("I10", any_of=("I11%",)),)),
     F(medications=(Med("12345678901"),)),
     F(labs=(Lab("4548"),)),
     F(labs=(Lab("4548-4", "gt"),)),
@@ -886,6 +928,11 @@ def test_the_contracts_rules_are_checked_again(f: hs.HistoryFilter) -> None:
         hs.validate(f)
 
 
+def test_a_condition_item_takes_up_to_twelve_codes() -> None:
+    hs.validate(F(conditions=(C("E10", any_of=tuple(f"E{n}" for n in range(11, 22))),)))
+    hs.validate(F(conditions=(C("I10", any_of=("I11", "I12", "I13", "I15", "I16")),)))
+
+
 def test_the_audit_criteria_hold_codes_and_parameters() -> None:
     f = F(conditions=(C("E11"),), medications=(Med("6809", True),),
           labs=(Lab("4548-4", "ge", Decimal("9.0"), "%", dt.date(2025, 1, 1), None, True),),
@@ -898,3 +945,7 @@ def test_the_audit_criteria_hold_codes_and_parameters() -> None:
         "visitReasons": ["chest pain"], "visitReasonsFrom": None, "visitReasonsTo": None,
         "ageFrom": None, "ageTo": None, "gender": None}
     assert hs.escape_like("a%b_c\\d") == "%a\\%b\\_c\\\\d%"
+    group = F(conditions=(C("I10", any_of=("I11", "I12")), C("E11", False)))
+    assert hs.audit_criteria(group)["conditions"] == [
+        {"code": "I10", "includeDescendants": True, "anyOf": ["I10", "I11", "I12"]},
+        {"code": "E11", "includeDescendants": False}]

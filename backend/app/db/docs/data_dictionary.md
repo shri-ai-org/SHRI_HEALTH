@@ -2928,6 +2928,10 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `used_at` | datetime | yes |  |  | — |
 | `revoked_at` | datetime | yes |  |  | — |
 | `failed_tries` | smallint | no |  |  | — |
+| `sent_to_hash` | varchar(64) | yes |  |  | — |
+| `sent_to_masked` | varchar(254) | yes |  |  | — |
+| `email_token_hmac` | varchar(64) | yes |  |  | — |
+| `email_prepared_at` | datetime | yes |  |  | — |
 | `id` | uuid | no |  |  | — |
 | `tenant_id` | uuid | no |  | admin.tenant.id, clinical.patient.tenant_id | — |
 | `created_at` | datetime | no |  |  | — |
@@ -2935,7 +2939,7 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `created_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 | `updated_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 
-Checks: `ck_portal_invitation_code_hmac_format`, `ck_portal_invitation_expires_after_issue`, `ck_portal_invitation_failed_tries_range`, `ck_portal_invitation_used_or_revoked`
+Checks: `ck_portal_invitation_code_hmac_format`, `ck_portal_invitation_email_prepared_together`, `ck_portal_invitation_email_token_hmac_format`, `ck_portal_invitation_expires_after_issue`, `ck_portal_invitation_failed_tries_range`, `ck_portal_invitation_sent_to_hash_format`, `ck_portal_invitation_sent_to_together`, `ck_portal_invitation_used_or_revoked`
 
 Composite foreign keys: `fk_portal_invitation_patient_id_tenant`
 
@@ -4489,7 +4493,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `verified_by_user_id` | uuid | yes |  | admin.app_user.id | no same-named property |
 | `ai_suggestion_id` | uuid | yes |  | admin.ai_suggestion.id | no same-named property |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `completedAt`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `error`, `kind`, `noteId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `result`, `sections`, `signedAt`, `signedBy`, `templateId`, `text`, `versionId`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `completedAt`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `error`, `kind`, `noteId`, `noteType`, `patientId`, `prefillFromChart`, `procedureDetails`, `recordedAt`, `recordedBy`, `result`, `sections`, `signedAt`, `signedBy`, `templateId`, `text`, `versionId`
 
 Checks: `ck_composition_ai_entry_verified`, `ck_composition_cosign_has_cosigner`, `ck_composition_draft_not_cosigned`, `ck_composition_entry_source_codes`, `ck_composition_ext_cosign_status_codes`, `ck_composition_extension_is_array`, `ck_composition_fhir_category_coding`, `ck_composition_fhir_category_display`, `ck_composition_fhir_type_coding`, `ck_composition_fhir_type_display`, `ck_composition_fhir_type_required`, `ck_composition_meta_security_codes`, `ck_composition_procedure_details_object`, `ck_composition_return_comment_while_returned`, `ck_composition_status_codes`
 
@@ -4521,7 +4525,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `comment`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `decision`, `encounterId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `text`, `title`, `versionId`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `comment`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `decision`, `encounterId`, `noteType`, `patientId`, `prefillFromChart`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `text`, `title`, `versionId`
 
 Checks: `ck_composition_attester_mode_codes`
 
@@ -4549,7 +4553,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`, `versionId`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `prefillFromChart`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`, `versionId`
 
 Checks: `ck_composition_author_fhir_author_arc`
 
@@ -4620,7 +4624,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `verified_by_user_id` | uuid | yes |  | admin.app_user.id | no same-named property |
 | `ai_suggestion_id` | uuid | yes |  | admin.ai_suggestion.id | no same-named property |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `versionId`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `prefillFromChart`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `versionId`
 
 Checks: `ck_composition_section_ai_entry_verified`, `ck_composition_section_entry_source_codes`, `ck_composition_section_fhir_cmp_1`, `ck_composition_section_fhir_code_coding`, `ck_composition_section_fhir_code_display`, `ck_composition_section_fhir_empty_reason_coding`, `ck_composition_section_fhir_empty_reason_display`, `ck_composition_section_not_own_parent`
 
@@ -4656,7 +4660,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`, `versionId`
+Contract properties with no column of the same name: `addenda`, `aiAssisted`, `author`, `cosignReturn`, `cosignStatus`, `cosignedAt`, `cosignedBy`, `cosigner`, `encounterId`, `noteType`, `patientId`, `prefillFromChart`, `procedureDetails`, `recordedAt`, `recordedBy`, `sections`, `signedAt`, `signedBy`, `status`, `templateId`, `title`, `versionId`
 
 Checks: `ck_composition_section_entry_fhir_entry_arc`
 
@@ -8615,6 +8619,7 @@ Paths: `/encounters/{encounterId}/notes`, `/notes/{noteId}`, `/notes/{noteId}/ve
 | `id` | `composition.id` | same name |
 | `noteType` | — | not mapped yet |
 | `patientId` | — | not mapped yet |
+| `prefillFromChart` | — | not mapped yet |
 | `procedureDetails` | `composition.ext_procedure_details` | mapped: a procedure note's details as one JSON object, its shape the encounters service's check; every version keeps its own, signed with the note when present, frozen once signed |
 | `recordedAt` | — | not mapped yet |
 | `recordedBy` | — | not mapped yet |

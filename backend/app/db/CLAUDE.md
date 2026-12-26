@@ -57,7 +57,7 @@ schema changes, never for serving a request.
 |---|---|---|
 | `shri_app` | the API | `clinical` + `admin` read/write per table (see `tools/gen_db_rules.py`'s classification); `audit.audit_event` select+insert, never update or delete (0004), `audit.break_glass_access` select+insert; inbox replies only through `EXECUTE` on `admin.inbox_reply` and `admin.inbox_replies`, with no privilege on `work_item_reply` (`gen_db_rules.DEFINER_ONLY`, 0039) |
 | `shri_fhir_reader` | `/fhir` (read-only, machine-token access) | `clinical` schema, `SELECT` only; `audit.audit_event` `INSERT` only (migration 0003); `USAGE` on `admin` and `EXECUTE` on `admin.lookup_fhir_client(token_hash)` only, no admin table (0041, #554) |
-| `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Since #498 (migration 0036), also `SELECT` on `admin.compendium_test`, `admin.lab_provider` and `clinical.annotation`, for the LabOrder it builds at send time; on `clinical.annotation` the RESTRICTIVE policy `integration_order_notes_only` limits it to the notes on orders (`service_request_id IS NOT NULL`), and every table keeps its clinic's `tenant_isolation`. Replies are filed as `shri_app`, by the inbound handlers |
+| `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Since #498 (migration 0036), also `SELECT` on `admin.compendium_test`, `admin.lab_provider` and `clinical.annotation`, for the LabOrder it builds at send time; on `clinical.annotation` the RESTRICTIVE policy `integration_order_notes_only` limits it to the notes on orders (`service_request_id IS NOT NULL`), and every table keeps its clinic's `tenant_isolation`. Since 0055, `EXECUTE` on `admin.prepare_portal_invitation_email(uuid, text)` (D124), with no privilege on the invitation itself. Replies are filed as `shri_app`, by the inbound handlers |
 | `shri_reporting` | approved reports | nothing yet — no reporting views exist; grants come when they do |
 | `shri_migrator` | migrations only, and the development and test seed (`app.db.seed`; on staging only with `SEED_ALLOW_STAGING=1`, the synthetic-only test server, #187); never production onboarding, which needs its own design | owns all three schemas |
 | `shri_maintenance` | the scheduled purges only (D23) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005), the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014), the export purge's `admin.list_expired_exports(integer)` and `admin.delete_expired_exports(uuid[])` (0053), and the demo servers' `admin.purge_demo_pre_registrations()` (0054); no table privileges |
@@ -517,6 +517,21 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
       the fifth revokes the invitation.
   - **Invitations:** the code is stored only as its HMAC, and a patient has at most one open
     invitation: revoke the old one before issuing a new one, in the same transaction.
+  - **By email (D124, migration 0055, provisional number):** at issue the API also writes
+    `sent_to_hash` (the address's keyed hash, core's `portal_invitation_secret`) and
+    `sent_to_masked` (`j***@e***.com`, never the address), both or neither, and neither
+    changes afterwards. `SELECT admin.patient_contact_email(:patient_id)` (shri_app, its own
+    row security) gives the chart's email by rank, skipping `old` and ended ones, or NULL. The
+    partner worker calls `SELECT * FROM admin.prepare_portal_invitation_email(:invitation_id,
+    :token_hmac)` as `shri_integration` (its only privilege on these tables): for an unused
+    invitation it sets `email_token_hmac` (the link's keyed hash, unique) and
+    `email_prepared_at`, and returns `address` (the chart's email now), `address_masked`,
+    `clinic_name` and `expires_at`; a used, revoked, expired or unknown one gives no row. A
+    retry replaces the hash (the old link stops working) and writes a `system` audit row with
+    the prepare count, never the token, hash or address. shri_app may write every column but
+    those two, which change only while the invitation is unused, the time only forward (P0001
+    `portal_invitation_email_unused`, `portal_invitation_email_prepared_forward`).
+    `redeem_portal_invitation` takes the code's HMAC or the link's, with the same five tries.
   - **The demo server's sign-in (migration 0027, `SHRI_DEMO` only; real sign-in after the
     demo):** `SELECT * FROM admin.demo_portal_patient(:phone_digits, :birth_date)` as
     `shri_app`, with no clinic set, gives `(tenant_id, patient_id)` only in the demo seed's

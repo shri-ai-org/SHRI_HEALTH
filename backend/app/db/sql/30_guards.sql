@@ -35,7 +35,8 @@ CREATE TRIGGER trg_patient_merge_guard BEFORE UPDATE ON admin.patient_merge FOR 
 CREATE TRIGGER trg_portal_account_fixed BEFORE UPDATE ON admin.portal_account FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('keycloak_user_id', 'patient_id', 'sign_in_method');
 CREATE TRIGGER trg_portal_change_request_fixed BEFORE UPDATE ON admin.portal_change_request FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('patient_id', 'changes', 'note');
 CREATE TRIGGER trg_portal_change_request_decided BEFORE UPDATE ON admin.portal_change_request FOR EACH ROW EXECUTE FUNCTION shri_final_once_decided();
-CREATE TRIGGER trg_portal_invitation_fixed BEFORE UPDATE ON admin.portal_invitation FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('patient_id', 'code_hmac', 'issued_by_user_id', 'expires_at');
+CREATE TRIGGER trg_portal_invitation_fixed BEFORE UPDATE ON admin.portal_invitation FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('patient_id', 'code_hmac', 'issued_by_user_id', 'expires_at', 'sent_to_hash', 'sent_to_masked');
+CREATE TRIGGER trg_portal_invitation_email BEFORE UPDATE ON admin.portal_invitation FOR EACH ROW EXECUTE FUNCTION public.shri_portal_invitation_email_guard();
 CREATE TRIGGER trg_pre_registration_fixed BEFORE UPDATE ON admin.pre_registration FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('idempotency_key', 'request_hash', 'details', 'contact_consent', 'entry_source');
 CREATE TRIGGER trg_pre_registration_decided BEFORE UPDATE ON admin.pre_registration FOR EACH ROW EXECUTE FUNCTION shri_pre_registration_guard();
 CREATE TRIGGER trg_provenance_target BEFORE INSERT ON clinical.provenance FOR EACH ROW EXECUTE FUNCTION shri_provenance_target_check();
