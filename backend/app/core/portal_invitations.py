@@ -154,7 +154,7 @@ _INSERT = text(
     "sent_to_masked, issued_by_user_id, expires_at, created_by_user_id, updated_by_user_id) "
     "VALUES (:id, :tenant, :patient, :hash, :sent_hash, :sent_masked, :user, "
     "now() + make_interval(hours => :hours), :user, :user) RETURNING created_at, expires_at")
-_PREPARE = text("SELECT address, clinic_name, expires_at "
+_PREPARE = text("SELECT address, address_masked, clinic_name, expires_at "
                 "FROM admin.prepare_portal_invitation_email(:id, :token_hash)")
 _SENT_TO = text("SELECT sent_to_hash FROM admin.portal_invitation WHERE id = :id")
 
@@ -186,8 +186,12 @@ class SqlInvitationStorage:
                             ) -> InvitationEmail | None:
         row = (await db.execute(_PREPARE, {"id": invitation_id, "token_hash": token_hash})
                ).one_or_none()
-        return (InvitationEmail(str(row.address), str(row.clinic_name), row.expires_at)
-                if row else None)
+        # The database returns the chart's address now; the worker holds no secret, so the
+        # address it was issued to is compared by its stored masked form (#571 review). A
+        # removed or changed address is not sent; enrolment's keyed-hash check stays the guard.
+        if row is None or not row.address or mask(str(row.address)) != row.address_masked:
+            return None
+        return InvitationEmail(str(row.address), str(row.clinic_name), row.expires_at)
 
     async def sent_to_hash(self, db: AsyncSession, invitation_id: UUID) -> str | None:
         found = (await db.execute(_SENT_TO, {"id": invitation_id})).scalar_one_or_none()
