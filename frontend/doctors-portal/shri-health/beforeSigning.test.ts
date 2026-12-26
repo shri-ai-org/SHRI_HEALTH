@@ -24,6 +24,15 @@ describe('Before signing (#635 Stage 2)', () => {
     expect(beforeSigning(list([], false)).canSign).toBe(false)
   })
 
+  it('names which consent each missing-consent chip is about', () => {
+    const r = beforeSigning(list([
+      { kind: 'consent-missing', blocking: false, message: 'Required consent not recorded: recording.' },
+      { kind: 'consent-missing', blocking: false, message: 'Required consent not recorded: telehealth.' },
+      { kind: 'consent-missing', blocking: false, message: 'Procedure consent not on file.' },
+    ]))
+    expect(r.items.map((x) => x.label)).toEqual(['Consent not on file: recording', 'Consent not on file: telehealth', 'Procedure consent not on file'])
+  })
+
   it('falls back to the server message for a kind it does not know', () => {
     const r = beforeSigning(list([{ kind: 'new-kind' as never, blocking: false, message: 'Something new to check.' }]))
     expect(r.items[0]).toMatchObject({ label: 'Something new to check.', card: 'note' })
