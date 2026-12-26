@@ -55,9 +55,10 @@ def test_each_request_has_its_own_fixed_key_and_a_stable_body() -> None:
 
 
 @pytest.mark.parametrize("day", range(demo.WINDOW_DAYS))
-def test_a_request_seeded_on_reset_day_is_still_waiting_on_every_day_of_the_window(
-        day: int) -> None:
-    assert day < pre_registration.RETENTION_DAYS
+def test_the_seeded_requests_show_for_the_first_7_days_of_the_window(day: int) -> None:
+    """D96, amended 23 Dec: on a demo server the purge deletes them after 7 days, so they show
+    on days 0 to 6 after a reset and the queue is empty after that until the next reset."""
+    assert (day < pre_registration.RETENTION_DAYS) == (day < 7)
 
 
 def test_the_code_comes_only_from_the_server_s_settings(
@@ -167,11 +168,11 @@ def test_without_a_code_the_form_stays_off_and_gets_nothing(admin_engine: Engine
 
 @pytest.mark.db
 @SKIP_WITHOUT_DATABASE
-def test_the_purge_keeps_a_pending_request_for_the_days_the_seed_counts_on(
-        admin_engine: Engine) -> None:
+def test_every_clinic_s_own_purge_still_keeps_30_days(admin_engine: Engine) -> None:
+    """The demo purge is a function of its own (0054); 0009's rule for every clinic is
+    unchanged."""
     with admin_engine.connect() as c:
         source = c.execute(text("SELECT prosrc FROM pg_proc p JOIN pg_namespace n "
                                 "ON n.oid = p.pronamespace WHERE n.nspname = 'admin' "
                                 "AND p.proname = 'purge_expired_runtime_rows'")).scalar_one()
-    days = pre_registration.RETENTION_DAYS
-    assert f"status = 'pending' AND created_at < now() - interval '{days} days'" in source
+    assert "status = 'pending' AND created_at < now() - interval '30 days'" in source
