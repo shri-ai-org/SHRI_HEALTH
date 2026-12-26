@@ -18,10 +18,11 @@
 Every failure to enrol is the same answer (`link_refused`), so links, accounts and charts can't
 be probed. Nothing here logs an address, a link, a token or a date of birth.
 
-**STAND-INS until Anand's storage lands** (#85): `admin.portal_invitation.sent_to_hash` and
-`.sent_to_masked`, and `admin.prepare_portal_invitation_email(invitation, token_hash)`, are
-reached only through `InvitationStorage` (SqlInvitationStorage), so their final shape changes
-one class.
+Storage (migration 0055, Anand, #825): `admin.portal_invitation.sent_to_hash` and
+`.sent_to_masked` written at issue; `admin.patient_contact_email(patient)` for the chart's
+address; `admin.prepare_portal_invitation_email(invitation, token_hmac)` (shri_integration only)
+sets `email_token_hmac` and returns the address; `admin.redeem_portal_invitation` matches the
+code or the link. All reached through `InvitationStorage` (SqlInvitationStorage).
 """
 
 from __future__ import annotations
@@ -140,10 +141,7 @@ class InvitationStorage(Protocol):
     async def sent_to_hash(self, db: AsyncSession, invitation_id: UUID) -> str | None: ...
 
 
-_CHART_EMAIL = text(
-    "SELECT value FROM clinical.contact_point WHERE patient_id = :patient "
-    "AND related_person_id IS NULL AND system = 'email' "
-    "ORDER BY rank NULLS LAST, created_at, id LIMIT 1")
+_CHART_EMAIL = text("SELECT admin.patient_contact_email(:patient)")
 _ACCOUNT = text("SELECT status FROM admin.portal_account WHERE patient_id = :patient")
 _TODAY = text("SELECT count(*) FROM admin.portal_invitation WHERE patient_id = :patient "
               "AND created_at > now() - interval '1 day'")
@@ -156,7 +154,7 @@ _INSERT = text(
     "sent_to_masked, issued_by_user_id, expires_at, created_by_user_id, updated_by_user_id) "
     "VALUES (:id, :tenant, :patient, :hash, :sent_hash, :sent_masked, :user, "
     "now() + make_interval(hours => :hours), :user, :user) RETURNING created_at, expires_at")
-_PREPARE = text("SELECT email, clinic_name, expires_at "
+_PREPARE = text("SELECT address, clinic_name, expires_at "
                 "FROM admin.prepare_portal_invitation_email(:id, :token_hash)")
 _SENT_TO = text("SELECT sent_to_hash FROM admin.portal_invitation WHERE id = :id")
 
@@ -188,7 +186,7 @@ class SqlInvitationStorage:
                             ) -> InvitationEmail | None:
         row = (await db.execute(_PREPARE, {"id": invitation_id, "token_hash": token_hash})
                ).one_or_none()
-        return (InvitationEmail(str(row.email), str(row.clinic_name), row.expires_at)
+        return (InvitationEmail(str(row.address), str(row.clinic_name), row.expires_at)
                 if row else None)
 
     async def sent_to_hash(self, db: AsyncSession, invitation_id: UUID) -> str | None:
