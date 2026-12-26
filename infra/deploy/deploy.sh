@@ -599,8 +599,10 @@ video_secrets() {
 
 # The scheduled purges, as shri_maintenance (it may only EXECUTE the purge functions; D23): the files
 # purge (unusable uploads, and expired My records exports once 0032 lands), then core's runtime
-# purge (0005). One one-shot container from the API's image; the role's login travels in the
-# environment, never on a command line. An hourly host timer runs it (deploy.sh maintenance-timer).
+# purge (0005), and on a demo server (SHRI_DEMO=true) the demo pre-registration purge (0054). One
+# one-shot container from the API's image (the api service's environment, SHRI_DEMO included); the
+# role's login travels in the environment, never on a command line. An hourly host timer runs it
+# (deploy.sh maintenance-timer).
 maintain() {
     MAINTENANCE_DATABASE_URL="postgresql+asyncpg://shri_maintenance:${SHRI_MAINTENANCE_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MAINTENANCE_DATABASE_URL --entrypoint sh api \
