@@ -54,7 +54,7 @@ export function AuthLayout({ title, intro, children }: { title: string; intro?: 
       </div>
       <footer className="px-4 pb-6 text-center text-xs text-white">
         <strong>For a medical emergency, call 911.</strong> Need help signing in? Call your clinic.{' '}
-        <SourceCodeLink className="text-white underline" />
+        <SourceCodeLink className="inline-flex min-h-11 items-center text-white underline underline-offset-2" />
       </footer>
     </div>
   )

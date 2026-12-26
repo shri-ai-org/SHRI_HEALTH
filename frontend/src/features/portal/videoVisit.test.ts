@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../../api/client'
-import { joinRefusal, joinWindow, nextAskInMs, POLL_MS, REFUSAL_TEXT } from './videoVisit'
+import { isJoinableVideoVisit, joinRefusal, joinWindow, nextAskInMs, POLL_MS, REFUSAL_TEXT, videoJoinWindow } from './videoVisit'
 
 const problem = (status: number, code: string) => ({ type: 'about:blank', title: code, status, code }) as never
 
@@ -21,10 +21,11 @@ describe('patient video visit rules (#635 Stage 4)', () => {
     expect(REFUSAL_TEXT[r.kind]).toMatch(/doctor will join shortly/)
   })
 
-  it('asks for consent first, and stops asking', () => {
+  it('a missing consent keeps the patient in the waiting room: the clinician records it (no red dead end)', () => {
     const r = joinRefusal(new ApiError(problem(409, 'consent-required')))
     expect(r).toEqual({ kind: 'consent' })
-    expect(nextAskInMs(r)).toBeNull()
+    expect(nextAskInMs(r)).toBe(POLL_MS)
+    expect(REFUSAL_TEXT[r.kind]).toMatch(/stay on this page/)
   })
 
   it('waits at least as long as Retry-After on 429', () => {
@@ -42,5 +43,17 @@ describe('patient video visit rules (#635 Stage 4)', () => {
   })
   it('reads a plain Problem the same way as an ApiError', () => {
     expect(joinRefusal({ type: 'about:blank', title: 'x', status: 409, code: 'invalid-state-transition' })).toEqual({ kind: 'waiting' })
+  })
+  it('a booked or checked-in video visit can be joined; an in-person or ended one cannot (Vimal 8022688179)', () => {
+    expect(isJoinableVideoVisit({ telehealth: true, status: 'booked' })).toBe(true)
+    expect(isJoinableVideoVisit({ telehealth: true, status: 'checked-in' })).toBe(true)
+    expect(isJoinableVideoVisit({ telehealth: false, status: 'checked-in' })).toBe(false)
+    expect(isJoinableVideoVisit({ telehealth: true, status: 'fulfilled' })).toBe(false)
+  })
+
+  it('a checked-in video visit opens at once; a booked one waits for the 10 minutes', () => {
+    const now = new Date('2026-12-24T16:00:00Z')
+    expect(videoJoinWindow({ status: 'checked-in', startAt: '2026-12-24T18:00:00Z' }, now)).toEqual({ open: true })
+    expect(videoJoinWindow({ status: 'booked', startAt: '2026-12-24T18:00:00Z' }, now).open).toBe(false)
   })
 })

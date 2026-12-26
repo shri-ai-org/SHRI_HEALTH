@@ -22,6 +22,9 @@ ARG VITE_FEATURE_AI_CHART_SUMMARY=off
 ARG VITE_FEATURE_AI_ASSISTANT=off
 ARG VITE_FEATURE_AI_MORNING_BRIEF=off
 ARG VITE_FEATURE_AI_DIFFERENTIAL=off
+# Draft with AI on the visit page (#742), doctors' portal: "on" only with SHRI_DEMO_AI_SCREENS=true,
+# which needs SHRI_DEMO=true (deploy.sh, as the other AI screens); "off" everywhere else.
+ARG VITE_FEATURE_AMBIENT_DRAFT=off
 # The patient portal's demo sign-in (D121): "on" only for SHRI_DEMO_SIGN_IN=true on a demo host.
 ARG VITE_FEATURE_DEMO_SIGN_IN=off
 # The screens' password help (reset by email): "on" only with SHRI_DEMO=true, where Keycloak's
@@ -62,6 +65,14 @@ ARG VITE_FEATURE_ORDER_SETS=off
 ARG VITE_FEATURE_NURSE_COMMUNICATION=off
 # Procedure notes (#635 W9, #769), doctors' portal: "on" only with SHRI_DEMO=true (deploy.sh); "off" everywhere else.
 ARG VITE_FEATURE_PROCEDURE_NOTE=off
+# Inline drafts on the visit (#635 Stage 2), doctors' portal: "on" only with SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_INLINE_DRAFTS=off
+# The pre-registration queue (D96), front office: "on" only with SHRI_DEMO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_PRE_REGISTRATION=off
+# The new portal theme (#635 Stage 5), patient portal: "off" everywhere for now (deploy.sh); "on" with SHRI_DEMO=true once #475 lands.
+ARG VITE_FEATURE_PORTAL_THEME=off
+# The patient's video visit page (#635 Stage 4), patient portal: "on" only with SHRI_VIDEO=true (deploy.sh); "off" everywhere else.
+ARG VITE_FEATURE_PATIENT_VIDEO=off
 WORKDIR /web
 COPY package.json package-lock.json .npmrc tsconfig.json tsconfig.app.json tsconfig.node.json ./
 # The apps import the shared session code (src/api) and the dev proxy's types (dev/).

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0050"
+HEAD = "0055"
 #: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500, demo data pack 2's seven
 #: (app.db.seed.cohort) and the stroke patients (app.db.seed.stroke; a test checks it).
 PATIENTS = 522
@@ -79,10 +79,10 @@ UNFORCED = ("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.re
             "AND NOT (c.relrowsecurity AND c.relforcerowsecurity)")
 
 
-# Who may create objects in the schemas the writing SECURITY DEFINER functions name in their
-# search_path (clinical, admin, audit, public, pg_temp; 0029): only their owner, shri_migrator.
-# Any other service role, or PUBLIC, with CREATE there could shadow a table a trigger names
-# unqualified, so each (schema, role) pair counts, and PUBLIC counts as one.
+# Who may create objects in our four schemas: only their owner, shri_migrator. Since 0046 no
+# trigger or definer function resolves a name through them (the line below), but the service
+# roles' own search_path still names them, so another service role, or PUBLIC, with CREATE
+# there could shadow a table; each (schema, role) pair counts, and PUBLIC counts as one.
 SCHEMA_CREATORS = (
     "SELECT (SELECT count(*) FROM pg_namespace n CROSS JOIN pg_roles r "
     "WHERE n.nspname IN ('clinical', 'admin', 'audit', 'public') "
@@ -92,6 +92,17 @@ SCHEMA_CREATORS = (
     "aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a "
     "WHERE n.nspname IN ('clinical', 'admin', 'audit', 'public') "
     "AND a.grantee = 0 AND a.privilege_type = 'CREATE')")
+
+#: The only search_path a trigger function or a SECURITY DEFINER function may run with (0046).
+PINNED_SEARCH_PATH = "search_path=pg_catalog, pg_temp"
+
+# Trigger functions and SECURITY DEFINER functions in our four schemas that don't run with
+# search_path pinned to pg_catalog, pg_temp: one that does could be made to find another table or
+# function through a schema on the caller's path (Thulasi's #424 review). None is excepted.
+UNPINNED = ("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE n.nspname IN ('clinical', 'admin', 'audit', 'public') "
+            "AND (p.prosecdef OR p.prorettype = 'trigger'::regtype) "
+            f"AND NOT coalesce('{PINNED_SEARCH_PATH}' = ANY (p.proconfig), false)")
 
 
 def checks(patients: int, head: str = HEAD, pgvector: str = PGVECTOR) -> list[Check]:
@@ -109,6 +120,8 @@ def checks(patients: int, head: str = HEAD, pgvector: str = PGVECTOR) -> list[Ch
               "0"),
         Check("only shri_migrator may create in clinical, admin, audit and public",
               SCHEMA_CREATORS, "0"),
+        Check("every trigger and definer function pins search_path to pg_catalog, pg_temp",
+              UNPINNED, "0"),
         Check("demo patients loaded", "SELECT count(*) FROM clinical.patient", str(patients)),
     ]
 
@@ -119,7 +132,7 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
     the clinic's own day, in its zone; a test passes the seed's own `day` (demo.DEMO_DAY), so a
     session that runs past midnight in San Jose still counts the day the seed booked."""
     from app.core.deps import CLINIC_A, FACILITY_A
-    from app.db.seed import cohort, demo, history, results, starter
+    from app.db.seed import cohort, demo, history, messages, results, starter
     from app.db.seed.starter import PRACTITIONER, sid
 
     clinic = f"'{CLINIC_A}'::uuid"
@@ -265,6 +278,13 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               "SELECT count(*) FROM clinical.medication_request WHERE subject_patient_id = "
               f"'{sid(demo.PATIENT, 3)}' AND intent = 'order' AND ext_signed_at IS NOT NULL "
               "AND status NOT IN ('draft', 'entered-in-error')", "4", at_least=True, fix=RESET),
+        # Her secure-message threads (seed/messages.py), by their fixed IDs, still open so the
+        # portal can reply: one a rehearsal closed comes back with a reset.
+        Check("Linda Thompson's seeded message threads, open",
+              "SELECT count(*) FROM admin.work_item WHERE id IN ("
+              + ", ".join(f"'{t}'" for t in messages.thread_ids()) + ") AND patient_id = "
+              f"'{messages.LINDA}' AND item_type = 'patient-message' AND status = 'open'",
+              str(len(messages.THREADS)), fix=RESET),
         # Robert Miller, the clinician AI workspace's patient (1 Dec): seven lab HbA1c results
         # and two point-of-care ones, all final laboratory results: six and the two from
         # seed/results.py, and the new one a week before the demo day (seed/visit_today.py).
@@ -359,7 +379,8 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"pgvector version (default {PGVECTOR})")
     parser.add_argument("--demo", action="store_true",
                         help="also the demo server's readiness: AI, today's visits, the shown "
-                             "patients, portal accounts, results and reports, the alert data")
+                             "patients, portal accounts, results and reports, the alert "
+                             "data, Linda's message threads")
     args = parser.parse_args(argv)
     url = os.environ.get("SERVER_CHECK_DATABASE_URL")
     if not url:

@@ -18,8 +18,9 @@ the patient with the demo visit. No password is stored or seeded: they live in K
 
 Every demo provider is also bookable all day, 00:00 to 23:59 every day of the week
 (``_daily_schedules``): weekly recurring rules with no end date, so a rehearsal at any hour, the
-demo or a revisit weeks ahead has free times. Today's visits start just after the reset, Linda
-Thompson first (``visit_starts``), or from 09:00 when SHRI_DEMO_DAY names the day. The seed's
+demo or a revisit weeks ahead has free times. Today's visits start just after the reset, but
+not before the clinic opens at 07:30, Linda Thompson first (``visit_starts``), or from 09:00
+when SHRI_DEMO_DAY names the day. The seed's
 environment guard is unchanged.
 """
 from __future__ import annotations
@@ -96,6 +97,9 @@ DEMO_DAY = _demo_day()
 VISIT_ORDER = (3, 1, 2, 4, 5, 6, 7, 8, 9, 10)
 #: The first visit starts at the next 5-minute mark at least this long after the reset...
 FIRST_VISIT_LEAD = dt.timedelta(minutes=10)
+#: ...and never before the clinic opens, so a reset just after midnight books the day from
+#: 07:30, not 00:15 (Vimal's walkthrough on dep, bug 3, #85 7995947385).
+DAY_OPENS = dt.time(7, 30)
 #: ...unless SHRI_DEMO_DAY names the day: then at fixed clock times from 09:00 (relative times
 #: make no sense for another day).
 FIXED_DAY_START = dt.time(9, 0)
@@ -107,7 +111,8 @@ def visit_starts(now: dt.datetime, zone: ZoneInfo, minutes: Sequence[int],
                  day: dt.date | None = None) -> list[dt.datetime]:
     """Each visit's start, back to back, in ``zone`` (wall-clock arithmetic, so a DST change
     doesn't shift them). Without ``day``: on ``now``'s day there, the first at the next 5-minute
-    mark at least ``FIRST_VISIT_LEAD`` after ``now``, and if the last would end after
+    mark at least ``FIRST_VISIT_LEAD`` after ``now`` and not before ``DAY_OPENS``; if the last
+    would end after
     ``LATEST_END``, the whole run moves earlier on the same day (check-in is same-day only). With
     ``day``: from ``FIXED_DAY_START`` on that day."""
     if day is not None:
@@ -115,7 +120,7 @@ def visit_starts(now: dt.datetime, zone: ZoneInfo, minutes: Sequence[int],
     else:
         local = now.astimezone(zone).replace(tzinfo=None)
         day = local.date()
-        earliest = local + FIRST_VISIT_LEAD
+        earliest = max(local + FIRST_VISIT_LEAD, dt.datetime.combine(day, DAY_OPENS))
         first = earliest.replace(second=0, microsecond=0)
         if first < earliest:
             first += dt.timedelta(minutes=1)
