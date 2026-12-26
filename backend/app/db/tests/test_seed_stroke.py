@@ -417,6 +417,37 @@ def test_geralds_checks_are_every_20_to_30_minutes_but_one_late_and_raise_one_wa
                for code in ("70967-5", "70968-3", "70195-3"))
 
 
+@pytest.mark.parametrize("reset", [
+    dt.datetime(2026, 12, 28, 0, 5, tzinfo=ZONE),      # a Monday, just after midnight (dep)
+    dt.datetime(2026, 12, 26, 0, 5, tzinfo=ZONE),      # a Saturday
+    dt.datetime(2027, 1, 1, 0, 0, tzinfo=ZONE),        # midnight on New Year's Day
+    dt.datetime(2026, 12, 28, 6, 12, tzinfo=ZONE),     # the tests' reset time
+    dt.datetime(2026, 12, 28, 23, 55, tzinfo=ZONE),    # late in the evening
+    dt.datetime(2027, 3, 14, 0, 5, tzinfo=ZONE),       # the night the clocks go forward
+    dt.datetime(2027, 11, 7, 3, 0, tzinfo=ZONE),       # the night they go back
+])
+def test_geralds_overnight_stay_starts_the_evening_before_and_holds_every_check(
+        reset: dt.datetime) -> None:
+    """#85 8019148512: admitted at 19:40 the evening before the reset's day in San Jose, the
+    order 5 minutes later, every check after both and none after the reset (the database
+    refuses a future time), however early or late in the day the reset runs."""
+    admitted = stroke_stay.admitted_at(reset.astimezone(dt.UTC))
+    local = admitted.astimezone(ZONE)
+    assert local.date() == reset.date() - dt.timedelta(days=1)
+    assert local.time() == stroke_stay.ADMITTED == dt.time(19, 40)
+    signed = admitted + stroke_stay.ORDER_SIGNED
+    checks = stroke_stay.check_times(reset)
+    assert admitted < signed < checks[0] and checks == sorted(checks)
+    assert all(admitted < at < reset for at in checks)
+    assert reset - admitted >= dt.timedelta(hours=4, minutes=20)      # a night, not a visit
+
+
+def test_geralds_stay_says_it_is_an_overnight_observation_stay() -> None:
+    assert stroke_stay.REASON.startswith("Overnight observation stay: ")
+    assert "left-sided weakness" in stroke_stay.REASON
+    assert stroke_stay.STAY_TYPE == "Observation stay, overnight"
+
+
 @SKIP_WITHOUT_DATABASE
 @pytest.mark.db
 def test_geralds_stay_has_its_order_checks_and_acknowledged_warning_and_no_booking(
@@ -435,6 +466,11 @@ def test_geralds_stay_has_its_order_checks_and_acknowledged_warning_and_no_booki
             "verified_by_user_id, verified_at FROM clinical.observation "
             "WHERE encounter_id = :e ORDER BY effective_date_time, code_code"),
             {"e": stay.id}).all()
+        said = c.execute(text(
+            "SELECT (SELECT array_agg(reason_code_text) FROM clinical.encounter_reason "
+            "WHERE encounter_id = :e) AS reasons, (SELECT array_agg(type_text) FROM "
+            "clinical.encounter_type WHERE encounter_id = :e) AS types, now() AS db_now"),
+            {"e": stay.id}).one()
         warning = c.execute(text(
             "SELECT d.identified_date_time, d.detail, m.date AS seen_at, m.author_practitioner_id "
             "FROM clinical.detected_issue d JOIN clinical.detected_issue_mitigation m "
@@ -447,6 +483,14 @@ def test_geralds_stay_has_its_order_checks_and_acknowledged_warning_and_no_booki
     assert order.ext_signed_by_user_id == history.DOCTOR_USER
     assert stay.period_start < order.ext_signed_at < entries[0].effective_date_time
     assert len(entries) == 2 * len(stroke_stay.CHECKS)
+    # An overnight observation stay: admitted at 19:40 the evening before the seed's day (the
+    # seed ran 15 minutes after the last check), every check inside it and none in the future.
+    ran = entries[-1].effective_date_time + dt.timedelta(minutes=stroke_stay.CHECKS[-1].before)
+    admitted = stay.period_start.astimezone(ZONE)
+    assert admitted.time() == dt.time(19, 40)
+    assert admitted.date() == ran.astimezone(ZONE).date() - dt.timedelta(days=1)
+    assert all(stay.period_start < e.effective_date_time <= ran <= said.db_now for e in entries)
+    assert (said.reasons, said.types) == ([stroke_stay.REASON], [stroke_stay.STAY_TYPE])
     pending = [e for e in entries if e.status == "preliminary"]
     assert len(pending) == 2 and {e.created_by_user_id for e in pending} == {history.MA_USER}
     assert all(e.verified_by_user_id == stroke_stay.RN_USER and e.verified_at is not None

@@ -1,6 +1,8 @@
-"""The demo patients' visits on the 13 days after the demo day (``demo.book_window``; Vimal on
-#85, 7888143872), on a database seeded as a reset seeds it. Every test books inside its own
-transaction and rolls it back, so the other seed tests never see the copies. Synthetic data only."""
+"""The demo patients' visits on the 13 working days after the demo day (``demo.book_window``;
+Vimal on #85, 7888143872; working days only, #85 8019148512): first the days it picks, for a
+reset on a weekday, a Saturday, 24 Dec and 31 Dec; then on a database seeded as a reset seeds
+it. Every database test books inside its own transaction and rolls it back, so the other seed
+tests never see the copies. Synthetic data only."""
 from __future__ import annotations
 
 import datetime as dt
@@ -20,9 +22,47 @@ from app.db.tests.test_seed_demo import RESET_AT
 from app.db.tests.test_seed_stroke import seeded
 
 __all__ = ["migrator_engine", "seeded"]      # fixtures, used by name
-pytestmark = [pytest.mark.db, SKIP_WITHOUT_DATABASE]
 SJ = demo.CLINIC_ZONE
 LINDA, DOCTOR = 3, starter.sid(starter.PRACTITIONER, 3)
+#: Reset days far from every other seeded booking (no copy is left out for an overlap), with
+#: 25 Dec and 1 Jan on weekdays: Monday 9 Dec 2030, Saturday 7 Dec, Tuesday 24 and 31 Dec.
+WEEKDAY, SATURDAY = dt.date(2030, 12, 9), dt.date(2030, 12, 7)
+CHRISTMAS_EVE, NEW_YEARS_EVE = dt.date(2030, 12, 24), dt.date(2030, 12, 31)
+RESET_DAYS = (WEEKDAY, SATURDAY, CHRISTMAS_EVE, NEW_YEARS_EVE)
+
+
+def _dec(*days: int) -> list[dt.date]:
+    return [dt.date(2030, 12, d) for d in days]
+
+
+def _jan(*days: int) -> list[dt.date]:
+    return [dt.date(2031, 1, d) for d in days]
+
+
+# ------------------------------------------------------------------------- the days it picks
+def test_a_working_day_is_monday_to_friday_and_not_christmas_or_new_years_day() -> None:
+    assert demo.CLOSED_DAYS == ((12, 25), (1, 1))
+    assert [demo.is_working_day(d) for d in _dec(6, 7, 8, 9, 13)] == [
+        True, False, False, True, True]                     # Fri, Sat, Sun, Mon, Fri
+    assert not demo.is_working_day(dt.date(2030, 12, 25))   # a Wednesday
+    assert not demo.is_working_day(dt.date(2031, 1, 1))     # a Wednesday
+    assert all(demo.is_working_day(d) for d in _dec(24, 26) + _jan(2))
+
+
+@pytest.mark.parametrize(("reset", "expected"), [
+    (WEEKDAY, _dec(10, 11, 12, 13, 16, 17, 18, 19, 20, 23, 24, 26, 27)),
+    (SATURDAY, _dec(9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 23, 24, 26)),
+    (CHRISTMAS_EVE, _dec(26, 27, 30, 31) + _jan(2, 3, 6, 7, 8, 9, 10, 13, 14)),
+    (NEW_YEARS_EVE, _jan(2, 3, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 20)),
+])
+def test_the_window_is_the_next_13_working_days(reset: dt.date, expected: list[dt.date]) -> None:
+    """No Saturday, Sunday, 25 Dec or 1 Jan; 13 of them, as there were 13 copies before."""
+    days = demo.window_days(reset)
+    assert days == expected and len(days) == demo.WINDOW_WORKING_DAYS == 13
+    assert all(d.weekday() < 5 and (d.month, d.day) not in ((12, 25), (1, 1)) for d in days)
+    # Every working day of the old window (the 13 calendar days after) is still in it.
+    old = (reset + dt.timedelta(days=k) for k in range(1, 14))
+    assert {d for d in old if demo.is_working_day(d)} <= set(days)
 
 
 @pytest.fixture
@@ -48,7 +88,9 @@ def _visits(db: Session) -> dict[dt.date, list[tuple[dt.datetime, int]]]:
     return by_day
 
 
-def test_each_of_the_next_13_days_has_the_demo_days_visits_at_the_same_times(
+@pytest.mark.db
+@SKIP_WITHOUT_DATABASE
+def test_each_of_the_next_13_working_days_has_the_demo_days_visits_at_the_same_times(
         db: Session) -> None:
     before = _visits(db)
     written = demo.book_window(db, RESET_AT)
@@ -57,7 +99,8 @@ def test_each_of_the_next_13_days_has_the_demo_days_visits_at_the_same_times(
     assert after[demo.DEMO_DAY] == first                      # the demo day is unchanged
     assert [n for _, n in first] == list(demo.VISIT_ORDER)
     clock = {n: s.astimezone(SJ).time() for s, n in first}
-    days = [demo.DEMO_DAY + dt.timedelta(days=k) for k in range(1, demo.WINDOW_DAYS)]
+    days = demo.window_days(demo.DEMO_DAY)
+    assert sorted(d for d in after if d != demo.DEMO_DAY) == days     # no other day booked
     assert written == sum(len(after[d]) for d in days)
     for day in days:
         visits = after[day]
@@ -70,10 +113,12 @@ def test_each_of_the_next_13_days_has_the_demo_days_visits_at_the_same_times(
     assert len(left_out) <= 4, sorted(left_out)
 
 
+@pytest.mark.db
+@SKIP_WITHOUT_DATABASE
 def test_a_copy_keeps_the_type_provider_room_and_reason_and_has_its_own_ids(
         db: Session) -> None:
     demo.book_window(db, RESET_AT)
-    day = demo.DEMO_DAY + dt.timedelta(days=5)
+    day = demo.window_days(demo.DEMO_DAY)[4]
     n = demo.window_n(day, LINDA)
     rows = db.execute(text(
         "SELECT a.id, a.status, a.ext_appointment_type_id, a.ext_facility_id, "
@@ -88,8 +133,10 @@ def test_a_copy_keeps_the_type_provider_room_and_reason_and_has_its_own_ids(
                                          sid(demo.A_LOCATION, n)])
 
 
+@pytest.mark.db
+@SKIP_WITHOUT_DATABASE
 def test_a_copy_that_would_overlap_is_left_out_and_a_rerun_books_nothing(db: Session) -> None:
-    day = demo.DEMO_DAY + dt.timedelta(days=3)
+    day, after = demo.window_days(demo.DEMO_DAY)[2:4]
     linda = db.get_one(demo.M["appointment"], sid(demo.APPOINTMENT, LINDA))
     start = dt.datetime.combine(day, linda.start.astimezone(SJ).time(), tzinfo=SJ)
     other = next(n for n in demo.VISIT_ORDER if n != LINDA)
@@ -105,22 +152,26 @@ def test_a_copy_that_would_overlap_is_left_out_and_a_rerun_books_nothing(db: Ses
     demo.book_window(db, RESET_AT)
     assert db.get(demo.M["appointment"], sid(demo.APPOINTMENT, demo.window_n(day, LINDA))) is None
     assert db.get(demo.M["appointment"], sid(demo.APPOINTMENT, demo.window_n(
-        day + dt.timedelta(days=1), LINDA))) is not None
+        after, LINDA))) is not None
     assert demo.book_window(db, RESET_AT) == 0
 
 
+@pytest.mark.db
+@SKIP_WITHOUT_DATABASE
 def test_no_copy_starts_in_the_past(db: Session) -> None:
     later = RESET_AT + dt.timedelta(days=4)
     demo.book_window(db, later)
     by_day = _visits(db)
-    for k in range(1, 4):
-        assert by_day.get(demo.DEMO_DAY + dt.timedelta(days=k), []) == []
-    assert all(s > later for s, _ in by_day[demo.DEMO_DAY + dt.timedelta(days=5)])
+    days = demo.window_days(demo.DEMO_DAY)
+    assert all(by_day.get(d, []) == [] for d in days if d < later.astimezone(SJ).date())
+    assert by_day[days[-1]] and all(s > later for d in days for s, _ in by_day.get(d, []))
 
 
+@pytest.mark.db
+@SKIP_WITHOUT_DATABASE
 def test_the_server_check_holds_on_every_day_of_the_window(db: Session) -> None:
-    """Every demo check that passes on the demo day passes on each of the next 13 days, so a
-    deploy in those two weeks needs no reset; the window's own two checks among them."""
+    """Every demo check that passes on the demo day passes on each of the next 13 working days,
+    so a deploy on any of them needs no reset; the window's own two checks among them."""
     from app.db.tools import server_check as sc
 
     demo.book_window(db, RESET_AT)
@@ -129,10 +180,37 @@ def test_the_server_check_holds_on_every_day_of_the_window(db: Session) -> None:
     assert {"visits today with demo.doctor (the clinic's day)",
             "Linda Thompson's visit is the first of today's seeded visits"} <= passing
     failing: dict[int, list[str]] = {}
-    for k in range(1, demo.WINDOW_DAYS):
-        day = demo.DEMO_DAY + dt.timedelta(days=k)
+    for k, day in enumerate(demo.window_days(demo.DEMO_DAY), start=1):
         failed = sorted(c.name for c, v in sc.run(conn, sc.demo_checks(day))
                         if c.name in passing and not c.passes(v))
         if failed:
             failing[k] = failed
     assert failing == {}
+
+
+@pytest.mark.db
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.parametrize("reset", RESET_DAYS)
+def test_a_reset_on_any_day_books_linda_at_7_05_on_each_working_day_and_on_no_other(
+        db: Session, reset: dt.date) -> None:
+    """The audit's case (#85 7999177333): a reset at 06:55 books Linda at 07:05. The demo day's
+    visits are moved to ``reset`` (same order and spacing) as that reset would book them; every
+    copy is then on a working day, and every working day has all of them, Linda first at 07:05."""
+    ids = [sid(demo.APPOINTMENT, n) for n in demo.VISIT_ORDER]
+    linda = db.get_one(demo.M["appointment"], sid(demo.APPOINTMENT, LINDA))
+    shift = dt.datetime.combine(reset, dt.time(7, 5), SJ) - linda.start
+    db.execute(text('UPDATE clinical.appointment SET start = start + :d, "end" = "end" + :d '
+                    "WHERE id = ANY(:ids)"), {"d": shift, "ids": ids})
+    db.expire_all()
+    reset_at = dt.datetime.combine(reset, dt.time(6, 55), SJ)
+    written = demo.book_window(db, reset_at)
+    by_day = _visits(db)
+    days = demo.window_days(reset)
+    copies = {d: v for d, v in by_day.items() if d > reset}
+    assert sorted(copies) == days and written == len(days) * len(demo.VISIT_ORDER)
+    assert all(demo.is_working_day(d) for d in copies)
+    for day in days:
+        visits = copies[day]
+        assert [n for _, n in visits] == list(demo.VISIT_ORDER), day
+        assert visits[0][0] == dt.datetime.combine(day, dt.time(7, 5), SJ), day
+    assert demo.book_window(db, reset_at) == 0                 # a rerun books nothing more

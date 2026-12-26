@@ -6,13 +6,19 @@ chart (``seed/stroke.py``: a left putaminal hemorrhage in 2022, mild dysarthria 
 leg weakness since), not clinical advice or a clinician's review. NIHSS and GCS items are the
 service's own (``modules.encounters.flowsheets_rules.SCALES``).
 
-- **The visit:** an ambulatory visit (class ``AMB``; the contract allows only ``AMB`` and ``VR``,
-  and inpatient flowsheets are out of #635's scope) at the main office, in progress, with
-  demo.doctor attending: new left-sided weakness, kept under observation. **No appointment**, so
-  no schedule, "Patients today", My Day or the server check's visit counts change; the doctors'
-  portal opens it by its ID.
-- **The neuro-check order:** checks every 30 minutes, signed by demo.doctor as the stay starts
-  (the shape ``flowsheets_store.set_interval`` signs: a "Neuro checks" order with
+- **The visit:** an overnight observation stay (#85 8019148512, agreed by Vimal in 8019173763):
+  admitted at 19:40 the evening before the reset's day in San Jose (``ADMITTED``), at the main
+  office, in progress, with demo.doctor attending: new left-sided weakness, kept under
+  observation. Its reason and its type both say so (``REASON``, ``STAY_TYPE``), so the long
+  "In consultation" time on the demo morning reads as a night under observation. Its class stays
+  ``AMB``: the database allows ``IMP`` (and no ``OBSENC``), but ``IMP`` is the India hospital
+  edition's and the encounters contract (``Encounter.class``) allows only ``AMB`` and ``VR``, so
+  an ``IMP`` visit would not load in the doctors' portal; a US observation stay is outpatient
+  status, not an inpatient admission, which ``AMB`` matches. **No appointment**, so no schedule,
+  "Patients today", My Day or the server check's visit counts change; the doctors' portal opens
+  it by its ID.
+- **The neuro-check order:** checks every 30 minutes, signed by demo.doctor 5 minutes after the
+  admission (the shape ``flowsheets_store.set_interval`` signs: a "Neuro checks" order with
   ``ext_repeat_minutes``, never sent anywhere).
 - **The checks:** NIHSS and GCS every 20 to 30 minutes over the 4 hours before the seed runs
   (``CHECKS``). The MA's are verified by the RN ten minutes later, except the last, which is
@@ -20,10 +26,12 @@ service's own (``modules.encounters.flowsheets_rules.SCALES``).
   minutes after the fifth (one late check) and finds the NIHSS 4 above the stay's best, so it
   raises the ``nihss-rise`` warning, which demo.doctor acknowledges ten minutes later.
 
-Everything is timed back from ``now``, the seed's clock: on a reset at 00:05 in San Jose the visit
-starts the evening before the demo day and is still in progress on it, and the next check shows
-as overdue until someone enters one (Vimal: the demo's next step). Written once: a second run
-finds the visit (Gerald's only one without an appointment) and writes nothing.
+The checks are timed back from ``now``, the seed's clock, and the admission is the evening before
+``now``'s day in San Jose, so every time is inside the stay and none is in the future (the
+database refuses one) whatever the reset's hour: on a reset at 00:05 the checks run from 20:05
+to 23:50, and the next check shows as overdue until someone enters one (Vimal: the demo's next
+step). Written once: a second run finds the visit (Gerald's only one without an appointment)
+and writes nothing.
 """
 from __future__ import annotations
 
@@ -38,19 +46,23 @@ from app.core.deps import FACILITY_A
 from app.db import fhir_store as fs
 from app.db import neuro_warnings as nw
 from app.db.models.fhir.orders import ServiceRequest
-from app.db.seed.demo import DEMO_USER, PATIENT
+from app.db.models.fhir.workflow import EncounterType
+from app.db.seed.demo import CLINIC_ZONE, DEMO_USER, PATIENT
 from app.db.seed.history import DOCTOR, DOCTOR_USER, MA_USER, _as_user
 from app.db.seed.starter import sid
 from app.modules.encounters.flowsheets_rules import SCALES
 
 GERALD = 20
 RN_USER = sid(DEMO_USER, 5)
-#: The stay starts this long before the seed runs, the order 5 minutes later.
-STAY_STARTS = dt.timedelta(minutes=250)
-ORDER_SIGNED = dt.timedelta(minutes=245)
+#: Admitted at this time in San Jose on the evening before the reset's day; the order is signed
+#: 5 minutes later.
+ADMITTED = dt.time(19, 40)
+ORDER_SIGNED = dt.timedelta(minutes=5)
 INTERVAL_MINUTES = 30
 ORDER_NAME = "Neuro checks"  # flowsheets_store.ORDER_NAME
-REASON = "New left-sided weakness; under observation with neuro checks"
+REASON = ("Overnight observation stay: new left-sided weakness, admitted the evening before "
+          "for neuro checks every 30 minutes")
+STAY_TYPE = "Observation stay, overnight"
 
 #: NIHSS items by code: his lasting deficits (dysarthria 1, right arm 1, right leg 1) and the new
 #: left-sided ones. Every other item is 0.
@@ -90,6 +102,17 @@ VERIFIED_AFTER = dt.timedelta(minutes=10)
 ACKNOWLEDGED_AFTER = dt.timedelta(minutes=10)
 
 
+def admitted_at(now: dt.datetime) -> dt.datetime:
+    """The stay's start: ``ADMITTED`` on the day before ``now``'s day in San Jose."""
+    day = now.astimezone(CLINIC_ZONE).date() - dt.timedelta(days=1)
+    return dt.datetime.combine(day, ADMITTED, tzinfo=CLINIC_ZONE)
+
+
+def check_times(now: dt.datetime) -> list[dt.datetime]:
+    """When each of ``CHECKS`` was taken: its minutes before ``now``."""
+    return [now - dt.timedelta(minutes=c.before) for c in CHECKS]
+
+
 def nihss_total(profile: str) -> int:
     return sum(NIHSS[profile].values())
 
@@ -121,12 +144,13 @@ async def load_stay(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime) 
     wrote (0 when the visit exists). The session is the stroke seed's, as demo.doctor."""
     if await _stay(db) is not None:
         return 0
-    patient = sid(PATIENT, GERALD)
+    patient, admitted = sid(PATIENT, GERALD), admitted_at(now)
     stay = await store.create_encounter(db, fs.EncounterIn(
         patient_id=patient, facility_id=FACILITY_A, class_code="AMB", status="in-progress",
-        started_at=now - STAY_STARTS, reasons=(fs.Coded(text=REASON),),
+        started_at=admitted, reasons=(fs.Coded(text=REASON),),
         participants=(fs.ParticipantIn(practitioner_id=DOCTOR, role="ATND"),)))
-    signed = now - ORDER_SIGNED
+    db.add(EncounterType(encounter_id=stay.id, type_text=STAY_TYPE))
+    signed = admitted + ORDER_SIGNED
     db.add(await fs._new(db, ServiceRequest(
         status="active", intent="order", priority="routine", code_text=ORDER_NAME,
         subject_patient_id=patient, encounter_id=stay.id, authored_on=signed,
@@ -135,8 +159,7 @@ async def load_stay(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime) 
         ext_signed_by_practitioner_id=DOCTOR, updated_by_user_id=DOCTOR_USER)))
     await db.flush()
     written, entries = 2, []
-    for check in CHECKS:
-        at = now - dt.timedelta(minutes=check.before)
+    for check, at in zip(CHECKS, check_times(now), strict=True):
         await _as_user(db, MA_USER if check.by == "ma" else RN_USER)
         pair = []
         for total, items in (_nihss(check.nihss), _gcs(check.gcs)):
@@ -157,4 +180,4 @@ async def load_stay(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime) 
         db, "nihss-rise", entries[1][0], entries[WORSE][0],
         f"NIHSS from {nihss_total(best.nihss)} to {nihss_total(worse.nihss)}", raised_at)
     await nw._acknowledge_neuro_warning(db, warning.id, raised_at + ACKNOWLEDGED_AFTER)
-    return written + 1
+    return written + 2                         # the warning and the stay's type

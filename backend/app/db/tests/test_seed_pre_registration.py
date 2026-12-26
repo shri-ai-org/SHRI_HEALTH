@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.seed import demo, pre_registration
+from app.db.seed import pre_registration
 from app.db.seed.starter import sid
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE, make_tenant
 from app.db.tests.test_seed_history import _as_migrator
@@ -54,7 +54,7 @@ def test_each_request_has_its_own_fixed_key_and_a_stable_body() -> None:
     assert first == [request_hash(r.body()) for r in pre_registration.REQUESTS]
 
 
-@pytest.mark.parametrize("day", range(demo.WINDOW_DAYS))
+@pytest.mark.parametrize("day", range(14))                    # the two weeks after a reset
 def test_the_seeded_requests_show_for_the_first_7_days_of_the_window(day: int) -> None:
     """D96, amended 23 Dec: on a demo server the purge deletes them after 7 days, so they show
     on days 0 to 6 after a reset and the queue is empty after that until the next reset."""

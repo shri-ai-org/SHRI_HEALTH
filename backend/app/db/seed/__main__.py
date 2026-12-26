@@ -71,7 +71,7 @@ def main(argv: list[str]) -> int:
             pre_registration.run(engine)  # the clinic's form link and two waiting requests
             cases.run(engine)           # their DICOM cases, when SEED_CASES_DIR lists one
             with Session(engine) as db, db.begin():
-                book_window(db)         # the demo visits on the next 13 days
+                book_window(db)         # the demo visits on the next 13 working days
     finally:
         engine.dispose()
     print(f"seeded the {argv[0]} layer", file=sys.stderr)
