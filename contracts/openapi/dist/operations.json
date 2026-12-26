@@ -514,6 +514,17 @@
    "path": "/api/v1/cosign-rules",
    "permission": "cosign-rules:create"
   },
+  "createCoverSheet": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "patientId"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/patients/{patientId}/cover-sheets",
+   "permission": "documents:create"
+  },
   "createDifferential": {
    "audit": {
     "action": "C",
@@ -1010,6 +1021,17 @@
    "method": "POST",
    "path": "/api/v1/portal/enrollments",
    "permission": "public"
+  },
+  "fileCoverSheetScan": {
+   "audit": {
+    "action": "C",
+    "category": "phi-write",
+    "patient": "result"
+   },
+   "idempotency": "supported",
+   "method": "POST",
+   "path": "/api/v1/cover-sheets/{coverSheetId}/file",
+   "permission": "documents:create"
   },
   "finishLogin": {
    "audit": {
@@ -2265,6 +2287,17 @@
    "path": "/api/v1/patients/{patientId}/appointments",
    "permission": "appointments:read"
   },
+  "listPatientDocuments": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "patientId"
+   },
+   "idempotency": null,
+   "method": "GET",
+   "path": "/api/v1/patients/{patientId}/documents",
+   "permission": "documents:read"
+  },
   "listPatientEncounters": {
    "audit": {
     "action": "R",
@@ -2703,6 +2736,17 @@
    "method": "POST",
    "path": "/api/v1/auth/logout",
    "permission": "authenticated"
+  },
+  "lookUpCoverSheet": {
+   "audit": {
+    "action": "R",
+    "category": "phi-read",
+    "patient": "result"
+   },
+   "idempotency": null,
+   "method": "POST",
+   "path": "/api/v1/cover-sheets/lookup",
+   "permission": "documents:create"
   },
   "markAllergyEnteredInError": {
    "audit": {
