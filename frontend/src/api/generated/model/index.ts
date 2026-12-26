@@ -414,6 +414,7 @@ export * from './getStatusBoardView';
 export * from './guidanceSource';
 export * from './historySearchAlternative';
 export * from './historySearchCondition';
+export * from './historySearchConditionAlternative';
 export * from './historySearchCorrection';
 export * from './historySearchFilter';
 export * from './historySearchLab';

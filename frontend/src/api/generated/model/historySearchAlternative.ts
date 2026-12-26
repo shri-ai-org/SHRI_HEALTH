@@ -15,9 +15,10 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type { HistorySearchCondition } from './historySearchCondition';
+import type { HistorySearchLab } from './historySearchLab';
 
 /**
- * One alternative of a history filter (#635): every diagnosis listed must match.
+ * One alternative of a history filter (#635): a patient matches the filter's items, or every item of an alternative. Each alternative runs with the filter's age and legal sex.
  */
 export interface HistorySearchAlternative {
   /**
@@ -26,4 +27,10 @@ export interface HistorySearchAlternative {
      * @maxItems 3
      */
   conditions: HistorySearchCondition[];
+  /**
+     * Lab results and vital signs, by LOINC code, compared as in the filter's labs. For example, uncontrolled hypertension is hypertension with the latest systolic of 140 or more, or hypertension with the latest diastolic of 90 or more (#694).
+     * @minItems 1
+     * @maxItems 3
+     */
+  labs?: HistorySearchLab[];
 }

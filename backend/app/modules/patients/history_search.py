@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -95,36 +96,48 @@ def audit_reason(criteria: dict[str, Any]) -> str:
     return text[:AUDIT_REASON - 12] + "…[truncated]"
 
 
-def alternatives(f: schemas.HistorySearchFilter) -> list[schemas.HistorySearchFilter]:
-    """The filter once per choice of ingredient in its medicine classes (``anyOf``), then once
-    per alternative of the filter's own ``anyOf`` (with its age and legal sex); the filter
-    itself when it has neither. 422 past ``MAX_ALTERNATIVES``."""
-    choices = [[(a.code, a.display) for a in m.any_of] if m.any_of else [(m.code, m.display)]
-               for m in f.medications]
-    total = 1
-    for c in choices:
-        total *= len(c)
-    if total > MAX_ALTERNATIVES:
-        raise _rule([field_error("body", "/filter/medications", "out-of-range")])
-    total += len(f.any_of or ())
-    if total > MAX_ALTERNATIVES:
-        raise _rule([field_error("body", "/filter/anyOf", "out-of-range")])
+def _choices(items: list[Any]) -> list[list[Any]]:
+    """Each item as its choices: itself, or one per code of its ``anyOf``."""
     out = []
-    for combo in itertools.product(*choices):
-        meds = [schemas.HistorySearchMedication(code=code, display=display,
-                                                active_only=m.active_only)
-                for (code, display), m in zip(combo, f.medications, strict=True)]
-        out.append(f.model_copy(update={"medications": meds, "any_of": None}))
-    for alt in f.any_of or ():   # or these diagnoses, with the filter's age and legal sex
-        out.append(schemas.HistorySearchFilter(
-            conditions=list(alt.conditions), age_from=f.age_from, age_to=f.age_to,
-            gender=f.gender))
+    for item in items:
+        if not item.any_of:
+            out.append([item])
+            continue
+        out.append([item.model_copy(update={"code": a.code, "display": a.display,
+                                            "any_of": None}) for a in item.any_of])
     return out
+
+
+def alternatives(f: schemas.HistorySearchFilter) -> list[schemas.HistorySearchFilter]:
+    """The filter, then each alternative of its own ``anyOf`` (with its age and legal sex), each
+    once per choice of code in its diagnosis groups and ingredient in its medicine classes
+    (``anyOf``); the filter itself when it has none. 422 past ``MAX_ALTERNATIVES``."""
+    bases = [f.model_copy(update={"any_of": None})]
+    bases += [schemas.HistorySearchFilter(
+        conditions=list(alt.conditions), labs=list(alt.labs or ()), age_from=f.age_from,
+        age_to=f.age_to, gender=f.gender) for alt in f.any_of or ()]
+    sets = [(_choices(base.conditions), _choices(base.medications), base) for base in bases]
+    total = sum(math.prod(len(c) for c in conds + meds) for conds, meds, _ in sets)
+    if total > MAX_ALTERNATIVES:
+        where = ("anyOf" if f.any_of else
+                 "medications" if any(m.any_of for m in f.medications) else "conditions")
+        raise _rule([field_error("body", f"/filter/{where}", "out-of-range")])
+    return [base.model_copy(update={"conditions": list(c), "medications": list(m)})
+            for conds, meds, base in sets
+            for c in itertools.product(*conds) for m in itertools.product(*meds)]
 
 
 def _by_name(s: schemas.PatientSummary) -> tuple[str, str, str]:
     """The database search's order: family name, then given name, then ID."""
     return (s.name.family.casefold(), " ".join(s.name.given).casefold(), str(s.id))
+
+
+def _reading(lab: schemas.HistorySearchLab) -> str:
+    """A lab item, compact, for the audit row, its window included."""
+    return " ".join(str(p) for p in (
+        lab.code, lab.comparator, lab.value, lab.unit, "latest" if lab.latest_only else None,
+        f"from {lab.date_from.isoformat()}" if lab.date_from else None,
+        f"to {lab.date_to.isoformat()}" if lab.date_to else None) if p is not None)
 
 
 async def _union(db: AsyncSession, backend: HistorySearchBackend, repo: PatientRepository,
@@ -150,6 +163,12 @@ async def _union(db: AsyncSession, backend: HistorySearchBackend, repo: PatientR
         c.code for c in alts[0].conditions})
     if either:
         audit["conditionsAnyOf"] = either
+    # An alternative's own readings (#694): "8462-4 ge 90 mm[Hg] latest", recorded even when
+    # its diagnoses are the filter's, so the audit row names every criterion searched.
+    readings = sorted({_reading(lab) for a in alts[1:] for lab in a.labs}
+                      - {_reading(lab) for lab in alts[0].labs})
+    if readings:
+        audit["labsAnyOf"] = readings
     return len(every), every[offset:offset + limit], audit
 
 

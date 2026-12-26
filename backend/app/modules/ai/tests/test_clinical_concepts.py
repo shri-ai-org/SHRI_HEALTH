@@ -35,8 +35,15 @@ def test_the_thresholds_are_the_agreed_ones() -> None:
     assert lab("obese") == ("39156-5", "ge", "30", "kg/m2", True)
     assert cc.BY_KEY["ckd"].conditions == ("N18",)
     assert cc.BY_KEY["smokers"].conditions == ("F17",)
+    # Either reading (#787): the latest systolic of 140 or more, or the latest diastolic of 90.
+    assert lab("uncontrolled-hypertension") == ("8480-6", "ge", "140", "mm[Hg]", True)
+    htn = cc.BY_KEY["uncontrolled-hypertension"]
+    assert htn.any_conditions == ("I10", "I11", "I12", "I13", "I15", "I16")
+    assert htn.conditions == () and htn.not_applied == ()
+    assert [(r.loinc, r.comparator, r.value, r.unit, r.latest_only) for r in htn.or_labs] == [
+        ("8462-4", "ge", "90", "mm[Hg]", True)]
     # What the search can't apply yet is said, never dropped.
-    assert "140/90" in cc.BY_KEY["uncontrolled-hypertension"].not_applied[0]
+    assert "eGFR" in cc.BY_KEY["ckd"].not_applied[0]
 
 
 def test_a_phrase_finds_its_concept() -> None:

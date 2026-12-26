@@ -4438,6 +4438,14 @@ components:
           default: true
           description: True to match every code under it (E11 matches E11.9).
           x-phi: none
+        anyOf:
+          type: array
+          minItems: 2
+          maxItems: 12
+          items:
+            $ref: "#/components/schemas/HistorySearchConditionAlternative"
+          description: "A group of diagnoses shown as one criterion (hypertension, I10 to I16): any one of these codes matches, with this item's `includeDescendants`. `code` is one of them; `display` names the group."
+          x-phi: clinical
     HistorySearchMedication:
       description: 'A medication, by RxNorm ingredient (D125); any product with that ingredient matches. A medicine class
         (`anyOf`, #635) matches any one of its ingredients.'
@@ -4552,7 +4560,8 @@ components:
         - value
         - unit
     HistorySearchAlternative:
-      description: 'One alternative of a history filter (#635): every diagnosis listed must match.'
+      description: 'One alternative of a history filter (#635): a patient matches the filter''s items, or every item of an
+        alternative. Each alternative runs with the filter''s age and legal sex.'
       type: object
       additionalProperties: false
       required:
@@ -4565,6 +4574,16 @@ components:
           items:
             $ref: '#/components/schemas/HistorySearchCondition'
           description: Diagnoses, by ICD-10-CM code from our code table.
+          x-phi: clinical
+        labs:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/HistorySearchLab'
+          description: Lab results and vital signs, by LOINC code, compared as in the filter's labs. For example, uncontrolled
+            hypertension is hypertension with the latest systolic of 140 or more, or hypertension with the latest diastolic
+            of 90 or more (#694).
           x-phi: clinical
     HistorySearchFilter:
       description: 'The structured filter (D125): every listed condition must match. At least one condition, medication, lab
@@ -6516,3 +6535,21 @@ components:
           $ref: ../components/schemas/Id.yaml
           description: The visit of the latest flowsheet entry; `listFlowsheetEntries` reads it.
           x-phi: internal-id
+    HistorySearchConditionAlternative:
+      description: One diagnosis of a condition's `anyOf` (#635).
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          pattern: ^[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$
+          maxLength: 8
+          description: The ICD-10-CM code, from our code table.
+          x-phi: none
+        display:
+          type: string
+          maxLength: 200
+          description: Its name.
+          x-phi: none
