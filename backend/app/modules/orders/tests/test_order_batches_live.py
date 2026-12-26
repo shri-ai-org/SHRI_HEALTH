@@ -222,3 +222,15 @@ def test_signing_and_reading_refuse(client: Any, practice: Practice, lab: Lab,
     assert client("md").get(url).status_code == 200
     assert _sign_batch(client, batch["id"]).status_code == 404
     assert _batches(practice)[0].status == "draft"
+
+
+def test_two_items_for_the_same_test_in_one_apply_are_a_duplicate(
+        client: Any, practice: Practice, lab: Lab, workup: Workup) -> None:
+    again = _item(practice, workup.set, 5, "laboratory", test=lab.a1c)
+    pair = [{"itemId": workup.a1c}, {"itemId": again}]
+    refused = _apply(client, practice, lab, workup.set, pair)
+    assert refused.status_code == 409 and refused.json()["code"] == "duplicate-order"
+    assert [e["pointer"] for e in refused.json()["errors"]] == ["/items/1/itemId"]
+    assert _batches(practice) == [] and _drafts(practice) == 0
+    pair[1]["duplicateOverrideReason"] = "A second sample an hour later."
+    assert _apply(client, practice, lab, workup.set, pair).status_code == 201
