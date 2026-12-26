@@ -10,7 +10,7 @@ This is a separate container that runs the stroke CT bleed models: **TotalSegmen
   - TotalSegmentator `v2.0.0-weights`: task 150 (bleed) and task 298 (the 6 mm model that crops the brain first);
   - BLAST-CT's 15 models and its templates, at the commit blast-ct 2.1.0 pins. On a CPU the runner has it read 4 patches at a time instead of its own 32 (1.2 GB instead of 5.1 GB, the same outline and time; Vimal's run on #642), runs one model (no `--ensemble`), and the container has 2 GB of shared memory for its data loader.
 - **User:** it runs as uid 10001, the API's user.
-- **PyPeT (CT perfusion, the D75 exception):** six processing modules and the licence from commit `1e8938c2`, fetched by sha256 like the weights, with its licence kept beside them in `/opt/weights/pypet`. Its plotting code isn't fetched. Its one extra package, antspyx 0.6.1 (Apache-2.0, motion correction), is in the lock; with it come numpy 2.4.6 and scipy 1.15.3. **It runs only on a demo server:** the runner rejects a perfusion job unrun (`perfusion-not-enabled`) unless `IMAGING_AI_RESEARCH_DEMO=true`, which only deploy.sh sets, and only with `SHRI_DEMO=true`. It's removed before any pilot (D75 exception).
+- **CT perfusion (our own maps):** `ai/perfusion/shri_perfusion` (oSVD deconvolution, AGPL-3.0, D75; numpy and scipy only, both already in the lock), copied next to the runner. No weights and nothing fetched. **It still runs only on a demo server** (research use only, D133): the runner rejects a perfusion job unrun (`perfusion-not-enabled`) unless `IMAGING_AI_RESEARCH_DEMO=true`, which only deploy.sh sets, and only with `SHRI_DEMO=true`. PyPeT and its fetched modules are gone; antspyx, which only PyPeT used, leaves the lock in a follow-up.
 
 ## How it runs
 Compose service `imaging-ai`. Locally: `docker compose --profile imaging-ai up imaging-ai`. On a demo host, deploy.sh switches it on with `SHRI_IMAGING_AI=true`, and only when `SHRI_DEMO=true`.
@@ -29,7 +29,7 @@ Jobs and results are files on the `imaging-ai-jobs` volume, at `/jobs` here and 
 2. **The runner takes it** into `work/`, runs the model in a child process and publishes `out/<jobId>/`:
    - `result.json`, always, and written last;
    - `mask.nii.gz`, when `status` is `done`: the bleed only, 0 or 1, so it always matches `volumeMl` (BLAST-CT's oedema label is left out);
-   - for `perfusion`, `mask.nii.gz` labels 1 = core and 2 = at risk outside the core, on PyPeT's reduced grid (no `seg.dcm` yet);
+   - for `perfusion`, `mask.nii.gz` labels 1 = core and 2 = at risk outside the core, on the reduced grid the series is read at (no `seg.dcm` yet);
    - `seg.dcm`, when `status` is `done` and a bleed was found: the same mask as a binary DICOM Segmentation of the input series (highdicom), labelled research use only. The AI service stores it in Orthanc for the viewer overlay (`overlaySeriesUid` in #647).
 3. **The runner deletes the job's images.**
 
@@ -40,7 +40,7 @@ Jobs and results are files on the `imaging-ai-jobs` volume, at `/jobs` here and 
 `result.json` holds:
 - `status`: `done`, `failed`, `timeout`, `rejected` or `interrupted`, and an `error` code when it isn't `done`;
 - `volumeMl` for the bleed models; for `perfusion`, `coreVolumeMl` and `atRiskVolumeMl` (#647). **At risk** is Tmax > 6 s. **Core** is the part of that region where CBF is below 30% of the median CBF of the normally perfused brain. Both are computed on PyPeT's maps before its own normalisation. They're research figures, not RAPID's;
-- `model`, `package`, `modelVersion`, `weights`, `licence` (a short identifier, at most 60 characters: `Apache-2.0`, or `LicenseRef-PyPeT` for PyPeT, whose full licence is in the image beside its code and in the D75 record), `researchUseOnly`, `runtimeSeconds`;
+- `model`, `package`, `modelVersion`, `weights`, `licence` (a short identifier, at most 60 characters: `Apache-2.0` for the bleed models, `AGPL-3.0` for our perfusion maps, the repository's own licence, D76), `researchUseOnly`, `runtimeSeconds`;
 - `crop` for `cerebral_bleed`: `true`, or `false` when the job asked for it;
 - the input's `studyInstanceUid` and `seriesInstanceUid`;
 - `segSeriesInstanceUid`, when there is a `seg.dcm`.

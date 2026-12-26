@@ -4,6 +4,7 @@
 !infra/imaging-ai/weights.json
 !infra/imaging-ai/fetch_weights.py
 !infra/imaging-ai/runner.py
+!ai/perfusion/shri_perfusion/*.py
 !infra/imaging-ai/tests/test_runner.py
 !.github/licences/check_python.py
 !.github/licences/allowed.json
