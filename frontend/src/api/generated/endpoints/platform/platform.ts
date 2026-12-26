@@ -725,7 +725,7 @@ export const getBreakGlassUrl = (patientId: Id,) => {
 }
 
 /**
- * Grants this user access to a restricted patient's chart for 4 hours, with a stated reason (inventory #19; SECURITY_MODEL §5.2, D37, D53). The grant is for this user and this patient only, never widens permissions, is audited as `security`, and raises `break-glass.granted`, which puts an inbox item in front of the privacy officer (never an email with PHI). Care-team members do not need it. `reasonText` is required for `other`.
+ * Grants this user access to a restricted patient's chart for 4 hours, with a stated reason (inventory #19; SECURITY_MODEL §5.2, D37, D53). The grant is for this user and this patient only, never widens permissions, is audited as `security`, and raises `break-glass.granted`, which puts an inbox item in front of the privacy officer (never an email with PHI). Care-team members do not need it. The same grant opens labelled records on a chart that is not restricted (D141), never psychotherapy notes or substance-use records. `reasonText` is required for `other`.
  * @summary Open a restricted chart
  */
 export const breakGlass = async (patientId: Id,
