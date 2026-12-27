@@ -1564,12 +1564,14 @@ async def _record_assessment(db: AsyncSession, patient_id: uuid.UUID, encounter_
 async def _verify_assessment(db: AsyncSession, entry_id: uuid.UUID, if_version: int | None,
                              at: datetime) -> Written:
     """``verify_assessment`` at ``at``: the transaction's time there; only the demo seed's
-    stroke stay passes an earlier one (``seed/stroke_stay.py``), never after the transaction."""
+    stroke stay passes an earlier one (``seed/stroke_stay.py``), never before the entry was
+    taken and never after the transaction, as the warning helpers' times."""
     entry = await _assessment(db, entry_id, if_version)
     if entry.status != "preliminary":
         raise InvalidTransition(entry.status)
-    if at > await _db_now(db):
-        raise InvalidInput("a verification is never in the future")
+    if (entry.effective_date_time is not None and at < entry.effective_date_time) \
+            or at > await _db_now(db):
+        raise InvalidInput("a verification follows its entry and is never in the future")
     entry.status = "final"
     entry.verified_by_user_id = (await _current_user(db)).id
     entry.verified_at = at
@@ -1860,7 +1862,10 @@ class SqlFhirStore:
         return await _written(db, consent)
 
     # ------------------------------------------------------------------------- Encounter
-    async def create_encounter(self, db: AsyncSession, data: EncounterIn) -> Written:
+    async def create_encounter(self, db: AsyncSession, data: EncounterIn, *,
+                               _seed_id: uuid.UUID | None = None) -> Written:
+        """``_seed_id``: the demo seed's fixed ID for a visit without a booking, so a rerun
+        finds it (#694); no other caller passes one."""
         await _not_merged(db, data.patient_id)
         start = data.started_at or await _db_now(db)
         enc = Encounter(status=data.status, class_=data.class_code,
@@ -1869,6 +1874,8 @@ class SqlFhirStore:
                         service_provider_organization_id=data.service_provider_organization_id,
                         ext_self_pay=data.self_pay,
                         ext_place_of_service_code=data.place_of_service_code)
+        if _seed_id is not None:
+            enc.id = _seed_id
         db.add(await _new(db, enc))
         await db.flush()
         db.add(EncounterStatusHistory(encounter_id=enc.id, status=data.status,

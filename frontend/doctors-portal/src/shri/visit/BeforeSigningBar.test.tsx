@@ -19,7 +19,7 @@ describe('BeforeSigningBar (#635 Stage 2)', () => {
     )
     const chips = screen.getAllByRole('button')
     expect(chips.map((c) => c.textContent)).toEqual(['Add a diagnosis', 'Choose a follow-up'])
-    expect(screen.getByText('Sign & finish waits for the items marked')).toBeTruthy()
+    expect(screen.getByText('Fix the marked item to sign and finish.')).toBeTruthy()
     const note = document.getElementById('visit-card-note')!
     note.scrollIntoView = vi.fn()
     fireEvent.click(chips[0]!)
@@ -31,6 +31,17 @@ describe('BeforeSigningBar (#635 Stage 2)', () => {
   it('says nothing is missing', () => {
     render(<BeforeSigningBar checklist={{ visitState: 'wrapping-up', canSignAndFinish: true, items: [] }} />)
     expect(screen.getByText('Nothing missing')).toBeTruthy()
-    expect(screen.getByText('Ready for Sign & finish')).toBeTruthy()
+    expect(screen.getByText('Ready to sign and finish.')).toBeTruthy()
+  })
+
+  it('carries its own Sign and finish for narrow screens, held while anything blocks', () => {
+    const onSign = vi.fn()
+    const { rerender } = render(<BeforeSigningBar onSign={onSign} checklist={{ visitState: 'wrapping-up', canSignAndFinish: false, items: [
+      { kind: 'no-diagnosis', blocking: true, message: 'Add at least one diagnosis.' },
+    ] }} />)
+    expect((screen.getByRole('button', { name: 'Sign and finish' }) as HTMLButtonElement).disabled).toBe(true)
+    rerender(<BeforeSigningBar onSign={onSign} checklist={{ visitState: 'wrapping-up', canSignAndFinish: true, items: [] }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Sign and finish' }))
+    expect(onSign).toHaveBeenCalledOnce()
   })
 })

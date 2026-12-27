@@ -2,13 +2,14 @@
  * The consultation page's "Before signing" bar (#635 Stage 2; Vimal 7884905916 point 4): sticky at
  * the bottom of the visit column after Wrap up (from 1024 px; on a phone it sits after the note). Each chip names what is missing and jumps to its
  * card; blocking items first. It sits last in the column's flow, so at full
- * scroll the last card ends above it rather than under it (point 5).
+ * scroll the last card ends above it rather than under it (point 5). Below 1024 px, where the patient
+ * bar's Sign & finish is a scroll away, the bar carries its own Sign and finish (QA 23 Dec).
  */
-import { CircleAlert, CircleCheck, ListChecks } from 'lucide-react'
+import { CircleAlert, CircleCheck, ListChecks, ShieldCheck } from 'lucide-react'
 
 import type { WrapUpChecklist } from '../../../../src/api/generated/model'
 import { beforeSigning, cardId } from '../../../shri-health/beforeSigning'
-import { Icon } from '../ui/primitives'
+import { Icon, Pill } from '../ui/primitives'
 
 function jump(card: string) {
   // Until every card is on the page (part 2), an item whose card isn't there goes to the note.
@@ -18,8 +19,9 @@ function jump(card: string) {
   el.focus({ preventScroll: true })
 }
 
-export function BeforeSigningBar({ checklist }: { checklist: WrapUpChecklist }) {
+export function BeforeSigningBar({ checklist, onSign, busy = false }: { checklist: WrapUpChecklist; onSign?: () => void; busy?: boolean }) {
   const { items, canSign } = beforeSigning(checklist)
+  const blocking = items.filter((it) => it.blocking).length
   return (
     <section aria-label="Before signing" className="z-10 min-h-[64px] min-[1024px]:sticky min-[1024px]:bottom-0 flex flex-wrap items-center gap-[8px] rounded-[20px] bg-sh-card px-[16px] py-[10px] shadow-[0_-6px_18px_rgba(0,0,0,0.06)]">
       <Icon icon={ListChecks} size={16} className="text-sh-text-2" />
@@ -43,7 +45,14 @@ export function BeforeSigningBar({ checklist }: { checklist: WrapUpChecklist }) 
           ))}
         </ul>
       )}
-      <span className="ml-auto text-[12px] text-sh-text-2">{canSign ? 'Ready for Sign & finish' : 'Sign & finish waits for the items marked'}</span>
+      <span className="ml-auto text-[12px] text-sh-text-2">
+        {canSign ? 'Ready to sign and finish.' : `Fix the ${blocking === 1 ? 'marked item' : `${blocking} marked items`} to sign and finish.`}
+      </span>
+      {onSign && (
+        <Pill variant="primary" size="lg" icon={ShieldCheck} className="h-[44px] w-full justify-center min-[1024px]:hidden" disabled={busy || !canSign} onClick={onSign}>
+          Sign and finish
+        </Pill>
+      )}
     </section>
   )
 }

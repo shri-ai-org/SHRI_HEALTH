@@ -17,7 +17,7 @@ import { inputClass, labelClass } from '../../utils/formClasses'
 import type { FlowProps } from '../registry'
 import { FLOWSHEET_DEFINITIONS, itemName, reasonLabel, totalLabel, totalOf, type Answer, type FlowsheetDefinition } from '../../../../src/features/flowsheet/scoring'
 import { FlowsheetNotTestable, type FlowsheetKind } from '../../../../src/api/generated/model'
-import { loadFlowsheetVisit, saveFlowsheetEntry, useMayRecordFlowsheet } from '../../../shri-health/strokeFlowsheet'
+import { loadFlowsheetVisit, loadFlowsheetVisitOf, saveFlowsheetEntry, useMayRecordFlowsheet } from '../../../shri-health/strokeFlowsheet'
 import { newIdempotencyKey, problemMessage } from '../../../shri-health/client'
 
 /** The section heading the front office's flows use. */
@@ -44,15 +44,22 @@ export function StrokeFlowsheetFlow({ params, onClose, definitions = FLOWSHEET_D
   const notTestableOn = (code: string) => untestable[code] || (answers[code] !== undefined && 'notTestable' in answers[code]!)
 
   useEffect(() => {
-    if (!params.appointment || !mayRecord) return
+    if (!mayRecord) return
+    // From an appointment (Outpatients), or straight from the visit (the neuro checks worklist).
+    const load = params.encounter
+      ? loadFlowsheetVisitOf(params.encounter)
+      : params.appointment
+        ? loadFlowsheetVisit(params.appointment)
+        : undefined
+    if (!load) return
     let live = true
-    loadFlowsheetVisit(params.appointment)
+    load
       .then((v) => live && setVisit(v))
       .catch((e: unknown) => live && setLoadError(problemMessage(e)))
     return () => {
       live = false
     }
-  }, [params.appointment, mayRecord])
+  }, [params.appointment, params.encounter, mayRecord])
 
   function switchTo(next: FlowsheetKind) {
     setKind(next)

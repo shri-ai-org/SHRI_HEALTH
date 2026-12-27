@@ -247,8 +247,9 @@ class Study:
     values: tuple[tuple[str, str], ...] = ()
     findings: tuple[str, ...] = ()
     impression: str | None = None
-    #: A point-of-care test at the visit (Robert Miller's HbA1c in March and September 2026):
-    #: done by the practice itself and reported at once, a result like any lab's.
+    #: A point-of-care test at the visit (Robert Miller's HbA1c in March and September 2026,
+    #: James Wilson's peak flows): done by the practice itself and reported at once, a result
+    #: like any lab's.
     point_of_care: bool = False
     #: Drawn on the morning of a later visit (``EARLY``), on the order of the visit before, and
     #: reported within half an hour: a result that visit's signed note quotes is reported before
@@ -373,8 +374,8 @@ STUDIES: tuple[Study, ...] = (
           _cbc("7.4", "5.0", "15.1", "44.5", "89", "245") + (("711-2", "0.52"), ("713-8", "7.0"))),
     Study(4, D(2025, 12, 2), "81459-0", (D(2025, 12, 2), T(10, 30)), "Asthma, not controlled",
           _spiro("3.02", "4.38", "69", "76", "3.48", "76")),
-    Study(4, D(2025, 12, 2), "19935-6", (D(2025, 12, 2), MORNING), "Asthma",
-          (("19935-6", "410"),)),
+    Study(4, D(2025, 12, 2), "19935-6", (D(2025, 12, 2), POC), "Asthma",
+          (("19935-6", "410"),), point_of_care=True),
     Study(4, D(2025, 12, 2), "36643-5", (D(2025, 12, 2), T(14, 0)),
           "Asthma with recurrent wheeze",
           findings=("Technique: PA and lateral views of the chest.",
@@ -382,12 +383,12 @@ STUDIES: tuple[Study, ...] = (
                     "pneumothorax. Normal heart size and mediastinal contours. No "
                     "hyperinflation."),
           impression="Normal chest radiograph."),
-    Study(4, D(2026, 3, 31), "19935-6", (D(2026, 3, 31), MORNING), "Asthma on controller",
-          (("19935-6", "500"),)),
+    Study(4, D(2026, 3, 31), "19935-6", (D(2026, 3, 31), POC), "Asthma on controller",
+          (("19935-6", "500"),), point_of_care=True),
     Study(4, D(2026, 8, 11), "81459-0", (D(2026, 8, 11), T(10, 30)), "Asthma on controller",
           _spiro("3.52", "4.45", "79", "88", "3.66", "82")),
-    Study(4, D(2026, 8, 11), "19935-6", (D(2026, 8, 11), MORNING), "Asthma on controller",
-          (("19935-6", "530"),)),
+    Study(4, D(2026, 8, 11), "19935-6", (D(2026, 8, 11), POC), "Asthma on controller",
+          (("19935-6", "530"),), point_of_care=True),
     # ---------------------------------- 5 Patricia Davis, 61: breast cancer survivor, anastrozole
     Study(5, D(2026, 1, 13), "58410-2", (D(2026, 1, 13), MORNING), "Oncology follow-up",
           _cbc("5.8", "4.4", "13.2", "39.4", "90", "228")),

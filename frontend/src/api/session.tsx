@@ -472,3 +472,8 @@ export function useSession(): SessionContextValue {
   if (!value) throw new Error('useSession must be used inside <SessionProvider>')
   return value
 }
+
+/** The session, or null outside <SessionProvider> (a screen that only reads it when it is there). */
+export function useOptionalSession(): SessionContextValue | null {
+  return useContext(SessionContext)
+}

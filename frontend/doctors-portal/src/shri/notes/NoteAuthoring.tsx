@@ -109,6 +109,8 @@ export interface NoteEditorProps extends Omit<NoteAuthoringProps, 'screenId' | '
   frame: (parts: NoteEditorParts) => ReactNode
 }
 
+const SOAP_AND_INSTRUCTIONS: readonly NoteKey[] = ['subjective', 'objective', 'assessment', 'plan', 'instructions']
+
 interface CodeOption {
   icd10: string
   label: string
@@ -302,6 +304,9 @@ export function NoteEditor({
     })
   }
 
+  /** W14: the sections of a template note that aren't SOAP or the patient instructions (empty for a SOAP note). */
+  const templateSeeds = seeds.filter((s) => !SOAP_AND_INSTRUCTIONS.includes(s.key))
+
   const section = (seed: NoteSectionSeed) => (
     <Section
       key={seed.key}
@@ -492,14 +497,26 @@ export function NoteEditor({
 
         {noteTop}
 
+        {/* SHRI_HEALTH (W14): a note started from a template other than SOAP shows the template's sections, in its order. */}
+        {templateSeeds.length > 0 && (
+          <Card titleSize="sm" title="Visit note">
+            <div className="grid grid-cols-1 gap-[20px]">{templateSeeds.map(section)}</div>
+            {afterAssessment}
+          </Card>
+        )}
+
         {/* S · O · A · P, then the code. The order a note is spoken in. */}
-        <Card titleSize="sm" title="Subjective and objective">
-          <div className="grid grid-cols-1 gap-[20px] lg:grid-cols-2">{seeds.filter((s) => s.key === 'subjective' || s.key === 'objective').map(section)}</div>
-        </Card>
-        <Card titleSize="sm" title="Assessment and plan">
-          <div className="grid grid-cols-1 gap-[20px] lg:grid-cols-2">{seeds.filter((s) => s.key === 'assessment' || s.key === 'plan').map(section)}</div>
-          {afterAssessment}
-        </Card>
+        {templateSeeds.length === 0 && (
+          <>
+            <Card titleSize="sm" title="Subjective and objective">
+              <div className="grid grid-cols-1 gap-[20px] lg:grid-cols-2">{seeds.filter((s) => s.key === 'subjective' || s.key === 'objective').map(section)}</div>
+            </Card>
+            <Card titleSize="sm" title="Assessment and plan">
+              <div className="grid grid-cols-1 gap-[20px] lg:grid-cols-2">{seeds.filter((s) => s.key === 'assessment' || s.key === 'plan').map(section)}</div>
+              {afterAssessment}
+            </Card>
+          </>
+        )}
         {/* SHRI_HEALTH: the patient instructions (69730-0), with the API only: optional, printed on the after-visit summary. */}
         {seeds.some((s) => s.key === 'instructions') && (
           <Card titleSize="sm" title="Patient instructions">
@@ -744,6 +761,11 @@ function Section({
   }
 
   const field = (
+    <>
+    {/* SHRI_HEALTH (W14): e.g. "from the chart" on a section the server filled from the chart. */}
+    {seed.tag && (
+      <span className="mb-[6px] inline-flex rounded-full bg-sh-inner px-[10px] py-[2px] text-[12px] font-medium text-sh-text-2">{seed.tag}</span>
+    )}
     <VoiceField
       id={touchpointId}
       label={seed.label}
@@ -755,6 +777,7 @@ function Section({
       disabled={locked}
       placeholder={rejected ? `Draft rejected. Dictate or type the ${seed.label.toLowerCase()}…` : undefined}
     />
+    </>
   )
 
   if (!isScribe)

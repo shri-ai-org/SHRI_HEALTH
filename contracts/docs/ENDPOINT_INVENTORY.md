@@ -306,6 +306,15 @@ Written 2026-12-11 (`imaging.yaml`, tag `imaging`). OHIF v3 under `/clinician/vi
 | 129 | POST | `/refill-requests/{refillRequestId}/respond` | T | Cl | `refill-requests:respond` | pw | R | | | FR-MED-01 | B5 | Answers both renewal and change requests (T35). **Written** 2026-11-17 (Thulasi's spec on #85) (`respondToRefillRequest`): `approve` creates a draft prescription (`newPrescriptionId`) that the prescriber safety-checks, signs and sends as any other (D99, D25); `decline` needs a reason; MD and APP only (D110); audited `pw` (was `sg`: approving signs nothing) |
 | 130 | GET | `/pharmacies` | T | Ad | `pharmacies:read` | – | – | | | FR-PAT-01, FR-MED-01 | B1 | Query `q`, `postalCode`, `mailOrder` (pharmacy data, not PHI). **Moved to batch 1** (D50, 2026-10-24); contract written |
 | 131 | POST | `/patients/{patientId}/medication-history/fetch` | T | Cl | `medication-history:fetch` | pr | R | | ✓ | FR-MED-01 | B5 | |
+| 394 | GET | `/patients/{patientId}/therapy-plans` | T | Cl | `therapy-plans:read` | pr | – |  | | #635 W10 | #635 | **Written** 2026-12-24 (Thulasi's spec on #635) (`listTherapyPlans`): newest first; entered-in-error left out; chart rules (D37, D138) |
+| 395 | POST | `/patients/{patientId}/therapy-plans` | T | Cl | `therapy-plans:create` | pw | R |  | | #635 W10 | #635 | (`createTherapyPlan`): a draft; a medicine activity never orders or sends (D97, D99) |
+| 396 | GET | `/therapy-plans/{therapyPlanId}` | T | Cl | `therapy-plans:read` | pr | – |  | | #635 W10 | #635 | (`getTherapyPlan`) |
+| 397 | PATCH | `/therapy-plans/{therapyPlanId}` | T | Cl | `therapy-plans:update` | pw | – | ✓ | | #635 W10 | #635 | (`updateTherapyPlan`): drafts only |
+| 398 | POST | `/therapy-plans/{therapyPlanId}/activate` | T | Cl | `therapy-plans:change-status` | pw | R | ✓ | | #635 W10 | #635 | (`activateTherapyPlan`): draft or on hold to active |
+| 399 | POST | `/therapy-plans/{therapyPlanId}/hold` | T | Cl | `therapy-plans:change-status` | pw | R | ✓ | | #635 W10 | #635 | (`holdTherapyPlan`): reason required |
+| 400 | POST | `/therapy-plans/{therapyPlanId}/complete` | T | Cl | `therapy-plans:change-status` | pw | R | ✓ | | #635 W10 | #635 | (`completeTherapyPlan`) |
+| 401 | POST | `/therapy-plans/{therapyPlanId}/revoke` | T | Cl | `therapy-plans:change-status` | pw | R | ✓ | | #635 W10 | #635 | (`revokeTherapyPlan`): reason required |
+| 402 | POST | `/therapy-plans/{therapyPlanId}/entered-in-error` | T | Cl | `therapy-plans:entered-in-error` | pw | R | ✓ | | #635 W10 | #635 | (`markTherapyPlanEnteredInError`): nothing deleted (D14) |
 
 ## 8. Orders and results — Thulasi (signed off, issue #3)
 
@@ -373,10 +382,13 @@ Written 2026-12-11 (`imaging.yaml`, tag `imaging`). OHIF v3 under `/clinician/vi
 | 202 | GET | `/reports/ar-aging` | A | C | `billing-reports:read` | pr | – | | | FR-RCM-03 | B6 | |
 | 203 | GET | `/reports/charges-payments` | A | C | `billing-reports:read` | pr | – | | | FR-RCM-03 | B6 | |
 | 204 | GET | `/documents` | A | Cl+F | `documents:read` | pr | – | | | §3.9 | B3 | |
-| 205 | GET | `/patients/{patientId}/documents` | A | Cl+F | `documents:read` | pr | – | | | §3.9 | B3 | |
+| 205 | GET | `/patients/{patientId}/documents` | A | Cl+F | `documents:read` | pr | – | | | §3.9, #635 W11 | #635 | **Written** 2026-12-26 (#635 W11, Anand) (`listPatientDocuments`): the Media tab; filters `category`, `encounterId`, `dateFrom`, `dateTo`; newest `documentDate` first; superseded and entered-in-error left out; chart rules (D37, D138) |
 | 206 | POST | `/documents` | A | Cl+F | `documents:create` | pw | S | | | §3.9 | B3 | |
 | 207 | GET | `/documents/{documentId}` | A | Cl+F | `documents:read` | pr | – | | | §3.9 | B3 | Single GET implied by CAT |
 | 208 | PATCH | `/documents/{documentId}` | A | Cl+F | `documents:update` | pw | – | ✓ | | §3.9 | B3 | |
+| 403 | POST | `/patients/{patientId}/cover-sheets` | A | Ad+F | `documents:create` | pw | S | | | §3.9, #635 W11 | #635 | **New** (W11, Anand, 2026-12-26) (`createCoverSheet`): a scan cover sheet with a typed short code (8 characters, check character, unique per clinic, never reused, 30 days, files once) and its printable PDF (file purpose `cover-sheet`); the server never decodes a barcode (provisional, Vimal to confirm) |
+| 404 | POST | `/cover-sheets/lookup` | A | Ad | `documents:create` | pr | – | | | §3.9, #635 W11 | #635 | **New** (W11) (`lookUpCoverSheet`): the sheet and its patient's summary from the typed code, in the body, never the URL; used and expired sheets returned with their status |
+| 405 | POST | `/cover-sheets/{coverSheetId}/file` | A | Cl+F | `documents:create` | pw | S | | | §3.9, #635 W11 | #635 | **New** (W11) (`fileCoverSheetScan`): files an uploaded scan (purpose `document`) as a document of the sheet's patient, visit and order; a sheet files once |
 | 209 | POST | `/faxes` | A | Ad+F | `faxes:create` | ex | R | | | §3.9 | B3 | Reaches a partner |
 | 210 | GET | `/fax-inbox` | A | Ad+F | `fax-inbox:read` | pr | – | | | §3.9 | B3 | |
 | 211 | POST | `/fax-inbox/{faxId}/file` | A | Ad+F | `fax-inbox:file` | pw | – | | | §3.9 | B3 | |

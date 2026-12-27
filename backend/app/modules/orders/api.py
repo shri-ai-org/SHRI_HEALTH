@@ -36,16 +36,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import access as core_access
 from app.core import audit as core_audit
 from app.core.deps import CurrentUser, require, tenant_db
+from app.core.errors import ValidationFailed, field_error
 
 from . import (
     ai_answer,
+    comparison,
+    order_batch_service,
     order_service,
+    order_set_service,
+    orderable_search,
     partner_bridge,  # noqa: F401  (registers the lab builder and send hooks with core)
     referral_service,
     schemas,
     service,
 )
+from .order_batch_repository import BatchRepository, BatchRow, SqlBatchRepository
 from .order_repository import OrderRepository, OrderRow, SqlOrderRepository
+from .order_set_repository import OrderSetRepository, SqlOrderSetRepository, SqlTemplateReads
 from .partner import Partner, partner
 from .referral_repository import ReferralRepository, ReferralRow, SqlReferralRepository
 from .repository import ResultsRepository, SqlResultsRepository
@@ -67,6 +74,14 @@ def order_repository() -> OrderRepository:
     return SqlOrderRepository()
 
 
+def order_set_repository() -> OrderSetRepository:
+    return SqlOrderSetRepository()
+
+
+def template_reads() -> orderable_search.TemplateReads:
+    return SqlTemplateReads()
+
+
 def chart_check() -> service.ChartCheck:
     """Core's restricted-chart check (D37; 404 unknown patient, 403 break-glass-required)."""
     return core_access.ensure_chart_access
@@ -80,6 +95,8 @@ def audit_hook() -> AuditPatients:
 DB = Annotated[AsyncSession, Depends(tenant_db)]
 Repo = Annotated[ResultsRepository, Depends(repository)]
 Orders = Annotated[OrderRepository, Depends(order_repository)]
+OrderSets = Annotated[OrderSetRepository, Depends(order_set_repository)]
+Templates = Annotated[orderable_search.TemplateReads, Depends(template_reads)]
 Check = Annotated[service.ChartCheck, Depends(chart_check)]
 Audit = Annotated[AuditPatients, Depends(audit_hook)]
 Outbox = Annotated[Partner, Depends(partner)]
@@ -120,6 +137,30 @@ async def list_imaging_reports(
     return schemas.ImagingReportList(items=items, next_cursor=next_cursor)
 
 
+def comparison_repository() -> comparison.ComparisonRepository:
+    return comparison.SqlComparisonRepository()
+
+
+@router.get("/patients/{patientId}/results-comparison", operation_id="getResultsComparison",
+            response_model=schemas.ResultsComparison, response_model_exclude_none=True)
+async def get_results_comparison(
+    user: Annotated[CurrentUser, Depends(require("results:read"))],
+    patient_id: PatientId, db: DB, check: Check,
+    grid: Annotated[comparison.ComparisonRepository, Depends(comparison_repository)],
+    groups: Annotated[str | None, Query(max_length=60,
+                                        pattern=r"^[a-z-]+(,[a-z-]+){0,3}$")] = None,
+    columns: Annotated[int, Query(ge=1, le=12)] = 6, before: Cursor = None,
+) -> schemas.ResultsComparison:
+    chosen = None
+    if groups is not None:
+        names = groups.split(",")
+        if len(set(names)) != len(names) or not set(names) <= set(comparison.GROUPS):
+            raise ValidationFailed(errors=[field_error("query", "/groups", "not-allowed-value")])
+        chosen = [g for g in comparison.GROUPS if g in names]
+    return await service.results_comparison(db, grid, check, user, patient_id, groups=chosen,
+                                            columns=columns, before=before)
+
+
 # --------------------------------------------------------------------------- the compendium
 @router.get("/lab-compendium", operation_id="listOrderableTests",
             response_model=schemas.OrderableTestList, response_model_exclude_none=True)
@@ -131,6 +172,100 @@ async def list_orderable_tests(
 ) -> schemas.OrderableTestList:
     return await order_service.list_tests(db, orders, query=q, category=category, limit=limit,
                                           cursor=cursor)
+
+
+@router.get("/order-sets", operation_id="listOrderSets", response_model=schemas.OrderSetList,
+            response_model_exclude_none=True)
+async def list_order_sets(
+    user: Annotated[CurrentUser, Depends(require("order-sets:read"))], db: DB, sets: OrderSets,
+    limit: Limit = 25, cursor: Cursor = None,
+    q: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+) -> schemas.OrderSetList:
+    return await order_set_service.list_sets(db, sets, user, query=q, limit=limit,
+                                             cursor=cursor)
+
+
+@router.get("/orderables", operation_id="searchOrderables",
+            response_model=schemas.OrderableList, response_model_exclude_none=True)
+async def search_orderables(
+    user: Annotated[CurrentUser, Depends(require("lab-compendium:read"))], db: DB,
+    orders: Orders, sets: OrderSets, templates: Templates,
+    q: Annotated[str, Query(min_length=1, max_length=100)],
+    limit: Limit = 25, cursor: Cursor = None, kind: schemas.OrderableKind | None = None,
+) -> schemas.OrderableList:
+    return await orderable_search.search(db, orders, sets, templates, user, query=q, kind=kind,
+                                         limit=limit, cursor=cursor)
+
+
+@router.get("/order-sets/{orderSetId}", operation_id="getOrderSet",
+            response_model=schemas.OrderSet, response_model_exclude_none=True)
+async def get_order_set(
+    user: Annotated[CurrentUser, Depends(require("order-sets:read"))],
+    order_set_id: Annotated[UUID, Path(alias="orderSetId")], db: DB, sets: OrderSets,
+) -> schemas.OrderSet:
+    return await order_set_service.get_set(db, sets, user, order_set_id)
+
+
+def batch_repository() -> BatchRepository:
+    return SqlBatchRepository()
+
+
+Batches = Annotated[BatchRepository, Depends(batch_repository)]
+OrderBatchId = Annotated[UUID, Path(alias="orderBatchId")]
+
+
+async def _batch(response: Response, db: AsyncSession, orders: OrderRepository,
+                 row: BatchRow) -> schemas.OrderBatch:
+    response.headers["ETag"] = order_service.etag(row.version)
+    return await order_batch_service.to_batch(db, orders, row)
+
+
+@router.post("/order-sets/{orderSetId}/apply", operation_id="applyOrderSet",
+             status_code=status.HTTP_201_CREATED, response_model=schemas.OrderBatch,
+             response_model_exclude_none=True)
+async def apply_order_set(
+    user: Annotated[CurrentUser, Depends(require("orders:create"))],
+    order_set_id: Annotated[UUID, Path(alias="orderSetId")], body: schemas.OrderSetApply,
+    request: Request, response: Response, db: DB, orders: Orders, sets: OrderSets,
+    batches: Batches, check: Check, audit: Audit,
+) -> schemas.OrderBatch:
+    row = await order_batch_service.apply(db, orders, sets, batches, check, user, order_set_id,
+                                          body)
+    audit(request, [body.patient_id])  # x-audit patient "body:/patientId"
+    if any(i.duplicate_override_reason is not None for i in body.items):
+        core_audit.audit_detail(request, action="create", reason="duplicate-order-override")
+    shown = await _batch(response, db, orders, row)  # read inside the transaction (RLS)
+    await db.commit()  # the batch and every draft together, or none
+    response.headers["Location"] = f"{API}/order-batches/{row.id}"
+    return shown
+
+
+@router.get("/order-batches/{orderBatchId}", operation_id="getOrderBatch",
+            response_model=schemas.OrderBatch, response_model_exclude_none=True)
+async def get_order_batch(
+    user: Annotated[CurrentUser, Depends(require("orders:read"))], batch_id: OrderBatchId,
+    request: Request, response: Response, db: DB, orders: Orders, batches: Batches,
+    check: Check, audit: Audit,
+) -> schemas.OrderBatch:
+    row = await order_batch_service.readable(db, batches, check, user, batch_id)
+    audit(request, [row.patient_id])  # x-audit patient "result"
+    return await _batch(response, db, orders, row)
+
+
+@router.post("/order-batches/{orderBatchId}/sign-and-send",
+             operation_id="signAndSendOrderBatch", response_model=schemas.OrderBatch,
+             response_model_exclude_none=True)
+async def sign_and_send_order_batch(
+    user: Annotated[CurrentUser, Depends(require("orders:sign-and-send"))],
+    batch_id: OrderBatchId, request: Request, response: Response, db: DB, orders: Orders,
+    batches: Batches, check: Check, audit: Audit, outbox: Outbox, if_match: IfMatch = None,
+) -> schemas.OrderBatch:
+    row = await order_batch_service.sign(db, orders, batches, outbox, check, user, batch_id,
+                                         if_match)
+    audit(request, [row.patient_id])  # x-audit patient "result"
+    shown = await _batch(response, db, orders, row)  # read inside the transaction (RLS)
+    await db.commit()  # every order signed and queued, and the batch: together or not at all
+    return shown
 
 
 # ----------------------------------------------------------------------------------- orders

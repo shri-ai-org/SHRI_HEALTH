@@ -33,6 +33,8 @@ class ConsentRow:
     user_id: UUID | None
     practitioner_id: UUID | None
     user_name: str | None
+    #: The visit the agreement covers (0050); None on one that names no visit, which covers none.
+    encounter_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -58,7 +60,7 @@ class SuggestionRow:
 
 _CONSENT = text("""
 SELECT c.id, c.patient_id, c.date_time, c.status, c.provision_type, c.created_at,
-       u.id AS user_id, u.practitioner_id, u.display_name
+       c.ext_encounter_id, u.id AS user_id, u.practitioner_id, u.display_name
 FROM clinical.consent c
 LEFT JOIN admin.app_user u ON u.id = c.created_by_user_id
 WHERE c.id = :id AND c.ext_kind = 'ambient-recording'
@@ -79,14 +81,15 @@ WHERE subject_patient_id = :patient AND period_start <= :at
   AND (period_end IS NULL OR period_end >= :at)
 ORDER BY period_start DESC, id LIMIT 1
 """)
-# The visit's standing agreement: the newest active permit the patient gave while the visit was
-# open, the same rule require_consent applies to a draft's consent (#742 gap, 22 Dec).
+# The visit's standing agreement, the same rule require_consent applies to a draft's consent (#742
+# gap, 22 Dec): the newest active permit that names this visit (0050). One that names no visit (a
+# recording consent from the patient's consent list, or one written before 0050) never counts:
+# createRecordingConsent is the only way an agreement for a visit is recorded.
 _STANDING = text("""
 SELECT c.id FROM clinical.consent c
 JOIN clinical.encounter e ON e.id = :visit AND e.subject_patient_id = c.patient_id
 WHERE c.ext_kind = 'ambient-recording' AND c.status = 'active' AND c.provision_type = 'permit'
-  AND e.period_start IS NOT NULL AND c.date_time >= e.period_start
-  AND (e.period_end IS NULL OR c.date_time <= e.period_end)
+  AND c.ext_encounter_id = e.id
 ORDER BY c.date_time DESC, c.created_at DESC, c.id
 LIMIT 1
 """)
@@ -130,7 +133,8 @@ class AmbientRepository:
             status=str(r["status"]),
             provision=str(r["provision_type"]) if r["provision_type"] else None,
             created_at=r["created_at"], user_id=r["user_id"],
-            practitioner_id=r["practitioner_id"], user_name=r["display_name"])
+            practitioner_id=r["practitioner_id"], user_name=r["display_name"],
+            encounter_id=r["ext_encounter_id"])
 
     async def withdrawn_at(self, db: AsyncSession, consent: ConsentRow) -> datetime | None:
         """When a later deny ended this consent; None while it stands, or when a later

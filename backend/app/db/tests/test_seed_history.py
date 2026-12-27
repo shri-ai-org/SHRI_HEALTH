@@ -95,10 +95,11 @@ def _listed(h: history.History) -> int:
 
 
 def _observations(n: int, h: history.History) -> int:
-    """Each reading's vitals (a visit's adds height), and the two social history answers."""
+    """Each reading's vitals (a visit's adds height and BMI, #694), and the two social history
+    answers."""
     days = {v.day for v in h.visits}
     return 2 + sum(3 + (r.spo2 is not None) + (r.temperature_f is not None)
-                   + (r.respiratory_rate is not None) + (r.day in days)
+                   + (r.respiratory_rate is not None) + 2 * (r.day in days)
                    for r in history.VITALS[n])
 
 

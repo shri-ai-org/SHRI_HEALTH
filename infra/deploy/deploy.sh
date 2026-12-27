@@ -137,6 +137,24 @@ SHRI_IMAGING_AI=false
 # The time limit of one stroke CT job, in seconds (60 to 7200). 600 for the live demo; longer only
 # while computing results ahead of time (D133 rule 5), then back to 600.
 SHRI_IMAGING_AI_TIMEOUT_S=600
+# true: video visits on our own Jitsi with coturn (D134; never the public meet.jit.si). Needs
+# SHRI_VIDEO_PUBLIC_IP and the video ports open (infra/terraform test-server enable_video). Its
+# four secrets are generated into OpenBao by deploy.sh, never written here.
+SHRI_VIDEO=false
+# The host's public IPv4 address, which media and TURN advertise (SHRI_VIDEO=true only).
+SHRI_VIDEO_PUBLIC_IP=
+# The public TLS port of Jitsi's web client on this hostname (SHRI_VIDEO=true only).
+SHRI_VIDEO_PORT=8443
+# The UDP media port of our video bridge (SHRI_VIDEO=true only): published on the host and opened
+# in the firewall. Change it only when the host already uses 10000/udp.
+SHRI_VIDEO_MEDIA_PORT=10000
+# A hostname of its own for Jitsi's web client, served on 443 by the host's Nginx (for example
+# meet.example.org; behind a host's Nginx only). Empty: this hostname on SHRI_VIDEO_PORT.
+# deploy.sh host-nginx writes its site file; the certificate is the host's (HOST_VIDEO_TLS_CERT).
+SHRI_VIDEO_HOSTNAME=
+# true: our TURN server (coturn) runs and Jitsi offers it, for networks that block UDP; needs
+# 3478 udp/tcp and 49160-49200/udp open. false: no coturn; media goes straight to the bridge.
+SHRI_VIDEO_TURN=false
 # self-signed (a local hostname) or provided (TLS_CERT_FILE and TLS_KEY_FILE, the real certificate).
 TLS_MODE=self-signed
 TLS_CERT_FILE=
@@ -240,6 +258,15 @@ load_env() {
         false) export SHRI_API_DEMO_SIGN_IN=false SHRI_WEB_DEMO_SIGN_IN=off ;;
         *) die "SHRI_DEMO_SIGN_IN is true or false" ;;
     esac
+    # The portal's secure messages page (#475, #635 Stage 5): settable, off by default, and only
+    # with SHRI_DEMO=true, as the new portal design it sits in (D130).
+    case "${SHRI_PORTAL_MESSAGES:-false}" in
+        true) [ "${SHRI_DEMO:-false}" = true ] \
+                  || die "SHRI_PORTAL_MESSAGES=true needs SHRI_DEMO=true (the new portal design is demo-only, D130)"
+              export SHRI_WEB_PORTAL_MESSAGES=on ;;
+        false) export SHRI_WEB_PORTAL_MESSAGES=off ;;
+        *) die "SHRI_PORTAL_MESSAGES is true or false" ;;
+    esac
     # Mailpit, the demo mail catcher (its compose profile, switched on here only), and the screens'
     # password help that relies on it: demo hosts only, never production. The profile is
     # deploy.sh's alone, so a settings file or shell can't switch it on behind these checks.
@@ -263,7 +290,7 @@ load_env() {
               [ "${SHRI_IMAGING_AI_TIMEOUT_S:-600}" -ge 60 ] && [ "${SHRI_IMAGING_AI_TIMEOUT_S:-600}" -le 7200 ] \
                   || die "SHRI_IMAGING_AI_TIMEOUT_S is 60 to 7200 seconds"
               export IMAGING_AI_TIMEOUT_S="${SHRI_IMAGING_AI_TIMEOUT_S:-600}"
-              # PyPeT perfusion (D75 exception): demo servers only, which this branch already is.
+              # CT perfusion (our own maps, research use only, D133): demo servers only, which this branch already is.
               export IMAGING_AI_RESEARCH_DEMO=true
               export SHRI_IMAGING_AI_JOBS_DIR=/var/lib/shri/imaging-ai-jobs
               export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}imaging-ai" ;;
@@ -280,17 +307,45 @@ load_env() {
     # The demo's screen flags (lab orders, the portal's refill requests, history search in the
     # search bar, the server's to-do notes, Administration > AI features, "Prepare today's note"
     # on the consultation, the visit workspace with the stroke flowsheet panel, #635 W17, and the
-    # MA's stroke flowsheet at rooming, #682): built
+    # MA's stroke flowsheet at rooming, #682; the new portal design, #635 Stage 5, with its short
+    # menu always off and SHRI_WEB_PORTAL_THEME kept off until the portal reads the new switches): built
     # "on" only with SHRI_DEMO=true (D130), "off" everywhere else.
     # Set here, never in the settings file.
     if [ "${SHRI_DEMO:-false}" = true ]; then
         export SHRI_WEB_LAB_ORDERS=on SHRI_WEB_REFILL_REQUESTS=on SHRI_WEB_HISTORY_SEARCH=on \
                SHRI_WEB_TODO_NOTES=on SHRI_WEB_ADMIN_AI_SETTINGS=on SHRI_WEB_PREPARE_NOTE=on \
-               SHRI_WEB_VISIT_WORKSPACE=on SHRI_WEB_STROKE_FLOWSHEET=on
+               SHRI_WEB_VISIT_WORKSPACE=on SHRI_WEB_STROKE_FLOWSHEET=on \
+               SHRI_WEB_CONSULTATION_V2=on \
+               SHRI_WEB_PREVIOUS_NOTES=on \
+               SHRI_WEB_RESULTS_COMPARISON=on \
+               SHRI_WEB_ORDER_SETS=on \
+               SHRI_WEB_NURSE_COMMUNICATION=on \
+               SHRI_WEB_PROCEDURE_NOTE=on \
+               SHRI_WEB_INLINE_DRAFTS=on \
+               SHRI_WEB_PRE_REGISTRATION=on \
+               SHRI_WEB_PORTAL_THEME=off \
+               SHRI_WEB_PORTAL_DESIGN=on SHRI_WEB_PORTAL_SHORT_MENU=off
     else
         export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
                SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off \
-               SHRI_WEB_VISIT_WORKSPACE=off SHRI_WEB_STROKE_FLOWSHEET=off
+               SHRI_WEB_VISIT_WORKSPACE=off SHRI_WEB_STROKE_FLOWSHEET=off \
+               SHRI_WEB_CONSULTATION_V2=off \
+               SHRI_WEB_PREVIOUS_NOTES=off \
+               SHRI_WEB_RESULTS_COMPARISON=off \
+               SHRI_WEB_ORDER_SETS=off \
+               SHRI_WEB_NURSE_COMMUNICATION=off \
+               SHRI_WEB_PROCEDURE_NOTE=off \
+               SHRI_WEB_INLINE_DRAFTS=off \
+               SHRI_WEB_PRE_REGISTRATION=off \
+               SHRI_WEB_PORTAL_THEME=off \
+               SHRI_WEB_PORTAL_DESIGN=off SHRI_WEB_PORTAL_SHORT_MENU=off
+    fi
+    # The patient's video visit page (#635 Stage 4): built "on" only with SHRI_VIDEO=true (the
+    # Jitsi and TURN stack, W1, D134), "off" everywhere else.
+    if [ "${SHRI_VIDEO:-false}" = true ]; then
+        export SHRI_WEB_PATIENT_VIDEO=on
+    else
+        export SHRI_WEB_PATIENT_VIDEO=off
     fi
     SHRI_MAILPIT_UI_PORT="${SHRI_MAILPIT_UI_PORT:-8025}"
     [[ "$SHRI_MAILPIT_UI_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || die "SHRI_MAILPIT_UI_PORT is a port number"
@@ -302,6 +357,31 @@ load_env() {
         DEMO_DAY_ARGS=(-e "SHRI_DEMO_DAY=$SHRI_DEMO_DAY")
     else
         DEMO_DAY_ARGS=()   # unset: the seed's own default, the day it runs
+    fi
+    # The demo clinic's pre-registration link code (D96, amended 23 Dec): demo hosts only. Read
+    # from this settings file, generated into it once if missing, and never printed. Only the
+    # seed gets it (PREREG_ARGS: the name, so the value never shows in a process list), which
+    # turns the link on with it, and only once SHRI_PREREG_ON=true: Vimal sets that when the
+    # banner and the 7-day purge are in too. Until then the link stays off.
+    if [ "${SHRI_DEMO:-false}" = true ]; then
+        if [ -z "${SHRI_PREREG_CODE:-}" ]; then
+            SHRI_PREREG_CODE="$(secret 16)"
+            printf '\n# Pre-registration link code, demo only (D96); never share it in the repo or a log.\nSHRI_PREREG_CODE=%s\n' \
+                "$SHRI_PREREG_CODE" >>"$ENV_FILE"
+            say "Generated SHRI_PREREG_CODE in $ENV_FILE (not shown)"
+        fi
+        [[ "$SHRI_PREREG_CODE" =~ ^[A-Za-z0-9_-]{16,64}$ ]] \
+            || die "SHRI_PREREG_CODE is 16 to 64 letters, digits, - or _"
+        export SHRI_PREREG_CODE
+        case "${SHRI_PREREG_ON:-false}" in
+            true) PREREG_ARGS=(-e SHRI_PREREG_CODE) ;;
+            false) PREREG_ARGS=() ;;
+            *) die "SHRI_PREREG_ON is true or false" ;;
+        esac
+    else
+        [ "${SHRI_PREREG_ON:-false}" = false ] || die "SHRI_PREREG_ON needs SHRI_DEMO=true"
+        unset SHRI_PREREG_CODE
+        PREREG_ARGS=()
     fi
     SHRI_SEED_IMAGES="${SHRI_SEED_IMAGES:-}"
     if [ -n "$SHRI_SEED_IMAGES" ]; then
@@ -402,6 +482,70 @@ load_env() {
             CURL_TLS=() ;;
         *) die "TLS_MODE is self-signed or provided" ;;
     esac
+    # Video visits (D134, W1): our own Jitsi and coturn (compose profile video), off by default.
+    # Jitsi's web client gets its own TLS port on this hostname (SHRI_VIDEO_PORT): published by our
+    # edge on a host of our own; behind a host's Nginx our edge listens on 127.0.0.1 only
+    # (SHRI_VIDEO_LOCAL_PORT) and host-nginx writes the public server. Media (SHRI_VIDEO_MEDIA_PORT/udp), TURN
+    # (3478 udp and tcp) and coturn's relay range (49160-49200/udp) are published on the host.
+    # The four secrets come from OpenBao only (video_secrets), never from the settings file.
+    for name in VIDEO_APP_SECRET JITSI_TURN_SECRET JITSI_JICOFO_PASSWORD JITSI_JVB_PASSWORD; do
+        [ -z "${!name:-}" ] || die "$name lives in OpenBao (deploy.sh generates it): remove it from $ENV_FILE and the shell"
+    done
+    case "${SHRI_VIDEO:-false}" in
+        true)
+            [[ "${SHRI_VIDEO_PUBLIC_IP:-}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] \
+                || die "SHRI_VIDEO=true needs SHRI_VIDEO_PUBLIC_IP, the host's public IPv4 address"
+            SHRI_VIDEO_PORT="${SHRI_VIDEO_PORT:-8443}"
+            [[ "$SHRI_VIDEO_PORT" =~ ^[1-9][0-9]{2,4}$ ]] || die "SHRI_VIDEO_PORT is a port number"
+            [ "$SHRI_VIDEO_PORT" != "$SHRI_PUBLIC_PORT" ] || die "SHRI_VIDEO_PORT must differ from the site's port"
+            SHRI_VIDEO_MEDIA_PORT="${SHRI_VIDEO_MEDIA_PORT:-10000}"
+            [[ "$SHRI_VIDEO_MEDIA_PORT" =~ ^[1-9][0-9]{3,4}$ ]] && [ "$SHRI_VIDEO_MEDIA_PORT" -le 65535 ] \
+                || die "SHRI_VIDEO_MEDIA_PORT is a UDP port number, 1000 to 65535"
+            case "$SHRI_VIDEO_MEDIA_PORT" in
+                3478|5349) die "SHRI_VIDEO_MEDIA_PORT must differ from TURN's 3478 and 5349" ;;
+            esac
+            if [ "$SHRI_VIDEO_MEDIA_PORT" -ge 49160 ] && [ "$SHRI_VIDEO_MEDIA_PORT" -le 49200 ]; then
+                die "SHRI_VIDEO_MEDIA_PORT must be outside coturn's relay range, 49160-49200"
+            fi
+            [ -z "$SHRI_BASE_PATH" ] || die "video visits need a host of their own (SHRI_SITE_URL without a path)"
+            if behind_host; then
+                SHRI_VIDEO_LOCAL_PORT="${SHRI_VIDEO_LOCAL_PORT:-9444}"
+                [[ "$SHRI_VIDEO_LOCAL_PORT" =~ ^[1-9][0-9]{2,4}$ ]] || die "SHRI_VIDEO_LOCAL_PORT is a port number"
+                [ "$SHRI_VIDEO_LOCAL_PORT" != "$SHRI_HTTPS_PORT" ] || die "SHRI_VIDEO_LOCAL_PORT must differ from SHRI_HTTPS_PORT"
+                SHRI_VIDEO_PUBLISH="127.0.0.1:$SHRI_VIDEO_LOCAL_PORT"
+            else
+                SHRI_VIDEO_PUBLISH="0.0.0.0:$SHRI_VIDEO_PORT"
+            fi
+            SHRI_VIDEO_HOSTNAME="${SHRI_VIDEO_HOSTNAME:-}"
+            if [ -n "$SHRI_VIDEO_HOSTNAME" ]; then
+                behind_host || die "SHRI_VIDEO_HOSTNAME needs a host's Nginx (SHRI_SITE_URL), which serves it on 443"
+                [[ "$SHRI_VIDEO_HOSTNAME" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] \
+                    || die "SHRI_VIDEO_HOSTNAME is a hostname, for example meet.example.org"
+                [ "$SHRI_VIDEO_HOSTNAME" != "$SHRI_HOSTNAME" ] || die "SHRI_VIDEO_HOSTNAME must differ from SHRI_HOSTNAME"
+                VIDEO_DOMAIN="$SHRI_VIDEO_HOSTNAME"
+            else
+                VIDEO_DOMAIN="$SHRI_HOSTNAME:$SHRI_VIDEO_PORT"
+            fi
+            VIDEO_APP_ID=shri-health SHRI_VIDEO_PUBLIC_URL="https://$VIDEO_DOMAIN"
+            # The portal pages load Jitsi's script and frame from this origin only (the edge's CSP).
+            SHRI_VIDEO_CSP=" $SHRI_VIDEO_PUBLIC_URL"
+            export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}video"
+            case "${SHRI_VIDEO_TURN:-false}" in
+                true) SHRI_VIDEO_TURN_HOST="$SHRI_HOSTNAME"
+                      COMPOSE_PROFILES="$COMPOSE_PROFILES,video-turn" ;;
+                false) SHRI_VIDEO_TURN_HOST="" ;;   # no coturn, and Jitsi offers no TURN server
+                *) die "SHRI_VIDEO_TURN is true or false" ;;
+            esac ;;
+        false)
+            # Off: no video route (503), and the edge's video port only on a random loopback port.
+            SHRI_VIDEO_PUBLISH="127.0.0.1:" VIDEO_DOMAIN="" VIDEO_APP_ID=""
+            SHRI_VIDEO_PORT="${SHRI_VIDEO_PORT:-8443}" SHRI_VIDEO_PUBLIC_IP=127.0.0.1 SHRI_VIDEO_MEDIA_PORT=10000
+            SHRI_VIDEO_HOSTNAME="" SHRI_VIDEO_PUBLIC_URL="https://localhost:8443" SHRI_VIDEO_CSP=""
+            SHRI_VIDEO_TURN_HOST="" ;;
+        *) die "SHRI_VIDEO is true or false" ;;
+    esac
+    export SHRI_VIDEO_PUBLISH SHRI_VIDEO_PORT SHRI_VIDEO_PUBLIC_IP SHRI_VIDEO_MEDIA_PORT VIDEO_DOMAIN VIDEO_APP_ID \
+        SHRI_VIDEO_HOSTNAME SHRI_VIDEO_PUBLIC_URL SHRI_VIDEO_CSP SHRI_VIDEO_TURN_HOST
     export SHRI_HTTPS_PORT SHRI_PUBLIC_URL SHRI_RELEASE SHRI_BUILD_VERSION TLS_CERT_FILE TLS_KEY_FILE \
         SHRI_HOSTNAME SHRI_PUBLIC_PORT SHRI_BASE_PATH SHRI_BIND SHRI_HSTS SHRI_REAL_IP \
         SHRI_COOKIE_PATH SHRI_NET_A SHRI_NET_B
@@ -430,10 +574,47 @@ unseal() {
     fi
 }
 
+# The video visits' four secrets (D134): the Jitsi token key (VIDEO_APP_SECRET, which the API
+# also reads from OpenBao at startup), coturn's shared secret for its short-lived credentials
+# (JITSI_TURN_SECRET) and Jitsi's two internal passwords. Generated once into OpenBao
+# (secret/shri-health/api), then read from there for Jitsi and coturn on every start. The root
+# token and the values travel through pipes only: never a command line, the settings file or a log.
+video_secrets() {
+    [ "${SHRI_VIDEO:-false}" = true ] || return 0
+    local state="$SHRI_STATE_DIR/openbao.env" token name value
+    token="$(sed -n 's/^BAO_ROOT_TOKEN=//p' "$state" 2>/dev/null)"
+    [ -n "$token" ] || die "no OpenBao root token in $state: run deploy.sh up"
+    # bao in the OpenBao container; the token arrives as the first line of stdin.
+    local bao='read -r BAO_TOKEN; export BAO_TOKEN BAO_ADDR=http://127.0.0.1:8200; exec bao "$@"'
+    for name in VIDEO_APP_SECRET JITSI_TURN_SECRET JITSI_JICOFO_PASSWORD JITSI_JVB_PASSWORD; do
+        value="$(printf '%s\n' "$token" | $DC exec -T openbao sh -c "$bao" bao \
+            kv get -mount=secret -field="$name" shri-health/api 2>/dev/null || true)"
+        if [ -z "$value" ]; then
+            say "Video: generating $name into OpenBao (not shown)"
+            if printf '%s\n' "$token" | $DC exec -T openbao sh -c "$bao" bao \
+                    kv metadata get -mount=secret shri-health/api >/dev/null 2>&1; then
+                { printf '%s\n%s' "$token" "$(secret)"; } | $DC exec -T openbao sh -c "$bao" bao \
+                    kv patch -mount=secret shri-health/api "$name=-" >/dev/null
+            else
+                { printf '%s\n%s' "$token" "$(secret)"; } | $DC exec -T openbao sh -c "$bao" bao \
+                    kv put -mount=secret shri-health/api "$name=-" >/dev/null
+            fi
+            value="$(printf '%s\n' "$token" | $DC exec -T openbao sh -c "$bao" bao \
+                kv get -mount=secret -field="$name" shri-health/api)"
+        fi
+        [ "${#value}" -ge 32 ] || die "$name in OpenBao is shorter than 32 characters: replace it (set-secret.sh)"
+        printf -v "$name" '%s' "$value"
+        export "${name?}"
+    done
+    value="" token=""
+}
+
 # The scheduled purges, as shri_maintenance (it may only EXECUTE the purge functions; D23): the files
 # purge (unusable uploads, and expired My records exports once 0032 lands), then core's runtime
-# purge (0005). One one-shot container from the API's image; the role's login travels in the
-# environment, never on a command line. An hourly host timer runs it (deploy.sh maintenance-timer).
+# purge (0005), and on a demo server (SHRI_DEMO=true) the demo pre-registration purge (0054). One
+# one-shot container from the API's image (the api service's environment, SHRI_DEMO included); the
+# role's login travels in the environment, never on a command line. An hourly host timer runs it
+# (deploy.sh maintenance-timer).
 maintain() {
     MAINTENANCE_DATABASE_URL="postgresql+asyncpg://shri_maintenance:${SHRI_MAINTENANCE_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MAINTENANCE_DATABASE_URL --entrypoint sh api \
@@ -488,7 +669,7 @@ demo_reset() {
     # This host holds synthetic data only, and the demo never runs in production (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
+        "${DEMO_DAY_ARGS[@]}" "${PREREG_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
 }
 
 load_codes() {
@@ -540,13 +721,14 @@ reset() {
     # SEED_ALLOW_STAGING=1 (#159); this host is a demo host (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
+        "${DEMO_DAY_ARGS[@]}" "${PREREG_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
     load_codes
     say "Demo accounts (Keycloak, fixed IDs)"
     KC_URL="http://127.0.0.1:${SHRI_KC_ADMIN_PORT:-8081}/kc" KC_ADMIN="$KEYCLOAK_ADMIN" \
         KC_ADMIN_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" DEMO_PASSWORD="$DEMO_PASSWORD" \
         DEMO_SKIP_AUTH_CODE="$DEMO_SKIP_AUTH_CODE" sh "$REPO/infra/keycloak/reset-demo-users.sh"
     say "Starting the API and the worker"
+    video_secrets
     $DC up -d api integration-worker
     # Nginx resolves the API's address only when it starts, and a restarted API can come back on
     # a new one (502 on every request): recreate it, as `up` does.
@@ -591,6 +773,42 @@ sync_clients() {
         KC_ADMIN_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" PUBLIC_URL="$SHRI_PUBLIC_URL" \
         SHRI_DEMO="${SHRI_DEMO:-false}" SHRI_HOSTNAME="$SHRI_HOSTNAME" \
         python3 -I "$REPO/infra/keycloak/sync-client-urls.py"
+}
+
+# A page's Content-Security-Policy may name a script-src only for video visits: exactly 'self' and
+# the video origin (D134), never 'unsafe-inline' or anything else; without video, 'self' at most.
+script_src_ok() {
+    local script
+    script="$(printf '%s' "$1" | tr -d '\r' | grep -i "^content-security-policy:" | grep -oi "script-src[^;]*" || true)"
+    # 'self' alone adds nothing over default-src 'self' (the template's value with video off).
+    case "$script" in ""|"script-src 'self'") return 0 ;; esac
+    [ "${SHRI_VIDEO:-false}" = true ] && [ "$script" = "script-src 'self' $SHRI_VIDEO_PUBLIC_URL" ]
+}
+
+# Whether one of our published port mappings ("<address>:<port>-><port>/<proto>", as docker ps
+# shows it) may be open beyond 127.0.0.1: our edge on a host of our own; with SHRI_VIDEO=true the
+# bridge's media port (udp) and, on a host of our own, Jitsi's web port; with SHRI_VIDEO_TURN=true
+# too, coturn's 3478 (udp and tcp) and its relay range. Everything else stays on 127.0.0.1.
+public_mapping_ok() {
+    local m="$1" a
+    case "$m" in 127.0.0.1:*) return 0 ;; esac
+    for a in 0.0.0.0 "[::]"; do
+        if ! behind_host; then
+            [ "$m" != "$a:$SHRI_HTTPS_PORT->443/tcp" ] || return 0
+        fi
+        if [ "${SHRI_VIDEO:-false}" = true ]; then
+            [ "$m" != "$a:$SHRI_VIDEO_MEDIA_PORT->$SHRI_VIDEO_MEDIA_PORT/udp" ] || return 0
+            if ! behind_host; then
+                [ "$m" != "$a:$SHRI_VIDEO_PORT->8443/tcp" ] || return 0
+            fi
+            if [ "${SHRI_VIDEO_TURN:-false}" = true ]; then
+                case "$m" in
+                    "$a:3478->3478/udp"|"$a:3478->3478/tcp"|"$a:49160-49200->49160-49200/udp") return 0 ;;
+                esac
+            fi
+        fi
+    done
+    return 1
 }
 
 check() {
@@ -683,9 +901,10 @@ check() {
                  "strict-transport-security: $SHRI_HSTS" "cache-control: no-store"; do
             printf '%s' "$headers" | tr -d '\r' | grep -qi "^$h" || die "$1 is missing the header: $h"
         done
-        # Inline scripts are allowed on Keycloak's pages only, never on ours.
-        ! printf '%s' "$headers" | tr -d '\r' | grep -i "^content-security-policy:" | grep -qi "script-src" \
-            || die "$1's Content-Security-Policy has a script-src: only Keycloak's pages may run inline scripts"
+        # Inline scripts are allowed on Keycloak's pages only, never on ours; a script-src only for
+        # Jitsi's script from the video origin (script_src_ok).
+        script_src_ok "$headers" \
+            || die "$1's Content-Security-Policy has a script-src other than the video origin's: only Keycloak's pages may run inline scripts"
     done
     # Keycloak's sign-in page keeps the security headers, with its own policy (nginx /kc/).
     headers="$("${curl[@]}" -o /dev/null -D - "$E/kc/realms/shri-staff/account")" || true
@@ -716,15 +935,12 @@ check() {
             say "Q31: the $app screens carry the release commit before sign-in; they should read it from GET /auth/session"
         fi
     done
-    # Nothing of ours listens beyond 127.0.0.1, except our edge on a host of our own.
+    # Nothing of ours listens beyond 127.0.0.1, except our edge on a host of our own and, with
+    # video visits, the ports video needs (public_mapping_ok).
     local mapping
     while read -r mapping; do
         [ -n "$mapping" ] || continue
-        case "$mapping" in 127.0.0.1:*) continue ;; esac
-        if ! behind_host; then
-            case "$mapping" in "0.0.0.0:$SHRI_HTTPS_PORT->443/tcp"|"[::]:$SHRI_HTTPS_PORT->443/tcp") continue ;; esac
-        fi
-        die "a port of ours is open beyond 127.0.0.1: $mapping"
+        public_mapping_ok "$mapping" || die "a port of ours is open beyond 127.0.0.1: $mapping"
     done < <(docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Ports}}' \
         | tr ',' '\n' | sed 's/^ *//' | grep -- '->' || true)
     # Mailpit: on a demo host, its one published port is the UI on 127.0.0.1 (never its SMTP
@@ -765,8 +981,7 @@ check() {
             for h in "strict-transport-security: max-age=" "content-security-policy: default-src 'self'" "x-frame-options: DENY"; do
                 printf '%s' "$headers" | tr -d '\r' | grep -qi "^$h" || die "$P/ is missing the header: $h"
             done
-            ! printf '%s' "$headers" | tr -d '\r' | grep -i "^content-security-policy:" | grep -qi "script-src" \
-                || die "$P/ allows inline scripts: only Keycloak's pages may"
+            script_src_ok "$headers" || die "$P/ allows inline scripts: only Keycloak's pages may"
             # Keycloak's page through the host: its own policy, still never framed (host-nginx /kc/).
             headers="$("${pub[@]}" -o /dev/null -D - "$location")"
             printf '%s' "$headers" | tr -d '\r' | grep -i "^content-security-policy:" \
@@ -847,6 +1062,8 @@ host_nginx() {
 # ends at /dicomweb/...), nor does any page's query string through the Referer (the viewer's page
 # URL names studies). The capture names are prefixed: map captures are global variables.
 map $uri $shri_log_uri {
+    # D96: the public pre-registration form's practice link code is a secret; never logged.
+    "~^(?<shri_log_pre>.*/portal/practices)/[^/]+(?<shri_log_post>.*)$" "${shri_log_pre}/...${shri_log_post}";
     "~^(?<shri_log_keep>.*/dicomweb)/" "${shri_log_keep}/...";
     default $uri;
 }
@@ -903,6 +1120,34 @@ EOF
     printf '%s' "$kc_proxy" | grep -q "proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT/kc/;" \
         && printf '%s' "$kc_proxy" | grep -q "script-src 'self' 'unsafe-inline'" \
         || die "host-nginx: could not build the /kc/ block"
+    # With video visits (D134, a host of its own only), the screens that open them, /clinician/ and
+    # /portal/, keep our edge's policy, which allows Jitsi's script and frame from the video origin
+    # only; the image viewer (/clinician/viewer) keeps this host's policy. The path goes through
+    # unchanged (proxy_pass without a path).
+    local video_pages=""
+    if [ "${SHRI_VIDEO:-false}" = true ]; then
+        local as_is edge_csp
+        as_is="$(printf '%s\n' "$proxy" | sed "s|proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT/;|proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT;|")"
+        edge_csp="$(printf '%s\n' "$as_is" | sed "/proxy_hide_header Content-Security-Policy;/d; /add_header Content-Security-Policy /d")"
+        if ! grep -q "proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT;" <<<"$as_is" \
+                || grep -q "Content-Security-Policy" <<<"$edge_csp"; then
+            die "host-nginx: could not build the video screens' blocks"
+        fi
+        video_pages="$(cat <<EOF
+    location ^~ /clinician/viewer {
+$as_is
+    }
+
+    location ^~ /clinician/ {
+$edge_csp
+    }
+
+    location ^~ /portal/ {
+$edge_csp
+    }
+EOF
+)"
+    fi
     # Mailpit's UI at <base path>/mail/, on a demo host only: the host's Nginx asks for the
     # demo-admin password (the htpasswd hash only, copied here; the password stays in the state
     # dir), and Mailpit checks it again. Its webroot is this path, so the path goes through as is.
@@ -974,6 +1219,7 @@ server {
     $log
 
 $mail
+$video_pages
     location ^~ /kc/ {
 $kc_proxy
     }
@@ -1006,6 +1252,93 @@ EOF
     fi
     say "Wrote $file, $dir/upstream.crt and $dir/log-format.conf (README: the one-time sudo commands)"
     [ -z "$mail" ] || say "and $dir/mail.htpasswd for Mailpit's /mail/ (demo host; README: Mailpit)"
+    # Video visits (D134): Jitsi's web client on its own public port of this hostname, forwarded
+    # to our edge's loopback-only video port. Join links carry a short-lived room token in the
+    # query, so this server logs nothing; websockets (XMPP, the bridge) pass through.
+    rm -f "$dir/$SHRI_HOSTNAME.video.conf" "$dir/${SHRI_VIDEO_HOSTNAME:-none}.conf"
+    if [ "${SHRI_VIDEO:-false}" = true ] && [ -n "$SHRI_VIDEO_HOSTNAME" ]; then
+        local vcert="${HOST_VIDEO_TLS_CERT:-/etc/letsencrypt/live/$SHRI_VIDEO_HOSTNAME/fullchain.pem}"
+        local vkey="${HOST_VIDEO_TLS_KEY:-/etc/letsencrypt/live/$SHRI_VIDEO_HOSTNAME/privkey.pem}"
+        cat >"$dir/$SHRI_VIDEO_HOSTNAME.conf" <<EOF
+# https://$SHRI_VIDEO_HOSTNAME/ -> Shri Health's video edge on 127.0.0.1:$SHRI_VIDEO_LOCAL_PORT (D134).
+# Install: /etc/nginx/sites-available/$SHRI_VIDEO_HOSTNAME, linked from sites-enabled, in place of
+# any other site with this server_name. Join links carry a short-lived room token: nothing is logged.
+map \$http_upgrade \$shri_video_upgrade { default upgrade; '' close; }
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $SHRI_VIDEO_HOSTNAME;
+    access_log off;
+    location /.well-known/acme-challenge/ { root /var/www/html; }
+    location / { return 301 https://\$host\$request_uri; }
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name $SHRI_VIDEO_HOSTNAME;
+    ssl_certificate     $vcert;
+    ssl_certificate_key $vkey;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    server_tokens off;
+    access_log off;
+    location / {
+        proxy_pass https://127.0.0.1:$SHRI_VIDEO_LOCAL_PORT;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name $SHRI_HOSTNAME;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/nginx/shri/$PROJECT-upstream.crt;
+        proxy_set_header Host $SHRI_VIDEO_HOSTNAME;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$shri_video_upgrade;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 1h;
+        proxy_buffering off;
+        proxy_hide_header Strict-Transport-Security;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header Referrer-Policy "no-referrer" always;
+    }
+}
+EOF
+        say "and $dir/$SHRI_VIDEO_HOSTNAME.conf for video visits on https://$SHRI_VIDEO_HOSTNAME (README: video visits)"
+    elif [ "${SHRI_VIDEO:-false}" = true ]; then
+        cat >"$dir/$SHRI_HOSTNAME.video.conf" <<EOF
+# https://$SHRI_HOSTNAME:$SHRI_VIDEO_PORT/ -> Shri Health's video edge on 127.0.0.1:$SHRI_VIDEO_LOCAL_PORT
+# (D134). Install next to $SHRI_HOSTNAME's site file, in sites-available and sites-enabled.
+map \$http_upgrade \$shri_video_upgrade { default upgrade; '' close; }
+server {
+    listen $SHRI_VIDEO_PORT ssl http2;
+    listen [::]:$SHRI_VIDEO_PORT ssl http2;
+    server_name $SHRI_HOSTNAME;
+    ssl_certificate     $cert;
+    ssl_certificate_key $key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    server_tokens off;
+    access_log off;
+    location / {
+        proxy_pass https://127.0.0.1:$SHRI_VIDEO_LOCAL_PORT;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name $SHRI_HOSTNAME;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/nginx/shri/$PROJECT-upstream.crt;
+        proxy_set_header Host $SHRI_HOSTNAME;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$shri_video_upgrade;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 1h;
+        proxy_buffering off;
+        proxy_hide_header Strict-Transport-Security;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header Referrer-Policy "no-referrer" always;
+    }
+}
+EOF
+        say "and $dir/$SHRI_HOSTNAME.video.conf for video visits on port $SHRI_VIDEO_PORT (README: video visits)"
+    fi
 }
 
 up() {
@@ -1020,6 +1353,7 @@ up() {
     say "Database and OpenBao"
     $DC up -d postgres openbao
     unseal
+    video_secrets
     say "The rest of the stack"
     # The one-shot setups (buckets, Keycloak's database) are safe to repeat; SeaweedFS reports
     # healthy a little before its filer listens, so a first try can lose that race.
