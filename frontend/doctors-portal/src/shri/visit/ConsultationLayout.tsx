@@ -162,7 +162,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
         </div>
       )}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-[12px] min-[1024px]:grid-cols-[360px_minmax(0,1fr)] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
-        <OverviewColumn patientId={ws.patient.id} />
+        <OverviewColumn patientId={ws.patient.id} openEncounterId={encounterId} />
         {/* Cards keep their full height and the column scrolls: Card is min-h-0, so without shrink-0 a
             card squeezed to its header and the next card drew over it (Vimal's audit, 8017699378). */}
         <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto [&>*]:shrink-0" aria-label="Visit">
