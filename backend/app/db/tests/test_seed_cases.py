@@ -1,10 +1,12 @@
 """The DICOM cases of the demo seed (app.db.seed.cases): the manifest's checks and the seed's
-UIDs without a database, then Lorraine Harrington's study, its source files and its precomputed
-result on a seeded database, against a fake image store. Synthetic DICOM files only (the
+UIDs without a database, then Lorraine Harrington's study, its source files, its precomputed
+result and its finished, unacknowledged analysis on a seeded database, against a fake image
+store; the analysis reads the same on every day of the demo window. Synthetic DICOM files only (the
 imaging tests' builder): a few made-up bytes, a placeholder name, never a real image."""
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import hashlib
 import json
 from decimal import Decimal
@@ -13,16 +15,21 @@ from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import CLINIC_A, FACILITY_A
 from app.db.imaging_studies import DICOM_UID
 from app.db.seed import cases, demo
+from app.db.seed.history import DOCTOR_USER
 from app.db.seed.images import ManifestMismatch, SeedFiles
 from app.db.seed.starter import sid
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
 from app.db.tests.test_seed import migrator_engine
 from app.db.tests.test_seed_history import _as_migrator
 from app.db.tests.test_seed_stroke import seeded
+from app.modules.ai.imaging_analyses import NOTICE
+from app.modules.ai.imaging_analyses_repository import SqlAnalysisRepository
+from app.modules.ai.imaging_schemas import as_contract
 from app.modules.files.storage import storage_key
 from app.modules.files.tests.fakes import FakeFileCrypto, MemoryFileStore
 from app.modules.imaging import dicom
@@ -216,7 +223,7 @@ def test_lorraines_ct_is_her_study_with_its_files_credit_and_precomputed_bleed(
     for file_id in file_ids:                         # what an earlier reset left behind
         asyncio.run(files.store.put(storage_key(CLINIC_A, file_id), b"old", "application/dicom"))
     written = _load(store, files, listed)
-    assert written == (0 if before else 2)
+    assert written in ((0, 1) if before else (3,))   # 1: an earlier run before the analysis
     assert _load(store, files, listed) == 0                       # a second run: nothing
     new_uid = cases.seed_uid(uid(3600))
     with admin_engine.connect() as c:
@@ -263,3 +270,109 @@ def test_a_reset_reuses_the_same_keys_and_never_keeps_a_second_copy() -> None:
     for _ in range(2):
         asyncio.run(store.store([dicom.reidentify(d, mapping) for d in data]))
     assert len(store.instances) == 2
+
+
+# ============================================================ the finished analysis (step 6)
+def _read(analysis_id: Any, aged_days: int = 0) -> Any:
+    """The analysis as the API reads it (the module's repository and contract), in the clinic,
+    after ``aged_days``: from day 8 the 7-day runtime purge has removed its operation, which a
+    read never needs. Rolled back, so the seeded rows stay as they are."""
+    async def go() -> Any:
+        engine = _as_migrator()
+        try:
+            async with AsyncSession(engine) as db, db.begin():
+                await db.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"),
+                                 {"t": str(CLINIC_A)})
+                if aged_days > 7:
+                    await db.execute(text("RESET ROLE"))
+                    await db.execute(text("DELETE FROM admin.operation WHERE result_id = :a"),
+                                     {"a": analysis_id})
+                    await db.execute(text("SET LOCAL ROLE shri_migrator"))
+                found = await SqlAnalysisRepository().get(db, analysis_id)
+                await db.rollback()
+                return found
+        finally:
+            await engine.dispose()
+    return asyncio.run(go())
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
+def test_lorraines_bleed_analysis_is_finished_unacknowledged_and_research_use_only(
+        seeded: None, admin_engine: Engine, tmp_path: Path) -> None:
+    """Vimal's #85 8084564789, on Anand's terms: the stored result's values, fixed IDs, not
+    acknowledged, the fixed notice; the same on the demo day and its 13 working days."""
+    listed = cases.case_manifest(_folder(tmp_path, _files(3, 3600), overlay=_overlay(3600)))
+    store, files = FakeStore(), SeedFiles(MemoryFileStore(), FakeFileCrypto())
+    _load(store, files, listed)
+    assert _load(store, files, listed) == 0                       # a second run: nothing
+    case = cases.CASES[FOLDER]
+    analysis_id = cases.analysis_id(case, 1)
+    operation_id = sid(cases.CASE_OPERATION, 11)
+    with admin_engine.connect() as c:
+        row = c.execute(text("SELECT * FROM admin.imaging_analysis WHERE id = :a"),
+                        {"a": analysis_id}).one()
+        stored = c.execute(text("SELECT * FROM admin.imaging_analysis_precomputed WHERE id = :p"),
+                           {"p": sid(cases.CASE_PRECOMPUTED, 11)}).one()
+        operation = c.execute(text("SELECT * FROM admin.operation WHERE id = :o"),
+                              {"o": operation_id}).one()
+        assert c.execute(text("SELECT count(*) FROM admin.imaging_analysis "
+                              "WHERE imaging_study_id = :s"),
+                         {"s": sid(cases.CASE_STUDY, 1)}).scalar() == 1
+    assert (row.status, row.precomputed, row.kind, row.requested_by_user_id, row.operation_id) == (
+        "succeeded", True, "bleed", DOCTOR_USER, operation_id)
+    assert (row.acknowledged_at, row.acknowledged_by_user_id, row.failure_reason) == (
+        None, None, None)
+    assert row.completed_at is not None
+    for column in ("tenant_id", "imaging_study_id", "patient_id", "model_name", "model_version",
+                   "model_license", "runtime_seconds", "bleed_volume_ml", "core_volume_ml",
+                   "at_risk_volume_ml", "overlay_series_uid"):
+        assert getattr(row, column) == getattr(stored, column), column
+    assert (operation.kind, operation.status, operation.result_type, operation.result_id,
+            operation.created_by_user_id) == (
+        "ai.imaging-analysis", "succeeded", "imaging-analysis", analysis_id, DOCTOR_USER)
+
+    demo_day = dt.date(2030, 12, 9)
+    days = [demo_day, *demo.window_days(demo_day)]
+    assert len(days) == 14
+    for day in days:
+        read = as_contract(_read(analysis_id, (day - demo_day).days))
+        assert read.research_use_notice == NOTICE == "Research use only, not for diagnosis."
+        assert (read.status, read.precomputed, read.acknowledged_at) == ("succeeded", True, None)
+        assert read.findings is not None and read.findings.bleed_volume_ml == 37.55
+        assert read.model is not None and read.model.name == "TotalSegmentator cerebral_bleed"
+        assert read.overlay_series_uid == cases.seed_uid(uid(3602))
+        assert read.requested_by.id == DOCTOR_USER
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
+def test_a_case_seeded_before_its_analysis_gets_it_on_the_next_run_without_a_reset(
+        seeded: None, admin_engine: Engine, tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """A server seeded by the earlier seed (study and result, no analysis): the next seed run
+    adds the analysis alone. Its own case number and UIDs, so it never meets Lorraine's."""
+    monkeypatch.setitem(cases.CASES, "earlier-case", cases.Case(
+        8, LORRAINE, cases.CASES[FOLDER].report_code, cases.CASES[FOLDER].report_day,
+        "Synthetic", cases.CASES[FOLDER].precomputed))
+    listed = cases.case_manifest(_folder(tmp_path, _files(2, 5400), name="earlier-case",
+                                         base=5400))
+    store, files = FakeStore(), SeedFiles(MemoryFileStore(), FakeFileCrypto())
+    analysis_id = cases.analysis_id(cases.CASES["earlier-case"], 1)
+    with admin_engine.connect() as c:                # an earlier test run may have written it
+        before = c.execute(text("SELECT count(*) FROM admin.imaging_analysis WHERE id = :a"),
+                           {"a": analysis_id}).scalar()
+    if not before:
+        real = cases._add_analyses
+
+        async def earlier_seed(db: Any, case: Any) -> int:
+            return 0
+        monkeypatch.setattr(cases, "_add_analyses", earlier_seed)
+        assert _load(store, files, listed) == 2           # the study and its result
+        monkeypatch.setattr(cases, "_add_analyses", real)
+        assert _load(store, files, listed) == 1           # the analysis, nothing else
+    assert _load(store, files, listed) == 0
+    with admin_engine.connect() as c:
+        assert c.execute(text("SELECT status, precomputed, acknowledged_at IS NULL FROM "
+                              "admin.imaging_analysis WHERE id = :a"),
+                         {"a": analysis_id}).one() == ("succeeded", True, True)
