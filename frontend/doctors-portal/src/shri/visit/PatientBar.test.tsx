@@ -71,6 +71,6 @@ describe('PatientBar (#635 Stage 2)', () => {
     expect(screen.getByText('Allergies could not be loaded')).toBeTruthy()
     cleanup()
     bar({ allergies: [] })
-    expect(screen.getByText('No known allergies recorded')).toBeTruthy()
+    expect(screen.getByText('Allergies not recorded')).toBeTruthy()
   })
 })
