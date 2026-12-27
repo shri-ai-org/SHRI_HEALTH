@@ -86,7 +86,7 @@ def test_order_signs_it_and_queues_one_inbox_item(
     assert made.headers["Location"] == f"{API}/nurse-communications/{comm['id']}"
     assert comm["status"] == "active" and comm["priority"] == "stat"
     assert comm["instruction"] == INSTRUCTION
-    assert comm["assignee"] == {"type": "role", "id": queue.roles["RN"]}
+    assert comm["assignee"] == {"type": "role", "id": queue.roles["RN"], "code": "RN"}
     assert comm["orderedBy"]["id"] == str(users["md"].id)
     signed = _sql(practice, "SELECT status, category_code, ext_signed_at FROM "
                   "clinical.service_request sr JOIN clinical.service_request_category c "
@@ -136,6 +136,13 @@ def test_order_refusals(
     away = _order(client, practice, queue, assignee={"type": "user",
                                                     "id": str(users["md-b"].id)})
     assert away.status_code == 404
+    # The assignee's form (#848): a user by id only; a role by its id or its code, one of them.
+    for bad in ({"type": "user", "id": str(users["rn"].id), "code": "RN"},
+                {"type": "user", "code": "RN"},
+                {"type": "role", "id": queue.roles["RN"], "code": "RN"},
+                {"type": "role"},
+                {"type": "role", "code": "FD"}):
+        assert code(_order(client, practice, queue, assignee=bad)) == (422, "validation-failed")
     # A restricted chart: break-glass first (D37).
     sealed = _order(client, practice, queue, patient="restricted",
                     visit=_visit(practice, users["md"], "restricted"))
@@ -146,6 +153,27 @@ def test_order_refusals(
     assert code(_order(client, practice, queue)) == (409, "invalid-state-transition")
     assert _sql(practice, "SELECT id FROM admin.work_item WHERE tenant_id = :t "
                 "AND item_type = 'nurse-communication'", t=practice.clinic) == []
+
+
+def test_a_role_named_by_its_code_queues_it_for_that_role(
+    client: Any, practice: Practice, users: dict[str, CurrentUser], queue: Queue,
+) -> None:
+    """#848: a screen names the RN or MA role by code; the clinic's row of that code is used,
+    and the response carries the code."""
+    made = _order(client, practice, queue, assignee={"type": "role", "code": "MA"})
+    assert made.status_code == 201, made.text
+    comm = made.json()
+    assert comm["assignee"] == {"type": "role", "id": queue.roles["MA"], "code": "MA"}
+    assert str(_item(practice, comm["id"]).assigned_role_id) == queue.roles["MA"]
+    by_user = _order(client, practice, queue, assignee={"type": "user",
+                                                       "id": str(users["rn"].id)})
+    assert by_user.status_code == 201, by_user.text
+    assert by_user.json()["assignee"] == {"type": "user", "id": str(users["rn"].id)}
+    # The MA completes it; the nurse, holding another role, can't.
+    etag = made.headers["ETag"]
+    assert _act(client, comm["id"], "complete", {}, user="rn", etag=etag).status_code == 403
+    done = _act(client, comm["id"], "complete", {}, user="ma", etag=etag)
+    assert done.status_code == 200, done.text
 
 
 def test_only_its_assignee_completes_it(

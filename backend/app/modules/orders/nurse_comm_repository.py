@@ -77,6 +77,7 @@ class NurseCommRow:
     version: int
     assignee_type: str
     assignee_id: UUID
+    assignee_code: str | None  # the role's code, for a role assignee
     due_at: datetime | None
     ordered_at: datetime
     ordered_by: UUID | None
@@ -94,6 +95,7 @@ class NurseCommRow:
 
 class NurseCommRepository(Protocol):
     async def role_code(self, db: AsyncSession, role_id: UUID) -> str | None: ...
+    async def role_id(self, db: AsyncSession, code: str) -> UUID | None: ...
     async def roles_at(self, db: AsyncSession, user_id: UUID, facility_id: UUID | None
                        ) -> frozenset[str]: ...
     async def active_user(self, db: AsyncSession, user_id: UUID) -> bool: ...
@@ -112,6 +114,9 @@ class NurseCommRepository(Protocol):
 
 
 _ROLE = text("SELECT code FROM admin.role WHERE id = :id")
+# A role by code (#848): the clinic's own row if it has one, else the platform's (tenant NULL).
+_ROLE_BY_CODE = text("SELECT id FROM admin.role WHERE code = :code "
+                     "ORDER BY tenant_id NULLS LAST, id LIMIT 1")
 _ACTIVE_USER = text("SELECT 1 FROM admin.app_user WHERE id = :id AND is_active")
 # A user's roles valid today at this facility (or at every facility: facility_id NULL).
 _ROLES_AT = text("""
@@ -137,6 +142,7 @@ SELECT sr.id, sr.subject_patient_id, sr.encounter_id, e.ext_facility_id, sr.prio
        sr.ext_cancel_reason, sr.updated_at, sr.updated_by_user_id,
        w.id AS item_id, w.assigned_user_id, w.assigned_role_id, w.due_at, w.completed_at,
        w.completed_by_user_id,
+       (SELECT r.code FROM admin.role r WHERE r.id = w.assigned_role_id) AS assigned_role_code,
        (SELECT n.text FROM clinical.annotation n WHERE n.service_request_id = sr.id
          ORDER BY n.time, n.id LIMIT 1) AS instruction,
        (SELECT n.text FROM clinical.annotation n WHERE n.service_request_id = sr.id
@@ -177,7 +183,9 @@ def _row(r: Any) -> NurseCommRow:
         facility_id=r.ext_facility_id, instruction=r.instruction or "",
         priority=r.priority or "routine", status=r.status, version=r.meta_version_id,
         assignee_type="user" if r.assigned_user_id is not None else "role",
-        assignee_id=r.assigned_user_id or r.assigned_role_id, due_at=r.due_at,
+        assignee_id=r.assigned_user_id or r.assigned_role_id,
+        assignee_code=r.assigned_role_code if r.assigned_user_id is None else None,
+        due_at=r.due_at,
         ordered_at=r.authored_on, ordered_by=r.ext_signed_by_user_id,
         ordered_by_name=r.ordered_by_name or "", completed_at=r.completed_at,
         completed_by=r.completed_by_user_id, completed_by_name=r.completed_by_name,
@@ -191,6 +199,11 @@ def _row(r: Any) -> NurseCommRow:
 class SqlNurseCommRepository:
     async def role_code(self, db: AsyncSession, role_id: UUID) -> str | None:
         found: str | None = (await db.execute(_ROLE, {"id": role_id})).scalar_one_or_none()
+        return found
+
+    async def role_id(self, db: AsyncSession, code: str) -> UUID | None:
+        found: UUID | None = (await db.execute(_ROLE_BY_CODE, {"code": code})
+                              ).scalar_one_or_none()
         return found
 
     async def roles_at(self, db: AsyncSession, user_id: UUID, facility_id: UUID | None
