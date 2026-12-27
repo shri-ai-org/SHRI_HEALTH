@@ -71,6 +71,11 @@ ARG VITE_FEATURE_INLINE_DRAFTS=off
 ARG VITE_FEATURE_PRE_REGISTRATION=off
 # The new portal theme (#635 Stage 5), patient portal: "off" everywhere for now (deploy.sh); "on" with SHRI_DEMO=true once #475 lands.
 ARG VITE_FEATURE_PORTAL_THEME=off
+# The portal's three switches (#635 Stage 5; Vimal on #85, 27 Dec), patient portal: the design, "on" only with
+# SHRI_DEMO=true; the short menu, "off" everywhere; secure messages, SHRI_PORTAL_MESSAGES=true on a demo host only.
+ARG VITE_FEATURE_PORTAL_DESIGN=off
+ARG VITE_FEATURE_PORTAL_SHORT_MENU=off
+ARG VITE_FEATURE_PORTAL_MESSAGES=off
 # The patient's video visit page (#635 Stage 4), patient portal: "on" only with SHRI_VIDEO=true (deploy.sh); "off" everywhere else.
 ARG VITE_FEATURE_PATIENT_VIDEO=off
 WORKDIR /web
