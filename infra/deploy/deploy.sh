@@ -746,6 +746,32 @@ script_src_ok() {
     [ "${SHRI_VIDEO:-false}" = true ] && [ "$script" = "script-src 'self' $SHRI_VIDEO_PUBLIC_URL" ]
 }
 
+# Whether one of our published port mappings ("<address>:<port>-><port>/<proto>", as docker ps
+# shows it) may be open beyond 127.0.0.1: our edge on a host of our own; with SHRI_VIDEO=true the
+# bridge's media port (udp) and, on a host of our own, Jitsi's web port; with SHRI_VIDEO_TURN=true
+# too, coturn's 3478 (udp and tcp) and its relay range. Everything else stays on 127.0.0.1.
+public_mapping_ok() {
+    local m="$1" a
+    case "$m" in 127.0.0.1:*) return 0 ;; esac
+    for a in 0.0.0.0 "[::]"; do
+        if ! behind_host; then
+            [ "$m" != "$a:$SHRI_HTTPS_PORT->443/tcp" ] || return 0
+        fi
+        if [ "${SHRI_VIDEO:-false}" = true ]; then
+            [ "$m" != "$a:$SHRI_VIDEO_MEDIA_PORT->$SHRI_VIDEO_MEDIA_PORT/udp" ] || return 0
+            if ! behind_host; then
+                [ "$m" != "$a:$SHRI_VIDEO_PORT->8443/tcp" ] || return 0
+            fi
+            if [ "${SHRI_VIDEO_TURN:-false}" = true ]; then
+                case "$m" in
+                    "$a:3478->3478/udp"|"$a:3478->3478/tcp"|"$a:49160-49200->49160-49200/udp") return 0 ;;
+                esac
+            fi
+        fi
+    done
+    return 1
+}
+
 check() {
     # Our edge, as this host reaches it (127.0.0.1, the paths without the base path), and what it
     # must say about the public address. Behind a host's Nginx, the public address is checked
@@ -870,15 +896,12 @@ check() {
             say "Q31: the $app screens carry the release commit before sign-in; they should read it from GET /auth/session"
         fi
     done
-    # Nothing of ours listens beyond 127.0.0.1, except our edge on a host of our own.
+    # Nothing of ours listens beyond 127.0.0.1, except our edge on a host of our own and, with
+    # video visits, the ports video needs (public_mapping_ok).
     local mapping
     while read -r mapping; do
         [ -n "$mapping" ] || continue
-        case "$mapping" in 127.0.0.1:*) continue ;; esac
-        if ! behind_host; then
-            case "$mapping" in "0.0.0.0:$SHRI_HTTPS_PORT->443/tcp"|"[::]:$SHRI_HTTPS_PORT->443/tcp") continue ;; esac
-        fi
-        die "a port of ours is open beyond 127.0.0.1: $mapping"
+        public_mapping_ok "$mapping" || die "a port of ours is open beyond 127.0.0.1: $mapping"
     done < <(docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Ports}}' \
         | tr ',' '\n' | sed 's/^ *//' | grep -- '->' || true)
     # Mailpit: on a demo host, its one published port is the UI on 127.0.0.1 (never its SMTP
