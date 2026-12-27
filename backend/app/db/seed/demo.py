@@ -63,6 +63,8 @@ NOTIFICATION_ENDPOINT = 83
 #: The simulated lab (after the results seed's 63-65 and #479's 66-68 for the secure messages):
 #: its connection, the lab, its tests and their codes (n = test n * 10 + the code's number).
 LAB_ENDPOINT, LAB_PROVIDER, COMPENDIUM_TEST, COMPENDIUM_CODE = range(69, 73)
+#: The clinic's order sets (D135) and their items (n = the set's n * 10 + the item's number).
+ORDER_SET, ORDER_SET_ITEM = range(105, 107)
 
 #: The demo clinic's zone: its main office's (San Jose, America/Los_Angeles), from the starter.
 CLINIC_ZONE = ZoneInfo(starter.PRACTICES[0].facilities[0][3])
@@ -400,6 +402,43 @@ LAB_TESTS = ((1, "SIM-A1C", "4548-4", "Whole blood", False),
              (5, "SIM-CBC", "58410-2", "Whole blood", True),
              (6, "SIM-CXR", "36643-5", None, False))
 IMAGING_TESTS = frozenset({6})
+
+
+#: The clinic's order sets (D135: editing them is P1, so they come from the seed; Vimal on #85,
+#: 8122260661). **Provisional:** the items are for Vimal and the clinical advisors to confirm.
+#: Only the simulated lab's tests (``LAB_TESTS`` n): applying a set makes laboratory and imaging
+#: items with a compendium test only (order_batch_service), so a referral, a nurse instruction or
+#: a test the lab doesn't offer would refuse the whole set; and never a medication (D97, D110).
+#: (n, code, name, description, specialty, ((test n, priority, ticked by default), ...)).
+ORDER_SETS = (
+    (1, "pre-procedure-radiology", "Pre-procedure radiology",
+     "Kidney function and blood count before a contrast or interventional radiology "
+     "procedure. Provisional demo set.", "radiology",
+     ((4, "routine", True), (5, "routine", True), (6, "routine", False))),
+    (2, "post-procedure", "Post-procedure",
+     "Blood count and kidney function after a procedure. Provisional demo set.", None,
+     ((5, "routine", True), (4, "routine", True))),
+    (3, "stroke-admission", "Stroke admission",
+     "First blood tests for a suspected stroke, with the risk-factor tests to tick if wanted. "
+     "Head imaging is ordered on its own: the demo lab offers no CT. Provisional demo set.",
+     "neurology",
+     ((5, "stat", True), (4, "stat", True), (1, "routine", False), (3, "routine", False))),
+)
+
+
+def _order_sets(db: Session) -> None:
+    """The clinic's order sets (``ORDER_SETS``), for every user of the demo clinic. Reference
+    data: no patient. A set or item already there is left as it is."""
+    for n, code, name, description, specialty, items in ORDER_SETS:
+        _ensure(db, "order_set", sid(ORDER_SET, n), tenant_id=CLINIC_A, owner_user_id=None,
+                code=code, name=name, is_active=True, description=description,
+                specialty=specialty)
+        for k, (test, priority, ticked) in enumerate(items, start=1):
+            _ensure(db, "order_set_item", sid(ORDER_SET_ITEM, n * 10 + k), tenant_id=CLINIC_A,
+                    order_set_id=sid(ORDER_SET, n), sequence=k,
+                    compendium_test_id=sid(COMPENDIUM_TEST, test),
+                    kind="imaging" if test in IMAGING_TESTS else "laboratory",
+                    default_priority=priority, selected_by_default=ticked)
 
 
 def _simulated_lab(db: Session) -> None:
@@ -801,6 +840,7 @@ def load_demo(db: Session, now: dt.datetime | None = None) -> None:
     starter.load_starter(db)                    # checks the environment first
     _payers(db)
     _simulated_lab(db)
+    _order_sets(db)                             # after the lab: their items are its tests
     _consent_requirements(db)
     visits = {code: sid(VISIT, i) for i, (code, *_) in enumerate(starter.VISIT_TYPES, start=1)}
     starts = _todays_starts(now)
