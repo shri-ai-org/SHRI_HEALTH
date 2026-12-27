@@ -281,7 +281,7 @@ load_env() {
               [ "${SHRI_IMAGING_AI_TIMEOUT_S:-600}" -ge 60 ] && [ "${SHRI_IMAGING_AI_TIMEOUT_S:-600}" -le 7200 ] \
                   || die "SHRI_IMAGING_AI_TIMEOUT_S is 60 to 7200 seconds"
               export IMAGING_AI_TIMEOUT_S="${SHRI_IMAGING_AI_TIMEOUT_S:-600}"
-              # PyPeT perfusion (D75 exception): demo servers only, which this branch already is.
+              # CT perfusion (our own maps, research use only, D133): demo servers only, which this branch already is.
               export IMAGING_AI_RESEARCH_DEMO=true
               export SHRI_IMAGING_AI_JOBS_DIR=/var/lib/shri/imaging-ai-jobs
               export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}imaging-ai" ;;
