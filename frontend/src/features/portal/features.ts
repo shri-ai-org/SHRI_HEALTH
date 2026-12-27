@@ -12,10 +12,20 @@ export const PORTAL_ENABLED = import.meta.env.DEV
  */
 export const demoSignInOn = (): boolean => import.meta.env.VITE_FEATURE_DEMO_SIGN_IN === 'on'
 
-/** Stage 5 (#635): the "Accent header" theme and the cut portal, VITE_FEATURE_PORTAL_THEME=on; off by default. */
-export const portalThemeOn = (env: Record<string, unknown> = import.meta.env): boolean => env.VITE_FEATURE_PORTAL_THEME === 'on'
+/**
+ * Stage 5 (#635): three separate switches, each off by default (Vimal, 26 Dec: nothing that works in
+ * the portal may disappear when the new design goes on).
+ * - Design: the "Accent header" theme. It changes how the pages look, never which pages show.
+ */
+export const portalDesignOn = (env: Record<string, unknown> = import.meta.env): boolean => env.VITE_FEATURE_PORTAL_DESIGN === 'on'
 
-/** The classes portalTheme.css hangs on <html> while the portal is mounted and the theme is on. */
+/** - Short menu: only the areas in `CUT_PATHS`. */
+export const portalShortMenuOn = (env: Record<string, unknown> = import.meta.env): boolean => env.VITE_FEATURE_PORTAL_SHORT_MENU === 'on'
+
+/** - Messages: threads on the real API (#475). On only where staff can read and answer them. */
+export const portalMessagesOn = (env: Record<string, unknown> = import.meta.env): boolean => env.VITE_FEATURE_PORTAL_MESSAGES === 'on'
+
+/** The classes portalTheme.css hangs on <html> while the portal is mounted and the design is on. */
 export const PORTAL_THEME_CLASSES = ['portal-theme-family', 'portal-theme-accent'] as const
 
 /**
@@ -74,9 +84,8 @@ export const SAMPLE_ONLY_PATHS = [
 
 const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`)
 
-/** False when the path belongs to a feature that is switched off, or to a sample-only screen with the real API. */
 /**
- * The Stage 5 cut (#635, Vimal 7904744725): with VITE_FEATURE_PORTAL_THEME on, the portal shows only
+ * The short menu (#635, Vimal 7904744725): with VITE_FEATURE_PORTAL_SHORT_MENU on, the portal shows only
  * Home, Appointments (with visit summaries), Test Results and Messages; every other area is hidden
  * from the menu, the home cards and the routes (a hidden address shows "Page not found"). The video
  * visit page belongs to Appointments, so it stays in the cut; its own switch
@@ -84,9 +93,10 @@ const under = (path: string, prefix: string) => path === prefix || path.startsWi
  */
 export const CUT_PATHS = ['/', '/appointments', '/visit-summaries', '/test-results', '/messages', '/video-visit']
 
-export function pathEnabled(path: string, realApi: boolean = REAL_API, cut: boolean = portalThemeOn()): boolean {
+/** False when the path belongs to a feature that is switched off, or to a sample-only screen with the real API. */
+export function pathEnabled(path: string, realApi: boolean = REAL_API, cut: boolean = portalShortMenuOn(), messages: boolean = portalMessagesOn()): boolean {
   if (cut && !CUT_PATHS.some((p) => under(path, p))) return false
-  // With the cut on, Messages reads the real API (threads), so it is no longer sample-only.
-  if (realApi && SAMPLE_ONLY_PATHS.some((p) => under(path, p) && !(cut && p === '/messages'))) return false
+  // With the messages switch on, Messages reads the real API (threads), so it is no longer sample-only.
+  if (realApi && SAMPLE_ONLY_PATHS.some((p) => under(path, p) && !(messages && p === '/messages'))) return false
   return (Object.keys(FEATURE_PATHS) as PortalFeature[]).every((f) => PORTAL_FEATURES[f] || !FEATURE_PATHS[f].some((p) => under(path, p)))
 }

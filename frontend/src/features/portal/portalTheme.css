@@ -2,7 +2,7 @@
  * Patient portal theme (#635 Stage 5, Direction A + "Accent header"). A layer on the portal only:
  * it redefines the design-system color variables inside `.portal-theme-family.portal-theme-accent`,
  * which PortalApp puts on <html> only while the portal is mounted and only when
- * VITE_FEATURE_PORTAL_THEME=on (off by default). The shared tokens, the front office and the
+ * VITE_FEATURE_PORTAL_DESIGN=on (off by default). The shared tokens, the front office and the
  * doctors' portal are untouched; without the classes nothing changes. This file is the one place
  * the portal's theme values live. Every text and control pair below was checked for WCAG AA in
  * light and dark (Stage 5 audit, 21 Dec: 34 screens at 1440, 390 and dark).

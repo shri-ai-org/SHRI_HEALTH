@@ -5,7 +5,7 @@ import { usePortalApi } from './api/portalApi'
 import { useResource } from './api/useResource'
 import { accentFor } from './accent'
 import { ClinicZone } from './clinicZone'
-import { pathEnabled, portalThemeOn } from './features'
+import { pathEnabled, portalMessagesOn } from './features'
 import { Link, useRouter } from './router'
 import { useSession } from './session'
 import { SourceCodeLink } from './sourceCode'
@@ -34,8 +34,8 @@ const ACCOUNT = [
 
 /** Messages are sample data until B8b: with the real API there is no inbox to count (M4). */
 const MESSAGES = pathEnabled('/messages')
-/** The Stage 5 cut: Messages are threads on the real API, with no folders and no unread flag. */
-const THREADS = portalThemeOn()
+/** With the messages switch, Messages are threads on the real API, with no folders and no unread flag. */
+const THREADS = portalMessagesOn()
 const TEST_RESULTS = pathEnabled('/test-results')
 
 const TOP = [

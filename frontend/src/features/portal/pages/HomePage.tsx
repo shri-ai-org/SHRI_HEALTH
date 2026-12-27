@@ -4,6 +4,7 @@ import { formatTime, Spinner, todayIn } from '../../../design-system'
 import { usePortalApi } from '../api/portalApi'
 import { useResource } from '../api/useResource'
 import { pathEnabled } from '../features'
+import { RecordDownload } from '../RecordDownload'
 import { isJoinableVideoVisit, videoJoinWindow } from '../videoVisit'
 import { Link } from '../router'
 import { useSession } from '../session'
@@ -16,7 +17,7 @@ import { formatLongDay, PageHeader } from '../ui'
  */
 const CARDS = [
   { to: '/test-results', icon: FlaskConical, title: 'Test Results', text: 'View your test results with the lab name and date.', accent: 'accent-results' },
-  { to: '/allergies', icon: FolderHeart, title: 'Health Summary', text: 'Access your personal health information: vitals, issues, reports and documents.', accent: 'accent-health' },
+  { to: '/allergies', icon: FolderHeart, title: 'Health Summary', text: 'See your health issues, vital sign trends and allergies.', accent: 'accent-health' },
   { to: '/appointments', icon: CalendarDays, title: 'Appointments', text: 'Schedule, view, reschedule and cancel appointments.', accent: 'accent-appointments' },
   { to: '/messages/inbox', icon: Mail, title: 'Messages', text: 'Send and receive messages securely with your provider.', accent: 'accent-messages' },
   { to: '/prescriptions', icon: Pill, title: 'Prescriptions', text: 'View prescriptions and request prescription refills.', accent: 'accent-prescriptions' },
@@ -60,54 +61,57 @@ export function HomePage() {
           ))}
         </ul>
 
-        <section aria-labelledby="alerts-heading" className="accent-appointments h-fit overflow-hidden rounded-2xl border border-(--accent-line) bg-surface-1 shadow-card">
-          <h2 id="alerts-heading" className="flex items-center gap-2 bg-linear-to-r from-(--accent) to-(--accent-2) px-4 py-3 text-base font-bold text-white">
-            <BellRing aria-hidden="true" size={18} /> Alerts and Reminders
-          </h2>
-          <div className="p-4">
-            {alerts.status === 'loading' ? (
-              <Spinner label="Loading alerts" />
-            ) : alerts.status === 'error' ? (
-              <p className="text-sm text-ink-muted">
-                Couldn't load your alerts.{' '}
-                <button type="button" className="font-semibold text-primary-700 underline" onClick={alerts.reload}>
-                  Try again
-                </button>
-              </p>
-            ) : alerts.data.length === 0 ? (
-              <p className="text-sm text-ink-muted">No alerts and reminders found.</p>
-            ) : (
-              <ul className="space-y-2">
-                {alerts.data.map((a) => {
-                  const today = todayIn(a.timeZone, new Date(a.startAt)) === todayIn(a.timeZone, now)
-                  return (
-                    <li key={a.id}>
-                      <Link
-                        to={`/appointments/${a.id}`}
-                        className={`portal-lift flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium ${today ? 'border-critical-fg/30 bg-critical-bg text-critical-fg' : 'border-warning-fg/30 bg-warning-bg text-warning-fg'}`}
-                      >
-                        <AlertTriangle aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
-                        <span>
-                          {today
-                            ? `Today at ${formatTime(a.startAt, a.timeZone)} you have an appointment.`
-                            : `You have an appointment on ${formatLongDay(a.startAt, a.timeZone)} at ${formatTime(a.startAt, a.timeZone)}.`}
-                        </span>
-                      </Link>
-                      {isJoinableVideoVisit(a) && videoJoinWindow(a, now).open && pathEnabled('/video-visit') ? (
+        <div className="h-fit space-y-5">
+          <section aria-labelledby="alerts-heading" className="accent-appointments h-fit overflow-hidden rounded-2xl border border-(--accent-line) bg-surface-1 shadow-card">
+            <h2 id="alerts-heading" className="flex items-center gap-2 bg-linear-to-r from-(--accent) to-(--accent-2) px-4 py-3 text-base font-bold text-white">
+              <BellRing aria-hidden="true" size={18} /> Alerts and Reminders
+            </h2>
+            <div className="p-4">
+              {alerts.status === 'loading' ? (
+                <Spinner label="Loading alerts" />
+              ) : alerts.status === 'error' ? (
+                <p className="text-sm text-ink-muted">
+                  Couldn't load your alerts.{' '}
+                  <button type="button" className="font-semibold text-primary-700 underline" onClick={alerts.reload}>
+                    Try again
+                  </button>
+                </p>
+              ) : alerts.data.length === 0 ? (
+                <p className="text-sm text-ink-muted">No alerts and reminders found.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {alerts.data.map((a) => {
+                    const today = todayIn(a.timeZone, new Date(a.startAt)) === todayIn(a.timeZone, now)
+                    return (
+                      <li key={a.id}>
                         <Link
-                          to={`/video-visit/${a.id}`}
-                          className="mt-1.5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800"
+                          to={`/appointments/${a.id}`}
+                          className={`portal-lift flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium ${today ? 'border-critical-fg/30 bg-critical-bg text-critical-fg' : 'border-warning-fg/30 bg-warning-bg text-warning-fg'}`}
                         >
-                          <Video aria-hidden="true" size={16} /> Join video visit
+                          <AlertTriangle aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
+                          <span>
+                            {today
+                              ? `Today at ${formatTime(a.startAt, a.timeZone)} you have an appointment.`
+                              : `You have an appointment on ${formatLongDay(a.startAt, a.timeZone)} at ${formatTime(a.startAt, a.timeZone)}.`}
+                          </span>
                         </Link>
-                      ) : null}
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </div>
-        </section>
+                        {isJoinableVideoVisit(a) && videoJoinWindow(a, now).open && pathEnabled('/video-visit') ? (
+                          <Link
+                            to={`/video-visit/${a.id}`}
+                            className="mt-1.5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-on-primary hover:bg-primary-700"
+                          >
+                            <Video aria-hidden="true" size={16} /> Join video visit
+                          </Link>
+                        ) : null}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          </section>
+          <RecordDownload />
+        </div>
       </div>
     </>
   )
