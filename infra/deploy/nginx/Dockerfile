@@ -25,6 +25,9 @@ ARG VITE_FEATURE_AI_DIFFERENTIAL=off
 # Draft with AI on the visit page (#742), doctors' portal: "on" only with SHRI_DEMO_AI_SCREENS=true,
 # which needs SHRI_DEMO=true (deploy.sh, as the other AI screens); "off" everywhere else.
 ARG VITE_FEATURE_AMBIENT_DRAFT=off
+# The scan page's AI findings on a head CT (#832), doctors' portal: "on" only with
+# SHRI_DEMO_AI_SCREENS=true, which needs SHRI_DEMO=true (deploy.sh, as the other AI screens).
+ARG VITE_FEATURE_SCAN_AI=off
 # The patient portal's demo sign-in (D121): "on" only for SHRI_DEMO_SIGN_IN=true on a demo host.
 ARG VITE_FEATURE_DEMO_SIGN_IN=off
 # The screens' password help (reset by email): "on" only with SHRI_DEMO=true, where Keycloak's
