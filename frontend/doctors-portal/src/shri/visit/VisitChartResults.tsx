@@ -23,7 +23,9 @@ export function VisitChartResults({ patient, onOpened }: { patient: Patient; onO
   const labs = usePatientLabResults(patient.id)
   const panel = useSidePanel()
   if (labs.denied) return <p className="text-[13px] text-sh-text-2">Your role can’t read test results.</p>
-  if (labs.items.length === 0) return <EmptyState compact icon={FlaskConical} why="No test results on file yet." />
+  // Without the comparison switch an empty list is just the empty state; with it the button stays, since
+  // the grid also holds imaging reports.
+  if (labs.items.length === 0 && !resultsComparisonOn()) return <EmptyState compact icon={FlaskConical} why="No test results on file yet." />
   return (
     <section aria-label="Test results" className="flex flex-col gap-[8px]">
       <div className="flex items-center justify-between gap-[8px]">
@@ -43,6 +45,7 @@ export function VisitChartResults({ patient, onOpened }: { patient: Patient; onO
           </Pill>
         )}
       </div>
+      {labs.items.length === 0 && <EmptyState compact icon={FlaskConical} why="No test results on file yet." />}
       <ul className="flex flex-col gap-[8px]">
         {labs.items.map((r) => {
           const outside = r.analytes.filter((a) => a.outside).length

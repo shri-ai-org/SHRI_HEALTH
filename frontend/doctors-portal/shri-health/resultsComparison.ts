@@ -6,7 +6,7 @@
 
 import { ApiError } from '../../src/api/client'
 import { getResultsComparison } from '../../src/api/generated/endpoints/orders/orders'
-import type { ResultCell, ResultGroup, ResultGroupKind, ResultsComparison } from '../../src/api/generated/model'
+import type { ResultCell, ResultColumn, ResultGroup, ResultGroupKind, ResultsComparison } from '../../src/api/generated/model'
 import { forget, read } from './resource'
 import { FLAG, unitText } from './results'
 
@@ -40,19 +40,37 @@ export function refreshResultsComparison(patientId: string, before?: string): vo
   forget(key(patientId, before))
 }
 
-/** Two pages as one grid: the earlier page's columns after, rows matched by group and code. */
+/** Two pages as one grid: the earlier page's columns after, rows matched by group and code. The server
+ *  numbers columns per page (page 2 starts at c1 again), so columns and cells are keyed by their day
+ *  here, a day repeated by offset paging is kept once, and each cell's unit mark is recomputed against
+ *  the merged row's unit. */
 export function mergeComparison(a: ResultsComparison, b: ResultsComparison): ResultsComparison {
-  const groups: ResultGroup[] = a.groups.map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, cells: [...r.cells] })) }))
+  const dayKey = (page: ResultsComparison) => {
+    const days = new Map(page.columns.map((c) => [c.key, `d:${String(c.collectedOn)}`]))
+    return (cell: ResultCell): ResultCell => ({ ...cell, columnKey: days.get(cell.columnKey) ?? cell.columnKey })
+  }
+  const ka = dayKey(a)
+  const kb = dayKey(b)
+  const groups: ResultGroup[] = a.groups.map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, cells: r.cells.map(ka) })) }))
   for (const g of b.groups) {
     let into = groups.find((x) => x.group === g.group)
     if (!into) groups.push((into = { ...g, rows: [] }))
     for (const r of g.rows) {
+      const cells = r.cells.map(kb)
       const same = into.rows.find((x) => x.code.system === r.code.system && x.code.code === r.code.code)
-      if (same) same.cells.push(...r.cells)
-      else into.rows.push({ ...r, cells: [...r.cells] })
+      if (!same) into.rows.push({ ...r, cells })
+      else same.cells.push(...cells.filter((c) => !same.cells.some((x) => x.columnKey === c.columnKey)))
     }
   }
-  return { ...b, columns: [...a.columns, ...b.columns], groups }
+  for (const g of groups)
+    for (const r of g.rows)
+      r.cells = r.cells.map((c) => (c.value?.unit && r.unit ? { ...c, unitDiffers: c.value.unit !== r.unit } : c))
+  const columns: ResultColumn[] = []
+  for (const c of [...a.columns, ...b.columns]) {
+    const key = `d:${String(c.collectedOn)}`
+    if (!columns.some((x) => x.key === key)) columns.push({ ...c, key })
+  }
+  return { ...b, columns, groups }
 }
 
 export const GROUP_LABELS: Record<ResultGroupKind, string> = {
