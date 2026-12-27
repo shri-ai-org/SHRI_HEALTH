@@ -10,7 +10,7 @@ import { Link, useRouter } from '../router'
 import { AsyncPanel, ErrorSummary, PageHeader } from '../ui'
 
 /**
- * Messages with the practice on the real API (Stage 5 cut, VITE_FEATURE_PORTAL_THEME): threads
+ * Messages with the practice on the real API (VITE_FEATURE_PORTAL_MESSAGES): threads
  * instead of the old sample folders. A thread is a `patient-message` inbox item; staff replies sent
  * to the patient appear in it. A closed thread takes no replies: the patient starts a new message.
  */

@@ -317,7 +317,7 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
         # Past visits with demo.doctor in the 30 days before the demo day, and revisits booked
         # in the 30 days after it (Vimal's item 6): the seed's own bookings (their fixed IDs), so
         # a rehearsal's revisit doesn't count. The demo day is the day of Linda's demo-day visit
-        # (her fixed ID), not today, so the count holds on every day of book_window's two weeks.
+        # (her fixed ID), not today, so the count holds on every day of book_window's window.
         Check("demo.doctor's visits in the 30 days before and after the demo day",
               "SELECT count(*) FILTER (WHERE a.status = 'fulfilled' AND d < anchor) || ' and ' "
               "|| count(*) FILTER (WHERE a.status = 'booked' AND d > anchor) FROM ("

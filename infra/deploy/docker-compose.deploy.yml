@@ -270,6 +270,7 @@ services:
         VITE_FEATURE_AI_MORNING_BRIEF: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_AI_DIFFERENTIAL: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_AMBIENT_DRAFT: ${SHRI_WEB_AI:-off}
+        VITE_FEATURE_SCAN_AI: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_DEMO_SIGN_IN: ${SHRI_WEB_DEMO_SIGN_IN:-off}
         # The screens' password help (reset by email): "on" only with SHRI_DEMO=true (deploy.sh),
         # where Keycloak's mail goes to Mailpit; "off" everywhere else.
@@ -298,6 +299,9 @@ services:
         VITE_FEATURE_INLINE_DRAFTS: ${SHRI_WEB_INLINE_DRAFTS:-off}
         VITE_FEATURE_PRE_REGISTRATION: ${SHRI_WEB_PRE_REGISTRATION:-off}
         VITE_FEATURE_PORTAL_THEME: ${SHRI_WEB_PORTAL_THEME:-off}
+        VITE_FEATURE_PORTAL_DESIGN: ${SHRI_WEB_PORTAL_DESIGN:-off}
+        VITE_FEATURE_PORTAL_SHORT_MENU: ${SHRI_WEB_PORTAL_SHORT_MENU:-off}
+        VITE_FEATURE_PORTAL_MESSAGES: ${SHRI_WEB_PORTAL_MESSAGES:-off}
         VITE_FEATURE_PATIENT_VIDEO: ${SHRI_WEB_PATIENT_VIDEO:-off}
     # SHRI_BIND is 127.0.0.1 behind a shared host's Nginx (deploy.sh sets it from SHRI_PUBLIC_URL),
     # so only that host reaches us; 0.0.0.0 on a host of our own.

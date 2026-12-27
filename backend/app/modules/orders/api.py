@@ -36,16 +36,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import access as core_access
 from app.core import audit as core_audit
 from app.core.deps import CurrentUser, require, tenant_db
+from app.core.errors import ValidationFailed, field_error
 
 from . import (
     ai_answer,
+    comparison,
     order_service,
+    order_set_service,
+    orderable_search,
     partner_bridge,  # noqa: F401  (registers the lab builder and send hooks with core)
     referral_service,
     schemas,
     service,
 )
 from .order_repository import OrderRepository, OrderRow, SqlOrderRepository
+from .order_set_repository import OrderSetRepository, SqlOrderSetRepository, SqlTemplateReads
 from .partner import Partner, partner
 from .referral_repository import ReferralRepository, ReferralRow, SqlReferralRepository
 from .repository import ResultsRepository, SqlResultsRepository
@@ -67,6 +72,14 @@ def order_repository() -> OrderRepository:
     return SqlOrderRepository()
 
 
+def order_set_repository() -> OrderSetRepository:
+    return SqlOrderSetRepository()
+
+
+def template_reads() -> orderable_search.TemplateReads:
+    return SqlTemplateReads()
+
+
 def chart_check() -> service.ChartCheck:
     """Core's restricted-chart check (D37; 404 unknown patient, 403 break-glass-required)."""
     return core_access.ensure_chart_access
@@ -80,6 +93,8 @@ def audit_hook() -> AuditPatients:
 DB = Annotated[AsyncSession, Depends(tenant_db)]
 Repo = Annotated[ResultsRepository, Depends(repository)]
 Orders = Annotated[OrderRepository, Depends(order_repository)]
+OrderSets = Annotated[OrderSetRepository, Depends(order_set_repository)]
+Templates = Annotated[orderable_search.TemplateReads, Depends(template_reads)]
 Check = Annotated[service.ChartCheck, Depends(chart_check)]
 Audit = Annotated[AuditPatients, Depends(audit_hook)]
 Outbox = Annotated[Partner, Depends(partner)]
@@ -120,6 +135,30 @@ async def list_imaging_reports(
     return schemas.ImagingReportList(items=items, next_cursor=next_cursor)
 
 
+def comparison_repository() -> comparison.ComparisonRepository:
+    return comparison.SqlComparisonRepository()
+
+
+@router.get("/patients/{patientId}/results-comparison", operation_id="getResultsComparison",
+            response_model=schemas.ResultsComparison, response_model_exclude_none=True)
+async def get_results_comparison(
+    user: Annotated[CurrentUser, Depends(require("results:read"))],
+    patient_id: PatientId, db: DB, check: Check,
+    grid: Annotated[comparison.ComparisonRepository, Depends(comparison_repository)],
+    groups: Annotated[str | None, Query(max_length=60,
+                                        pattern=r"^[a-z-]+(,[a-z-]+){0,3}$")] = None,
+    columns: Annotated[int, Query(ge=1, le=12)] = 6, before: Cursor = None,
+) -> schemas.ResultsComparison:
+    chosen = None
+    if groups is not None:
+        names = groups.split(",")
+        if len(set(names)) != len(names) or not set(names) <= set(comparison.GROUPS):
+            raise ValidationFailed(errors=[field_error("query", "/groups", "not-allowed-value")])
+        chosen = [g for g in comparison.GROUPS if g in names]
+    return await service.results_comparison(db, grid, check, user, patient_id, groups=chosen,
+                                            columns=columns, before=before)
+
+
 # --------------------------------------------------------------------------- the compendium
 @router.get("/lab-compendium", operation_id="listOrderableTests",
             response_model=schemas.OrderableTestList, response_model_exclude_none=True)
@@ -131,6 +170,38 @@ async def list_orderable_tests(
 ) -> schemas.OrderableTestList:
     return await order_service.list_tests(db, orders, query=q, category=category, limit=limit,
                                           cursor=cursor)
+
+
+@router.get("/order-sets", operation_id="listOrderSets", response_model=schemas.OrderSetList,
+            response_model_exclude_none=True)
+async def list_order_sets(
+    user: Annotated[CurrentUser, Depends(require("order-sets:read"))], db: DB, sets: OrderSets,
+    limit: Limit = 25, cursor: Cursor = None,
+    q: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+) -> schemas.OrderSetList:
+    return await order_set_service.list_sets(db, sets, user, query=q, limit=limit,
+                                             cursor=cursor)
+
+
+@router.get("/orderables", operation_id="searchOrderables",
+            response_model=schemas.OrderableList, response_model_exclude_none=True)
+async def search_orderables(
+    user: Annotated[CurrentUser, Depends(require("lab-compendium:read"))], db: DB,
+    orders: Orders, sets: OrderSets, templates: Templates,
+    q: Annotated[str, Query(min_length=1, max_length=100)],
+    limit: Limit = 25, cursor: Cursor = None, kind: schemas.OrderableKind | None = None,
+) -> schemas.OrderableList:
+    return await orderable_search.search(db, orders, sets, templates, user, query=q, kind=kind,
+                                         limit=limit, cursor=cursor)
+
+
+@router.get("/order-sets/{orderSetId}", operation_id="getOrderSet",
+            response_model=schemas.OrderSet, response_model_exclude_none=True)
+async def get_order_set(
+    user: Annotated[CurrentUser, Depends(require("order-sets:read"))],
+    order_set_id: Annotated[UUID, Path(alias="orderSetId")], db: DB, sets: OrderSets,
+) -> schemas.OrderSet:
+    return await order_set_service.get_set(db, sets, user, order_set_id)
 
 
 # ----------------------------------------------------------------------------------- orders

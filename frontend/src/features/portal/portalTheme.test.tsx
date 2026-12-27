@@ -4,12 +4,12 @@ import { ToastProvider } from '../../design-system'
 import { createHttpPortalApi } from './api/httpPortalApi'
 import { createMockPortalApi } from './api/mockPortalApi'
 import type { PortalApi } from './api/portalApi'
-import { PORTAL_THEME_CLASSES, portalThemeOn } from './features'
+import { PORTAL_THEME_CLASSES, portalDesignOn } from './features'
 import { PortalApp, resetAutoSignInForTests } from './PortalApp'
 import { fakePortalServer } from './test/fakePortalServer'
 import themeCss from './portalTheme.css?raw'
 
-// Stage 5 (#635): the "Accent header" theme sits behind VITE_FEATURE_PORTAL_THEME, off by default,
+// Stage 5 (#635): the "Accent header" theme sits behind VITE_FEATURE_PORTAL_DESIGN, off by default,
 // and only on <html> while the portal is mounted. Synthetic data only.
 
 function mount() {
@@ -29,9 +29,9 @@ afterEach(() => {
 
 describe('patient portal theme (Stage 5)', () => {
   it('is off unless the flag says on', () => {
-    expect(portalThemeOn({})).toBe(false)
-    expect(portalThemeOn({ VITE_FEATURE_PORTAL_THEME: 'true' })).toBe(false)
-    expect(portalThemeOn({ VITE_FEATURE_PORTAL_THEME: 'on' })).toBe(true)
+    expect(portalDesignOn({})).toBe(false)
+    expect(portalDesignOn({ VITE_FEATURE_PORTAL_DESIGN: 'true' })).toBe(false)
+    expect(portalDesignOn({ VITE_FEATURE_PORTAL_DESIGN: 'on' })).toBe(true)
   })
 
   it('leaves <html> alone with the flag off', () => {
@@ -41,7 +41,7 @@ describe('patient portal theme (Stage 5)', () => {
   })
 
   it('themes the portal while it is mounted, and only then', () => {
-    vi.stubEnv('VITE_FEATURE_PORTAL_THEME', 'on')
+    vi.stubEnv('VITE_FEATURE_PORTAL_DESIGN', 'on')
     const { unmount } = mount()
     expect(themed()).toBe(true)
     unmount()

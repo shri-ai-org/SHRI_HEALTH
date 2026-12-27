@@ -10,6 +10,11 @@ infra/deploy/nginx/shri.conf.template). Core's own log lines name only the path,
 The DICOMweb proxy's paths (D132) carry study, series and instance UIDs after `/dicomweb/`,
 which can encode dates (D13): every logged path, here, in core's own log lines
 (`loggable_path`) and in nginx, ends at `/dicomweb/…`.
+
+The public pre-registration form's path carries the practice's link code
+(`/portal/practices/{practiceLinkId}/pre-registrations`, D96), which opens the form to anyone
+holding it: every logged path, here, in core's lines and in nginx, shows `/portal/practices/…`
+in its place.
 """
 
 import logging
@@ -24,11 +29,14 @@ ACCESS_LOGGER = "uvicorn.access"
 QUERY = re.compile(r"\?.*$", re.DOTALL)
 # Everything after a "/dicomweb/" segment (D132): never logged.
 DICOMWEB = re.compile(r"(/dicomweb)/[^?]*")
+# The practice's pre-registration link code (D96): never logged.
+PRACTICE_LINK = re.compile(r"(/portal/practices)/[^/?]+")
 
 
 def loggable_path(path: str) -> str:
-    """The path as core logs it: no query, no DICOMweb UIDs."""
-    return DICOMWEB.sub(r"\1/…", QUERY.sub("?…", path, count=1), count=1)
+    """The path as core logs it: no query, no DICOMweb UIDs, no pre-registration link code."""
+    path = DICOMWEB.sub(r"\1/…", QUERY.sub("?…", path, count=1), count=1)
+    return PRACTICE_LINK.sub(r"\1/…", path, count=1)
 
 
 class DropSecretQueries(logging.Filter):

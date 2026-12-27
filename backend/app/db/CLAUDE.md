@@ -934,7 +934,7 @@ stays, as the test's only allowed overlap.
 | 30 | `C_PAYOR` (demo) | coverage payor | main (demo layer) |
 | 31 | `C_MEMBER` (demo) | coverage member ID | main (demo layer) |
 | 32 | `C_GROUP` (demo) | coverage group class | main (demo layer) |
-| 33 | `APPOINTMENT` (demo) | demo-day appointment (`n` = the patient); its copies on the 13 days after (`n` = YYYYMMDD * 100 + the patient, `demo.book_window`) | main (demo layer) |
+| 33 | `APPOINTMENT` (demo) | demo-day appointment (`n` = the patient); its copies on the 13 working days after, no weekend, 25 Dec or 1 Jan (`n` = YYYYMMDD * 100 + the patient, `demo.book_window`) | main (demo layer) |
 | 34 | `A_PATIENT` (demo) | its patient participant | main (demo layer) |
 | 35 | `A_PROVIDER` (demo) | its provider participant | main (demo layer) |
 | 36 | `P_PHARMACY` (demo) | patient's preferred pharmacy | main (demo layer) |
@@ -1005,7 +1005,9 @@ The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
 (orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
 the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind.
-Gerald (n 20) also gets an ambulatory visit under observation, in progress on the demo day
+Gerald (n 20) also gets an overnight observation stay (class `AMB`, as the encounters contract
+allows; its reason and a text-only type say "observation stay, overnight"), admitted at 19:40 the
+evening before the reset's day in San Jose and in progress on the demo day
 (`seed/stroke_stay.py`, #635 W8 flowsheet; no appointment, so no schedule count changes): a "Neuro checks" order every 30
 minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one acknowledged
 `nihss-rise` warning. Its times are set through private, seed-only variants that take the time:

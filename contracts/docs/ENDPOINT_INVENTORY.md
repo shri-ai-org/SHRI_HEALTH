@@ -382,10 +382,13 @@ Written 2026-12-11 (`imaging.yaml`, tag `imaging`). OHIF v3 under `/clinician/vi
 | 202 | GET | `/reports/ar-aging` | A | C | `billing-reports:read` | pr | – | | | FR-RCM-03 | B6 | |
 | 203 | GET | `/reports/charges-payments` | A | C | `billing-reports:read` | pr | – | | | FR-RCM-03 | B6 | |
 | 204 | GET | `/documents` | A | Cl+F | `documents:read` | pr | – | | | §3.9 | B3 | |
-| 205 | GET | `/patients/{patientId}/documents` | A | Cl+F | `documents:read` | pr | – | | | §3.9 | B3 | |
+| 205 | GET | `/patients/{patientId}/documents` | A | Cl+F | `documents:read` | pr | – | | | §3.9, #635 W11 | #635 | **Written** 2026-12-26 (#635 W11, Anand) (`listPatientDocuments`): the Media tab; filters `category`, `encounterId`, `dateFrom`, `dateTo`; newest `documentDate` first; superseded and entered-in-error left out; chart rules (D37, D138) |
 | 206 | POST | `/documents` | A | Cl+F | `documents:create` | pw | S | | | §3.9 | B3 | |
 | 207 | GET | `/documents/{documentId}` | A | Cl+F | `documents:read` | pr | – | | | §3.9 | B3 | Single GET implied by CAT |
 | 208 | PATCH | `/documents/{documentId}` | A | Cl+F | `documents:update` | pw | – | ✓ | | §3.9 | B3 | |
+| 403 | POST | `/patients/{patientId}/cover-sheets` | A | Ad+F | `documents:create` | pw | S | | | §3.9, #635 W11 | #635 | **New** (W11, Anand, 2026-12-26) (`createCoverSheet`): a scan cover sheet with a typed short code (8 characters, check character, unique per clinic, never reused, 30 days, files once) and its printable PDF (file purpose `cover-sheet`); the server never decodes a barcode (provisional, Vimal to confirm) |
+| 404 | POST | `/cover-sheets/lookup` | A | Ad | `documents:create` | pr | – | | | §3.9, #635 W11 | #635 | **New** (W11) (`lookUpCoverSheet`): the sheet and its patient's summary from the typed code, in the body, never the URL; used and expired sheets returned with their status |
+| 405 | POST | `/cover-sheets/{coverSheetId}/file` | A | Cl+F | `documents:create` | pw | S | | | §3.9, #635 W11 | #635 | **New** (W11) (`fileCoverSheetScan`): files an uploaded scan (purpose `document`) as a document of the sheet's patient, visit and order; a sheet files once |
 | 209 | POST | `/faxes` | A | Ad+F | `faxes:create` | ex | R | | | §3.9 | B3 | Reaches a partner |
 | 210 | GET | `/fax-inbox` | A | Ad+F | `fax-inbox:read` | pr | – | | | §3.9 | B3 | |
 | 211 | POST | `/fax-inbox/{faxId}/file` | A | Ad+F | `fax-inbox:file` | pw | – | | | §3.9 | B3 | |
