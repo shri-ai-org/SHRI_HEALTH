@@ -17723,7 +17723,7 @@ paths:
                   priority: stat
                   assignee:
                     type: role
-                    id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+                    code: RN
       responses:
         '201':
           description: The nurse communication.
@@ -17756,6 +17756,7 @@ paths:
                     assignee:
                       type: role
                       id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+                      code: RN
                     status: active
                     orderedAt: '2026-12-18T17:12:00Z'
                     orderedBy:
@@ -17779,7 +17780,7 @@ paths:
           description: 409. `patient-merged` (the patient was merged into another record); `invalid-state-transition` (the encounter is closed or entered in error); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (a role other than RN or MA, or an assignee who can't complete it at the visit's facility; field code `invalid-reference`); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+          description: 422. `validation-failed` (a body field is invalid, including both or neither of `id` and `code` on a role, or `code` on a user); `business-rule-violation` (a role other than RN or MA, or an assignee who can't complete it at the visit's facility; field code `invalid-reference`); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -46562,13 +46563,12 @@ components:
           $ref: '#/components/schemas/Cursor'
           description: Cursor for the next page. Absent on the last page.
           x-phi: none
-    InboxAssigneeInput:
-      description: 'Who should have the item: a user or a role. The server checks that the assignee works at the item''s facility and may see the item (BATCH3_PLAN §5); otherwise `422`.'
+    NurseCommunicationAssigneeInput:
+      description: 'Who should have the instruction: a user, or the RN or MA role. A user is named by `id`. A role is named by its `code`, or by its `id`; give exactly one of the two (a screen has no role IDs: they differ on every database). The server checks that the assignee works at the visit''s facility and can complete it; otherwise `422`.'
       type: object
       additionalProperties: false
       required:
         - type
-        - id
       properties:
         type:
           type: string
@@ -46579,8 +46579,15 @@ components:
           x-phi: none
         id:
           $ref: '#/components/schemas/Id'
-          description: User or role ID.
+          description: User ID, or role ID.
           x-phi: internal-id
+        code:
+          type: string
+          enum:
+            - RN
+            - MA
+          description: 'Role code, for `type: role` only.'
+          x-phi: none
     NurseCommunicationCreate:
       description: A new nurse communication (D135).
       type: object
@@ -46611,13 +46618,38 @@ components:
           x-phi: clinical
           default: routine
         assignee:
-          $ref: '#/components/schemas/InboxAssigneeInput'
+          $ref: '#/components/schemas/NurseCommunicationAssigneeInput'
           description: The RN or MA role, or one user who may complete it at the visit's facility.
           x-phi: internal-id
         dueAt:
           $ref: '#/components/schemas/Timestamp'
           description: When it is due.
           x-phi: clinical
+    NurseCommunicationAssignee:
+      description: 'Who has the instruction: a user or a role. A role assignee carries its `code`, so a screen can name it.'
+      type: object
+      required:
+        - type
+        - id
+      properties:
+        type:
+          type: string
+          enum:
+            - user
+            - role
+          description: '`user` or `role`.'
+          x-phi: none
+        id:
+          $ref: '#/components/schemas/Id'
+          description: User ID or role ID.
+          x-phi: internal-id
+        code:
+          type: string
+          enum:
+            - RN
+            - MA
+          description: The role's code, set by the server when `type` is `role`.
+          x-phi: none
     NurseCommunicationStatus:
       description: A nurse communication's state (FHIR request status).
       type: string
@@ -46662,7 +46694,7 @@ components:
           $ref: '#/components/schemas/OrderPriority'
           x-phi: clinical
         assignee:
-          $ref: '#/components/schemas/InboxAssigneeInput'
+          $ref: '#/components/schemas/NurseCommunicationAssignee'
           description: Who has it.
           x-phi: internal-id
         dueAt:
@@ -54089,6 +54121,25 @@ components:
             $ref: '#/components/schemas/InboxTypeCount'
           description: Counts per kind; kinds with no items are left out.
           x-phi: none
+    InboxAssigneeInput:
+      description: 'Who should have the item: a user or a role. The server checks that the assignee works at the item''s facility and may see the item (BATCH3_PLAN §5); otherwise `422`.'
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - id
+      properties:
+        type:
+          type: string
+          enum:
+            - user
+            - role
+          description: '`user` or `role`.'
+          x-phi: none
+        id:
+          $ref: '#/components/schemas/Id'
+          description: User or role ID.
+          x-phi: internal-id
     InboxItemPatch:
       description: Fields to change (JSON merge patch, with `If-Match`). `status` takes only `open`, `in-progress` and `on-hold`; completing and cancelling are actions. To take an item from a queue, set `assignee` to yourself.
       type: object
