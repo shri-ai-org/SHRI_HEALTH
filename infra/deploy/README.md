@@ -32,6 +32,7 @@ The development stack (`infra/compose/docker-compose.yml`) with the overlay `doc
 | The new patient portal design (#635 Stage 5) | Three portal build switches: `VITE_FEATURE_PORTAL_DESIGN` is `on` only with `SHRI_DEMO=true`; `VITE_FEATURE_PORTAL_SHORT_MENU` is `off` everywhere; `VITE_FEATURE_PORTAL_MESSAGES` follows `SHRI_PORTAL_MESSAGES` (`true` or `false`, default `false`, `true` only with `SHRI_DEMO=true`). The older `VITE_FEATURE_PORTAL_THEME` stays `off` until the portal reads the new switches |
 | The patient's video visit page (#635 Stage 4) | `VITE_FEATURE_PATIENT_VIDEO` (patient portal) is built `on` only with `SHRI_VIDEO=true` (`deploy.sh`, W1), `off` everywhere else |
 | Draft with AI on the visit page (#742) | `VITE_FEATURE_AMBIENT_DRAFT` (doctors' portal) is built `on` only with `SHRI_DEMO_AI_SCREENS=true`, which needs `SHRI_DEMO=true` (`deploy.sh`, like the other AI screens), `off` everywhere else. Synthetic data only (D12, Q36); the clinic's AI switch still applies |
+| The scan page's AI findings (#832) | `VITE_FEATURE_SCAN_AI` (doctors' portal) is built `on` only with `SHRI_DEMO_AI_SCREENS=true`, which needs `SHRI_DEMO=true` (`deploy.sh`, like the other AI screens), `off` everywhere else. Synthetic data only (D12) |
 
 ## Host setup (once)
 

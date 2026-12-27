@@ -270,6 +270,7 @@ services:
         VITE_FEATURE_AI_MORNING_BRIEF: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_AI_DIFFERENTIAL: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_AMBIENT_DRAFT: ${SHRI_WEB_AI:-off}
+        VITE_FEATURE_SCAN_AI: ${SHRI_WEB_AI:-off}
         VITE_FEATURE_DEMO_SIGN_IN: ${SHRI_WEB_DEMO_SIGN_IN:-off}
         # The screens' password help (reset by email): "on" only with SHRI_DEMO=true (deploy.sh),
         # where Keycloak's mail goes to Mailpit; "off" everywhere else.
