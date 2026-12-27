@@ -145,3 +145,10 @@ def test_each_kind_is_read_with_its_own_permission() -> None:
     assert "result-review" not in service.readable_kinds(_user(FD, "ADM"))
     assert service.readable_kinds(_user(FD, "DSP")) == []
     assert set(service.COMPLETED_BY_ACTION) <= set(service.KIND_PERMISSION)
+
+
+def test_a_nurse_instruction_is_read_by_the_nurse_and_never_by_the_front_desk() -> None:
+    """D135: nurse-communications:read decides it; its own action completes it (#842)."""
+    assert "nurse-communication" in service.readable_kinds(_user(RN, "RN"))
+    assert "nurse-communication" not in service.readable_kinds(_user(FD, "FD"))
+    assert service.COMPLETED_BY_ACTION["nurse-communication"] == "completing the nurse instruction"

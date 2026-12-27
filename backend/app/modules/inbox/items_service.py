@@ -96,6 +96,7 @@ KIND_PERMISSION: dict[str, str] = {
     "fax-indexing": "fax-inbox:read", "document-review": "documents:read",
     "claim-rejection": "claims:read", "eligibility": "eligibility-checks:read",
     "break-glass-review": "audit-events:read", "rooming": "encounters:read",
+    "nurse-communication": "nurse-communications:read",  # D135, #640 W3 (#842)
 }
 #: Kinds that their own action completes (Q4), and that action, for the 422's detail.
 COMPLETED_BY_ACTION: dict[str, str] = {
@@ -104,6 +105,7 @@ COMPLETED_BY_ACTION: dict[str, str] = {
     "result-review": "acknowledging the result",
     "refill-request": "responding to the refill request",
     "unmatched-result": "matching or rejecting the result",
+    "nurse-communication": "completing the nurse instruction",  # completeNurseCommunication
 }
 CANCELLABLE = frozenset({"message", "task", PATIENT_MESSAGE})
 HANDED_BACK = frozenset({"message", "task"})

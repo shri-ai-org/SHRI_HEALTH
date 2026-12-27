@@ -262,6 +262,20 @@ def test_a_kind_the_user_may_not_read_is_not_found(client: Any, inbox: Clinic) -
     assert client("adm").get(INBOX, params={"view": "facility"}).json()["items"] == []
 
 
+def test_a_nurse_instruction_shows_to_the_nurse_and_not_to_the_front_desk(
+        client: Any, inbox: Clinic) -> None:
+    """D135 (#842): a nurse communication order's item, read with nurse-communications:read."""
+    c = inbox
+    item = work_item(c, item_type="nurse-communication", title="Nurse instruction",
+                     assigned_role_id=c.roles["RN"], patient_id=c.practice.patients["kaia"])
+    shown = _get(client, "rn", str(item))
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["itemType"] == "nurse-communication"
+    assert str(item) in {i["id"] for i in client("rn").get(
+        INBOX, params={"view": "queue"}).json()["items"]}
+    assert _get(client, "fd", str(item)).status_code == 404  # FD lacks nurse-communications:read
+
+
 # ------------------------------------------------------------------------ restricted charts
 def test_a_restricted_chart_is_masked_and_its_filter_refused(client: Any, inbox: Clinic) -> None:
     c = inbox
@@ -403,7 +417,7 @@ def test_the_assignee_completes_a_task(client: Any, inbox: Clinic) -> None:
 
 def test_kinds_completed_by_their_action_are_refused(client: Any, inbox: Clinic) -> None:
     c = inbox
-    for kind in ("cosign", "result-review", "unsigned-note"):
+    for kind in ("cosign", "result-review", "unsigned-note", "nurse-communication"):
         item = work_item(c, item_type=kind, title="Work to do", assigned_user_id=c.id("md"),
                          patient_id=c.practice.patients["kaia"])
         refused = client("md").post(f"{INBOX}/{item}/complete")
