@@ -258,6 +258,15 @@ load_env() {
         false) export SHRI_API_DEMO_SIGN_IN=false SHRI_WEB_DEMO_SIGN_IN=off ;;
         *) die "SHRI_DEMO_SIGN_IN is true or false" ;;
     esac
+    # The portal's secure messages page (#475, #635 Stage 5): settable, off by default, and only
+    # with SHRI_DEMO=true, as the new portal design it sits in (D130).
+    case "${SHRI_PORTAL_MESSAGES:-false}" in
+        true) [ "${SHRI_DEMO:-false}" = true ] \
+                  || die "SHRI_PORTAL_MESSAGES=true needs SHRI_DEMO=true (the new portal design is demo-only, D130)"
+              export SHRI_WEB_PORTAL_MESSAGES=on ;;
+        false) export SHRI_WEB_PORTAL_MESSAGES=off ;;
+        *) die "SHRI_PORTAL_MESSAGES is true or false" ;;
+    esac
     # Mailpit, the demo mail catcher (its compose profile, switched on here only), and the screens'
     # password help that relies on it: demo hosts only, never production. The profile is
     # deploy.sh's alone, so a settings file or shell can't switch it on behind these checks.
@@ -298,7 +307,8 @@ load_env() {
     # The demo's screen flags (lab orders, the portal's refill requests, history search in the
     # search bar, the server's to-do notes, Administration > AI features, "Prepare today's note"
     # on the consultation, the visit workspace with the stroke flowsheet panel, #635 W17, and the
-    # MA's stroke flowsheet at rooming, #682): built
+    # MA's stroke flowsheet at rooming, #682; the new portal design, #635 Stage 5, with its short
+    # menu always off and SHRI_WEB_PORTAL_THEME kept off until the portal reads the new switches): built
     # "on" only with SHRI_DEMO=true (D130), "off" everywhere else.
     # Set here, never in the settings file.
     if [ "${SHRI_DEMO:-false}" = true ]; then
@@ -313,7 +323,8 @@ load_env() {
                SHRI_WEB_PROCEDURE_NOTE=on \
                SHRI_WEB_INLINE_DRAFTS=on \
                SHRI_WEB_PRE_REGISTRATION=on \
-               SHRI_WEB_PORTAL_THEME=off  # on once the portal's message routes land (#475)
+               SHRI_WEB_PORTAL_THEME=off \
+               SHRI_WEB_PORTAL_DESIGN=on SHRI_WEB_PORTAL_SHORT_MENU=off
     else
         export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
                SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off \
@@ -326,7 +337,8 @@ load_env() {
                SHRI_WEB_PROCEDURE_NOTE=off \
                SHRI_WEB_INLINE_DRAFTS=off \
                SHRI_WEB_PRE_REGISTRATION=off \
-               SHRI_WEB_PORTAL_THEME=off
+               SHRI_WEB_PORTAL_THEME=off \
+               SHRI_WEB_PORTAL_DESIGN=off SHRI_WEB_PORTAL_SHORT_MENU=off
     fi
     # The patient's video visit page (#635 Stage 4): built "on" only with SHRI_VIDEO=true (the
     # Jitsi and TURN stack, W1, D134), "off" everywhere else.
