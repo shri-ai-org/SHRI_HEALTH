@@ -284,3 +284,39 @@ class Orderable(Out):
 class OrderableList(Out):
     items: list[Orderable]
     next_cursor: str | None = None
+
+
+# ---------------------------------------------------------------- order batches (D135, W2)
+OrderBatchStatus = Literal["draft", "signed", "entered-in-error"]
+
+
+class StaffRef(Out):
+    """A staff user, for display (inbox.yaml StaffRef: the user's ID, never a practitioner's)."""
+    id: UUID
+    display_name: str = Field(max_length=200)
+
+
+class OrderSetApplyItem(Closed):
+    item_id: UUID
+    priority: OrderPriority | None = None
+    reason: Note | None = None
+    duplicate_override_reason: Note | None = None
+
+
+class OrderSetApply(Closed):
+    patient_id: UUID
+    encounter_id: UUID
+    items: Annotated[list[OrderSetApplyItem], Field(min_length=1, max_length=50)]
+
+
+class OrderBatch(Out):
+    id: UUID
+    order_set_id: UUID
+    patient_id: UUID
+    encounter_id: UUID
+    status: OrderBatchStatus
+    orders: Annotated[list[Order], Field(max_length=50)]
+    created_at: datetime
+    created_by: StaffRef
+    signed_at: datetime | None = None
+    signed_by: StaffRef | None = None
