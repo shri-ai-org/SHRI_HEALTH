@@ -1000,6 +1000,10 @@ stays, as the test's only allowed overlap.
 | 100 | `NURSE_CHECK` (cohort) | a walk-in nurse check written on its own (`n` = the patient: Harold Foster's, 146/92, a week before the demo day) | #694 |
 | 101 | `PRE_REGISTRATION_KEY` (pre_registration) | a seeded pre-registration request's Idempotency-Key (`n` = the request; the request's own ID is `admin.submit_pre_registration()`'s) | the demo pre-registration queue |
 | 102 | `RETENTION_SETTING` (pre_registration) | the demo clinic's `demo.pre_registration_retention_days` setting, the 7-day purge's switch (`n` = 1; 0054) | the demo pre-registration purge |
+| 103 | `CASE_ANALYSIS` (cases) | the finished analysis of a case's precomputed result (`n` = case * 10 + the result) | Lorraine's stored bleed analysis (#845) |
+| 104 | `CASE_OPERATION` (cases) | that analysis's succeeded operation (`n` as the analysis's) | Lorraine's stored bleed analysis (#845) |
+| 105 | `ORDER_SET` (demo) | the clinic's order sets (D135; `n` 1 pre-procedure radiology, 2 post-procedure, 3 stroke admission) | the demo order sets |
+| 106 | `ORDER_SET_ITEM` (demo) | an order set's item (`n` = the set * 10 + the item) | the demo order sets |
 
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
