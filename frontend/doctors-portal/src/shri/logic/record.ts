@@ -20,11 +20,12 @@ import { usePatientProblems } from '../../../shri-health/history'
 import { usePatientImagingReports, usePatientLabResults } from '../../../shri-health/results'
 import { useActiveMedicationCount } from '../../../shri-health/medications'
 import { formatTime as clinicTime } from '../../../shri-health/format'
+import { mediaTabOn } from '../../../shri-health/media'
 
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 const US_DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
-export type RecordSection = 'record' | 'condition' | 'history' | 'results' | 'reports' | 'notes' | 'prescriptions' | 'appointments'
+export type RecordSection = 'record' | 'condition' | 'history' | 'results' | 'reports' | 'notes' | 'prescriptions' | 'appointments' | 'media'
 
 /** `label` titles a tile; `short` names the tab. Seven tabs; the row scrolls sideways where they do not fit. */
 export const SECTION_META: Record<RecordSection, { label: string; short: string; path: string; screenId: string }> = {
@@ -36,13 +37,15 @@ export const SECTION_META: Record<RecordSection, { label: string; short: string;
   notes: { label: 'Consultation notes', short: 'Consultation notes', path: 'notes', screenId: 'S-06-14' },
   prescriptions: { label: 'Prescriptions', short: 'Prescriptions', path: 'prescriptions', screenId: 'S-06-16' },
   appointments: { label: 'Appointments', short: 'Appointments', path: 'appointments', screenId: 'S-06-17' },
+  media: { label: 'Documents and media', short: 'Media', path: 'media', screenId: 'S-06-22' },
 }
 
 // SHRI_HEALTH: the History tab (gap 86) reads the API only, so it isn't in the sample screens. With
 // the API, Test results (S-06-13) and Imaging reports (S-06-12) read listLabResults and
 // listImagingReports (shri-health/results.ts).
+// The Media tab (S-06-22, #635 W11) only with the API and VITE_FEATURE_MEDIA_TAB=on.
 export const SECTION_ORDER: RecordSection[] = REAL_API
-  ? ['record', 'condition', 'history', 'results', 'reports', 'notes', 'prescriptions', 'appointments']
+  ? ['record', 'condition', 'history', 'results', 'reports', 'notes', 'prescriptions', 'appointments', ...(mediaTabOn() ? (['media'] as const) : [])]
   : ['record', 'condition', 'results', 'reports', 'notes', 'prescriptions', 'appointments']
 
 /** A condition's status in this build's tones — stable is the quiet one, the clinical hues for the rest (`STATUS_TONE`). */
@@ -102,6 +105,8 @@ export function useSectionCounts(p: Patient): Record<Exclude<RecordSection, 'rec
     notes: pastNotesFor(p.id).length + voice.length + session.length,
     prescriptions: REAL_API ? medicines : activeMedicines(p.id).length,
     appointments: appointmentsOf(book, p.id).length,
+    // No count on the Media tab: it would read the document list on every record page.
+    media: undefined,
   }
 }
 

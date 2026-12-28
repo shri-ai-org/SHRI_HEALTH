@@ -1,0 +1,97 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { ApiError } from '../../src/api/client'
+import type { CoverSheet } from '../../src/api/generated/model'
+
+const docs = vi.hoisted(() => ({ listPatientDocuments: vi.fn(), lookUpCoverSheet: vi.fn(), createCoverSheet: vi.fn(), fileCoverSheetScan: vi.fn() }))
+const upload = vi.hoisted(() => ({ uploadFileFor: vi.fn() }))
+vi.mock('../../src/api/generated/endpoints/documents/documents', () => docs)
+vi.mock('../../src/features/patients/insurance/cardPhotos', () => upload)
+
+import { codeProblem, fileScan, findCoverSheet, loadPatientDocuments, makeCoverSheet, mediaTabOn, normalizeCode, printedCode, scanFileProblem, sheetProblem } from './media'
+
+const problem = (status: number, code: string) => new ApiError({ type: 'about:blank', title: code, status, code } as never, new Headers())
+
+const SHEET: CoverSheet = {
+  id: 'cs1',
+  code: 'K7PM4XR7',
+  status: 'active',
+  patient: { id: 'p1', name: { given: ['Test'], family: 'Patient' }, mrn: 'SH-000001', restricted: false },
+  fileId: 'f-pdf',
+  expiresAt: '2027-01-27T08:00:00Z',
+  createdBy: 'u1',
+  createdAt: '2026-12-28T08:00:00Z',
+}
+
+afterEach(() => vi.clearAllMocks())
+
+describe('media tab', () => {
+  it('is off unless the build turns it on', () => {
+    expect(mediaTabOn({})).toBe(false)
+    expect(mediaTabOn({ VITE_FEATURE_MEDIA_TAB: 'on' })).toBe(true)
+  })
+
+  it('reads every page, and says "denied" on 403', async () => {
+    docs.listPatientDocuments
+      .mockResolvedValueOnce({ status: 200, data: { items: [{ id: 'd1' }], nextCursor: 'c2' } })
+      .mockResolvedValueOnce({ status: 200, data: { items: [{ id: 'd2' }] } })
+    expect(await loadPatientDocuments('p1')).toEqual({ denied: false, items: [{ id: 'd1' }, { id: 'd2' }], more: false })
+    expect(docs.listPatientDocuments).toHaveBeenLastCalledWith('p1', { limit: 100, cursor: 'c2' })
+    docs.listPatientDocuments.mockRejectedValueOnce(problem(403, 'permission-denied'))
+    expect(await loadPatientDocuments('p1')).toEqual({ denied: true })
+  })
+
+  it('makes a cover sheet with the category and one Idempotency-Key', async () => {
+    docs.createCoverSheet.mockResolvedValueOnce({ status: 201, data: SHEET })
+    await makeCoverSheet('p1', 'lab-report', 'k1')
+    expect(docs.createCoverSheet).toHaveBeenCalledWith('p1', { category: 'lab-report' }, { 'Idempotency-Key': 'k1' })
+  })
+})
+
+describe('cover sheet codes', () => {
+  it('normalizes, prints and checks the code before any look-up', () => {
+    expect(normalizeCode(' k7pm-4xr7 ')).toBe('K7PM4XR7')
+    expect(printedCode('k7pm4xr7')).toBe('K7PM-4XR7')
+    expect(codeProblem('k7pm-4xr7')).toBeNull()
+    expect(codeProblem('')).toMatch(/Type the code/)
+    expect(codeProblem('K7PM-4XR0')).toMatch(/no 0, 1/)
+    expect(codeProblem('K7PM4XR')).toMatch(/8 letters/)
+  })
+
+  it('sends the code in the body and says each refusal in words', async () => {
+    docs.lookUpCoverSheet.mockResolvedValueOnce({ status: 200, data: SHEET })
+    expect(await findCoverSheet('k7pm-4xr7')).toEqual({ ok: true, sheet: SHEET })
+    expect(docs.lookUpCoverSheet).toHaveBeenCalledWith({ code: 'K7PM4XR7' })
+    docs.lookUpCoverSheet.mockRejectedValueOnce(problem(422, 'validation-failed'))
+    expect(await findCoverSheet('K7PM4XR8')).toEqual({ ok: false, message: expect.stringMatching(/One character/) })
+    docs.lookUpCoverSheet.mockRejectedValueOnce(problem(404, 'not-found'))
+    expect(await findCoverSheet('K7PM4XR8')).toEqual({ ok: false, message: expect.stringMatching(/No cover sheet/) })
+  })
+
+  it('files only an active sheet for this chart', () => {
+    expect(sheetProblem(SHEET, 'p1')).toBeNull()
+    expect(sheetProblem({ ...SHEET, status: 'used' }, 'p1')).toMatch(/Already filed/)
+    expect(sheetProblem({ ...SHEET, status: 'expired' }, 'p1')).toMatch(/Expired/)
+    expect(sheetProblem(SHEET, 'p2')).toMatch(/another patient/)
+  })
+
+  it('accepts PDFs and photos up to 25 MB', () => {
+    expect(scanFileProblem(new File(['x'], 'a.pdf', { type: 'application/pdf' }))).toBeNull()
+    expect(scanFileProblem(new File(['x'], 'a.txt', { type: 'text/plain' }))).toMatch(/PDF, JPEG/)
+    expect(scanFileProblem(new File([], 'a.pdf', { type: 'application/pdf' }))).toMatch(/empty/)
+  })
+})
+
+describe('filing a scan', () => {
+  it('uploads as a document, then files it, trying again while the file is checked', async () => {
+    upload.uploadFileFor.mockResolvedValueOnce('f-scan')
+    docs.fileCoverSheetScan.mockRejectedValueOnce(problem(422, 'file-not-ready')).mockResolvedValueOnce({ status: 201, data: { id: 'd9', title: 'Outside labs' } })
+    const onStage = vi.fn()
+    const file = new File(['x'], 'scan.pdf', { type: 'application/pdf' })
+    const doc = await fileScan(SHEET, file, { title: 'Outside labs', documentDate: '' }, 'k2', { waits: [0], onStage })
+    expect(doc.id).toBe('d9')
+    expect(upload.uploadFileFor).toHaveBeenCalledWith('document', file, onStage)
+    expect(docs.fileCoverSheetScan).toHaveBeenCalledTimes(2)
+    expect(docs.fileCoverSheetScan).toHaveBeenLastCalledWith('cs1', { fileId: 'f-scan', title: 'Outside labs' }, { 'Idempotency-Key': 'k2' })
+  })
+})

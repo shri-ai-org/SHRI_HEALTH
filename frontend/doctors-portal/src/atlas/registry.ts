@@ -412,6 +412,26 @@ export const SCREENS: ScreenSpec[] = [
     permission: 'op.encounter.read',
   },
   {
+    // SHRI_HEALTH: the patient's documents and media, scan cover sheets and filing a scan by its code
+    // (#635 W11). Routed only with the API and VITE_FEATURE_MEDIA_TAB=on (ShriApp, record tabs).
+    id: 'S-06-22',
+    module: 'M-06',
+    name: 'Media',
+    route: '/patient/:id/media',
+    archetype: 'ARC-02',
+    tier: 'T2',
+    personas: ['P-04', 'P-05'],
+    ai: [],
+    zones: SHELL_PATIENT,
+    density: 'compact',
+    nightDefault: false,
+    z7b: 'GP-17',
+    patientScoped: true,
+    oneLiner: 'Scanned and uploaded documents; print a cover sheet and file a scan by its code.',
+    navSection: null,
+    permission: 'op.encounter.read',
+  },
+  {
     // SHRI_HEALTH: patients' refill requests from the portal (#415's API; Thulasi on #85, 19 Nov).
     // Routed and on the rail only with the API and VITE_FEATURE_REFILL_REQUESTS=on (ShriApp, NavRail).
     id: 'S-06-21',
