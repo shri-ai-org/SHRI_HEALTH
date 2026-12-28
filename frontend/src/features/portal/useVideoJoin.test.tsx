@@ -25,15 +25,13 @@ describe('useVideoJoin (#635 Stage 4)', () => {
     expect(call).toHaveBeenCalledTimes(3)
   })
 
-  it('stops for consent and asks again only on retry', async () => {
+  it('keeps waiting while consent is missing, and joins once the clinician has recorded it', async () => {
     const call = vi.fn().mockRejectedValueOnce({ ...waiting, code: 'consent-required' }).mockResolvedValue(join)
     const { result } = renderHook(() => useVideoJoin('ap1', call))
     await flush()
-    expect(result.current.state).toMatchObject({ phase: 'stopped', refusal: { kind: 'consent' } })
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-    expect(call).toHaveBeenCalledTimes(1)
-    act(() => result.current.retry())
-    await flush()
+    expect(result.current.state).toMatchObject({ phase: 'waiting', refusal: { kind: 'consent' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(call).toHaveBeenCalledTimes(2)
     expect(result.current.state.phase).toBe('joined')
   })
 

@@ -441,6 +441,36 @@ def _names_words(term: str, display: str) -> bool:
     return bool(typed) and set(typed) <= words
 
 
+#: Words that name no condition by themselves: a term, or a match, made only of these is not a
+#: diagnosis ("high risk" must never become "High risk sexual behavior"; Vimal, 23 Dec).
+GENERIC_WORDS = frozenset(("high", "higher", "low", "lower", "risk", "risks", "at", "of", "for",
+                           "the", "a", "an", "developing", "possible", "elevated", "increased",
+                           "history"))
+#: Behavioural, substance-use and sexual-health codes (ICD-10-CM prefixes). A near miss or a
+#: best guess never picks one: the words typed must all be in its name, or be a name we list.
+SENSITIVE_CODES = ("F10", "F11", "F12", "F13", "F14", "F15", "F16", "F18", "F19", "F52", "F64",
+                   "F65", "F66", "Z70", "Z71.4", "Z71.5", "Z71.7", "Z72.5", "Z20.2", "A5",
+                   "A60", "A63", "B20", "Z21")
+
+
+def _distinctive(text: str) -> set[str]:
+    return set(re.findall(r"[0-9a-z]+", _norm(text))) - GENERIC_WORDS
+
+
+def _generic_only(term: str) -> bool:
+    return not _distinctive(term)
+
+
+def _best_guess_ok(term: str, code: str, display: str) -> bool:
+    """Whether a diagnosis whose name lacks some typed word may still be taken as a best guess:
+    never a sensitive one, and never one that shares only generic words with the term."""
+    if code.startswith(SENSITIVE_CODES):
+        return False
+    words = set(re.findall(r"[0-9a-z]+", _norm(display)))
+    typed = set(re.findall(r"[0-9a-z]+", _norm(term)))
+    return bool(_distinctive(term) & words) or not typed & words
+
+
 def _names_ingredient(term: str, name: str) -> bool:
     """True when the term names this ingredient: every word of the ingredient is a word of the
     term ("metformin hydrochloride" names metformin; "statin" doesn't name nystatin, nor
@@ -502,6 +532,8 @@ def code_tables(db: AsyncSession) -> CodeLookup:
             hit = await ingredient(near[0])
             return None if hit is None else CodeHit(hit.code, hit.display, name=hit.display,
                                                     sure=near[1] and hit.sure)
+        if system == "icd-10-cm" and _generic_only(term):
+            return None
         index = {"icd-10-cm": _CONDITION_INDEX, "loinc": _LAB_INDEX}.get(system, {})
         # 1. A name, abbreviation or lay word we list, however it is spaced or capitalised.
         if (value := index.get(_squash(term))) is not None:
@@ -517,8 +549,9 @@ def code_tables(db: AsyncSession) -> CodeLookup:
         if (near := closest(term, index)) is not None:
             if (hit := await listed(system, near[0], near[1])) is not None:
                 return hit
-        # 4. The table's best match, as before.
-        if not found:
+        # 4. The table's best match, unless it is a sensitive or a generic-words-only guess.
+        if not found or (system == "icd-10-cm"
+                         and not _best_guess_ok(term, found[0].code, found[0].display)):
             return None
         units = await loinc_units(db, found[0].code) if system == "loinc" else ()
         return CodeHit(found[0].code, found[0].display, units)

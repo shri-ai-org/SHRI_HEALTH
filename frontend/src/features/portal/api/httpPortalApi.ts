@@ -11,6 +11,7 @@ import {
   getPortalProfile,
   getPortalSession,
   getPortalVisitSummary,
+  getPortalRecordDownloadUrl,
   getPortalVisitSummaryDownloadUrl,
   listPortalAllergies,
   listPortalAppointments,
@@ -95,6 +96,7 @@ export function createHttpPortalApi(later: PortalLaterApi): PortalApi {
     listVisitSummaries: () => allPages((cursor) => ok(listPortalVisitSummaries(page(cursor)), 200)),
     getVisitSummary: (id) => ok(getPortalVisitSummary(id), 200),
     getVisitSummaryDownloadUrl: (id) => ok(getPortalVisitSummaryDownloadUrl(id), 200),
+    getRecordDownloadUrl: () => ok(getPortalRecordDownloadUrl({ format: 'pdf' }), 200),
 
     listProblems: () => allPages((cursor) => ok(listPortalProblems(page(cursor)), 200)),
     getProblem: (id) => ok(getPortalProblem(id), 200),

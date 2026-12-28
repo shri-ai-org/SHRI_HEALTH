@@ -10,8 +10,17 @@ READS = frozenset({"listLabResults", "listImagingReports"})
 ORDERS = frozenset({"listOrderableTests", "listOrders", "createOrder", "getOrder",
                     "signAndSendOrder", "cancelOrder", "markOrderEnteredInError"})
 REFERRALS = frozenset({"listReferrals", "createReferral", "updateReferralStatus"})
+COMPARISON = frozenset({"getResultsComparison"})  # #635 W5
+ORDER_SETS = frozenset({"listOrderSets", "getOrderSet", "searchOrderables",  # #635 W2
+                        "applyOrderSet", "getOrderBatch", "signAndSendOrderBatch"})
+NURSE_COMMS = frozenset({  # #635 W3
+    "createNurseCommunication", "getNurseCommunication", "listPatientNurseCommunications",
+    "completeNurseCommunication", "cancelNurseCommunication",
+    "markNurseCommunicationEnteredInError"})
 PENDING: frozenset[str] = frozenset()
 
 
 def test_orders_operations_are_built_or_pending() -> None:
-    assert progress_problems(MODULE, READS | ORDERS | REFERRALS, PENDING) == []
+    assert progress_problems(MODULE, READS | ORDERS | REFERRALS | COMPARISON | ORDER_SETS
+                             | NURSE_COMMS | PENDING,
+                             PENDING) == []

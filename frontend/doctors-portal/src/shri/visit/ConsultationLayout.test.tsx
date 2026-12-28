@@ -23,7 +23,9 @@ vi.mock('../logic/asrStream', async () => {
   }
 })
 const draftWithAi = vi.fn()
-vi.mock('../../../shri-health/clinical', () => ({ useClinical: { getState: () => ({ draftWithAi }) } }))
+const saveDraft = vi.fn()
+const store = { notes: {} as Record<string, unknown>, server: {} as Record<string, unknown> }
+vi.mock('../../../shri-health/clinical', () => ({ useClinical: { getState: () => ({ draftWithAi, saveDraft, ...store }) } }))
 vi.mock('../../../../src/api/generated/endpoints/ai/ai', () => ({ createRecordingConsent: (...a: unknown[]) => createRecordingConsent(...a) }))
 vi.mock('./DraftCards', () => ({ PrescriptionsCard: () => null, OrdersCard: () => null }))
 vi.mock('./DiagnosesCard', () => ({ DiagnosesCard: () => <section aria-label="Diagnoses card" /> }))
@@ -44,8 +46,8 @@ const overview = { denied: false, overview: { patientId: P, generatedAt: 't', tr
 async function prime(key: string, value: unknown) {
   try { read(key, () => Promise.resolve(value)) } catch (p) { await p }
 }
-async function show(telehealth: boolean) {
-  await prime(`visit-workspace:${E}`, ws(telehealth))
+async function show(telehealth: boolean, extra: object = {}) {
+  await prime(`visit-workspace:${E}`, { ...ws(telehealth), ...extra })
   await prime(`overview:${P}`, overview)
   render(<MemoryRouter><ConsultationLayout encounterId={E} access={{ start: true, visit: true, finish: true } as never} visit={<p>Note editor</p>} /></MemoryRouter>)
 }
@@ -67,6 +69,11 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     expect(await axeViolations()).toEqual([])
   })
 
+  it('keeps every visit card at full height so the column scrolls instead of cards overlapping', async () => {
+    await show(false)
+    expect(screen.getByLabelText('Visit').className).toContain('[&>*]:shrink-0')
+  })
+
   it('has no video panel for an in-person visit', async () => {
     await show(false)
     expect(screen.queryByRole('region', { name: 'Video visit' })).toBeNull()
@@ -81,6 +88,17 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     expect(await screen.findByText(/Recording consent saved at/)).toBeTruthy()
     expect(createRecordingConsent).toHaveBeenCalledWith({ encounterId: E, patientAgreed: true }, expect.objectContaining({ 'Idempotency-Key': expect.any(String) }))
     expect(listen.start).toHaveBeenCalled()
+  })
+
+  it('skips the question when the visit already has the patient’s standing consent', async () => {
+    vi.stubEnv('VITE_FEATURE_AMBIENT_DRAFT', 'on')
+    createRecordingConsent.mockClear()
+    listen.start.mockClear()
+    await show(false, { recordingConsent: { id: 'c0', encounterId: E, patientId: P, agreedAt: '2026-12-21T22:00:00Z', recordedBy: { id: 'u1' } } })
+    fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }))
+    expect(listen.start).toHaveBeenCalled()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(createRecordingConsent).not.toHaveBeenCalled()
   })
 
   it('shows Recording only while the recogniser records, and Stop sends what was heard as an ambient draft', async () => {

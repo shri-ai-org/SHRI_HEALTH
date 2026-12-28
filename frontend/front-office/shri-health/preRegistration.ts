@@ -3,6 +3,7 @@
 //   listPreRegistrations({ status: 'pending' })  ⇒ the queue
 //   acceptPreRegistration(id, body)              ⇐ identityVerified, idDocumentType, homeFacilityId,
 //                                                  duplicateCheck / duplicateOverrideReason
+//   rejectPreRegistration(id, body)              ⇐ reasonCode, reasonText (required for `other`); D96
 //
 // The home facility is pre-filled with the user's current working facility (their first, in the
 // session's order, as #728's registration form lists them) and sent only when the user has several;
@@ -11,8 +12,9 @@
 import {
   acceptPreRegistration as apiAcceptPreRegistration,
   listPreRegistrations as apiListPreRegistrations,
+  rejectPreRegistration as apiRejectPreRegistration,
 } from '../../src/api/generated/endpoints/patients/patients'
-import type { PreRegistration, PreRegistrationAccept, PreRegistrationAcceptIdDocumentType } from '../../src/api/generated/model'
+import type { PreRegistration, PreRegistrationAccept, PreRegistrationAcceptIdDocumentType, PreRegistrationReject, PreRegistrationRejectReasonCode } from '../../src/api/generated/model'
 import { ApiError, newIdempotencyKey } from './client'
 
 /** Behind VITE_FEATURE_PRE_REGISTRATION, off by default. */
@@ -87,6 +89,48 @@ export async function accept(id: string, body: PreRegistrationAccept): Promise<A
   } catch (error) {
     if (error instanceof ApiError) {
       if (error.problem.code === 'possible-duplicate') return { kind: 'duplicate' }
+      if (error.status === 403) return { kind: 'denied' }
+      if (error.status === 404 || error.status === 409) return { kind: 'gone' }
+    }
+    return { kind: 'failed', error }
+  }
+}
+
+/** Why the front desk turns one away (D96). Nothing is sent to the person; it is deleted 30 days later. */
+export const REJECT_REASONS: { value: PreRegistrationRejectReasonCode; label: string }[] = [
+  { value: 'duplicate', label: 'Already registered (duplicate)' },
+  { value: 'incomplete', label: 'Details incomplete' },
+  { value: 'not-our-practice', label: 'Not our practice' },
+  { value: 'spam', label: 'Spam or test' },
+  { value: 'other', label: 'Other' },
+]
+
+export interface RejectForm {
+  reasonCode: PreRegistrationRejectReasonCode | ''
+  reasonText: string
+}
+
+export function rejectErrors(f: RejectForm): Partial<Record<keyof RejectForm, string>> {
+  const e: Partial<Record<keyof RejectForm, string>> = {}
+  if (!f.reasonCode) e.reasonCode = 'Choose why you are rejecting it'
+  if (f.reasonCode === 'other' && !f.reasonText.trim()) e.reasonText = 'Say why'
+  return e
+}
+
+export function toReject(f: RejectForm): PreRegistrationReject {
+  const text = f.reasonText.trim()
+  return { reasonCode: f.reasonCode as PreRegistrationRejectReasonCode, ...(text ? { reasonText: text } : {}) }
+}
+
+export type RejectOutcome = { kind: 'done' } | { kind: 'denied' } | { kind: 'gone' } | { kind: 'failed'; error: unknown }
+
+export async function reject(id: string, body: PreRegistrationReject): Promise<RejectOutcome> {
+  try {
+    const res = await apiRejectPreRegistration(id, body)
+    if (res.status === 200) return { kind: 'done' }
+    return { kind: 'failed', error: new Error('The pre-registration was not rejected') }
+  } catch (error) {
+    if (error instanceof ApiError) {
       if (error.status === 403) return { kind: 'denied' }
       if (error.status === 404 || error.status === 409) return { kind: 'gone' }
     }

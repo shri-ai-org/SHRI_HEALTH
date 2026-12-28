@@ -188,15 +188,23 @@ def test_matrix_rows(role: str, permission: str, allowed: bool) -> None:
 # appointments and ask for changes through inbox tasks (D67); CO has no scheduling writes.
 SCHEDULE_WRITES = [
     "appointments:create", "appointments:update", "appointments:cancel",
-    "appointments:check-in", "appointments:undo-check-in", "appointments:reschedule",
+    "appointments:undo-check-in", "appointments:reschedule",
 ]
 SCHEDULE_WRITERS = {"FD", "ADM"}
+# D139: the medical assistant checks patients in too; every other clinician stays read-only.
+CHECK_IN_ROLES = {"FD", "MA", "ADM"}
 
 
 @pytest.mark.parametrize("permission", SCHEDULE_WRITES)
 @pytest.mark.parametrize("role", sorted(ROLE_PERMISSIONS))
 def test_appointments_rows(role: str, permission: str) -> None:
     assert roles_allow({role}, permission) is (role in SCHEDULE_WRITERS), (role, permission)
+
+
+@pytest.mark.parametrize("role", sorted(ROLE_PERMISSIONS))
+def test_check_in_is_the_desk_the_admin_and_the_medical_assistant(role: str) -> None:
+    """D139: MA checks in; RN, MD, APP and the rest stay read-only on appointments (D67)."""
+    assert roles_allow({role}, "appointments:check-in") is (role in CHECK_IN_ROLES), role
 
 
 def test_permissions_of_several_roles_combine() -> None:

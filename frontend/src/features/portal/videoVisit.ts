@@ -4,6 +4,7 @@
  * asks again. Pure rules; the screens and the API call use them.
  */
 import { ApiError } from '../../api/client'
+import type { PortalAppointment } from '../../api/generated/model'
 import { toProblem } from './api/useResource'
 
 /** The button opens 10 minutes before the start time. */
@@ -18,10 +19,23 @@ export function joinWindow(startAt: string, now: Date): JoinWindow {
   return now.getTime() >= opensAt.getTime() ? { open: true } : { open: false, opensAt }
 }
 
+/**
+ * A video visit the patient can still join: booked, or checked in because the clinician pressed
+ * "Start consultation" (Vimal 8022688179). Other statuses and in-person visits never.
+ */
+export function isJoinableVideoVisit(a: Pick<PortalAppointment, 'telehealth' | 'status'>): boolean {
+  return a.telehealth === true && (a.status === 'booked' || a.status === 'checked-in')
+}
+
+/** A checked-in video visit opens at once, whatever the start or end time; a booked one as joinWindow. */
+export function videoJoinWindow(a: Pick<PortalAppointment, 'status' | 'startAt'>, now: Date): JoinWindow {
+  return a.status === 'checked-in' ? { open: true } : joinWindow(a.startAt, now)
+}
+
 /** What a refused join means for the patient's screen. */
 export type JoinRefusal =
   | { kind: 'waiting' } // the clinician hasn't started the visit: stay in the waiting room
-  | { kind: 'consent' } // telehealth consent isn't on file: ask for it first
+  | { kind: 'consent' } // telehealth consent isn't on file: the clinician asks for it, so keep waiting
   | { kind: 'slow-down'; retryInMs: number } // too many joins: wait as the server says
   | { kind: 'signed-out' } // the portal session ended
   | { kind: 'not-found' } // no such video visit for this patient
@@ -46,7 +60,7 @@ export function joinRefusal(error: unknown, now: number = Date.now()): JoinRefus
 /** Plain words for each refusal (U.S. English, patient-facing). */
 export const REFUSAL_TEXT: Record<JoinRefusal['kind'], string> = {
   waiting: 'Your doctor will join shortly. You can stay on this page.',
-  consent: 'Before your first video visit, please agree to receive care by video.',
+  consent: 'Your doctor will ask you to agree to care by video when the visit starts. You can stay on this page.',
   'slow-down': 'Still connecting. We will try again in a moment.',
   'signed-out': 'You were signed out. Please sign in again to join your visit.',
   'not-found': 'We could not find this video visit. Please check your appointments.',
@@ -58,6 +72,7 @@ export const REFUSAL_TEXT: Record<JoinRefusal['kind'], string> = {
 export function nextAskInMs(refusal: JoinRefusal): number | null {
   switch (refusal.kind) {
     case 'waiting':
+    case 'consent':
       return POLL_MS
     case 'slow-down':
     case 'offline':

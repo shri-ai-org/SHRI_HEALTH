@@ -1,7 +1,7 @@
 /**
  * The patient's waiting room (#635 Stage 4; Vimal 7887030636 step 4): asks `joinMyVideoVisit`
  * now and then every 10 s (longer after a 429 or offline) until the clinician starts the visit,
- * then hands back the join answer. Stops on consent, sign-out, not found or an unknown failure,
+ * then hands back the join answer. Stops on sign-out, not found or an unknown failure,
  * and when the page closes. Only one ask is ever in flight.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'

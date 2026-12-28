@@ -30,11 +30,11 @@ const state = {
 }
 vi.mock('../../../shri-health/clinical', () => ({ useClinical: (sel: (s: unknown) => unknown) => sel(state) }))
 
-function at() {
+function at(readOnly = false) {
   render(
     <MemoryRouter initialEntries={['/visit']}>
       <Routes>
-        <Route path="/visit" element={<PrescriptionsCard encounterId="e1" />} />
+        <Route path="/visit" element={<PrescriptionsCard encounterId="e1" readOnly={readOnly} />} />
         <Route path="/encounter/:id/rx" element={<p>Prescription screen</p>} />
       </Routes>
     </MemoryRouter>,
@@ -60,13 +60,35 @@ describe('Inline prescriptions card (#635 Stage 2, Tue 29 cut)', () => {
     expect(editRxLine).toHaveBeenCalledWith('e1', 'p1', { dose: '10 mg' })
     fireEvent.change(screen.getByRole('combobox', { name: 'Route and frequency for Amlodipine 5 mg tablet' }), { target: { value: 'Oral · twice daily' } })
     expect(editRxLine).toHaveBeenCalledWith('e1', 'p1', { routeFrequency: 'Oral · twice daily' })
-    expect(screen.getByText('1 safety alert to review on the Prescriptions screen.')).toBeTruthy()
+    expect(screen.getByText('Safety alert for Amlodipine 5 mg tablet: review on the Prescriptions screen.')).toBeTruthy()
+    expect(screen.getByText('Draft')).toBeTruthy()
     fireEvent.change(screen.getByRole('searchbox', { name: 'Add a drug' }), { target: { value: 'amox' } })
     fireEvent.click(screen.getByRole('button', { name: 'Amoxicillin 500 mg oral capsule' }))
     expect(addRxLine).toHaveBeenCalledWith('e1', expect.objectContaining({ drug: 'Amoxicillin 500 mg oral capsule' }))
     expect(await axeViolations()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Sign, pharmacy and alerts' }))
     expect(screen.getByText('Prescription screen')).toBeTruthy()
+  })
+
+  it('shows the server’s sig for a prescription another screen wrote, and locks a signed one', async () => {
+    listAmbientSuggestions.mockResolvedValue({ status: 200, data: { items: [] } })
+    const before = { rx: state.rx, rxServer: state.rxServer }
+    state.rx = () => ({ ...before.rx(), added: [
+      { id: 'p1', drug: 'Amlodipine 5 mg tablet', dose: '—', route: 'Oral', frequency: 'as prescribed', durationDays: 0, substitutionAllowed: true, instructions: '1 tablet once daily' },
+      { id: 'p2', drug: 'Lisinopril 10 mg tablet', dose: '10 mg', route: 'Oral', frequency: 'once daily', durationDays: 0, substitutionAllowed: true },
+    ] })
+    state.rxServer = { p1: { alerts: [], queue: Promise.resolve() }, p2: { alerts: [], queue: Promise.resolve(), signed: true } } as never
+    try {
+      at()
+      expect(await screen.findByText(/1 tablet once daily/)).toBeTruthy()
+      expect(screen.getByText('10 mg · Oral · once daily')).toBeTruthy()
+      expect(screen.getByText('Signed')).toBeTruthy()
+      expect(screen.getByText('Draft')).toBeTruthy()
+      expect(screen.queryByRole('textbox', { name: /Dose for/ })).toBeNull()
+      expect(screen.queryByRole('combobox', { name: /Route and frequency/ })).toBeNull()
+    } finally {
+      Object.assign(state, before)
+    }
   })
 
   it('accepts an AI suggestion as a draft and rejects one with a reason', async () => {
@@ -85,6 +107,16 @@ describe('Inline prescriptions card (#635 Stage 2, Tue 29 cut)', () => {
     roles = ['MA']
     at()
     expect(await screen.findByText('Only an MD or APP can change prescriptions.')).toBeTruthy()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Accept/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open prescriptions' })).toBeTruthy()
+  })
+
+  it('lists a signed visit’s prescriptions read only: no adding, no chips, one click to the screen', async () => {
+    listAmbientSuggestions.mockResolvedValue({ status: 200, data: { items: [chip] } })
+    at(true)
+    expect((await screen.findAllByText(/Amlodipine 5 mg tablet/)).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('searchbox', { name: 'Add a drug' })).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByRole('button', { name: /^Accept/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'Open prescriptions' })).toBeTruthy()

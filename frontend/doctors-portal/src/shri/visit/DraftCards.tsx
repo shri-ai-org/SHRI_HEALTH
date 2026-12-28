@@ -23,7 +23,7 @@ import { forget } from '../../../shri-health/resource'
 import { ordersKey, prescriptionsKey, readDraftOrders, readDraftPrescriptions, type Drafts } from '../../../shri-health/visitDrafts'
 import { inlineDraftsOn } from '../../../shri-health/visitSuggestions'
 import { newLine, ROUTE_FREQUENCIES } from '../logic/rx'
-import { Icon, Pill } from '../ui/primitives'
+import { Icon, Pill, PillTag } from '../ui/primitives'
 import { SuggestionChips } from './SuggestionChips'
 
 function Frame({ card, icon, title, children }: { card: VisitCard; icon: LucideIcon; title: string; children: ReactNode }) {
@@ -67,7 +67,7 @@ function Prescriptions({ encounterId }: { encounterId: string }) {
 const field = 'min-h-[36px] rounded-[10px] bg-sh-control px-[10px] text-[13px] text-sh-text max-[1023px]:min-h-[44px]'
 
 /** The visit's prescriptions from the clinical store the Prescriptions screen uses, edited in place. */
-function InlinePrescriptions({ encounterId }: { encounterId: string }) {
+function InlinePrescriptions({ encounterId, readOnly }: { encounterId: string; readOnly: boolean }) {
   const navigate = useNavigate()
   const uid = useId()
   const rx = useClinical((s) => s.rx)
@@ -79,9 +79,10 @@ function InlinePrescriptions({ encounterId }: { encounterId: string }) {
   const matches = useFormulary(search).slice(0, 5)
   const rec = rx(encounterId)
   const mayPrescribe = signedInUser()?.roles.some((r) => r === 'MD' || r === 'APP') ?? false
-  const editable = mayPrescribe && rec.status === 'draft'
+  // A signed visit is read only, whatever the prescription's own status (Vimal's audit, 8017699378).
+  const editable = mayPrescribe && rec.status === 'draft' && !readOnly
   const lines = (rec.added ?? []).filter((l) => !rec.removedLines.includes(l.id))
-  const alerts = lines.reduce((n, l) => n + (server[l.id]?.alerts?.filter((a) => !a.override).length ?? 0), 0)
+  const alerted = lines.filter((l) => (server[l.id]?.alerts?.filter((a) => !a.override).length ?? 0) > 0).map((l) => l.drug)
   const add = (drug: string) => {
     if (addRxLine(encounterId, newLine(drug))) setSearch('')
   }
@@ -97,10 +98,20 @@ function InlinePrescriptions({ encounterId }: { encounterId: string }) {
             const dose = edit.dose ?? (l.dose === '—' ? '' : l.dose)
             const how = edit.routeFrequency ?? `${l.route} · ${l.frequency}`
             const pending = l.id.startsWith('pending:')
+            const signed = server[l.id]?.signed === true
+            // A sig this card didn't write (another screen, a refill) is shown as the server sent it, never as empty boxes.
+            const sig = l.instructions ?? [dose, how].filter(Boolean).join(' · ')
             return (
               <li key={l.id} className="flex flex-col gap-[6px] border-t border-sh-line py-[8px] text-[13px] first:border-t-0">
-                <span className="font-semibold">{l.drug}{pending && <span className="ml-[6px] font-normal text-sh-text-2">Saving…</span>}</span>
-                {editable && !pending ? (
+                <span className="flex flex-wrap items-center gap-[6px] font-semibold">
+                  {l.drug}
+                  {pending ? (
+                    <span className="font-normal text-sh-text-2">Saving…</span>
+                  ) : (
+                    <PillTag tone={signed ? 'norm' : 'neu'} size="sm" icon={signed ? Lock : undefined}>{signed ? 'Signed' : 'Draft'}</PillTag>
+                  )}
+                </span>
+                {editable && !pending && !signed && !l.instructions ? (
                   <div className="flex gap-[8px]">
                     <input aria-label={`Dose for ${l.drug}`} placeholder="Dose, e.g. 500 mg" value={dose} className={`${field} w-[40%] min-w-0 max-w-[180px]`}
                       onChange={(e) => editRxLine(encounterId, l.id, { dose: e.target.value })} />
@@ -111,14 +122,19 @@ function InlinePrescriptions({ encounterId }: { encounterId: string }) {
                     </select>
                   </div>
                 ) : (
-                  !pending && <span className="text-sh-text-2">{[dose, how].filter(Boolean).join(' · ')}</span>
+                  !pending && (
+                    <span className="text-sh-text-2">
+                      {sig || 'No directions yet'}
+                      {editable && !signed && l.instructions && ' · change these on the Prescriptions screen'}
+                    </span>
+                  )
                 )}
               </li>
             )
           })}
         </ul>
       )}
-      {alerts > 0 && <p role="status" className="mt-[8px] rounded-[12px] bg-sh-warn-bg px-[10px] py-[6px] text-[12px] text-sh-warn-fg">{alerts === 1 ? '1 safety alert' : `${alerts} safety alerts`} to review on the Prescriptions screen.</p>}
+      {alerted.length > 0 && <p role="status" className="mt-[8px] rounded-[12px] bg-sh-warn-bg px-[10px] py-[6px] text-[12px] text-sh-warn-fg">{alerted.length === 1 ? 'Safety alert' : 'Safety alerts'} for {alerted.join(', ')}: review on the Prescriptions screen.</p>}
       {editable && (
         <div className="mt-[10px]">
           <label htmlFor={`${uid}-drug`} className="mb-[4px] block text-[12px] font-semibold text-sh-text-2">Add a drug</label>
@@ -178,7 +194,7 @@ function useLabTests(q: string): { tests: LabTest[]; problem?: string } {
 }
 
 /** The visit's draft orders, with a lab-test search to add one in place. */
-function InlineOrders({ patientId, encounterId }: { patientId: string; encounterId: string }) {
+function InlineOrders({ patientId, encounterId, readOnly }: { patientId: string; encounterId: string; readOnly: boolean }) {
   const navigate = useNavigate()
   const uid = useId()
   const [, setTick] = useState(0)
@@ -189,6 +205,7 @@ function InlineOrders({ patientId, encounterId }: { patientId: string; encounter
   const [key, setKey] = useState(newIdempotencyKey)
   const { tests, problem: searchProblem } = useLabTests(search)
   const rights = orderRights()
+  const mayDraft = rights.draft && !readOnly
   // The Orders screen changes the drafts too: read them again whenever the card comes back.
   useEffect(() => () => forget(ordersKey(encounterId)), [encounterId])
   const drafts = readDraftOrders(patientId, encounterId)
@@ -212,7 +229,7 @@ function InlineOrders({ patientId, encounterId }: { patientId: string; encounter
   if (drafts.denied) return <p className="inline-flex items-center gap-[6px] text-[13px] text-sh-text-2"><Icon icon={Lock} size={14} />Not available for your role.</p>
   return (
     <>
-      {rights.draft && <SuggestionChips encounterId={encounterId} kind="order" onAccepted={reread} />}
+      {mayDraft && <SuggestionChips encounterId={encounterId} kind="order" onAccepted={reread} />}
       {drafts.items.length === 0 ? (
         <p className="text-[13px] text-sh-text-2">No draft orders for this visit yet.</p>
       ) : (
@@ -225,7 +242,7 @@ function InlineOrders({ patientId, encounterId }: { patientId: string; encounter
           ))}
         </ul>
       )}
-      {rights.draft && (
+      {mayDraft && (
         <div className="mt-[10px]">
           <label htmlFor={`${uid}-test`} className="mb-[4px] block text-[12px] font-semibold text-sh-text-2">Add a lab test</label>
           <div className="flex max-w-[440px] gap-[8px]">
@@ -250,7 +267,7 @@ function InlineOrders({ patientId, encounterId }: { patientId: string; encounter
         </div>
       )}
       <Pill variant="control" size="sm" icon={ExternalLink} className="mt-[10px] max-[1023px]:min-h-[44px]" onClick={() => navigate(`/encounter/${encounterId}/orders`)}>
-        {rights.draft ? 'Sign and send orders' : 'Open orders'}
+        {mayDraft ? 'Sign and send orders' : 'Open orders'}
       </Pill>
     </>
   )
@@ -282,24 +299,25 @@ function useForgetOnUnmount(cacheKey: string) {
   useEffect(() => () => forget(cacheKey), [cacheKey])
 }
 
-export function PrescriptionsCard({ encounterId }: { encounterId: string }) {
+/** `readOnly`: the visit is signed, so the card only lists (no adding, no AI chips). */
+export function PrescriptionsCard({ encounterId, readOnly = false }: { encounterId: string; readOnly?: boolean }) {
   const rxKey = inlineDraftsOn() ? `rx:${encounterId}` : prescriptionsKey(encounterId)
   useForgetOnUnmount(rxKey)
   return (
     <Frame card="prescriptions" icon={PillIcon} title="Prescriptions">
       <ReadFailed cacheKey={rxKey} what="Prescriptions">
-        <Suspense fallback={loading('prescriptions')}>{inlineDraftsOn() ? <InlinePrescriptions encounterId={encounterId} /> : <Prescriptions encounterId={encounterId} />}</Suspense>
+        <Suspense fallback={loading('prescriptions')}>{inlineDraftsOn() ? <InlinePrescriptions encounterId={encounterId} readOnly={readOnly} /> : <Prescriptions encounterId={encounterId} />}</Suspense>
       </ReadFailed>
     </Frame>
   )
 }
 
-export function OrdersCard({ patientId, encounterId }: { patientId: string; encounterId: string }) {
+export function OrdersCard({ patientId, encounterId, readOnly = false }: { patientId: string; encounterId: string; readOnly?: boolean }) {
   useForgetOnUnmount(ordersKey(encounterId))
   return (
     <Frame card="orders" icon={FlaskConical} title="Orders">
       <ReadFailed cacheKey={ordersKey(encounterId)} what="Orders">
-        <Suspense fallback={loading('orders')}>{inlineDraftsOn() ? <InlineOrders patientId={patientId} encounterId={encounterId} /> : <Orders patientId={patientId} encounterId={encounterId} />}</Suspense>
+        <Suspense fallback={loading('orders')}>{inlineDraftsOn() ? <InlineOrders patientId={patientId} encounterId={encounterId} readOnly={readOnly} /> : <Orders patientId={patientId} encounterId={encounterId} />}</Suspense>
       </ReadFailed>
     </Frame>
   )
