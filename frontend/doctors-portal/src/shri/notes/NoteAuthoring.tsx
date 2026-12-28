@@ -343,7 +343,7 @@ export function NoteEditor({
         chips: (
           <>
             <PillTag tone={locked ? 'neu' : 'warn'} size="sm" icon={locked ? Lock : PenLine}>
-              {record.status === 'signed' || visitSigned ? 'Signed' : record.status === 'cosign-pending' ? 'Co-sign pending' : 'Draft'}
+              {record.status === 'cosign-pending' ? 'Co-sign pending' : record.status === 'signed' || visitSigned ? 'Signed' : 'Draft'}
             </PillTag>
             {enc.encounterNo && <span title={encounterLabel(enc)}><Chip word={enc.encounterNo} tone="neu" /></span>}
             {/* Only once it has left the building — "not published" is the silent default. */}
