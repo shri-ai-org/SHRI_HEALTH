@@ -30,6 +30,7 @@ import type {
   GetPortalRecordDownloadUrlParams,
   Id,
   InternalErrorResponse,
+  ListMyPortalSessionsParams,
   ListPortalAllergiesParams,
   ListPortalAppointmentsParams,
   ListPortalBookingAppointmentTypesParams,
@@ -76,6 +77,7 @@ import type {
   PortalRefillRequestList,
   PortalRescheduleRequest,
   PortalSession,
+  PortalSessionList,
   PortalSlotList,
   PortalVisitSummary,
   PortalVisitSummaryList,
@@ -375,6 +377,139 @@ export const signOutOfPortal = async ( options?: Parameters<typeof apiFetch>[1])
   {
     ...options,
     method: 'POST'
+
+
+  }
+);}
+
+
+export type signOutOfPortalEverywhereResponse204 = {
+  data: void
+  status: 204
+}
+
+export type signOutOfPortalEverywhereResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type signOutOfPortalEverywhereResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type signOutOfPortalEverywhereResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type signOutOfPortalEverywhereResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type signOutOfPortalEverywhereResponseSuccess = (signOutOfPortalEverywhereResponse204) & {
+  headers: Headers;
+};
+export type signOutOfPortalEverywhereResponseError = (signOutOfPortalEverywhereResponse401 | signOutOfPortalEverywhereResponse403 | signOutOfPortalEverywhereResponse429 | signOutOfPortalEverywhereResponse500) & {
+  headers: Headers;
+};
+
+export type signOutOfPortalEverywhereResponse = (signOutOfPortalEverywhereResponseSuccess | signOutOfPortalEverywhereResponseError)
+
+export const getSignOutOfPortalEverywhereUrl = () => {
+
+
+
+
+  return `/portal/auth/logout-everywhere`
+}
+
+/**
+ * Ends every portal session of the signed-in patient's account, this one included, in one transaction, and the patient realm's sessions over the back channel (as `signOutOfPortal` does for one). The browser is signed out too, so the patient signs in again. The password and second factors don't change. Audited once, with the number of sessions ended.
+ * @summary Sign out everywhere
+ */
+export const signOutOfPortalEverywhere = async ( options?: Parameters<typeof apiFetch>[1]): Promise<signOutOfPortalEverywhereResponse> => {
+
+  return apiFetch<signOutOfPortalEverywhereResponse>(getSignOutOfPortalEverywhereUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+export type listMyPortalSessionsResponse200 = {
+  data: PortalSessionList
+  status: 200
+}
+
+export type listMyPortalSessionsResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type listMyPortalSessionsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listMyPortalSessionsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type listMyPortalSessionsResponse422 = {
+  data: UnprocessableContentResponse
+  status: 422
+}
+
+export type listMyPortalSessionsResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type listMyPortalSessionsResponse500 = {
+  data: InternalErrorResponse
+  status: 500
+}
+
+export type listMyPortalSessionsResponseSuccess = (listMyPortalSessionsResponse200) & {
+  headers: Headers;
+};
+export type listMyPortalSessionsResponseError = (listMyPortalSessionsResponse400 | listMyPortalSessionsResponse401 | listMyPortalSessionsResponse403 | listMyPortalSessionsResponse422 | listMyPortalSessionsResponse429 | listMyPortalSessionsResponse500) & {
+  headers: Headers;
+};
+
+export type listMyPortalSessionsResponse = (listMyPortalSessionsResponseSuccess | listMyPortalSessionsResponseError)
+
+export const getListMyPortalSessionsUrl = (params?: ListMyPortalSessionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/portal/me/sessions?${stringifiedParams}` : `/portal/me/sessions`
+}
+
+/**
+ * The account's live portal sessions, the current one first, then the most recently used. Ended and expired sessions are left out. Each is named only by an opaque session ID, never the cookie's token; no IP address, device or browser is stored or shown. Reading it never extends the session.
+ * @summary List my portal sessions
+ */
+export const listMyPortalSessions = async (params?: ListMyPortalSessionsParams, options?: Parameters<typeof apiFetch>[1]): Promise<listMyPortalSessionsResponse> => {
+
+  return apiFetch<listMyPortalSessionsResponse>(getListMyPortalSessionsUrl(params),
+  {
+    ...options,
+    method: 'GET'
 
 
   }

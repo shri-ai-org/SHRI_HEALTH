@@ -32547,6 +32547,121 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
           description: 500. `internal-error` (unexpected error).
+  /portal/auth/logout-everywhere:
+    post:
+      operationId: signOutOfPortalEverywhere
+      summary: Sign out everywhere
+      description: Ends every portal session of the signed-in patient's account, this one included, in one transaction, and the patient realm's sessions over the back channel (as `signOutOfPortal` does for one). The browser is signed out too, so the patient signs in again. The password and second factors don't change. Audited once, with the number of sessions ended.
+      tags:
+        - portal
+      x-owner: thulasi
+      x-permission: authenticated
+      x-audit:
+        action: E
+        category: security
+        patient: session
+        actor: patient
+      x-storage: admin
+      x-release: P1
+      security:
+        - portalSessionCookie: []
+          csrfHeader: []
+      responses:
+        '204':
+          description: 204. Every session is ended.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid portal session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `csrf-check-failed` (missing or wrong CSRF header or Origin).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+  /portal/me/sessions:
+    get:
+      operationId: listMyPortalSessions
+      summary: List my portal sessions
+      description: The account's live portal sessions, the current one first, then the most recently used. Ended and expired sessions are left out. Each is named only by an opaque session ID, never the cookie's token; no IP address, device or browser is stored or shown. Reading it never extends the session.
+      tags:
+        - portal
+      x-owner: thulasi
+      x-permission: authenticated
+      x-audit:
+        action: R
+        category: security
+        patient: session
+        actor: patient
+      x-storage: admin
+      x-release: P1
+      security:
+        - portalSessionCookie: []
+      responses:
+        '200':
+          description: The live sessions.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimitPolicy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalSessionList'
+              examples:
+                sessions:
+                  summary: Signed in on two browsers
+                  value:
+                    items:
+                      - id: 5b1f6c1e-3d0a-4c58-9f0e-6a2d8c7b4e11
+                        current: true
+                        createdAt: '2035-01-01T16:00:00Z'
+                        lastActiveAt: '2035-01-01T16:20:00Z'
+                        idleExpiresAt: '2035-01-01T16:50:00Z'
+                        expiresAt: '2035-01-01T20:00:00Z'
+                      - id: c0a4e7d2-81b6-4f3e-a5d9-2e7f1b6c9a34
+                        current: false
+                        createdAt: '2035-01-01T14:30:00Z'
+                        lastActiveAt: '2035-01-01T16:05:00Z'
+                        idleExpiresAt: '2035-01-01T16:35:00Z'
+                        expiresAt: '2035-01-01T18:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: 400. `invalid-cursor` (the cursor is expired or tampered with).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: 401. `unauthenticated` (no valid portal session); `session-expired` (the session ended).
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: 403. `permission-denied` (not a portal session).
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+          description: 422. `validation-failed` (a body field or a parameter is invalid).
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: '#/components/responses/InternalError'
+          description: 500. `internal-error` (unexpected error).
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
   /portal/enrollments:
     post:
       operationId: enrollInPortal
@@ -54297,6 +54412,58 @@ components:
         expiresAt:
           $ref: '#/components/schemas/Timestamp'
           description: When the session ends regardless (4 hours; ADR-0013 §5, Q20).
+          x-phi: none
+    PortalSessionSummary:
+      description: One live portal session of the patient's own account. No token, IP address, device or browser.
+      type: object
+      required:
+        - id
+        - current
+        - createdAt
+        - lastActiveAt
+        - idleExpiresAt
+        - expiresAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: The session's opaque ID. Not the cookie's token, and it can't be used to sign in.
+          x-phi: none
+        current:
+          type: boolean
+          description: Whether this is the session making the request.
+          x-phi: none
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the patient signed in.
+          x-phi: none
+        lastActiveAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the session was last used.
+          x-phi: none
+        idleExpiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the session ends if idle.
+          x-phi: none
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: When the session ends regardless.
+          x-phi: none
+    PortalSessionList:
+      description: The account's live sessions, the current one first.
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PortalSessionSummary'
+          description: The items on this page.
+          x-phi: none
+        nextCursor:
+          $ref: '#/components/schemas/Cursor'
+          description: Cursor for the next page. Absent on the last page.
           x-phi: none
     EnrollmentRequest:
       description: Body to enroll from an emailed invitation (D124). The token came from the link; the date of birth is checked with it, never used on its own; the account's username is the chart's email, not typed here.
