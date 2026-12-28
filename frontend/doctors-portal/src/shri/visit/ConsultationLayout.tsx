@@ -27,8 +27,10 @@ import { FollowUpCard } from './FollowUpCard'
 import { OverviewColumn } from './OverviewColumn'
 import { PatientBar } from './PatientBar'
 import { ProcedureCard } from './ProcedureCard'
+import { TherapyPlanCard } from './TherapyPlanCard'
 import { hasUnsavedNote } from './VisitNote'
 import { procedureNoteOn } from '../../../shri-health/procedureNote'
+import { therapyPlanOn } from '../../../shri-health/therapyPlans'
 
 export function ConsultationLayout({ encounterId, access, visit }: { encounterId: string; access: WorkspaceAccess; visit: ReactNode }) {
   const ws = useVisitWorkspace(encounterId)
@@ -176,6 +178,8 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           {access.visit && <OrdersCard patientId={ws.patient.id} encounterId={encounterId} readOnly={state === 'done'} />}
           {/* #635 W9: consent signed on screen, then the procedure note (MD and APP; VITE_FEATURE_PROCEDURE_NOTE). */}
           {procedureNoteOn() && access.finish && <ProcedureCard encounterId={encounterId} patientId={ws.patient.id} canAdd={state !== 'done'} />}
+          {/* #635 W10: the patient's therapy plans; MD and APP add one to this visit (VITE_FEATURE_THERAPY_PLAN). */}
+          {therapyPlanOn() && access.visit && <TherapyPlanCard patientId={ws.patient.id} encounterId={encounterId} canAdd={state !== 'done'} />}
           {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
           {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} />}
           {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} busy={busy || Boolean(unavailable)} onSign={access.finish ? () => void onAction('sign') : undefined} />}
