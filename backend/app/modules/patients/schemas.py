@@ -587,6 +587,10 @@ class HistorySearchCondition(Closed):
     any_of: Annotated[list[HistorySearchConditionAlternative],
                       Field(min_length=2, max_length=12)] | None = None
 
+    def other_codes(self) -> tuple[str, ...]:
+        """The group's codes besides ``code``, each once."""
+        return tuple(dict.fromkeys(a.code for a in self.any_of or () if a.code != self.code))
+
 
 class HistorySearchMedicationAlternative(Closed):
     code: RxCui

@@ -96,35 +96,29 @@ def audit_reason(criteria: dict[str, Any]) -> str:
     return text[:AUDIT_REASON - 12] + "…[truncated]"
 
 
-def _choices(items: list[Any]) -> list[list[Any]]:
-    """Each item as its choices: itself, or one per code of its ``anyOf``."""
-    out = []
-    for item in items:
-        if not item.any_of:
-            out.append([item])
-            continue
-        out.append([item.model_copy(update={"code": a.code, "display": a.display,
-                                            "any_of": None}) for a in item.any_of])
-    return out
+def _choices(m: schemas.HistorySearchMedication) -> list[schemas.HistorySearchMedication]:
+    """A medicine as its choices: itself, or one per ingredient of its class (``anyOf``)."""
+    return [m.model_copy(update={"code": a.code, "display": a.display, "any_of": None})
+            for a in m.any_of] if m.any_of else [m]
 
 
 def alternatives(f: schemas.HistorySearchFilter) -> list[schemas.HistorySearchFilter]:
-    """The filter, then each alternative of its own ``anyOf`` (with its age and legal sex), each
-    once per choice of code in its diagnosis groups and ingredient in its medicine classes
-    (``anyOf``); the filter itself when it has none. 422 past ``MAX_ALTERNATIVES``."""
-    bases = [f.model_copy(update={"any_of": None})]
-    bases += [schemas.HistorySearchFilter(
+    """The filter once per choice of ingredient in its medicine classes (``anyOf``), then each
+    alternative of its own ``anyOf`` (with its age and legal sex); the filter itself when it has
+    neither. A group of diagnoses stays one item: the database matches any of its codes (#834).
+    422 past ``MAX_ALTERNATIVES``."""
+    choices = [_choices(m) for m in f.medications]
+    total = math.prod(len(c) for c in choices)
+    if total > MAX_ALTERNATIVES:
+        raise _rule([field_error("body", "/filter/medications", "out-of-range")])
+    if total + len(f.any_of or ()) > MAX_ALTERNATIVES:
+        raise _rule([field_error("body", "/filter/anyOf", "out-of-range")])
+    out = [f.model_copy(update={"medications": list(combo), "any_of": None})
+           for combo in itertools.product(*choices)]
+    out += [schemas.HistorySearchFilter(
         conditions=list(alt.conditions), labs=list(alt.labs or ()), age_from=f.age_from,
         age_to=f.age_to, gender=f.gender) for alt in f.any_of or ()]
-    sets = [(_choices(base.conditions), _choices(base.medications), base) for base in bases]
-    total = sum(math.prod(len(c) for c in conds + meds) for conds, meds, _ in sets)
-    if total > MAX_ALTERNATIVES:
-        where = ("anyOf" if f.any_of else
-                 "medications" if any(m.any_of for m in f.medications) else "conditions")
-        raise _rule([field_error("body", f"/filter/{where}", "out-of-range")])
-    return [base.model_copy(update={"conditions": list(c), "medications": list(m)})
-            for conds, meds, base in sets
-            for c in itertools.product(*conds) for m in itertools.product(*meds)]
+    return out
 
 
 def _by_name(s: schemas.PatientSummary) -> tuple[str, str, str]:
@@ -159,8 +153,8 @@ async def _union(db: AsyncSession, backend: HistorySearchBackend, repo: PatientR
     meds = sorted({m.code for a in alts for m in a.medications})
     if len(meds) > 1:
         audit["medicationAnyOf"] = meds
-    either = sorted({c.code for a in alts for c in a.conditions} - {
-        c.code for c in alts[0].conditions})
+    either = sorted({x for a in alts for c in a.conditions for x in (c.code, *c.other_codes())}
+                    - {x for c in alts[0].conditions for x in (c.code, *c.other_codes())})
     if either:
         audit["conditionsAnyOf"] = either
     # An alternative's own readings (#694): "8462-4 ge 90 mm[Hg] latest", recorded even when
