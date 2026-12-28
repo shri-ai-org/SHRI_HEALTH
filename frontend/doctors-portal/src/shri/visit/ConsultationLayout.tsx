@@ -14,6 +14,7 @@ import { readOverview } from '../../../shri-health/overview'
 import type { WorkspaceAccess } from '../../../shri-health/visitWorkspace'
 import { signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
 import { nextState, type VisitAction, type VisitState } from '../../../shri-health/visitState'
+import { CALL_OPEN, inLiveCall } from '../telehealth/liveCall'
 import { VideoVisitPanel } from '../telehealth/VideoVisitPanel'
 import { cardId } from '../../../shri-health/beforeSigning'
 import { ambientNext, hearsNotice, recordConsent, type AmbientPhase } from '../../../shri-health/ambientDraft'
@@ -107,7 +108,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
 
   async function onAction(action: VisitAction) {
     setNotice('')
-    if (action === 'next') return navigate('/')
+    if (action === 'next') return inLiveCall() ? setNotice(CALL_OPEN) : navigate('/')
     setBusy(true)
     if ((action === 'wrap-up' || action === 'sign') && !(await noteSaved())) {
       setBusy(false)
@@ -125,7 +126,9 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
     if (!result.ok) return setNotice(result.message)
     if (action === 'wrap-up' && result.value && 'checklist' in result.value) setChecklist(result.value.checklist)
     // Sign & finish returns to the schedule (Stage 2); the next patient is highlighted there.
-    if (action === 'sign') return navigate('/')
+    // In a live call the page stays: the patient is still there.
+    if (action === 'sign' && !inLiveCall()) return navigate('/')
+    if (action === 'sign') setNotice('The visit is signed. The video call is still open: end it when you’re done.')
     setState(nextState(state))
   }
 
