@@ -79,7 +79,7 @@ def check_activities(activities: Sequence[ts.TherapyPlanActivityIn],
             if a.medication is None:
                 raise service.invalid(f"{at}/medication", "required")
             service.drug_in(a.medication, f"{at}/medication")  # RxNorm, NDC or text
-            wrong = _SESSION_ONLY
+            wrong: tuple[str, ...] = _SESSION_ONLY
         else:
             if a.description is None or not a.description.strip():
                 raise service.invalid(f"{at}/description", "required")

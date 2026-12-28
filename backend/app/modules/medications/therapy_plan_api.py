@@ -16,7 +16,7 @@ from . import service
 from . import therapy_plan_rules as rules
 from . import therapy_plan_schemas as ts
 from . import therapy_plan_service as plans
-from .api import DB, API, Audit, Check, Cursor, IfMatch, Limit, PatientId
+from .api import API, DB, Audit, Check, Cursor, IfMatch, Limit, PatientId
 from .therapy_plan_repository import PlanRow, SqlTherapyPlanStore, TherapyPlanStore
 
 router = APIRouter(tags=["medications"])
