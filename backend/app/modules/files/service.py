@@ -8,8 +8,8 @@ file or an export is never scanned (0023, 0053), so no upload may arrive under e
 ``dicom-import`` (D132) takes one ``application/dicom`` file up to 100 MiB (``MAX_DICOM_BYTES``,
 the virus scanner's limit, #683), scanned like any upload; it has no download link (no read
 permission), as only the uploader's own imaging-study import reads it. ``document`` (#635 W11)
-takes a scanned PDF, JPEG or PNG up to 25 MiB (``MAX_DOCUMENT_BYTES``, provisional), filed to a
-chart with a cover sheet; ``cover-sheet`` (0057) is the sheet's PDF, made by the server.
+takes a scanned PDF, JPEG or PNG up to 20 MiB (``MAX_DOCUMENT_BYTES``, under nginx's 25 MiB),
+filed to a chart with a cover sheet; ``cover-sheet`` (0057) is the sheet's PDF, made by the server.
 Every other purpose has no upload rule yet and is refused the same way,
 ``422 business-rule-violation`` naming the field. The file's row is written ``pending-upload``
 in the quarantine bucket, with the declared size and SHA-256, and the answer is a link to
@@ -92,8 +92,11 @@ IMAGE_TYPES = frozenset({"image/jpeg", "image/png"})
 #: pinned scanner's StreamMaxLength and MaxFileSize (#680 7767821442, #683); a larger file could
 #: never be scanned clean.
 MAX_DICOM_BYTES = 100 * 1024 * 1024
-#: A scanned document (#635 W11): a PDF or a photo of the pages, up to 25 MiB (provisional).
-MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
+#: A scanned document (#635 W11): a PDF or a photo of the pages, up to 20 MiB. Nginx takes a
+#: body of at most 25 MiB (`client_max_body_size 25m`, infra/deploy/nginx and infra/nginx) and
+#: the scanner 100 MiB (#683), so 20 MiB leaves headroom under both (Anand, 28 Dec; Vimal may
+#: change it).
+MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
 DOCUMENT_TYPES = IMAGE_TYPES | {"application/pdf"}
 
 

@@ -137,14 +137,14 @@ def test_the_upload_rules_refuse_every_server_made_purpose() -> None:
                                           "cover-sheet"}
 
 
-def test_a_scanned_document_is_a_pdf_or_a_photo_up_to_25_mib() -> None:
+def test_a_scanned_document_is_a_pdf_or_a_photo_up_to_20_mib() -> None:
     """#635 W11: the scan a cover sheet files is uploaded as purpose ``document``."""
     for content_type in ("application/pdf", "image/jpeg", "image/png"):
         body = schemas.UploadUrlRequest(purpose="document", content_type=content_type,
-                                        size_bytes=25 * 1024 * 1024, sha256="0" * 64)
+                                        size_bytes=20 * 1024 * 1024, sha256="0" * 64)
         assert service.upload_rule_errors(body) == [], content_type
     too_big = schemas.UploadUrlRequest(purpose="document", content_type="application/pdf",
-                                       size_bytes=25 * 1024 * 1024 + 1, sha256="0" * 64)
+                                       size_bytes=20 * 1024 * 1024 + 1, sha256="0" * 64)
     assert service.upload_rule_errors(too_big) == [
         {"in": "body", "pointer": "/sizeBytes", "code": "out-of-range"}]
     assert service.READ_PERMISSIONS["document"] == ("documents:read",)
