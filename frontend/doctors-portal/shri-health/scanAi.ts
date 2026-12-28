@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react'
 import { API_BASE, ApiError, newIdempotencyKey } from '../../src/api/client'
 import { acknowledgeImagingAnalysis, listImagingAnalyses } from '../../src/api/generated/endpoints/ai/ai'
 import {
+  getRetrieveDicomwebFramesUrl,
   getImagingStudy,
   listPatientImagingStudies,
   retrieveDicomwebSeriesMetadata,
@@ -219,7 +220,9 @@ export function framePixels(body: Uint8Array, length: number): Uint8Array {
 }
 
 export async function loadFrame(study: ScanStudy, series: Series, slice: Slice): Promise<Uint8Array> {
-  const path = `/imaging-studies/${study.id}/dicomweb/studies/${study.studyInstanceUid}/series/${series.seriesUid}/instances/${slice.sop}/frames/${slice.frame}`
+  // The generated URL, but not the generated call: the shared client reads JSON bodies only, and
+  // this answer is multipart bytes. The search that found the slice goes through the shared client.
+  const path = getRetrieveDicomwebFramesUrl(study.id, study.studyInstanceUid, series.seriesUid, slice.sop, String(slice.frame))
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: 'same-origin',
     headers: { Accept: 'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.1' },
