@@ -105,6 +105,9 @@ export function codeProblem(typed: string): string | null {
 export type LookUp = { ok: true; sheet: CoverSheet } | { ok: false; message: string }
 
 /** Finds the sheet by its code; the refusals in words (422 check character, 404 not this clinic's). */
+/** The look-up's one answer for every miss. */
+export const NO_SHEET = 'No cover sheet found for this code. Check the code, or print a new sheet.'
+
 export async function findCoverSheet(typed: string): Promise<LookUp> {
   try {
     const res = await lookUpCoverSheet({ code: normalizeCode(typed) })
@@ -112,8 +115,8 @@ export async function findCoverSheet(typed: string): Promise<LookUp> {
     return { ok: false, message: "Couldn't look up the code. Try again." }
   } catch (e) {
     if (e instanceof ApiError && e.status === 422) return { ok: false, message: 'One character of the code is wrong. Check it against the sheet.' }
-    // 404 also when the user may not open the sheet's patient, a restricted chart included (Anand, 8140540026).
-    if (e instanceof ApiError && e.status === 404) return { ok: false, message: "No cover sheet found for this code. Check the code; the sheet may also be for a patient you can't open, such as a restricted chart." }
+    // One fixed text for every miss, unknown code or a chart the user may not open, so it never hints a chart exists (Anand, 8141650270).
+    if (e instanceof ApiError && (e.status === 404 || (e.status === 403 && e.code === 'break-glass-required'))) return { ok: false, message: NO_SHEET }
     if (e instanceof ApiError && e.status === 403) return { ok: false, message: "Your role can't file scans." }
     if (e instanceof ApiError && e.status === 429) return { ok: false, message: 'Too many look-ups. Wait a minute, then try again.' }
     return { ok: false, message: "Couldn't look up the code. Try again." }

@@ -65,7 +65,10 @@ describe('cover sheet codes', () => {
     docs.lookUpCoverSheet.mockRejectedValueOnce(problem(422, 'validation-failed'))
     expect(await findCoverSheet('K7PM4XR8')).toEqual({ ok: false, message: expect.stringMatching(/One character/) })
     docs.lookUpCoverSheet.mockRejectedValueOnce(problem(404, 'not-found'))
-    expect(await findCoverSheet('K7PM4XR8')).toEqual({ ok: false, message: expect.stringMatching(/No cover sheet found.*restricted chart/) })
+    expect(await findCoverSheet('K7PM4XR8')).toEqual({ ok: false, message: 'No cover sheet found for this code. Check the code, or print a new sheet.' })
+    // A chart the user may not open reads exactly like an unknown code (Anand, 8141650270).
+    docs.lookUpCoverSheet.mockRejectedValueOnce(problem(403, 'break-glass-required'))
+    expect(await findCoverSheet('K7PM4XR8')).toEqual({ ok: false, message: 'No cover sheet found for this code. Check the code, or print a new sheet.' })
   })
 
   it('files only an active sheet for this chart', () => {
