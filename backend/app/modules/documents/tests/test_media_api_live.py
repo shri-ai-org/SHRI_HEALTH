@@ -8,13 +8,16 @@ patient's summary; the typed code finds it in either case, and a malformed one i
 any lookup; an uploaded scan is filed once, then the sheet is used (409); the filed document is
 in the patient's list; each operation refuses a role without its permission; a restricted chart
 needs a grant to make or file a sheet, and its sheet is a 404 to the lookup; another clinic's
-sheet is unknown; every call is audited naming the patient.
+sheet is unknown; every call is audited naming the patient; the sheet prints the clinic's day
+(D40) in U.S. form, and a code another sheet took meanwhile is drawn again.
 """
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,6 +33,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings
 from app.core.deps import CLINIC_A, CLINIC_B, DEV_USER_HEADER, DEV_USERS, CurrentUser, current_user
+from app.db import cover_sheets as cs
 from app.db.tests import builders as b
 from app.db.tests.audit_coverage import audit_problems
 from app.db.tests.conftest import (
@@ -40,6 +44,7 @@ from app.db.tests.conftest import (
     sync_url,
 )
 from app.main import create_app
+from app.modules.documents import service as documents_service
 from app.modules.files import crypto, scanner, storage
 from app.modules.files.tests.fakes import FakeFileCrypto, FakeScanner
 
@@ -257,6 +262,49 @@ def test_a_visit_of_another_patient_is_refused(
                                 json={"encounterId": str(visit.id)})
     assert refused.status_code == 422, refused.text
     assert refused.json()["errors"][0]["pointer"] == "/encounterId"
+
+
+def test_the_sheet_prints_the_clinic_day_and_a_code_taken_meanwhile_is_drawn_again(
+        client: Callable[[str], TestClient], admin: Engine, clinics: dict[UUID, UUID],
+        chart: Callable[[UUID], Session], monkeypatch: pytest.MonkeyPatch) -> None:
+    """D40: a visit at 17:00 in San Jose is that day's on the sheet, not UTC's next one, and
+    dates print as U.S. staff read them. Another sheet taking the drawn code before the insert
+    is no 500: the sheet draws again and prints the new code."""
+    with admin.begin() as c:
+        c.execute(text("UPDATE admin.tenant SET timezone = 'America/Los_Angeles' "
+                       "WHERE id = :t"), {"t": clinics[CLINIC_A]})
+    session = chart(CLINIC_A)
+    someone = b.patient(session, "Okafor61", "Lena212")
+    visit = b.encounter(session, someone, b.practice(session))
+    visit.period_start = datetime(2026, 12, 21, 1, tzinfo=UTC)      # 17:00 on 20 Dec there
+    session.commit()
+
+    printed: list[bytes] = []
+    real_render = documents_service.render_sheet
+
+    def render(*args: Any, **kwargs: Any) -> bytes:
+        printed.append(real_render(*args, **kwargs))
+        return printed[-1]
+
+    taken: list[str] = []
+    real_create = cs.create_cover_sheet
+
+    async def create(db: Any, data: cs.CoverSheetIn, code: str) -> cs.CoverSheetRow:
+        if not taken:
+            taken.append(code)
+            raise cs.CodeTaken
+        return await real_create(db, data, code)
+
+    monkeypatch.setattr(documents_service, "render_sheet", render)
+    monkeypatch.setattr(cs, "create_cover_sheet", create)
+    made = client("fd").post(f"{API}/patients/{someone.id}/cover-sheets", headers=_key(),
+                             json={"encounterId": str(visit.id)})
+    assert made.status_code == 201, made.text
+    code = made.json()["code"]
+    assert len(printed) == 2 and code != taken[0]
+    assert documents_service.formatted(code).encode() in printed[-1]
+    assert b"Visit: 12/20/2026" in printed[-1]
+    assert re.search(rb"Date of birth: \d\d/\d\d/\d{4}", printed[-1])
 
 
 def test_the_cover_sheet_writes_are_audited_with_their_patient(

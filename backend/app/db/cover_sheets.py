@@ -29,6 +29,10 @@ lookup. The code is a pointer to a patient: never put it in a URL or a log.
   ``current`` documents only, newest ``documentDate`` first, then the newest filed, then
   ``id``; ``hidden_labels`` leaves out a document carrying one (the caller's
   ``labelled_records`` answer). Chart access and audit are the caller's.
+
+Days are the clinic's (D40): a document's date, the "not in the future" check and the list's
+date filters use ``clinic_zone(db)``, so a scan filed at 17:00 in San Jose is listed under
+that day, not UTC's next one.
 """
 from __future__ import annotations
 
@@ -38,6 +42,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -59,6 +64,15 @@ _TITLES = {"consent": "Consent", "outside-record": "Outside record",
            "insurance": "Insurance paperwork", "correspondence": "Correspondence",
            "clinical-photo": "Clinical photo", "other": "Document"}
 M = MAPPERS
+
+
+async def clinic_zone(db: AsyncSession) -> ZoneInfo:
+    """The session clinic's IANA zone (``admin.tenant.timezone``), UTC if it is unknown."""
+    name = (await db.execute(text("SELECT timezone FROM admin.tenant"))).scalar_one_or_none()
+    try:
+        return ZoneInfo(name or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
 
 
 def title_of(category: str) -> str:
@@ -263,14 +277,15 @@ async def file_cover_sheet_scan(db: AsyncSession, sheet_id: uuid.UUID,
     if description is not None and len(description) > 1000:
         raise fs.InvalidInput("a description is at most 1000 characters", field="description")
     now = await fs._db_now(db)
-    if data.document_date is not None and data.document_date > now.date():
+    zone = await clinic_zone(db)
+    if data.document_date is not None and data.document_date > now.astimezone(zone).date():
         raise fs.InvalidInput("the document's date is not in the future", field="documentDate")
     scan = (await db.execute(_SCAN, {"f": data.file_id})).one_or_none()
     user = await fs._user_id(db)
     if scan is None or scan.attached or scan.created_by_user_id != user:
         raise fs.InvalidInput("the scan is a clean document this user uploaded, not yet filed",
                               field="fileId")
-    when = (datetime.combine(data.document_date, datetime.min.time(), tzinfo=now.tzinfo)
+    when = (datetime.combine(data.document_date, datetime.min.time(), tzinfo=zone)
             if data.document_date is not None else now)
     doc = M["document_reference"](
         status="current", type_system=systems.LOINC, type_code=TYPE_CODE[0],
@@ -327,9 +342,10 @@ async def patient_documents(db: AsyncSession, patient_ids: Sequence[uuid.UUID], 
     rows = (await db.execute(_DOCUMENTS, {
         "patients": list(patient_ids), "hidden": list(hidden_labels),
         "cat": systems.SHRI_DOCUMENT_CATEGORY, "encounter": encounter_id})).all()
+    zone = await clinic_zone(db)
     out = []
     for r in rows:
-        day = (r.date or r.created_at).date()
+        day = (r.date or r.created_at).astimezone(zone).date()
         if categories is not None and r.category not in categories:
             continue
         if (date_from is not None and day < date_from) or (date_to is not None and

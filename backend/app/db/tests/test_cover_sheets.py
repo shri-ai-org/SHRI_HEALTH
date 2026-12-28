@@ -9,7 +9,8 @@ order) and its CREATE Provenance and uses the sheet, once; a used or expired she
 the scan must be a clean document this user uploaded and not yet filed; the database keeps what
 a sheet was made for and files it once, and nothing is deleted; the portal and other clinics see
 no sheet; the list shows current documents newest first, by category and without a hidden
-label. Every name and file is synthetic.
+label; a document's day, and the list's filters, are the clinic's (D40). Every name and file
+is synthetic.
 """
 from __future__ import annotations
 
@@ -132,6 +133,40 @@ async def test_filing_writes_the_document_and_uses_the_sheet_once(
         with pytest.raises(DBAPIError, match="files one scan"):
             await s.execute(text("UPDATE admin.cover_sheet SET used_at = now() "
                                  "WHERE id = :i"), {"i": sheet.id})
+
+
+async def test_a_scan_filed_in_the_clinic_afternoon_keeps_the_clinic_day(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """D40: at 17:00 in San Jose it is already the next day in UTC. The document's date, the
+    "not in the future" check and the list's date filters keep the clinic's day."""
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE admin.tenant SET timezone = 'America/Los_Angeles' "
+                       "WHERE id = :t"), {"t": clinic["tenant"]})
+    patient, _ = await _visit(database, clinic)
+    sheet = await _sheet(database, clinic, admin_engine, None, patient_id=patient.id)
+    afternoon = dt.datetime(2026, 12, 21, 1, tzinfo=dt.UTC)      # 17:00 on 20 Dec there
+
+    async def clock(db: Any) -> dt.datetime:
+        return afternoon
+
+    monkeypatch.setattr(fs, "_db_now", clock)
+    async with session(database, clinic) as s:
+        with pytest.raises(fs.InvalidInput) as e:
+            await cs.file_cover_sheet_scan(s, sheet.id, cs.FilingIn(
+                file_id=_file(admin_engine, clinic, "document"),
+                document_date=dt.date(2026, 12, 21)))
+    assert e.value.field == "documentDate"
+    async with session(database, clinic) as s:
+        doc_id = await cs.file_cover_sheet_scan(s, sheet.id, cs.FilingIn(
+            file_id=_file(admin_engine, clinic, "document")))
+        await s.commit()
+    async with session(database, clinic) as s:
+        day = await cs.patient_documents(s, [patient.id], date_from=dt.date(2026, 12, 20),
+                                         date_to=dt.date(2026, 12, 20))
+        after = await cs.patient_documents(s, [patient.id], date_from=dt.date(2026, 12, 21))
+    assert [(d.id, d.document_date) for d in day] == [(doc_id, dt.date(2026, 12, 20))]
+    assert after == []
 
 
 async def test_an_expired_sheet_files_nothing(

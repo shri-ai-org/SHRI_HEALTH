@@ -716,8 +716,9 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   not yet filed, `InvalidInput` at `fileId`; a DocumentReference with origin `scan`, LOINC
   `11503-0`, its category, visit and order, and its CREATE Provenance) and
   `patient_documents(db, patient_ids, hidden_labels=, categories=, encounter_id=, date_from=,
-  date_to=)` (current documents, newest `documentDate` first). Chart access and audit are the
-  documents service's.
+  date_to=)` (current documents, newest `documentDate` first). A document's day, the "not in
+  the future" check and the list's date filters are in the clinic's zone (`clinic_zone(db)`,
+  `admin.tenant.timezone`; D40). Chart access and audit are the documents service's.
 - **Stroke CT analyses (D133, #647 W7, migration 0045, provisional number):**
   `admin.imaging_analysis`, one `bleed` or `perfusion` analysis of an imaging study (0042) and
   that study's patient (a same-patient key). The contract's `requestedAt` is `created_at` and

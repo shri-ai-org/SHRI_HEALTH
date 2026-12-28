@@ -141,12 +141,17 @@ def formatted(code: str) -> str:
     return f"{code[:4]}-{code[4:]}"
 
 
+def us_date(day: date) -> str:
+    """``03/14/1958``, as U.S. staff read a date."""
+    return f"{day:%m/%d/%Y}"
+
+
 def render_sheet(patient: SheetPatient, code: str, *, category: str | None,
                  visit_day: date | None, expires: date) -> bytes:
     """The one-page sheet: who, what for, until when, and the code in large characters. It
     names no clinician and no reason for the visit."""
     summary = patient.summary
-    born = summary.birth_date.isoformat() if summary.birth_date else "-"
+    born = us_date(summary.birth_date) if summary.birth_date else "-"
     lines: list[pdf.Line] = [
         ("F2", 18, "Scan cover sheet"),
         ("F1", 11, "Put this sheet on top of the pages, then scan them together."),
@@ -156,10 +161,10 @@ def render_sheet(patient: SheetPatient, code: str, *, category: str | None,
         ("F1", 12, f"MRN: {summary.mrn or '-'}"),
     ]
     if visit_day is not None:
-        lines.append(("F1", 12, f"Visit: {visit_day.isoformat()}"))
+        lines.append(("F1", 12, f"Visit: {us_date(visit_day)}"))
     if category is not None:
         lines.append(("F1", 12, f"Document: {cs.title_of(category)}"))
-    lines += [("F1", 12, f"Use by: {expires.isoformat()}"), ("F1", 11, ""),
+    lines += [("F1", 12, f"Use by: {us_date(expires)}"), ("F1", 11, ""),
               ("F1", 11, "Code to type when filing the scan:"),
               ("F2", 40, formatted(code)), ("F1", 11, ""),
               ("F1", 9, "This code files one scan, once. Print a new sheet for the next one.")]
@@ -169,10 +174,13 @@ def render_sheet(patient: SheetPatient, code: str, *, category: str | None,
 async def _visit_day(db: AsyncSession, encounter_id: UUID | None) -> date | None:
     if encounter_id is None:
         return None
-    found = (await db.execute(text(
-        "SELECT coalesce(e.period_start, e.created_at) FROM clinical.encounter e "
-        "WHERE e.id = :e"), {"e": encounter_id})).scalar_one_or_none()
-    return found.date() if found is not None else None
+    found: date | None = (await db.execute(text(
+        "SELECT (coalesce(e.period_start, e.created_at) "
+        "        AT TIME ZONE coalesce(f.timezone, t.timezone, 'UTC'))::date "
+        "FROM clinical.encounter e LEFT JOIN admin.facility f ON f.id = e.ext_facility_id "
+        "JOIN admin.tenant t ON t.id = e.tenant_id WHERE e.id = :e"),
+        {"e": encounter_id})).scalar_one_or_none()
+    return found
 
 
 async def _free_code(db: AsyncSession) -> str:
@@ -216,21 +224,28 @@ async def create_cover_sheet(db: AsyncSession, store: FileStore, crypto: FileCry
     if body.category == "after-visit-summary":
         raise _invalid("/category", "not-allowed-value")
     patient = await sheet_patient(db, patient_id)
-    code = await _free_code(db)
     now = await fs._db_now(db)
-    data = render_sheet(patient, code, category=body.category,
-                        visit_day=await _visit_day(db, body.encounter_id),
-                        expires=(now + cs.LIFETIME).date())
-    try:
-        file_id = await store_generated(db, store, crypto, purpose=PURPOSE,
-                                        content_type=pdf.CONTENT_TYPE, data=data)
-        row = await cs.create_cover_sheet(db, cs.CoverSheetIn(
-            patient_id=patient_id, file_id=file_id, encounter_id=body.encounter_id,
-            order_id=body.order_id, category=body.category), code)
-    except (fs.InvalidInput, fs.InvalidTransition, fs.ResourceNotFound) as error:
-        raise _map(error) from error
-    await db.commit()
-    return row
+    visit_day = await _visit_day(db, body.encounter_id)
+    expires = (now + cs.LIFETIME).astimezone(await cs.clinic_zone(db)).date()
+    for _ in range(CODE_TRIES):
+        code = await _free_code(db)
+        data = render_sheet(patient, code, category=body.category, visit_day=visit_day,
+                            expires=expires)
+        try:
+            file_id = await store_generated(db, store, crypto, purpose=PURPOSE,
+                                            content_type=pdf.CONTENT_TYPE, data=data)
+            row = await cs.create_cover_sheet(db, cs.CoverSheetIn(
+                patient_id=patient_id, file_id=file_id, encounter_id=body.encounter_id,
+                order_id=body.order_id, category=body.category), code)
+        except cs.CodeTaken:
+            # Another sheet took the same code since _free_code looked: draw again (the
+            # PDF prints the code, so it is made again too).
+            continue
+        except (fs.InvalidInput, fs.InvalidTransition, fs.ResourceNotFound) as error:
+            raise _map(error) from error
+        await db.commit()
+        return row
+    raise RuntimeError("no free cover-sheet code after several tries")
 
 
 async def look_up_cover_sheet(request: Request, db: AsyncSession, chart: ChartCheck,
