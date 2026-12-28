@@ -21,10 +21,12 @@ export const API_BASE = '/api/v1'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
-/** Extra option for calls the user did not trigger (polling, background refresh). */
+/** Extra options: calls the user did not trigger (polling, background refresh), and answers that are bytes. */
 export interface ApiRequestInit extends RequestInit {
   /** Not a user request: does not prompt a session re-read (background calls never extend the session). */
   background?: boolean
+  /** The answer is bytes (image frames), returned as an ArrayBuffer. Errors stay ApiError, as for JSON. */
+  bytes?: boolean
 }
 
 export class ApiError extends Error {
@@ -192,7 +194,7 @@ export function resetFirstCallForTests(): void {
 const SESSION_PATHS = ['/auth/session', '/auth/refresh', '/auth/logout', '/portal/auth/session', '/portal/auth/refresh', '/portal/auth/logout', '/portal/auth/demo-sign-in']
 
 export async function apiFetch<T>(url: string, init: ApiRequestInit = {}): Promise<T> {
-  const { background = false, ...requestInit } = init
+  const { background = false, bytes = false, ...requestInit } = init
   const method = (requestInit.method ?? 'GET').toUpperCase()
   const unsafe = !SAFE_METHODS.has(method)
 
@@ -204,7 +206,7 @@ export async function apiFetch<T>(url: string, init: ApiRequestInit = {}): Promi
   try {
     if (unsafe && csrfToken === null) await loadCsrfToken()
     res = await send(url, method, requestInit, unsafe)
-    body = await readBody(res)
+    body = await readBody(res, bytes)
   } finally {
     turn.done()
   }
@@ -214,7 +216,7 @@ export async function apiFetch<T>(url: string, init: ApiRequestInit = {}): Promi
     // request before running it, so sending it once more with a fresh token is safe.
     await loadCsrfToken()
     res = await send(url, method, requestInit, unsafe)
-    body = await readBody(res)
+    body = await readBody(res, bytes)
   }
 
   const sessionCall = SESSION_PATHS.some((p) => url.startsWith(p))
@@ -245,8 +247,9 @@ async function send(url: string, method: string, init: RequestInit, unsafe: bool
   }
 }
 
-async function readBody(res: Response): Promise<unknown> {
+async function readBody(res: Response, bytes = false): Promise<unknown> {
   if (res.status === 204 || res.status === 205) return undefined
+  if (bytes && res.ok) return await res.arrayBuffer()
   const type = res.headers.get('Content-Type') ?? ''
   if (!/json/i.test(type)) return undefined
   try {
