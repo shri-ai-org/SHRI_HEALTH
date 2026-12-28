@@ -141,9 +141,9 @@ describe('New message', () => {
 })
 
 describe('Messages with the real API', () => {
-  it('is hidden as sample-only unless the Stage 5 cut is on', () => {
-    expect(pathEnabled('/messages', true, false)).toBe(false)
-    expect(pathEnabled('/messages', true, true)).toBe(true)
-    expect(pathEnabled('/messages/:threadId', true, true)).toBe(true)
+  it('is hidden as sample-only unless the messages switch is on', () => {
+    expect(pathEnabled('/messages', true, false, false)).toBe(false)
+    expect(pathEnabled('/messages', true, false, true)).toBe(true)
+    expect(pathEnabled('/messages/:threadId', true, false, true)).toBe(true)
   })
 })

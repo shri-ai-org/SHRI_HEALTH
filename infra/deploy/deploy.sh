@@ -258,6 +258,15 @@ load_env() {
         false) export SHRI_API_DEMO_SIGN_IN=false SHRI_WEB_DEMO_SIGN_IN=off ;;
         *) die "SHRI_DEMO_SIGN_IN is true or false" ;;
     esac
+    # The portal's secure messages page (#475, #635 Stage 5): settable, off by default, and only
+    # with SHRI_DEMO=true, as the new portal design it sits in (D130).
+    case "${SHRI_PORTAL_MESSAGES:-false}" in
+        true) [ "${SHRI_DEMO:-false}" = true ] \
+                  || die "SHRI_PORTAL_MESSAGES=true needs SHRI_DEMO=true (the new portal design is demo-only, D130)"
+              export SHRI_WEB_PORTAL_MESSAGES=on ;;
+        false) export SHRI_WEB_PORTAL_MESSAGES=off ;;
+        *) die "SHRI_PORTAL_MESSAGES is true or false" ;;
+    esac
     # Mailpit, the demo mail catcher (its compose profile, switched on here only), and the screens'
     # password help that relies on it: demo hosts only, never production. The profile is
     # deploy.sh's alone, so a settings file or shell can't switch it on behind these checks.
@@ -281,7 +290,7 @@ load_env() {
               [ "${SHRI_IMAGING_AI_TIMEOUT_S:-600}" -ge 60 ] && [ "${SHRI_IMAGING_AI_TIMEOUT_S:-600}" -le 7200 ] \
                   || die "SHRI_IMAGING_AI_TIMEOUT_S is 60 to 7200 seconds"
               export IMAGING_AI_TIMEOUT_S="${SHRI_IMAGING_AI_TIMEOUT_S:-600}"
-              # PyPeT perfusion (D75 exception): demo servers only, which this branch already is.
+              # CT perfusion (our own maps, research use only, D133): demo servers only, which this branch already is.
               export IMAGING_AI_RESEARCH_DEMO=true
               export SHRI_IMAGING_AI_JOBS_DIR=/var/lib/shri/imaging-ai-jobs
               export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}imaging-ai" ;;
@@ -298,7 +307,8 @@ load_env() {
     # The demo's screen flags (lab orders, the portal's refill requests, history search in the
     # search bar, the server's to-do notes, Administration > AI features, "Prepare today's note"
     # on the consultation, the visit workspace with the stroke flowsheet panel, #635 W17, and the
-    # MA's stroke flowsheet at rooming, #682): built
+    # MA's stroke flowsheet at rooming, #682; the new portal design, #635 Stage 5, with its short
+    # menu always off and SHRI_WEB_PORTAL_THEME kept off until the portal reads the new switches): built
     # "on" only with SHRI_DEMO=true (D130), "off" everywhere else.
     # Set here, never in the settings file.
     if [ "${SHRI_DEMO:-false}" = true ]; then
@@ -313,7 +323,8 @@ load_env() {
                SHRI_WEB_PROCEDURE_NOTE=on \
                SHRI_WEB_INLINE_DRAFTS=on \
                SHRI_WEB_PRE_REGISTRATION=on \
-               SHRI_WEB_PORTAL_THEME=off  # on once the portal's message routes land (#475)
+               SHRI_WEB_PORTAL_THEME=off \
+               SHRI_WEB_PORTAL_DESIGN=on SHRI_WEB_PORTAL_SHORT_MENU=off
     else
         export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
                SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off \
@@ -326,7 +337,8 @@ load_env() {
                SHRI_WEB_PROCEDURE_NOTE=off \
                SHRI_WEB_INLINE_DRAFTS=off \
                SHRI_WEB_PRE_REGISTRATION=off \
-               SHRI_WEB_PORTAL_THEME=off
+               SHRI_WEB_PORTAL_THEME=off \
+               SHRI_WEB_PORTAL_DESIGN=off SHRI_WEB_PORTAL_SHORT_MENU=off
     fi
     # The patient's video visit page (#635 Stage 4): built "on" only with SHRI_VIDEO=true (the
     # Jitsi and TURN stack, W1, D134), "off" everywhere else.
@@ -345,6 +357,31 @@ load_env() {
         DEMO_DAY_ARGS=(-e "SHRI_DEMO_DAY=$SHRI_DEMO_DAY")
     else
         DEMO_DAY_ARGS=()   # unset: the seed's own default, the day it runs
+    fi
+    # The demo clinic's pre-registration link code (D96, amended 23 Dec): demo hosts only. Read
+    # from this settings file, generated into it once if missing, and never printed. Only the
+    # seed gets it (PREREG_ARGS: the name, so the value never shows in a process list), which
+    # turns the link on with it, and only once SHRI_PREREG_ON=true: Vimal sets that when the
+    # banner and the 7-day purge are in too. Until then the link stays off.
+    if [ "${SHRI_DEMO:-false}" = true ]; then
+        if [ -z "${SHRI_PREREG_CODE:-}" ]; then
+            SHRI_PREREG_CODE="$(secret 16)"
+            printf '\n# Pre-registration link code, demo only (D96); never share it in the repo or a log.\nSHRI_PREREG_CODE=%s\n' \
+                "$SHRI_PREREG_CODE" >>"$ENV_FILE"
+            say "Generated SHRI_PREREG_CODE in $ENV_FILE (not shown)"
+        fi
+        [[ "$SHRI_PREREG_CODE" =~ ^[A-Za-z0-9_-]{16,64}$ ]] \
+            || die "SHRI_PREREG_CODE is 16 to 64 letters, digits, - or _"
+        export SHRI_PREREG_CODE
+        case "${SHRI_PREREG_ON:-false}" in
+            true) PREREG_ARGS=(-e SHRI_PREREG_CODE) ;;
+            false) PREREG_ARGS=() ;;
+            *) die "SHRI_PREREG_ON is true or false" ;;
+        esac
+    else
+        [ "${SHRI_PREREG_ON:-false}" = false ] || die "SHRI_PREREG_ON needs SHRI_DEMO=true"
+        unset SHRI_PREREG_CODE
+        PREREG_ARGS=()
     fi
     SHRI_SEED_IMAGES="${SHRI_SEED_IMAGES:-}"
     if [ -n "$SHRI_SEED_IMAGES" ]; then
@@ -574,8 +611,10 @@ video_secrets() {
 
 # The scheduled purges, as shri_maintenance (it may only EXECUTE the purge functions; D23): the files
 # purge (unusable uploads, and expired My records exports once 0032 lands), then core's runtime
-# purge (0005). One one-shot container from the API's image; the role's login travels in the
-# environment, never on a command line. An hourly host timer runs it (deploy.sh maintenance-timer).
+# purge (0005), and on a demo server (SHRI_DEMO=true) the demo pre-registration purge (0054). One
+# one-shot container from the API's image (the api service's environment, SHRI_DEMO included); the
+# role's login travels in the environment, never on a command line. An hourly host timer runs it
+# (deploy.sh maintenance-timer).
 maintain() {
     MAINTENANCE_DATABASE_URL="postgresql+asyncpg://shri_maintenance:${SHRI_MAINTENANCE_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MAINTENANCE_DATABASE_URL --entrypoint sh api \
@@ -630,7 +669,7 @@ demo_reset() {
     # This host holds synthetic data only, and the demo never runs in production (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
+        "${DEMO_DAY_ARGS[@]}" "${PREREG_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
 }
 
 load_codes() {
@@ -682,7 +721,7 @@ reset() {
     # SEED_ALLOW_STAGING=1 (#159); this host is a demo host (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
         $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
-        "${DEMO_DAY_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
+        "${DEMO_DAY_ARGS[@]}" "${PREREG_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
     load_codes
     say "Demo accounts (Keycloak, fixed IDs)"
     KC_URL="http://127.0.0.1:${SHRI_KC_ADMIN_PORT:-8081}/kc" KC_ADMIN="$KEYCLOAK_ADMIN" \
@@ -744,6 +783,32 @@ script_src_ok() {
     # 'self' alone adds nothing over default-src 'self' (the template's value with video off).
     case "$script" in ""|"script-src 'self'") return 0 ;; esac
     [ "${SHRI_VIDEO:-false}" = true ] && [ "$script" = "script-src 'self' $SHRI_VIDEO_PUBLIC_URL" ]
+}
+
+# Whether one of our published port mappings ("<address>:<port>-><port>/<proto>", as docker ps
+# shows it) may be open beyond 127.0.0.1: our edge on a host of our own; with SHRI_VIDEO=true the
+# bridge's media port (udp) and, on a host of our own, Jitsi's web port; with SHRI_VIDEO_TURN=true
+# too, coturn's 3478 (udp and tcp) and its relay range. Everything else stays on 127.0.0.1.
+public_mapping_ok() {
+    local m="$1" a
+    case "$m" in 127.0.0.1:*) return 0 ;; esac
+    for a in 0.0.0.0 "[::]"; do
+        if ! behind_host; then
+            [ "$m" != "$a:$SHRI_HTTPS_PORT->443/tcp" ] || return 0
+        fi
+        if [ "${SHRI_VIDEO:-false}" = true ]; then
+            [ "$m" != "$a:$SHRI_VIDEO_MEDIA_PORT->$SHRI_VIDEO_MEDIA_PORT/udp" ] || return 0
+            if ! behind_host; then
+                [ "$m" != "$a:$SHRI_VIDEO_PORT->8443/tcp" ] || return 0
+            fi
+            if [ "${SHRI_VIDEO_TURN:-false}" = true ]; then
+                case "$m" in
+                    "$a:3478->3478/udp"|"$a:3478->3478/tcp"|"$a:49160-49200->49160-49200/udp") return 0 ;;
+                esac
+            fi
+        fi
+    done
+    return 1
 }
 
 check() {
@@ -870,15 +935,12 @@ check() {
             say "Q31: the $app screens carry the release commit before sign-in; they should read it from GET /auth/session"
         fi
     done
-    # Nothing of ours listens beyond 127.0.0.1, except our edge on a host of our own.
+    # Nothing of ours listens beyond 127.0.0.1, except our edge on a host of our own and, with
+    # video visits, the ports video needs (public_mapping_ok).
     local mapping
     while read -r mapping; do
         [ -n "$mapping" ] || continue
-        case "$mapping" in 127.0.0.1:*) continue ;; esac
-        if ! behind_host; then
-            case "$mapping" in "0.0.0.0:$SHRI_HTTPS_PORT->443/tcp"|"[::]:$SHRI_HTTPS_PORT->443/tcp") continue ;; esac
-        fi
-        die "a port of ours is open beyond 127.0.0.1: $mapping"
+        public_mapping_ok "$mapping" || die "a port of ours is open beyond 127.0.0.1: $mapping"
     done < <(docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Ports}}' \
         | tr ',' '\n' | sed 's/^ *//' | grep -- '->' || true)
     # Mailpit: on a demo host, its one published port is the UI on 127.0.0.1 (never its SMTP
@@ -1000,6 +1062,8 @@ host_nginx() {
 # ends at /dicomweb/...), nor does any page's query string through the Referer (the viewer's page
 # URL names studies). The capture names are prefixed: map captures are global variables.
 map $uri $shri_log_uri {
+    # D96: the public pre-registration form's practice link code is a secret; never logged.
+    "~^(?<shri_log_pre>.*/portal/practices)/[^/]+(?<shri_log_post>.*)$" "${shri_log_pre}/...${shri_log_post}";
     "~^(?<shri_log_keep>.*/dicomweb)/" "${shri_log_keep}/...";
     default $uri;
 }

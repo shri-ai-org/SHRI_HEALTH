@@ -1,5 +1,6 @@
 export * from './ai/ai';
 export * from './billing/billing';
+export * from './documents/documents';
 export * from './eligibility/eligibility';
 export * from './encounters/encounters';
 export * from './files/files';

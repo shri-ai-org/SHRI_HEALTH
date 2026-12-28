@@ -40,6 +40,7 @@ async function show(data: ProcedureData) {
   await act(async () => {
     render(<ProcedureCard encounterId="e1" patientId="p1" data={data} />)
   })
+  fireEvent.click(screen.getByRole('button', { name: 'Add a procedure note' }))
 }
 
 async function signAsPatient() {
@@ -65,6 +66,22 @@ afterEach(() => {
 })
 
 describe('ProcedureCard', () => {
+  it('shows no consent or signature pad until a procedure is added', async () => {
+    await act(async () => {
+      render(<ProcedureCard encounterId="e1" patientId="p1" data={setup().data} />)
+    })
+    expect(screen.queryByRole('img', { name: /not signed yet/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add a procedure note' })).toBeTruthy()
+  })
+
+  it('offers nothing to add on a signed visit', async () => {
+    let container!: HTMLElement
+    await act(async () => {
+      ;({ container } = render(<ProcedureCard encounterId="e1" patientId="p1" data={setup().data} canAdd={false} />))
+    })
+    expect(container.textContent).toBe('')
+  })
+
   it('needs the procedure and the signature before the patient has signed', async () => {
     await show(setup().data)
     expect((screen.getByRole('button', { name: 'Patient signed' }) as HTMLButtonElement).disabled).toBe(true)

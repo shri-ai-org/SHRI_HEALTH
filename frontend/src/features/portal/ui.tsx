@@ -243,32 +243,40 @@ export interface TableColumn<Row> {
   numeric?: boolean
 }
 
-/** A plain list table; scrolls inside its box on narrow screens, never the page. */
+/** On phones each cell is a line with its column's name (CSS text, so nothing is announced twice). */
+const STACKED = 'max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:px-0 max-sm:py-1.5 max-sm:text-right max-sm:before:shrink-0 max-sm:before:text-left max-sm:before:text-ink-muted max-sm:before:content-[attr(data-label)]'
+
+/**
+ * A plain list table. On phones each row stacks as a block, so its last column (a status, a Join
+ * button) is never off the screen; wider, it scrolls inside its box, never the page. The roles are
+ * written out because `display: block` would otherwise drop the table from the accessibility tree.
+ */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role -- the roles keep the table a table once CSS stacks it on phones */
 export function Table<Row>({ caption, columns, rows, rowKey, empty = 'No data to display' }: { caption: string; columns: TableColumn<Row>[]; rows: Row[]; rowKey: (r: Row) => string; empty?: string }) {
   if (!rows.length) return <EmptyState title={empty} />
   return (
     <div className="overflow-x-auto rounded-2xl border border-(--accent-line) bg-surface-1 shadow-card">
-      <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
+      <table role="table" className="w-full max-sm:block sm:min-w-[36rem] border-collapse text-left text-sm">
         <caption className="sr-only">{caption}</caption>
-        <thead className="bg-(--accent-soft)">
-          <tr>
+        <thead role="rowgroup" className="bg-(--accent-soft) max-sm:sr-only">
+          <tr role="row">
             {columns.map((c) => (
-              <th key={c.header} scope="col" className={`border-b-2 border-(--accent-line) px-3 py-3 text-xs font-bold tracking-wide text-(--accent-text) uppercase ${c.numeric ? 'text-right' : ''}`}>
+              <th key={c.header} role="columnheader" scope="col" className={`border-b-2 border-(--accent-line) px-3 py-3 text-xs font-bold tracking-wide text-(--accent-text) uppercase ${c.numeric ? 'text-right' : ''}`}>
                 {c.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup" className="max-sm:block">
           {rows.map((r) => (
-            <tr key={rowKey(r)} className="border-b border-border-soft last:border-0 hover:bg-surface-2">
+            <tr key={rowKey(r)} role="row" className="max-sm:block max-sm:px-4 max-sm:py-3 border-b border-border-soft last:border-0 hover:bg-surface-2">
               {columns.map((c) =>
                 c.rowHeader ? (
-                  <th key={c.header} scope="row" className="px-3 py-2.5 font-medium text-ink">
+                  <th key={c.header} role="rowheader" scope="row" className="px-3 py-2.5 font-medium text-ink max-sm:block max-sm:px-0 max-sm:py-1">
                     {c.cell(r)}
                   </th>
                 ) : (
-                  <td key={c.header} className={`px-3 py-2.5 text-ink ${c.numeric ? 'text-right tabular-nums' : ''}`}>
+                  <td key={c.header} role="cell" data-label={c.header} className={`px-3 py-2.5 text-ink ${STACKED} ${c.numeric ? 'text-right tabular-nums' : ''}`}>
                     {c.cell(r)}
                   </td>
                 ),
@@ -280,6 +288,8 @@ export function Table<Row>({ caption, columns, rows, rowKey, empty = 'No data to
     </div>
   )
 }
+
+/* eslint-enable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 
 /** The link style used for record names in the old tables. */
 export const tableLink = 'font-semibold text-(--accent-text) underline-offset-2 hover:underline'

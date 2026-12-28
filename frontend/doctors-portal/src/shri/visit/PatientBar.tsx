@@ -89,7 +89,7 @@ export function PatientBar(p: PatientBarProps) {
           {p.allergies === undefined ? (
             <li className="text-sh-warn-fg">Allergies could not be loaded</li>
           ) : allergies.length === 0 ? (
-            <li>No known allergies recorded</li>
+            <li>Allergies not recorded</li>
           ) : (
             allergies.map((a) => (
               <li key={a.id} title={allergyTitle(a)} className="rounded-full bg-sh-crit-bg px-[8px] py-[1px] font-medium text-sh-crit-fg">

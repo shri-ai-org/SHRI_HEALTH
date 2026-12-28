@@ -67,6 +67,8 @@ import { EscalateDialog } from './EscalateDialog'
 import { ApiImageStudy } from './viewer/ApiImageStudy'
 import { SeriesStrip } from './viewer/SeriesStrip'
 import { StudyPanel } from './viewer/StudyPanel'
+import { scanAiOn } from '../../../shri-health/scanAi'
+import { ScanAiPage } from './ScanAiPage'
 import { Workstation } from './viewer/Workstation'
 
 // SHRI_HEALTH: a real-API build carries no imported scan or its dataset's credit (vite.config.ts, D12, D75).
@@ -78,6 +80,8 @@ export function StudyViewerPage() {
   const [params] = useSearchParams()
   const frame = Number(params.get('frame')) || undefined
   // SHRI_HEALTH: with the API, a report's illustrative images (#386), opened from the Imaging reports tab.
+  // SHRI_HEALTH: "?ai=1" is the AI analysis of one scan of the chart (the id is the imaging study's).
+  if (REAL_API && scanAiOn() && params.get('ai') === '1') return <ScanAiPage patientId={params.get('patient') ?? ''} imagingStudyId={id ?? ''} />
   if (REAL_API) return <ApiImageStudy patientId={params.get('patient') ?? ''} reportId={id ?? ''} />
   const record = maybeImagingStudy(id ?? '')
   const series = record ? ncctFor(record) : undefined

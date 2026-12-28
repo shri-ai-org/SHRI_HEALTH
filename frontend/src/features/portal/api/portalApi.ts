@@ -99,6 +99,8 @@ export interface PortalContractApi {
   getVisitSummary(visitSummaryId: string): Promise<PortalVisitSummary>
   /** A short-lived link to the summary document; never kept (D86: held summaries have none). */
   getVisitSummaryDownloadUrl(visitSummaryId: string): Promise<PortalDownloadUrl>
+  /** A one-time link to the patient's own record as a PDF, valid about a minute; never kept (D105). */
+  getRecordDownloadUrl(): Promise<PortalDownloadUrl>
 
   listProblems(): Promise<PortalProblem[]>
   getProblem(problemId: string): Promise<PortalProblem>
@@ -115,7 +117,7 @@ export interface PortalContractApi {
 
   /**
    * Messages with the practice (Stage 5 cut): threads, most recent activity first; each thread is a
-   * `patient-message` inbox item. Only shown with VITE_FEATURE_PORTAL_THEME on.
+   * `patient-message` inbox item. Only shown with VITE_FEATURE_PORTAL_MESSAGES on.
    */
   listMessageThreads(): Promise<PortalMessageThreadSummary[]>
   /** One thread with its messages, oldest first. */
