@@ -22,8 +22,10 @@ html.shri-active {
     radial-gradient(900px 700px at 0% 100%, #aeb4f7 0%, rgba(174, 180, 247, 0) 70%),
     #d9d3ee;
 }
+/* Dark: the backdrop is the dark --surface (below), so the page behind the cards is dark too
+   (live test 28 Dec: it stayed light grey). */
 html.shri-active[data-theme='dark'] {
-  --page-bg: #cbd0db;
+  --page-bg: #0a0a0b;
 }
 html.shri-active body {
   background: var(--page-bg);
