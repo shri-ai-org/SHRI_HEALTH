@@ -70,6 +70,29 @@ describe('Inline prescriptions card (#635 Stage 2, Tue 29 cut)', () => {
     expect(screen.getByText('Prescription screen')).toBeTruthy()
   })
 
+  it('starts with an empty dose box, never the old "—", and warns when the dose doesn’t fit the strength', async () => {
+    listAmbientSuggestions.mockResolvedValue({ status: 200, data: { items: [] } })
+    const before = state.rx
+    state.rx = () => ({ ...before(), added: [
+      { id: 'p1', drug: 'amoxicillin 500 MG Oral Capsule', dose: '—', route: 'Oral', frequency: 'as prescribed', durationDays: 0, substitutionAllowed: true },
+      { id: 'p2', drug: 'lisinopril 10 MG Oral Tablet', dose: '300—', route: 'Oral', frequency: 'once daily', durationDays: 0, substitutionAllowed: true },
+      { id: 'p3', drug: 'metFORMIN HCl 500 MG Oral Tablet', dose: '300 mg', route: 'Oral', frequency: 'twice daily', durationDays: 0, substitutionAllowed: true },
+    ] })
+    try {
+      at()
+      const box = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement
+      await screen.findByRole('textbox', { name: 'Dose for amoxicillin 500 MG Oral Capsule' })
+      expect(box('Dose for amoxicillin 500 MG Oral Capsule').value).toBe('')
+      expect(box('Dose for lisinopril 10 MG Oral Tablet').value).toBe('300')
+      expect(screen.getAllByRole('note').map((n) => n.textContent)).toEqual([
+        'Check the dose: The dose is "300" with no unit. Add one, such as mg or tablets.',
+        'Check the dose: A dose of 300 mg is 0.6 tablets, which can’t be given. This drug comes as 500 mg tablets.',
+      ])
+    } finally {
+      state.rx = before
+    }
+  })
+
   it('shows the server’s sig for a prescription another screen wrote, and locks a signed one', async () => {
     listAmbientSuggestions.mockResolvedValue({ status: 200, data: { items: [] } })
     const before = { rx: state.rx, rxServer: state.rxServer }

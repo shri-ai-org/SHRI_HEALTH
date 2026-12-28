@@ -138,6 +138,8 @@ function Prescription({ enc }: { enc: Encounter }) {
   const overridden = basket.filter((l) => l.stop && l.override)
   const outstandingStop = unresolved.length > 0
   const incomplete = basket.filter((l) => l.gaps.length > 0)
+  /** What the dose rules ask the prescriber to look at again, in the Sign question. */
+  const toCheck = basket.flatMap((l) => (l.doseWarnings ?? []).map((warning) => ({ drug: l.drug, warning })))
 
   // G2 — each renal suggestion needs a decision before Sign, while the AI is live to show it.
   // Subscribed, so deciding the last one enables Sign without an unrelated re-render.
@@ -580,10 +582,19 @@ function Prescription({ enc }: { enc: Encounter }) {
             ? 'Signing is irreversible. The prescription is committed with your name and sent to the pharmacy.'
             : `Signing is irreversible. The prescription is committed with your name and ${me.identifierKind} ${me.identifier}, printed bilingually on A5, sent to the pharmacy dispensing queue, and queued to publish to ABDM.`
         }
-        confirmLabel="Sign prescription"
+        confirmLabel={toCheck.length > 0 ? 'Sign anyway' : 'Sign prescription'}
         onConfirm={doSign}
         onCancel={() => setConfirmSign(false)}
-      />
+      >
+        {toCheck.length > 0 && (
+          <div role="note" aria-label="Check the dose before signing" className="rounded-[12px] bg-sh-warn-bg px-[12px] py-[8px] text-[13px] text-sh-warn-fg">
+            <p className="font-semibold">Check the dose before signing</p>
+            <ul className="mt-[4px] flex list-disc flex-col gap-[4px] pl-[18px]">
+              {toCheck.map(({ drug, warning }) => <li key={`${drug}:${warning}`}>{drug}: {warning}</li>)}
+            </ul>
+          </div>
+        )}
+      </ConfirmDialog>
 
       <PrintPreview
         open={printOpen}
@@ -757,7 +768,7 @@ function RxLineCard({
             )
           }
         >
-          <TextInput id={`${base}:dose`} value={line.dose} disabled={locked} onChange={(e) => onEdit({ dose: e.target.value })} />
+          <TextInput id={`${base}:dose`} value={line.dose === '—' ? '' : line.dose} placeholder="For example, 500 mg" disabled={locked} onChange={(e) => onEdit({ dose: e.target.value })} />
         </Field>}
 
         <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2">
@@ -816,6 +827,14 @@ function RxLineCard({
         <p key={g} className="mt-[12px] flex items-start gap-[8px] rounded-[12px] bg-sh-warn-bg px-[12px] py-[8px] text-[13px] font-medium text-sh-warn-fg">
           <Icon icon={CircleAlert} size={14} className="mt-[2px] shrink-0" />
           {g}
+        </p>
+      ))}
+
+      {/* The dose rules (shri-health/doseSafety.ts): said again before signing, never blocking it. */}
+      {line.doseWarnings?.map((w) => (
+        <p key={w} role="note" className="mt-[12px] flex items-start gap-[8px] rounded-[12px] bg-sh-warn-bg px-[12px] py-[8px] text-[13px] font-medium text-sh-warn-fg">
+          <Icon icon={CircleAlert} size={14} className="mt-[2px] shrink-0" />
+          <span><span className="font-semibold">Check the dose:</span> {w}</span>
         </p>
       ))}
 

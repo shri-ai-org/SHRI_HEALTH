@@ -11,6 +11,7 @@ import { basketFor as screenBasketFor, type BasketLine as ScreenBasketLine } fro
 import type { SafetyAlert } from '../../src/api/generated/model'
 
 import { useClinical, type RxLineEdit } from './clinical'
+import { cleanDose, doseWarnings } from './doseSafety'
 
 export { DURATIONS, ROUTE_FREQUENCIES, newLine, proposedBasket } from '../src/shri/logic/rx'
 
@@ -22,8 +23,8 @@ export interface LineNote {
   message: string
 }
 
-/** The screen's line, with the contract's quantity, unit and refills (SCREEN_PORT.md), and its notes. */
-export type BasketLine = ScreenBasketLine & { quantity: string; quantityUnit: string; refills: number; notes: LineNote[] }
+/** The screen's line, with the contract's quantity, unit and refills (SCREEN_PORT.md), its notes, and what the dose rules ask to check before signing. */
+export type BasketLine = ScreenBasketLine & { quantity: string; quantityUnit: string; refills: number; notes: LineNote[]; doseWarnings: string[] }
 
 /** Signing needs a quantity (value and unit); like the screen's other gaps, it holds Sign back. */
 const QUANTITY_GAP = 'Quantity and its unit are not stated yet.'
@@ -79,13 +80,17 @@ export function basketFor(proposed: Parameters<typeof screenBasketFor>[0], rec: 
     const quantity = edit.quantity ?? ''
     const quantityUnit = edit.quantityUnit ?? ''
     const stated = Number(quantity) > 0 && quantityUnit.trim() !== ''
+    const signed = Boolean(useClinical.getState().rxServer[line.id]?.signed)
     return {
       ...line,
+      // A dose once saved with the old placeholder in it ("300—") reads without it; no dose stays "—".
+      dose: signed || cleanDose(line.dose) === '' ? line.dose : line.dose.replace(/—/g, ''),
+      doseWarnings: signed ? [] : doseWarnings({ drug: line.drug, dose: line.dose, frequency: line.frequency, durationDays: line.durationDays, quantity, quantityUnit }),
       quantity,
       quantityUnit,
       refills: edit.refills ?? 0,
       // A line the server has signed is final: nothing on it is still to state (Vimal's audit, 8017699378).
-      gaps: useClinical.getState().rxServer[line.id]?.signed ? [] : stated ? line.gaps : [...line.gaps, QUANTITY_GAP],
+      gaps: signed ? [] : stated ? line.gaps : [...line.gaps, QUANTITY_GAP],
       notes: serverNotes(line.id),
       stop,
       // The override this screen recorded (the prescriber's reason), else the server's (gap 18).
