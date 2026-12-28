@@ -18,9 +18,12 @@ something to show after a reset.
   a fixed Idempotency-Key (kind ``PRE_REGISTRATION_KEY``) and a fixed body, whose hash is the
   form's (``pre_registration_service.request_hash``), so a rerun stores nothing: the function
   takes it as the same request again.
-- **The 14-day window** (``demo.WINDOW_DAYS``): a pending request is kept for 30 days from its
-  arrival (``RETENTION_DAYS``, the purge in 0009), so both stay in the queue on every day of it.
-  A shorter demo purge would shorten that.
+- **Seven days (D96, amended 23 Dec; 0054):** with the code, the seed also turns on the demo
+  purge, the clinic's ``demo.pre_registration_retention_days`` setting (7; kind
+  ``RETENTION_SETTING``), which only the seed may write. The maintenance job then deletes every
+  request older than 7 days on a demo server, so the two seeded requests show for the first 7
+  days after a reset (``RETENTION_DAYS``), and the next reset, or ``seed demo``, sends them
+  again.
 
 As shri_migrator, after the demo layer, with the key service the environment configures (as
 ``linda.py``). Synthetic data only.
@@ -55,8 +58,12 @@ PRE_REGISTRATION_KEY = 101
 CODE_VARIABLE = "SHRI_PREREG_CODE"
 #: ``ck_tenant_pre_registration_code_format``.
 CODE_FORMAT = re.compile(r"[A-Za-z0-9_-]{16,64}")
-#: How long a pending request stays before the purge (0009's 30 days).
-RETENTION_DAYS = 30
+#: Kinds of fixed ID: the demo clinic's retention setting (n = 1).
+RETENTION_SETTING = 102
+#: How long a demo request stays before the demo purge (0054's 7 days).
+RETENTION_DAYS = 7
+#: The setting that turns the demo purge on (0054); only the seed writes it.
+RETENTION_KEY = "demo.pre_registration_retention_days"
 #: Where a seeded request "came from": the documentation address range (RFC 5737).
 SOURCE_IP = "192.0.2.10"
 #: The form's bot check has no answer here; the body's hash needs a fixed one.
@@ -114,7 +121,8 @@ def configured_code() -> str | None:
 
 async def write(db: AsyncSession, cipher: FieldCipher, code: str | None, *,
                 tenant: uuid.UUID = CLINIC_A) -> int:
-    """The link and both requests in the caller's transaction, only with a ``code``; returns
+    """The link, the 7-day purge's switch and both requests in the caller's transaction, only
+    with a ``code``; returns
     how many requests it sent (a rerun sends them again and stores nothing). ``tenant`` is the
     demo clinic except in tests."""
     if code is None:
@@ -126,6 +134,12 @@ async def write(db: AsyncSession, cipher: FieldCipher, code: str | None, *,
                           "pre_registration_enabled = true WHERE id = :t "
                           "AND (pre_registration_code IS DISTINCT FROM :code "
                           "OR NOT pre_registration_enabled)"), {"code": code, "t": tenant})
+    await db.execute(text(
+        "INSERT INTO admin.tenant_setting (id, tenant_id, setting_key, value) "
+        "VALUES (:id, :t, :key, :days) ON CONFLICT (tenant_id, setting_key) "
+        "DO UPDATE SET value = EXCLUDED.value WHERE admin.tenant_setting.value <> EXCLUDED.value"),
+        {"id": sid(RETENTION_SETTING, 1) if tenant == CLINIC_A else uuid.uuid4(), "t": tenant,
+         "key": RETENTION_KEY, "days": str(RETENTION_DAYS)})
     for request in REQUESTS:
         body = request.body()
         await db.execute(_SUBMIT, {

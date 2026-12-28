@@ -175,7 +175,7 @@ services:
     image: shri-health/imaging-ai:dev
     environment:
       IMAGING_AI_TIMEOUT_S: "600"
-      # PyPeT perfusion (the D75 exception) runs only on a demo server; deploy.sh turns it on there.
+      # CT perfusion (our own maps, research use only, D133) runs only on a demo server; deploy.sh turns it on there.
       IMAGING_AI_RESEARCH_DEMO: "false"
     network_mode: none
     read_only: true

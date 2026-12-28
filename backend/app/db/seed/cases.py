@@ -39,11 +39,18 @@ doctor, after ``stroke``:
    the D132 mismatch reason (the headers carry a placeholder name, not hers) and the credit;
 5. the precomputed result (``admin.imaging_analysis_precomputed``), with the outline's series in
    the store as its ``overlay_series_uid`` when the case has one. The study's series and
-   instance counts are the CT's own (the outline is the result's, not an image of the study).
+   instance counts are the CT's own (the outline is the result's, not an image of the study);
+6. the finished analysis of that result (``admin.imaging_analysis``), as "Run stroke CT
+   analysis" would leave it (Vimal's #85 8084564789; Anand's terms of 27 Dec): copied from the
+   precomputed row in the database, so its values are the ones above and nothing else is read;
+   ``succeeded``, ``precomputed``, requested by the demo doctor, **not acknowledged**, with its
+   succeeded operation (``ai.imaging-analysis``), both under fixed IDs. Every read of it carries
+   the contract's fixed notice, "Research use only, not for diagnosis" (D133).
 
-A study already on the chart is skipped, so a second run changes nothing. The image store and
-the file store with its key service must be configured when the manifest lists a case;
-otherwise the seed stops before writing anything.
+A study already on the chart is skipped, so a second run changes nothing, except that a missing
+analysis (6) is added: a server seeded before it gets it on its next seed run, without a reset.
+The image store and the file store with its key service must be configured when the manifest
+lists a case; otherwise the seed stops before writing anything.
 """
 from __future__ import annotations
 
@@ -72,6 +79,7 @@ from app.db.seed.demo import PATIENT
 from app.db.seed.history import DOCTOR_USER, _as_user
 from app.db.seed.images import ManifestMismatch, SeedFiles, seed_files
 from app.db.seed.starter import sid
+from app.modules.ai.imaging_analyses import OPERATION_KIND, RESULT_TYPE
 from app.modules.files.storage import storage_key, store_generated
 from app.modules.imaging import dicom
 from app.modules.imaging.config import orthanc_settings
@@ -89,6 +97,8 @@ ATTRIBUTION_LIMITS = {"text": 500, "license": 100, "licenseUrl": 500, "sourceUrl
 #: Fixed-ID kinds: the study, its source files (n = the file's place in the manifest, from 1)
 #: and its precomputed results (n = the case's number).
 CASE_STUDY, CASE_FILE, CASE_PRECOMPUTED = range(88, 91)
+#: The finished analysis of each precomputed result and its operation (n as the result's).
+CASE_ANALYSIS, CASE_OPERATION = range(103, 105)
 #: Room for a case's files: case n's file i is sid(CASE_FILE, n * FILES_PER_CASE + i).
 FILES_PER_CASE = 10_000
 MISMATCH_REASON = ("Demo case: a de-identified public image on a fictional chart (D131); the "
@@ -289,12 +299,53 @@ async def _exists(db: AsyncSession, sql: str, **params: object) -> bool:
     return bool((await db.execute(text(f"SELECT EXISTS ({sql})"), params)).scalar_one())
 
 
+#: The analysis as the API's precomputed answer leaves it (``imaging_analyses.create``): the
+#: stored result's values, copied in the database.
+_ANALYSIS = text("""
+INSERT INTO admin.imaging_analysis (id, tenant_id, imaging_study_id, patient_id, kind, status,
+    precomputed, requested_by_user_id, operation_id, completed_at, model_name, model_version,
+    model_license, runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml,
+    overlay_series_uid, created_by_user_id, updated_by_user_id)
+SELECT :id, p.tenant_id, p.imaging_study_id, p.patient_id, p.kind, 'succeeded', true, :user,
+       :operation, now(), p.model_name, p.model_version, p.model_license, p.runtime_seconds,
+       p.bleed_volume_ml, p.core_volume_ml, p.at_risk_volume_ml, p.overlay_series_uid, :user,
+       :user
+FROM admin.imaging_analysis_precomputed p WHERE p.id = :precomputed
+""")
+
+
+def analysis_id(case: Case, n: int) -> uuid.UUID:
+    """The finished analysis of the case's n-th precomputed result (from 1)."""
+    return sid(CASE_ANALYSIS, case.n * 10 + n)
+
+
+async def _add_analyses(db: AsyncSession, case: Case) -> int:
+    """Each precomputed result's finished analysis that isn't there yet (step 6)."""
+    added = 0
+    for n in range(1, len(case.precomputed) + 1):
+        analysis = analysis_id(case, n)
+        if await _exists(db, "SELECT 1 FROM admin.imaging_analysis WHERE id = :a", a=analysis):
+            continue
+        operation = sid(CASE_OPERATION, case.n * 10 + n)
+        db.add(M["operation"](
+            id=operation, tenant_id=CLINIC_A, created_by_user_id=DOCTOR_USER,
+            kind=OPERATION_KIND, status="succeeded", result_type=RESULT_TYPE,
+            result_id=analysis, completed_at=dt.datetime.now(dt.UTC),
+            updated_by_user_id=DOCTOR_USER))
+        await db.flush()
+        await db.execute(_ANALYSIS, {"id": analysis, "user": DOCTOR_USER,
+                                     "operation": operation,
+                                     "precomputed": sid(CASE_PRECOMPUTED, case.n * 10 + n)})
+        added += 1
+    return added
+
+
 async def _load_case(db: AsyncSession, store: CaseStore, files: SeedFiles,
                      seeded: SeedCase) -> int:
     case = seeded.case
     study_id = sid(CASE_STUDY, case.n)
     if await _exists(db, "SELECT 1 FROM clinical.imaging_study WHERE id = :s", s=study_id):
-        return 0
+        return await _add_analyses(db, case)
     file_ids = [sid(CASE_FILE, case.n * FILES_PER_CASE + i)
                 for i in range(1, len(seeded.files) + 1)]
     if await _exists(db, "SELECT 1 FROM admin.binary_object WHERE id = ANY(:f)", f=file_ids):
@@ -334,7 +385,7 @@ async def _load_case(db: AsyncSession, store: CaseStore, files: SeedFiles,
             created_by_user_id=DOCTOR_USER,
             updated_by_user_id=DOCTOR_USER))
     await db.flush()
-    return 1 + len(case.precomputed)
+    return 1 + len(case.precomputed) + await _add_analyses(db, case)
 
 
 async def load_cases(engine: AsyncEngine, store: CaseStore | None, files: SeedFiles | None,

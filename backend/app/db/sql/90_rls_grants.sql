@@ -1037,7 +1037,7 @@ ALTER TABLE admin.portal_change_request ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.portal_change_request FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.portal_change_request USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
-GRANT SELECT, INSERT, UPDATE ON admin.portal_invitation TO shri_app;
+GRANT SELECT, INSERT (patient_id, code_hmac, issued_by_user_id, expires_at, used_at, revoked_at, failed_tries, id, tenant_id, created_at, updated_at, created_by_user_id, updated_by_user_id, sent_to_hash, sent_to_masked), UPDATE (patient_id, code_hmac, issued_by_user_id, expires_at, used_at, revoked_at, failed_tries, id, tenant_id, created_at, updated_at, created_by_user_id, updated_by_user_id, sent_to_hash, sent_to_masked) ON admin.portal_invitation TO shri_app;
 ALTER TABLE admin.portal_invitation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.portal_invitation FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.portal_invitation USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);

@@ -20,6 +20,20 @@ describe('DiagnosesCard (#635 Stage 2)', () => {
     expect(screen.getByText('No diagnosis yet. Search ICD-10 to add one.')).toBeTruthy()
   })
 
+  it('is read only on a signed visit: no remove button and no ICD-10 search', async () => {
+    problems = [{ id: 'd1', label: 'Essential hypertension', icd10: 'I10' }]
+    render(<DiagnosesCard encounterId="e1" readOnly />)
+    expect(screen.getByRole('list', { name: 'Diagnoses' }).textContent).toContain('I10')
+    expect(screen.queryByRole('button', { name: 'Remove Essential hypertension' })).toBeNull()
+    expect(screen.queryByLabelText('Search ICD-10')).toBeNull()
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('says none was recorded on a signed visit with no diagnosis', () => {
+    render(<DiagnosesCard encounterId="e1" readOnly />)
+    expect(screen.getByText('No diagnosis was recorded for this visit.')).toBeTruthy()
+  })
+
   it('lists the diagnoses and removes one only with a reason (entered-in-error, D24)', async () => {
     problems = [{ id: 'd1', label: 'Essential hypertension', icd10: 'I10' }]
     removeProblem.mockResolvedValue(true)
