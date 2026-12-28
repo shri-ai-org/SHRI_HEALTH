@@ -44,4 +44,11 @@ describe('FollowUpCard (#635 Stage 2)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('radio', { name: 'Mon 01/04/2027 9:30 AM' })).toBeTruthy()
   })
+
+  it('books nothing more on a signed visit', async () => {
+    render(<FollowUpCard encounterId="e1" picked={undefined} onPick={() => undefined} readOnly />)
+    expect(screen.getByText(/This visit is signed/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '2 wks' })).toBeNull()
+    expect(await axeViolations()).toEqual([])
+  })
 })
