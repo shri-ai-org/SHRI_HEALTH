@@ -48,8 +48,9 @@ def to_comm(row: NurseCommRow) -> schemas.NurseCommunication:
     return schemas.NurseCommunication(
         id=row.id, patient_id=row.patient_id, encounter_id=row.encounter_id,
         instruction=row.instruction[:1000], priority=row.priority,
-        assignee=schemas.InboxAssigneeInput(type=row.assignee_type,
-                                            id=row.assignee_id),
+        assignee=schemas.NurseCommunicationAssignee(
+            type=row.assignee_type, id=row.assignee_id,
+            code=row.assignee_code if row.assignee_code in ASSIGNABLE_ROLES else None),
         due_at=row.due_at, status=row.status,
         ordered_at=row.ordered_at,
         ordered_by=_staff(row.ordered_by, row.ordered_by_name)
@@ -78,13 +79,18 @@ async def create(db: AsyncSession, orders: OrderRepository, comms: NurseCommRepo
     if visit.status in CLOSED_VISITS:
         raise Conflict(code="invalid-state-transition", currentState=visit.status)
     assignee = body.assignee
+    assignee_id: UUID | None = assignee.id
     if assignee.type == "role":
-        if await comms.role_code(db, assignee.id) not in ASSIGNABLE_ROLES:
+        if assignee.code is not None:  # by code (#848): the clinic's role, else the platform's
+            assignee_id = await comms.role_id(db, assignee.code)
+            if assignee_id is None:
+                raise business_rule("/assignee/code", "invalid-reference")
+        elif assignee_id is None or await comms.role_code(db, assignee_id) not in ASSIGNABLE_ROLES:
             raise business_rule("/assignee/id", "invalid-reference")
     else:
-        if not await comms.active_user(db, assignee.id):  # another clinic's (RLS) or none
-            raise NotFound()
-        if not await comms.roles_at(db, assignee.id, visit.facility_id) & COMPLETING_ROLES:
+        if assignee_id is None or not await comms.active_user(db, assignee_id):
+            raise NotFound()  # another clinic's (RLS) or none
+        if not await comms.roles_at(db, assignee_id, visit.facility_id) & COMPLETING_ROLES:
             raise business_rule("/assignee/id", "invalid-reference")
     practitioner = await orders.practitioner_of_user(db, user.id)
     if practitioner is None:
@@ -92,7 +98,7 @@ async def create(db: AsyncSession, orders: OrderRepository, comms: NurseCommRepo
     comm_id = await comms.create(db, NurseCommIn(
         patient_id=body.patient_id, encounter_id=body.encounter_id,
         facility_id=visit.facility_id, instruction=body.instruction.strip(),
-        priority=body.priority, assignee_type=assignee.type, assignee_id=assignee.id,
+        priority=body.priority, assignee_type=assignee.type, assignee_id=assignee_id,
         due_at=body.due_at, practitioner_id=practitioner), user.id)
     return await _found(db, comms, comm_id)
 

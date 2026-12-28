@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
 from ..encounters.schemas import ClinicianRef, Closed, CodeableConcept, Coding, Out, Quantity
 
@@ -326,9 +326,26 @@ class OrderBatch(Out):
 NurseCommunicationStatus = Literal["active", "completed", "revoked", "entered-in-error"]
 
 
-class InboxAssigneeInput(Closed):
+class NurseCommunicationAssigneeInput(Closed):
+    """A user by `id`; the RN or MA role by `code` or by `id`, exactly one (#848: a screen has
+    no role IDs, they differ on every database)."""
+    type: Literal["user", "role"]
+    id: UUID | None = None
+    code: Literal["RN", "MA"] | None = None
+
+    @model_validator(mode="after")
+    def _one_form(self) -> NurseCommunicationAssigneeInput:
+        if self.type == "user" and (self.id is None or self.code is not None):
+            raise ValueError("a user assignee takes its id only")
+        if self.type == "role" and (self.id is None) == (self.code is None):
+            raise ValueError("a role assignee takes its id or its code, exactly one")
+        return self
+
+
+class NurseCommunicationAssignee(Out):
     type: Literal["user", "role"]
     id: UUID
+    code: Literal["RN", "MA"] | None = None  # set for a role assignee
 
 
 class NurseCommunicationCreate(Closed):
@@ -336,7 +353,7 @@ class NurseCommunicationCreate(Closed):
     encounter_id: UUID
     instruction: Annotated[str, StringConstraints(min_length=3, max_length=1000)]
     priority: OrderPriority = "routine"
-    assignee: InboxAssigneeInput
+    assignee: NurseCommunicationAssigneeInput
     due_at: datetime | None = None
 
 
@@ -346,7 +363,7 @@ class NurseCommunication(Out):
     encounter_id: UUID
     instruction: str = Field(max_length=1000)
     priority: OrderPriority
-    assignee: InboxAssigneeInput
+    assignee: NurseCommunicationAssignee
     due_at: datetime | None = None
     status: NurseCommunicationStatus
     ordered_at: datetime
