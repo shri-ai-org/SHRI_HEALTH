@@ -83,9 +83,9 @@ describe('Inline prescriptions card (#635 Stage 2, Tue 29 cut)', () => {
       const box = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement
       await screen.findByRole('textbox', { name: 'Dose for amoxicillin 500 MG Oral Capsule' })
       expect(box('Dose for amoxicillin 500 MG Oral Capsule').value).toBe('')
-      expect(box('Dose for lisinopril 10 MG Oral Tablet').value).toBe('300')
+      expect(box('Dose for lisinopril 10 MG Oral Tablet').value).toBe('300—')
       expect(screen.getAllByRole('note').map((n) => n.textContent)).toEqual([
-        'Check the dose: The dose is "300" with no unit. Add one, such as mg or tablets.',
+        'Check the dose: The dose has a stray “—” in it. Write the dose again, for example 500 mg.',
         'Check the dose: A dose of 300 mg is 0.6 tablets, which can’t be given. This drug comes as 500 mg tablets.',
       ])
     } finally {

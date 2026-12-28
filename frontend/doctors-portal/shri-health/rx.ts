@@ -11,7 +11,7 @@ import { basketFor as screenBasketFor, type BasketLine as ScreenBasketLine } fro
 import type { SafetyAlert } from '../../src/api/generated/model'
 
 import { useClinical, type RxLineEdit } from './clinical'
-import { cleanDose, doseWarnings } from './doseSafety'
+import { doseWarnings, STRAY_DASH_GAP, strayDash } from './doseSafety'
 
 export { DURATIONS, ROUTE_FREQUENCIES, newLine, proposedBasket } from '../src/shri/logic/rx'
 
@@ -83,14 +83,12 @@ export function basketFor(proposed: Parameters<typeof screenBasketFor>[0], rec: 
     const signed = Boolean(useClinical.getState().rxServer[line.id]?.signed)
     return {
       ...line,
-      // A dose once saved with the old placeholder in it ("300—") reads without it; no dose stays "—".
-      dose: signed || cleanDose(line.dose) === '' ? line.dose : line.dose.replace(/—/g, ''),
       doseWarnings: signed ? [] : doseWarnings({ drug: line.drug, dose: line.dose, frequency: line.frequency, durationDays: line.durationDays, quantity, quantityUnit }),
       quantity,
       quantityUnit,
       refills: edit.refills ?? 0,
       // A line the server has signed is final: nothing on it is still to state (Vimal's audit, 8017699378).
-      gaps: signed ? [] : stated ? line.gaps : [...line.gaps, QUANTITY_GAP],
+      gaps: signed ? [] : [...line.gaps, ...(strayDash(line.dose) ? [STRAY_DASH_GAP] : []), ...(stated ? [] : [QUANTITY_GAP])],
       notes: serverNotes(line.id),
       stop,
       // The override this screen recorded (the prescriber's reason), else the server's (gap 18).

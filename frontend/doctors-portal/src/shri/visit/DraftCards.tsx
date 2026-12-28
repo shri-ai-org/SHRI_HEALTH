@@ -20,7 +20,7 @@ import { draftOrder, orderRights, PRIORITY_LABELS, problemText, searchLabTests, 
 import { signedInUser } from '../../../shri-health/opd'
 import { orderSetsOn } from '../../../shri-health/orderSets'
 import { conceptText } from '../../../shri-health/overview'
-import { cleanDose, doseWarnings } from '../../../shri-health/doseSafety'
+import { doseWarnings, noDose, STRAY_DASH_GAP, strayDash } from '../../../shri-health/doseSafety'
 import { forget } from '../../../shri-health/resource'
 import { ordersKey, prescriptionsKey, readDraftOrders, readDraftPrescriptions, type Drafts } from '../../../shri-health/visitDrafts'
 import { inlineDraftsOn } from '../../../shri-health/visitSuggestions'
@@ -97,11 +97,11 @@ function InlinePrescriptions({ encounterId, readOnly }: { encounterId: string; r
         <ul className="flex flex-col">
           {lines.map((l) => {
             const edit: RxLineEdit = rec.edits?.[l.id] ?? {}
-            const dose = edit.dose ?? cleanDose(l.dose)
+            const dose = edit.dose ?? (noDose(l.dose) ? '' : l.dose)
             const how = edit.routeFrequency ?? `${l.route} · ${l.frequency}`
             const pending = l.id.startsWith('pending:')
             const signed = server[l.id]?.signed === true
-            const warnings = signed || pending || l.instructions ? [] : doseWarnings({
+            const warnings = signed || pending || l.instructions ? [] : strayDash(dose) ? [STRAY_DASH_GAP] : doseWarnings({
               drug: l.drug, dose, frequency: how.split(' · ').slice(1).join(' · '), durationDays: edit.durationDays ?? l.durationDays, quantity: edit.quantity, quantityUnit: edit.quantityUnit,
             })
             // A sig this card didn't write (another screen, a refill) is shown as the server sent it, never as empty boxes.

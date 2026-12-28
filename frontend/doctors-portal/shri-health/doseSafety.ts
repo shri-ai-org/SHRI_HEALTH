@@ -21,14 +21,21 @@ export interface DoseLine {
 /** More tablets or capsules than this in one dose is worth a second look (a slipped zero, say). */
 export const MAX_UNITS = 4
 
-/** A dose as typed, without the screen's old "—" placeholder, which was once saved with it ("300—"). */
-export const cleanDose = (dose: string) => dose.replace(/—/g, '').trim()
+/** A line with no dose yet: the screen's "—" on its own. Nothing is ever taken out of a typed dose: "5—10 mg" is a range. */
+export const noDose = (dose: string) => ['', '—'].includes(dose.trim())
+
+/** A dose saved with the screen's old placeholder still in it ("300—"): it must be written again before signing. */
+export const strayDash = (dose: string) => !noDose(dose) && /^\s*—|—\s*$/.test(dose)
+export const STRAY_DASH_GAP = 'The dose has a stray “—” in it. Write the dose again, for example 500 mg.'
 
 const MASS: Record<string, number> = { mcg: 0.001, ug: 0.001, mg: 1, g: 1000 }
 const COUNT = /^(tablet|tab|capsule|cap|ml)s?$/
 const SOLID = /\b(tablet|capsule)s?\b/i
 
 type Amount = { value: number; unit: string }
+
+/** "1000", "1,000" or "2.5"; a comma anywhere else ("2,5") is not guessed at. */
+const numberOf = (raw: string) => (/^(\d{1,3}(,\d{3})+|\d+)?(\.\d+)?$/.test(raw) ? Number(raw.replace(/,/g, '')) : Number.NaN)
 
 const round = (n: number) => Math.round(n * 1000) / 1000
 /** The singular dispensing word: "tabs" → "tablet", "ML" → "ml"; anything else unchanged. */
@@ -44,15 +51,18 @@ function strengthOf(drug: string): (Amount & { per?: string }) | undefined {
   if (found.length !== 1) return undefined
   const [, value, unit, perValue, per] = found[0]
   const u = /^un/i.test(unit) ? 'unit' : unit.toLowerCase()
-  return { value: Number(value.replace(/,/g, '')) / Number(perValue ?? 1), unit: u, per: per?.toLowerCase() }
+  const n = numberOf(value) / Number(perValue ?? 1)
+  if (!(n > 0)) return undefined
+  return { value: n, unit: u, per: per?.toLowerCase() }
 }
 
 /** "500 mg", "1 tablet", "10 mL"; undefined for a range, words, or anything else. */
 function amountOf(dose: string): Amount | undefined {
-  const m = cleanDose(dose).match(/^(\d[\d,]*(?:\.\d+)?|\.\d+)\s*([a-zµ]+)$/i)
-  if (!m) return undefined
+  const m = dose.trim().match(/^(\d[\d,]*(?:\.\d+)?|\.\d+)\s*([a-zµ]+)$/i)
+  const value = m ? numberOf(m[1]) : Number.NaN
+  if (!m || !(value > 0)) return undefined
   const unit = m[2].toLowerCase().replace('µg', 'mcg')
-  return { value: Number(m[1].replace(/,/g, '')), unit: /^(u|units?|unt|iu)$/.test(unit) ? 'unit' : countUnit(unit) }
+  return { value, unit: /^(u|units?|unt|iu)$/.test(unit) ? 'unit' : countUnit(unit) }
 }
 
 /** How many tablets, capsules or mL one dose is; undefined when it can't be told. */
@@ -86,8 +96,8 @@ export function timesPerDay(frequency: string): number | undefined {
 /** What to look at again before signing, in plain words. Empty: nothing found. */
 export function doseWarnings(line: DoseLine): string[] {
   const out: string[] = []
-  const typed = cleanDose(line.dose)
-  if (typed === '') return out
+  const typed = line.dose.trim()
+  if (noDose(typed)) return out
   if (/^[\d.,]+$/.test(typed)) out.push(`The dose is "${typed}" with no unit. Add one, such as mg or tablets.`)
   const per = unitsPerDose(line)
   if (!per) return out

@@ -41,6 +41,7 @@ import { cn } from '../lib/cn'
 import { encounterLabel, maybeEncounter } from '../../../shri-health/encounter'
 import { useProblemsFor } from '../../../shri-health/record'
 import { useFormulary } from '../../../shri-health/formulary'
+import { noDose } from '../../../shri-health/doseSafety'
 import { DURATIONS, ROUTE_FREQUENCIES, basketFor, hardStopFor, newLine, proposedBasket, type BasketLine } from '../../../shri-health/rx'
 import { useAiActive, useForcedState } from '../state/ai'
 import { devOpens } from '../state/store'
@@ -768,7 +769,7 @@ function RxLineCard({
             )
           }
         >
-          <TextInput id={`${base}:dose`} value={line.dose === '—' ? '' : line.dose} placeholder="For example, 500 mg" disabled={locked} onChange={(e) => onEdit({ dose: e.target.value })} />
+          <TextInput id={`${base}:dose`} value={noDose(line.dose) ? '' : line.dose} placeholder="For example, 500 mg" disabled={locked} onChange={(e) => onEdit({ dose: e.target.value })} />
         </Field>}
 
         <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2">

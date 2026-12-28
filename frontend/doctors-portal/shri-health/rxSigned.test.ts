@@ -34,10 +34,10 @@ describe('basketFor, the dose checks (Vimal’s live test, 28 Dec)', () => {
     return basketFor([], { ...rec, added, edits: { rx1: { quantity: '21', quantityUnit: 'capsule', ...edit } } } as never, [])[0]
   }
 
-  it('drops the old placeholder from a saved dose, and keeps the space while typing', () => {
-    expect(draft('300—').dose).toBe('300')
-    expect(draft('—', { dose: '300 ' }).dose).toBe('300 ')
-    expect(draft('—').dose).toBe('—')
+  it('shows a dose exactly as saved, and holds signing until a stray placeholder is written again', () => {
+    expect([draft('300—').dose, draft('300—').gaps]).toEqual(['300—', ['The dose has a stray “—” in it. Write the dose again, for example 500 mg.']])
+    expect(draft('300—', { dose: '500 mg' }).gaps).toEqual([])
+    expect([draft('5—10 mg').dose, draft('5—10 mg').gaps]).toEqual(['5—10 mg', []])
   })
 
   it('asks to check a dose and a quantity that don’t add up, never on a signed line', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { cleanDose, doseWarnings, timesPerDay, type DoseLine } from './doseSafety'
+import { doseWarnings, noDose, strayDash, timesPerDay, type DoseLine } from './doseSafety'
 
 const line = (patch: Partial<DoseLine> = {}): DoseLine => ({
   drug: 'amoxicillin 500 MG Oral Capsule', dose: '500 mg', frequency: 'three times daily', durationDays: 7, quantity: '21', quantityUnit: 'capsule', ...patch,
@@ -33,10 +33,16 @@ describe('dose checks before signing (fixed rules, D99)', () => {
     expect(doseWarnings(line({ dose: '300' }))).toEqual(['The dose is "300" with no unit. Add one, such as mg or tablets.'])
   })
 
-  it('reads a dose saved with the old placeholder in it ("300—")', () => {
-    expect(cleanDose('300—')).toBe('300')
-    expect(cleanDose('—')).toBe('')
+  it('tells the old placeholder from a dose saved with it, and from a range', () => {
+    expect([noDose('—'), noDose(' '), noDose('300—'), noDose('5—10 mg')]).toEqual([true, true, false, false])
+    expect([strayDash('300—'), strayDash('— 300 mg'), strayDash('—'), strayDash('5—10 mg'), strayDash('1—2 tablets')]).toEqual([true, true, false, false, false])
     expect(doseWarnings(line({ dose: '—' }))).toEqual([])
+  })
+
+  it('never misreads a number: a range or a decimal comma is left alone, a thousands comma is read', () => {
+    expect(doseWarnings(line({ dose: '5—10 mg' }))).toEqual([])
+    expect(doseWarnings(line({ dose: '2,5 mg' }))).toEqual([])
+    expect(doseWarnings(line({ dose: '1,000 mg', quantity: '42' }))).toEqual([])
   })
 
   it('stays silent where it can’t tell: combinations, inhalers, ranges, as needed, other units', () => {
