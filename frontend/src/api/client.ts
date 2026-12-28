@@ -248,6 +248,8 @@ async function send(url: string, method: string, init: RequestInit, unsafe: bool
 async function readBody(res: Response): Promise<unknown> {
   if (res.status === 204 || res.status === 205) return undefined
   const type = res.headers.get('Content-Type') ?? ''
+  // The image frames of the DICOMweb proxy (D132): bytes, for the caller to read.
+  if (res.ok && /^multipart\/related/i.test(type)) return await res.arrayBuffer()
   if (!/json/i.test(type)) return undefined
   try {
     return await res.json()

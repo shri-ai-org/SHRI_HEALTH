@@ -9,12 +9,12 @@
 
 import { useEffect, useState } from 'react'
 
-import { API_BASE, ApiError, newIdempotencyKey } from '../../src/api/client'
+import { ApiError, newIdempotencyKey } from '../../src/api/client'
 import { acknowledgeImagingAnalysis, listImagingAnalyses } from '../../src/api/generated/endpoints/ai/ai'
 import {
-  getRetrieveDicomwebFramesUrl,
   getImagingStudy,
   listPatientImagingStudies,
+  retrieveDicomwebFrames,
   retrieveDicomwebSeriesMetadata,
   searchDicomwebSeries,
   searchDicomwebStudies,
@@ -56,6 +56,17 @@ export function shownAnalysis(analyses: readonly ImagingAnalysis[]): ImagingAnal
 function unavailableHere(e: unknown): boolean {
   if (!(e instanceof ApiError)) return false
   return e.status === 403 || e.status === 404 || e.status === 503 || e.code === 'feature-disabled'
+}
+
+/**
+ * What to show when the scan's images are refused: the chart's sealed card (`restricted`, D37),
+ * that they aren't available (`hidden`: the role or the clinic doesn't have this), or that they
+ * couldn't be loaded.
+ */
+export function imageRefusal(e: unknown): 'restricted' | 'hidden' | 'failed' {
+  if (!(e instanceof ApiError)) return 'failed'
+  if (e.code === 'break-glass-required') return 'restricted'
+  return e.status === 403 || e.code === 'feature-disabled' ? 'hidden' : 'failed'
 }
 
 export async function loadAnalysedScans(patientId: string): Promise<AnalysedScan[]> {
@@ -220,15 +231,13 @@ export function framePixels(body: Uint8Array, length: number): Uint8Array {
 }
 
 export async function loadFrame(study: ScanStudy, series: Series, slice: Slice): Promise<Uint8Array> {
-  // The generated URL, but not the generated call: the shared client reads JSON bodies only, and
-  // this answer is multipart bytes. The search that found the slice goes through the shared client.
-  const path = getRetrieveDicomwebFramesUrl(study.id, study.studyInstanceUid, series.seriesUid, slice.sop, String(slice.frame))
-  const res = await fetch(`${API_BASE}${path}`, {
-    credentials: 'same-origin',
+  // The shared client gives a multipart answer back as bytes, and an error as its usual ApiError.
+  const res = await retrieveDicomwebFrames(study.id, study.studyInstanceUid, series.seriesUid, slice.sop, String(slice.frame), {
     headers: { Accept: 'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.1' },
   })
-  if (!res.ok) throw new Error('The image could not be read')
-  return framePixels(new Uint8Array(await res.arrayBuffer()), series.rows * series.columns * (series.bits / 8))
+  const body: unknown = res.data
+  if (!(body instanceof ArrayBuffer)) throw new Error('The image could not be read')
+  return framePixels(new Uint8Array(body), series.rows * series.columns * (series.bits / 8))
 }
 
 /**

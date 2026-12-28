@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import type { ImagingAnalysis } from '../../../../src/api/generated/model'
 import {
+  imageRefusal,
   loadFrame,
   largestOutlineSlice,
   loadScanImages,
@@ -73,6 +74,7 @@ export function ScanSlices({
   const [preset, setPreset] = useState('brain')
   const [outlineOn, setOutlineOn] = useState(true)
   const [failedSlice, setFailedSlice] = useState(false)
+  const [refused, setRefused] = useState<unknown>()
   const canvas = useRef<HTMLCanvasElement>(null)
   const frames = useRef(new Map<string, Promise<Uint8Array>>())
   const cachedFrame = (series: Series, s: Slice) => {
@@ -91,6 +93,7 @@ export function ScanSlices({
     frames.current = new Map()
     setLoad({ state: 'loading' })
     setIndex(undefined)
+    setRefused(undefined)
     loadScanImages(study, compact ? undefined : overlaySeriesUid)
       .then(async (images) => {
         // With the outline shown, open on the slice where it is largest; without it, in the middle.
@@ -99,7 +102,11 @@ export function ScanSlices({
         setIndex(open)
         setLoad({ state: 'ready', images })
       })
-      .catch(() => live && setLoad({ state: 'failed' }))
+      .catch((e: unknown) => {
+        if (!live) return
+        if (imageRefusal(e) === 'failed') setLoad({ state: 'failed' })
+        else setRefused(e)
+      })
     return () => {
       live = false
     }
@@ -126,7 +133,11 @@ export function ScanSlices({
         setFailedSlice(false)
         onSlice?.(canvas.current.toDataURL('image/png'), index + 1, image.slices.length, image.axial)
       },
-      () => live && setFailedSlice(true),
+      (e: unknown) => {
+        if (!live) return
+        if (imageRefusal(e) === 'failed') setFailedSlice(true)
+        else setRefused(e)
+      },
     )
     return () => {
       live = false
@@ -135,6 +146,11 @@ export function ScanSlices({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [images, index, preset, outlineOn, ct, study])
 
+  if (refused !== undefined) {
+    // A restricted chart: the route shows its own sealed card, as for every other read (D37).
+    if (imageRefusal(refused) === 'restricted') throw refused
+    return <p className="text-[13px] text-sh-text-2">These images aren't available to you.</p>
+  }
   if (load.state === 'failed') return <p className="text-[13px] text-sh-text-2">The scan couldn't be loaded.</p>
   if (!images || index === undefined) return <Skeleton className={compact ? 'h-[300px] w-full rounded-[16px] sm:h-[360px]' : 'h-[420px] w-full rounded-[16px]'} />
 

@@ -206,6 +206,19 @@ describe('apiFetch', () => {
     stop()
   })
 
+  it('gives a multipart answer back as bytes, and its refusals as ApiError', async () => {
+    const type = 'multipart/related; type="application/octet-stream"; boundary=b'
+    mockFetch(
+      new Response(Uint8Array.of(1, 2, 3), { status: 200, headers: { 'Content-Type': type } }),
+      json(403, problem(403, 'break-glass-required')),
+    )
+    const res = await apiFetch<{ data: ArrayBuffer }>('/dicomweb/frames')
+    expect([...new Uint8Array(res.data)]).toEqual([1, 2, 3])
+    const error = (await apiFetch('/dicomweb/frames').catch((e: unknown) => e)) as ApiError
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 403, code: 'break-glass-required' })
+  })
+
   it('turns a non-Problem error body into a Problem with a safe code', async () => {
     mockFetch(new Response('<html>Bad gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html', 'X-Request-ID': 'r-9' } }))
     const error = (await apiFetch('/pharmacies').catch((e: unknown) => e)) as ApiError

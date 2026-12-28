@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError, onUnauthenticated, resetFirstCallForTests } from '../../src/api/client'
 import type { ImagingAnalysis } from '../../src/api/generated/model'
-import { framePixels, largestOutlineSlice, paint, readSeries, scanAiOn, shownAnalysis, type Series } from './scanAi'
+import { framePixels, imageRefusal, largestOutlineSlice, loadFrame, paint, readSeries, scanAiOn, shownAnalysis, type ScanStudy, type Series } from './scanAi'
 
 const tag = (...Value: unknown[]) => ({ Value })
 const instance = (sop: string, z: number) => ({
@@ -67,5 +68,48 @@ describe('the scan AI page', () => {
     expect(await largestOutlineSlice(image, outline, load)).toBe(3) // head first: z 5,4,3,2,1
     expect(await largestOutlineSlice(image, undefined, load)).toBe(2)
     expect(await largestOutlineSlice(image, outline, () => Promise.reject(new Error('no')))).toBe(2)
+  })
+})
+
+describe('one image of a scan', () => {
+  const study = { id: 'study-1', studyInstanceUid: '1.2' } as ScanStudy
+  const series = readSeries('1.2.1', [instance('1.2.1.1', 1)])
+  const answer = (res: Response) => vi.stubGlobal('fetch', vi.fn(async () => res))
+  const refusal = (status: number, code: string) =>
+    new Response(JSON.stringify({ type: 'about:blank', title: code, status, code }), {
+      status,
+      headers: { 'Content-Type': 'application/problem+json' },
+    })
+  const read = () => loadFrame(study, series, series.slices[0]!)
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    resetFirstCallForTests()
+  })
+
+  it('reads the pixels through the shared client', async () => {
+    const head = new TextEncoder().encode('--b\r\nContent-Type: application/octet-stream\r\n\r\n')
+    answer(new Response(Uint8Array.of(...head, 1, 2, 3, 4, 5, 6, 7, 8), { headers: { 'Content-Type': 'multipart/related; boundary=b' } }))
+    expect([...(await read())]).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+  })
+
+  it('tells the session layer when the session has ended (401)', async () => {
+    const ended = vi.fn()
+    const stop = onUnauthenticated(ended)
+    answer(refusal(401, 'session-expired'))
+    await expect(read()).rejects.toMatchObject({ status: 401, code: 'session-expired' })
+    expect(ended).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('tells a restricted chart from a missing permission (403)', async () => {
+    answer(refusal(403, 'break-glass-required'))
+    const restricted = await read().catch((e: unknown) => e)
+    expect(restricted).toBeInstanceOf(ApiError)
+    expect(imageRefusal(restricted)).toBe('restricted')
+    answer(refusal(403, 'permission-denied'))
+    expect(imageRefusal(await read().catch((e: unknown) => e))).toBe('hidden')
+    answer(refusal(503, 'service-unavailable'))
+    expect(imageRefusal(await read().catch((e: unknown) => e))).toBe('failed')
   })
 })
