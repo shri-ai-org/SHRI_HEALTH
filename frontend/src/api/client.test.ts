@@ -252,3 +252,38 @@ describe('apiFetch', () => {
     expect(newIdempotencyKey()).not.toBe(a)
   })
 })
+
+describe("responseType: 'bytes' (binary answers such as DICOMweb frames)", () => {
+  const ACCEPT = 'multipart/related; type="application/octet-stream"'
+  const frames = (bytes: number[]) => new Response(new Uint8Array(bytes), { status: 200, headers: { 'Content-Type': `${ACCEPT}; boundary=b` } })
+
+  it('returns the body as bytes, with the Accept the call sent', async () => {
+    mockFetch(frames([13, 10, 13, 10, 7, 8]))
+    const res = await apiFetch<{ data: Uint8Array; status: number }>('/studies/s1/frames/1', { responseType: 'bytes', headers: { Accept: ACCEPT } })
+    expect(res.status).toBe(200)
+    expect(res.data).toBeInstanceOf(Uint8Array)
+    expect([...res.data]).toEqual([13, 10, 13, 10, 7, 8])
+    expect(header(calls[0]!, 'Accept')).toBe(ACCEPT)
+  })
+
+  it('tells the session on 401 and throws ApiError', async () => {
+    mockFetch(json(401, problem(401, 'unauthenticated')))
+    const ended = vi.fn()
+    const stop = onUnauthenticated(ended)
+    const failure = await apiFetch('/studies/s1/frames/1', { responseType: 'bytes', headers: { Accept: ACCEPT } }).catch((e: unknown) => e)
+    stop()
+    expect(ended).toHaveBeenCalledTimes(1)
+    expect(failure).toBeInstanceOf(ApiError)
+    expect((failure as ApiError).code).toBe('unauthenticated')
+  })
+
+  it('keeps 403 permission-denied and 403 break-glass-required apart', async () => {
+    mockFetch(json(403, problem(403, 'permission-denied')), json(403, problem(403, 'break-glass-required')))
+    const denied = await apiFetch('/studies/s1/frames/1', { responseType: 'bytes' }).catch((e: unknown) => e)
+    const restricted = await apiFetch('/studies/s1/frames/1', { responseType: 'bytes' }).catch((e: unknown) => e)
+    expect(denied).toBeInstanceOf(ApiError)
+    expect((denied as ApiError).code).toBe('permission-denied')
+    expect((restricted as ApiError).status).toBe(403)
+    expect((restricted as ApiError).code).toBe('break-glass-required')
+  })
+})

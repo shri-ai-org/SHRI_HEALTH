@@ -11,6 +11,8 @@
  *   switch on `problem.code`. The generated functions' error variants (`…Response412` and the
  *   rest) are therefore never returned: catch `ApiError` instead. A resolved call is always 2xx.
  * - A `401` from any call (user or background) tells the session layer, via `onUnauthenticated`.
+ * - `responseType: 'bytes'` reads a successful body as a `Uint8Array` (DICOMweb frames, other binary
+ *   answers); everything else (401 to the session, `ApiError` with the Problem's code) is unchanged.
  * - After a quiet minute (a tab coming back, a window focused again), the first call goes alone and
  *   the others wait for its answer (at most 10 seconds), so the server refreshes the sign-in tokens
  *   on one call rather than on all of them at once (#635 Plan v2 0.2, the early sign-out).
@@ -25,6 +27,11 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 export interface ApiRequestInit extends RequestInit {
   /** Not a user request: does not prompt a session re-read (background calls never extend the session). */
   background?: boolean
+  /**
+   * `'bytes'`: a 2xx body is returned as a `Uint8Array` (send the `Accept` the operation needs). An
+   * error body is still read as a Problem, so `ApiError` keeps its code. Default `'json'`.
+   */
+  responseType?: 'json' | 'bytes'
 }
 
 export class ApiError extends Error {
@@ -192,7 +199,8 @@ export function resetFirstCallForTests(): void {
 const SESSION_PATHS = ['/auth/session', '/auth/refresh', '/auth/logout', '/portal/auth/session', '/portal/auth/refresh', '/portal/auth/logout', '/portal/auth/demo-sign-in']
 
 export async function apiFetch<T>(url: string, init: ApiRequestInit = {}): Promise<T> {
-  const { background = false, ...requestInit } = init
+  const { background = false, responseType = 'json', ...requestInit } = init
+  const bytes = responseType === 'bytes'
   const method = (requestInit.method ?? 'GET').toUpperCase()
   const unsafe = !SAFE_METHODS.has(method)
 
@@ -204,7 +212,7 @@ export async function apiFetch<T>(url: string, init: ApiRequestInit = {}): Promi
   try {
     if (unsafe && csrfToken === null) await loadCsrfToken()
     res = await send(url, method, requestInit, unsafe)
-    body = await readBody(res)
+    body = await readBody(res, bytes)
   } finally {
     turn.done()
   }
@@ -214,7 +222,7 @@ export async function apiFetch<T>(url: string, init: ApiRequestInit = {}): Promi
     // request before running it, so sending it once more with a fresh token is safe.
     await loadCsrfToken()
     res = await send(url, method, requestInit, unsafe)
-    body = await readBody(res)
+    body = await readBody(res, bytes)
   }
 
   const sessionCall = SESSION_PATHS.some((p) => url.startsWith(p))
@@ -245,8 +253,9 @@ async function send(url: string, method: string, init: RequestInit, unsafe: bool
   }
 }
 
-async function readBody(res: Response): Promise<unknown> {
+async function readBody(res: Response, bytes = false): Promise<unknown> {
   if (res.status === 204 || res.status === 205) return undefined
+  if (bytes && res.ok) return new Uint8Array(await res.arrayBuffer())
   const type = res.headers.get('Content-Type') ?? ''
   if (!/json/i.test(type)) return undefined
   try {
