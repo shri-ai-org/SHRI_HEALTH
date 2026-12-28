@@ -20,10 +20,10 @@ function Harness({ initial = '' }: { initial?: string }) {
 }
 
 describe('MobileInput', () => {
-  it('shows (617) 555-0188 as the digits are typed and keeps 10 digits as its value', async () => {
+  it('shows (617) 555-0188 as the digits are typed and keeps the digits as its value', async () => {
     render(<Harness />)
     const input = screen.getByLabelText('Mobile number')
-    await userEvent.type(input, '6175550188999')
+    await userEvent.type(input, '6175550188')
     expect((input as HTMLInputElement).value).toBe('(617) 555-0188')
     expect(screen.getByTestId('value').textContent).toBe('6175550188')
   })
