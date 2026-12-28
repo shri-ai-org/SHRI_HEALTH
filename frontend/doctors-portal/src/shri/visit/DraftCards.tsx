@@ -7,7 +7,7 @@
  * The Orders card does the same for lab orders: search a test, pick the priority, add a draft, accept
  * or reject the AI's order suggestions; signing and sending stay on the Orders screen.
  */
-import { ExternalLink, FlaskConical, Lock, Pill as PillIcon, RotateCcw, type LucideIcon } from 'lucide-react'
+import { ExternalLink, FlaskConical, ListPlus, Lock, Pill as PillIcon, RotateCcw, type LucideIcon } from 'lucide-react'
 import { Component, Suspense, useEffect, useId, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -18,6 +18,7 @@ import { useClinical } from '../../../shri-health/clinical'
 import { useFormulary } from '../../../shri-health/formulary'
 import { draftOrder, orderRights, PRIORITY_LABELS, problemText, searchLabTests, type LabTest } from '../../../shri-health/labOrders'
 import { signedInUser } from '../../../shri-health/opd'
+import { orderSetsOn } from '../../../shri-health/orderSets'
 import { conceptText } from '../../../shri-health/overview'
 import { forget } from '../../../shri-health/resource'
 import { ordersKey, prescriptionsKey, readDraftOrders, readDraftPrescriptions, type Drafts } from '../../../shri-health/visitDrafts'
@@ -159,12 +160,31 @@ function InlinePrescriptions({ encounterId, readOnly }: { encounterId: string; r
   )
 }
 
-function Orders({ patientId, encounterId }: { patientId: string; encounterId: string }) {
+function Orders({ patientId, encounterId, readOnly }: { patientId: string; encounterId: string; readOnly: boolean }) {
   const navigate = useNavigate()
+  const drafts = readDraftOrders(patientId, encounterId)
   return (
-    <List<Order> drafts={readDraftOrders(patientId, encounterId)} none="No draft orders for this visit."
-      line={(o) => o.display}
-      openLabel="Open orders" onOpen={() => navigate(`/encounter/${encounterId}/orders`)} />
+    <>
+      <List<Order> drafts={drafts} none="No draft orders for this visit."
+        line={(o) => o.display}
+        openLabel="Open orders" onOpen={() => navigate(`/encounter/${encounterId}/orders`)} />
+      {!drafts.denied && <MoreOrders encounterId={encounterId} readOnly={readOnly} />}
+    </>
+  )
+}
+
+/** Order sets and the search across imaging and referrals live on New order (#635 W2); the card
+ *  opens it in one click (Vimal's audit, #85 8017699378). With order sets off, New order is the lab
+ *  search the card already has, so nothing is added. */
+function MoreOrders({ encounterId, readOnly }: { encounterId: string; readOnly: boolean }) {
+  const navigate = useNavigate()
+  if (readOnly || !orderSetsOn() || !orderRights().draft) return null
+  return (
+    <div className="mt-[8px]">
+      <Pill variant="control" size="sm" icon={ListPlus} className="max-[1023px]:min-h-[44px]" onClick={() => navigate(`/encounter/${encounterId}/orders/new`)}>
+        Order sets, imaging and referrals
+      </Pill>
+    </div>
   )
 }
 
@@ -269,6 +289,7 @@ function InlineOrders({ patientId, encounterId, readOnly }: { patientId: string;
       <Pill variant="control" size="sm" icon={ExternalLink} className="mt-[10px] max-[1023px]:min-h-[44px]" onClick={() => navigate(`/encounter/${encounterId}/orders`)}>
         {mayDraft ? 'Sign and send orders' : 'Open orders'}
       </Pill>
+      <MoreOrders encounterId={encounterId} readOnly={readOnly} />
     </>
   )
 }
@@ -317,7 +338,7 @@ export function OrdersCard({ patientId, encounterId, readOnly = false }: { patie
   return (
     <Frame card="orders" icon={FlaskConical} title="Orders">
       <ReadFailed cacheKey={ordersKey(encounterId)} what="Orders">
-        <Suspense fallback={loading('orders')}>{inlineDraftsOn() ? <InlineOrders patientId={patientId} encounterId={encounterId} readOnly={readOnly} /> : <Orders patientId={patientId} encounterId={encounterId} />}</Suspense>
+        <Suspense fallback={loading('orders')}>{inlineDraftsOn() ? <InlineOrders patientId={patientId} encounterId={encounterId} readOnly={readOnly} /> : <Orders patientId={patientId} encounterId={encounterId} readOnly={readOnly} />}</Suspense>
       </ReadFailed>
     </Frame>
   )
