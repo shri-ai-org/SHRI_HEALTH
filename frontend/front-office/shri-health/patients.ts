@@ -42,6 +42,7 @@ export function detailsSaveProblem(err: unknown): { text: string; reload: boolea
 }
 import { setState } from '../src/domain/store'
 import { formatMobile } from '../src/utils/phone'
+import { phoneDigits, phoneE164 } from '../../src/lib/usInputFormat'
 import type { Patient, Sex } from '../src/types/patient'
 
 const SEX_FROM_GENDER: Record<string, Sex> = { male: 'Male', female: 'Female', other: 'Other', unknown: 'Other' }
@@ -61,10 +62,9 @@ export function ageOn(birthDate: string | null | undefined, today: Date = new Da
   return age
 }
 
-/** A 10-digit US number as the contract stores phones (E.164, +1…; Minalini, 2026-11-04). */
+/** A phone as the contract stores it (E.164): +1 and the 10 digits, or a foreign number whole (shared rule, src/lib/usInputFormat). */
 export function toE164(mobile: string): string {
-  const digits = mobile.replace(/\D/g, '')
-  return `+1${digits.slice(-10)}`
+  return phoneE164(mobile) ?? `+1${phoneDigits(mobile).replace(/\D/g, '').slice(-10)}`
 }
 
 function fromE164(number: string | undefined): string {
@@ -152,7 +152,7 @@ export function planSearch(query: string, today: string = new Date().toISOString
   const q = query.trim()
   if (!q) return { needMore: 'Type a name, an MRN or a 10-digit mobile.' }
   const digits = q.replace(/\D/g, '')
-  if (digits.length >= 10 && /^[+\d\s()-]+$/.test(q)) return { criteria: { phone: toE164(digits) } }
+  if (digits.length >= 10 && /^[+\d\s()-]+$/.test(q)) return { criteria: { phone: toE164(q) } }
   const words = q.split(/\s+/)
   const at = words.findIndex((word) => typedBirthDate(word, today) !== undefined)
   if (at >= 0) {
