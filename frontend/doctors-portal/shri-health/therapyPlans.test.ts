@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { TherapyPlan } from '../../src/api/generated/model'
-import { actionsFor, activityProblem, emptyActivity, planProblem, reasonRequired, sortPlans, therapyPlanOn, toActivity } from './therapyPlans'
+import { actionsFor, activityProblem, emptyActivity, keepsKey, planProblem, reasonRequired, sortPlans, therapyPlanOn, toActivity } from './therapyPlans'
 
 // #635 W10 rules. Synthetic data only.
 const plan = (id: string, status: TherapyPlan['status'], start: string): TherapyPlan => ({ id, patientId: 'p1', title: id, status, start, activities: [], createdBy: 'u1', createdAt: start, updatedAt: start })
@@ -33,10 +33,24 @@ describe('therapy plans', () => {
     expect(planProblem({ ...base, end: '2026-12-01' })).toBe('The last day must be on or after the first day.')
     expect(planProblem({ ...base, activities: [] })).toBe('Add at least one medicine or session.')
     expect(activityProblem({ ...emptyActivity('session'), description: 'PT', every: '0' })).toMatch(/Repeat every/)
+    // The contract's limits: at most 365 sessions, repeat every at most 52.
+    expect(activityProblem({ ...emptyActivity('session'), description: 'PT', sessions: '365', every: '52' })).toBeNull()
+    expect(activityProblem({ ...emptyActivity('session'), description: 'PT', sessions: '366', every: '1' })).toMatch(/1 to 365/)
+    expect(activityProblem({ ...emptyActivity('session'), description: 'PT', every: '53' })).toMatch(/1 to 52/)
   })
 
   it('sends only what was typed', () => {
     expect(toActivity({ ...emptyActivity('medication'), name: ' Naproxen ', dose: '500 mg' })).toEqual({ kind: 'medication', medication: { text: 'Naproxen' }, dose: '500 mg' })
     expect(toActivity({ ...emptyActivity('session'), description: 'PT', sessions: '12', every: '2', unit: 'day' })).toEqual({ kind: 'session', description: 'PT', sessionCount: 12, repeatEvery: { value: 2, unit: 'day' } })
+  })
+})
+
+describe('idempotency keys after a refusal', () => {
+  it('keeps the key only when the answer was not stored (offline, 5xx, 429)', () => {
+    expect(keepsKey({ kind: 'offline' })).toBe(true)
+    expect(keepsKey({ kind: 'unavailable' })).toBe(true)
+    expect(keepsKey({ kind: 'rate-limited' })).toBe(true)
+    expect(keepsKey({ kind: 'stale' })).toBe(false)
+    expect(keepsKey({ kind: 'not-a-draft' })).toBe(false)
   })
 })

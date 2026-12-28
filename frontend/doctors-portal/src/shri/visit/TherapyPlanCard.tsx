@@ -19,6 +19,7 @@ import {
   changePlan,
   createPlan,
   emptyActivity,
+  keepsKey,
   loadPatientPlans,
   planProblem,
   reasonRequired,
@@ -145,7 +146,11 @@ function NewPlanForm({ patientId, encounterId, data, onSaved, onCancel }: { pati
     setProblem(null)
     const out = await data.create(input, sent.current.key)
     setBusy(false)
-    if (out.kind === 'problem') return setProblem(saveText(out.problem))
+    if (out.kind === 'problem') {
+      // A refusal is stored for its key: the next try (after a fix or not) sends a new one.
+      if (!keepsKey(out.problem)) sent.current = null
+      return setProblem(saveText(out.problem))
+    }
     onSaved(out.plan)
   }
 
@@ -230,6 +235,7 @@ export function TherapyPlanCard({
     const out = await data.change(acting.plan.id, acting.action, reason, actSent.current.key)
     setBusy(false)
     if (out.kind === 'problem') {
+      if (!keepsKey(out.problem)) actSent.current = null
       setActProblem(actionText(out.problem))
       if (out.problem.kind === 'not-a-draft' || out.problem.kind === 'stale') void load()
       return

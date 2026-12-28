@@ -33,6 +33,7 @@ const DONE: TherapyPlan = { ...ACTIVE, id: 't2', title: 'Old plan', status: 'com
 function setup(list: PatientPlans = { kind: 'ok', items: [ACTIVE, DONE] }, answers: PlanOutcome[] = []) {
   const created: Array<[PlanInput, string]> = []
   const changed: Array<[string, PlanAction, string]> = []
+  const changeKeys: string[] = []
   const ok = (): PlanOutcome => answers.shift() ?? { kind: 'done', plan: ACTIVE }
   const data: TherapyPlanData = {
     load: () => Promise.resolve(list),
@@ -40,12 +41,13 @@ function setup(list: PatientPlans = { kind: 'ok', items: [ACTIVE, DONE] }, answe
       created.push([d, key])
       return Promise.resolve(ok())
     },
-    change: (id, action, reason) => {
+    change: (id, action, reason, key) => {
       changed.push([id, action, reason])
+      changeKeys.push(key)
       return Promise.resolve(ok())
     },
   }
-  return { data, created, changed }
+  return { data, created, changed, changeKeys }
 }
 
 async function show(data: TherapyPlanData, rights: TherapyRights, canAdd = true) {
@@ -125,6 +127,21 @@ describe('TherapyPlanCard', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Hold' }).at(-1)!)
     })
     expect(s.changed).toEqual([['t1', 'hold', 'Knee swelling']])
+  })
+
+  it('sends a new key after a 412, and the same key after going offline', async () => {
+    const s = setup(undefined, [{ kind: 'problem', problem: { kind: 'stale' } }, { kind: 'problem', problem: { kind: 'offline' } }])
+    await show(s.data, MD)
+    fireEvent.click(screen.getByRole('button', { name: 'Hold: Knee rehab, 6 weeks' }))
+    fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: 'Knee swelling' } })
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        fireEvent.click(screen.getAllByRole('button', { name: 'Hold' }).at(-1)!)
+      })
+    }
+    const [first, second, third] = s.changeKeys
+    expect(second).not.toBe(first)
+    expect(third).toBe(second)
   })
 
   it('starts a draft plan', async () => {

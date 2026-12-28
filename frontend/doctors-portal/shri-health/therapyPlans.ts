@@ -109,14 +109,27 @@ export function emptyActivity(kind: ActivityDraft['kind']): ActivityDraft {
   return { kind, name: '', dose: '', route: '', frequency: '', description: '', sessions: '', every: '1', unit: 'week' }
 }
 
-const positive = (v: string) => /^\d{1,3}$/.test(v.trim()) && Number(v) > 0
+/** A whole number from 1 to `max` (the contract's limits: at most 365 sessions, repeat every at most 52). */
+const upTo = (v: string, max: number) => /^\d{1,3}$/.test(v.trim()) && Number(v) > 0 && Number(v) <= max
+
+export const MAX_SESSIONS = 365
+export const MAX_EVERY = 52
+
+/**
+ * Whether the same Idempotency-Key may be sent again after this outcome. Core stores every 4xx answer
+ * (except 429) and replays it for the same key, so after any other refusal the next try needs a new
+ * key; only offline, a 5xx or 429 keeps it (Vimal's review of #862).
+ */
+export function keepsKey(problem: OrderProblem): boolean {
+  return problem.kind === 'offline' || problem.kind === 'unavailable' || problem.kind === 'rate-limited'
+}
 
 /** What is wrong with one activity row; null when fine. */
 export function activityProblem(a: ActivityDraft): string | null {
   if (a.kind === 'medication') return a.name.trim() ? null : 'Name the medicine.'
   if (!a.description.trim()) return 'Describe the session.'
-  if (a.sessions.trim() && !positive(a.sessions)) return 'Sessions must be a whole number from 1 to 999.'
-  if (!positive(a.every)) return 'Repeat every must be a whole number from 1 to 999.'
+  if (a.sessions.trim() && !upTo(a.sessions, MAX_SESSIONS)) return `Sessions must be a whole number from 1 to ${MAX_SESSIONS}.`
+  if (!upTo(a.every, MAX_EVERY)) return `Repeat every must be a whole number from 1 to ${MAX_EVERY}.`
   return null
 }
 
