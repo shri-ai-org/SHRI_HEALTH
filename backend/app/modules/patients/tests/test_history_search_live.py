@@ -92,8 +92,8 @@ def test_the_demo_doctor_finds_robert_by_diabetes(client: TestClient,
 
 
 def test_a_group_of_diagnoses_matches_by_any_of_its_codes(client: TestClient) -> None:
-    """#788 on Anand's #834: Robert has type 2 diabetes and not type 1, so a group whose own
-    code is type 1 finds him by its other code; the same item without the group doesn't."""
+    """#788 on Anand's #834: Robert has type 2 diabetes and no migraine, so a group whose own
+    code is migraine finds him by its other code; the same item without the group doesn't."""
     robert = str(sid(demo.PATIENT, 2))
 
     def ids(condition: dict[str, Any]) -> list[str]:
@@ -102,8 +102,8 @@ def test_a_group_of_diagnoses_matches_by_any_of_its_codes(client: TestClient) ->
         assert found.status_code == 200, found.text
         return [i["id"] for i in found.json()["items"]]
 
-    assert robert not in ids({"code": "E10"})
-    assert robert in ids({"code": "E10", "anyOf": [{"code": "E10"}, {"code": "E11"}]})
+    assert robert not in ids({"code": "G43"})
+    assert robert in ids({"code": "G43", "anyOf": [{"code": "G43"}, {"code": "E11"}]})
 
 
 def test_age_and_legal_sex_narrow_the_search(client: TestClient,
