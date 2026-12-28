@@ -61,6 +61,11 @@ _TITLES = {"consent": "Consent", "outside-record": "Outside record",
 M = MAPPERS
 
 
+def title_of(category: str) -> str:
+    """A category's name, as a document's default title and on the printed sheet."""
+    return _TITLES.get(category, "Document")
+
+
 class CodeTaken(Exception):
     """The clinic already has a sheet with this code: draw another."""
 
@@ -124,6 +129,7 @@ class CoverSheetRow:
     category: str | None = None
     used_at: datetime | None = None
     document_id: uuid.UUID | None = None
+    version: int = 1
 
 
 @dataclass(frozen=True)
@@ -159,7 +165,7 @@ class DocumentRow:
 _SHEET = """
 SELECT s.id, s.code, s.patient_id, s.binary_object_id, s.expires_at, s.created_by_user_id,
        s.created_at, s.encounter_id, s.service_request_id, s.category, s.used_at,
-       s.document_reference_id,
+       s.document_reference_id, s.version,
        CASE WHEN s.used_at IS NOT NULL THEN 'used'
             WHEN s.expires_at <= now() THEN 'expired' ELSE 'active' END AS status
 FROM admin.cover_sheet s
@@ -172,7 +178,7 @@ def _row(r: Any) -> CoverSheetRow:
                          created_by=r.created_by_user_id, created_at=r.created_at,
                          encounter_id=r.encounter_id, order_id=r.service_request_id,
                          category=r.category, used_at=r.used_at,
-                         document_id=r.document_reference_id)
+                         document_id=r.document_reference_id, version=r.version)
 
 
 async def _sheet(db: AsyncSession, where: str, params: dict[str, Any], *,

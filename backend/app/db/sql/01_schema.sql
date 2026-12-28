@@ -4927,6 +4927,7 @@ CREATE TABLE admin.cover_sheet (
 	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	created_by_user_id UUID, 
 	updated_by_user_id UUID, 
+	version INTEGER DEFAULT 1 NOT NULL, 
 	CONSTRAINT pk_cover_sheet PRIMARY KEY (id), 
 	CONSTRAINT uq_cover_sheet_tenant_id_code UNIQUE (tenant_id, code), 
 	CONSTRAINT uq_cover_sheet_document_reference_id UNIQUE (document_reference_id), 

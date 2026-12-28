@@ -3,14 +3,13 @@
 **Request an upload** (``createUploadUrl``): the purpose decides what may be uploaded. The demo's
 two uploaded purposes, ``insurance-card`` and ``identity``, take JPEG or PNG up to 10 MB
 (``MAX_IMAGE_BYTES``, 10 MiB; M13). ``receipt``, ``after-visit-summary``, ``imaging``,
-``export`` (0053) and ``cover-sheet`` (0057) are made by the server, never uploaded: an imaging file or an export is never
-scanned (0023, 0053), so no upload may arrive under either. ``dicom-import`` (D132) takes one
-``application/dicom`` file up to 100 MiB (``MAX_DICOM_BYTES``, the virus scanner's limit, #683),
-scanned like any upload; it has no download link (no read permission), as only the uploader's
-own imaging-study import reads it.
-``document`` (#635 W11) takes a scanned PDF, JPEG or PNG up to 25 MiB (``MAX_DOCUMENT_BYTES``,
-provisional), filed to a chart with a cover sheet; ``cover-sheet`` (0057) is the sheet's PDF,
-made by the server.
+``export`` (0053) and ``cover-sheet`` (0057) are made by the server, never uploaded: an imaging
+file or an export is never scanned (0023, 0053), so no upload may arrive under either.
+``dicom-import`` (D132) takes one ``application/dicom`` file up to 100 MiB (``MAX_DICOM_BYTES``,
+the virus scanner's limit, #683), scanned like any upload; it has no download link (no read
+permission), as only the uploader's own imaging-study import reads it. ``document`` (#635 W11)
+takes a scanned PDF, JPEG or PNG up to 25 MiB (``MAX_DOCUMENT_BYTES``, provisional), filed to a
+chart with a cover sheet; ``cover-sheet`` (0057) is the sheet's PDF, made by the server.
 Every other purpose has no upload rule yet and is refused the same way,
 ``422 business-rule-violation`` naming the field. The file's row is written ``pending-upload``
 in the quarantine bucket, with the declared size and SHA-256, and the answer is a link to

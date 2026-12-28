@@ -1160,7 +1160,7 @@ Composite foreign keys: `fk_cosign_rule_supervisee_practitioner_id_tenant`, `fk_
 
 ## `admin.cover_sheet`
 
-Admin (normalized). A scan cover sheet (#635 W11, contract #839; migration 0057): a short code that files one scan to one patient, and optionally to one visit, one order and one category. Staff type the code from the paper; the server never decodes a barcode. ``expires_at`` is 30 days after it was made; a sheet is ``active`` until it files its scan (``used_at`` and ``document_reference_id``, set together and never again) or expires, which is read, not stored. The visit, order and document are the patient's (same-patient keys). What it was made for never changes (``shri_cover_sheet_guard``).
+Admin (normalized). A scan cover sheet (#635 W11, contract #839; migration 0057): a short code that files one scan to one patient, and optionally to one visit, one order and one category. Staff type the code from the paper; the server never decodes a barcode. ``expires_at`` is 30 days after it was made; a sheet is ``active`` until it files its scan (``used_at`` and ``document_reference_id``, set together and never again) or expires, which is read, not stored. The visit, order and document are the patient's (same-patient keys). What it was made for never changes (``shri_cover_sheet_guard``). ``version`` is the ETag, bumped by the database (A41).
 
 Release: **P1**.
 
@@ -1185,6 +1185,7 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `updated_at` | datetime | no |  |  | — |
 | `created_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 | `updated_by_user_id` | uuid | yes |  | admin.app_user.id | — |
+| `version` | integer | no |  |  | — |
 
 Checks: `ck_cover_sheet_category_codes`, `ck_cover_sheet_code_format`, `ck_cover_sheet_expires_after_made`, `ck_cover_sheet_not_generated_category`, `ck_cover_sheet_used_before_expiry`, `ck_cover_sheet_used_with_document`
 

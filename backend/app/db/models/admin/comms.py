@@ -238,14 +238,15 @@ class VideoVisit(Base, AdminMixin, VersionedMixin):
 COVER_SHEET_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
-class CoverSheet(Base, AdminMixin):
+class CoverSheet(Base, AdminMixin, VersionedMixin):
     """A scan cover sheet (#635 W11, contract #839; migration 0057): a short code that files
     one scan to one patient, and optionally to one visit, one order and one category. Staff
     type the code from the paper; the server never decodes a barcode. ``expires_at`` is 30
     days after it was made; a sheet is ``active`` until it files its scan (``used_at`` and
     ``document_reference_id``, set together and never again) or expires, which is read, not
     stored. The visit, order and document are the patient's (same-patient keys). What it was
-    made for never changes (``shri_cover_sheet_guard``)."""
+    made for never changes (``shri_cover_sheet_guard``). ``version`` is the ETag, bumped by the
+    database (A41)."""
     __tablename__ = "cover_sheet"
     __table_args__ = (
         UniqueConstraint("tenant_id", "code"),

@@ -333,11 +333,13 @@ DEFERRED = {
 #: patient_pharmacy, none of which have a FHIR meta_version_id of their own; tenant_setting for
 #: PATCH /practice-settings (A49, migration 0007); consent_requirement (D59, migration 0008);
 #: todo_note for PATCH /me/todo-notes/{id} (D128, migration 0037); order_batch for
-#: signAndSendOrderBatch's If-Match (D135, migration 0044).
+#: signAndSendOrderBatch's If-Match (D135, migration 0044); cover_sheet, the ETag of a cover
+#: sheet (#635 W11, migration 0057).
 VERSIONED_TABLES = {"facility", "appointment_type", "note_template", "lab_provider",
                     "lab_account", "patient_pharmacy", "payer", "fee_schedule",
                     "practice_payer", "tenant_setting", "consent_requirement",
-                    "online_booking_setting", "todo_note", "order_batch", "video_visit"}
+                    "online_booking_setting", "todo_note", "order_batch", "video_visit",
+                    "cover_sheet"}
 # child table -> (fk column, parent table, editable parent statuses)
 FROZEN_CHILDREN = {
     "dosage": ("medication_request_id", "medication_request", "draft"),
