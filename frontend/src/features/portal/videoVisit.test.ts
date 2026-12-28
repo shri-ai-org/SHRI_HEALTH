@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../../api/client'
-import { isJoinableVideoVisit, joinRefusal, joinWindow, nextAskInMs, POLL_MS, REFUSAL_TEXT, videoJoinWindow } from './videoVisit'
+import { CLOSES_AFTER_MS, isJoinableVideoVisit, joinClosed, joinRefusal, joinWindow, nextAskInMs, POLL_MS, REFUSAL_TEXT, videoJoinWindow } from './videoVisit'
 
 const problem = (status: number, code: string) => ({ type: 'about:blank', title: code, status, code }) as never
 
@@ -49,6 +49,18 @@ describe('patient video visit rules (#635 Stage 4)', () => {
     expect(isJoinableVideoVisit({ telehealth: true, status: 'checked-in' })).toBe(true)
     expect(isJoinableVideoVisit({ telehealth: false, status: 'checked-in' })).toBe(false)
     expect(isJoinableVideoVisit({ telehealth: true, status: 'fulfilled' })).toBe(false)
+  })
+  it('stops Join 60 minutes after the end, booked or checked in (Vimal 8109903697)', () => {
+    const endAt = '2026-12-29T18:00:00Z'
+    const at = (ms: number) => new Date(Date.parse(endAt) + ms)
+    expect(CLOSES_AFTER_MS).toBe(60 * 60_000)
+    for (const status of ['booked', 'checked-in'] as const) {
+      expect(isJoinableVideoVisit({ telehealth: true, status, endAt }, at(59 * 60_000))).toBe(true)
+      expect(isJoinableVideoVisit({ telehealth: true, status, endAt }, at(60 * 60_000))).toBe(true)
+      expect(isJoinableVideoVisit({ telehealth: true, status, endAt }, at(60 * 60_000 + 1))).toBe(false)
+    }
+    expect(joinClosed({ endAt }, at(61 * 60_000))).toBe(true)
+    expect(joinClosed({}, at(61 * 60_000))).toBe(false)
   })
 
   it('a checked-in video visit opens at once; a booked one waits for the 10 minutes', () => {
