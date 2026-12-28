@@ -409,7 +409,7 @@ function FileScanDialog({ patient: p, onClose, onFiled }: { patient: Patient; on
           )}
           {sheet && !blocked && (
             <>
-              <Field label="Scanned file" htmlFor={fileId} required error={fileError ?? undefined} hint="PDF, JPEG, PNG or TIFF, up to 25 MB.">
+              <Field label="Scanned file" htmlFor={fileId} required error={fileError ?? undefined} hint="PDF, JPEG, PNG or TIFF, up to 20 MB.">
                 <input
                   id={fileId}
                   type="file"

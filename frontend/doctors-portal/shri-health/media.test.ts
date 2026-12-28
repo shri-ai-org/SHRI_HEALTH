@@ -8,7 +8,7 @@ const upload = vi.hoisted(() => ({ uploadFileFor: vi.fn() }))
 vi.mock('../../src/api/generated/endpoints/documents/documents', () => docs)
 vi.mock('../../src/features/patients/insurance/cardPhotos', () => upload)
 
-import { codeProblem, FILING_CATEGORIES, fileWithSheet, findCoverSheet, keepsKey, loadPatientDocuments, makeCoverSheet, mediaTabOn, normalizeCode, printedCode, scanFileProblem, sheetProblem } from './media'
+import { codeProblem, FILING_CATEGORIES, fileProblem, fileWithSheet, findCoverSheet, keepsKey, loadPatientDocuments, makeCoverSheet, mediaTabOn, normalizeCode, printedCode, scanFileProblem, sheetProblem } from './media'
 
 const problem = (status: number, code: string) => new ApiError({ type: 'about:blank', title: code, status, code } as never, new Headers())
 
@@ -65,7 +65,7 @@ describe('cover sheet codes', () => {
     docs.lookUpCoverSheet.mockRejectedValueOnce(problem(422, 'validation-failed'))
     expect(await findCoverSheet('K7PM4XR8')).toEqual({ ok: false, message: expect.stringMatching(/One character/) })
     docs.lookUpCoverSheet.mockRejectedValueOnce(problem(404, 'not-found'))
-    expect(await findCoverSheet('K7PM4XR8')).toEqual({ ok: false, message: expect.stringMatching(/No cover sheet/) })
+    expect(await findCoverSheet('K7PM4XR8')).toEqual({ ok: false, message: expect.stringMatching(/No cover sheet found.*restricted chart/) })
   })
 
   it('files only an active sheet for this chart', () => {
@@ -75,14 +75,21 @@ describe('cover sheet codes', () => {
     expect(sheetProblem(SHEET, 'p2')).toMatch(/another patient/)
   })
 
-  it('accepts PDFs and photos up to 25 MB', () => {
+  it('accepts PDFs and photos up to 20 MiB', () => {
     expect(scanFileProblem(new File(['x'], 'a.pdf', { type: 'application/pdf' }))).toBeNull()
+    const big = new File(['x'], 'big.pdf', { type: 'application/pdf' })
+    Object.defineProperty(big, 'size', { value: 20 * 1024 * 1024 + 1 })
+    expect(scanFileProblem(big)).toMatch(/larger than 20 MB/)
     expect(scanFileProblem(new File(['x'], 'a.txt', { type: 'text/plain' }))).toMatch(/PDF, JPEG/)
     expect(scanFileProblem(new File([], 'a.pdf', { type: 'application/pdf' }))).toMatch(/empty/)
   })
 })
 
 describe('filing a scan', () => {
+  it('says the 20 MB limit when the server refuses a file as too large', () => {
+    expect(fileProblem(problem(413, 'payload-too-large'))).toMatch(/larger than 20 MB/)
+  })
+
   it('files the uploaded scan, with a new key for each try after file-not-ready', async () => {
     docs.fileCoverSheetScan.mockRejectedValueOnce(problem(422, 'file-not-ready')).mockResolvedValueOnce({ status: 201, data: { id: 'd9', title: 'Outside labs' } })
     const keys = ['k3']

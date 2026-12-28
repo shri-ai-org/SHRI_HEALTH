@@ -112,7 +112,8 @@ export async function findCoverSheet(typed: string): Promise<LookUp> {
     return { ok: false, message: "Couldn't look up the code. Try again." }
   } catch (e) {
     if (e instanceof ApiError && e.status === 422) return { ok: false, message: 'One character of the code is wrong. Check it against the sheet.' }
-    if (e instanceof ApiError && e.status === 404) return { ok: false, message: 'No cover sheet with this code in your clinic.' }
+    // 404 also when the user may not open the sheet's patient, a restricted chart included (Anand, 8140540026).
+    if (e instanceof ApiError && e.status === 404) return { ok: false, message: "No cover sheet found for this code. Check the code; the sheet may also be for a patient you can't open, such as a restricted chart." }
     if (e instanceof ApiError && e.status === 403) return { ok: false, message: "Your role can't file scans." }
     if (e instanceof ApiError && e.status === 429) return { ok: false, message: 'Too many look-ups. Wait a minute, then try again.' }
     return { ok: false, message: "Couldn't look up the code. Try again." }
@@ -127,14 +128,14 @@ export function sheetProblem(sheet: CoverSheet, chartPatientId: string): string 
   return null
 }
 
-/** A scan is a PDF or a photo, at most 25 MB. */
+/** A scan is a PDF or a photo, at most 20 MiB (Anand, 8140540026: the file service's MAX_DOCUMENT_BYTES). */
 export const SCAN_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/tiff'] as const
-export const SCAN_MAX_BYTES = 25 * 1024 * 1024
+export const SCAN_MAX_BYTES = 20 * 1024 * 1024
 
 export function scanFileProblem(file: File): string | null {
   if (!(SCAN_TYPES as readonly string[]).includes(file.type)) return 'Choose a PDF, JPEG, PNG or TIFF file.'
   if (file.size === 0) return 'That file is empty. Choose the scan again.'
-  if (file.size > SCAN_MAX_BYTES) return 'Choose a file of 25 MB or less.'
+  if (file.size > SCAN_MAX_BYTES) return 'This file is larger than 20 MB. Scans can be up to 20 MB; scan fewer pages or at a lower resolution.'
   return null
 }
 
@@ -198,6 +199,7 @@ export const FILING_CATEGORIES = (Object.keys(CATEGORY_LABEL) as DocumentCategor
 
 /** What the screen says when filing failed. */
 export function fileProblem(e: unknown): string {
+  if (e instanceof ApiError && e.status === 413) return 'This file is larger than 20 MB. Scans can be up to 20 MB; scan fewer pages or at a lower resolution.'
   if (e instanceof ApiError && e.status === 409) return 'This sheet was already used. Print a new sheet for this document.'
   if (e instanceof ApiError && e.status === 403) return "You can't file to this chart."
   if (e instanceof ApiError && e.code === 'file-not-ready') return 'The scan is still being checked. Try again in a minute.'
