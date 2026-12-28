@@ -350,6 +350,9 @@ export function StaffMessagesPage() {
   const [reply, setReply] = useState('')
   // One Idempotency-Key per reply typed; a retry of the same text reuses it.
   const sent = useRef<{ body: string; key: string } | null>(null)
+  // The message on screen: a late answer for any other one is dropped, so a reply can't go to the
+  // wrong patient (Vimal 6526818169).
+  const current = useRef<string | null>(null)
 
   const readList = useCallback(async () => {
     setList({ kind: 'loading' })
@@ -360,16 +363,25 @@ export function StaffMessagesPage() {
     }
   }, [])
 
-  const open = useCallback(async (id: string) => {
-    setDetail({ kind: 'loading', id })
-    setReply('')
-    sent.current = null
+  const open = useCallback(async (id: string, keepText = false) => {
+    current.current = id
+    if (!keepText) {
+      setDetail({ kind: 'loading', id })
+      setReply('')
+      sent.current = null
+    }
     try {
-      setDetail({ kind: 'ok', item: await loadMessage(id) })
+      const item = await loadMessage(id)
+      if (current.current === id) setDetail({ kind: 'ok', item })
     } catch (err) {
-      setDetail({ kind: 'problem', id, problem: readProblem(err) })
+      if (current.current === id) setDetail({ kind: 'problem', id, problem: readProblem(err) })
     }
   }, [])
+
+  const close = () => {
+    current.current = null
+    setDetail({ kind: 'none' })
+  }
 
   useEffect(() => {
     void readList()
@@ -377,23 +389,26 @@ export function StaffMessagesPage() {
 
   const afterGone = (text: string) => {
     setNotice({ tone: 'warn', text })
-    setDetail({ kind: 'none' })
+    close()
     void readList()
   }
 
   const onSend = async (toPatient: boolean) => {
     if (detail.kind !== 'ok' || busy) return
-    const body = `${toPatient}:${reply.trim()}`
+    const id = detail.item.id
+    const body = `${id}:${toPatient}:${reply.trim()}`
     if (sent.current?.body !== body) sent.current = { body, key: crypto.randomUUID() }
     setBusy(true)
     setNotice(null)
-    const outcome = await sendReply(detail.item.id, reply, toPatient, sent.current.key)
+    const outcome = await sendReply(id, reply, toPatient, sent.current.key)
     setBusy(false)
+    // The user moved on to another message: nothing on the new one changes.
+    if (current.current !== id) return
     if (outcome.kind === 'done') {
       setNotice({ tone: 'info', text: toPatient ? 'Reply sent to the patient.' : 'Staff note added.' })
       setReply('')
       sent.current = null
-      void open(detail.item.id)
+      void open(id, true)
       return
     }
     if (!keepsKey(outcome)) sent.current = null
@@ -403,13 +418,18 @@ export function StaffMessagesPage() {
 
   const onDone = async () => {
     if (detail.kind !== 'ok' || busy) return
+    const id = detail.item.id
     setBusy(true)
     setNotice(null)
-    const outcome = await markDone(detail.item.id)
+    const outcome = await markDone(id)
     setBusy(false)
+    if (current.current !== id) {
+      if (outcome.kind === 'done') void readList()
+      return
+    }
     if (outcome.kind === 'done') {
       setNotice({ tone: 'info', text: 'Message marked done.' })
-      setDetail({ kind: 'none' })
+      close()
       void readList()
       return
     }
@@ -428,7 +448,7 @@ export function StaffMessagesPage() {
       onFilter={setFilter}
       onRetry={() => void readList()}
       onOpen={(id) => void open(id)}
-      onBack={() => setDetail({ kind: 'none' })}
+      onBack={close}
       onReply={setReply}
       onSend={(toPatient) => void onSend(toPatient)}
       onDone={() => void onDone()}

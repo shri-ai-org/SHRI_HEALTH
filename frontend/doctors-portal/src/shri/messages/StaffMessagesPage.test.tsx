@@ -11,11 +11,11 @@ vi.mock('@/store/session', async (actual) => ({ ...(await actual<object>()), use
 const replies: unknown[] = []
 const completes: unknown[] = []
 let listAnswer: () => Promise<unknown>
-let getAnswer: () => Promise<unknown>
+let getAnswer: (id: string) => Promise<unknown>
 let replyAnswer: () => Promise<unknown>
 vi.mock('../../../../src/api/generated/endpoints/inbox/inbox', () => ({
   listInboxItems: () => listAnswer(),
-  getInboxItem: () => getAnswer(),
+  getInboxItem: (id: string) => getAnswer(id),
   replyToInboxItem: (...args: unknown[]) => {
     replies.push(args)
     return replyAnswer()
@@ -41,6 +41,8 @@ const MSG = {
   thread: [{ event: 'comment', at: '2026-12-27T18:00:00Z', comment: 'Checking with the doctor.', by: { id: 's1', displayName: 'Nurse Demo' }, toPatient: false }],
 }
 const NURSE = { ...MSG, id: 'i2', itemType: 'nurse-communication', title: 'Neuro checks every 15 minutes', body: undefined, thread: [], encounterId: 'e1', createdAt: '2026-12-27T16:00:00Z' }
+// A second patient message (so it has a reply box), listed as the nurse item's id.
+const NURSE_AS_MSG = { ...MSG, id: 'i2', title: 'Neuro checks every 15 minutes', patient: { id: 'p2', name: { given: ['Other'], family: 'Patient' } }, thread: [] }
 const ok = (data: unknown) => () => Promise.resolve({ status: 200, data })
 
 async function show() {
@@ -139,5 +141,43 @@ describe('Messages', () => {
     })
     expect(screen.getByText(/open the patient's chart with break-glass access/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Send to patient' })).toBeNull()
+  })
+
+  it('keeps the message opened last when an earlier one answers late, with its typed text', async () => {
+    let answerA: (v: unknown) => void = () => {}
+    getAnswer = (id) => (id === 'i1' ? new Promise((r) => (answerA = r)) : ok(NURSE_AS_MSG)())
+    await show()
+    fireEvent.click(screen.getByRole('button', { name: /Question about my dose/ }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Neuro checks every 15 minutes/ }))
+    })
+    fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'For the second patient' } })
+    await act(async () => {
+      answerA({ status: 200, data: MSG })
+    })
+    expect(screen.getByRole('heading', { name: 'Neuro checks every 15 minutes' })).toBeTruthy()
+    expect((screen.getByLabelText('Reply') as HTMLTextAreaElement).value).toBe('For the second patient')
+  })
+
+  it('a send that finishes after the user moved on changes nothing on the new message', async () => {
+    let finish: (v: unknown) => void = () => {}
+    replyAnswer = () => new Promise((r) => (finish = r))
+    getAnswer = (id) => ok(id === 'i1' ? MSG : NURSE_AS_MSG)()
+    await show()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Question about my dose/ }))
+    })
+    fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'Yes, with food is fine.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send to patient' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Neuro checks every 15 minutes/ }))
+    })
+    fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'Draft for the other patient' } })
+    await act(async () => {
+      finish({ status: 201, data: {} })
+    })
+    expect(screen.getByRole('heading', { name: 'Neuro checks every 15 minutes' })).toBeTruthy()
+    expect((screen.getByLabelText('Reply') as HTMLTextAreaElement).value).toBe('Draft for the other patient')
+    expect(screen.queryByText('Reply sent to the patient.')).toBeNull()
   })
 })
