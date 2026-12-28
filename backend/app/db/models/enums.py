@@ -993,6 +993,12 @@ class ImagingAnalysisStatus(StrEnum):  # where its job stands; the last two are 
     FAILED = "failed"
 
 
+class VideoVisitStatus(StrEnum):  # D134; forward only, ended is final
+    WAITING = "waiting"            # started by the clinician; the patient hasn't joined
+    IN_PROGRESS = "in-progress"    # the patient has joined
+    ENDED = "ended"
+
+
 class AIRequestStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
@@ -1213,3 +1219,8 @@ class ChangeRequestStatus(StrEnum):     # D91: a patient's edit waits for the fr
 class HoldReason(StrEnum):              # D90: the only two reasons to hold an item
     RISK_OF_HARM = "risk-of-harm"
     PATIENT_REQUEST = "patient-request"
+
+
+class RecordExportFormat(StrEnum):      # getPortalRecordDownloadUrl's format (0053)
+    PDF = "pdf"
+    FHIR_R4 = "fhir-r4"

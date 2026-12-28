@@ -13,7 +13,7 @@ import {
   startConsultation,
   wrapUpEncounter,
 } from '../../src/api/generated/endpoints/encounters/encounters'
-import type { SignAndFinishResult, VisitWorkspace, WrapUpChecklist } from '../../src/api/generated/model'
+import type { FollowUpBooking, SignAndFinishResult, VisitWorkspace, WrapUpChecklist } from '../../src/api/generated/model'
 
 import { forget, read } from './resource'
 
@@ -79,11 +79,12 @@ export function wrapUpVisit(encounterId: string): Promise<ActionResult<{ blocker
 
 /** Sign & finish: signs the draft note (If-Match is the note's own version, as signNote's) and
  *  closes the visit. No follow-up is sent until follow-ups:book is granted (default on #635). */
-export function signAndFinishVisit(encounterId: string, noteId: string | undefined): Promise<ActionResult<SignAndFinishResult>> {
+/** Sign & finish; a follow-up time chosen on the page (Stage 2) is booked in the same call. */
+export function signAndFinishVisit(encounterId: string, noteId: string | undefined, followUp?: FollowUpBooking): Promise<ActionResult<SignAndFinishResult>> {
   if (!noteId) return Promise.resolve({ ok: false, message: 'There is no draft note to sign for this visit yet.' })
   return attempt(encounterId, async () => {
     const etag = etagOf(await getNote(noteId))
-    const res = await signAndFinishEncounter(encounterId, { noteId }, { 'If-Match': etag ?? '', 'Idempotency-Key': newIdempotencyKey() })
+    const res = await signAndFinishEncounter(encounterId, { noteId, ...(followUp ? { followUp } : {}) }, { 'If-Match': etag ?? '', 'Idempotency-Key': newIdempotencyKey() })
     return res.data as SignAndFinishResult
   })
 }

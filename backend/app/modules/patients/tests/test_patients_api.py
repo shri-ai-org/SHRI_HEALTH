@@ -13,7 +13,9 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.deps import DEV_USERS
+from app.core.deps import DEV_USERS, FACILITY_A, FACILITY_B
+from app.core.errors import NotFound, ValidationFailed
+from app.modules.patients import service
 
 from .conftest import new_patient
 from .fakes import MRN_SYSTEM, World
@@ -458,3 +460,42 @@ def test_the_primary_provider_must_be_this_clinics(as_user: Client, world: World
                                headers={"If-Match": '"1"', **MERGE_PATCH}).status_code == 403
     other = as_user("md-b").patch(path, json=change, headers={"If-Match": '"1"', **MERGE_PATCH})
     assert other.status_code in (403, 404)
+
+
+# --- D138 (1a): the home facility at registration ---------------------------------------
+
+def test_register_records_the_users_only_facility_as_home(as_user: Client) -> None:
+    created = as_user("fd").post("/api/v1/patients", json=new_patient())
+    assert created.status_code == 201, created.text
+    assert created.json()["homeFacilityId"] == str(FACILITY_A)
+
+
+def test_register_takes_a_named_facility_of_the_user(as_user: Client) -> None:
+    created = as_user("fd").post("/api/v1/patients",
+                                 json=new_patient(homeFacilityId=str(FACILITY_A)))
+    assert created.status_code == 201, created.text
+    assert created.json()["homeFacilityId"] == str(FACILITY_A)
+
+
+def test_register_refuses_a_facility_that_is_not_the_users(as_user: Client) -> None:
+    refused = as_user("fd").post("/api/v1/patients",
+                                 json=new_patient(homeFacilityId=str(FACILITY_B)))
+    assert refused.status_code == 404, refused.text
+
+
+def test_register_with_home_facility_needs_patients_create(as_user: Client) -> None:
+    refused = as_user("none").post("/api/v1/patients",
+                                   json=new_patient(homeFacilityId=str(FACILITY_A)))
+    assert refused.status_code == 403, refused.text
+
+
+def test_home_facility_rule() -> None:
+    both = frozenset({FACILITY_A, FACILITY_B})
+    assert service.home_facility(both, FACILITY_B) == FACILITY_B
+    assert service.home_facility(frozenset({FACILITY_A}), None) == FACILITY_A
+    assert service.home_facility(frozenset(), None) is None
+    with pytest.raises(ValidationFailed) as several:
+        service.home_facility(both, None)
+    assert several.value.extensions["errors"][0]["pointer"] == "/homeFacilityId"
+    with pytest.raises(NotFound):
+        service.home_facility(frozenset({FACILITY_A}), FACILITY_B)

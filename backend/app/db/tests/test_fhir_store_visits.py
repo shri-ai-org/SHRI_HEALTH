@@ -288,3 +288,22 @@ async def test_rows_record_their_author_and_provenance_the_database_time(
                  "WHERE target_id = :e AND target_version_id = :v", e=enc.id, v=w.version)[0]
     assert prov.created_by_user_id == clinic["user"]
     assert prov.recorded == row.meta_last_updated == w.last_updated   # one transaction's now()
+
+
+async def test_a_recording_consent_names_its_visit_and_no_other_kind_can(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    """0050: one recording consent, one visit (#635 Stage 2)."""
+    patient, enc = await _visit(database, clinic)
+    async with session(database, clinic) as s:
+        written = await STORE.create_consent(s, fs.ConsentIn(
+            patient_id=patient.id, kind="ambient-recording", status="active", date_time=NOW,
+            signature_method="verbal", provision_type="permit", encounter_id=enc.id))
+        with pytest.raises(fs.InvalidInput) as refused:
+            await STORE.create_consent(s, fs.ConsentIn(
+                patient_id=patient.id, kind="treatment", status="active", date_time=NOW,
+                signature_method="written", encounter_id=enc.id))
+        assert refused.value.field == "encounterId"
+        await s.commit()
+    [row] = _rows(admin_engine, "SELECT ext_encounter_id FROM clinical.consent WHERE id = :c",
+                  c=written.id)
+    assert row.ext_encounter_id == enc.id

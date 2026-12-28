@@ -18,19 +18,19 @@ import type { Id } from './id';
 import type { OrderableKind } from './orderableKind';
 
 /**
- * One search result (#635 W2).
+ * One search result (#635 W2). Every kind has an `id` except `referral`: a referral is one of the fixed specialties, identified by `kind` and `code` (its NUCC taxonomy code). A nurse-communication template is an order-set item and carries that item's ID; one without an ID would be identified by `kind` and `code` in the same way.
  */
 export interface Orderable {
   kind: OrderableKind;
-  /** Test, specialty, template or order set ID. */
-  id: Id;
+  /** Test, template or order set ID. Absent for a `referral`, which `code` identifies. */
+  id?: Id;
   /**
      * Name as shown.
      * @maxLength 200
      */
   display: string;
   /**
-     * Its code (LOINC, or a CPT placeholder), when it has one.
+     * Its code (LOINC, a CPT placeholder, or a referral's NUCC taxonomy code), when it has one. Always present for a `referral`.
      * @maxLength 40
      */
   code?: string;

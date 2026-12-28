@@ -48,7 +48,7 @@ import asyncio
 import datetime as dt
 import uuid
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import Engine, text
@@ -995,6 +995,17 @@ async def _step(db: AsyncSession, appointment: uuid.UUID, n: int, i: int, step: 
     await db.flush()
 
 
+#: Exact conversions: the international avoirdupois pound and inch.
+KG_PER_LB, M_PER_IN = Decimal("0.45359237"), Decimal("0.0254")
+
+
+def bmi(weight_lb: Decimal, height_in: Decimal) -> Decimal:
+    """Body mass index in kg/m2, to one decimal (half up), from the weight and height the MA
+    entered (#694): recorded with them, as an MA records it, never computed by the API (D73)."""
+    kg, m = weight_lb * KG_PER_LB, height_in * M_PER_IN
+    return (kg / (m * m)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+
 def _vitals(reading: Reading, height_in: Decimal | None) -> tuple[fs.VitalIn, ...]:
     def measured(kind: str, value: Decimal | int | None, unit: str) -> tuple[fs.VitalIn, ...]:
         return () if value is None else (
@@ -1006,6 +1017,8 @@ def _vitals(reading: Reading, height_in: Decimal | None) -> tuple[fs.VitalIn, ..
             + measured("heart-rate", reading.heart_rate, "/min")
             + measured("body-weight", reading.weight_lb, "[lb_av]")
             + measured("body-height", height_in, "[in_i]")
+            + measured("bmi", None if height_in is None else bmi(reading.weight_lb, height_in),
+                       "kg/m2")
             + measured("body-temperature", reading.temperature_f, "[degF]")
             + measured("oxygen-saturation", reading.spo2, "%")
             + measured("respiratory-rate", reading.respiratory_rate, "/min"))
@@ -1068,17 +1081,18 @@ async def _visit(store: fs.SqlFhirStore, db: AsyncSession, patient_id: uuid.UUID
 
 
 async def _nurse_visit(store: fs.SqlFhirStore, db: AsyncSession, patient_id: uuid.UUID,
-                       reading: Reading) -> None:
+                       reading: Reading, visit_id: uuid.UUID | None = None) -> None:
     """A walk-in nurse check at the main office, as the MA records it under the demo doctor's
     supervision: a short unscheduled visit (D16) with its vitals, no booking and no note.
-    Vitals are listed through a visit at the user's facilities, so a reading always has one."""
+    Vitals are listed through a visit at the user's facilities, so a reading always has one.
+    ``visit_id``: a fixed ID for a check written on its own, found again by a rerun (#694)."""
     await _as_user(db, MA_USER)
     start = _at(reading.day)
     checks = "blood pressure, pulse, weight" + (" and oxygen saturation" if reading.spo2 else "")
     written = await store.create_encounter(db, fs.EncounterIn(
         patient_id=patient_id, facility_id=FACILITY_A, status="arrived", started_at=start,
         participants=(fs.ParticipantIn(practitioner_id=DOCTOR),),   # supervising (incident-to)
-        reasons=(fs.Coded(text=f"Nurse visit: {checks} check"),)))
+        reasons=(fs.Coded(text=f"Nurse visit: {checks} check"),)), _seed_id=visit_id)
     await store.set_encounter_status(db, written.id, "in-progress",
                                      at=start + dt.timedelta(minutes=5))
     await store.record_vitals(db, patient_id, written.id, _vitals(reading, None),

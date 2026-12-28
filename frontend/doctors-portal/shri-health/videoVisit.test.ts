@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../src/api/client'
 
-import { endVideo, roomOf, startAndJoin, videoRefusal } from './videoVisit'
+import { endVideo, recordTelehealthConsent, roomOf, startAndJoin, videoRefusal } from './videoVisit'
 
 // The clinician's video visit (D134; #635 Stage 4): start then join, the refusals in words, and
 // ending with the visit's version (a 412 reads it again once). Plain stand-ins for the generated
@@ -17,6 +17,13 @@ const calls = { start: [] as unknown[][], join: [] as unknown[], end: [] as unkn
 let startAnswer: () => Promise<unknown>
 let joinAnswer: () => Promise<unknown>
 let endAnswers: Array<() => Promise<unknown>>
+const consents: unknown[][] = []
+vi.mock('../../src/api/generated/endpoints/patients/patients', () => ({
+  recordConsent: (...a: unknown[]) => {
+    consents.push(a)
+    return Promise.resolve({ status: 201, data: {}, headers: new Headers() })
+  },
+}))
 vi.mock('../../src/api/generated/endpoints/scheduling/scheduling', () => ({
   startVideoVisit: (...a: unknown[]) => {
     calls.start.push(a)
@@ -55,6 +62,17 @@ describe('starting a video visit', () => {
     expect((calls.start[0][1] as Record<string, string>)['Idempotency-Key']).toMatch(/[0-9a-f-]{36}/)
     expect(calls.join).toEqual(['vv1'])
     expect(result.value.started.version).toBe('"1"')
+  })
+
+  it('records the patient’s verbal telehealth consent, now, with an idempotency key', async () => {
+    consents.length = 0
+    const at = new Date('2026-12-24T10:30:00Z')
+    expect(await recordTelehealthConsent('p1', at)).toEqual({ ok: true, value: undefined })
+    expect(consents).toHaveLength(1)
+    const [patientId, body, headers] = consents[0] as [string, Record<string, unknown>, Record<string, string>]
+    expect(patientId).toBe('p1')
+    expect(body).toEqual({ kind: 'telehealth', decision: 'permit', signatureMethod: 'verbal', signedAt: '2026-12-24T10:30:00.000Z' })
+    expect(headers['Idempotency-Key']).toBeTruthy()
   })
 
   it('a missing telehealth consent says what to do, and nothing is joined', async () => {

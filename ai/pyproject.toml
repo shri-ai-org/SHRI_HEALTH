@@ -1,6 +1,9 @@
 # Tool settings for Vimal's AI work (ai/). No dependencies of its own: the evaluation harness
 # (ai/eval/shri_eval) uses the Python standard library only, and its tests run in the backend's
-# locked environment (backend/requirements-dev.lock: pytest, ruff, mypy). CI does not run ai/
+# locked environment (backend/requirements-dev.lock: pytest, ruff, mypy). Our CT perfusion maps
+# (ai/perfusion/shri_perfusion) use numpy and scipy from the imaging container's lockfile
+# (infra/imaging-ai/requirements.lock); their tests need those two as well:
+#   cd ai/perfusion && pytest -p no:cacheprovider -q --rootdir . -o pythonpath=. tests CI does not run ai/
 # yet (.github/workflows/backend.yml watches backend/** only); run the tests locally with
 #   cd ai && pytest -p no:cacheprovider -q
 # or through the backend image, from backend/: pytest -c ../ai/pyproject.toml ../ai/eval/tests
@@ -16,7 +19,7 @@ line-length = 100
 select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["shri_eval"]
+known-first-party = ["shri_eval", "shri_perfusion"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101"]
@@ -24,5 +27,10 @@ known-first-party = ["shri_eval"]
 [tool.mypy]
 python_version = "3.13"
 strict = true
-mypy_path = "eval"
+mypy_path = "eval:perfusion"
 explicit_package_bases = true
+
+# numpy and scipy are not in the backend environment the checks run in; there they are untyped.
+[[tool.mypy.overrides]]
+module = ["numpy.*", "scipy.*"]
+ignore_missing_imports = true

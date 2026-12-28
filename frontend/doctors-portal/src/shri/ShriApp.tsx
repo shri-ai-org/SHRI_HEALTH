@@ -33,13 +33,15 @@ import { Denied } from './screens/Denied'
 import { NotFound } from './screens/NotFound'
 import { OWN_STATES, SCREEN_COMPONENTS } from './screens/registry'
 import { WorkInProgressPage } from './app/WorkInProgressPage'
+import { NoteToVisitPage, PatientEntry } from './visit/VisitEntry'
 import { VisitWorkspacePage } from './visit/VisitWorkspacePage'
-import { visitWorkspaceOn } from '../../shri-health/visitWorkspace'
+import { consultationPageOn, visitWorkspaceOn } from '../../shri-health/visitWorkspace'
 import { WORK_IN_PROGRESS_ROUTES } from './logic/workInProgress'
 import { forceState, useForcedState } from './state/ai'
 import { useShri } from './state/store'
 import { ErrorFrame } from './ui/states'
 import { labOrdersOn } from '../../shri-health/labOrders'
+import { referralsApiOn } from '../../shri-health/referrals'
 import { refillRequestsOn } from '../../shri-health/refills'
 
 /** Development only: the Copilot preview (dev/CopilotPreview.tsx), with VITE_COPILOT_PREVIEW=on; a production build drops it. */
@@ -59,10 +61,12 @@ const MOVED = new Set(['S-06-01', 'S-06-11'])
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 /** A visit's lab orders (S-09-03) and a new lab order (S-09-01), with VITE_FEATURE_LAB_ORDERS=on; their addresses leave the work-in-progress list. */
 const LAB_ORDER_SCREENS = REAL_API && labOrdersOn() ? ['S-09-01', 'S-09-03'] : []
+/** Sent referrals (S-05-06, #606), with VITE_FEATURE_REFERRALS_API=on; its address leaves the work-in-progress list. */
+const REFERRAL_SCREENS = REAL_API && referralsApiOn() ? ['S-05-06'] : []
 const NO_SERVICE_PREFIXES = ['S-08-', 'S-09-', 'S-13-', 'S-15-', 'S-16-', 'S-18-', 'S-27-']
 const NO_SERVICE = new Set(['S-28-09', 'S-06-09', 'S-05-04', 'S-05-05', 'S-05-06', 'S-05-10'])
 /** Screens under a hidden prefix that the API serves: the study viewer, for a report's illustrative images (#386). */
-const WITH_SERVICE = new Set(['S-15-04', ...LAB_ORDER_SCREENS])
+const WITH_SERVICE = new Set(['S-15-04', ...LAB_ORDER_SCREENS, ...REFERRAL_SCREENS])
 /** False for a screen that would show sample data with the API. */
 function routedWithApi(id: string): boolean {
   if (WITH_SERVICE.has(id)) return true
@@ -170,15 +174,17 @@ export default function ShriApp() {
               {HistorySearchPreview ? <Route path="/dev/history-search-preview" element={<Suspense fallback={null}><HistorySearchPreview /></Suspense>} /> : null}
               <Route element={<AppShell />}>
                 <Route index element={<Home />} />
-                <Route path="/patient/:id" element={<Screen spec={RECORD} element={<RecordPage />} />} />
+                <Route path="/patient/:id" element={consultationPageOn() ? <PatientEntry record={<Screen spec={RECORD} element={<RecordPage />} />} /> : <Screen spec={RECORD} element={<RecordPage />} />} />
                 {/* W17 (#635): the clinician visit workspace, behind VITE_FEATURE_VISIT_WORKSPACE. */}
                 {visitWorkspaceOn() ? <Route path="/encounter/:id/workspace" element={<VisitWorkspacePage />} /> : null}
+                {/* Stage 2 (#635): before SHELLED, so it wins over the old note screen's route. */}
+                {consultationPageOn() ? <Route path="/encounter/:id/note" element={<NoteToVisitPage />} /> : null}
                 {SHELLED.map((s) => (
                   <Route key={s.id} path={s.route!} element={<Screen spec={s} />} />
                 ))}
                 {/* SHRI_HEALTH: orders and referrals come after the demo (Thulasi): with the API their
                     menu items and old addresses open "Work in progress", never Not found or sample data. */}
-                {REAL_API ? WORK_IN_PROGRESS_ROUTES.filter(([path]) => !(LAB_ORDER_SCREENS.length > 0 && path.startsWith('/encounter/'))).map(([path, feature]) => <Route key={path} path={path} element={<WorkInProgressPage feature={feature} />} />) : null}
+                {REAL_API ? WORK_IN_PROGRESS_ROUTES.filter(([path]) => !(LAB_ORDER_SCREENS.length > 0 && path.startsWith('/encounter/')) && !(REFERRAL_SCREENS.length > 0 && path.startsWith('/referrals'))).map(([path, feature]) => <Route key={path} path={path} element={<WorkInProgressPage feature={feature} />} />) : null}
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Route>

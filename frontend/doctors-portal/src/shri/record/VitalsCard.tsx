@@ -31,7 +31,7 @@ function split(value: string): { number: string; rest: string } {
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 
 /** "2:25 PM" today, else "Nov 3, 2:25 PM", on the clinic's clock. */
-function usCharted(at: Date): string {
+export function usCharted(at: Date): string {
   const today = at.toDateString() === clinicNow().toDateString()
   return today ? clinicTime(at) : `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(at)}, ${clinicTime(at)}`
 }

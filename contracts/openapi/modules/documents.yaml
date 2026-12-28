@@ -2,15 +2,842 @@
 # x-owner: anand  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Documents, faxes, fax inbox (`backend/app/modules/documents/`)
 #
-# Stage 3 leaves this file empty on purpose: no endpoints yet.
-# Stage 4 adds each path item under `paths:` and references it from ../shri-health.yaml, for example:
-#
-#   # in shri-health.yaml
-#   paths:
-#     /patients/search:
-#       $ref: modules/patients.yaml#/paths/~1patients~1search
-#
-# Module-specific schemas go under `components.schemas` here; shared ones stay in ../components/.
-paths: {}
+# #635 W11 (Media tab and cover-sheet filing, Anand, 28 Dec 2026): the patient's documents list (inventory #205) and the
+# scan cover sheets (#403-#405). Filing is by the short code printed on the sheet, typed by staff: the server never
+# decodes a barcode (Anand's decision on #85, 7939321782; provisional, Vimal to confirm). The storage behind these
+# operations comes on Thu 31 Dec; until then the mock serves the examples below.
+paths:
+  /patients/{patientId}/documents:
+    parameters:
+    - name: patientId
+      in: path
+      required: true
+      description: Patient ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    get:
+      operationId: listPatientDocuments
+      summary: List a patient's documents (the Media tab)
+      description: 'The patient''s documents and media for the Media tab (inventory #205; #635 W11): scans filed with a cover
+        sheet, uploads, filed faxes, outside records, clinical photos and generated documents. Newest `documentDate` first,
+        then the newest filed, then `id`. Superseded and entered-in-error documents are left out. Each item carries its `fileId`;
+        the screen opens it with `GET /files/{fileId}/download-url` (purpose `document`, which needs `documents:read`, D105).
+        Reads follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138), and
+        every read is audited.'
+      tags:
+      - documents
+      x-owner: anand
+      x-permission: documents:read
+      x-audit:
+        action: R
+        category: phi-read
+        patient: patientId
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+      parameters:
+      - $ref: ../components/parameters/Limit.yaml
+      - $ref: ../components/parameters/Cursor.yaml
+      - name: category
+        in: query
+        required: false
+        style: form
+        explode: true
+        description: Only these categories; repeat the parameter for several.
+        schema:
+          type: array
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/DocumentCategory'
+      - name: encounterId
+        in: query
+        required: false
+        description: Only the documents of this visit.
+        schema:
+          $ref: ../components/schemas/Id.yaml
+      - name: dateFrom
+        in: query
+        required: false
+        description: First `documentDate`, inclusive.
+        schema:
+          $ref: ../components/schemas/Date.yaml
+      - name: dateTo
+        in: query
+        required: false
+        description: Last `documentDate`, inclusive.
+        schema:
+          $ref: ../components/schemas/Date.yaml
+      responses:
+        '200':
+          description: One page.
+          headers:
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentList'
+              examples:
+                page:
+                  summary: A scan, a clinical photo and an outside record
+                  value:
+                    items:
+                    - id: 4a36398a-7349-4aa5-b577-15ceb46b8a03
+                      patientId: c5b8f36d-9093-448e-9e5b-5b977245d94f
+                      encounterId: b90c785c-3a6b-466f-b0b2-3d12a01dc4cb
+                      coverSheetId: 069f94c0-7b6d-4683-b797-af23e4783c22
+                      category: consent
+                      title: Signed procedure consent
+                      origin: scan
+                      status: current
+                      documentDate: '2026-12-28'
+                      fileId: 10232ca3-71b1-4e02-ada3-5c17ea42e16e
+                      contentType: application/pdf
+                      sizeBytes: 482113
+                      createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      createdAt: '2026-12-28T10:05:00Z'
+                      updatedAt: '2026-12-28T10:05:00Z'
+                    - id: 9d2e4f61-3a5b-4c7d-8e9f-0a1b2c3d4e5f
+                      patientId: c5b8f36d-9093-448e-9e5b-5b977245d94f
+                      encounterId: b90c785c-3a6b-466f-b0b2-3d12a01dc4cb
+                      category: clinical-photo
+                      title: Left forearm wound, day 3
+                      origin: upload
+                      status: current
+                      documentDate: '2026-12-28'
+                      fileId: 2e4f6a8c-1b3d-4e5f-9a7b-8c9d0e1f2a3b
+                      contentType: image/jpeg
+                      sizeBytes: 1830442
+                      createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      createdAt: '2026-12-28T09:50:00Z'
+                      updatedAt: '2026-12-28T09:50:00Z'
+                    - id: 735d8685-c4aa-44c9-bbbe-843f26384bda
+                      patientId: c5b8f36d-9093-448e-9e5b-5b977245d94f
+                      category: outside-record
+                      title: Discharge summary from the regional hospital
+                      description: Admission for community-acquired pneumonia, five pages.
+                      origin: fax
+                      status: current
+                      documentDate: '2026-11-19'
+                      fileId: 461bc899-1136-42f5-acb3-1252348254b6
+                      contentType: application/pdf
+                      sizeBytes: 912334
+                      createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                      createdAt: '2026-11-21T14:12:00Z'
+                      updatedAt: '2026-11-21T14:12:00Z'
+                empty:
+                  summary: No documents yet
+                  value:
+                    items: []
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `invalid-cursor` (the cursor is expired or tampered with).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `documents:read`); `break-glass-required` (the patient's chart
+            is restricted and the user holds no break-glass grant and is not on the care team (D37, D138)).
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such patient in this clinic or the user's facilities).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a parameter is invalid, or `dateFrom` is after `dateTo`).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /patients/{patientId}/cover-sheets:
+    parameters:
+    - name: patientId
+      in: path
+      required: true
+      description: Patient ID.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: createCoverSheet
+      summary: Make a scan cover sheet
+      description: 'Makes a cover sheet for this patient (inventory #403; #635 W11), optionally for one visit, one order and
+        one document category, and returns its short `code` and the printable one-page PDF (`fileId`, purpose `cover-sheet`,
+        made by the server and `clean` at once; open it with `GET /files/{fileId}/download-url`). The sheet prints the patient''s
+        name, date of birth and MRN, the visit day and category when given, the expiry date, and the code in large characters
+        as `K7PM-4XR7`. Staff put it on top of the paper pages, scan them, and file the scan by typing the code (`POST /cover-sheets/lookup`,
+        then `POST /cover-sheets/{coverSheetId}/file`). **The server never decodes a barcode** (provisional, Vimal to confirm).
+        A barcode of the same code may be added to the PDF later without changing this API: a barcode scanner that types what
+        it reads gives the same eight characters. **Code rules:** eight characters from `23456789ABCDEFGHJKMNPQRSTVWXYZ` (no
+        0, 1, I, L, O or U, so nothing is read two ways); the first seven random, the last a check character (Luhn mod 30),
+        so one wrong character or two swapped neighbors is caught before any lookup. A code is unique in its clinic and never
+        reused, so an old sheet can never point at another patient; another clinic''s code is unknown here. It expires 30
+        days after it is made, and files one scan only. Reads and writes follow the chart rules: a restricted chart needs
+        a break-glass grant or care-team membership (D37, D138).'
+      tags:
+      - documents
+      x-owner: anand
+      x-permission: documents:create
+      x-audit:
+        action: C
+        category: phi-write
+        patient: patientId
+      x-idempotency: supported
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CoverSheetCreate'
+            examples:
+              visit:
+                summary: For today's visit, a consent form
+                value:
+                  encounterId: b90c785c-3a6b-466f-b0b2-3d12a01dc4cb
+                  category: consent
+              patient-only:
+                summary: For the patient only
+                value: {}
+      responses:
+        '201':
+          description: The cover sheet, with its code and its PDF.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoverSheet'
+              examples:
+                active:
+                  summary: Ready to print
+                  value:
+                    id: 069f94c0-7b6d-4683-b797-af23e4783c22
+                    code: K7PM4XR7
+                    status: active
+                    patient:
+                      id: c5b8f36d-9093-448e-9e5b-5b977245d94f
+                      name:
+                        given:
+                        - Margaret512
+                        family: Delgado38
+                      birthDate: '1958-03-14'
+                      mrn: TEST-004821
+                      restricted: false
+                    encounterId: b90c785c-3a6b-466f-b0b2-3d12a01dc4cb
+                    category: consent
+                    fileId: 85bd648e-a1a6-4f93-a497-8acb2b8a4e9f
+                    expiresAt: '2035-01-27T09:15:00Z'
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-12-28T09:15:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `documents:create`); `break-glass-required` (the patient's
+            chart is restricted and the user holds no break-glass grant and is not on the care team (D37, D138)); `csrf-check-failed`
+            (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such patient in this clinic or the user's facilities).
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `patient-merged` (the patient was merged into another; D103); `idempotency-request-in-progress`
+            (a request with this Idempotency-Key is still running).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field is invalid; `encounterId` or `orderId` is not this patient's
+            (field code `invalid-reference`); `category` is `after-visit-summary`, which only the server makes (field code
+            `not-allowed-value`)); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /cover-sheets/lookup:
+    post:
+      operationId: lookUpCoverSheet
+      summary: Find a cover sheet by its code
+      description: 'Finds the cover sheet whose code staff typed from the paper (inventory #404; #635 W11), so the screen
+        can show whose sheet it is before filing. The code goes in the body, never in the URL, because it points at a patient.
+        The server accepts it in upper or lower case, with or without the hyphen (`k7pm-4xr7`), and answers with the canonical
+        eight characters. A code with a wrong check character is `422` without any lookup; a well-formed code that names no
+        sheet of this clinic, or a patient outside the user''s facilities, is `404`. A used or expired sheet is still returned,
+        with its `status`, so the screen can say "Already filed" or "Expired: print a new sheet". As in patient search, a
+        restricted patient is shown with these summary fields only and `restricted: true` (API_STANDARDS §12); filing to that
+        chart still needs a break-glass grant or care-team membership. Rate-limited like search; every lookup is audited with
+        the patient it returned.'
+      tags:
+      - documents
+      x-owner: anand
+      x-permission: documents:create
+      x-audit:
+        action: R
+        category: phi-read
+        patient: result
+      x-storage: admin
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CoverSheetLookup'
+            examples:
+              typed:
+                summary: As typed from the sheet
+                value:
+                  code: k7pm-4xr7
+      responses:
+        '200':
+          description: The cover sheet.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoverSheet'
+              examples:
+                active:
+                  summary: Ready to file
+                  value:
+                    id: 069f94c0-7b6d-4683-b797-af23e4783c22
+                    code: K7PM4XR7
+                    status: active
+                    patient:
+                      id: c5b8f36d-9093-448e-9e5b-5b977245d94f
+                      name:
+                        given:
+                        - Margaret512
+                        family: Delgado38
+                      birthDate: '1958-03-14'
+                      mrn: TEST-004821
+                      restricted: false
+                    encounterId: b90c785c-3a6b-466f-b0b2-3d12a01dc4cb
+                    category: consent
+                    fileId: 85bd648e-a1a6-4f93-a497-8acb2b8a4e9f
+                    expiresAt: '2035-01-27T09:15:00Z'
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-12-28T09:15:00Z'
+                used:
+                  summary: Already filed
+                  value:
+                    id: 069f94c0-7b6d-4683-b797-af23e4783c22
+                    code: K7PM4XR7
+                    status: used
+                    patient:
+                      id: c5b8f36d-9093-448e-9e5b-5b977245d94f
+                      name:
+                        given:
+                        - Margaret512
+                        family: Delgado38
+                      birthDate: '1958-03-14'
+                      mrn: TEST-004821
+                      restricted: false
+                    encounterId: b90c785c-3a6b-466f-b0b2-3d12a01dc4cb
+                    category: consent
+                    fileId: 85bd648e-a1a6-4f93-a497-8acb2b8a4e9f
+                    expiresAt: '2035-01-27T09:15:00Z'
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-12-28T09:15:00Z'
+                    usedAt: '2026-12-28T10:05:00Z'
+                    documentId: 4a36398a-7349-4aa5-b577-15ceb46b8a03
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `documents:create`); `csrf-check-failed` (missing or wrong
+            CSRF header or Origin).
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no cover sheet with this code in this clinic, or its patient is outside the user's
+            facilities).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (`code` is missing, has the wrong characters or length, or its check character
+            is wrong (field code `invalid-format`); the screen asks to check the code).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
+  /cover-sheets/{coverSheetId}/file:
+    parameters:
+    - name: coverSheetId
+      in: path
+      required: true
+      description: Cover sheet ID, from `POST /cover-sheets/lookup`.
+      schema:
+        $ref: ../components/schemas/Id.yaml
+    post:
+      operationId: fileCoverSheetScan
+      summary: File a scan with its cover sheet
+      description: 'Files an uploaded scan to the cover sheet''s patient, and to its visit and order when the sheet names
+        them (inventory #405; #635 W11), as a document (a FHIR `DocumentReference`, origin `scan`). Upload the scan first
+        through the files flow (`POST /files/upload-url` with purpose `document`, the `PUT`, then `POST /files/{fileId}/complete`);
+        the file must be `clean`, of purpose `document`, uploaded by this user and not yet attached to anything. The sheet''s
+        category is used when it names one; otherwise the body''s, otherwise `other`. **A sheet files once:** it then becomes
+        `used` and names the document, and filing it again is `409`, which catches a page stack scanned twice and an old sheet
+        put on new papers; print a new sheet for the next document. A retry with the same `Idempotency-Key` returns the same
+        document. Writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37,
+        D138).'
+      tags:
+      - documents
+      x-owner: anand
+      x-permission: documents:create
+      x-audit:
+        action: C
+        category: phi-write
+        patient: result
+      x-idempotency: supported
+      x-storage: clinical
+      x-release: P0
+      security:
+      - sessionCookie: []
+        csrfHeader: []
+      parameters:
+      - $ref: ../components/parameters/IdempotencyKeyOptional.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CoverSheetFiling'
+            examples:
+              scan:
+                summary: The scanned consent
+                value:
+                  fileId: 10232ca3-71b1-4e02-ada3-5c17ea42e16e
+                  title: Signed procedure consent
+              minimal:
+                summary: Only the file
+                value:
+                  fileId: 10232ca3-71b1-4e02-ada3-5c17ea42e16e
+      responses:
+        '201':
+          description: The filed document.
+          headers:
+            ETag:
+              $ref: ../components/headers/ETag.yaml
+            X-Request-ID:
+              $ref: ../components/headers/XRequestId.yaml
+            Cache-Control:
+              $ref: ../components/headers/CacheControl.yaml
+            RateLimit:
+              $ref: ../components/headers/RateLimit.yaml
+            RateLimit-Policy:
+              $ref: ../components/headers/RateLimitPolicy.yaml
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+              examples:
+                filed:
+                  summary: Filed to the visit
+                  value:
+                    id: 4a36398a-7349-4aa5-b577-15ceb46b8a03
+                    patientId: c5b8f36d-9093-448e-9e5b-5b977245d94f
+                    encounterId: b90c785c-3a6b-466f-b0b2-3d12a01dc4cb
+                    coverSheetId: 069f94c0-7b6d-4683-b797-af23e4783c22
+                    category: consent
+                    title: Signed procedure consent
+                    origin: scan
+                    status: current
+                    documentDate: '2026-12-28'
+                    fileId: 10232ca3-71b1-4e02-ada3-5c17ea42e16e
+                    contentType: application/pdf
+                    sizeBytes: 482113
+                    createdBy: 6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c
+                    createdAt: '2026-12-28T10:05:00Z'
+                    updatedAt: '2026-12-28T10:05:00Z'
+        '400':
+          $ref: ../components/responses/BadRequest.yaml
+          description: 400. `malformed-request` (the body is not parseable JSON).
+        '401':
+          $ref: ../components/responses/Unauthorized.yaml
+          description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
+        '403':
+          $ref: ../components/responses/Forbidden.yaml
+          description: 403. `permission-denied` (the role lacks `documents:create`); `break-glass-required` (the patient's
+            chart is restricted and the user holds no break-glass grant and is not on the care team (D37, D138)); `csrf-check-failed`
+            (missing or wrong CSRF header or Origin).
+        '404':
+          $ref: ../components/responses/NotFound.yaml
+          description: 404. `not-found` (no such cover sheet in this clinic, or its patient is outside the user's facilities).
+        '409':
+          $ref: ../components/responses/Conflict.yaml
+          description: 409. `invalid-state-transition` (the sheet is already `used` or has `expired`; print a new one); `patient-merged`
+            (the sheet's patient was merged into another; D103); `idempotency-request-in-progress` (a request with this Idempotency-Key
+            is still running).
+        '422':
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (a body field is invalid); `file-not-ready` (the file is not `clean`, is not
+            of purpose `document`, was uploaded by someone else, or is already attached); `idempotency-key-reused` (the Idempotency-Key
+            was used with a different body).
+        '429':
+          $ref: ../components/responses/TooManyRequests.yaml
+          description: 429. `rate-limited` (too many requests).
+        '500':
+          $ref: ../components/responses/InternalError.yaml
+          description: 500. `internal-error` (unexpected error).
 components:
-  schemas: {}
+  schemas:
+    DocumentCategory:
+      description: 'What a document is, for the Media tab''s filter and headings (#635 W11). `clinical-photo` is a photo taken
+        for the chart (a wound, a rash); `outside-record` is a record from another provider; `identity` is a scanned driver''s
+        license or other ID (D56); `insurance` is insurance paperwork other than the card images, which belong to the coverage;
+        `after-visit-summary` is made by the server only.'
+      type: string
+      enum:
+      - consent
+      - outside-record
+      - lab-report
+      - imaging-report
+      - referral
+      - identity
+      - insurance
+      - correspondence
+      - clinical-photo
+      - after-visit-summary
+      - other
+    DocumentOrigin:
+      description: 'How a document arrived (`document_reference.ext_origin`). An extensible enum (API_STANDARDS §6.5): show
+        an unknown value as a generic document.'
+      type: string
+      maxLength: 40
+      x-extensible-enum:
+      - upload
+      - scan
+      - fax
+      - lab
+      - ccda
+      - migration
+      - generated
+      - portal
+    Document:
+      description: 'One of a patient''s documents (#635 W11): a FHIR `DocumentReference` with one file. Only `current` documents
+        are listed; the ETag header carries its version.'
+      type: object
+      required:
+      - id
+      - patientId
+      - category
+      - title
+      - origin
+      - status
+      - documentDate
+      - fileId
+      - contentType
+      - createdBy
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Document ID.
+          x-phi: internal-id
+        patientId:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient ID.
+          x-phi: internal-id
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit it belongs to, when it does.
+          x-phi: internal-id
+        orderId:
+          $ref: ../components/schemas/Id.yaml
+          description: The order it answers, when it does (for example a paper lab result).
+          x-phi: internal-id
+        coverSheetId:
+          $ref: ../components/schemas/Id.yaml
+          description: The cover sheet it was filed with, for a scan filed that way.
+          x-phi: internal-id
+        category:
+          $ref: '#/components/schemas/DocumentCategory'
+          description: Category.
+          x-phi: clinical
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Title shown in the list; for a scan filed without one, the category's name.
+          x-phi: clinical
+        description:
+          type: string
+          maxLength: 1000
+          description: A short description, when one was given.
+          x-phi: clinical
+        origin:
+          $ref: '#/components/schemas/DocumentOrigin'
+          description: How it arrived.
+          x-phi: none
+        status:
+          type: string
+          enum:
+          - current
+          description: Always `current` in the list; superseded and entered-in-error documents are left out.
+          x-phi: none
+        documentDate:
+          $ref: ../components/schemas/Date.yaml
+          description: The date on the document when one was given, otherwise the day it was filed. The list is sorted by
+            it.
+          x-phi: identifier
+        fileId:
+          $ref: ../components/schemas/Id.yaml
+          description: The file; open it with `GET /files/{fileId}/download-url`.
+          x-phi: internal-id
+        contentType:
+          type: string
+          maxLength: 100
+          description: The file's media type, e.g. `application/pdf` or `image/jpeg`.
+          x-phi: none
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483648
+          description: The file's size in bytes.
+          x-phi: none
+        createdBy:
+          $ref: ../components/schemas/Id.yaml
+          description: Who filed or uploaded it.
+          x-phi: none
+        createdAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was filed.
+          x-phi: none
+        updatedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it last changed.
+          x-phi: none
+    DocumentList:
+      description: A patient's documents, newest first.
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Document'
+          description: The items on this page.
+          x-phi: identifier
+        nextCursor:
+          $ref: ../components/schemas/Cursor.yaml
+          description: Cursor for the next page. Absent on the last page.
+          x-phi: none
+    CoverSheetStatus:
+      description: '`active` until it files a scan (`used`) or its 30 days pass (`expired`).'
+      type: string
+      enum:
+      - active
+      - used
+      - expired
+    CoverSheetPatient:
+      description: The sheet's patient, minimum necessary to confirm it before filing (what the sheet prints).
+      type: object
+      required:
+      - id
+      - name
+      - mrn
+      - restricted
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Patient ID.
+          x-phi: internal-id
+        name:
+          $ref: ../components/schemas/HumanName.yaml
+          description: Official name.
+          x-phi: identifier
+        birthDate:
+          $ref: ../components/schemas/Date.yaml
+          description: Date of birth.
+          x-phi: identifier
+        mrn:
+          type: string
+          maxLength: 40
+          description: Medical record number.
+          x-phi: identifier
+        restricted:
+          type: boolean
+          description: 'True for a restricted chart: filing to it needs a break-glass grant or care-team membership (SECURITY_MODEL
+            §5.2).'
+          x-phi: none
+    CoverSheet:
+      description: 'A scan cover sheet (#635 W11): a short code that files one scan to one patient, and optionally to one
+        visit, one order and one category. The code rules are in `createCoverSheet`.'
+      type: object
+      required:
+      - id
+      - code
+      - status
+      - patient
+      - fileId
+      - expiresAt
+      - createdBy
+      - createdAt
+      properties:
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: Cover sheet ID.
+          x-phi: internal-id
+        code:
+          type: string
+          pattern: ^[2-9A-HJKMNP-TV-Z]{8}$
+          minLength: 8
+          maxLength: 8
+          description: 'The code, canonical: eight characters, upper case, no hyphen. Screens and the PDF show it as two groups
+            of four (`K7PM-4XR7`).'
+          x-phi: none
+        status:
+          $ref: '#/components/schemas/CoverSheetStatus'
+          description: Status.
+          x-phi: none
+        patient:
+          $ref: '#/components/schemas/CoverSheetPatient'
+          description: Whose sheet it is.
+          x-phi: identifier
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: The visit the scan is filed to, when the sheet names one.
+          x-phi: internal-id
+        orderId:
+          $ref: ../components/schemas/Id.yaml
+          description: The order the scan answers, when the sheet names one.
+          x-phi: internal-id
+        category:
+          $ref: '#/components/schemas/DocumentCategory'
+          description: The scan's category, when the sheet names one.
+          x-phi: clinical
+        fileId:
+          $ref: ../components/schemas/Id.yaml
+          description: The printable PDF (purpose `cover-sheet`); open it with `GET /files/{fileId}/download-url`.
+          x-phi: internal-id
+        expiresAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When the code stops filing, 30 days after it was made.
+          x-phi: none
+        createdBy:
+          $ref: ../components/schemas/Id.yaml
+          description: Who made it.
+          x-phi: none
+        createdAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it was made.
+          x-phi: none
+        usedAt:
+          $ref: ../components/schemas/Timestamp.yaml
+          description: When it filed its scan; present once `used`.
+          x-phi: none
+        documentId:
+          $ref: ../components/schemas/Id.yaml
+          description: The document it filed; present once `used`.
+          x-phi: internal-id
+    CoverSheetCreate:
+      description: Body to make a cover sheet; every field is optional, so `{}` makes a sheet for the patient only.
+      type: object
+      additionalProperties: false
+      properties:
+        encounterId:
+          $ref: ../components/schemas/Id.yaml
+          description: A visit of this patient to file the scan to.
+          x-phi: internal-id
+        orderId:
+          $ref: ../components/schemas/Id.yaml
+          description: An order of this patient that the scan answers.
+          x-phi: internal-id
+        category:
+          $ref: '#/components/schemas/DocumentCategory'
+          description: The scan's category; not `after-visit-summary`.
+          x-phi: clinical
+    CoverSheetLookup:
+      description: Body to find a cover sheet by the code typed from the paper.
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          pattern: ^[2-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{4}-?[2-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{4}$
+          minLength: 8
+          maxLength: 9
+          description: The code as typed, in either case, with or without the hyphen. The screen trims spaces first.
+          x-phi: none
+    CoverSheetFiling:
+      description: Body to file a scan with a cover sheet.
+      type: object
+      additionalProperties: false
+      required:
+      - fileId
+      properties:
+        fileId:
+          $ref: ../components/schemas/Id.yaml
+          description: The uploaded scan (purpose `document`, `clean`, uploaded by this user, not yet attached).
+          x-phi: internal-id
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: A title; leave out to use the category's name.
+          x-phi: clinical
+        description:
+          type: string
+          maxLength: 1000
+          description: A short description.
+          x-phi: clinical
+        documentDate:
+          $ref: ../components/schemas/Date.yaml
+          description: The date on the paper, if any; not in the future. Leave out to use today.
+          x-phi: identifier
+        category:
+          $ref: '#/components/schemas/DocumentCategory'
+          description: Used only when the sheet names no category; not `after-visit-summary`.
+          x-phi: clinical

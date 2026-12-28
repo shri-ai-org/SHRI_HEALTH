@@ -18,8 +18,9 @@ the patient with the demo visit. No password is stored or seeded: they live in K
 
 Every demo provider is also bookable all day, 00:00 to 23:59 every day of the week
 (``_daily_schedules``): weekly recurring rules with no end date, so a rehearsal at any hour, the
-demo or a revisit weeks ahead has free times. Today's visits start just after the reset, Linda
-Thompson first (``visit_starts``), or from 09:00 when SHRI_DEMO_DAY names the day. The seed's
+demo or a revisit weeks ahead has free times. Today's visits start just after the reset, but
+not before the clinic opens at 07:30, Linda Thompson first (``visit_starts``), or from 09:00
+when SHRI_DEMO_DAY names the day. The seed's
 environment guard is unchanged.
 """
 from __future__ import annotations
@@ -62,6 +63,8 @@ NOTIFICATION_ENDPOINT = 83
 #: The simulated lab (after the results seed's 63-65 and #479's 66-68 for the secure messages):
 #: its connection, the lab, its tests and their codes (n = test n * 10 + the code's number).
 LAB_ENDPOINT, LAB_PROVIDER, COMPENDIUM_TEST, COMPENDIUM_CODE = range(69, 73)
+#: The clinic's order sets (D135) and their items (n = the set's n * 10 + the item's number).
+ORDER_SET, ORDER_SET_ITEM = range(105, 107)
 
 #: The demo clinic's zone: its main office's (San Jose, America/Los_Angeles), from the starter.
 CLINIC_ZONE = ZoneInfo(starter.PRACTICES[0].facilities[0][3])
@@ -96,6 +99,9 @@ DEMO_DAY = _demo_day()
 VISIT_ORDER = (3, 1, 2, 4, 5, 6, 7, 8, 9, 10)
 #: The first visit starts at the next 5-minute mark at least this long after the reset...
 FIRST_VISIT_LEAD = dt.timedelta(minutes=10)
+#: ...and never before the clinic opens, so a reset just after midnight books the day from
+#: 07:30, not 00:15 (Vimal's walkthrough on dep, bug 3, #85 7995947385).
+DAY_OPENS = dt.time(7, 30)
 #: ...unless SHRI_DEMO_DAY names the day: then at fixed clock times from 09:00 (relative times
 #: make no sense for another day).
 FIXED_DAY_START = dt.time(9, 0)
@@ -107,7 +113,8 @@ def visit_starts(now: dt.datetime, zone: ZoneInfo, minutes: Sequence[int],
                  day: dt.date | None = None) -> list[dt.datetime]:
     """Each visit's start, back to back, in ``zone`` (wall-clock arithmetic, so a DST change
     doesn't shift them). Without ``day``: on ``now``'s day there, the first at the next 5-minute
-    mark at least ``FIRST_VISIT_LEAD`` after ``now``, and if the last would end after
+    mark at least ``FIRST_VISIT_LEAD`` after ``now`` and not before ``DAY_OPENS``; if the last
+    would end after
     ``LATEST_END``, the whole run moves earlier on the same day (check-in is same-day only). With
     ``day``: from ``FIXED_DAY_START`` on that day."""
     if day is not None:
@@ -115,7 +122,7 @@ def visit_starts(now: dt.datetime, zone: ZoneInfo, minutes: Sequence[int],
     else:
         local = now.astimezone(zone).replace(tzinfo=None)
         day = local.date()
-        earliest = local + FIRST_VISIT_LEAD
+        earliest = max(local + FIRST_VISIT_LEAD, dt.datetime.combine(day, DAY_OPENS))
         first = earliest.replace(second=0, microsecond=0)
         if first < earliest:
             first += dt.timedelta(minutes=1)
@@ -397,6 +404,43 @@ LAB_TESTS = ((1, "SIM-A1C", "4548-4", "Whole blood", False),
 IMAGING_TESTS = frozenset({6})
 
 
+#: The clinic's order sets (D135: editing them is P1, so they come from the seed; Vimal on #85,
+#: 8122260661). **Provisional:** the items are for Vimal and the clinical advisors to confirm.
+#: Only the simulated lab's tests (``LAB_TESTS`` n): applying a set makes laboratory and imaging
+#: items with a compendium test only (order_batch_service), so a referral, a nurse instruction or
+#: a test the lab doesn't offer would refuse the whole set; and never a medication (D97, D110).
+#: (n, code, name, description, specialty, ((test n, priority, ticked by default), ...)).
+ORDER_SETS = (
+    (1, "pre-procedure-radiology", "Pre-procedure radiology",
+     "Kidney function and blood count before a contrast or interventional radiology "
+     "procedure. Provisional demo set.", "radiology",
+     ((4, "routine", True), (5, "routine", True), (6, "routine", False))),
+    (2, "post-procedure", "Post-procedure",
+     "Blood count and kidney function after a procedure. Provisional demo set.", None,
+     ((5, "routine", True), (4, "routine", True))),
+    (3, "stroke-admission", "Stroke admission",
+     "First blood tests for a suspected stroke, with the risk-factor tests to tick if wanted. "
+     "Head imaging is ordered on its own: the demo lab offers no CT. Provisional demo set.",
+     "neurology",
+     ((5, "stat", True), (4, "stat", True), (1, "routine", False), (3, "routine", False))),
+)
+
+
+def _order_sets(db: Session) -> None:
+    """The clinic's order sets (``ORDER_SETS``), for every user of the demo clinic. Reference
+    data: no patient. A set or item already there is left as it is."""
+    for n, code, name, description, specialty, items in ORDER_SETS:
+        _ensure(db, "order_set", sid(ORDER_SET, n), tenant_id=CLINIC_A, owner_user_id=None,
+                code=code, name=name, is_active=True, description=description,
+                specialty=specialty)
+        for k, (test, priority, ticked) in enumerate(items, start=1):
+            _ensure(db, "order_set_item", sid(ORDER_SET_ITEM, n * 10 + k), tenant_id=CLINIC_A,
+                    order_set_id=sid(ORDER_SET, n), sequence=k,
+                    compendium_test_id=sid(COMPENDIUM_TEST, test),
+                    kind="imaging" if test in IMAGING_TESTS else "laboratory",
+                    default_priority=priority, selected_by_default=ticked)
+
+
 def _simulated_lab(db: Session) -> None:
     """The demo clinic's lab (Thulasi on #85): the connection a signed order is sent through,
     Thulasi's simulated lab and imaging center (adapter ``simulated-lab``, which answers only
@@ -613,31 +657,114 @@ def _appointment(db: Session, p: DemoPatient, visits: dict[str, uuid.UUID],
     """Today's visit, once: a rerun never moves an appointment already booked."""
     if p.visit is None or db.get(M["appointment"], sid(APPOINTMENT, p.n)) is not None:
         return
+    _book(db, p, visits, p.n, starts[p.n])
+
+
+def _book(db: Session, p: DemoPatient, visits: dict[str, uuid.UUID], n: int,
+          start: dt.datetime) -> None:
+    """``p``'s demo visit at ``start``, booked, under the fixed IDs of number ``n``."""
+    if p.visit is None:
+        raise ValueError(f"demo patient {p.n} has no visit to book")
     _, code, provider = p.visit
     minutes = _visit_minutes(p)
-    start = starts[p.n].astimezone(dt.UTC)
-    n = provider * 10 + 1                               # the provider's main-office schedule
+    start = start.astimezone(dt.UTC)
+    schedule = provider * 10 + 1                        # the provider's main-office schedule
     appt = M["appointment"](
-        id=sid(APPOINTMENT, p.n), tenant_id=CLINIC_A, status="booked",
+        id=sid(APPOINTMENT, n), tenant_id=CLINIC_A, status="booked",
         subject_patient_id=sid(PATIENT, p.n), start=start,
         end=start + dt.timedelta(minutes=minutes), minutes_duration=minutes,
         created=dt.datetime(2026, 10, 27, tzinfo=dt.UTC), ext_appointment_type_id=visits[code],
-        ext_schedule_id=sid(SCHEDULE, n), ext_facility_id=FACILITY_A)
+        ext_schedule_id=sid(SCHEDULE, schedule), ext_facility_id=FACILITY_A)
     appt.participant = [
-        M["appointment_participant"](id=sid(A_PATIENT, p.n), actor_patient_id=sid(PATIENT, p.n),
+        M["appointment_participant"](id=sid(A_PATIENT, n), actor_patient_id=sid(PATIENT, p.n),
                                      required="required", status="accepted"),
         # One actor per participant (FHIR's choice): the provider, then the room's site.
-        M["appointment_participant"](id=sid(A_PROVIDER, p.n),
+        M["appointment_participant"](id=sid(A_PROVIDER, n),
                                      actor_practitioner_id=starter.sid(starter.PRACTITIONER,
                                                                        provider),
                                      required="required", status="accepted"),
-        M["appointment_participant"](id=sid(A_LOCATION, p.n), actor_location_id=sid(SITE, 11),
+        M["appointment_participant"](id=sid(A_LOCATION, n), actor_location_id=sid(SITE, 11),
                                      required="required", status="accepted")]
     if p.n in DEMO_DAY_REASONS:
-        appt.reason = [M["appointment_reason"](id=sid(A_REASON, p.n),
+        appt.reason = [M["appointment_reason"](id=sid(A_REASON, n),
                                                reason_code_text=DEMO_DAY_REASONS[p.n])]
     db.add(appt)
     db.flush()
+
+
+#: The named demo patients' visits are booked on the demo day and on each of the next 13 working
+#: days (Vimal on #85, 7888143872), so "today's visits" are there whenever dep is deployed in
+#: those weeks, without a reset at San Jose's midnight or a daily job. Working days only (#85
+#: 8019148512, agreed by Vimal in 8019173763): no Saturday, Sunday or ``CLOSED_DAYS``, so Linda
+#: Thompson's portal shows no visit on a weekend, Christmas or New Year's Day. Thirteen working
+#: days rather than the old two calendar weeks without their weekends, so every working day the
+#: old window covered is still covered and each patient still has 13 copies.
+WINDOW_WORKING_DAYS = 13
+#: The clinic's closed days besides weekends, as (month, day) in San Jose, every year.
+CLOSED_DAYS = ((12, 25), (1, 1))
+_ACTIVE = ("booked", "arrived", "checked-in", "pending")
+
+
+def is_working_day(day: dt.date) -> bool:
+    """Monday to Friday and not one of ``CLOSED_DAYS`` (a day in the clinic's zone)."""
+    return day.weekday() < 5 and (day.month, day.day) not in CLOSED_DAYS
+
+
+def window_days(demo_day: dt.date) -> list[dt.date]:
+    """The ``WINDOW_WORKING_DAYS`` working days after ``demo_day``, in order (the demo day itself
+    is booked whatever day it is: the reset's day, or SHRI_DEMO_DAY's)."""
+    days: list[dt.date] = []
+    day = demo_day
+    while len(days) < WINDOW_WORKING_DAYS:
+        day += dt.timedelta(days=1)
+        if is_working_day(day):
+            days.append(day)
+    return days
+
+
+def window_n(day: dt.date, patient: int) -> int:
+    """A copy's number: its day (YYYYMMDD) and its patient, so each has its own fixed IDs."""
+    return int(day.strftime("%Y%m%d")) * 100 + patient
+
+
+def book_window(db: Session, now: dt.datetime | None = None) -> int:
+    """Each named demo patient's visit on each of the 13 working days after the demo day
+    (``window_days``): a booked copy of the demo day's (same type, provider, room and reason)
+    at the same clock time in San Jose. The demo day's own visits are unchanged. Runs after
+    every other layer, so a copy that would overlap a visit its provider or patient already has
+    (pack 2's revisits, the stroke patients' bookings, a rehearsal's) is left out instead of
+    failing the reset. A copy already booked is kept, and none starts before ``now``. Returns
+    how many it booked."""
+    now = now or dt.datetime.now(dt.UTC)
+    # As load_starter: the rule functions name tables without a schema. This transaction only.
+    db.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
+    starter._set_clinic(db, CLINIC_A)
+    visits = {code: sid(VISIT, i) for i, (code, *_) in enumerate(starter.VISIT_TYPES, start=1)}
+    booked = {p.n: p for p in PATIENTS if p.visit is not None}
+    taken = text(
+        "SELECT EXISTS (SELECT 1 FROM clinical.appointment a JOIN "
+        "clinical.appointment_participant x ON x.appointment_id = a.id WHERE a.status = ANY(:s) "
+        "AND a.start < :end AND a.\"end\" > :start AND (x.actor_practitioner_id = :provider "
+        "OR x.actor_patient_id = :patient))")
+    written = 0
+    for n in VISIT_ORDER:
+        first = db.get(M["appointment"], sid(APPOINTMENT, n))
+        p = booked[n]
+        if first is None or p.visit is None:
+            continue
+        local = first.start.astimezone(CLINIC_ZONE)
+        for day in window_days(local.date()):
+            start = dt.datetime.combine(day, local.time(), tzinfo=CLINIC_ZONE)
+            end = start + dt.timedelta(minutes=_visit_minutes(p))
+            if start <= now or db.get(M["appointment"], sid(APPOINTMENT, window_n(day, n))):
+                continue
+            if db.execute(taken, {"s": list(_ACTIVE), "start": start, "end": end,
+                                  "provider": starter.sid(starter.PRACTITIONER, p.visit[2]),
+                                  "patient": sid(PATIENT, n)}).scalar_one():
+                continue
+            _book(db, p, visits, window_n(day, n), start)
+            written += 1
+    return written
 
 
 #: Every demo provider is bookable all day, 00:00 to 23:59 every day of the week, in each
@@ -713,6 +840,7 @@ def load_demo(db: Session, now: dt.datetime | None = None) -> None:
     starter.load_starter(db)                    # checks the environment first
     _payers(db)
     _simulated_lab(db)
+    _order_sets(db)                             # after the lab: their items are its tests
     _consent_requirements(db)
     visits = {code: sid(VISIT, i) for i, (code, *_) in enumerate(starter.VISIT_TYPES, start=1)}
     starts = _todays_starts(now)

@@ -45,6 +45,7 @@ import {
   formatUsPhone,
   hasErrors,
   loadConsentRequirements,
+  loadHomeFacilities,
   loadPayers,
   loadProviders,
   newSubmission,
@@ -56,6 +57,7 @@ import type { Option, RegistrationForm, Submission } from '../../../shri-health/
 import type { ConsentRequirement } from '../../../../src/api/generated/model'
 import { loadCandidates } from '../../../shri-health/patients'
 import { problemMessage } from '../../../shri-health/client'
+import { useOptionalSession } from '../../../../src/api/session'
 import type { Patient } from '../../types/patient'
 
 /** The wizard's pages, as titled in Angular. */
@@ -114,6 +116,13 @@ export function RegisterFromPortalPage() {
   const [payers, setPayers] = useState<Option[]>([])
   const [payersError, setPayersError] = useState<string | null>(null)
   const [providers, setProviders] = useState<Option[]>([])
+  // D138: the home facility is asked only when the user works at several facilities.
+  const [homeFacilities, setHomeFacilities] = useState<Option[]>([])
+  const [homeFacilitiesError, setHomeFacilitiesError] = useState<string | null>(null)
+  const [homeFacilitiesTry, setHomeFacilitiesTry] = useState(0)
+  const session = useOptionalSession()
+  const userFacilityIds = session?.state.status === 'signed-in' ? session.state.session.user.facilityIds : []
+  const facilityKey = userFacilityIds.join(',')
   // The required consents the checkbox covers (null while they load); Register waits for them.
   const [consentRequirements, setConsentRequirements] = useState<ConsentRequirement[] | null>(null)
   const [consentsError, setConsentsError] = useState<string | null>(null)
@@ -145,6 +154,22 @@ export function RegisterFromPortalPage() {
     }
   }, [])
 
+  // The current facility (the session's first) is preselected, so one click less for most patients.
+  useEffect(() => {
+    let live = true
+    loadHomeFacilities(facilityKey ? facilityKey.split(',') : [])
+      .then((list) => {
+        if (!live) return
+        setHomeFacilitiesError(null)
+        setHomeFacilities(list)
+        if (list.length > 1) setForm((f) => (f.choicesForm.homeFacility ? f : { ...f, choicesForm: { ...f.choicesForm, homeFacility: list[0]!.value } }))
+      })
+      .catch((error: unknown) => live && setHomeFacilitiesError(problemMessage(error)))
+    return () => {
+      live = false
+    }
+  }, [facilityKey, homeFacilitiesTry])
+
   function retryConsents() {
     setConsentsError(null)
     loadConsentRequirements()
@@ -158,7 +183,7 @@ export function RegisterFromPortalPage() {
   const today = todayIso()
   const errors = {
     basicInfo: basicInfoErrors(form.basicInfo, today),
-    choicesForm: choicesErrors(form.choicesForm),
+    choicesForm: choicesErrors(form.choicesForm, userFacilityIds.length > 1),
     AddInfo: addInfoErrors(form.AddInfo),
     medicationForm: {
       medicationInfo: notesError(form.medicationForm.medicationInfo, 'Invalid MedicationInfo'),
@@ -334,6 +359,18 @@ export function RegisterFromPortalPage() {
           <>
             <Section title="Choices">
               <FieldGrid>
+                {/* D138: only for a user with several facilities; sent as homeFacilityId. */}
+                {userFacilityIds.length > 1 && homeFacilitiesError ? (
+                  <Alert tone="warning" className="sm:col-span-2 lg:col-span-3">
+                    Facilities could not be loaded, so this patient can't be registered yet.{' '}
+                    <button type="button" className="inline-flex min-h-11 items-center font-semibold underline" onClick={() => setHomeFacilitiesTry((n) => n + 1)}>
+                      Retry
+                    </button>
+                  </Alert>
+                ) : null}
+                {homeFacilities.length > 1 ? (
+                  <SelectField id="reg-homeFacility" name="homeFacility" label="Home Facility" required placeholder="Select Home Facility" options={homeFacilities} value={c.homeFacility} onChange={(v) => set('choicesForm', 'homeFacility', v)} error={shown('choicesForm', 'homeFacility')} />
+                ) : null}
                 {/* Listed from GET /booking/providers; sent as generalPractitionerId (#225). */}
                 <SelectField id="reg-provider" name="provider" label="Provider" placeholder="Select Provider" options={providers} value={c.provider} onChange={(v) => set('choicesForm', 'provider', v)} />
                 {/* TODO(stage 1 gap): a portal invitation needs the photo-ID check at the desk; shown, not sent. */}
@@ -597,7 +634,7 @@ export function RegisterFromPortalPage() {
         ) : null}
 
         {page === REVIEW ? (
-          <Review form={form} payers={payers} providers={providers} onEdit={go} />
+          <Review form={form} payers={payers} providers={providers} homeFacilities={homeFacilities} onEdit={go} />
         ) : null}
 
         {page === REVIEW && duplicateFound ? (
@@ -757,7 +794,7 @@ function SurgeryList({
   )
 }
 
-function Review({ form, payers, providers, onEdit }: { form: RegistrationForm; payers: Option[]; providers: Option[]; onEdit: (page: number) => void }) {
+function Review({ form, payers, providers, homeFacilities, onEdit }: { form: RegistrationForm; payers: Option[]; providers: Option[]; homeFacilities: Option[]; onEdit: (page: number) => void }) {
   const b = form.basicInfo
   const c = form.choicesForm
   const a = form.AddInfo
@@ -789,6 +826,7 @@ function Review({ form, payers, providers, onEdit }: { form: RegistrationForm; p
       </ReviewCard>
       <ReviewCard title="Choices" onEdit={() => onEdit(1)}>
         <SummaryItem label="Provider Name" value={labelOf(providers, c.provider)} />
+        {homeFacilities.length > 1 ? <SummaryItem label="Home Facility" value={labelOf(homeFacilities, c.homeFacility)} /> : null}
         <SummaryItem label="Allow Patient Portal" value={v(c.AllowPatientPortal)} />
         <SummaryItem label="Allow SMS" value={v(c.AllowSMS)} />
         <SummaryItem label="Allow Email" value={v(c.AllowEmail)} />

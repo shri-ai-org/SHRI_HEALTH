@@ -15,7 +15,7 @@ import { useClinical, type AddedProblem, type VoiceNote } from '@/store/clinical
 import type { Tone } from '../mocks/types'
 
 import { useAppointments } from './schedule'
-import { appointmentsOf, nextOf } from '../../../shri-health/record'
+import { appointmentsOf, consultPath as realConsultPath, nextOf } from '../../../shri-health/record'
 import { usePatientProblems } from '../../../shri-health/history'
 import { usePatientImagingReports, usePatientLabResults } from '../../../shri-health/results'
 import { useActiveMedicationCount } from '../../../shri-health/medications'
@@ -116,8 +116,10 @@ export function useDefaultSubheading(p: Patient): string {
   return bits.filter(Boolean).join(' · ')
 }
 
-/** Where "start the consultation" goes, by the kind of encounter the patient has. */
+/** Where "start the consultation" goes, by the kind of encounter the patient has. With the API,
+ *  the visit today from the status board (shri-health/record: the Stage 2 visit page when on). */
 export function consultPath(p: Patient): string | undefined {
+  if (REAL_API) return realConsultPath(p)
   const enc = encounterForPatient(p.id)
   if (!enc) return undefined
   return enc.type === 'IP' ? `/ip/encounter/${enc.id}/note` : `/encounter/${enc.id}/note`

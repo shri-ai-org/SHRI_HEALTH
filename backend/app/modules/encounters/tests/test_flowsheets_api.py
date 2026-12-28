@@ -16,9 +16,13 @@ from fastapi.testclient import TestClient
 
 from app.core import deps, events
 from app.core.deps import DEV_USERS, FACILITY_B, CurrentUser, current_user
+from app.modules.patients.schemas import StaffRef
 
 from .. import flowsheets_api, flowsheets_service
+from ..flowsheets_repository import DueOrder, WorklistVisit
 from ..flowsheets_rules import SCALES, Limits
+from ..flowsheets_schemas import FlowsheetReading
+from ..repository import EncounterHead
 from .fakes import World
 from .flowsheet_fakes import FakeFlowsheets, Sheet, minutes
 
@@ -171,6 +175,38 @@ def test_an_entry_needs_an_open_visit_the_right_place_and_an_open_chart(
     world.restricted.add(world.encounters[restricted].patient_id)
     assert status(restricted) == (403, "break-glass-required")
     assert sheet.entries == {}
+
+
+# Vimal, 22 Dec (#635, section B item 2): entries at any time while the visit is open, at every
+# step and as often as needed: checked in, roomed, with the provider, or under observation (an
+# in-progress visit without an appointment, like Gerald's); never once it is checked out or closed.
+@pytest.mark.parametrize(("step", "status"), [
+    ("checked in", "arrived"), ("roomed", "triaged"), ("with the provider", "in-progress"),
+    ("under observation, no appointment", "in-progress")])
+def test_entries_at_every_step_of_an_open_visit_and_repeatedly(
+        as_user: Client, world: World, sheet: Sheet, step: str, status: str) -> None:
+    visit = world.add_encounter(status=status)
+    for n, who in enumerate(["ma", "rn", "ma", "md"]):
+        sheet.now += minutes(7)  # any interval
+        save(as_user(who), visit, nihss(4 + n, sheet.now))
+    assert [e["total"] for e in listed(as_user("md"), world, visit)] == [7, 6, 5, 4], step
+
+
+@pytest.mark.parametrize("status", ["checked-out", "finished", "cancelled", "entered-in-error"])
+def test_no_entry_once_the_visit_is_checked_out_or_closed(as_user: Client, world: World,
+                                                          sheet: Sheet, status: str) -> None:
+    visit = world.add_encounter(status="in-progress")
+    save(as_user("ma"), visit, nihss(4, T0))
+    order(as_user("md"), visit)
+    if status == "checked-out":  # the appointment; the encounter itself closes later
+        sheet.checked_out.add(visit)
+    else:
+        world.encounters[visit].status = status
+    done = as_user("ma").post(f"{API}/encounters/{visit}/flowsheet-entries", json=nihss(5, T0))
+    assert (done.status_code, done.json()["code"]) == (409, "invalid-state-transition")
+    assert done.json()["currentState"] == status
+    assert checks(as_user("rn"), visit)["status"] == "stopped"
+    assert order(as_user("md"), visit, intervalMinutes=15).status_code == 409
 
 
 def test_what_is_refused(as_user: Client, world: World, sheet: Sheet) -> None:
@@ -499,3 +535,83 @@ def test_nothing_is_sent_until_core_knows_the_events(as_user: Client, world: Wor
     monkeypatch.delitem(events.SOURCES, "flowsheet")
     save(as_user("rn"), world.add_encounter(), nihss(3, T0))
     assert sheet.events == []
+
+
+# ------------------------------------------------------------- the worklist (B3, #758, D140)
+def _on_list(world: World, sheet: Sheet, status: str = "triaged", every: int | None = None,
+             ordered: int = 0, facility: UUID | None = None, appointment: bool = True,
+             name: str = "Kaia Lindgren", pending: int = 0) -> UUID:
+    """A visit the worklist query finds, with checks every ``every`` minutes ordered ``ordered``
+    minutes before the sheet's now."""
+    kw: dict[str, Any] = {"status": status} | ({"facility_id": facility} if facility else {})
+    visit = world.add_encounter(**kw)
+    e = world.encounters[visit]
+    head = EncounterHead(id=visit, patient_id=e.patient_id, facility_id=e.facility_id,
+                         status=status, version=1,
+                         appointment_id=uuid.uuid4() if appointment else None)
+    reading = FlowsheetReading(entry_id=uuid.uuid4(), total=4, effective_at=T0,
+                               verification="pending" if pending else "verified")
+    sheet.worklist.append(WorklistVisit(head, name, "Exam 1", reading, None, pending))
+    if every is not None:
+        sheet.visit_orders[visit] = [DueOrder(
+            uuid.uuid4(), every, StaffRef(id=DEV_USERS["md"].id, display_name="Dr"),  # type: ignore[arg-type]
+            sheet.now - minutes(ordered))]
+    else:
+        sheet.visit_orders[visit] = []
+    return visit
+
+
+def test_the_worklist_lists_open_visits_overdue_first(as_user: Client, world: World,
+                                                       sheet: Sheet) -> None:
+    waiting = _on_list(world, sheet, every=30, ordered=-5, name="Ada Waiting")
+    nothing = _on_list(world, sheet, status="arrived", name="Bea Unordered")
+    overdue = _on_list(world, sheet, status="in-progress", every=15, ordered=20,
+                       appointment=False, name="Cy Overdue", pending=2)
+    late = _on_list(world, sheet, status="in-progress", every=15, ordered=5, name="Di Late")
+    found = as_user("ma").get(f"{API}/neuro-checks")
+    assert found.status_code == 200, found.text
+    body = found.json()
+    rows = body["items"]
+    assert [r["encounterId"] for r in rows] == [str(v) for v in (overdue, late, waiting, nothing)]
+    assert [r["status"] for r in rows] == ["overdue", "late", "waiting", "not-ordered"]
+    assert [r["visitStep"] for r in rows] == [
+        "under-observation", "with-provider", "roomed", "checked-in"]
+    first = rows[0]
+    assert first["patientName"] == "Cy Overdue" and first["roomName"] == "Exam 1"
+    assert first["pendingVerification"] == 2 and first["lastNihss"]["verification"] == "pending"
+    assert first["intervalMinutes"] == 15 and "lastGcs" not in first and first["openWarnings"] == 0
+    assert "intervalMinutes" not in rows[3] and "nextCursor" not in body
+    assert body["serverTime"] == sheet.now.isoformat().replace("+00:00", "Z")
+    assert sorted(world.audited) == sorted(world.encounters[v].patient_id
+                                           for v in (overdue, late, waiting, nothing))
+
+
+def test_the_worklist_leaves_out_charts_the_user_may_not_open(as_user: Client, world: World,
+                                                              sheet: Sheet) -> None:
+    shown = _on_list(world, sheet, every=30)
+    hidden = _on_list(world, sheet, every=15, ordered=60)  # overdue, but restricted
+    world.restricted.add(world.encounters[hidden].patient_id)
+    _on_list(world, sheet, every=30, facility=FACILITY_B)  # not at the user's facilities
+    rows = as_user("rn").get(f"{API}/neuro-checks").json()["items"]
+    assert [r["encounterId"] for r in rows] == [str(shown)]
+    assert world.audited == [world.encounters[shown].patient_id]
+
+
+def test_the_worklist_pages_and_refuses_another_facility(as_user: Client, world: World,
+                                                         sheet: Sheet) -> None:
+    for n in range(3):
+        _on_list(world, sheet, every=30, ordered=n * 40, name=f"P{n}")
+    first = as_user("md").get(f"{API}/neuro-checks", params={"limit": 2}).json()
+    assert len(first["items"]) == 2 and first["nextCursor"]
+    rest = as_user("md").get(f"{API}/neuro-checks",
+                             params={"limit": 2, "cursor": first["nextCursor"]}).json()
+    assert len(rest["items"]) == 1 and "nextCursor" not in rest
+    other = as_user("md").get(f"{API}/neuro-checks", params={"facilityId": str(FACILITY_B)})
+    assert (other.status_code, other.json()["code"]) == (404, "not-found")
+
+
+def test_the_worklist_needs_vitals_read(as_user: Client, world: World, sheet: Sheet) -> None:
+    _on_list(world, sheet, every=30)
+    for who in ("fd", "adm", "bil", "sup", "none"):
+        assert as_user(who).get(f"{API}/neuro-checks").status_code == 403, who
+    assert world.audited == []

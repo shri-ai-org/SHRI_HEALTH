@@ -30,4 +30,6 @@ export interface NoteCreate {
      * @maxLength 300
      */
   title?: string;
+  /** With a template, start its history sections from the patient's chart (#635 W14): past medical history, family history, social history, medications and allergies, by fixed rules, never AI. Only sections whose template text is empty are filled. Ignored without a template. */
+  prefillFromChart?: boolean;
 }

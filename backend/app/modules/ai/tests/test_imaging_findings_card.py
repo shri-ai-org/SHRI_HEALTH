@@ -52,3 +52,9 @@ def test_the_wire_shape_matches_the_contract() -> None:
                    "text": "Bleed volume: 2.0 mL"}],
         "largeVesselOcclusion": "not-assessed", "limits": list(TEMPLATES["bleed"].limits),
         "credits": ["Bleed segmentation: BLAST-CT, open source"]}
+
+
+def test_every_name_a_result_can_carry_has_a_credit_line() -> None:
+    from ..imaging_jobs import MODEL_NAMES, PACKAGE_NAMES  # noqa: PLC0415
+
+    assert set(MODEL_NAMES.values()) | set(PACKAGE_NAMES.values()) <= set(CREDITS)

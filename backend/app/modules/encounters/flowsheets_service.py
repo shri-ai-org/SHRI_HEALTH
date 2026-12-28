@@ -18,7 +18,7 @@ clinicians enter the scores and nothing here interprets them further.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal, Protocol
 from uuid import UUID
 
@@ -38,7 +38,13 @@ from app.db.fhir_store import (
 )
 
 from . import flowsheets_schemas as fs
-from .flowsheets_repository import DueOrder, EntryHead, FlowsheetRepository, StoredWarning
+from .flowsheets_repository import (
+    DueOrder,
+    EntryHead,
+    FlowsheetRepository,
+    StoredWarning,
+    WorklistVisit,
+)
 from .flowsheets_rules import (
     OVERDUE_AFTER,
     Deterioration,
@@ -53,6 +59,7 @@ from .repository import EncounterHead, EncounterRepository
 from .service import (
     RECORDING,
     ChartCheck,
+    ChartOpen,
     NamePatient,
     _state,
     business_rule,
@@ -152,6 +159,21 @@ async def _refusals[T](write: Awaitable[T]) -> T:
 
 
 # ------------------------------------------------------------------------------------- entries
+async def _recording(db: AsyncSession, frepo: FlowsheetRepository, visit: EncounterHead) -> bool:
+    """Entries and checks run while the visit is open, at any step (checked in, roomed, with the
+    provider, or under observation without an appointment) and as often as needed, until it is
+    checked out or closed (Vimal, 22 Dec, #635)."""
+    return visit.status in RECORDING and not await frepo.checked_out(db, visit.id)
+
+
+async def _open_or_refuse(db: AsyncSession, frepo: FlowsheetRepository, visit: EncounterHead
+                          ) -> None:
+    if visit.status not in RECORDING:
+        raise _state(visit.status)
+    if await frepo.checked_out(db, visit.id):
+        raise _state("checked-out")
+
+
 async def record(db: AsyncSession, repo: EncounterRepository, frepo: FlowsheetRepository,
                  store: FlowsheetStore, check: ChartCheck, user: CurrentUser, encounter_id: UUID,
                  body: fs.FlowsheetEntryCreate, now: datetime, limits: Limits,
@@ -160,8 +182,7 @@ async def record(db: AsyncSession, repo: EncounterRepository, frepo: FlowsheetRe
     head = await readable(db, repo, check, user, encounter_id)
     items = _scored(body.flowsheet, body.total, body.items)
     locked = await repo.head(db, encounter_id, lock=True)  # no status change meanwhile
-    if locked.status not in RECORDING:
-        raise _state(locked.status)
+    await _open_or_refuse(db, frepo, locked)
     await _within(db, frepo, encounter_id, body.effective_at, now)
     written = await _refusals(store.record(db, head, body.flowsheet, body.total, items,
                                            effective_at=body.effective_at,
@@ -359,7 +380,7 @@ async def checks_of(db: AsyncSession, frepo: FlowsheetRepository, visit: Encount
         orders=[_order(o) for o in orders],
         warnings=[warning_out(w, limits) for w in await frepo.stored_warnings(db, visit.id)])
     current = next((o for o in orders if o.ended_at is None), None)
-    if current is not None and visit.status in RECORDING:
+    if current is not None and await _recording(db, frepo, visit):
         out.interval_minutes = current.minutes
         out.next_due_at = due_at(current, activity.last_check_at)
         out.overdue_at = out.next_due_at + OVERDUE_AFTER
@@ -388,6 +409,59 @@ async def neuro_checks(db: AsyncSession, repo: EncounterRepository, frepo: Flows
     return await checks_of(db, frepo, visit, limits)
 
 
+# ------------------------------------------------------------------------- the worklist (B3)
+#: How far back an entry puts a visit with no checks ordered on the worklist (provisional,
+#: Vimal to confirm; #758).
+WORKLIST_SINCE = timedelta(hours=12)
+_RANK = {"overdue": 0, "late": 1, "waiting": 2, "not-ordered": 3, "stopped": 4}
+NamePatients = Callable[[list[UUID]], None]
+
+
+def visit_step(head: EncounterHead) -> fs.VisitStep:
+    """Where an open visit is: arrived is checked in, triaged is roomed, and in-progress is with
+    the provider, or under observation when the visit has no appointment (Gerald's shape)."""
+    if head.status == "arrived":
+        return "checked-in"
+    if head.status == "triaged":
+        return "roomed"
+    return "with-provider" if head.appointment_id is not None else "under-observation"
+
+
+async def _worklist_item(db: AsyncSession, frepo: FlowsheetRepository, row: WorklistVisit,
+                         limits: Limits) -> fs.NeuroCheckWorklistItem:
+    checks = await checks_of(db, frepo, row.head, limits)
+    return fs.NeuroCheckWorklistItem(
+        encounter_id=row.head.id, patient_id=row.head.patient_id, patient_name=row.patient_name,
+        facility_id=row.head.facility_id, room_name=row.room_name, visit_step=visit_step(row.head),
+        status=checks.status, interval_minutes=checks.interval_minutes,
+        last_check_at=checks.last_check_at, next_due_at=checks.next_due_at,
+        overdue_at=checks.overdue_at, last_nihss=row.nihss, last_gcs=row.gcs,
+        pending_verification=row.pending,
+        open_warnings=sum(1 for w in checks.warnings
+                          if w.acknowledged_at is None and w.withdrawn_at is None))
+
+
+async def worklist(db: AsyncSession, frepo: FlowsheetRepository, openable: ChartOpen,
+                   user: CurrentUser, facility_id: UUID | None, limit: int, cursor: str | None,
+                   limits: Limits, now: datetime, name_patients: NamePatients
+                   ) -> fs.NeuroCheckWorklist:
+    """listNeuroCheckWorklist: the user's facilities' open visits with neuro checks, overdue first.
+    A patient the user may not open is left out, from the count too (D138 (4))."""
+    offset = decode_cursor(cursor)
+    if facility_id is not None and facility_id not in user.facility_ids:
+        raise NotFound()
+    facilities = [facility_id] if facility_id is not None else sorted(user.facility_ids)
+    rows = await frepo.worklist(db, facilities, now - WORKLIST_SINCE) if facilities else []
+    items = [await _worklist_item(db, frepo, r, limits) for r in rows
+             if await openable(db, user, r.head.patient_id)]
+    far = datetime.max.replace(tzinfo=now.tzinfo)
+    items.sort(key=lambda i: (_RANK[i.status], i.next_due_at or far, i.patient_name,
+                              str(i.encounter_id)))
+    shown, next_cursor = page(items[offset:offset + limit + 1], limit, offset)
+    name_patients([i.patient_id for i in shown])
+    return fs.NeuroCheckWorklist(items=shown, next_cursor=next_cursor, server_time=now)
+
+
 async def _change_checks(db: AsyncSession, repo: EncounterRepository, frepo: FlowsheetRepository,
                          check: ChartCheck, user: CurrentUser, encounter_id: UUID, limits: Limits,
                          name_patient: NamePatient,
@@ -411,8 +485,7 @@ async def set_checks(db: AsyncSession, repo: EncounterRepository, frepo: Flowshe
                      name_patient: NamePatient) -> fs.NeuroChecks:
     """setNeuroChecks: orders the checks or changes how often. The same interval changes nothing."""
     async def write(visit: EncounterHead) -> bool:
-        if visit.status not in RECORDING:
-            raise _state(visit.status)
+        await _open_or_refuse(db, frepo, visit)
         return await store.set_interval(db, visit.id, minutes)
 
     return await _change_checks(db, repo, frepo, check, user, encounter_id, limits,

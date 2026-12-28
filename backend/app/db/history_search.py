@@ -6,10 +6,12 @@ The filter (every item must match, AND):
 - ``conditions``: an ICD-10-CM code; with ``include_descendants`` every code under it as well
   (E11 matches E11.9 and E11.65; E11.6 matches E11.65, not E11.9). ICD-10-CM's hierarchy is
   its code prefix (``admin.concept`` has no parent links), and codes are stored with their dot,
-  as FHIR writes them. Only **active problem-list entries** (clinical status ``active``, or its
-  kinds ``recurrence`` and ``relapse``) and **diagnoses of finished visits** (category
-  ``encounter-diagnosis``, the visit ``finished``). Never a ``refuted`` or ``entered-in-error``
-  one. SNOMED CT-coded problems don't match (no map yet).
+  as FHIR writes them. ``any_of`` adds codes to the item, which then matches any one of them,
+  each with ``include_descendants`` (hypertension, I10 to I16, is one item and one query); a
+  match names the item's codes its records met. Only **active problem-list entries** (clinical
+  status ``active``, or its kinds ``recurrence`` and ``relapse``) and **diagnoses of finished
+  visits** (category ``encounter-diagnosis``, the visit ``finished``). Never a ``refuted`` or
+  ``entered-in-error`` one. SNOMED CT-coded problems don't match (no map yet).
 - ``medications``: an RxNorm ingredient (IN). A record matches when it is coded with that
   ingredient, or with a product or precise ingredient whose RxNorm ``ingredient`` (or
   ``precise_ingredient``, for a PIN criterion) property is it (``admin.concept_property``, the
@@ -17,9 +19,15 @@ The filter (every item must match, AND):
   the medication list (D28): a signed prescription (intent ``order``) or a reported medication
   (intent ``plan``), never a draft, refill request, cancelled or entered-in-error one.
   ``active_only``: status ``active``.
-- ``labs``: a LOINC code, a laboratory result, ``final``, ``amended`` or ``corrected`` only (the
-  observation statuses the schema has; ``appended`` is a report status and is accepted on the
-  report), and never one in a report that isn't final. ``date_from``/``date_to`` (the
+- ``labs``: a LOINC code, a laboratory result or a vital sign (BMI, 39156-5; #694), ``final``,
+  ``amended`` or ``corrected`` only (the observation statuses the schema has; ``appended`` is a
+  report status and is accepted on the report), and never one in a report that isn't final.
+  The code is the observation's own or one of its components': systolic (8480-6) and
+  diastolic (8462-4) blood pressure are the components of the blood-pressure panel (85354-9),
+  so the record cited is the panel, the value compared is the component's, and with
+  ``latest_only`` each patient's latest panel decides. "140/90 or more" is two searches,
+  systolic 140 or more and diastolic 90 or more, joined by the caller (one filter's items are
+  AND). ``date_from``/``date_to`` (the
   contract's ``from``/``to``) are the clinic's local dates (``admin.tenant.timezone``), both
   inclusive. A comparison needs ``comparator``, ``value`` and ``unit`` together; it compares
   the result's quantity, and a result given as a bound (``>60``) matches only when the bound
@@ -84,10 +92,17 @@ from app.db.models import systems
 MAX_ITEMS = 10
 MAX_VISIT_REASONS = 5
 MAX_PAGE = 50
+#: Codes in one condition item, its ``code`` included: the contract's ``anyOf`` holds at most 12
+#: (``HistorySearchCondition``), enough for a group such as hypertension's six, small enough
+#: that one item stays one short array.
+MAX_CONDITION_CODES = 12
 #: Results that count (the observation statuses the schema has of the portal's set,
 #: ``gen_db_rules.PORTAL_RESULT_STATUSES``); a report may also be ``appended``.
 RESULT_STATUSES = ("final", "amended", "corrected")
 REPORT_STATUSES = ("final", "amended", "corrected", "appended")
+#: The observations a lab criterion reads (#694): lab results, and vital signs (BMI, and blood
+#: pressure by its systolic and diastolic components).
+LAB_CATEGORIES = ("laboratory", "vital-signs")
 #: Labels that keep a record from matching (D86).
 HIDDEN_LABELS = ("PSY",)
 COMPARATORS = ("gt", "ge", "lt", "le", "eq")
@@ -112,6 +127,12 @@ class InvalidHistoryFilter(ValueError):
 class ConditionCriterion:
     code: str                         # ICD-10-CM, with its dot: E11, E11.65
     include_descendants: bool = True
+    any_of: tuple[str, ...] = ()      # or these codes, as ``code``: any one matches
+
+    @property
+    def codes(self) -> tuple[str, ...]:
+        """Every code of the item, ``code`` first."""
+        return (self.code, *self.any_of)
 
 
 @dataclass(frozen=True)
@@ -159,6 +180,7 @@ class Match:
     criterion: str
     resource_type: str                # Condition | MedicationRequest | Observation | Encounter
     resource_ids: tuple[uuid.UUID, ...]
+    codes: tuple[str, ...] = ()       # a condition item's codes its records met, in its order
 
 
 @dataclass(frozen=True)
@@ -203,8 +225,12 @@ def validate(f: HistoryFilter) -> None:
     if len(f.visit_reasons) > MAX_VISIT_REASONS:
         raise InvalidHistoryFilter(f"at most {MAX_VISIT_REASONS} visit reasons")
     for c in f.conditions:
-        if not isinstance(c.code, str) or not _ICD10CM.fullmatch(c.code):
+        if len(c.codes) > MAX_CONDITION_CODES:
+            raise InvalidHistoryFilter(f"at most {MAX_CONDITION_CODES} codes in a condition")
+        if any(not isinstance(x, str) or not _ICD10CM.fullmatch(x) for x in c.codes):
             raise InvalidHistoryFilter("a condition is not an ICD-10-CM code")
+        if len(set(c.codes)) != len(c.codes):
+            raise InvalidHistoryFilter("a condition names a code twice")
     for m in f.medications:
         if not isinstance(m.code, str) or not _RXCUI.fullmatch(m.code):
             raise InvalidHistoryFilter("a medication is not an RxNorm RxCUI")
@@ -248,7 +274,7 @@ def audit_criteria(f: HistoryFilter) -> dict[str, Any]:
     names (the chips' text is not the search)."""
     return {
         "conditions": [{"code": c.code, "includeDescendants": c.include_descendants}
-                       for c in f.conditions],
+                       | ({"anyOf": list(c.codes)} if c.any_of else {}) for c in f.conditions],
         "medications": [{"code": m.code, "activeOnly": m.active_only} for m in f.medications],
         "labs": [{"code": x.code, "comparator": x.comparator,
                   "value": None if x.value is None else str(x.value), "unit": x.unit,
@@ -290,7 +316,9 @@ _CONDITION = """
 SELECT {chart} AS chart_id, c.id AS record_id
 FROM clinical.condition c
 WHERE c.code_system = :icd10cm
-  AND (c.code_code = :{p}_code OR (:{p}_desc AND starts_with(c.code_code, :{p}_code)))
+  AND (c.code_code = ANY(CAST(:{p}_codes AS text[]))
+       OR (:{p}_desc AND EXISTS (SELECT 1 FROM unnest(CAST(:{p}_codes AS text[])) AS k(code)
+                                  WHERE starts_with(c.code_code, k.code))))
   AND c.verification_status IS DISTINCT FROM 'entered-in-error'
   AND c.verification_status IS DISTINCT FROM 'refuted'
   AND NOT (c.meta_security && CAST(:hidden AS varchar[]))
@@ -318,18 +346,28 @@ WHERE r.medication_codeable_concept_system = :rxnorm
        OR (r.intent = 'order' AND r.ext_signed_at IS NOT NULL))
   AND NOT (r.meta_security && CAST(:hidden AS varchar[])) {only}"""
 
-# The lab rows of one criterion: its code, a final result, in the window.
+# The lab rows of one criterion: its code, a final result or vital sign, in the window. The
+# code is the observation's own (``m`` from the observation) or one of its components' (from
+# ``observation_component``: systolic 8480-6 in a blood-pressure panel); either way the record
+# is the observation, and its value the coded part's.
 _LAB_ROWS = """
-SELECT {chart} AS chart_id, o.id AS record_id, o.value_quantity_value AS v,
-       o.value_quantity_comparator AS vc, o.value_quantity_code AS ucum,
-       o.value_quantity_unit AS unit,
+SELECT {chart} AS chart_id, o.id AS record_id, m.v, m.vc, m.ucum, m.unit,
        coalesce(o.effective_date_time, o.effective_period_start, o.effective_instant) AS at
 FROM clinical.observation o
-WHERE o.code_system = :loinc AND o.code_code = :{p}_code
-  AND o.status = ANY(CAST(:results AS text[]))
+JOIN (SELECT x.id AS observation_id, x.value_quantity_value AS v,
+             x.value_quantity_comparator AS vc, x.value_quantity_code AS ucum,
+             x.value_quantity_unit AS unit
+        FROM clinical.observation x WHERE x.code_system = :loinc AND x.code_code = :{p}_code
+      UNION ALL
+      SELECT c.observation_id, c.value_quantity_value, c.value_quantity_comparator,
+             c.value_quantity_code, c.value_quantity_unit
+        FROM clinical.observation_component c
+       WHERE c.code_system = :loinc AND c.code_code = :{p}_code) m ON m.observation_id = o.id
+WHERE o.status = ANY(CAST(:results AS text[]))
   AND NOT (o.meta_security && CAST(:hidden AS varchar[]))
   AND EXISTS (SELECT 1 FROM clinical.observation_category k
-               WHERE k.observation_id = o.id AND k.category_code = 'laboratory')
+               WHERE k.observation_id = o.id
+                 AND k.category_code = ANY(CAST(:categories AS text[])))
   AND NOT EXISTS (SELECT 1 FROM clinical.diagnostic_report_result l
                     JOIN clinical.diagnostic_report d ON d.id = l.diagnostic_report_id
                    WHERE l.observation_id = o.id
@@ -425,6 +463,11 @@ UNION SELECT g.member_id FROM merged g WHERE g.chart_id = ANY(CAST(:page AS uuid
 
 _KINDS = {"conditions": "Condition", "medications": "MedicationRequest",
           "labs": "Observation", "visit_reasons": "Encounter"}
+# Each matched record's own code, read back for ``Match.codes`` (conditions only).
+_RECORD_CODE = {
+    "conditions": "(SELECT k.code_code FROM clinical.condition k WHERE k.id = z.record_id)",
+    "medications": "CAST(NULL AS text)", "labs": "CAST(NULL AS text)",
+    "visit_reasons": "CAST(NULL AS text)"}
 _SUBJECT_COLUMN = {"conditions": "c.subject_patient_id", "medications": "r.subject_patient_id",
                    "labs": "o.subject_patient_id", "visit_reasons": "e.subject_patient_id"}
 
@@ -440,7 +483,8 @@ def _fragment(kind: str, p: str, item: Any, params: dict[str, Any], *, page: boo
     col = _SUBJECT_COLUMN[kind]
     fixed = {"p": p, "chart": _CHART.format(col=col), "only": _ONLY.format(col=col) if page else ""}
     if kind == "conditions":
-        params[f"{p}_code"], params[f"{p}_desc"] = item.code, bool(item.include_descendants)
+        params[f"{p}_codes"], params[f"{p}_desc"] = list(item.codes), bool(
+            item.include_descendants)
         return _CONDITION.format(**fixed)
     if kind == "medications":
         params[f"{p}_code"], params[f"{p}_active"] = item.code, bool(item.active_only)
@@ -471,6 +515,7 @@ def _base_params(user: CurrentUser, f: HistoryFilter) -> dict[str, Any]:
             "visit_from": f.visit_reasons_from, "visit_to": f.visit_reasons_to,
             "hidden": list(HIDDEN_LABELS), "restricted": list(RESTRICTED_LABELS),
             "results": list(RESULT_STATUSES), "reports": list(REPORT_STATUSES),
+            "categories": list(LAB_CATEGORIES),
             "facilities": sorted(user.facility_ids),
             "age_from": f.age_from, "age_to": f.age_to, "gender": f.gender}
 
@@ -523,16 +568,29 @@ async def _matches(db: AsyncSession, f: HistoryFilter, user: CurrentUser,
     params = _base_params(user, f)
     parts = _fragments(f, params, page=True)
     union = "\nUNION ALL\n".join(
-        f"SELECT {n} AS criterion, z.chart_id, z.record_id FROM ({sql}) z"
-        for n, (_, _, sql) in enumerate(parts))
+        f"SELECT {n} AS criterion, z.chart_id, z.record_id, {_RECORD_CODE[kind]} AS code "
+        f"FROM ({sql}) z" for n, (_, kind, sql) in enumerate(parts))
     rows = (await db.execute(text(f"{_WITH}\n{union}"), {**params, "subjects": subjects})
             ).all()
     found: dict[tuple[uuid.UUID, int], set[uuid.UUID]] = {}
+    recorded: dict[tuple[uuid.UUID, int], set[str]] = {}
     for r in rows:
         found.setdefault((r.chart_id, r.criterion), set()).add(r.record_id)
-    return {pid: tuple(Match(key, _KINDS[kind], tuple(sorted(found.get((pid, n), ()), key=str)))
+        if r.code is not None:
+            recorded.setdefault((r.chart_id, r.criterion), set()).add(r.code)
+    items = [item for _, item in f.criteria()]
+    return {pid: tuple(Match(key, _KINDS[kind], tuple(sorted(found.get((pid, n), ()), key=str)),
+                             _met_codes(items[n], recorded.get((pid, n), set()))
+                             if kind == "conditions" else ())
                        for n, (key, kind, _) in enumerate(parts))
             for pid in page}
+
+
+def _met_codes(item: ConditionCriterion, recorded: set[str]) -> tuple[str, ...]:
+    """The item's codes the records' own codes met, as ``_CONDITION`` matches them: the code
+    itself, or with ``include_descendants`` a code under it."""
+    return tuple(c for c in item.codes if any(
+        r == c or (item.include_descendants and r.startswith(c)) for r in recorded))
 
 
 # ------------------------------------------------------------------------------- code tables
@@ -551,7 +609,8 @@ async def unknown_codes(db: AsyncSession, f: HistoryFilter) -> list[UnknownCode]
     ICD-10-CM code, an RxNorm ingredient (IN, PIN or MIN), a LOINC code. The contract answers
     422 ``business-rule-violation`` for any. LOINC codes load only after LOINC's licence is
     recorded (D125), so until then every lab code is unknown here."""
-    checks = (("condition", systems.ICD10CM, _KNOWN, [c.code for c in f.conditions]),
+    checks = (("condition", systems.ICD10CM, _KNOWN,
+               [x for c in f.conditions for x in c.codes]),
               ("medication", systems.RXNORM, _INGREDIENTS, [m.code for m in f.medications]),
               ("lab", systems.LOINC, _KNOWN, [x.code for x in f.labs]))
     missing: list[UnknownCode] = []

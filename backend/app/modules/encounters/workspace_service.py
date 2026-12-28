@@ -38,6 +38,7 @@ from app.core.events import publish
 from app.core.permissions import is_known_permission
 from app.db.fhir_store import FhirStore
 
+from ..ai.schemas import RecordingConsent
 from ..history.schemas import Allergy, Problem
 from ..patients.schemas import PatientSummary
 from ..scheduling import repository as bookings
@@ -89,6 +90,12 @@ Allergies = Callable[[AsyncSession, UUID], Awaitable[list[Allergy]]]
 Problems = Callable[[AsyncSession, UUID], Awaitable[list[Problem]]]
 #: The open care gaps the user may read, or None when they may read none of the rules' records.
 CareGaps = Callable[[AsyncSession, CurrentUser, UUID], Awaitable[int | None]]
+#: The visit's standing agreement to ambient recording (#635 Stage 2), or None.
+VisitConsent = Callable[[AsyncSession, UUID], Awaitable[RecordingConsent | None]]
+
+
+async def _no_consent(db: AsyncSession, encounter_id: UUID) -> RecordingConsent | None:
+    return None
 
 
 @dataclass(frozen=True)
@@ -102,6 +109,7 @@ class Parts:
     allergies: Allergies
     problems: Problems
     care_gaps: CareGaps
+    recording_consent: VisitConsent = _no_consent
 
 
 def _state(current: str) -> Conflict:
@@ -165,6 +173,10 @@ async def workspace(db: AsyncSession, parts: Parts, user: CurrentUser, head: Enc
         counts.unsigned_orders = len(await parts.visits.draft_orders(db, head.id))
     if may("draftPrescriptions", "prescriptions:read"):
         counts.draft_prescriptions = len(await parts.visits.draft_prescriptions(db, head.id))
+    # Not named in ``unavailable`` (a new value there would break the contract): every role
+    # that records reads it, and Draft with AI asks again without it.
+    consent = (await parts.recording_consent(db, head.id)
+               if user.can("transcriptions:read") else None)
     summary = await parts.summary(db, head.patient_id)
     if summary is None:  # never: the chart check found the patient
         raise RuntimeError("the visit's patient has no summary")
@@ -176,7 +188,8 @@ async def workspace(db: AsyncSession, parts: Parts, user: CurrentUser, head: Enc
         problems=problems, visit_state=_visit_state(encounter.status, started is not None),
         waiting_since=steps.waiting_since, consultation_started_at=started,
         room_name=steps.room_name, telehealth=steps.telehealth, draft_note=draft,
-        follow_up=encounter.follow_up, counts=counts, unavailable=missing), found.version)
+        follow_up=encounter.follow_up, recording_consent=consent, counts=counts,
+        unavailable=missing), found.version)
 
 
 async def get(db: AsyncSession, parts: Parts, check: ChartCheck, user: CurrentUser,

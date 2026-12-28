@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -21,7 +22,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.core import deps, permissions
-from app.core.deps import CLINIC_A, DEV_USERS
+from app.core.deps import CLINIC_A, DEV_USERS, FACILITY_A, FACILITY_B
 from app.core.operations import OPERATIONS_PATH_ENV, operations_file
 from app.core.routing import API_PREFIX
 
@@ -418,6 +419,41 @@ def test_linking_records_no_override_and_refuses_a_merged_chart(
         "duplicateOverrideReason": "Same person, checked at the desk."})
     assert linked.status_code == 200 and linked.json()["patientId"] == merged["id"]
     assert len(world.details) == before  # no override recorded for a link
+
+
+def test_accept_records_the_home_facility_as_registration_does(
+        public: TestClient, staff: Client, world: World, table: FakePreRegistrations,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """D138 (1a), Vimal 22 Dec: not optional. One facility: that one; several: the user names
+    one (422 otherwise); never another user's facility (404)."""
+    clinic = world.clinic(FakeSession(CLINIC_A))
+    only = staff("fd").post(f"{QUEUE}/{_submitted(public, table)}/accept", json=ACCEPT)
+    assert only.status_code == 200, only.text
+    assert clinic[UUID(only.json()["patientId"])].data.home_facility_id == FACILITY_A
+    other = staff("fd").post(f"{QUEUE}/{_submitted(public, table, family='Holm71')}/accept",
+                             json={**ACCEPT, "homeFacilityId": str(FACILITY_B)})
+    assert other.status_code == 404, other.text
+    monkeypatch.setitem(deps.DEV_USERS, "fd", replace(
+        DEV_USERS["fd"], facility_ids=frozenset({FACILITY_A, FACILITY_B})))
+    pre_id = _submitted(public, table, family="Berg33")
+    missing = staff("fd").post(f"{QUEUE}/{pre_id}/accept", json=ACCEPT)
+    assert missing.status_code == 422, missing.text
+    assert missing.json()["errors"][0]["pointer"] == "/homeFacilityId"
+    named = staff("fd").post(f"{QUEUE}/{pre_id}/accept",
+                             json={**ACCEPT, "homeFacilityId": str(FACILITY_B)})
+    assert named.status_code == 200, named.text
+    assert clinic[UUID(named.json()["patientId"])].data.home_facility_id == FACILITY_B
+
+
+def test_a_linked_chart_keeps_its_home_facility(public: TestClient, staff: Client,
+                                               world: World, table: FakePreRegistrations
+                                               ) -> None:
+    existing = staff("fd").post("/api/v1/patients", json=new_patient()).json()
+    linked = staff("fd").post(f"{QUEUE}/{_submitted(public, table)}/accept", json={
+        **ACCEPT, "patientId": existing["id"], "homeFacilityId": str(FACILITY_B)})
+    assert linked.status_code == 200, linked.text  # ignored with patientId
+    chart = world.clinic(FakeSession(CLINIC_A))[UUID(existing["id"])]
+    assert chart.data.home_facility_id == FACILITY_A
 
 
 def test_accept_needs_the_identity_check_and_the_permission(

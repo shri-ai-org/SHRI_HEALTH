@@ -1899,9 +1899,9 @@ paths:
                   encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
                   instruction: Neuro checks every 15 minutes for 1 hour; call if GCS drops by 2 or more.
                   priority: stat
-                  assignee: &a2
+                  assignee:
                     type: role
-                    id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+                    code: RN
       responses:
         "201":
           description: The nurse communication.
@@ -1931,7 +1931,10 @@ paths:
                     encounterId: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
                     instruction: Neuro checks every 15 minutes for 1 hour; call if GCS drops by 2 or more.
                     priority: stat
-                    assignee: *a2
+                    assignee:
+                      type: role
+                      id: 9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c
+                      code: RN
                     status: active
                     orderedAt: 2026-12-18T17:12:00Z
                     orderedBy:
@@ -1960,9 +1963,10 @@ paths:
             is still running).
         "422":
           $ref: ../components/responses/UnprocessableContent.yaml
-          description: 422. `validation-failed` (a body field is invalid); `business-rule-violation` (a role other than RN
-            or MA, or an assignee who can't complete it at the visit's facility; field code `invalid-reference`); `idempotency-key-reused`
-            (the Idempotency-Key was used with a different body).
+          description: 422. `validation-failed` (a body field is invalid, including both or neither of `id` and `code` on
+            a role, or `code` on a user); `business-rule-violation` (a role other than RN or MA, or an assignee who can't
+            complete it at the visit's facility; field code `invalid-reference`); `idempotency-key-reused` (the Idempotency-Key
+            was used with a different body).
         "429":
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).
@@ -2601,8 +2605,7 @@ paths:
                           unitDiffers: false
         "400":
           $ref: ../components/responses/BadRequest.yaml
-          description: 400. `malformed-request` (an unknown group, or `columns` outside 1 to 12); `invalid-cursor` (the cursor
-            is malformed or expired).
+          description: 400. `invalid-cursor` (the cursor is malformed or expired).
         "401":
           $ref: ../components/responses/Unauthorized.yaml
           description: 401. `unauthenticated` (no valid session); `session-expired` (the session ended).
@@ -2613,6 +2616,9 @@ paths:
         "404":
           $ref: ../components/responses/NotFound.yaml
           description: 404. `not-found` (no such patient in this clinic).
+        "422":
+          $ref: ../components/responses/UnprocessableContent.yaml
+          description: 422. `validation-failed` (an unknown group, or `columns` outside 1 to 12; API_STANDARDS §9.3).
         "429":
           $ref: ../components/responses/TooManyRequests.yaml
           description: 429. `rate-limited` (too many requests).
@@ -3597,11 +3603,10 @@ components:
       - nurse-communication
       - order-set
     Orderable:
-      description: One search result (#635 W2).
+      description: "One search result (#635 W2). Every kind has an `id` except `referral`: a referral is one of the fixed specialties, identified by `kind` and `code` (its NUCC taxonomy code). A nurse-communication template is an order-set item and carries that item's ID; one without an ID would be identified by `kind` and `code` in the same way."
       type: object
       required:
       - kind
-      - id
       - display
       properties:
         kind:
@@ -3609,7 +3614,7 @@ components:
           x-phi: none
         id:
           $ref: ../components/schemas/Id.yaml
-          description: Test, specialty, template or order set ID.
+          description: Test, template or order set ID. Absent for a `referral`, which `code` identifies.
           x-phi: none
         display:
           type: string
@@ -3619,7 +3624,8 @@ components:
         code:
           type: string
           maxLength: 40
-          description: Its code (LOINC, or a CPT placeholder), when it has one.
+          description: Its code (LOINC, a CPT placeholder, or a referral's NUCC taxonomy code), when it has one. Always present
+            for a `referral`.
           x-phi: none
         category:
           type: string
@@ -3681,7 +3687,7 @@ components:
           x-phi: clinical
           default: routine
         assignee:
-          $ref: ./inbox.yaml#/components/schemas/InboxAssigneeInput
+          $ref: "#/components/schemas/NurseCommunicationAssigneeInput"
           description: The RN or MA role, or one user who may complete it at the visit's facility.
           x-phi: internal-id
         dueAt:
@@ -3724,7 +3730,7 @@ components:
           $ref: "#/components/schemas/OrderPriority"
           x-phi: clinical
         assignee:
-          $ref: ./inbox.yaml#/components/schemas/InboxAssigneeInput
+          $ref: "#/components/schemas/NurseCommunicationAssignee"
           description: Who has it.
           x-phi: internal-id
         dueAt:
@@ -4009,4 +4015,54 @@ components:
         nextColumns:
           $ref: ../components/schemas/Cursor.yaml
           description: Cursor for older dates; absent when there are none.
+          x-phi: none
+    NurseCommunicationAssigneeInput:
+      description: "Who should have the instruction: a user, or the RN or MA role. A user is named by `id`. A role is named by its `code`, or by its `id`; give exactly one of the two (a screen has no role IDs: they differ on every database). The server checks that the assignee works at the visit's facility and can complete it; otherwise `422`."
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      properties:
+        type:
+          type: string
+          enum:
+          - user
+          - role
+          description: "`user` or `role`."
+          x-phi: none
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: User ID, or role ID.
+          x-phi: internal-id
+        code:
+          type: string
+          enum:
+          - RN
+          - MA
+          description: "Role code, for `type: role` only."
+          x-phi: none
+    NurseCommunicationAssignee:
+      description: "Who has the instruction: a user or a role. A role assignee carries its `code`, so a screen can name it."
+      type: object
+      required:
+      - type
+      - id
+      properties:
+        type:
+          type: string
+          enum:
+          - user
+          - role
+          description: "`user` or `role`."
+          x-phi: none
+        id:
+          $ref: ../components/schemas/Id.yaml
+          description: User ID or role ID.
+          x-phi: internal-id
+        code:
+          type: string
+          enum:
+          - RN
+          - MA
+          description: The role's code, set by the server when `type` is `role`.
           x-phi: none

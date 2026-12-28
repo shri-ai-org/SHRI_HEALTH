@@ -126,6 +126,34 @@ class NeuroCheckOrder(Out):
     end_reason: str | None = None
 
 
+VisitStep = Literal["checked-in", "roomed", "with-provider", "under-observation"]
+
+
+class NeuroCheckWorklistItem(Out):
+    """One open visit on the neuro checks worklist (#635 section B item 3, D140)."""
+    encounter_id: UUID
+    patient_id: UUID
+    patient_name: str
+    facility_id: UUID
+    room_name: str | None = None
+    visit_step: VisitStep
+    status: NeuroCheckStatus
+    interval_minutes: Interval | None = None
+    last_check_at: datetime | None = None
+    next_due_at: datetime | None = None
+    overdue_at: datetime | None = None
+    last_nihss: FlowsheetReading | None = None
+    last_gcs: FlowsheetReading | None = None
+    pending_verification: int
+    open_warnings: int
+
+
+class NeuroCheckWorklist(Out):
+    items: list[NeuroCheckWorklistItem]
+    next_cursor: str | None = None
+    server_time: datetime
+
+
 class NeuroChecks(Out):
     encounter_id: UUID
     status: NeuroCheckStatus

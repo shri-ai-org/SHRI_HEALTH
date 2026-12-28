@@ -17,6 +17,8 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
+from app.core.deps import CurrentUser
+from app.core.permissions import ROLE_PERMISSIONS
 from app.db.models import MAPPERS
 from app.db.tests.conftest import TEST_DATABASE_URL, sync_url
 
@@ -28,6 +30,9 @@ pytestmark = [
 ]
 
 API = "/api/v1"
+#: D139: the medical assistant checks patients in, once core grants it (Thulasi). Until then MA is
+#: refused, and these tests follow core either way.
+MA_CHECKS_IN = "appointments:check-in" in ROLE_PERMISSIONS["MA"]
 M = MAPPERS
 
 
@@ -165,7 +170,10 @@ def test_check_in_refuses(client: Any, practice: Practice) -> None:
     _coverage(practice)
     appointment = _today_appointment(practice)
     url = f"{API}/appointments/{appointment}/check-in"
-    assert client("ma").post(url, json={}, headers=_key()).status_code == 403
+    if not MA_CHECKS_IN:
+        assert client("ma").post(url, json={}, headers=_key()).status_code == 403
+    assert client("rn").post(url, json={}, headers=_key()).status_code == 403
+    assert client("md").post(url, json={}, headers=_key()).status_code == 403
     assert client("none").post(url, json={}, headers=_key()).status_code == 403
     missing_key = client("fd").post(url, json={})
     assert missing_key.status_code == 400 and _code(missing_key) == "idempotency-key-missing"
@@ -203,6 +211,42 @@ def test_a_restricted_chart_checks_in_without_break_glass(client: Any,
     assert done.status_code == 200, done.text
     assert done.json()["appointment"]["patient"]["restricted"] is True
     assert "reasonForVisit" not in done.json()["appointment"]
+
+
+@pytest.mark.skipif(not MA_CHECKS_IN, reason="D139: core doesn't grant MA check-in yet")
+def test_the_medical_assistant_checks_in_like_the_front_desk(
+        client: Any, practice: Practice, users: dict[str, CurrentUser]) -> None:
+    """D139: the same rules and audit as the front desk; the audit row names the MA as the actor.
+    Undoing it, booking and check-out stay with the front desk and the admin (D55, D67, D98)."""
+    _coverage(practice)
+    appointment = _today_appointment(practice)
+    done = _check_in(client, appointment, user="ma")
+    assert done.status_code == 200, done.text
+    result = done.json()
+    assert result["appointment"]["visitStatus"] == "checked-in"
+    assert _sql(practice, "SELECT status, appointment_id FROM clinical.encounter WHERE id = :e",
+                e=result["encounterId"])[0] == ("arrived", UUID(appointment))
+    assert _sql(practice, "SELECT trigger FROM admin.eligibility_check WHERE id = :c",
+                c=result["eligibilityCheckId"])[0][0] == "check-in"  # D15, as for the desk
+    actors = {r[0] for r in _sql(
+        practice, "SELECT actor_user_id FROM audit.audit_event WHERE patient_id = :p AND "
+        "outcome = 'success'", p=practice.patients["kaia"])}
+    assert actors == {users["ma"].id}  # the MA, never the front desk
+    reason = {"reason": "Wrong patient checked in."}
+    assert client("ma").post(f"{API}/appointments/{appointment}/undo-check-in", json=reason,
+                             headers=_key()).status_code == 403
+    assert client("ma").post(f"{API}/appointments/{appointment}/check-out",
+                             headers=_key()).status_code == 403
+    assert client("ma").post(f"{API}/appointments", json={
+        "patientId": str(practice.patients["marcus"]), "providerId": str(practice.provider),
+        "facilityId": str(practice.facility), "appointmentTypeId": str(practice.types["FU"]),
+        "startAt": local(practice.day, 9)}, headers=_key()).status_code == 403
+    restricted = _check_in(client, _today_appointment(practice, "restricted", hour=13),
+                           user="ma", selfPay=True)
+    assert restricted.status_code == 200, restricted.text  # D107, as for the desk
+    assert "reasonForVisit" not in restricted.json()["appointment"]
+    other = _today_appointment(practice, "marcus", facility=practice.other_facility, hour=15)
+    assert _check_in(client, other, user="ma", selfPay=True).status_code == 404
 
 
 def test_a_merged_patient_cannot_check_in(client: Any, practice: Practice) -> None:
