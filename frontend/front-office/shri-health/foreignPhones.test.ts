@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { planSearch, toE164 as patientE164, toPatientCreate as quickCreate } from './patients'
+import { fromPatient, planSearch, toE164 as patientE164, toPatientCreate as quickCreate } from './patients'
 import { emptyRegistration, isUsPhone, toEmergencyContact, toPatientCreate } from './registration'
 import { isValidMobile, toEditableMobile } from '../src/utils/phone'
 
@@ -29,6 +29,14 @@ describe('foreign phone numbers in the front office', () => {
     const editable = toEditableMobile(number)
     expect(editable).toBe(number)
     expect(isValidMobile(editable)).toBe(true)
+    expect(patientE164(editable)).toBe(number)
+  })
+
+  it.each(FOREIGN)('a saved %s reads back unchanged through the patient record and the details card', (number) => {
+    const patient = fromPatient({ id: 'p-1', mrn: 'SH-1', name: { given: ['Avery401'], family: 'Example118' }, birthDate: '1990-04-12', gender: 'female', phones: [{ number }] } as unknown as Parameters<typeof fromPatient>[0])
+    expect(patient.mobile).toBe(number)
+    const editable = toEditableMobile(patient.mobile ?? '')
+    expect(editable).toBe(number)
     expect(patientE164(editable)).toBe(number)
   })
 

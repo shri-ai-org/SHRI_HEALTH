@@ -41,7 +41,6 @@ export function detailsSaveProblem(err: unknown): { text: string; reload: boolea
   return { text: problemMessage(err), reload: false }
 }
 import { setState } from '../src/domain/store'
-import { formatMobile } from '../src/utils/phone'
 import { phoneDigits, phoneE164 } from '../../src/lib/usInputFormat'
 import type { Patient, Sex } from '../src/types/patient'
 
@@ -72,7 +71,8 @@ function fromE164(number: string | undefined): string {
   // A US number reads as (617) 555-0188 (display only; the contract keeps E.164).
   const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(number)
   if (us) return `(${us[1]}) ${us[2]}-${us[3]}`
-  return number.startsWith('+91') ? formatMobile(number) : number
+  // Every other number is shown exactly as stored, so editing can't change it.
+  return number
 }
 
 function base(id: string, mrn: string, name: { family: string; given?: string[] }, birthDate: string | null | undefined, gender: string | null | undefined): Patient {
