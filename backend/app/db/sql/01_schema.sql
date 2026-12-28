@@ -1857,6 +1857,10 @@ CREATE TABLE admin.portal_invitation (
 	used_at TIMESTAMP WITH TIME ZONE, 
 	revoked_at TIMESTAMP WITH TIME ZONE, 
 	failed_tries SMALLINT DEFAULT 0 NOT NULL, 
+	sent_to_hash VARCHAR(64), 
+	sent_to_masked VARCHAR(254), 
+	email_token_hmac VARCHAR(64), 
+	email_prepared_at TIMESTAMP WITH TIME ZONE, 
 	id UUID NOT NULL, 
 	tenant_id UUID NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
@@ -1868,6 +1872,10 @@ CREATE TABLE admin.portal_invitation (
 	CONSTRAINT ck_portal_invitation_expires_after_issue CHECK (expires_at > created_at), 
 	CONSTRAINT ck_portal_invitation_failed_tries_range CHECK (failed_tries BETWEEN 0 AND 5), 
 	CONSTRAINT ck_portal_invitation_used_or_revoked CHECK (used_at IS NULL OR revoked_at IS NULL), 
+	CONSTRAINT ck_portal_invitation_sent_to_hash_format CHECK (sent_to_hash IS NULL OR sent_to_hash ~ '^[0-9a-f]{64}$'), 
+	CONSTRAINT ck_portal_invitation_sent_to_together CHECK ((sent_to_hash IS NULL) = (sent_to_masked IS NULL)), 
+	CONSTRAINT ck_portal_invitation_email_token_hmac_format CHECK (email_token_hmac IS NULL OR email_token_hmac ~ '^[0-9a-f]{64}$'), 
+	CONSTRAINT ck_portal_invitation_email_prepared_together CHECK ((email_token_hmac IS NULL) = (email_prepared_at IS NULL)), 
 	CONSTRAINT fk_portal_invitation_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
 	CONSTRAINT fk_portal_invitation_issued_by_user_id_app_user FOREIGN KEY(issued_by_user_id) REFERENCES admin.app_user (id), 
 	CONSTRAINT fk_portal_invitation_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
@@ -1878,6 +1886,8 @@ CREATE TABLE admin.portal_invitation (
 CREATE INDEX ix_portal_invitation_tenant_id ON admin.portal_invitation (tenant_id);
 
 CREATE UNIQUE INDEX uq_portal_invitation_code_hmac ON admin.portal_invitation (code_hmac);
+
+CREATE UNIQUE INDEX uq_portal_invitation_email_token_hmac ON admin.portal_invitation (email_token_hmac) WHERE email_token_hmac IS NOT NULL;
 
 CREATE UNIQUE INDEX uq_portal_invitation_one_open ON admin.portal_invitation (patient_id) WHERE used_at IS NULL AND revoked_at IS NULL;
 

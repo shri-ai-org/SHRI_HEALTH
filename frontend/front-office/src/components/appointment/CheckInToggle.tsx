@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react'
 import { Check, LogIn, Video } from 'lucide-react'
+import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { useStoreValue } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
 import { checkInAppointment, undoCheckIn } from '../../domain/actions'
 import { checkInOnServer, isServerAppointment, loadAppointments, serverQueueStatus, undoCheckInOnServer } from '../../../shri-health/scheduling'
 import { ApiError, newIdempotencyKey, problemMessage } from '../../../shri-health/client'
+import { useCheckInRights } from '../../../shri-health/checkInRights'
 import { todayKey } from '../../domain/time'
 import type { Appointment } from '../../types/appointment'
 import type { AppState } from '../../types/store'
@@ -18,6 +20,8 @@ function tokenStatusOf(state: AppState, visitId: string): string | null {
  * Check in, and take it back: a booking still to arrive shows "Check in";
  * once checked in it stays as a pressed "Checked in" that a second click
  * undoes — for a mistaken check-in — until the doctor calls the patient.
+ * The medical assistant checks in too but never undoes (D139): for them the checked-in state is a
+ * plain status; the other clinicians see no Check in (D67).
  */
 export function CheckInToggle({
   appointment,
@@ -32,6 +36,7 @@ export function CheckInToggle({
   const { notify } = useToast()
   const tokenStatus = useStoreValue(tokenStatusOf, appointment.visitId ?? '')
   const tele = appointment.mode === 'Teleconsult'
+  const rights = useCheckInRights()
 
   // A SHRI_HEALTH booking is checked in (or back) on the server first; Care Entry's own check-in
   // then adds the visit and the token, which the contract does not have.
@@ -57,6 +62,8 @@ export function CheckInToggle({
   }
 
   if (appointment.status === 'Confirmed') {
+    // Where the list shows status (pressedLabel), the button was the status too: say it in words.
+    if (!rights.checkIn) return pressedLabel ? <Badge tone="neutral" size="sm">Not arrived</Badge> : null
     return (
       <Button
         size="sm"
@@ -82,6 +89,13 @@ export function CheckInToggle({
   // A server booking is "Waiting" by its server visit status, whichever desk or tab checked it in (gap 73).
   const queueStatus = server ? serverQueueStatus(appointment) : appointment.status === 'Checked-in' ? tokenStatus : null
   if (queueStatus === 'Waiting') {
+    if (!rights.undo) {
+      return (
+        <Badge tone="stable" size="sm">
+          {pressedLabel ?? (tele ? 'Joined' : 'Checked in')}
+        </Badge>
+      )
+    }
     return (
       <Button
         size="sm"
