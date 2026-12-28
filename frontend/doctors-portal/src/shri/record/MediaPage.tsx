@@ -11,14 +11,16 @@ import { useParams } from 'react-router-dom'
 import type { Patient } from '@/data/kit'
 import type { CoverSheet, Document, DocumentCategory } from '../../../../src/api/generated/model'
 import type { UploadStage } from '../../../../src/features/patients/insurance/cardPhotos'
-import { formatDate } from '../../../shri-health/format'
+import { clinicNow, formatDate } from '../../../shri-health/format'
 import {
   CATEGORY_LABEL,
   codeProblem,
   fileLink,
+  FILING_CATEGORIES,
   fileProblem,
-  fileScan,
+  fileWithSheet,
   findCoverSheet,
+  keepsKey,
   loadPatientDocuments,
   makeCoverSheet,
   openProblem,
@@ -26,6 +28,7 @@ import {
   printedCode,
   scanFileProblem,
   sheetProblem,
+  uploadScan,
   type MediaList,
 } from '../../../shri-health/media'
 import { hasPermission } from '../../../shri-health/opd'
@@ -34,6 +37,7 @@ import { Dialog } from '../ui/Dialog'
 import { EmptyState } from '../ui/EmptyState'
 import { Field, Select, TextInput } from '../ui/forms'
 import { Pill } from '../ui/primitives'
+import { VoiceField } from '../ui/VoiceField'
 import { RecordFrame } from './RecordFrame'
 import { RecordRow, RecordRows, SectionCard } from './recordUi'
 
@@ -266,6 +270,12 @@ function CoverSheetDialog({ patient: p, onClose }: { patient: Patient; onClose: 
   )
 }
 
+/** Today's date in the clinic's time zone, `YYYY-MM-DD`: a document can't be dated later. */
+function todayInClinic(): string {
+  const d = clinicNow()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 const STAGE_WORDS: Record<UploadStage, string> = {
   preparing: 'Preparing the scan…',
   uploading: 'Uploading the scan…',
@@ -279,7 +289,12 @@ function FileScanDialog({ patient: p, onClose, onFiled }: { patient: Patient; on
   const fileId = useId()
   const titleId = useId()
   const dateId = useId()
+  const categoryId = useId()
+  // One key per filing; replaced after any refusal from the server (core replays stored 4xx answers).
   const key = useRef(crypto.randomUUID())
+  // The uploaded scan, kept while the same file stays chosen, so a retry doesn't upload it again.
+  const uploaded = useRef<{ file: File; fileId: string } | null>(null)
+  const [category, setCategory] = useState<DocumentCategory | ''>('')
   const [code, setCode] = useState('')
   const [codeError, setCodeError] = useState<string | null>(null)
   const [sheet, setSheet] = useState<CoverSheet | null>(null)
@@ -314,10 +329,13 @@ function FileScanDialog({ patient: p, onClose, onFiled }: { patient: Patient; on
     }
     setProblem(null)
     try {
-      const doc = await fileScan(sheet, file, { title: title.trim(), documentDate }, key.current, { onStage: setStage })
+      if (uploaded.current?.file !== file) uploaded.current = { file, fileId: await uploadScan(file, setStage) }
+      setStage('attaching')
+      const doc = await fileWithSheet(sheet, uploaded.current.fileId, { title: title.trim(), documentDate, ...(category ? { category } : {}) }, key.current)
       setFiled(doc)
       onFiled()
     } catch (e) {
+      if (!keepsKey(e)) key.current = crypto.randomUUID()
       setProblem(fileProblem(e))
     }
     setStage(null)
@@ -359,7 +377,11 @@ function FileScanDialog({ patient: p, onClose, onFiled }: { patient: Patient; on
                 spellCheck={false}
                 maxLength={12}
                 aria-invalid={codeError ? true : undefined}
-                onChange={(e) => setCode(e.target.value)}
+                onChange={(e) => {
+                  setCode(e.target.value)
+                  // The details shown always match the code typed.
+                  setSheet(null)
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void lookUp()
                 }}
@@ -401,12 +423,22 @@ function FileScanDialog({ patient: p, onClose, onFiled }: { patient: Patient; on
                   }}
                 />
               </Field>
-              <div className="grid grid-cols-1 gap-[14px] sm:grid-cols-2">
-                <Field label="Title (optional)" htmlFor={titleId}>
-                  <TextInput id={titleId} className={TAP} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+              {!sheet.category && (
+                <Field label="Document type" htmlFor={categoryId} hint="The sheet doesn't name one.">
+                  <Select id={categoryId} className={TAP} value={category} onChange={(e) => setCategory(e.target.value as DocumentCategory | '')}>
+                    <option value="">Other</option>
+                    {FILING_CATEGORIES.filter((c) => c !== 'other').map((c) => (
+                      <option key={c} value={c}>
+                        {CATEGORY_LABEL[c]}
+                      </option>
+                    ))}
+                  </Select>
                 </Field>
+              )}
+              <div className="grid grid-cols-1 gap-[14px] sm:grid-cols-2">
+                <VoiceField id={titleId} label="Title (optional)" mic="flag" singleLine value={title} maxLength={200} onChange={setTitle} />
                 <Field label="Document date (optional)" htmlFor={dateId}>
-                  <TextInput id={dateId} type="date" className={TAP} value={documentDate} onChange={(e) => setDocumentDate(e.target.value)} />
+                  <TextInput id={dateId} type="date" className={TAP} value={documentDate} max={todayInClinic()} onChange={(e) => setDocumentDate(e.target.value)} />
                 </Field>
               </div>
             </>

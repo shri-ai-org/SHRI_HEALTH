@@ -143,36 +143,58 @@ export const SCAN_WAITS_MS = [1000, 2000, 3000, 5000, 8000, 10000]
 
 const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms))
 
+/** Uploads the scan as purpose `document` (the screen keeps the file ID while the same file is chosen). */
+export function uploadScan(file: File, onStage: (s: UploadStage) => void): Promise<string> {
+  return uploadFileFor('document', file, onStage)
+}
+
 /**
- * Uploads the scan (purpose `document`) and files it with the sheet. Until the upload's check ends
- * the server answers `422 file-not-ready`, so filing is tried again after each wait, with the same
- * Idempotency-Key (one user action).
+ * Whether the same Idempotency-Key may be sent again after this failure. Core stores every 4xx answer
+ * and replays it for the same key, so after a refusal from the server the next try needs a new key;
+ * only a network error or a 5xx (not stored) keeps it (Vimal's review of #863).
  */
-export async function fileScan(
+export function keepsKey(e: unknown): boolean {
+  return e instanceof ApiError && (e.networkError || e.status >= 500)
+}
+
+/**
+ * Files an uploaded scan with the sheet. Until the upload's check ends the server answers
+ * `422 file-not-ready`, which it stores for that key, so each try after a wait asks `newKey` for a
+ * fresh one. `key` is the first try's key: the screen keeps it only across a network error or 5xx.
+ */
+export async function fileWithSheet(
   sheet: CoverSheet,
-  file: File,
-  details: { title?: string; documentDate?: string },
-  idempotencyKey: string,
-  { waits = SCAN_WAITS_MS, onStage }: { waits?: number[]; onStage: (s: UploadStage) => void },
+  fileId: string,
+  details: { title?: string; documentDate?: string; category?: DocumentCategory },
+  key: string,
+  { waits = SCAN_WAITS_MS, newKey = () => crypto.randomUUID() }: { waits?: number[]; newKey?: () => string } = {},
 ): Promise<Document> {
-  const fileId = await uploadFileFor('document', file, onStage)
-  onStage('attaching')
-  const body = { fileId, ...(details.title ? { title: details.title } : {}), ...(details.documentDate ? { documentDate: details.documentDate } : {}) }
+  const body = {
+    fileId,
+    ...(details.title ? { title: details.title } : {}),
+    ...(details.documentDate ? { documentDate: details.documentDate } : {}),
+    ...(details.category ? { category: details.category } : {}),
+  }
+  let tryKey = key
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await fileCoverSheetScan(sheet.id, body, { 'Idempotency-Key': idempotencyKey })
+      const res = await fileCoverSheetScan(sheet.id, body, { 'Idempotency-Key': tryKey })
       if (res.status === 201) return res.data
       throw new Error('The scan could not be filed')
     } catch (e) {
       const wait = waits[attempt]
       if (e instanceof ApiError && e.code === 'file-not-ready' && wait !== undefined) {
         await pause(wait)
+        tryKey = newKey()
         continue
       }
       throw e
     }
   }
 }
+
+/** The categories a scan may be filed as (not after-visit-summary, which the server makes itself). */
+export const FILING_CATEGORIES = (Object.keys(CATEGORY_LABEL) as DocumentCategory[]).filter((c) => c !== 'after-visit-summary')
 
 /** What the screen says when filing failed. */
 export function fileProblem(e: unknown): string {

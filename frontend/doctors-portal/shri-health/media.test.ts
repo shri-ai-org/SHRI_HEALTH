@@ -8,7 +8,7 @@ const upload = vi.hoisted(() => ({ uploadFileFor: vi.fn() }))
 vi.mock('../../src/api/generated/endpoints/documents/documents', () => docs)
 vi.mock('../../src/features/patients/insurance/cardPhotos', () => upload)
 
-import { codeProblem, fileScan, findCoverSheet, loadPatientDocuments, makeCoverSheet, mediaTabOn, normalizeCode, printedCode, scanFileProblem, sheetProblem } from './media'
+import { codeProblem, FILING_CATEGORIES, fileWithSheet, findCoverSheet, keepsKey, loadPatientDocuments, makeCoverSheet, mediaTabOn, normalizeCode, printedCode, scanFileProblem, sheetProblem } from './media'
 
 const problem = (status: number, code: string) => new ApiError({ type: 'about:blank', title: code, status, code } as never, new Headers())
 
@@ -83,15 +83,23 @@ describe('cover sheet codes', () => {
 })
 
 describe('filing a scan', () => {
-  it('uploads as a document, then files it, trying again while the file is checked', async () => {
-    upload.uploadFileFor.mockResolvedValueOnce('f-scan')
+  it('files the uploaded scan, with a new key for each try after file-not-ready', async () => {
     docs.fileCoverSheetScan.mockRejectedValueOnce(problem(422, 'file-not-ready')).mockResolvedValueOnce({ status: 201, data: { id: 'd9', title: 'Outside labs' } })
-    const onStage = vi.fn()
-    const file = new File(['x'], 'scan.pdf', { type: 'application/pdf' })
-    const doc = await fileScan(SHEET, file, { title: 'Outside labs', documentDate: '' }, 'k2', { waits: [0], onStage })
+    const keys = ['k3']
+    const doc = await fileWithSheet(SHEET, 'f-scan', { title: 'Outside labs', documentDate: '', category: 'referral' }, 'k2', { waits: [0], newKey: () => keys.shift()! })
     expect(doc.id).toBe('d9')
-    expect(upload.uploadFileFor).toHaveBeenCalledWith('document', file, onStage)
-    expect(docs.fileCoverSheetScan).toHaveBeenCalledTimes(2)
-    expect(docs.fileCoverSheetScan).toHaveBeenLastCalledWith('cs1', { fileId: 'f-scan', title: 'Outside labs' }, { 'Idempotency-Key': 'k2' })
+    expect(docs.fileCoverSheetScan).toHaveBeenNthCalledWith(1, 'cs1', { fileId: 'f-scan', title: 'Outside labs', category: 'referral' }, { 'Idempotency-Key': 'k2' })
+    expect(docs.fileCoverSheetScan).toHaveBeenNthCalledWith(2, 'cs1', { fileId: 'f-scan', title: 'Outside labs', category: 'referral' }, { 'Idempotency-Key': 'k3' })
+  })
+
+  it('keeps the key only after a network error or 5xx', () => {
+    expect(keepsKey(problem(422, 'validation-failed'))).toBe(false)
+    expect(keepsKey(problem(409, 'conflict'))).toBe(false)
+    expect(keepsKey(problem(503, 'service-unavailable'))).toBe(true)
+    expect(keepsKey(new ApiError({ type: 'about:blank', title: 'x', status: 0, code: 'service-unavailable' } as never, new Headers(), true))).toBe(true)
+  })
+
+  it('never offers after-visit summary for a scan', () => {
+    expect(FILING_CATEGORIES).not.toContain('after-visit-summary')
   })
 })
