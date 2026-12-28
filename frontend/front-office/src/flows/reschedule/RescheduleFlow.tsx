@@ -39,7 +39,7 @@ import { formatTime } from '../../domain/time'
 
 /** One line for a booking's place: doctor · day date · time · mode. */
 function placeLine(place: BookingPlace, doctorName: string, today: string): string {
-  return `${doctorName} · ${dayWithDate(place.date, today)}${REAL_API ? ',' : ' ·'} ${formatTime(place.slot)}${place.mode === 'Teleconsult' ? ' · Teleconsult' : ''}`
+  return `${doctorName} · ${dayWithDate(place.date, today)}${REAL_API ? ',' : ' ·'} ${formatTime(place.slot)}${place.mode === 'Teleconsult' ? ' · Video visit' : ''}`
 }
 
 /**

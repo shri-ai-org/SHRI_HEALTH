@@ -352,7 +352,7 @@ function AppointmentFlow({ params, onClose, onBooked, followUpOfEncounterId, fol
 
   // ---------------------------------------------------------------- one page
   const timeSummary =
-    provider && date && slot ? `${provider.name} · ${relativeDayLabel(date, today)} ${formatTime(slot)}${consultMode === 'Teleconsult' ? ' · Teleconsult' : ''}` : undefined
+    provider && date && slot ? `${provider.name} · ${relativeDayLabel(date, today)} ${formatTime(slot)}${consultMode === 'Teleconsult' ? ' · Video visit' : ''}` : undefined
   const soonestId = suggestions.find((s) => s.bookable)?.provider.providerId ?? null
   const showPatientSearch = !patient || changingPatient
 
