@@ -31,6 +31,8 @@ import { TherapyPlanCard } from './TherapyPlanCard'
 import { hasUnsavedNote } from './VisitNote'
 import { procedureNoteOn } from '../../../shri-health/procedureNote'
 import { therapyPlanOn } from '../../../shri-health/therapyPlans'
+import { nurseCommOn } from '../../../shri-health/nurseCommunications'
+import { NurseInstructionsCard } from '../orders/NurseInstructionsCard'
 
 export function ConsultationLayout({ encounterId, access, visit }: { encounterId: string; access: WorkspaceAccess; visit: ReactNode }) {
   const ws = useVisitWorkspace(encounterId)
@@ -176,6 +178,8 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           {access.visit && <DiagnosesCard encounterId={encounterId} readOnly={state === 'done'} />}
           {access.visit && <PrescriptionsCard encounterId={encounterId} readOnly={state === 'done'} />}
           {access.visit && <OrdersCard patientId={ws.patient.id} encounterId={encounterId} readOnly={state === 'done'} />}
+          {/* #635 W3 on the visit page too, not only on the Orders screen (Vimal's audit, 8017699378; VITE_FEATURE_NURSE_COMMUNICATION). */}
+          {access.visit && nurseCommOn() && <NurseInstructionsCard patientId={ws.patient.id} encounterId={encounterId} />}
           {/* #635 W9: consent signed on screen, then the procedure note (MD and APP; VITE_FEATURE_PROCEDURE_NOTE). */}
           {procedureNoteOn() && access.finish && <ProcedureCard encounterId={encounterId} patientId={ws.patient.id} canAdd={state !== 'done'} />}
           {/* #635 W10: the patient's therapy plans; MD and APP add one to this visit (VITE_FEATURE_THERAPY_PLAN). */}
