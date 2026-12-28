@@ -109,6 +109,16 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
   async function onAction(action: VisitAction) {
     setNotice('')
     if (action === 'next') return inLiveCall() ? setNotice(CALL_OPEN) : navigate('/')
+    // The microphone never outlasts the consultation: Recording and Stop show only during it. Words
+    // already heard are not thrown away: the visit stays until Stop has drafted them.
+    if ((action === 'wrap-up' || action === 'sign') && (ambient === 'listening' || ambient === 'paused')) {
+      listen.stop()
+      if (heard.current) {
+        setAmbient('paused')
+        return setNotice(`The microphone is off. Press Stop to draft the note from what was heard, then ${action === 'sign' ? 'sign' : 'wrap up'}.`)
+      }
+      setAmbient('off')
+    }
     setBusy(true)
     if ((action === 'wrap-up' || action === 'sign') && !(await noteSaved())) {
       setBusy(false)
