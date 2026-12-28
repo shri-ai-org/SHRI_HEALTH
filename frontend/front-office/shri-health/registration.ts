@@ -468,34 +468,34 @@ export function basicInfoErrors(f: BasicInfo, today: string = todayIso()): Error
     middleName: name(f.middleName, false, '', 'Invalid middle name'),
     lastName: name(f.lastName, true, 'Last name required', 'Invalid last name'),
     // The date field gives yyyy-mm-dd for a real date, or what was typed while it is not one.
-    date: !f.date ? 'Date Required' : (dobProblem(f.date, today) ?? undefined),
-    phoneNo: !f.phoneNo.trim() ? 'Phoneno required' : isUsPhone(f.phoneNo) ? undefined : 'Invalid phoneno',
-    address: needed(f.address, 'Address required') ?? pattern(f.address, ADDRESS, 'Invalid Address', 100),
-    city: needed(f.city, 'City required') ?? pattern(f.city, CITY, 'Invalid City', 60),
+    date: !f.date ? 'Enter the date of birth.' : (dobProblem(f.date, today) ?? undefined),
+    phoneNo: !f.phoneNo.trim() ? 'Enter a phone number.' : isUsPhone(f.phoneNo) ? undefined : 'Enter a valid phone number.',
+    address: needed(f.address, 'Address required') ?? pattern(f.address, ADDRESS, 'Invalid address', 100),
+    city: needed(f.city, 'City required') ?? pattern(f.city, CITY, 'Invalid city', 60),
     state: needed(f.state, 'State required'),
     country: needed(f.country, 'Country required'),
-    zip: needed(f.zip, 'Zip required') ?? pattern(f.zip, ZIP, 'Invalid Zip'),
+    zip: needed(f.zip, 'ZIP code required') ?? pattern(f.zip, ZIP, 'Invalid ZIP code'),
     maritalStatus: undefined,
     gender: needed(f.gender, 'Gender required'),
-    email: pattern(f.email, EMAIL, 'Invalid Email', 254),
-    relationFirstname: name(f.relationFirstname, true, 'FirstName required', 'Invalid FirstName'),
-    relationLastname: name(f.relationLastname, true, 'LastName required', 'Invalid LastName'),
-    relationPhoneno: !f.relationPhoneno.trim() ? 'Phoneno required' : isUsPhone(f.relationPhoneno) ? undefined : 'Invalid phoneno',
+    email: pattern(f.email, EMAIL, 'Invalid email', 254),
+    relationFirstname: name(f.relationFirstname, true, 'First name required', 'Invalid first name'),
+    relationLastname: name(f.relationLastname, true, 'Last name required', 'Invalid last name'),
+    relationPhoneno: !f.relationPhoneno.trim() ? 'Enter a phone number.' : isUsPhone(f.relationPhoneno) ? undefined : 'Enter a valid phone number.',
     relation: needed(f.relation, 'Relation required'),
-    relationEmail: pattern(f.relationEmail, EMAIL, 'Invalid Email', 254),
+    relationEmail: pattern(f.relationEmail, EMAIL, 'Invalid email', 254),
   }
 }
 
 export function choicesErrors(f: ChoicesForm, homeFacilityRequired = false): Errors<ChoicesForm> {
   return {
     homeFacility: homeFacilityRequired && !f.homeFacility ? 'Select Home Facility' : undefined,
-    planName: f.planName.trim().length > 200 ? 'Invalid Plan Name' : undefined,
-    policyNumber: f.policyNumber.trim().length > 200 ? 'Invalid Policy Number' : undefined,
-    groupNumber: f.groupNumber.trim().length > 80 ? 'Invalid Group Number' : undefined,
-    City: pattern(f.City, CITY, 'Invalid City', 60),
-    Zip: pattern(f.Zip, ZIP, 'Invalid Zip'),
-    newInsuranceCompany: f.newInsuranceCompany.trim().length > 200 ? 'Invalid InsuranceCompany Name' : undefined,
-    newInsuranceCity: pattern(f.newInsuranceCity, CITY, 'Invalid Insurance City', 60),
+    planName: f.planName.trim().length > 200 ? 'Invalid plan name' : undefined,
+    policyNumber: f.policyNumber.trim().length > 200 ? 'Invalid policy number' : undefined,
+    groupNumber: f.groupNumber.trim().length > 80 ? 'Invalid group number' : undefined,
+    City: pattern(f.City, CITY, 'Invalid city', 60),
+    Zip: pattern(f.Zip, ZIP, 'Invalid ZIP code'),
+    newInsuranceCompany: f.newInsuranceCompany.trim().length > 200 ? 'Invalid insurance company name' : undefined,
+    newInsuranceCity: pattern(f.newInsuranceCity, CITY, 'Invalid insurance city', 60),
     newInsuranceZip: pattern(f.newInsuranceZip, ZIP, 'Invalid Insurance ZIP'),
     newInsurancePlanName: f.newInsurancePlanName.trim().length > 200 ? 'Invalid Insurance Plan Name' : undefined,
     newInsurancePolicyNumber: f.newInsurancePolicyNumber.trim().length > 200 ? 'Invalid Insurance Policy Number' : undefined,
@@ -505,11 +505,11 @@ export function choicesErrors(f: ChoicesForm, homeFacilityRequired = false): Err
 
 export function addInfoErrors(f: AddInfo): Errors<AddInfo> {
   return {
-    City: pattern(f.City, CITY, 'Invalid City', 60),
-    Zip: pattern(f.Zip, ZIP, 'Invalid Zip'),
+    City: pattern(f.City, CITY, 'Invalid city', 60),
+    Zip: pattern(f.Zip, ZIP, 'Invalid ZIP code'),
     newPharmacyName: f.newPharmacyName.trim().length > 200 ? 'Invalid Pharmacy Name' : undefined,
-    newPharmacyCity: pattern(f.newPharmacyCity, CITY, 'Invalid City', 60),
-    newPharmacyZip: pattern(f.newPharmacyZip, ZIP, 'Invalid Zip'),
+    newPharmacyCity: pattern(f.newPharmacyCity, CITY, 'Invalid city', 60),
+    newPharmacyZip: pattern(f.newPharmacyZip, ZIP, 'Invalid ZIP code'),
   }
 }
 
@@ -530,6 +530,9 @@ export function hasErrors(errors: Record<string, string | undefined>): boolean {
  * `overrideReason`: the desk registers despite a `409 possible-duplicate`, with its reason (recorded).
  * `consents`: sent only when the consent checkbox is ticked.
  */
+
+/** The registration form's gender choice as the contract's AdministrativeGender (male, female, other, unknown). */
+const GENDER_CODE: Record<string, 'male' | 'female' | 'other' | 'unknown' | undefined> = { Male: 'male', Female: 'female', Other: 'other', Unknown: 'unknown' }
 export function toPatientCreate(form: RegistrationForm, overrideReason?: string, consents: ConsentCreate[] = []): PatientCreate {
   const b = form.basicInfo
   const c = form.choicesForm
@@ -537,7 +540,7 @@ export function toPatientCreate(form: RegistrationForm, overrideReason?: string,
   return {
     name: { given, family: b.lastName.trim() },
     birthDate: b.date,
-    gender: b.gender === 'Male' ? 'male' : b.gender === 'Female' ? 'female' : undefined,
+    gender: GENDER_CODE[b.gender],
     maritalStatus: MARITAL_CODE[b.maritalStatus],
     ...(c.Language ? { preferredLanguage: c.Language } : {}),
     // The Provider select: the patient's primary provider (#225; FHIR Patient.generalPractitioner).

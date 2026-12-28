@@ -49,7 +49,7 @@ describe('the helpers', () => {
     expect(dobText('1990-04-12')).toBe('04/12/1990')
   })
   it('the registration check says what is wrong: missing, not a real date, or in the future', () => {
-    expect(dateError('')).toBe('Date Required')
+    expect(dateError('')).toBe('Enter the date of birth.')
     expect(dateError('02/30/1990')).toBe('Enter a real date, such as 04/15/2020.')
     expect(dateError('04/15/1899')).toBe('Enter a year from 1900 on.')
     expect(dateError('04/15/')).toBe('Enter the date of birth as MM/DD/YYYY.')

@@ -44,6 +44,14 @@ describe('consents at registration', () => {
     expect(body.consents?.some((consent) => 'grantorRelatedPersonId' in consent)).toBe(false)
   })
 
+  it('sends every gender the contract allows (live test 28 Dec: only Male and Female were offered)', () => {
+    for (const [choice, code] of [['Male', 'male'], ['Female', 'female'], ['Other', 'other'], ['Unknown', 'unknown']] as const) {
+      const f = form(false)
+      f.basicInfo.gender = choice
+      expect(toPatientCreate(f).gender).toBe(code)
+    }
+  })
+
   it('sends no consents when the box is not ticked', () => {
     expect(toPatientCreate(form(false), undefined, toConsents(REQUIRED, '2026-11-18T17:00:00.000Z'))).not.toHaveProperty('consents')
   })
