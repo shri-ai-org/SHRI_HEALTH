@@ -125,7 +125,7 @@ export function DoctorDirectoryPage() {
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search doctor, speciality or department"
+              placeholder="Search doctor, specialty or department"
               aria-label="Search doctors"
               className="min-h-11 w-full min-w-0 bg-transparent text-sm text-ink outline-none placeholder:text-ink-subtle"
             />
@@ -187,7 +187,7 @@ export function DoctorDirectoryPage() {
                   key={d.date}
                   type="button"
                   aria-pressed={active}
-                  aria-label={`${label === 'Tomorrow' ? 'Tomorrow' : label}, ${d.open} open times`}
+                  aria-label={`${label}, ${d.open} open times`}
                   onClick={() => setDayChoice(d.date)}
                   className={cn(
                     'focus-ring tap-reach inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition-colors',

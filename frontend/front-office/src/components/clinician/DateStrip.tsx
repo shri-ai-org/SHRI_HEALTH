@@ -48,7 +48,7 @@ export function DateStrip({
             onClick={() => onSelect(day.date)}
             style={!isSelected && selectable ? open.style : undefined}
             className={cn(
-              'focus-ring flex w-[4.25rem] shrink-0 snap-start flex-col items-center gap-0.5 rounded-xl border px-1 py-2 transition-all duration-200',
+              'focus-ring flex min-w-[4.25rem] shrink-0 snap-start flex-col items-center gap-0.5 rounded-xl border px-2 py-2 transition-all duration-200',
               isSelected
                 ? 'border-transparent bg-[image:var(--gradient-primary)] text-on-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_6px_16px_-6px_rgba(37,99,235,0.6)]'
                 : selectable
