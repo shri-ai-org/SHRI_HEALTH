@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ClipboardEvent, type ComponentPropsWithoutRef } from 'react'
-import { editPhone, formatPhoneDigits, phoneDigits } from '../../../../src/lib/usInputFormat'
+import { editPhone, formatPhoneDigits, isForeignPhone, phoneDigits } from '../../../../src/lib/usInputFormat'
 
 /** The one mobile-number field. Shows (617) 555-0188 while it is typed (Vimal, 28 Dec): digits
  *  only, at most 10, a leading 1 or +1 dropped, and backspace goes over the brackets and the space.
@@ -33,7 +33,7 @@ export function MobileInput({
     const { selectionStart: start, selectionEnd: end } = event.currentTarget
     const pasted = event.clipboardData.getData('text')
     // A whole number replaces what is there; a few digits go in at the cursor.
-    if (phoneDigits(pasted).length === 10) return apply(editPhone('', pasted, pasted.length))
+    if (phoneDigits(pasted).length === 10 || isForeignPhone(pasted)) return apply(editPhone('', pasted, pasted.length))
     const from = start ?? text.length
     apply(editPhone('', text.slice(0, from) + pasted + text.slice(end ?? from), from + pasted.length))
   }
