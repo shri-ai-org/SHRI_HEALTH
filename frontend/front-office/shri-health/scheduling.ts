@@ -123,7 +123,9 @@ function fromProvider(p: BookableProvider, types: BookableAppointmentType[], slo
 function fromAppointment(a: AppointmentSummary | ApiAppointment, existing: Appointment | undefined): Appointment {
   const { date, slot } = facilityTime(a.startAt)
   const provider = getState().providers.find((p) => p.providerId === a.provider.id)
-  const tele = bookableTypes.find((t) => t.id === a.appointmentType.id)?.telehealth ?? false
+  // The appointment's own type says whether it is a video visit (D134); the bookable list is only a
+  // fallback, since it is not loaded on every screen (Vimal's audit, 8017699378: video follow-ups read "In person").
+  const tele = a.appointmentType.telehealth ?? bookableTypes.find((t) => t.id === a.appointmentType.id)?.telehealth ?? false
   const cancellation = 'cancellation' in a ? a.cancellation : undefined
   return {
     appointmentId: a.id,
