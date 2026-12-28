@@ -7,6 +7,7 @@ import { axeViolations } from '../../../test/axe'
 import { PortalApiContext, type PortalApi } from '../api/portalApi'
 import { ClinicZone } from '../clinicZone'
 import { pathEnabled } from '../features'
+import { welcomeLine } from './HomePage'
 import { PortalRouter } from '../router'
 import { MessageThreadPage, MessageThreadsPage, NewMessagePage } from './MessageThreadPages'
 
@@ -145,5 +146,8 @@ describe('Messages with the real API', () => {
     expect(pathEnabled('/messages', true, false, false)).toBe(false)
     expect(pathEnabled('/messages', true, false, true)).toBe(true)
     expect(pathEnabled('/messages/:threadId', true, false, true)).toBe(true)
+    // The home page's welcome line promises messages only when Messages is there (Vimal's audit).
+    expect(welcomeLine(false)).toBe('Your health and appointments in one place.')
+    expect(welcomeLine(true)).toBe('Your health, appointments and messages in one place.')
   })
 })
