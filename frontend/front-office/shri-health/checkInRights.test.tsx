@@ -93,4 +93,21 @@ describe('check-in and insurance (D15)', () => {
     expect(second![2]).toEqual({ selfPay: true })
     expect(second![1]).not.toBe(first![1])
   })
+
+  // Vimal (review of c2a96ec9): the server replays a stored 422 for the same key, so Cancel, add insurance, Check in needs a new key.
+  it('uses a new key for Check in after the desk cancels the self-pay question', async () => {
+    session.roles = ['FD']
+    server.checkInOnServer.mockClear()
+    server.checkInOnServer.mockRejectedValueOnce(new Error('no insurance'))
+    show(booked)
+    fireEvent.click(screen.getByRole('button', { name: /Check in/ }))
+    expect(await screen.findByText(/no active insurance on file/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByText(/no active insurance on file/)).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: /Check in/ }))
+    await waitFor(() => expect(server.checkInOnServer).toHaveBeenCalledTimes(2))
+    const [first, second] = server.checkInOnServer.mock.calls
+    expect(second![2]).toEqual({ selfPay: false })
+    expect(second![1]).not.toBe(first![1])
+  })
 })

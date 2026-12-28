@@ -57,6 +57,8 @@ export function CheckInToggle({
       notify(done, { detail })
     } catch (err) {
       if (needsSelfPayChoice(err)) {
+        // The server replays a stored 422 for the same key, so a retry after adding insurance needs a new one.
+        checkInKey.current = null
         setAskSelfPay(true)
         return
       }
