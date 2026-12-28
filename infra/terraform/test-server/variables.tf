@@ -64,7 +64,24 @@ variable "subnet_id" {
 }
 
 variable "enable_video" {
-  description = "Open the video-visit ports (D134, W1): Jitsi's media port and our own TURN server. Off by default."
+  description = "Open the video-visit ports (D134, W1): Jitsi's media port. Off by default."
   type        = bool
   default     = false
+}
+
+variable "enable_turn" {
+  description = "With enable_video, also open our own TURN server's ports (3478 and coturn's relay range). Off by default: TURN stays off until the team turns it on."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_turn || var.enable_video
+    error_message = "enable_turn needs enable_video."
+  }
+}
+
+variable "jitsi_behind_nginx" {
+  description = "Jitsi's web client is served by the host's Nginx on 443 (meet.shri-ai.org). Set false only where it isn't, to open 8443/tcp with enable_video."
+  type        = bool
+  default     = true
 }
