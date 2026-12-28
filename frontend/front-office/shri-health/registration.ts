@@ -34,7 +34,7 @@ import {
   listPayers as apiListPayers,
 } from '../../src/api/generated/endpoints/practice-setup/practice-setup'
 import { listBookableFacilities as apiListBookableFacilities, listBookableProviders as apiListBookableProviders } from '../../src/api/generated/endpoints/scheduling/scheduling'
-import { dobProblem } from '../../src/lib/usInputFormat'
+import { dobProblem, formatPhoneDigits, phoneDigits, phoneE164 } from '../../src/lib/usInputFormat'
 import type {
   CodedValue,
   ConsentCreate,
@@ -413,29 +413,26 @@ const ZIP = /^\d{5}(?:-\d{4})?$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const NOTES = /^(?!.*\s\s)[\w\d!@#$%^&*(),.?":{}|<>_-][\w\s\d!@#$%^&*(),.?":{}|<>_-]*[\w\d!@#$%^&*(),.?":{}|<>_-]$/
 
-/** The 10 digits of a U.S. number as typed ("(617) 555-0123", "617.555.0123", "+1 617…"). */
+// One phone rule for every app (src/lib/usInputFormat): a foreign number is kept whole, never cut to 10 digits (Vimal, review of #875).
+
+/** The digits a phone field keeps: a U.S. number's 10 national digits, or a foreign number with its +. */
 export function usPhoneDigits(input: string): string {
-  const digits = input.replace(/\D/g, '')
-  return (digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits).slice(0, 10)
+  return phoneDigits(input)
 }
 
-/** Shown as (617) 555-0123, built up while typing. */
+/** Shown as (617) 555-0123, built up while typing; a foreign number as kept. */
 export function formatUsPhone(input: string): string {
-  const d = usPhoneDigits(input)
-  if (d.length === 0) return ''
-  if (d.length < 4) return `(${d}`
-  if (d.length < 7) return `(${d.slice(0, 3)}) ${d.slice(3)}`
-  return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`
+  return formatPhoneDigits(input)
 }
 
-/** A North American number: area code and exchange each start 2–9. */
+/** A real U.S. number or a complete international number. */
 export function isUsPhone(input: string): boolean {
-  return /^[2-9]\d{2}[2-9]\d{6}$/.test(usPhoneDigits(input))
+  return phoneE164(input) !== null
 }
 
-/** Sent as E.164 (+1…). */
+/** Sent as E.164: +1 and the 10 digits, or the foreign number as typed. */
 export function toE164(input: string): string {
-  return `+1${usPhoneDigits(input)}`
+  return phoneE164(input) ?? `+1${phoneDigits(input)}`
 }
 
 /** Today in the browser's zone, as yyyy-mm-dd (the date input's own form). */
