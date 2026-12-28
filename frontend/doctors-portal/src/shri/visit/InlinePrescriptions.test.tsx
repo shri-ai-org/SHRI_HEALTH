@@ -30,11 +30,11 @@ const state = {
 }
 vi.mock('../../../shri-health/clinical', () => ({ useClinical: (sel: (s: unknown) => unknown) => sel(state) }))
 
-function at() {
+function at(readOnly = false) {
   render(
     <MemoryRouter initialEntries={['/visit']}>
       <Routes>
-        <Route path="/visit" element={<PrescriptionsCard encounterId="e1" />} />
+        <Route path="/visit" element={<PrescriptionsCard encounterId="e1" readOnly={readOnly} />} />
         <Route path="/encounter/:id/rx" element={<p>Prescription screen</p>} />
       </Routes>
     </MemoryRouter>,
@@ -107,6 +107,16 @@ describe('Inline prescriptions card (#635 Stage 2, Tue 29 cut)', () => {
     roles = ['MA']
     at()
     expect(await screen.findByText('Only an MD or APP can change prescriptions.')).toBeTruthy()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Accept/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open prescriptions' })).toBeTruthy()
+  })
+
+  it('lists a signed visit’s prescriptions read only: no adding, no chips, one click to the screen', async () => {
+    listAmbientSuggestions.mockResolvedValue({ status: 200, data: { items: [chip] } })
+    at(true)
+    expect((await screen.findAllByText(/Amlodipine 5 mg tablet/)).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('searchbox', { name: 'Add a drug' })).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByRole('button', { name: /^Accept/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'Open prescriptions' })).toBeTruthy()

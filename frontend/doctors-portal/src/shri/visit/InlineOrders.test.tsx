@@ -28,11 +28,11 @@ vi.mock('../../../shri-health/opd', async (orig) => ({ ...(await orig<object>())
 
 const draft = (id: string, display: string) => ({ id, status: 'draft', display, priority: 'routine' })
 
-function at() {
+function at(readOnly = false) {
   render(
     <MemoryRouter initialEntries={['/visit']}>
       <Routes>
-        <Route path="/visit" element={<OrdersCard patientId="pa1" encounterId="e1" />} />
+        <Route path="/visit" element={<OrdersCard patientId="pa1" encounterId="e1" readOnly={readOnly} />} />
         <Route path="/encounter/:id/orders" element={<p>Orders screen</p>} />
       </Routes>
     </MemoryRouter>,
@@ -92,6 +92,15 @@ describe('Inline orders card (#635 Stage 2, Tue 29 cut)', () => {
     expect(await screen.findByText('Lipid panel')).toBeTruthy()
     expect(screen.queryByRole('searchbox')).toBeNull()
     expect(screen.queryByRole('button', { name: /^Accept/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open orders' })).toBeTruthy()
+  })
+
+  it('lists a signed visit’s orders read only, even with orders:create', async () => {
+    listOrders.mockResolvedValue({ status: 200, data: { items: [draft('o1', 'Lipid panel')] } })
+    at(true)
+    expect(await screen.findByText('Lipid panel')).toBeTruthy()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign and send orders' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Open orders' })).toBeTruthy()
   })
 })
