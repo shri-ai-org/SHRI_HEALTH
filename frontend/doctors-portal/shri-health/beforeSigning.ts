@@ -30,9 +30,12 @@ export interface BeforeSigningItem {
   recordId?: string
 }
 
+/** Each missing consent has its own chip, so the chip says which one (the server names it). */
+const consentLabel = (message: string) => message.replace(/^Required consent not recorded: /, 'Consent not on file: ').replace(/\.$/, '')
+
 export function beforeSigning(checklist: WrapUpChecklist): { items: BeforeSigningItem[]; canSign: boolean } {
   const items = checklist.items
-    .map((it, i) => ({ key: `${it.kind}:${it.recordId ?? i}`, label: ITEM[it.kind]?.label ?? it.message, message: it.message, blocking: it.blocking, card: ITEM[it.kind]?.card ?? 'note', ...(it.recordId ? { recordId: it.recordId } : {}) }))
+    .map((it, i) => ({ key: `${it.kind}:${it.recordId ?? i}`, label: it.kind === 'consent-missing' ? consentLabel(it.message) : (ITEM[it.kind]?.label ?? it.message), message: it.message, blocking: it.blocking, card: ITEM[it.kind]?.card ?? 'note', ...(it.recordId ? { recordId: it.recordId } : {}) }))
     .sort((a, b) => Number(b.blocking) - Number(a.blocking))
   return { items, canSign: checklist.canSignAndFinish && !items.some((x) => x.blocking) }
 }

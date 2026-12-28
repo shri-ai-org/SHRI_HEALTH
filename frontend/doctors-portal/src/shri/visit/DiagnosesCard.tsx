@@ -17,7 +17,7 @@ import { IcdPicker } from '../ui/IcdPicker'
 import { VoiceField } from '../ui/VoiceField'
 import { Icon, Pill } from '../ui/primitives'
 
-function Diagnoses({ encounterId }: { encounterId: string }) {
+function Diagnoses({ encounterId, readOnly }: { encounterId: string; readOnly: boolean }) {
   const problems = useProblemsFor(encounterId)
   const addProblem = useClinical((s) => s.addProblem)
   const removeProblem = useClinical((s) => s.removeProblem)
@@ -43,21 +43,21 @@ function Diagnoses({ encounterId }: { encounterId: string }) {
   return (
     <>
       {problems.length === 0 ? (
-        <p className="text-[13px] text-sh-text-2">No diagnosis yet. Search ICD-10 to add one.</p>
+        <p className="text-[13px] text-sh-text-2">{readOnly ? 'No diagnosis was recorded for this visit.' : 'No diagnosis yet. Search ICD-10 to add one.'}</p>
       ) : (
         <ul aria-label="Diagnoses" className="flex flex-wrap gap-[6px]">
           {problems.map((p) => (
-            <li key={p.id} className="inline-flex items-center gap-[4px] rounded-full bg-sh-inner py-[2px] pr-[2px] pl-[10px] text-[13px]">
+            <li key={p.id} className={`inline-flex items-center gap-[4px] bg-sh-inner pl-[10px] text-[13px] ${readOnly ? 'min-h-[32px] rounded-[16px] py-[6px] pr-[10px]' : 'rounded-full py-[2px] pr-[2px]'}`}>
               <span className="font-medium tabular-nums">{p.icd10}</span>
               <span>{p.label}</span>
-              <button type="button" aria-label={`Remove ${p.label}`} className="grid size-[28px] place-items-center rounded-full text-sh-text-2 hover:bg-sh-hover max-[1023px]:size-[44px]" onClick={() => setRemoving({ id: p.id, label: p.label, reason: '', tried: false })}>
+              {!readOnly && <button type="button" aria-label={`Remove ${p.label}`} className="grid size-[28px] place-items-center rounded-full text-sh-text-2 hover:bg-sh-hover max-[1023px]:size-[44px]" onClick={() => setRemoving({ id: p.id, label: p.label, reason: '', tried: false })}>
                 <Icon icon={X} size={14} />
-              </button>
+              </button>}
             </li>
           ))}
         </ul>
       )}
-      {removing && (
+      {!readOnly && removing && (
         <div className="mt-[10px] flex flex-wrap items-end gap-[8px] rounded-[14px] bg-sh-inner p-[10px]">
           <span className="flex min-w-[220px] flex-1 flex-col gap-[4px] text-[13px]">
             {/* D126: every free-text field has the dictation mic, as the Problems screen's reason does. */}
@@ -86,15 +86,16 @@ function Diagnoses({ encounterId }: { encounterId: string }) {
           <Pill variant="primary" size="md" className="max-[1023px]:min-h-[44px]" disabled={busy} onClick={() => void remove()}>Remove</Pill>
         </div>
       )}
-      <div className="mt-[10px]">
+      {!readOnly && <div className="mt-[10px]">
         <IcdPicker id={`${encounterId}-dx-search`} onPick={(o) => add({ label: o.label, icd10: o.code })} selected={problems.map((p) => p.icd10)} className="max-w-[440px]" />
-      </div>
+      </div>}
       {notice && <p role="status" className="mt-[8px] text-[13px] text-sh-text-2">{notice}</p>}
     </>
   )
 }
 
-export function DiagnosesCard({ encounterId }: { encounterId: string }) {
+/** `readOnly` once the visit is signed (done): the list only, no remove or ICD-10 search (Vimal's audit, 8017699378). */
+export function DiagnosesCard({ encounterId, readOnly = false }: { encounterId: string; readOnly?: boolean }) {
   return (
     <section id={cardId('diagnoses')} tabIndex={-1} aria-labelledby="diagnoses-title" className="rounded-[20px] bg-sh-card p-[16px] text-sh-text outline-none">
       <div className="mb-[10px] flex items-center gap-[10px]">
@@ -103,7 +104,7 @@ export function DiagnosesCard({ encounterId }: { encounterId: string }) {
       </div>
       <ReadFailed encounterId={encounterId}>
         <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading the diagnoses…</p>}>
-          <Diagnoses encounterId={encounterId} />
+          <Diagnoses encounterId={encounterId} readOnly={readOnly} />
         </Suspense>
       </ReadFailed>
     </section>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { acceptErrors, initialForm, preRegistrationOn, toAccept, usDate } from './preRegistration'
+import { acceptErrors, initialForm, preRegistrationOn, rejectErrors, toAccept, toReject, usDate } from './preRegistration'
 
 describe('pre-registration accept (#748, D138)', () => {
   it('is on only when the build sets VITE_FEATURE_PRE_REGISTRATION=on', () => {
@@ -35,5 +35,17 @@ describe('pre-registration accept (#748, D138)', () => {
   it('shows dates of birth as U.S. dates', () => {
     expect(usDate('2020-04-15')).toBe('04/15/2020')
     expect(usDate(undefined)).toBe('—')
+  })
+})
+
+describe('pre-registration reject (D96)', () => {
+  it('needs a reason, and detail only for Other', () => {
+    expect(rejectErrors({ reasonCode: '', reasonText: '' })).toHaveProperty('reasonCode')
+    expect(rejectErrors({ reasonCode: 'spam', reasonText: '' })).toEqual({})
+    expect(rejectErrors({ reasonCode: 'other', reasonText: ' ' })).toHaveProperty('reasonText')
+  })
+  it('sends the detail only when there is some', () => {
+    expect(toReject({ reasonCode: 'duplicate', reasonText: '  ' })).toEqual({ reasonCode: 'duplicate' })
+    expect(toReject({ reasonCode: 'other', reasonText: ' Test ' })).toEqual({ reasonCode: 'other', reasonText: 'Test' })
   })
 })

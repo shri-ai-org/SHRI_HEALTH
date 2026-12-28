@@ -68,6 +68,8 @@ import { ApiDicomStudy } from './viewer/ApiDicomStudy'
 import { ApiImageStudy } from './viewer/ApiImageStudy'
 import { SeriesStrip } from './viewer/SeriesStrip'
 import { StudyPanel } from './viewer/StudyPanel'
+import { scanAiOn } from '../../../shri-health/scanAi'
+import { ScanAiPage } from './ScanAiPage'
 import { Workstation } from './viewer/Workstation'
 
 // SHRI_HEALTH: a real-API build carries no imported scan or its dataset's credit (vite.config.ts, D12, D75).
@@ -82,6 +84,8 @@ export function StudyViewerPage() {
   // SHRI_HEALTH: with ?dicom=1, a DICOM study on the chart in the image viewer (D132), opened from the
   // Imaging reports tab and the visit's side panel; the id is then the imaging study's.
   if (REAL_API && params.get('dicom') === '1') return <ApiDicomStudy patientId={params.get('patient') ?? ''} imagingStudyId={id ?? ''} />
+  // SHRI_HEALTH: "?ai=1" is the AI analysis of one scan of the chart (the id is the imaging study's).
+  if (REAL_API && scanAiOn() && params.get('ai') === '1') return <ScanAiPage patientId={params.get('patient') ?? ''} imagingStudyId={id ?? ''} />
   if (REAL_API) return <ApiImageStudy patientId={params.get('patient') ?? ''} reportId={id ?? ''} />
   const record = maybeImagingStudy(id ?? '')
   const series = record ? ncctFor(record) : undefined

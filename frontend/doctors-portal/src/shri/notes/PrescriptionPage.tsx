@@ -593,7 +593,7 @@ function Prescription({ enc }: { enc: Encounter }) {
             heading: `${i + 1}. ${l.drug}`,
             body: [
               [
-                l.dose,
+                l.dose !== '—' && l.dose,
                 l.routeFrequency,
                 `${l.durationDays} days`,
                 l.prn && l.maxDaily.trim() && `at most ${l.maxDaily.trim()} in 24 hours`,
@@ -630,7 +630,7 @@ function RxLineCard({
   line,
   encounterId,
   weightKg,
-  locked,
+  locked: recordLocked,
   diagnoses,
   onEdit,
   onRemove,
@@ -651,6 +651,11 @@ function RxLineCard({
   const touchpointId = `${encounterId}:dose:${line.id}`
   const blockedNow = line.stop !== undefined && line.override === undefined
   const server = useClinical((s) => s.rxServer[line.id])
+  // A line the server has signed is read only, even while other lines on the visit are drafts (Vimal's audit, 8017699378).
+  const signed = REAL_API && Boolean(server?.signed)
+  const locked = recordLocked || signed
+  // A signed sig this screen didn't write has no separate dose: its directions (below) say it all.
+  const sigOnly = signed && line.dose === '—' && Boolean(line.instructions)
   const weight = weightKg !== undefined ? `${weightKg} kg` : 'no weight recorded'
   const routeOptions = [...new Set([line.proposedRouteFrequency, ...ROUTE_FREQUENCIES])]
   const adjustment = line.doseAdjustment
@@ -668,6 +673,11 @@ function RxLineCard({
           <p className="flex flex-wrap items-center gap-[8px] text-[15px] font-semibold text-sh-text">
             <Icon icon={PillIcon} size={15} className="text-sh-text-3" />
             {line.drug}
+            {signed && (
+              <PillTag tone="norm" size="xs" className="font-semibold">
+                Signed
+              </PillTag>
+            )}
             {blockedNow && (
               <PillTag tone="crit" size="xs" icon={OctagonAlert} className="font-semibold">
                 Blocked
@@ -702,7 +712,7 @@ function RxLineCard({
       <Hairline className="my-[12px]" />
 
       <div className="flex flex-col gap-[12px]">
-        <Field
+        {!sigOnly && <Field
           label="Dose"
           htmlFor={`${base}:dose`}
           required
@@ -744,10 +754,10 @@ function RxLineCard({
           }
         >
           <TextInput id={`${base}:dose`} value={line.dose} disabled={locked} onChange={(e) => onEdit({ dose: e.target.value })} />
-        </Field>
+        </Field>}
 
         <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2">
-          <Field label="Route & frequency" htmlFor={`${base}:route`} required>
+          {!sigOnly && <Field label="Route & frequency" htmlFor={`${base}:route`} required>
             <Select id={`${base}:route`} value={line.routeFrequency} disabled={locked} onChange={(e) => onEdit({ routeFrequency: e.target.value })}>
               {routeOptions.map((o) => (
                 <option key={o} value={o}>
@@ -755,10 +765,12 @@ function RxLineCard({
                 </option>
               ))}
             </Select>
-          </Field>
+          </Field>}
           <Field label="Duration" htmlFor={`${base}:duration`} required>
             <Select id={`${base}:duration`} value={String(line.durationDays)} disabled={locked} onChange={(e) => onEdit({ durationDays: Number(e.target.value) })}>
               {!(line.durationDays > 0) && <option value="0">Not stated</option>}
+              {/* A days supply the list doesn't offer (60 from the server, say) is shown as it is, not as the first option. */}
+              {line.durationDays > 0 && !DURATIONS.includes(line.durationDays) && <option value={line.durationDays}>{line.durationDays} days</option>}
               {DURATIONS.map((d) => (
                 <option key={d} value={d}>
                   {d} days

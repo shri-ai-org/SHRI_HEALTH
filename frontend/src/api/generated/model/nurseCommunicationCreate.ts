@@ -15,7 +15,7 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type { Id } from './id';
-import type { InboxAssigneeInput } from './inboxAssigneeInput';
+import type { NurseCommunicationAssigneeInput } from './nurseCommunicationAssigneeInput';
 import type { OrderPriority } from './orderPriority';
 import type { Timestamp } from './timestamp';
 
@@ -36,7 +36,7 @@ export interface NurseCommunicationCreate {
   /** Default `routine`; `stat` sorts first. */
   priority?: OrderPriority;
   /** The RN or MA role, or one user who may complete it at the visit's facility. */
-  assignee: InboxAssigneeInput;
+  assignee: NurseCommunicationAssigneeInput;
   /** When it is due. */
   dueAt?: Timestamp;
 }

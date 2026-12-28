@@ -188,6 +188,27 @@ export function activeWarnings(warnings: FlowsheetWarning[]): FlowsheetWarning[]
   return warnings.filter((w) => !w.acknowledgedAt && !w.withdrawnAt)
 }
 
+/**
+ * A warning's headline and detail, worked out from the two totals it carries rather than from its rule name,
+ * so the words always match the numbers. NIHSS: lower is better; GCS: higher is better.
+ */
+export function warningWording(
+  w: Pick<FlowsheetWarning, 'flowsheet' | 'best' | 'latest'>,
+  time: (iso: string) => string,
+): { headline: string; detail: string } {
+  const nihss = w.flowsheet === 'nihss'
+  const name = nihss ? 'NIHSS' : 'GCS'
+  const diff = w.latest.total - w.best.total
+  const points = (n: number) => `${n} ${n === 1 ? 'point' : 'points'}`
+  const worse = nihss ? diff > 0 : diff < 0
+  const headline =
+    diff === 0
+      ? `${name} unchanged from the visit’s best`
+      : `${name} ${worse ? 'worse' : 'better'}: ${diff > 0 ? 'up' : 'down'} ${points(Math.abs(diff))} from the visit’s best`
+  const detail = `Best so far ${w.best.total} (${nihss ? 'lowest' : 'highest'}) at ${time(w.best.effectiveAt)} · now ${w.latest.total} at ${time(w.latest.effectiveAt)}`
+  return { headline, detail }
+}
+
 /** One Idempotency-Key per entry version, so a retry of the same Verify sends exactly the same request. */
 const verifyKeys = new Map<string, string>()
 
