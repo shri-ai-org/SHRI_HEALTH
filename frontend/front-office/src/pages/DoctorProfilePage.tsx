@@ -126,7 +126,7 @@ export function DoctorProfilePage() {
 
                 <dl className="space-y-2 border-t border-border-soft pt-3 text-sm">
                   <Row label="Department" value={provider.department} />
-                  <Row label="Speciality" value={provider.specialty} />
+                  <Row label="Specialty" value={provider.specialty} />
                   <Row label="Registration no." value={provider.registrationNumber} />
                   <Row label="Experience" value={REAL_API && !provider.experienceYears ? '—' : `${provider.experienceYears} yrs`} />
                   <Row label="Consultation" value={provider.consultationType} />

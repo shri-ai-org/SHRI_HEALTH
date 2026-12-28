@@ -260,7 +260,7 @@ export function RegisterDoctorPage() {
                     ))}
                   </select>
                 </Field>
-                <Field label="Speciality" required>
+                <Field label="Specialty" required>
                   <input
                     value={form.specialty}
                     onChange={(e) => update('specialty', e.target.value)}
@@ -432,7 +432,7 @@ export function RegisterDoctorPage() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-ink">{form.name || 'New doctor'}</p>
                     <p className="truncate text-xs text-ink-muted">
-                      {form.department || 'Department'} · {form.specialty || 'Speciality'}
+                      {form.department || 'Department'} · {form.specialty || 'Specialty'}
                     </p>
                   </div>
                 </div>

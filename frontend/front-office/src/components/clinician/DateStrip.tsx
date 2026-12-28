@@ -33,9 +33,9 @@ export function DateStrip({
         const selectable = day.state === 'open'
         const isSelected = day.date === selected
         const date = calendarDate(day.date)
-        const top = day.date === today ? 'Today' : day.date === tomorrow ? 'Tmrw' : WEEKDAY[date.getDay()]
+        const top = day.date === today ? 'Today' : day.date === tomorrow ? 'Tomorrow' : WEEKDAY[date.getDay()]
         const bottom = day.state === 'open' ? `${day.open} open` : day.state === 'full' ? 'Full' : day.state === 'leave' ? 'Leave' : 'Off'
-        const spoken = `${day.date === today ? 'Today, ' : day.date === tomorrow ? 'Tomorrow, ' : ''}${WEEKDAY[date.getDay()]} ${date.getDate()} ${MONTH[date.getMonth()]} — ${
+        const spoken = `${day.date === today ? 'Today, ' : day.date === tomorrow ? 'Tomorrow, ' : ''}${WEEKDAY[date.getDay()]} ${MONTH[date.getMonth()]} ${date.getDate()} — ${
           day.state === 'open' ? `${day.open} available ${day.open === 1 ? 'slot' : 'slots'}` : day.state === 'full' ? 'fully booked' : day.state === 'leave' ? 'doctor on leave' : 'not working'
         }`
         return (
