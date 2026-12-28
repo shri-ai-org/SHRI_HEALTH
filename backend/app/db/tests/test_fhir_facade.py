@@ -158,6 +158,21 @@ def chart(db: Session) -> dict[str, Any]:
                               number_of_series=1, number_of_instances=3,
                               description="CT head without contrast",
                               diagnostic_report_id=dr.id))
+    # Activities are written while the plan is a draft (shri_care_plan_activity_guard).
+    plan = M["care_plan"](status="draft", intent="plan", title="Physiotherapy",
+                          subject_patient_id=pt.id, encounter_id=enc.id,
+                          period_start=b.NOW.date())
+    plan.activity = [
+        M["care_plan_activity"](sequence=0, detail_kind="MedicationRequest",
+                                detail_product_code_system=systems.RXNORM,
+                                detail_product_code_code="314076", ext_dose="10 mg"),
+        M["care_plan_activity"](sequence=1, detail_kind="ServiceRequest",
+                                detail_description="Gait and balance",
+                                detail_scheduled_count=12, detail_scheduled_period=1,
+                                detail_scheduled_period_unit="wk")]
+    db.add(plan)
+    db.flush()
+    plan.status = "active"
     doc = M["document_reference"](status="current", type_system=systems.LOINC,
                                   type_code="34133-9", subject_patient_id=pt.id, date=b.NOW,
                                   ext_origin="ccda")

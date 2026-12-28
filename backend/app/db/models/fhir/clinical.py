@@ -1,6 +1,7 @@
 """Condition (problem list + encounter diagnoses + health concerns), AllergyIntolerance,
 Observation (vitals, labs, social history incl. smoking status, survey), Procedure (incl.
-surgical history), FamilyMemberHistory and Immunization (history only, P1).
+surgical history), FamilyMemberHistory, Immunization (history only, P1) and CarePlan (therapy
+plans, D142).
 
 FHIR invariants enforced as CHECKs are named ``ck_<table>_fhir_<invariant>``.
 """
@@ -21,6 +22,7 @@ from app.db.fhir_types import (
     children,
     code,
     code_list,
+    date_period,
     date_time,
     fdate,
     frange,
@@ -39,6 +41,8 @@ from app.db.models.enums import (
     AllergyCriticality,
     AllergyType,
     AllergyVerificationStatus,
+    CarePlanActivityKind,
+    CarePlanActivityStatus,
     ConditionClinicalStatus,
     ConditionVerificationStatus,
     EventStatus,
@@ -46,6 +50,9 @@ from app.db.models.enums import (
     ImmunizationStatus,
     ObservationStatus,
     ReactionSeverity,
+    RequestIntent,
+    RequestStatus,
+    SessionRepeatUnit,
 )
 
 # FamilyMemberHistory has a field named `date` (the FHIR element), which shadows the type in
@@ -618,3 +625,96 @@ class Immunization(Base, ClinicalResourceMixin):
      dose_quantity_code) = quantity("doseQuantity", comparator=False, fhir_type="SimpleQuantity")
 
     note = children("Annotation", "immunization_id", "note")
+
+
+# =========================================================================== CarePlan
+class CarePlan(Base, ClinicalResourceMixin):
+    """A therapy plan (D142, #635 W10; contract #827; migration 0056): a FHIR CarePlan with
+    ``intent`` ``plan``, its medicines and sessions as activities. Its title, dates, note and
+    activities change only while it is a draft; afterwards only its status moves, by the
+    contract's actions (``shri_care_plan_guard``). A plan never orders or sends a medicine
+    (D97, D99): a medication activity only links the prescription. Its sensitivity labels are
+    its own ``meta_security`` and its visit's (D142). Not part of FHIR's element set: why its
+    status last changed (FHIR R4 has no CarePlan.statusReason)."""
+    __tablename__ = "care_plan"
+    fhir_type = "CarePlan"
+    __extra_args__ = (
+        CheckConstraint("intent = 'plan'", name="intent_plan"),
+        CheckConstraint("status <> 'unknown'", name="status_known"),
+        CheckConstraint("period_start IS NOT NULL", name="has_start"),
+        CheckConstraint("status NOT IN ('on-hold', 'revoked', 'entered-in-error') OR "
+                        "ext_status_reason IS NOT NULL", name="reason_for_hold_or_stop"),
+        CheckConstraint("ext_status_reason IS NULL OR btrim(ext_status_reason) <> ''",
+                        name="status_reason_not_blank"),
+        CheckConstraint("btrim(title) <> ''", name="title_not_blank"),
+        Index("ix_care_plan_patient_start", "subject_patient_id", "period_start"),
+    )
+
+    status: Mapped[str] = code("status", RequestStatus, required=True,
+                               default=RequestStatus.DRAFT)
+    intent: Mapped[str] = code("intent", RequestIntent, required=True,
+                               default=RequestIntent.PLAN)
+    title: Mapped[str] = string("title", 200, required=True)
+    description: Mapped[str | None] = string("description", 2000)    # the plan's note
+    subject_patient_id: Mapped[uuid.UUID] = ref("subject", "patient", "Patient", required=True)
+    encounter_id: Mapped[uuid.UUID | None] = ref("encounter", "encounter", "Encounter")
+    period_start, period_end = date_period("period")
+    created: Mapped[datetime | None] = date_time("created")
+    author_practitioner_id: Mapped[uuid.UUID | None] = ref("author", "practitioner",
+                                                           "Practitioner")
+    # Shri extension: why the status last changed (required to hold, revoke or mark it wrong).
+    ext_status_reason: Mapped[str | None] = mapped_column(String(500))
+
+    activity = children("CarePlanActivity", "care_plan_id", "activity", order_by="sequence")
+
+
+class CarePlanActivity(Base, FhirChildMixin):
+    """One medicine or course of sessions of a therapy plan, in the plan's order. A medicine
+    (``MedicationRequest``) has its drug and, as typed, its dose, route and frequency, and
+    may link the prescription (``reference``), which must be the plan's patient's; a course of
+    sessions (``ServiceRequest``) has a description, how many and how often. Changed only
+    while the plan is a draft, where an edit replaces the whole list (#827)."""
+    __tablename__ = "care_plan_activity"
+    fhir_parent = ("care_plan_id",)
+    __extra_args__ = (
+        UniqueConstraint("care_plan_id", "sequence", name="uq_care_plan_activity_sequence"),
+        CheckConstraint("sequence >= 0 AND sequence < 50", name="sequence_range"),
+        CheckConstraint(
+            "CASE detail_kind WHEN 'MedicationRequest' THEN "
+            "detail_product_code_code IS NOT NULL AND detail_description IS NULL AND "
+            "detail_scheduled_count IS NULL AND detail_scheduled_period IS NULL AND "
+            "detail_scheduled_period_unit IS NULL "
+            "ELSE detail_description IS NOT NULL AND detail_product_code_code IS NULL AND "
+            "detail_product_code_text IS NULL AND ext_dose IS NULL AND ext_route IS NULL AND "
+            "ext_frequency IS NULL AND medication_request_id IS NULL END",
+            name="fields_of_kind"),
+        CheckConstraint("detail_scheduled_count IS NULL OR "
+                        "detail_scheduled_count BETWEEN 1 AND 365", name="session_count_range"),
+        CheckConstraint("(detail_scheduled_period IS NULL) = "
+                        "(detail_scheduled_period_unit IS NULL)", name="repeat_value_and_unit"),
+        CheckConstraint("detail_scheduled_period IS NULL OR "
+                        "detail_scheduled_period BETWEEN 1 AND 52", name="repeat_range"),
+    )
+
+    care_plan_id: Mapped[uuid.UUID] = parent("care_plan")
+    sequence: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    detail_kind: Mapped[str] = code("detail.kind", CarePlanActivityKind, required=True)
+    detail_status: Mapped[str] = code("detail.status", CarePlanActivityStatus, required=True,
+                                      default=CarePlanActivityStatus.NOT_STARTED)
+    (detail_product_code_system, detail_product_code_code, detail_product_code_display,
+     detail_product_code_text) = cc("detail.productCodeableConcept")
+    detail_description: Mapped[str | None] = string("detail.description", 500)
+    detail_scheduled_count: Mapped[int | None] = integer("detail.scheduledTiming.repeat.count",
+                                                         fhir_type="positiveInt")
+    detail_scheduled_period: Mapped[int | None] = integer(
+        "detail.scheduledTiming.repeat.period", fhir_type="decimal")
+    detail_scheduled_period_unit: Mapped[str | None] = code(
+        "detail.scheduledTiming.repeat.periodUnit", SessionRepeatUnit)
+    #: The signed prescription of a medicine, once it exists: the plan's patient's
+    #: (``shri_care_plan_activity_guard``).
+    medication_request_id: Mapped[uuid.UUID | None] = ref("reference", "medication_request",
+                                                          "MedicationRequest", index=True)
+    # Shri extensions: a medicine's dose, route and frequency as typed (never dictated, D126).
+    ext_dose: Mapped[str | None] = mapped_column(String(100))
+    ext_route: Mapped[str | None] = mapped_column(String(100))
+    ext_frequency: Mapped[str | None] = mapped_column(String(100))
