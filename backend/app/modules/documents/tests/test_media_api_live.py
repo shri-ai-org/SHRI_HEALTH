@@ -9,7 +9,8 @@ any lookup; an uploaded scan is filed once, then the sheet is used (409); the fi
 in the patient's list; each operation refuses a role without its permission; a restricted chart
 needs a grant to make or file a sheet, and its sheet is a 404 to the lookup; another clinic's
 sheet is unknown; every call is audited naming the patient; the sheet prints the clinic's day
-(D40) in U.S. form, and a code another sheet took meanwhile is drawn again.
+(D40) in U.S. form, and a code another sheet took meanwhile is drawn again; a labelled
+document is listed only for the care team or with a grant, and a PSY one never (D141).
 """
 from __future__ import annotations
 
@@ -262,6 +263,52 @@ def test_a_visit_of_another_patient_is_refused(
                                 json={"encounterId": str(visit.id)})
     assert refused.status_code == 422, refused.text
     assert refused.json()["errors"][0]["pointer"] == "/encounterId"
+
+
+def _filed(client: TestClient, patient: UUID) -> str:
+    sheet = client.post(f"{API}/patients/{patient}/cover-sheets", headers=_key(),
+                        json={}).json()
+    filed = client.post(f"{API}/cover-sheets/{sheet['id']}/file", headers=_key(),
+                        json={"fileId": _upload_scan(client)})
+    assert filed.status_code == 201, filed.text
+    document_id: str = filed.json()["id"]
+    return document_id
+
+
+def test_a_labelled_document_is_listed_only_for_whom_core_opens_it(
+        client: Callable[[str], TestClient], admin: Engine, clinics: dict[UUID, UUID],
+        users: dict[str, CurrentUser], patient: UUID) -> None:
+    """D141 through core's sees_labelled_records: on an ordinary chart an HIV document is
+    left out of the list until the user holds a break-glass grant or is on the care team; a
+    PSY document stays out even then."""
+    fd = client("fd")
+    plain, hiv, psy = (_filed(fd, patient) for _ in range(3))
+    with admin.begin() as c:
+        for document_id, label in ((hiv, "HIV"), (psy, "PSY")):
+            c.execute(text("UPDATE clinical.document_reference SET meta_security = :l "
+                           "WHERE id = :d"), {"l": [label], "d": document_id})
+
+    def listed() -> set[str]:
+        got = client("fd").get(f"{API}/patients/{patient}/documents")
+        assert got.status_code == 200, got.text
+        return {d["id"] for d in got.json()["items"]}
+
+    assert listed() == {plain}
+    with admin.begin() as c:
+        c.execute(text(
+            "INSERT INTO audit.break_glass_access (id, tenant_id, patient_id, user_id, "
+            "reason_code, granted_at, expires_at) VALUES (:i, :t, :p, :u, 'emergency-care', "
+            "now(), now() + interval '4 hours')"),
+            {"i": uuid.uuid4(), "t": clinics[CLINIC_A], "p": patient, "u": users["fd"].id})
+    assert listed() == {plain, hiv}
+    with admin.begin() as c:
+        c.execute(text("DELETE FROM audit.break_glass_access WHERE patient_id = :p"),
+                  {"p": patient})
+        c.execute(text(
+            "INSERT INTO admin.care_team_member (id, tenant_id, patient_id, user_id, "
+            "role_code, period_start) VALUES (:i, :t, :p, :u, 'PCP', current_date - 1)"),
+            {"i": uuid.uuid4(), "t": clinics[CLINIC_A], "p": patient, "u": users["fd"].id})
+    assert listed() == {plain, hiv}
 
 
 def test_the_sheet_prints_the_clinic_day_and_a_code_taken_meanwhile_is_drawn_again(
