@@ -166,7 +166,7 @@ export function noteVersionsFor(noteId: string): NoteVersions {
 // `appointmentsOf` and `nextOf` (src/shri/logic/schedule.ts) for an API patient: their bookings about
 // three months back and three ahead (GET /appointments?patientId=…, 31-day windows, D62). Field mapping, ShriAppointment
 // ⇐ AppointmentSummary: at ⇐ startAt; kind ⇐ Teleconsult for a telehealth type, Follow-up for a
-// follow-up type, else Review; status ⇐ booked or arrived → Booked (Today on today's date, Missed on a day that has passed),
+// follow-up type, else Review; status ⇐ booked or arrived → Booked (Today on today's date, Not checked in on a day that has passed),
 // checked-in → Today, fulfilled → Completed, noshow → Missed, cancelled → Cancelled; clinic ⇐ the
 // appointment type's name; with ⇐ the provider; purpose ⇐ the reason for the visit, else the type.
 // "What to bring" (prepare) and the room have no place in the summary.
@@ -181,9 +181,9 @@ export function statusOf(a: AppointmentSummary): ShriStatus {
   if (a.status === 'noshow') return 'Missed'
   if (a.status === 'cancelled') return 'Cancelled'
   if (a.status === 'checked-in') return 'Today'
-  // A day that has passed with the visit still booked: the patient never checked in, so it is past,
+  // A day that has passed with the visit still booked: nobody recorded a no-show, only that there was no check-in (Vimal), so it is past,
   // not "Also booked" (live test 28 Dec: Dec 24–26 were listed as booked).
-  if (day < today) return 'Missed'
+  if (day < today) return 'Not checked in'
   return day === today ? 'Today' : 'Booked'
 }
 
