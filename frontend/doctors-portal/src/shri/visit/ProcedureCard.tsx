@@ -24,14 +24,16 @@ import {
   type Outcome,
   type ProcedureDraft,
   type ProcedureProblem,
+  type SignedHow,
 } from '../../../shri-health/procedureNote'
+import { useCurrentStaff } from '@/store/session'
 import { Select, TextInput } from '../ui/forms'
 import { Card, Icon, Pill } from '../ui/primitives'
 import { VoiceField } from '../ui/VoiceField'
 import { SignaturePad } from './SignaturePad'
 
 export interface ProcedureData {
-  render: (procedure: string, signature: HTMLCanvasElement, signedAtLabel: string) => Promise<Blob>
+  render: (procedure: string, signature: HTMLCanvasElement, signedAtLabel: string, how: SignedHow) => Promise<Blob>
   consent: (patientId: string, form: Blob, signedAt: string, idempotencyKey: string) => Promise<Outcome<Consent>>
   start: (encounterId: string, idempotencyKey: string) => Promise<Outcome<ProcedureDraft>>
   sign: (draft: ProcedureDraft, details: ProcedureDetails, sections: Record<string, string>) => Promise<Outcome<null> & { etag?: string }>
@@ -40,9 +42,16 @@ const REAL: ProcedureData = { render: renderSignedForm, consent: signConsent, st
 
 const label = 'flex flex-col gap-[4px] text-[13px] font-semibold text-sh-text-2'
 
-export function ProcedureCard({ encounterId, patientId, data = REAL }: { encounterId: string; patientId: string; data?: ProcedureData }) {
+export function ProcedureCard({ encounterId, patientId, data = REAL, canAdd = true }: { encounterId: string; patientId: string; data?: ProcedureData; canAdd?: boolean }) {
+  // Most visits have no procedure: the card asks for one only once the clinician adds it.
+  const [added, setAdded] = useState(false)
   const [procedure, setProcedure] = useState('')
   const [signature, setSignature] = useState<HTMLCanvasElement | null>(null)
+  // A typed-name signature is an alternative to the drawn one (Vimal, 23 Dec): it needs the agreement box.
+  const [typedName, setTypedName] = useState(false)
+  const [agreed, setAgreed] = useState(false)
+  // The witness is the signed-in staff member, never typed by hand.
+  const witness = useCurrentStaff().name
   const [consent, setConsent] = useState<Consent | null>(null)
   const [draft, setDraft] = useState<ProcedureDraft | null>(null)
   const [asa, setAsa] = useState<ProcedureDetails['asaClass'] | ''>('')
@@ -56,15 +65,16 @@ export function ProcedureCard({ encounterId, patientId, data = REAL }: { encount
   const keys = useRef({ consent: crypto.randomUUID(), start: crypto.randomUUID() })
 
   const procedureOk = procedure.trim().length >= 3
+  const signatureOk = signature !== null && (!typedName || agreed)
 
   const patientSigned = async () => {
-    if (!signature || !procedureOk || busy) return
+    if (!signature || !signatureOk || !procedureOk || busy) return
     setBusy(true)
     setProblem(null)
     let c = consent
     if (!c) {
       const at = new Date().toISOString()
-      const form = await data.render(procedure, signature, formatClinicDateTime(at))
+      const form = await data.render(procedure, signature, formatClinicDateTime(at), { witness, typedName })
       const out = await data.consent(patientId, form, at, keys.current.consent)
       if (out.kind === 'problem') {
         setBusy(false)
@@ -109,6 +119,17 @@ export function ProcedureCard({ encounterId, patientId, data = REAL }: { encount
       </Card>
     )
 
+  if (!added) {
+    if (!canAdd) return null
+    return (
+      <div>
+        <Pill variant="control" size="xl" icon={Plus} onClick={() => setAdded(true)}>
+          Add a procedure note
+        </Pill>
+      </div>
+    )
+  }
+
   if (!draft)
     return (
       <Card titleSize="sm" title="Procedure note">
@@ -116,7 +137,22 @@ export function ProcedureCard({ encounterId, patientId, data = REAL }: { encount
           <p className="text-[13px] text-sh-text-2">First the patient signs the consent. The note starts once it is signed.</p>
           <VoiceField id="procedure-name" label="Procedure" mic="flag" singleLine value={procedure} onChange={(v) => setProcedure(v)} maxLength={200} placeholder="For example: lumbar puncture" disabled={busy || consent !== null} />
           {procedureOk && <p className="rounded-[14px] bg-sh-inner p-[12px] text-[14px]/[1.5] text-sh-text">{consentStatement(procedure)}</p>}
-          <SignaturePad label="Patient's signature" onChange={setSignature} disabled={busy || consent !== null} />
+          <SignaturePad
+            label="Patient's signature"
+            onChange={(c, typed) => {
+              setSignature(c)
+              setTypedName(typed)
+              if (!typed) setAgreed(false)
+            }}
+            disabled={busy || consent !== null}
+          />
+          {typedName && signature && (
+            <label className="flex min-h-[44px] items-center gap-[10px] text-[14px] text-sh-text">
+              <input type="checkbox" className="size-[20px]" checked={agreed} disabled={busy || consent !== null} onChange={(e) => setAgreed(e.target.checked)} />
+              I agree to this procedure
+            </label>
+          )}
+          <p className="text-[13px] text-sh-text-2">Witness: {witness}</p>
           {consent && (
             <p role="status" className="text-[13px] text-sh-text-2">
               Consent signed {formatClinicDateTime(consent.signedAt)}.
@@ -124,7 +160,7 @@ export function ProcedureCard({ encounterId, patientId, data = REAL }: { encount
           )}
           {alert}
           <div className="flex justify-end">
-            <Pill variant="primary" size="xl" icon={ClipboardSignature} disabled={busy || !procedureOk || (!signature && !consent)} onClick={() => void patientSigned()}>
+            <Pill variant="primary" size="xl" icon={ClipboardSignature} disabled={busy || !procedureOk || (!signatureOk && !consent)} onClick={() => void patientSigned()}>
               {busy ? 'Saving…' : consent ? 'Start the note' : 'Patient signed'}
             </Pill>
           </div>

@@ -67,7 +67,7 @@ class Visit:
     patient_id: UUID
     patient_name: str
     start_at: dt.datetime        # aware, UTC
-    local_time: str              # "09:40", in the facility's time zone (D40)
+    local_time: str              # "Thu 25 Dec 9:40 AM", in the facility's time zone (D40)
     type_name: str
     status: str
 
@@ -287,7 +287,7 @@ async def gaps_today(db: AsyncSession, user: CurrentUser, visits: Sequence[Visit
             if g.get("status") not in OPEN_GAPS:
                 continue
             rows.append({"cells": [v.patient_name, str(g.get("title", ""))[:60],
-                                   str(g.get("status")), str(g.get("nextDueDate") or "")],
+                                   str(g.get("status")), str(g.get("nextDueDate") or "Now")],
                          "link": _link("Patient", patient_id), "_patient": str(patient_id),
                          "_rank": (OPEN_GAPS.index(g["status"]), g.get("nextDueDate") or "")})
     rows.sort(key=lambda r: r["_rank"])
@@ -310,6 +310,11 @@ async def gaps_today(db: AsyncSession, user: CurrentUser, visits: Sequence[Visit
     unavailable = [f"{left_out} chart{'s' if left_out != 1 else ''} you can't open"] \
         if left_out else []
     return out, unavailable
+
+
+def clock_time(local: dt.datetime) -> str:
+    """A visit's day and 12-hour time, as the screens write it."""
+    return f"{local:%a %d %b} {local.hour % 12 or 12}:{local:%M %p}"
 
 
 def suggestions_block(questions: Sequence[str]) -> dict[str, Any]:

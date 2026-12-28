@@ -115,7 +115,7 @@ function Workspace({ id }: { id: string | undefined }) {
           visit={
             <VisitWithPanel>
               <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading the note…</p>}>
-                <VisitNote encounter={encounter} patient={patient} />
+                <VisitNote encounter={encounter} patient={patient} onePage={access.finish} />
               </Suspense>
             </VisitWithPanel>
           }

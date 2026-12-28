@@ -58,6 +58,7 @@ from app.db.seed.history import (
     MA_USER,
     _as_user,
     _exists,
+    bmi,
 )
 from app.db.seed.starter import sid
 
@@ -90,6 +91,7 @@ def vitals() -> tuple[fs.VitalIn, ...]:
             one("heart-rate", "71", "/min"),
             one("body-weight", "199", "[lb_av]"),
             one("body-height", str(HEIGHT_IN), "[in_i]"),
+            one("bmi", str(bmi(Decimal("199"), HEIGHT_IN)), "kg/m2"),
             one("body-temperature", "98.4", "[degF]"),
             one("oxygen-saturation", "97", "%"),
             one("respiratory-rate", "16", "/min"))

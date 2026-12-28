@@ -57,7 +57,7 @@ function LineChart({ title, unit, dates, series }: { title: string; unit: string
   const H = 200
   const pad = { l: 40, r: 12, t: 12, b: 28 }
   const all = series.flatMap((s) => s.values.filter((v): v is number => v !== undefined))
-  if (all.length < 2) return <EmptyState title={`Not enough ${title.toLowerCase()} readings for a chart`} />
+  if (all.length < 2) return <EmptyState title="Not enough readings for a chart yet" />
   const min = Math.floor(Math.min(...all) * 0.95)
   const max = Math.ceil(Math.max(...all) * 1.05)
   const x = (i: number) => pad.l + (dates.length === 1 ? 0 : (i * (W - pad.l - pad.r)) / (dates.length - 1))

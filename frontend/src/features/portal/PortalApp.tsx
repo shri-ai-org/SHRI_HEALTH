@@ -4,7 +4,7 @@ import type { PortalSession } from '../../api/generated/model'
 import { useActivityKeepAlive } from '../../api/activityKeepAlive'
 import { IdleTimeoutWarning, Spinner } from '../../design-system'
 import { PortalApiContext, type PortalApi } from './api/portalApi'
-import { demoSignInOn, pathEnabled, PORTAL_THEME_CLASSES, portalThemeOn, REAL_API } from './features'
+import { demoSignInOn, pathEnabled, PORTAL_THEME_CLASSES, portalDesignOn, portalMessagesOn, REAL_API } from './features'
 import { connected, PASSWORD_HELP_PATHS, PASSWORD_HELP_STATUS_PATH, passwordHelpOn } from './passwordHelp'
 import { PasswordHelpRequestPage, PasswordHelpStatusPage } from './pages/auth/PasswordHelpPages'
 import { PasswordHelpPreviewBar, previewHandlers } from './pages/auth/PasswordHelpPreview'
@@ -50,7 +50,7 @@ const MESSAGE_FOLDER_ROUTES: Route[] = [
   { pattern: '/messages/compose', render: () => <ComposePage /> },
 ]
 
-/** The Stage 5 cut: threads on the real API. `/messages/inbox` stays as the menu's address. */
+/** With the messages switch: threads on the real API. `/messages/inbox` stays as the menu's address. */
 const MESSAGE_THREAD_ROUTES: Route[] = [
   { pattern: '/messages', render: () => <MessageThreadsPage /> },
   { pattern: '/messages/inbox', render: () => <MessageThreadsPage /> },
@@ -79,7 +79,7 @@ const ROUTES: Route[] = [
   { pattern: '/appointments/:appointmentId', render: (p) => <UpcomingAppointmentPage appointmentId={p.appointmentId ?? ''} /> },
   { pattern: '/appointments/:appointmentId/reschedule', render: (p) => <SchedulePage rescheduleId={p.appointmentId ?? ''} /> },
   { pattern: '/visit-summaries/:visitSummaryId', render: (p) => <VisitSummaryPage visitSummaryId={p.visitSummaryId ?? ''} /> },
-  ...(portalThemeOn() ? MESSAGE_THREAD_ROUTES : MESSAGE_FOLDER_ROUTES),
+  ...(portalMessagesOn() ? MESSAGE_THREAD_ROUTES : MESSAGE_FOLDER_ROUTES),
   { pattern: '/prescriptions', render: () => <PrescriptionsPage /> },
   { pattern: '/prescriptions/requests/:refillRequestId', render: (p) => <RefillConfirmationPage refillRequestId={p.refillRequestId ?? ''} /> },
   { pattern: '/billing', render: () => <BillingPage /> },
@@ -195,7 +195,7 @@ function PasswordHelpRoute({ path }: { path: string }) {
 }
 
 /** Puts the Stage 5 theme on <html> while the portal is mounted (flag on), and takes it off after. */
-function usePortalTheme(on: boolean = portalThemeOn()): void {
+function usePortalTheme(on: boolean = portalDesignOn()): void {
   useEffect(() => {
     if (!on) return
     const root = document.documentElement

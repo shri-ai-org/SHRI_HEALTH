@@ -190,13 +190,33 @@ export type SectionKey = 'subjective' | 'objective' | 'assessment' | 'plan'
  * instructions (LOINC 69730-0, D73): optional, printed on the after-visit summary, and drafted by
  * "Draft with AI" like the others, so it needs its own decision before Sign.
  */
-export type NoteKey = SectionKey | 'instructions'
+export type NoteKey = SectionKey | 'instructions' | TemplateSectionKey
+
+/** SHRI_HEALTH (W14, W13): a template's own sections (New patient visit, Annual physical, Follow-up, Radiology report), with the API. */
+export type TemplateSectionKey =
+  | 'chiefComplaint'
+  | 'presentIllness'
+  | 'pastHistory'
+  | 'familyHistory'
+  | 'socialHistory'
+  | 'medications'
+  | 'allergies'
+  | 'reviewOfSystems'
+  | 'physicalExam'
+  | 'assessmentPlan'
+  | 'exam'
+  | 'studyReason'
+  | 'comparison'
+  | 'findings'
+  | 'impression'
 
 export interface NoteSectionSeed {
   key: NoteKey
   /** Optional sections may be left empty; the SOAP four need text. */
   optional?: boolean
   label: string
+  /** SHRI_HEALTH (W14): a short tag beside the field, e.g. "from the chart". */
+  tag?: string
   /** Which capability drafted it. */
   ai: string
   gate: Gate
@@ -637,14 +657,14 @@ export const PENICILLIN_HARD_STOP: HardStop = {
       drug: 'Teicoplanin + Levofloxacin',
       dose: '400 mg + 750 mg',
       route: 'IV',
-      frequency: '12-hourly loading, then daily',
+      frequency: 'every 12 hours to load, then daily',
       rationale: 'Adds Gram-positive cover where a resistant organism is suspected at 72 hours.',
     },
     {
       drug: 'Clarithromycin',
       dose: '500 mg',
       route: 'IV',
-      frequency: '12-hourly',
+      frequency: 'every 12 hours',
       rationale: 'Macrolide monotherapy. Narrower cover; suitable only if atypical infection is the working diagnosis.',
       caution: 'Interacts with atorvastatin, which is on the active list.',
     },

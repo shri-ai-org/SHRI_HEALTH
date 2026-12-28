@@ -5,7 +5,7 @@ import { Alert, Badge, Button, EmptyState, Field, formatAddressLines, formatTime
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem, useResource } from '../../api/useResource'
 import { pathEnabled } from '../../features'
-import { joinWindow } from '../../videoVisit'
+import { isJoinableVideoVisit, videoJoinWindow } from '../../videoVisit'
 import { Link, useRouter } from '../../router'
 import { AppointmentStatusBadge, AsyncPanel, Card, DefinitionList, formatLongDay, formatShortDate, HeldMarker, matches, PageHeader, Pager, SearchBox, Table, usePaged } from '../../ui'
 
@@ -122,7 +122,7 @@ export function UpcomingAppointmentPage({ appointmentId }: { appointmentId: stri
           const when = `${formatLongDay(a.startAt, tz)}, ${new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric' }).format(new Date(a.startAt))}, ${formatTime(a.startAt, tz)}`
           return (
             <div className="max-w-3xl space-y-4">
-              {a.status !== 'booked' ? <Alert tone="info" title="This appointment is no longer upcoming." /> : null}
+              {a.status !== 'booked' && !isJoinableVideoVisit(a) ? <Alert tone="info" title="This appointment is no longer upcoming." /> : null}
               <Card>
                 <DefinitionList
                   items={[
@@ -149,7 +149,7 @@ export function UpcomingAppointmentPage({ appointmentId }: { appointmentId: stri
                     { term: 'Status', value: <AppointmentStatusBadge status={a.status} /> },
                   ]}
                 />
-                {a.status === 'booked' && a.telehealth && pathEnabled('/video-visit') ? <JoinVideo appointment={a} /> : null}
+                {isJoinableVideoVisit(a) && pathEnabled('/video-visit') ? <JoinVideo appointment={a} /> : null}
                 {a.status === 'booked' && (a.canReschedule || a.canCancel) ? (
                   <div className="mt-5 flex flex-wrap gap-2 border-t border-border-soft pt-4">
                     {a.canReschedule ? (
@@ -321,7 +321,7 @@ export function VisitSummaryPage({ visitSummaryId }: { visitSummaryId: string })
 export function JoinVideo({ appointment: a }: { appointment: PortalAppointment }) {
   const { navigate } = useRouter()
   const [now] = useState(() => new Date())
-  const win = joinWindow(a.startAt, now)
+  const win = videoJoinWindow(a, now)
   return (
     <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border-soft pt-4">
       {win.open ? (
@@ -345,7 +345,7 @@ export function VideoConsultPage() {
   const [q, setQ] = useState('')
   // When the page opened; the Join button appears for visits already open then.
   const [now] = useState(() => new Date())
-  const roomOpen = (a: PortalAppointment) => joinWindow(a.startAt, now).open && now.getTime() < Date.parse(a.endAt)
+  const roomOpen = (a: PortalAppointment) => a.status === 'checked-in' || (videoJoinWindow(a, now).open && now.getTime() < Date.parse(a.endAt))
 
   return (
     <>
@@ -365,7 +365,7 @@ export function VideoConsultPage() {
       </div>
       <AsyncPanel resource={list} label="video visits">
         {(all) => {
-          const rows = all.filter((a) => a.telehealth && a.status === 'booked').filter((a) => matches(q, a.provider.displayName, a.reasonForVisit, a.appointmentType.name))
+          const rows = all.filter(isJoinableVideoVisit).filter((a) => matches(q, a.provider.displayName, a.reasonForVisit, a.appointmentType.name))
           return (
             <Table
               caption="Upcoming video visits"

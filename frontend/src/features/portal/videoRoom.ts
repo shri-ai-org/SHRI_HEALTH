@@ -6,8 +6,9 @@
 
 /** The part of JitsiMeetExternalAPI the portal uses. */
 export interface PortalJitsiApi {
-  addListener(event: string, fn: () => void): void
+  addListener(event: string, fn: (payload?: unknown) => void): void
   executeCommand(command: string, ...args: unknown[]): void
+  isVideoMuted(): Promise<boolean>
   dispose(): void
 }
 type PortalJitsiCtor = new (domain: string, options: Record<string, unknown>) => PortalJitsiApi

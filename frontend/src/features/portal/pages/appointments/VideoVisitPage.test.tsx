@@ -7,6 +7,7 @@ import type { PortalAppointment, VideoVisitJoin } from '../../../../api/generate
 import { axeViolations } from '../../../../test/axe'
 import { PortalApiContext, type PortalApi } from '../../api/portalApi'
 import { PortalRouter } from '../../router'
+import { JoinVideo } from './AppointmentPages'
 import { VideoVisitPage } from './VideoVisitPage'
 
 // Synthetic data only (D12).
@@ -46,18 +47,28 @@ function setup(api: Partial<PortalApi>) {
 
 describe('VideoVisitPage', () => {
   const made: Array<{ domain: string; options: Record<string, unknown> }> = []
-  const listeners = new Map<string, () => void>()
+  const listeners = new Map<string, (payload?: unknown) => void>()
+  const commands: string[] = []
+  let videoMuted = false
   beforeEach(() => {
     made.length = 0
     listeners.clear()
+    commands.length = 0
+    videoMuted = false
     window.JitsiMeetExternalAPI = class {
       constructor(domain: string, options: Record<string, unknown>) {
         made.push({ domain, options })
       }
-      addListener(event: string, fn: () => void) {
+      addListener(event: string, fn: (payload?: unknown) => void) {
         listeners.set(event, fn)
       }
-      executeCommand() {}
+      executeCommand(command: string) {
+        commands.push(command)
+        if (command === 'toggleVideo') videoMuted = !videoMuted
+      }
+      isVideoMuted() {
+        return Promise.resolve(videoMuted)
+      }
       dispose() {}
     }
   })
@@ -105,6 +116,72 @@ describe('VideoVisitPage', () => {
     expect(await axeViolations()).toEqual([])
   })
 
+  it('turns the camera off after 5 seconds of Poor, says so, and turns it back on only when the patient taps', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true, now: new Date(START.getTime() - 5 * 60_000) })
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: async () => JOIN })
+    await waitFor(() => expect(listeners.has('videoConferenceJoined')).toBe(true))
+    act(() => listeners.get('videoConferenceJoined')?.())
+    act(() => listeners.get('peerConnectionFailure')?.())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000)
+    })
+    expect(commands).toEqual([])
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500)
+    })
+    expect(commands).toEqual(['toggleVideo'])
+    act(() => listeners.get('videoMuteStatusChanged')?.({ muted: true }))
+    expect(screen.getByText('Your camera is off to keep the sound clear.')).toBeInTheDocument()
+    expect(screen.getByText('The connection is weak. Your doctor can still hear you.')).toBeInTheDocument()
+    expect(await axeViolations()).toEqual([])
+    await act(async () => {
+      screen.getByRole('button', { name: 'Turn camera on' }).click()
+    })
+    expect(commands).toEqual(['toggleVideo', 'toggleVideo'])
+    act(() => listeners.get('videoMuteStatusChanged')?.({ muted: false }))
+    expect(screen.queryByText('Your camera is off to keep the sound clear.')).toBeNull()
+    // Still Poor: the patient's choice stands.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000)
+    })
+    expect(commands).toHaveLength(2)
+  })
+
+  it('says the camera is still off once the connection recovers', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true, now: new Date(START.getTime() - 5 * 60_000) })
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: async () => JOIN })
+    await waitFor(() => expect(listeners.has('videoConferenceJoined')).toBe(true))
+    act(() => listeners.get('videoConferenceJoined')?.())
+    act(() => listeners.get('peerConnectionFailure')?.())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_500)
+    })
+    act(() => listeners.get('videoMuteStatusChanged')?.({ muted: true }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000)
+    })
+    expect(screen.getByText('Your camera is still off. Turn it on when you’re ready.')).toBeInTheDocument()
+    expect(commands).toEqual(['toggleVideo'])
+  })
+
+  it('never touches the camera before the patient is in the room, or a camera already off', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true, now: new Date(START.getTime() - 5 * 60_000) })
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: async () => JOIN })
+    await waitFor(() => expect(listeners.has('peerConnectionFailure')).toBe(true))
+    act(() => listeners.get('peerConnectionFailure')?.())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000)
+    })
+    expect(commands).toEqual([])
+    videoMuted = true
+    act(() => listeners.get('videoConferenceJoined')?.())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000)
+    })
+    expect(commands).toEqual([])
+    expect(screen.queryByText('Your camera is off to keep the sound clear.')).toBeNull()
+  })
+
   it('Leave ends the call on this device and offers Join again', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 5 * 60_000) })
     setup({ getAppointment: async () => appointment(), joinMyVideoVisit: async () => JOIN })
@@ -113,11 +190,53 @@ describe('VideoVisitPage', () => {
     expect(screen.getByRole('button', { name: 'Join again' })).toBeInTheDocument()
   })
 
+  it('the call fills the screen with Leave in its bottom bar; the page behind stops scrolling until Leave', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 5 * 60_000) })
+    setup({ getAppointment: async () => appointment(), joinMyVideoVisit: async () => JOIN })
+    const leave = await screen.findByRole('button', { name: 'Leave visit' })
+    const call = screen.getByRole('region', { name: 'Video visit' })
+    expect(call.className).toMatch(/fixed inset-0/)
+    expect(call).toContainElement(leave)
+    expect(document.activeElement).toBe(call)
+    expect(document.body.style.overflow).toBe('hidden')
+    await userEvent.click(leave)
+    expect(document.body.style.overflow).toBe('')
+  })
+
   it('an in-person or canceled appointment gets no call', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 5 * 60_000) })
     const join = vi.fn()
     setup({ getAppointment: async () => appointment({ telehealth: false }), joinMyVideoVisit: join })
     expect(await screen.findByText('This appointment is not an upcoming video visit.')).toBeInTheDocument()
     expect(join).not.toHaveBeenCalled()
+  })
+  // Vimal 8022688179: "Start consultation" checks the patient in, so the portal sees checked-in.
+  it.each([
+    ['an hour before the start', -60],
+    ['after the end time', 60],
+  ])('a checked-in video visit joins at once, %s', async (_when, offsetMin) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() + offsetMin * 60_000) })
+    const join = vi.fn(async () => { throw waitingError() })
+    setup({ getAppointment: async () => appointment({ status: 'checked-in' }), joinMyVideoVisit: join })
+    await waitFor(() => expect(join).toHaveBeenCalledWith(APPT_ID))
+    expect(screen.queryByText('This appointment is not an upcoming video visit.')).not.toBeInTheDocument()
+  })
+
+  it('a checked-in in-person appointment gets no call', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 5 * 60_000) })
+    const join = vi.fn()
+    setup({ getAppointment: async () => appointment({ status: 'checked-in', telehealth: false }), joinMyVideoVisit: join })
+    expect(await screen.findByText('This appointment is not an upcoming video visit.')).toBeInTheDocument()
+    expect(join).not.toHaveBeenCalled()
+  })
+
+  it('the visit details show Join video visit at once for a checked-in video visit', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() - 60 * 60_000) })
+    render(
+      <PortalRouter>
+        <JoinVideo appointment={appointment({ status: 'checked-in' })} />
+      </PortalRouter>,
+    )
+    expect(screen.getByRole('button', { name: 'Join video visit' })).toBeInTheDocument()
   })
 })
