@@ -3,6 +3,7 @@ import type { FlowName, FlowParams } from './flowParams'
 import { ScheduleFlow } from './schedule/ScheduleFlow'
 import { AdmitFlow } from './admit/AdmitFlow'
 import { DischargeFlow } from './discharge/DischargeFlow'
+import { inpatientsOn } from '../../shri-health/indiaFeatures'
 import { RescheduleFlow } from './reschedule/RescheduleFlow'
 import { CheckOutFlow } from './checkout/CheckOutFlow'
 import { RoomingFlow } from './rooming/RoomingFlow'
@@ -28,8 +29,8 @@ export const FLOWS: Partial<Record<FlowName, ComponentType<FlowProps>>> = {
   // The old Start Consultation: walk-ins are now part of Schedule.
   consult: ScheduleFlow,
   reschedule: RescheduleFlow,
-  admit: AdmitFlow,
-  discharge: DischargeFlow,
+  // Admit and Discharge are India's inpatient flows: behind VITE_FEATURE_INPATIENTS, off (Vimal 8146244042).
+  ...(inpatientsOn() ? { admit: AdmitFlow, discharge: DischargeFlow } : {}),
   // Check-out at the desk (D98): new, no source screen (Minalini's exception of 2026-11-04).
   checkout: CheckOutFlow,
   rooming: RoomingFlow,
