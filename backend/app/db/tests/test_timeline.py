@@ -1,9 +1,9 @@
 """The read-only timeline helpers (app.db.timeline) against a live database, as shri_app through
 the core's tenant session: every item cites its resource, nothing of another patient or clinic
 shows, restricted charts need break-glass, and entered-in-error, drafts, non-final results and
-PSY-labelled records never appear; a lab result carrying another sensitivity label shows to the
-care team only, and one labelled SUD or ETH to no one. Fixtures are test_fhir_store's; the visit is
-test_fhir_store_visits'."""
+PSY-labelled records never appear; a record of any kind carrying another sensitivity label
+shows to the care team only, and one labelled SUD or ETH to no one. Fixtures are
+test_fhir_store's; the visit is test_fhir_store_visits'."""
 from __future__ import annotations
 
 import datetime as dt
@@ -389,6 +389,63 @@ async def test_a_labelled_result_shows_to_the_care_team_and_psy_sud_eth_to_no_on
     care_team(admin_engine, clinic, pid)
     shown = {plain, labelled["HIV"], labelled["R"], labelled["CEL"]}
     assert await seen() == (shown, shown)                   # never SUD, ETH or PSY
+
+
+async def _visit_of(database: Database, clinic: dict[str, Any], patient: uuid.UUID
+                   ) -> tuple[uuid.UUID, fs.Written]:
+    """A second visit for an existing patient, an hour after the first."""
+    async with session(database, clinic) as s:
+        enc = await STORE.create_encounter(s, fs.EncounterIn(
+            patient_id=patient, facility_id=clinic["facility"],
+            started_at=NOW + dt.timedelta(hours=1),
+            participants=(fs.ParticipantIn(practitioner_id=clinic["practitioner"]),),
+            reasons=(fs.Coded(text="Follow-up"),)))
+        await s.commit()
+    return patient, enc
+
+
+async def test_every_kind_follows_the_label_list(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    """Visits (with their reasons), problems, medications, allergies and vaccines follow the
+    same list as lab results: a label shows to the care team, SUD and ETH to no one."""
+    patient, plain_visit = await _visit(database, clinic)
+    pid = patient.id
+    _, labelled_visit = await _visit_of(database, clinic, pid)
+    async with session(database, clinic) as s:
+        rows = {}
+        for n, label in enumerate(("HIV", "SUD", "ETH")):
+            rows[("problem", label)] = (await STORE.create_problem(s, fs.ProblemIn(
+                patient_id=pid, code=DIABETES, onset=f"201{n}"))).id
+            rows[("medication", label)] = (await STORE.record_medication(s, fs.MedicationIn(
+                patient_id=pid, medication=METFORMIN))).id
+            rows[("allergy", label)] = (await STORE.create_allergy(s, fs.AllergyIn(
+                patient_id=pid, code=fs.Coded(text=f"Synthetic allergen {n}")))).id
+            shot = Immunization(status="completed", vaccine_code_system=systems.CVX,
+                                vaccine_code_code="140", vaccine_code_display="Influenza",
+                                patient_id=pid, primary_source=True,
+                                occurrence_date_time=NOW - dt.timedelta(days=30 + n))
+            s.add(shot)
+            await s.flush()
+            rows[("immunization", label)] = shot.id
+        await s.commit()
+    tables = {"problem": "condition", "medication": "medication_request",
+              "allergy": "allergy_intolerance", "immunization": "immunization"}
+    for (kind, label), row_id in rows.items():
+        _label(admin_engine, tables[kind], row_id, [label])
+    _label(admin_engine, "encounter", labelled_visit.id, ["HIV"])
+
+    async def seen() -> set[uuid.UUID]:
+        return set(_ids(await _timeline(database, clinic, pid)))
+
+    hiv = {row_id for (_, label), row_id in rows.items() if label == "HIV"}
+    closed = {row_id for (_, label), row_id in rows.items() if label != "HIV"}
+    first = await seen()
+    assert plain_visit.id in first
+    assert first.isdisjoint(hiv | closed | {labelled_visit.id})    # not on the care team
+    care_team(admin_engine, clinic, pid)
+    second = await seen()
+    assert hiv | {labelled_visit.id, plain_visit.id} <= second
+    assert second.isdisjoint(closed)                                # never SUD or ETH
 
 
 async def test_a_preliminary_result_shows_only_once_final(
