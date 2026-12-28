@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { deleteAcrossFormat, dobProblem, dobText, dobValue, editPhone, formatPhoneDigits, maskDob, pastedDob, phoneDigits, phoneE164, phoneFromValue, phoneProblem } from './usInputFormat'
+import { deleteAcrossFormat, dobProblem, dobText, dobValue, editPhone, formatPhoneDigits, isForeignPhone, maskDob, pastedDob, phoneDigits, phoneE164, phoneFromValue, phoneProblem } from './usInputFormat'
 
 describe('phone', () => {
   it('formats while typing, one digit at a time', () => {
@@ -12,8 +12,7 @@ describe('phone', () => {
     expect(formatPhoneDigits('617555')).toBe('(617) 555')
     expect(formatPhoneDigits('6175550')).toBe('(617) 555-0')
   })
-  it('stops at 10 digits and drops a leading 1 or +1', () => {
-    expect(phoneDigits('617555018899')).toBe('6175550188')
+  it('drops a leading 1 or +1 from a U.S. number', () => {
     expect(phoneDigits('+1 617-555-0188')).toBe('6175550188')
     expect(phoneDigits('617.555.0188')).toBe('6175550188')
     expect(phoneDigits('16175550188')).toBe('6175550188')
@@ -43,6 +42,30 @@ describe('phone', () => {
     expect(phoneProblem('617555')).toBe('Enter all 10 digits of the phone number.')
     expect(phoneProblem('6171550188')).toBe('Enter a valid U.S. phone number.')
     expect(phoneProblem('6175550188')).toBeNull()
+  })
+  it('never cuts a number from another country to a U.S. one (Vimal, #875)', () => {
+    // Pasted: kept whole, sent as typed in E.164.
+    for (const [pasted, kept] of [['+44 7911 123456', '+447911123456'], ['+91 98450 12345', '+919845012345']] as const) {
+      expect(isForeignPhone(pasted)).toBe(true)
+      const next = editPhone('', pasted, pasted.length)
+      expect(next.digits).toBe(kept)
+      expect(next.text).toBe(kept)
+      expect(phoneE164(next.digits)).toBe(kept)
+      expect(phoneProblem(next.digits)).toBeNull()
+    }
+    // Loaded from the API: a stored foreign number is shown unchanged, a U.S. one as before.
+    expect(phoneFromValue('+447911123456')).toBe('+447911123456')
+    expect(formatPhoneDigits(phoneFromValue('+447911123456'))).toBe('+447911123456')
+    expect(phoneE164(phoneFromValue('+447911123456'))).toBe('+447911123456')
+    expect(isForeignPhone('+16175550188')).toBe(false)
+    // More digits than a U.S. number, with no +: kept, not sent, and the field says why.
+    expect(phoneDigits('617555018899')).toBe('617555018899')
+    expect(phoneE164('617555018899')).toBeNull()
+    expect(phoneProblem('617555018899')).toBe('Enter an international number with + and the country code, or a 10-digit U.S. number.')
+    // Typing an international number starts with a lone +.
+    expect(editPhone('', '+', 1, 'insertText')).toEqual({ text: '+', digits: '+', caret: 1 })
+    expect(editPhone('+', '+4', 2, 'insertText').text).toBe('+4')
+    expect(phoneProblem('+44')).toBe('Enter an international number with + and the country code, or a 10-digit U.S. number.')
   })
 })
 

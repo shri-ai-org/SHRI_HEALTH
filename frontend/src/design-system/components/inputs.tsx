@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes, typ
 import { US_STATES } from '../format/address'
 import { formatDate, parseUsDate } from '../format/datetime'
 import { formatMoney, parseMoneyInput } from '../format/money'
-import { editPhone, formatPhoneDigits, phoneDigits, phoneE164, phoneFromValue } from '../../lib/usInputFormat'
+import { editPhone, formatPhoneDigits, isForeignPhone, phoneDigits, phoneE164, phoneFromValue } from '../../lib/usInputFormat'
 import { cn } from '../lib/cn'
 import { inputClass } from './Field'
 
@@ -100,7 +100,7 @@ export function PhoneInput({ value, onValueChange, className, ...rest }: PhoneIn
         const { selectionStart: start, selectionEnd: end } = e.currentTarget
         const pasted = e.clipboardData.getData('text')
         // A whole number replaces what is there; a few digits go in at the cursor.
-        const whole = phoneDigits(pasted).length === 10
+        const whole = phoneDigits(pasted).length === 10 || isForeignPhone(pasted)
         const raw = whole ? pasted : text.slice(0, start ?? text.length) + pasted + text.slice(end ?? text.length)
         const next = editPhone('', raw, whole ? raw.length : (start ?? text.length) + pasted.length)
         setText(next.text)
