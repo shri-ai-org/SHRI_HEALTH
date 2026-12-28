@@ -72,8 +72,9 @@ export function AppShell() {
         >
           <NavRail />
           {/* Room at the foot for the fixed assistant bubble (62px, 30px up; above the tab bar on a phone),
-              so the page's last line scrolls clear of it. Only where the bubble shows. */}
-          <main className={roomForBubble(AI_ASSISTANT_ON, aiOn, assistantOfferedAt(pathname)) ? 'min-w-0 pb-[68px] max-sm:pb-[54px]' : 'min-w-0'}>
+              so the page's last line scrolls clear of it. Only where the bubble shows. Desktop: 30 + 62 − 22 (shell) + 8 gap = 78;
+              phone: the shell already clears the tab bar, so 62 + 8 = 70 (live test 28 Dec: 54 left the last 8 px under it). */}
+          <main className={roomForBubble(AI_ASSISTANT_ON, aiOn, assistantOfferedAt(pathname)) ? 'min-w-0 pb-[78px] max-sm:pb-[70px]' : 'min-w-0'}>
             <RouteBoundary resetKey={pathname}>
               <Outlet />
             </RouteBoundary>
