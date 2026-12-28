@@ -28,6 +28,12 @@ describe('BeforeSigningBar (#635 Stage 2)', () => {
     expect(await axeViolations()).toEqual([])
   })
 
+  it('says a missing consent that does not block is only a reminder (live test 28 Dec)', () => {
+    render(<BeforeSigningBar checklist={{ visitState: 'wrapping-up', canSignAndFinish: true, items: [{ kind: 'consent-missing', message: 'Required consent not recorded: privacy notice.', blocking: false }] }} />)
+    expect(screen.getByText('Consent not on file: privacy notice')).toBeTruthy()
+    expect(screen.getByText("Ready to sign and finish. The item listed is a reminder; it won't stop signing.")).toBeTruthy()
+  })
+
   it('says nothing is missing', () => {
     render(<BeforeSigningBar checklist={{ visitState: 'wrapping-up', canSignAndFinish: true, items: [] }} />)
     expect(screen.getByText('Nothing missing')).toBeTruthy()

@@ -47,7 +47,7 @@ describe('PatientBar (#635 Stage 2)', () => {
     expect(screen.queryByText(/Waiting/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }))
     expect(p.onDraft).toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Sign & finish' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign and finish' })).toBeNull()
   })
 
   it('in consultation without Draft with AI: Wrap up is the main action', () => {
@@ -59,11 +59,11 @@ describe('PatientBar (#635 Stage 2)', () => {
 
   it('wrapping up: Sign & finish, and nothing for a role that may not finish', () => {
     const p = bar({ state: 'wrapping-up' })
-    fireEvent.click(screen.getByRole('button', { name: 'Sign & finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign and finish' }))
     expect(p.onAction).toHaveBeenCalledWith('sign')
     cleanup()
     bar({ state: 'wrapping-up', allowed: { start: false, document: true, finish: false } })
-    expect(screen.queryByRole('button', { name: 'Sign & finish' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign and finish' })).toBeNull()
   })
 
   it('says when allergies could not be loaded, and when none are recorded', () => {

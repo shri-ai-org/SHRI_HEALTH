@@ -117,7 +117,7 @@ describe('the visit workspace on the live W17 endpoints', () => {
     await show(visit({ visitState: 'in-consultation' }))
     await press('Wrap up')
     expect(screen.getByRole('list', { name: 'Before you can sign' }).textContent).toBe('Another clinician has an unsigned draft on this visit.')
-    expect((screen.getByRole('button', { name: 'Sign & finish' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Sign and finish' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('Sign & finish signs the draft note with its own version as If-Match and sends no follow-up', async () => {
@@ -125,7 +125,7 @@ describe('the visit workspace on the live W17 endpoints', () => {
     api.signAndFinishEncounter.mockResolvedValue({ status: 200, data: { encounter: {}, note: {} } })
     const id = visit({ visitState: 'wrapping-up' })
     await show(id)
-    await press('Sign & finish')
+    await press('Sign and finish')
     expect(api.getNote).toHaveBeenCalledWith('note-1')
     expect(api.signAndFinishEncounter).toHaveBeenCalledWith(id, { noteId: 'note-1' }, { 'If-Match': 'W/"4"', 'Idempotency-Key': expect.any(String) })
     expect(step()).toBe('Done')
@@ -177,6 +177,6 @@ describe('the visit workspace on the live W17 endpoints', () => {
     expect(step()).toBe('Wrap up')
     expect(screen.queryByText('Visit A draft is open.')).toBeNull()
     expect(screen.queryByRole('list', { name: 'Before you can sign' })).toBeNull()
-    expect((screen.getByRole('button', { name: 'Sign & finish' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'Sign and finish' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })
