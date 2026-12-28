@@ -58,3 +58,21 @@ describe('front office live sync', () => {
     expect(getState().today).toBe(todayKey())
   })
 })
+
+describe('appointment mode from the server', () => {
+  it('reads a video visit from the appointment’s own type, without the bookable list', async () => {
+    const appt = (id: string, telehealth?: boolean) => ({
+      id,
+      status: 'booked',
+      startAt: '2026-12-28T17:00:00Z',
+      patient: { id: 'p1' },
+      provider: { id: 'u1' },
+      appointmentType: { id: `t-${id}`, ...(telehealth === undefined ? {} : { telehealth }) },
+    })
+    api.listAppointments.mockResolvedValueOnce({ status: 200, data: { items: [appt('a-video', true), appt('a-clinic', false)] } } as never)
+    const mapped = await loadAppointments(todayKey(), 1)
+    const mode = (id: string) => mapped.find((a) => a.appointmentId === id)?.mode
+    expect(mode('a-video')).toBe('Teleconsult')
+    expect(mode('a-clinic')).toBe('In person')
+  })
+})
