@@ -24,6 +24,12 @@ from app.core.request_id import REQUEST_ID_HEADER
 # Every served operation with x-owner anand that changes data, and the live test that checks
 # its audit row. createCardSession joins when it is built.
 OWNED_WRITES = {
+    "createCoverSheet": "app/modules/documents/tests/test_media_api_live.py::"
+                        "test_the_cover_sheet_writes_are_audited_with_their_patient",
+    "lookUpCoverSheet": "app/modules/documents/tests/test_media_api_live.py::"
+                        "test_the_cover_sheet_writes_are_audited_with_their_patient",
+    "fileCoverSheetScan": "app/modules/documents/tests/test_media_api_live.py::"
+                          "test_the_cover_sheet_writes_are_audited_with_their_patient",
     "recordPayment": "app/modules/billing/tests/test_payments_live.py::"
                      "test_a_payment_is_audited_with_its_patient_and_no_patient_data",
     "createUploadUrl": "app/modules/files/tests/test_files_live.py::"

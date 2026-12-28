@@ -31,6 +31,7 @@ from sqlalchemy.pool import NullPool
 from app.core.config import Settings
 from app.core.deps import CLINIC_A, CLINIC_B, DEV_USER_HEADER, DEV_USERS, CurrentUser, current_user
 from app.db.tests import builders as b
+from app.db.tests.audit_coverage import audit_problems
 from app.db.tests.conftest import (
     TEST_DATABASE_URL,
     make_tenant,
@@ -256,3 +257,24 @@ def test_a_visit_of_another_patient_is_refused(
                                 json={"encounterId": str(visit.id)})
     assert refused.status_code == 422, refused.text
     assert refused.json()["errors"][0]["pointer"] == "/encounterId"
+
+
+def test_the_cover_sheet_writes_are_audited_with_their_patient(
+        client: Callable[[str], TestClient], admin: Engine, clinics: dict[UUID, UUID],
+        patient: UUID) -> None:
+    """createCoverSheet, lookUpCoverSheet and fileCoverSheetScan each write one success row
+    with the contract's action and category, naming the clinic and the sheet's patient."""
+    fd = client("fd")
+    made = fd.post(f"{API}/patients/{patient}/cover-sheets", headers=_key(), json={})
+    assert made.status_code == 201, made.text
+    sheet = made.json()
+    found = fd.post(f"{API}/cover-sheets/lookup", json={"code": sheet["code"]})
+    assert found.status_code == 200, found.text
+    filed = fd.post(f"{API}/cover-sheets/{sheet['id']}/file", headers=_key(),
+                    json={"fileId": _upload_scan(fd)})
+    assert filed.status_code == 201, filed.text
+    tenant = clinics[CLINIC_A]
+    assert audit_problems(admin, made, "createCoverSheet", tenant=tenant, patient=patient) == []
+    assert audit_problems(admin, found, "lookUpCoverSheet", tenant=tenant, patient=patient) == []
+    assert audit_problems(admin, filed, "fileCoverSheetScan", tenant=tenant,
+                          patient=patient) == []
