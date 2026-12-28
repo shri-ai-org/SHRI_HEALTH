@@ -221,6 +221,24 @@ describe('apiFetch', () => {
     expect((await apiFetch<{ data: unknown }>('/dicomweb/frames')).data).toBeUndefined()
   })
 
+  it('tells the session layer about a 401 on a bytes call too', async () => {
+    const ended = vi.fn()
+    const stop = onUnauthenticated(ended)
+    mockFetch(json(401, problem(401, 'unauthenticated')))
+    const error = (await apiFetch('/dicomweb/frames', { bytes: true }).catch((e: unknown) => e)) as ApiError
+    stop()
+    expect(ended).toHaveBeenCalledTimes(1)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 401, code: 'unauthenticated' })
+  })
+
+  it('keeps a missing permission apart from a restricted chart on a bytes call', async () => {
+    mockFetch(json(403, problem(403, 'permission-denied')))
+    const error = (await apiFetch('/dicomweb/frames', { bytes: true }).catch((e: unknown) => e)) as ApiError
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 403, code: 'permission-denied' })
+  })
+
   it('turns a non-Problem error body into a Problem with a safe code', async () => {
     mockFetch(new Response('<html>Bad gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html', 'X-Request-ID': 'r-9' } }))
     const error = (await apiFetch('/pharmacies').catch((e: unknown) => e)) as ApiError
