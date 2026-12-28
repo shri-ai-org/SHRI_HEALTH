@@ -5,7 +5,7 @@
  * Behind VITE_FEATURE_CONSULTATION_V2 (VisitWorkspacePage picks it); the rest of the right column
  * (diagnoses, prescriptions, orders, instructions, follow-up, the Before signing bar) follows.
  */
-import { Component, Suspense, useRef, useState, type ReactNode } from 'react'
+import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import type { OverviewInsurance, Slot, WrapUpChecklist } from '../../../../src/api/generated/model'
@@ -16,9 +16,9 @@ import { signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, w
 import { nextState, type VisitAction, type VisitState } from '../../../shri-health/visitState'
 import { VideoVisitPanel } from '../telehealth/VideoVisitPanel'
 import { cardId } from '../../../shri-health/beforeSigning'
-import { ambientNext, recordConsent, type AmbientPhase } from '../../../shri-health/ambientDraft'
+import { ambientNext, hearsNotice, recordConsent, type AmbientPhase } from '../../../shri-health/ambientDraft'
 import { useClinical } from '../../../shri-health/clinical'
-import { useStreamingDictation } from '../logic/asrStream'
+import { useVoiceEngine } from '../logic/voiceEngine'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { BeforeSigningBar } from './BeforeSigningBar'
 import { DiagnosesCard } from './DiagnosesCard'
@@ -43,17 +43,24 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
   const [checklist, setChecklist] = useState<WrapUpChecklist | null>(null)
   const [followUp, setFollowUp] = useState<Slot | undefined>()
   // Draft with AI (behind VITE_FEATURE_AMBIENT_DRAFT, off): the one-tap consent is saved first, then
-  // the browser's speech recognition listens (Vimal 7908932154, option a: no audio is stored), and
+  // the voice engine listens (our speech service when one is set up, the browser's recognition
+  // otherwise; Vimal 7908932154, option a: no audio is stored), and
   // Stop sends the text to the note-draft service in ambient mode with the consent's id. The
   // Recording chip shows only while the recogniser is really recording.
   const ambientOn = import.meta.env.VITE_FEATURE_AMBIENT_DRAFT === 'on'
   const [ambient, setAmbient] = useState<AmbientPhase>('off')
   const [consentSaving, setConsentSaving] = useState(false)
   const [consentId, setConsentId] = useState<string | null>(null)
-  const listen = useStreamingDictation({ arbiterId: `ambient:${encounterId}` })
+  const listen = useVoiceEngine({ arbiterId: `ambient:${encounterId}` })
   const heard = useRef('')
   heard.current = [listen.settled, listen.interim].filter(Boolean).join(' ').trim()
   const capturing = listen.phase === 'recording'
+  // The recogniser can end on its own (the tab went to the background, another mic took over, the
+  // 15-minute cap). What it heard is kept, so the visit shows Paused with Resume and Stop; starting
+  // again from Draft with AI would have thrown those words away.
+  useEffect(() => {
+    if (listen.phase === 'review') setAmbient((a) => (a === 'listening' ? ambientNext(a, 'pause') : a))
+  }, [listen.phase])
   async function agree() {
     setConsentSaving(true)
     const r = await recordConsent(encounterId)
@@ -78,6 +85,8 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
     }
   }
   const unavailable = unavailableReason(ws)
+  /** Why it isn't listening; this page has Resume, not a mic button. */
+  const listenNotice = ambient === 'off' ? null : (listen.supportNotice ?? listen.notice)?.replace('press the mic to continue', 'press Resume to continue')
 
   /** Draft with AI: the visit's standing consent (#750) starts listening at once; without one, ask. */
   function draft() {
@@ -153,17 +162,20 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       <ConfirmDialog
         open={ambient === 'asking-consent'}
         title="Patient agreed to recording?"
-        consequence="Ask the patient first. Draft with AI listens to the visit to draft the note; in California everyone in the conversation must agree before anything is recorded. Your answer is saved with the time and your name."
+        consequence={`Ask the patient first. Draft with AI listens to the visit to draft the note; in California everyone in the conversation must agree before anything is recorded. ${hearsNotice(Boolean(ws.telehealth))} Your answer is saved with the time and your name.`}
         confirmLabel="Patient agreed to recording"
         confirmDisabled={consentSaving}
         onConfirm={() => void agree()}
         onCancel={() => setAmbient((a) => ambientNext(a, 'cancel'))}
       />
-      {(notice || unavailable || (ambient !== 'off' && (listen.supportNotice || listen.notice))) && (
+      {(notice || unavailable || listenNotice) && (
         <div role="status" className="rounded-[14px] bg-sh-warn-bg px-[14px] py-[8px] text-[13px] text-sh-warn-fg">
           {notice || unavailable}
-          {ambient !== 'off' && (listen.supportNotice || listen.notice) ? ` ${listen.supportNotice ?? listen.notice}` : ''}
+          {listenNotice ? ` ${listenNotice}` : ''}
         </div>
+      )}
+      {capturing && ambient === 'listening' && (
+        <p className="px-[14px] text-[13px] text-sh-text-2">{hearsNotice(Boolean(ws.telehealth))}</p>
       )}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-[12px] min-[1024px]:grid-cols-[360px_minmax(0,1fr)] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
         <OverviewColumn patientId={ws.patient.id} openEncounterId={encounterId} />
