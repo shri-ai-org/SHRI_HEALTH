@@ -45,6 +45,7 @@ from app.core.events import publish
 from app.db import fhir_store as fs
 from app.db.models import systems
 from app.integration.inbound import Rejected, inbound_message_id
+from app.integration.patient_notifications import notify_patient
 
 from . import order_repository as orders
 from .partner import announce
@@ -281,4 +282,7 @@ async def file_result(db: AsyncSession, message: dict[str, Any], order_id: UUID)
                   {"orderId": str(order_id), "patientId": str(target.patient_id),
                    "abnormal": filed.abnormal, "critical": filed.critical},
                   facility_id=target.facility_id, patient_id=target.patient_id)
+    # The patient's "new item" email (D81), queued with the result or not at all; it never fails
+    # the filing (no setting, connection or portal account: nothing is queued).
+    await notify_patient(db, target.patient_id, "result", written.id)
     return filed
