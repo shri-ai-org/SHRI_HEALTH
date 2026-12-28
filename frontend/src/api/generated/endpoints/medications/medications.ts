@@ -1355,7 +1355,7 @@ export const getListTherapyPlansUrl = (patientId: Id,
 }
 
 /**
- * The patient's therapy plans (#635 W10), newest first; entered-in-error plans are left out. Reads and writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138), and every read is audited. A `medication` activity never orders or sends anything: the medicine is still prescribed through the prescriptions operations, where the fixed safety alerts run (D97, D99); the plan only links the signed prescription.
+ * The patient's therapy plans (#635 W10), newest first; entered-in-error plans are left out. Reads and writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138), and every read is audited. A `medication` activity never orders or sends anything: the medicine is still prescribed through the prescriptions operations, where the fixed safety alerts run (D97, D99); the plan only links the signed prescription. Sensitivity labels (D142): a plan that carries one, itself or through its visit, is shown only to the patient's care team and to a user holding a current break-glass grant for the patient, and is never sent to the AI. Psychotherapy and substance-use labels (PSY, SUD, ETH) are not opened this way.
  * @summary List a patient's therapy plans
  */
 export const listTherapyPlans = async (patientId: Id,
@@ -1513,7 +1513,7 @@ export const getGetTherapyPlanUrl = (therapyPlanId: Id,) => {
 }
 
 /**
- * One plan with its activities and its ETag (#635 W10). Reads and writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138), and every read is audited. A `medication` activity never orders or sends anything: the medicine is still prescribed through the prescriptions operations, where the fixed safety alerts run (D97, D99); the plan only links the signed prescription.
+ * One plan with its activities and its ETag (#635 W10). Reads and writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138), and every read is audited. A `medication` activity never orders or sends anything: the medicine is still prescribed through the prescriptions operations, where the fixed safety alerts run (D97, D99); the plan only links the signed prescription. Sensitivity labels (D142): a plan that carries one, itself or through its visit, is shown only to the patient's care team and to a user holding a current break-glass grant for the patient, and is never sent to the AI. Psychotherapy and substance-use labels (PSY, SUD, ETH) are not opened this way.
  * @summary Read a therapy plan
  */
 export const getTherapyPlan = async (therapyPlanId: Id, options?: Parameters<typeof apiFetch>[1]): Promise<getTherapyPlanResponse> => {

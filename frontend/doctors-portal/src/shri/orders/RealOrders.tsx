@@ -3,7 +3,8 @@
  * route's `:id` is the visit's ID; the list is that visit's lab orders, drafts included, newest
  * first. Open orders first; cancelled ones stay visible, folded, with their reason. A restricted
  * chart says "Restricted chart"; a role without `orders:read` sees no orders at all. Never sample
- * data, and nothing is shown from a failed call.
+ * data, and nothing is shown from a failed call. With VITE_FEATURE_NURSE_COMMUNICATION the visit's
+ * nurse instructions show below the orders (NurseInstructionsCard, #635 W3).
  */
 import { ClipboardList, Info, Lock, Plus, RotateCw, Send, Sparkles, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -31,6 +32,7 @@ import {
   type VisitOrders,
 } from '../../../shri-health/labOrders'
 import { patientByAnyId } from '../../../shri-health/kit'
+import { nurseCommOn } from '../../../shri-health/nurseCommunications'
 import { ScreenFrame } from '../app/ScreenFrame'
 import { cn } from '../lib/cn'
 import { CANCEL_REASONS } from '../logic/orders'
@@ -41,6 +43,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { Select } from '../ui/forms'
 import { Card, Icon, Pill, PillTag } from '../ui/primitives'
 import { VoiceField } from '../ui/VoiceField'
+import { NurseInstructionsCard } from './NurseInstructionsCard'
 
 const TRACKING_TONES: Record<OrderView['tracking'], Tone> = {
   draft: 'pend',
@@ -69,7 +72,16 @@ interface Pending {
   key: string
 }
 
-export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?: OrdersData; rights?: OrderRights }) {
+export function RealOrdersPage({
+  data = REAL,
+  rights = orderRights(),
+  nurse = nurseCommOn(),
+}: {
+  data?: OrdersData
+  rights?: OrderRights
+  /** Nurse instructions on the visit (#635 W3, VITE_FEATURE_NURSE_COMMUNICATION). */
+  nurse?: boolean
+}) {
   const { loadOrders } = data
   const { id = '' } = useParams()
   const navigate = useNavigate()
@@ -317,6 +329,7 @@ export function RealOrdersPage({ data = REAL, rights = orderRights() }: { data?:
           </ul>
         )}
       </Card>
+      {nurse && <NurseInstructionsCard patientId={state.patientId} encounterId={id} />}
       {cancelled.length > 0 && (
         <Disclosure label="cancelled" count={cancelled.length}>
           <Card className="p-[8px]">

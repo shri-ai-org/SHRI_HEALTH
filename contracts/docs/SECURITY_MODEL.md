@@ -176,7 +176,8 @@ Legend: ✓ granted · R read part only · – not granted · ‡ pending clinic
 | `scheduling-reference:read` (booking lists, D49 as amended 2026-11-13: ADM too; in core since #21) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | `pharmacies:read` (pharmacy directory, D50; batch 1; in core since #21, which added FD) | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – |
 | `slots:read`, `appointments:read`, `status-board:read` | ✓ | ✓ | ✓ | ✓ | ✓ | R | ✓ | – | – | ✓ (status-board only, shared view; D47) |
-| `appointments:create\|update\|cancel\|check-in` (D67: clinicians are read-only on appointments and request changes through inbox tasks) | ✓ | – | – | – | – | – | ✓ | – | – | – |
+| `appointments:create\|update\|cancel` (D67: clinicians are read-only on appointments and request changes through inbox tasks) | ✓ | – | – | – | – | – | ✓ | – | – | – |
+| `appointments:check-in` (D139: the MA checks in too, with the front desk's rules and audit, D107 included) | ✓ | ✓ | – | – | – | – | ✓ | – | – | – |
 | `appointments:undo-check-in`, `appointments:reschedule` (D55, D61; in core since #21) | ✓ | – | – | – | – | – | ✓ | – | – | – |
 | `appointments:check-out`, `follow-ups:decline` (D98, T50: check-out at the desk; the clinician withdraws a follow-up instead, D67) | ✓ | – | – | – | – | – | ✓ | – | – | – |
 | `follow-ups:book` (D136: the clinician books the follow-up of **their own visit** only; being the visit's clinician is a rule inside the service; every other booking stays with FD and ADM, D67) ‡ | – | – | – | ✓ | ✓ | – | – | – | – | – |
@@ -251,6 +252,7 @@ Notes on the matrix:
 - 2026-11-02 (D110): prescriptions are MD and APP only in the MVP. RN keeps medication reconciliation, recording a medication and fetching medication history, but no longer drafts, updates, safety-checks or marks a prescription entered-in-error. Pending the clinical advisors (Q21).
 - 2026-11-02 (T50, D98): `appointments:check-out` and `follow-ups:decline` (FD, ADM) and `after-visit-summaries:read` (FD, MA, RN, MD, APP, ADM) join the matrix, with core.
 - 2026-12-15 (Vimal; #635 W2, W3, W7, W17): `follow-ups:book` (D136), `order-sets:read`, `nurse-communications:*` (D135) and `imaging-analyses:*` (D133) join the matrix, with core. "With provider" is MD and APP only (#655). ‡ rows wait for the clinical advisors (Q21).
+- 2026-12-22 (Vimal; D139): `appointments:check-in` gets its own row with MA added (FD, MA, ADM); the rest of the row is unchanged. Core and the demo roles follow (Thulasi).
 - 2026-12-15 (Vimal; D132): `imaging-studies:read|import|entered-in-error` join the matrix, with core. ‡ rows wait for the clinical advisors (Q21).
 
 ### 4.4 Matrix gaps filled in core — gap, pending clinical advisors
@@ -292,6 +294,7 @@ Settled on PR #10 (core tests in `test_permissions.py`): MA has no order drafts,
 3. `POST /patients/{patientId}/break-glass` with `{ reasonCode, reasonText }` (Thulasi). `reasonCode`: `emergency-care`, `continuity-of-care`, `patient-request`, `other` (`reasonText` required for `other`). Grants access **for that user and that patient only**, for **4 hours**, revocable by CO (agreed, T16). Audited with `category: security` and shown in `GET /reports/chart-access`. The privacy officer is notified through an **inbox item for CO, never an email containing PHI** (event `break-glass.granted`, EVENTS §4; inbox is Anand's).
 4. The grant never widens the user's permissions; it only lifts the restriction.
 5. **Care-team members** of a restricted patient (the patient's care team in the schema) open the chart without break-glass; the access is still audited (D37). Membership is checked in `require()` from the database, never from the request.
+6. **Labelled records on an ordinary chart** (a record carrying a sensitivity label such as HIV, on a chart that is not itself restricted; D141) are shown only to the patient's care team and to a user holding a current break-glass grant for the patient. The grant is the same as item 3 (4 hours, reason, `security` audit, the privacy officer's inbox item), and reads through it are marked purpose of use ETREAT. It is granted whether or not the chart has labelled records, so a request never reveals whether a patient has any. **Neither the care team nor a grant opens psychotherapy notes (PSY) or substance-use records (42 CFR Part 2, SUD and ETH) through this path;** Part 2 medical-emergency access with documentation is on the before-pilot list (#635).
 
 ### 5.2a Inbox items (batch 3, D77, D80)
 

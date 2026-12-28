@@ -28,12 +28,13 @@ vi.mock('../../../shri-health/opd', async (orig) => ({ ...(await orig<object>())
 
 const draft = (id: string, display: string) => ({ id, status: 'draft', display, priority: 'routine' })
 
-function at() {
+function at(readOnly = false) {
   render(
     <MemoryRouter initialEntries={['/visit']}>
       <Routes>
-        <Route path="/visit" element={<OrdersCard patientId="pa1" encounterId="e1" />} />
+        <Route path="/visit" element={<OrdersCard patientId="pa1" encounterId="e1" readOnly={readOnly} />} />
         <Route path="/encounter/:id/orders" element={<p>Orders screen</p>} />
+        <Route path="/encounter/:id/orders/new" element={<p>New order screen</p>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -85,6 +86,26 @@ describe('Inline orders card (#635 Stage 2, Tue 29 cut)', () => {
     await waitFor(() => expect(listOrders).toHaveBeenCalledTimes(2))
   })
 
+  it('opens order sets, imaging and referrals on New order with order sets on; never for a signed visit', async () => {
+    vi.stubEnv('VITE_FEATURE_ORDER_SETS', 'on')
+    listOrders.mockResolvedValue({ status: 200, data: { items: [] } })
+    at(true)
+    expect(await screen.findByText('No draft orders for this visit yet.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Order sets, imaging and referrals' })).toBeNull()
+    cleanup()
+    at()
+    fireEvent.click(await screen.findByRole('button', { name: 'Order sets, imaging and referrals' }))
+    expect(screen.getByText('New order screen')).toBeTruthy()
+    vi.unstubAllEnvs()
+  })
+
+  it('has no order sets button with order sets off', async () => {
+    listOrders.mockResolvedValue({ status: 200, data: { items: [] } })
+    at()
+    expect(await screen.findByText('No draft orders for this visit yet.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Order sets, imaging and referrals' })).toBeNull()
+  })
+
   it('shows the list read-only without orders:create', async () => {
     perms = []
     listOrders.mockResolvedValue({ status: 200, data: { items: [draft('o1', 'Lipid panel')] } })
@@ -92,6 +113,15 @@ describe('Inline orders card (#635 Stage 2, Tue 29 cut)', () => {
     expect(await screen.findByText('Lipid panel')).toBeTruthy()
     expect(screen.queryByRole('searchbox')).toBeNull()
     expect(screen.queryByRole('button', { name: /^Accept/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open orders' })).toBeTruthy()
+  })
+
+  it('lists a signed visit’s orders read only, even with orders:create', async () => {
+    listOrders.mockResolvedValue({ status: 200, data: { items: [draft('o1', 'Lipid panel')] } })
+    at(true)
+    expect(await screen.findByText('Lipid panel')).toBeTruthy()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign and send orders' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Open orders' })).toBeTruthy()
   })
 })

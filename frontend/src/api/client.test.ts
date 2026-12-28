@@ -206,17 +206,19 @@ describe('apiFetch', () => {
     stop()
   })
 
-  it('gives a multipart answer back as bytes, and its refusals as ApiError', async () => {
+  it('gives bytes only when asked for them, and refusals as ApiError either way', async () => {
     const type = 'multipart/related; type="application/octet-stream"; boundary=b'
     mockFetch(
       new Response(Uint8Array.of(1, 2, 3), { status: 200, headers: { 'Content-Type': type } }),
       json(403, problem(403, 'break-glass-required')),
+      new Response(Uint8Array.of(1, 2, 3), { status: 200, headers: { 'Content-Type': type } }),
     )
-    const res = await apiFetch<{ data: ArrayBuffer }>('/dicomweb/frames')
+    const res = await apiFetch<{ data: ArrayBuffer }>('/dicomweb/frames', { bytes: true })
     expect([...new Uint8Array(res.data)]).toEqual([1, 2, 3])
-    const error = (await apiFetch('/dicomweb/frames').catch((e: unknown) => e)) as ApiError
+    const error = (await apiFetch('/dicomweb/frames', { bytes: true }).catch((e: unknown) => e)) as ApiError
     expect(error).toBeInstanceOf(ApiError)
     expect(error).toMatchObject({ status: 403, code: 'break-glass-required' })
+    expect((await apiFetch<{ data: unknown }>('/dicomweb/frames')).data).toBeUndefined()
   })
 
   it('turns a non-Problem error body into a Problem with a safe code', async () => {

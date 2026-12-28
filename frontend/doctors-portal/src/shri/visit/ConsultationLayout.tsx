@@ -29,6 +29,8 @@ import { PatientBar } from './PatientBar'
 import { ProcedureCard } from './ProcedureCard'
 import { hasUnsavedNote } from './VisitNote'
 import { procedureNoteOn } from '../../../shri-health/procedureNote'
+import { nurseCommOn } from '../../../shri-health/nurseCommunications'
+import { NurseInstructionsCard } from '../orders/NurseInstructionsCard'
 
 export function ConsultationLayout({ encounterId, access, visit }: { encounterId: string; access: WorkspaceAccess; visit: ReactNode }) {
   const ws = useVisitWorkspace(encounterId)
@@ -162,7 +164,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
         </div>
       )}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-[12px] min-[1024px]:grid-cols-[360px_minmax(0,1fr)] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
-        <OverviewColumn patientId={ws.patient.id} />
+        <OverviewColumn patientId={ws.patient.id} openEncounterId={encounterId} />
         {/* Cards keep their full height and the column scrolls: Card is min-h-0, so without shrink-0 a
             card squeezed to its header and the next card drew over it (Vimal's audit, 8017699378). */}
         <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto [&>*]:shrink-0" aria-label="Visit">
@@ -172,10 +174,12 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           )}
           <div id={cardId('note')} tabIndex={-1} className="outline-none">{visit}</div>
           {access.visit && <DiagnosesCard encounterId={encounterId} readOnly={state === 'done'} />}
-          {access.visit && <PrescriptionsCard encounterId={encounterId} />}
-          {access.visit && <OrdersCard patientId={ws.patient.id} encounterId={encounterId} />}
+          {access.visit && <PrescriptionsCard encounterId={encounterId} readOnly={state === 'done'} />}
+          {access.visit && <OrdersCard patientId={ws.patient.id} encounterId={encounterId} readOnly={state === 'done'} />}
+          {/* #635 W3 on the visit page too, not only on the Orders screen (Vimal's audit, 8017699378; VITE_FEATURE_NURSE_COMMUNICATION). */}
+          {access.visit && nurseCommOn() && <NurseInstructionsCard patientId={ws.patient.id} encounterId={encounterId} />}
           {/* #635 W9: consent signed on screen, then the procedure note (MD and APP; VITE_FEATURE_PROCEDURE_NOTE). */}
-          {procedureNoteOn() && access.finish && <ProcedureCard encounterId={encounterId} patientId={ws.patient.id} />}
+          {procedureNoteOn() && access.finish && <ProcedureCard encounterId={encounterId} patientId={ws.patient.id} canAdd={state !== 'done'} />}
           {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
           {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} />}
           {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} busy={busy || Boolean(unavailable)} onSign={access.finish ? () => void onAction('sign') : undefined} />}

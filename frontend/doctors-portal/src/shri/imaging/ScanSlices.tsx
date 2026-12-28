@@ -149,7 +149,7 @@ export function ScanSlices({
   if (refused !== undefined) {
     // A restricted chart: the route shows its own sealed card, as for every other read (D37).
     if (imageRefusal(refused) === 'restricted') throw refused
-    return <p className="text-[13px] text-sh-text-2">These images aren't available to you.</p>
+    return <p className="text-[13px] text-sh-text-2">Result unavailable. There are no images you can open for this scan.</p>
   }
   if (load.state === 'failed') return <p className="text-[13px] text-sh-text-2">The scan couldn't be loaded.</p>
   if (!images || index === undefined) return <Skeleton className={compact ? 'h-[300px] w-full rounded-[16px] sm:h-[360px]' : 'h-[420px] w-full rounded-[16px]'} />

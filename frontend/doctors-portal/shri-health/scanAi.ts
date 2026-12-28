@@ -231,8 +231,8 @@ export function framePixels(body: Uint8Array, length: number): Uint8Array {
 }
 
 export async function loadFrame(study: ScanStudy, series: Series, slice: Slice): Promise<Uint8Array> {
-  // The shared client gives a multipart answer back as bytes, and an error as its usual ApiError.
   const res = await retrieveDicomwebFrames(study.id, study.studyInstanceUid, series.seriesUid, slice.sop, String(slice.frame), {
+    bytes: true,
     headers: { Accept: 'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.1' },
   })
   const body: unknown = res.data
