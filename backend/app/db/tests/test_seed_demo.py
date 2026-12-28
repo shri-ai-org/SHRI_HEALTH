@@ -34,7 +34,7 @@ COUNTED = ("admin.pharmacy", "admin.payer", "admin.practice_payer", "admin.conse
            "clinical.coverage_cost_to_beneficiary", "admin.portal_account",
            "admin.online_booking_setting", "admin.online_bookable_type",
            "clinical.appointment_reason", "admin.lab_provider", "admin.compendium_test",
-           "admin.compendium_test_code")
+           "admin.compendium_test_code", "admin.order_set", "admin.order_set_item")
 
 
 @pytest.fixture(autouse=True)
@@ -188,6 +188,59 @@ async def test_the_lab_compendium_lists_the_seeded_tests(migrator_engine: Engine
                            ("SIM-LIPID", "Lipid panel"), ("SIM-BMP", "Basic metabolic panel"),
                            ("SIM-CBC", "Complete blood count"), ("SIM-CXR", "XR chest, 2 views")))
     assert all(len(t.loinc) == 1 for t in listed)
+
+
+def test_the_order_sets_hold_only_what_applying_a_set_can_order() -> None:
+    """D135 (Vimal on #85, 8122260661): applying a set orders laboratory and imaging items with a
+    compendium test only (order_batch_service), so every item is one of the simulated lab's tests,
+    of its own kind; no medication, referral or nurse instruction; no test twice in a set; each
+    set opens with something ticked."""
+    lab = {n: code for n, code, *_ in demo.LAB_TESTS}
+    assert [code for _, code, *_ in demo.ORDER_SETS] == [
+        "pre-procedure-radiology", "post-procedure", "stroke-admission"]
+    for _, code, _, description, _, items in demo.ORDER_SETS:
+        tests = [test for test, _, _ in items]
+        assert set(tests) <= set(lab) and len(tests) == len(set(tests)), code
+        assert all(p in ("routine", "urgent", "asap", "stat") for _, p, _ in items), code
+        assert any(ticked for *_, ticked in items), code
+        assert "Provisional" in description, code
+    stroke = dict((test, priority) for test, priority, _ in demo.ORDER_SETS[2][5])
+    assert stroke[5] == stroke[4] == "stat"                  # CBC and BMP first, STAT
+
+
+async def test_the_order_sets_read_as_the_screens_read_them(migrator_engine: Engine) -> None:
+    """listOrderSets' and getOrderSet's own reads (orders' order_set_repository), as shri_app in
+    the demo clinic: the three sets, every item a compendium test the set can apply, each as
+    laboratory or imaging, with its priority and default tick; the other clinic sees none."""
+    from pydantic import SecretStr
+
+    from app.core.config import Settings
+    from app.core.db import Database
+    from app.db.tests.conftest import TEST_DATABASE_URL, switch_to_role
+    from app.modules.orders.order_set_repository import SqlOrderSetRepository
+    _seed(migrator_engine)
+    _seed(migrator_engine)                                   # a second run adds nothing
+    database = Database(Settings(database_url=SecretStr(TEST_DATABASE_URL or "")))
+    switch_to_role(database.engine.sync_engine, "shri_app")
+    repo, doctor = SqlOrderSetRepository(), DEV_USERS["md"].id
+    try:
+        async with database.system_session(CLINIC_A) as s:
+            sets = await repo.sets(s, doctor, query=None, limit=50, offset=0)
+            items = {r.id: await repo.items(s, r.id) for r in sets}
+        async with database.system_session(CLINIC_B) as s:
+            other = await repo.sets(s, doctor, query=None, limit=50, offset=0)
+    finally:
+        await database.dispose()
+    assert sorted((r.id, r.name, r.item_count) for r in sets) == sorted(
+        (sid(demo.ORDER_SET, n), name, len(rows)) for n, _, name, _, _, rows in demo.ORDER_SETS)
+    for n, _, _, _, _, rows in demo.ORDER_SETS:
+        found = items[sid(demo.ORDER_SET, n)]
+        assert [(i.test_id, i.kind, i.default_priority, i.selected_by_default) for i in found] == [
+            (sid(demo.COMPENDIUM_TEST, test),
+             "imaging" if test in demo.IMAGING_TESTS else "laboratory", priority, ticked)
+            for test, priority, ticked in rows]
+        assert all(i.display and i.instruction is None and i.specialty is None for i in found)
+    assert other == []
 
 
 def test_no_provider_is_double_booked(migrator_engine: Engine, front_desk: Session) -> None:

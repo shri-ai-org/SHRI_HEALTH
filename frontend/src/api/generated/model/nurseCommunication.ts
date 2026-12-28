@@ -15,7 +15,7 @@
  * OpenAPI spec version: 1.0.0-draft.1
  */
 import type { Id } from './id';
-import type { InboxAssigneeInput } from './inboxAssigneeInput';
+import type { NurseCommunicationAssignee } from './nurseCommunicationAssignee';
 import type { NurseCommunicationStatus } from './nurseCommunicationStatus';
 import type { OrderPriority } from './orderPriority';
 import type { StaffRef } from './staffRef';
@@ -38,7 +38,7 @@ export interface NurseCommunication {
   instruction: string;
   priority: OrderPriority;
   /** Who has it. */
-  assignee: InboxAssigneeInput;
+  assignee: NurseCommunicationAssignee;
   /** When it is due. */
   dueAt?: Timestamp;
   status: NurseCommunicationStatus;

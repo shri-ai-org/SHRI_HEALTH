@@ -90,6 +90,32 @@ export function pastNotesFor(patientId: string): PastNote[] {
   return read(`pastnotes:${patientId}`, () => loadPastNotes(patientId))
 }
 
+// ---- The patient's open visit ----------------------------------------------------------------
+// For the chart's visit line when today's board has no row for the patient: an unscheduled visit
+// (POST /encounters, D16) or one opened on another day is not on the appointment board, so the
+// chart read "No open visit" while the visit page had the patient in consultation (Vimal's audit,
+// #85 8017699378). GET /patients/{id}/encounters, newest first: the first arrived, triaged or
+// in-progress one. 'unknown' when the server didn't answer (the card says so, never "No open visit").
+export type OpenVisit = { status: 'arrived' | 'triaged' | 'in-progress'; startedAt: Date } | null | 'unknown'
+
+const OPEN = new Set(['arrived', 'triaged', 'in-progress'])
+
+async function loadOpenVisit(patientId: string): Promise<OpenVisit> {
+  try {
+    const res = await listPatientEncounters(patientId, { limit: 10 })
+    if (res.status !== 200) return 'unknown'
+    const e = res.data.items.find((i) => OPEN.has(i.status))
+    return e ? { status: e.status as 'arrived' | 'triaged' | 'in-progress', startedAt: clinicDate(e.startedAt) } : null
+  } catch {
+    return 'unknown'
+  }
+}
+
+export function openVisitOf(patientId: string): OpenVisit {
+  if (!UUID_RE.test(patientId)) return null
+  return read(`openvisit:${patientId}`, () => loadOpenVisit(patientId))
+}
+
 // ---- A signed note's version history ---------------------------------------------------------
 // Every saved version of a note, newest first (GET /notes/{noteId}/versions, listNoteVersions; D8:
 // signing keeps every version in _history). Field mapping, NoteVersionRow ⇐ NoteVersion:

@@ -98,6 +98,7 @@ async def apply(db: AsyncSession, orders: OrderRepository, sets: OrderSetReposit
         raise Forbidden("Your account is not linked to a practitioner")
     drafts: list[tuple[UUID, DraftIn]] = []
     duplicates: list[int] = []
+    chosen_codes: set[Any] = set()  # an item repeating an earlier item of this apply
     for n, choice in enumerate(body.items):
         item = items[choice.item_id]
         tests = await orders.tests(db, query=None, category=None, limit=1, offset=0,
@@ -106,8 +107,10 @@ async def apply(db: AsyncSession, orders: OrderRepository, sets: OrderSetReposit
             raise ValidationFailed(errors=_item_error(n, "invalid-reference"))
         test = tests[0]
         override = _trimmed(choice.duplicate_override_reason)
-        if override is None and await orders.has_recent_active(db, body.patient_id,
-                                                               test.loinc[0]):
+        repeated = test.loinc[0] in chosen_codes
+        chosen_codes.add(test.loinc[0])
+        if override is None and (repeated or await orders.has_recent_active(
+                db, body.patient_id, test.loinc[0])):
             duplicates.append(n)
             continue
         reason = choice.reason if choice.reason is not None else item.default_reason

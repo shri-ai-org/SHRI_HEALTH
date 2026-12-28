@@ -41,6 +41,7 @@ from app.core.errors import ValidationFailed, field_error
 from . import (
     ai_answer,
     comparison,
+    nurse_comm_service,
     order_batch_service,
     order_service,
     order_set_service,
@@ -50,6 +51,7 @@ from . import (
     schemas,
     service,
 )
+from .nurse_comm_repository import NurseCommRepository, NurseCommRow, SqlNurseCommRepository
 from .order_batch_repository import BatchRepository, BatchRow, SqlBatchRepository
 from .order_repository import OrderRepository, OrderRow, SqlOrderRepository
 from .order_set_repository import OrderSetRepository, SqlOrderSetRepository, SqlTemplateReads
@@ -265,6 +267,112 @@ async def sign_and_send_order_batch(
     audit(request, [row.patient_id])  # x-audit patient "result"
     shown = await _batch(response, db, orders, row)  # read inside the transaction (RLS)
     await db.commit()  # every order signed and queued, and the batch: together or not at all
+    return shown
+
+
+# --------------------------------------------------------------- nurse communications (W3)
+def nurse_comm_repository() -> NurseCommRepository:
+    return SqlNurseCommRepository()
+
+
+Comms = Annotated[NurseCommRepository, Depends(nurse_comm_repository)]
+CommId = Annotated[UUID, Path(alias="nurseCommunicationId")]
+COMM = "/nurse-communications/{nurseCommunicationId}"
+
+
+def _comm(response: Response, row: NurseCommRow) -> schemas.NurseCommunication:
+    response.headers["ETag"] = order_service.etag(row.version)
+    return nurse_comm_service.to_comm(row)
+
+
+@router.post("/nurse-communications", operation_id="createNurseCommunication",
+             status_code=status.HTTP_201_CREATED, response_model=schemas.NurseCommunication,
+             response_model_exclude_none=True)
+async def create_nurse_communication(
+    user: Annotated[CurrentUser, Depends(require("nurse-communications:create"))],
+    body: schemas.NurseCommunicationCreate, request: Request, response: Response, db: DB,
+    orders: Orders, comms: Comms, check: Check, audit: Audit,
+) -> schemas.NurseCommunication:
+    row = await nurse_comm_service.create(db, orders, comms, check, user, body)
+    audit(request, [body.patient_id])  # x-audit patient "body:/patientId"
+    shown = _comm(response, row)
+    await db.commit()  # the signed order, its Provenance and its inbox item together
+    response.headers["Location"] = f"{API}/nurse-communications/{row.id}"
+    return shown
+
+
+@router.get(COMM, operation_id="getNurseCommunication",
+            response_model=schemas.NurseCommunication, response_model_exclude_none=True)
+async def get_nurse_communication(
+    user: Annotated[CurrentUser, Depends(require("nurse-communications:read"))],
+    comm_id: CommId, request: Request, response: Response, db: DB, comms: Comms,
+    check: Check, audit: Audit,
+) -> schemas.NurseCommunication:
+    row = await nurse_comm_service.readable(db, comms, check, user, comm_id)
+    audit(request, [row.patient_id])  # x-audit patient "result"
+    return _comm(response, row)
+
+
+@router.get("/patients/{patientId}/nurse-communications",
+            operation_id="listPatientNurseCommunications",
+            response_model=schemas.NurseCommunicationList, response_model_exclude_none=True)
+async def list_patient_nurse_communications(
+    user: Annotated[CurrentUser, Depends(require("nurse-communications:read"))],
+    patient_id: PatientId, db: DB, comms: Comms, check: Check,
+    limit: Limit = 25, cursor: Cursor = None,
+    comm_status: Annotated[schemas.NurseCommunicationStatus | None,
+                           Query(alias="status")] = None,
+) -> schemas.NurseCommunicationList:
+    found = await nurse_comm_service.for_patient(db, comms, check, user, patient_id,
+                                                 status=comm_status, limit=limit,
+                                                 cursor=cursor)
+    return found  # audited from the path (x-audit patient "patientId")
+
+
+@router.post(f"{COMM}/complete", operation_id="completeNurseCommunication",
+             response_model=schemas.NurseCommunication, response_model_exclude_none=True)
+async def complete_nurse_communication(
+    user: Annotated[CurrentUser, Depends(require("nurse-communications:complete"))],
+    comm_id: CommId, body: schemas.NurseCommunicationComplete, request: Request,
+    response: Response, db: DB, orders: Orders, comms: Comms, check: Check, audit: Audit,
+    if_match: IfMatch = None,
+) -> schemas.NurseCommunication:
+    row = await nurse_comm_service.complete(db, orders, comms, check, user, comm_id,
+                                            body.note, if_match)
+    audit(request, [row.patient_id])
+    shown = _comm(response, row)
+    await db.commit()  # completed, its Provenance and its inbox item together
+    return shown
+
+
+@router.post(f"{COMM}/cancel", operation_id="cancelNurseCommunication",
+             response_model=schemas.NurseCommunication, response_model_exclude_none=True)
+async def cancel_nurse_communication(
+    user: Annotated[CurrentUser, Depends(require("orders:cancel"))], comm_id: CommId,
+    body: schemas.NurseCommunicationCancel, request: Request, response: Response, db: DB,
+    orders: Orders, comms: Comms, check: Check, audit: Audit, if_match: IfMatch = None,
+) -> schemas.NurseCommunication:
+    row = await nurse_comm_service.cancel(db, orders, comms, check, user, comm_id,
+                                          body.reason, if_match)
+    audit(request, [row.patient_id])
+    shown = _comm(response, row)
+    await db.commit()
+    return shown
+
+
+@router.post(f"{COMM}/entered-in-error", operation_id="markNurseCommunicationEnteredInError",
+             response_model=schemas.NurseCommunication, response_model_exclude_none=True)
+async def mark_nurse_communication_entered_in_error(
+    user: Annotated[CurrentUser, Depends(require("orders:entered-in-error"))],
+    comm_id: CommId, body: schemas.NurseCommunicationEnteredInError, request: Request,
+    response: Response, db: DB, orders: Orders, comms: Comms, check: Check, audit: Audit,
+    if_match: IfMatch = None,
+) -> schemas.NurseCommunication:
+    row = await nurse_comm_service.enter_in_error(db, orders, comms, check, user, comm_id,
+                                                  body.reason, if_match)
+    audit(request, [row.patient_id])
+    shown = _comm(response, row)
+    await db.commit()
     return shown
 
 
