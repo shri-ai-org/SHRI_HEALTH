@@ -5,7 +5,7 @@
 
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  Aperture, BedDouble, Brain, Ellipsis, FlaskConical, House, ListChecks, LogOut, Pill, Search, Send, Sparkles, Stethoscope, UsersRound, Video,
+  Aperture, BedDouble, Brain, Ellipsis, FlaskConical, House, ListChecks, LogOut, MessageSquare, Pill, Search, Send, Sparkles, Stethoscope, UsersRound, Video,
   type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -28,11 +28,12 @@ import { Icon } from '../ui/primitives'
 import { mayOpen } from './landing'
 import { canonical } from './paths'
 import { refillRequestsOn } from '../../../shri-health/refills'
+import { staffMessagesOn } from '../../../shri-health/staffMessages'
 
 type Section = NavItem['section']
 
 interface RailItem {
-  key: Section | 'patients' | 'search' | 'more' | 'referrals' | 'refills'
+  key: Section | 'patients' | 'search' | 'more' | 'referrals' | 'refills' | 'messages'
   label: string
   /** The phone tab bar's label. */
   short: string
@@ -107,6 +108,9 @@ const REFERRALS: RailItem = { key: 'referrals', label: 'Referrals', short: 'Refe
 /** Refill requests (S-06-21), under More for those who sign prescriptions: only with the API and
  *  VITE_FEATURE_REFILL_REQUESTS=on (#415's API). */
 const REFILLS: RailItem = { key: 'refills', label: 'Refill requests', short: 'Refills', icon: Pill, to: '/refills' }
+/** Messages (S-06-23), under More: patients' portal messages and nurse instructions; only with the API
+ *  and VITE_FEATURE_STAFF_MESSAGES=on (#475, #476, #846). */
+const MESSAGES: RailItem = { key: 'messages', label: 'Messages', short: 'Messages', icon: MessageSquare, to: '/messages' }
 
 function useRail() {
   const persona = useSession((s) => s.persona)
@@ -117,6 +121,7 @@ function useRail() {
     const more = mergePatientLists(groups.secondary.filter(onRail).map((n) => railItem(n, persona)))
     if (REAL_API && mayOpen(persona, 'referral.read')) more.push(REFERRALS)
     if (REAL_API && refillRequestsOn() && mayOpen(persona, 'rx.sign')) more.push(REFILLS)
+    if (REAL_API && staffMessagesOn() && mayOpen(persona, 'op.encounter.read')) more.push(MESSAGES)
     const items = [...primary.slice(0, 1), SEARCH, ...primary.slice(1), ...(more.length > 0 ? [MORE_ITEM] : [])]
     return { primary, more, items }
   }, [persona])
@@ -129,6 +134,7 @@ function useActiveKey(): RailItem['key'] | null {
   if (pathname.startsWith('/patient/')) return 'search'
   if (pathname === '/referrals' || pathname.startsWith('/referrals/')) return 'referrals'
   if (pathname === '/refills') return 'refills'
+  if (pathname === '/messages') return 'messages'
   const section = screenForPath(pathname)?.navSection ?? null
   return section && PATIENT_LISTS.has(section) ? 'patients' : section
 }
