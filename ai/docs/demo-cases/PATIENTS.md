@@ -1,0 +1,129 @@
+# Stroke and cancer demo patients: cases, results and chart spec
+
+For Anand, who owns the seed. Asked for by Vimal on 28 Dec 2026. **Everything here is invented** except the public, de-identified images (D131). Every AI result is **"Research use only, not for diagnosis"** (D133).
+
+| Group | Patients | Already there | New | Image | AI result |
+|---|---|---|---|---|---|
+| Brain bleed | 10 | Lorraine Harrington | 9 | Head CT | Bleed outline and volume |
+| Ischemic stroke | 2 | Leonard Haskins | 1 | None, text reports only | None |
+| Breast cancer | 4 | Patricia Davis | 3 | Mammogram, two views | None |
+| Lung cancer | 8 | None | 8 | Chest CT | Lung nodules, if the decision is recorded |
+
+Gerald Whitaker (a bleed in 2022, text reports only) stays as he is and isn't counted. The lung patients follow in a second version of this file.
+
+## 1. How the ten bleed scans were chosen
+
+**Rule: every case we had run whose overlap with the expert's outline is 0.60 or more.** We have run 23 of the set's 100 cases: 20 drawn at random and 3 picked by hand. Exactly ten pass, Lorraine's included.
+
+**So these ten show the model at its best.** They say nothing about how often it's right. Over the 20 cases drawn at random, the middle overlap was 0.46 (`../stroke-ct/VALIDATION.md`), and 13 of the 23 cases below fail this rule.
+
+Overlap is Dice: 1.0 is a perfect match, 0 is none. Model: TotalSegmentator `cerebral_bleed` 2.18.0, on a laptop with 2 CPUs. Data: Cepeda S, García-García S (2023), doi:10.5281/zenodo.8228847, CC BY 4.0.
+
+| Case | Expert (mL) | Model (mL) | Overlap | Run time | How it was picked to run | Used for |
+|---|---|---|---|---|---|---|
+| 087 | 53.5 | 45.7 | **0.89** | 9 min 39 s (2 cores) | by hand | Marcus Delaney |
+| 062 | 13.4 | 12.9 | **0.89** | 12 min 53 s | by hand | Ruth Ashworth |
+| 036 | 37.7 | 37.5 | **0.86** | 12 min 45 s | by hand, then also drawn at random | Lorraine Harrington |
+| 098 | 195.3 | 180.8 | **0.85** | 12 min 46 s | at random | Diane Kowalski |
+| 076 | 195.6 | 137.2 | **0.79** | 12 min 48 s | at random | Samuel Adeyemi |
+| 073 | 196.0 | 124.3 | **0.74** | 12 min 48 s | at random | Helen Marchetti |
+| 019 | 7.6 | 4.2 | **0.69** | 13 min 28 s | at random | Owen Hadley |
+| 095 | 62.5 | 36.5 | **0.64** | 13 min 20 s | by hand | Victor Lindqvist |
+| 009 | 36.5 | 26.8 | **0.64** | 13 min 10 s | at random | Joyce Barrett |
+| 090 | 64.7 | 51.8 | **0.63** | 13 min 18 s | at random | Raymond Ferrante |
+| 060 | 14.4 | 11.4 | 0.55 | 13 min 01 s | at random | not used |
+| 100 | 66.2 | 55.3 | 0.52 | 13 min 33 s | at random | not used |
+| 078 | 65.3 | 54.3 | 0.46 | 12 min 42 s | at random | not used |
+| 018 | 11.4 | 7.5 | 0.46 | 12 min 51 s | at random | not used |
+| 047 | 34.6 | 50.4 | 0.42 | 12 min 48 s | at random | not used |
+| 055 | 85.3 | 28.6 | 0.41 | 13 min 17 s | at random | not used |
+| 007 | 3.1 | 4.0 | 0.32 | 13 min 08 s | at random | not used |
+| 034 | 47.9 | 77.8 | 0.23 | 13 min 07 s | at random | not used |
+| 057 | 65.9 | 56.6 | 0.23 | 12 min 52 s | at random | not used |
+| 031 | 28.8 | 2.5 | 0.13 | 13 min 04 s | at random | not used |
+| 045 | 0.4 | 44.3 | 0.01 | 12 min 48 s | at random | not used |
+| 077 | 2.0 | 2.7 | 0.00 | 12 min 59 s | at random | not used |
+| 030 | 0.0 | 0.0 | 0.00 | 13 min 16 s | at random | not used |
+
+All 23 are listed, the poor ones too. Case 036 was run by hand first and then came up in the random draw as well; its random-draw run is shown.
+
+**The model measures most of these bleeds too small** (for example 124 mL against 196 mL). The findings card already says thin or spread-out bleeds may be missed or under-measured. The charts below never quote a volume, so nothing on screen contradicts the scan.
+
+## 2. Rules for every new chart
+
+- **Names** are invented. Please run them through the seed's name rules, add the surnames to `RESERVED_SURNAMES`, and swap any that clash.
+- **A rich chart:** 6 to 9 past visits with vital signs, 3 to 6 problems, allergies, current and stopped medicines with reasons, labs over time, surgeries, family and social history, and 2 to 4 imaging reports in text. Lorraine and Patricia are the models to follow.
+- **The scan's report** describes what the scan shows, in the words given here. It has no volume, and says the outside scan came without the skull.
+- **The patient was treated in hospital.** We saw them before and after, as with Lorraine. The CT is an outside study on the chart.
+- **No blood thinner or NSAID** after a bleed, unless the chart gives the reason.
+- **No demo visit today is required.** One or two may be booked in the coming week so they show in the schedule.
+- **ICD-10 codes** are suggestions, to be checked against the loaded table.
+
+## 3. The nine new bleed patients
+
+| # | Patient | CT date | What the scan shows (report wording) | Cause and hospital course | Now |
+|---|---|---|---|---|---|
+| 1 | **Marcus Delaney**, 58, male. Case 087 | 14 Mar 2024 | Large, solid blood clot in the right temporal region, with a little blood in the nearby fissure | Burst right middle cerebral artery aneurysm (I60.11), clipped the same day. Nimodipine for 21 days | Mild left arm weakness (I69.054). High blood pressure, high cholesterol, former smoker. Yearly aneurysm imaging |
+| 2 | **Ruth Ashworth**, 66, female. Case 062 | 2 Sep 2025 | One small, solid clot at the outer edge of the left temporal lobe | Bleed at the surface of the brain, cause put down to blood pressure (I61.1). No surgery | Word-finding trouble, improving (I69.120). High blood pressure, osteoarthritis (no NSAIDs), prediabetes |
+| 3 | **Victor Lindqvist**, 52, male. Case 095 | 21 Nov 2023 | Clot in the midline between the frontal lobes, running into the left ventricle, with thin blood in the fissures | Burst anterior communicating artery aneurysm (I60.2), coiled. Drain for 9 days | Slower planning and memory (I69.01-). Back at work part time. High blood pressure, alcohol use now stopped |
+| 4 | **Diane Kowalski**, 61, female. Case 098 | 9 May 2022 | Blood filling both side ventricles and the third ventricle, with blood at the base of the brain; the ventricles are enlarged | Burst aneurysm (I60.2), coiled. Drain, then a permanent shunt (Z98.2) | Walks with a cane, needs help with money and medicines. Depression, high blood pressure. Shunt checks |
+| 5 | **Samuel Adeyemi**, 64, male. Case 076 | 17 Jan 2023 | Blood filling all the ventricles, with blood around the brainstem | Burst basilar artery aneurysm (I60.4), coiled. Six weeks in hospital, shunt (Z98.2) | Unsteady walking, double vision on looking left. Type 2 diabetes, high blood pressure, CKD stage 3a |
+| 6 | **Helen Marchetti**, 57, female. Case 073 | 6 Aug 2024 | Blood filling all the ventricles, and thin blood around the brainstem and in both side fissures | Burst aneurysm (I60.6), coiled. Shunt (Z98.2). Long rehabilitation | Tiredness, slower thinking (I69.01-). Migraine history, hypothyroidism. Daughter is her caregiver |
+| 7 | **Owen Hadley**, 47, male. Case 019 | 11 Feb 2025 | A small amount of blood in front of the brainstem; ventricles normal | Bleed around the midbrain with no aneurysm on two angiograms (I60.8). Home after 8 days | Full recovery. Asthma, anxiety about another bleed. No follow-up imaging needed |
+| 8 | **Joyce Barrett**, 69, female. Case 009. **Breast cancer history** | 3 Oct 2023 | Blood at the base of the brain and in both side fissures; ventricles slightly enlarged | Burst left posterior communicating artery aneurysm (I60.32), clipped | Left eyelid droop, nearly gone. **Right breast cancer 2016**, stage IIA, lumpectomy, radiation, 5 years of letrozole finished in 2022, no recurrence (Z85.3). Osteopenia |
+| 9 | **Raymond Ferrante**, 71, male. Case 090. **Colon cancer history** | 25 Jun 2024 | Thin blood spread through both side fissures, more on the right, and at the base of the brain | Burst right middle cerebral artery aneurysm (I60.11), coiled. Treated for vessel spasm | Mild memory trouble (I69.01-). **Colon cancer 2018**, stage II, right hemicolectomy, no chemotherapy, clear colonoscopy in 2023 (Z85.038). High blood pressure, BPH |
+
+**To check with a clinician before the demo:** patients 4 to 6 have very large bleeds in the ventricles. People do survive these, but often with serious disability, so their charts must not read as an easy recovery.
+
+## 4. The new ischemic stroke patient
+
+**Theresa Vandermeer**, 74, female. No images, only text reports.
+
+- **12 Nov 2024:** sudden trouble speaking and right-sided weakness for 70 minutes, sent by ambulance. Head CT: no bleeding. CT angiography: a clot in the left middle cerebral artery. Thrombolysis at 2 h 10 min, then the clot was removed. MRI on 13 Nov: a small new infarct in the left insula.
+- **Cause:** atrial fibrillation, found during the stay (I63.412, I48.91).
+- **Now:** mild aphasia, still improving with speech therapy (I69.320). Apixaban 5 mg twice daily since 26 Nov 2024, atorvastatin 40 mg, metoprolol succinate, lisinopril.
+- **Also:** high blood pressure, high cholesterol, CKD stage 2, right knee osteoarthritis (acetaminophen only, because of the apixaban).
+- **Labs:** creatinine and eGFR every 6 months (apixaban dosing), blood count yearly, LDL from 138 to 64 mg/dL.
+
+## 5. The three new breast cancer patients
+
+Mammograms from CBIS-DDSM (TCIA, CC BY 3.0), each with both views (CC and MLO). They were picked by hand: one clearly visible, spiculated mass, cancer proven by biopsy, both views present, and a readable side marker that matches the way the film is shown. P_00110 and P_00172 were tried and dropped, because a left breast is shown there the way a right one usually is. No AI is run on these images, and none is shown. The images are film mammograms from the 1990s, so the report calls them "outside films, digitized".
+
+| # | Patient | Image | What the mammogram shows (from the collection's own labels) | Course | Now |
+|---|---|---|---|---|---|
+| 1 | **Nadia Rosenthal**, 54, female | P_00039, right | Irregular, spiculated mass; density B; BI-RADS 5 | Diagnosed Feb 2025 (C50.911), stage IIA, ER and PR positive, HER2 negative. Lumpectomy, chemotherapy, radiation to Nov 2025 | On letrozole. Mild numbness in the feet after chemotherapy. Genetic test negative |
+| 2 | **Carol Hendricks**, 63, female | P_00051, left | Irregular, spiculated mass; density B; BI-RADS 5 | Diagnosed Aug 2023 (C50.912), stage IA, ER positive. Lumpectomy and radiation | On anastrozole, osteoporosis treated with alendronate. Type 2 diabetes, high blood pressure |
+| 3 | **Beatriz Salcedo**, 49, female | P_01671, left | Irregular, spiculated mass; density B; BI-RADS 5 | Diagnosed Sep 2026 (C50.912). Biopsy done; chemotherapy before surgery has started | In treatment: blood counts before each cycle, nausea plan, port in place. Oncology leads; we follow blood pressure and mood |
+
+Beatriz is the one patient in active treatment, so the demo has a current cancer case and not only survivors.
+
+## 6. What Anand gets for each image
+
+One folder per case, in the private image store and never in this repository:
+
+- the scan as DICOM, with a new header holding no identifier, date or institution;
+- for bleeds, the AI's outline as a DICOM segmentation in its own series;
+- the `manifest.json` entry in the format `seed/cases.py` reads today: UIDs, SHA-256, sizes, credit and changes;
+- the result for `Precomputed`: model, version, licence, seconds and volume.
+
+**Folder names for `CASES`** follow the source case, so a changed patient name doesn't move a file: `bleed-087`, `bleed-062`, `bleed-095`, `bleed-098`, `bleed-076`, `bleed-073`, `bleed-019`, `bleed-009`, `bleed-090`, `mammo-00039`, `mammo-00051`, `mammo-01671`. The three mammogram cases have no `precomputed` and no overlay.
+
+**`Precomputed` for the nine bleeds:** kind `bleed`, `TotalSegmentator cerebral_bleed`, 2.18.0, Apache-2.0, then seconds and mL:
+
+| Folder | Seconds | mL |
+|---|---|---|
+| `bleed-087` | 579 | 45.68 |
+| `bleed-062` | 773 | 12.87 |
+| `bleed-095` | 800 | 36.45 |
+| `bleed-098` | 766 | 180.77 |
+| `bleed-076` | 768 | 137.20 |
+| `bleed-073` | 769 | 124.26 |
+| `bleed-019` | 808 | 4.24 |
+| `bleed-009` | 791 | 26.76 |
+| `bleed-090` | 798 | 51.81 |
+
+**Order matters.** The seed refuses a manifest that lists a case it doesn't know, so the new manifest goes on a server only together with the release that has these cases.
+
+**All 12 are ready** (28 Dec): every image compared with its source, pixel for pixel; no name, date, institution or private tag; no burned-in text except the film's own side and view markers on the mammograms.
+
+**Space:** about 16 to 20 MB per head CT with its outline, and about 45 to 51 MB per mammogram pair; about 310 MB for all 12, and the servers keep each study twice (image store and file store).
