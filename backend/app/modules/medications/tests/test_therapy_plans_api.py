@@ -255,6 +255,23 @@ def test_psychotherapy_and_substance_use_plans_are_never_opened(
     assert _act(as_user, plan["id"], "activate", etag).status_code == 404
 
 
+def test_a_hidden_plan_leaves_no_trace_in_the_pages(as_user: Client, world: World,
+                                                     plans: Plans) -> None:
+    """A page is never short or empty because of a hidden plan, and its cursor only promises a
+    plan the user can see (D142)."""
+    patient = _patient(world)
+    made = [_create(as_user, patient).json()["id"] for _ in range(4)]
+    for hidden in (made[0], made[3]):
+        row = plans.rows[UUID(hidden)]
+        plans.rows[row.id] = replace(row, labels=frozenset({"PSY"}))
+    url = f"{API}/patients/{patient}/therapy-plans"
+    first = as_user("md").get(url, params={"limit": 1}).json()
+    assert [p["id"] for p in first["items"]] == [made[1]] and first["nextCursor"]
+    second = as_user("md").get(url, params={"limit": 1, "cursor": first["nextCursor"]}).json()
+    assert [p["id"] for p in second["items"]] == [made[2]]
+    assert second.get("nextCursor") is None
+
+
 def test_the_stand_in_label_check_fails_closed() -> None:
     import asyncio
     check = therapy_plan_api.label_check()

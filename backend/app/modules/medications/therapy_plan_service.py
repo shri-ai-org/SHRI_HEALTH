@@ -115,12 +115,28 @@ async def list_plans(db: AsyncSession, store: TherapyPlanStore, check: service.C
     await check(db, user, patient_id)
     offset = service.decode_cursor(cursor)
     size = min(limit, PAGE_MAX)
-    rows = await store.plans(db, patient_id, status=status, limit=size + 1, offset=offset)
-    shown = [r for r in rows[:size]
-             if r.status != "entered-in-error" and await visible(db, labels, user, r)]
+    # A plan the user may not see leaves no trace (D142): read on past hidden plans until the
+    # page is full, and give a cursor only when another visible plan exists. The cursor is that
+    # plan's position, so the next page starts with it.
+    batch = max(size + 1, 20)
+    shown: list[PlanRow] = []
+    position, following = offset, None
+    while following is None:
+        rows = await store.plans(db, patient_id, status=status, limit=batch, offset=position)
+        for i, r in enumerate(rows):
+            if r.status == "entered-in-error" or not await visible(db, labels, user, r):
+                continue
+            if len(shown) < size:
+                shown.append(r)
+            else:
+                following = position + i
+                break
+        if len(rows) < batch:
+            break
+        position += len(rows)
     return ts.TherapyPlanList(
         items=[to_plan(r) for r in shown],
-        next_cursor=service.encode_cursor(offset + size) if len(rows) > size else None)
+        next_cursor=service.encode_cursor(following) if following is not None else None)
 
 
 # ------------------------------------------------------------------------------ writes
