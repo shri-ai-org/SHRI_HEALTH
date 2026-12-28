@@ -17,7 +17,7 @@ import { DateOfBirthField } from '../../components/ui/DateOfBirthField'
 import { StepRail, SummaryItem } from '../../components/flow/Quadrant'
 import { initialsOf } from '../../utils/format'
 import { revealFirstInvalid } from '../../utils/revealInvalid'
-import { Checkbox, CheckboxList, FieldGrid, RadioField, SelectField, TextAreaField, TextField } from './fields'
+import { Checkbox, CheckboxList, FieldGrid, PhoneField, RadioField, SelectField, TextAreaField, TextField } from './fields'
 import {
   ALCOHOL,
   CARDIOVASCULAR,
@@ -42,7 +42,6 @@ import {
   consentProblem,
   consentWording,
   emptyRegistration,
-  formatUsPhone,
   hasErrors,
   loadConsentRequirements,
   loadHomeFacilities,
@@ -332,7 +331,7 @@ export function RegisterFromPortalPage() {
                 <TextField id="reg-middleName" name="middleName" label="Middle Name" value={b.middleName} onChange={(v) => set('basicInfo', 'middleName', v)} onBlur={touch('basicInfo', 'middleName')} error={shown('basicInfo', 'middleName')} maxLength={100} />
                 <TextField id="reg-lastName" name="lastName" label="Last Name" required value={b.lastName} onChange={(v) => set('basicInfo', 'lastName', v)} onBlur={touch('basicInfo', 'lastName')} error={shown('basicInfo', 'lastName')} maxLength={100} />
                 <DateOfBirthField id="reg-date" name="date" label="DOB" required max={today} value={b.date} onChange={(v) => set('basicInfo', 'date', v)} onBlur={touch('basicInfo', 'date')} error={shown('basicInfo', 'date')} />
-                <TextField id="reg-phoneNo" name="phoneNo" type="tel" inputMode="tel" label="Phone No" required value={b.phoneNo} onChange={(v) => set('basicInfo', 'phoneNo', formatUsPhone(v))} onBlur={touch('basicInfo', 'phoneNo')} error={shown('basicInfo', 'phoneNo')} />
+                <PhoneField id="reg-phoneNo" name="phoneNo" label="Phone No" required value={b.phoneNo} onChange={(v) => set('basicInfo', 'phoneNo', v)} onBlur={touch('basicInfo', 'phoneNo')} error={shown('basicInfo', 'phoneNo')} />
                 <TextField id="reg-address" name="address" label="Address Line" required value={b.address} onChange={(v) => set('basicInfo', 'address', v)} onBlur={touch('basicInfo', 'address')} error={shown('basicInfo', 'address')} maxLength={100} />
                 <TextField id="reg-city" name="city" label="City" required value={b.city} onChange={(v) => set('basicInfo', 'city', v)} onBlur={touch('basicInfo', 'city')} error={shown('basicInfo', 'city')} maxLength={60} />
                 <SelectField id="reg-state" name="state" label="State" required placeholder="Select State" options={US_STATES} value={b.state} onChange={(v) => set('basicInfo', 'state', v)} onBlur={touch('basicInfo', 'state')} error={shown('basicInfo', 'state')} />
@@ -347,7 +346,7 @@ export function RegisterFromPortalPage() {
               <FieldGrid>
                 <TextField id="reg-relationFirstname" name="relationFirstname" label="First Name" required value={b.relationFirstname} onChange={(v) => set('basicInfo', 'relationFirstname', v)} onBlur={touch('basicInfo', 'relationFirstname')} error={shown('basicInfo', 'relationFirstname')} maxLength={100} />
                 <TextField id="reg-relationLastname" name="relationLastname" label="Last Name" required value={b.relationLastname} onChange={(v) => set('basicInfo', 'relationLastname', v)} onBlur={touch('basicInfo', 'relationLastname')} error={shown('basicInfo', 'relationLastname')} maxLength={100} />
-                <TextField id="reg-relationPhoneno" name="relationPhoneno" type="tel" inputMode="tel" label="Phone Number" required value={b.relationPhoneno} onChange={(v) => set('basicInfo', 'relationPhoneno', formatUsPhone(v))} onBlur={touch('basicInfo', 'relationPhoneno')} error={shown('basicInfo', 'relationPhoneno')} />
+                <PhoneField id="reg-relationPhoneno" name="relationPhoneno" label="Phone Number" required value={b.relationPhoneno} onChange={(v) => set('basicInfo', 'relationPhoneno', v)} onBlur={touch('basicInfo', 'relationPhoneno')} error={shown('basicInfo', 'relationPhoneno')} />
                 <SelectField id="reg-relation" name="relation" label="Relation ship" required placeholder="Select Guardian Relationship" options={GUARDIAN_RELATIONS} value={b.relation} onChange={(v) => set('basicInfo', 'relation', v)} onBlur={touch('basicInfo', 'relation')} error={shown('basicInfo', 'relation')} />
                 <TextField id="reg-relationEmail" name="relationEmail" type="email" inputMode="email" label="Email" value={b.relationEmail} onChange={(v) => set('basicInfo', 'relationEmail', v)} onBlur={touch('basicInfo', 'relationEmail')} error={shown('basicInfo', 'relationEmail')} maxLength={254} />
               </FieldGrid>

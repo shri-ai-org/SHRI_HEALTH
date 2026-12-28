@@ -34,6 +34,7 @@ import {
   listPayers as apiListPayers,
 } from '../../src/api/generated/endpoints/practice-setup/practice-setup'
 import { listBookableFacilities as apiListBookableFacilities, listBookableProviders as apiListBookableProviders } from '../../src/api/generated/endpoints/scheduling/scheduling'
+import { dobProblem } from '../../src/lib/usInputFormat'
 import type {
   CodedValue,
   ConsentCreate,
@@ -467,7 +468,7 @@ export function basicInfoErrors(f: BasicInfo, today: string = todayIso()): Error
     middleName: name(f.middleName, false, '', 'Invalid middle name'),
     lastName: name(f.lastName, true, 'Last name required', 'Invalid last name'),
     // The date field gives yyyy-mm-dd for a real date, or what was typed while it is not one.
-    date: !f.date ? 'Date Required' : !/^\d{4}-\d{2}-\d{2}$/.test(f.date) || f.date > today ? 'Invalid Date' : undefined,
+    date: !f.date ? 'Date Required' : (dobProblem(f.date, today) ?? undefined),
     phoneNo: !f.phoneNo.trim() ? 'Phoneno required' : isUsPhone(f.phoneNo) ? undefined : 'Invalid phoneno',
     address: needed(f.address, 'Address required') ?? pattern(f.address, ADDRESS, 'Invalid Address', 100),
     city: needed(f.city, 'City required') ?? pattern(f.city, CITY, 'Invalid City', 60),

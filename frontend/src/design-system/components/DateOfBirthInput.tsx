@@ -15,6 +15,7 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type InputHTMLAttributes, type KeyboardEvent } from 'react'
 
+import { caretAfterDigits, deleteAcrossFormat, dobText, dobValue, FIRST_YEAR, isoDate as iso, localToday, maskDob, pastedDob } from '../../lib/usInputFormat'
 import { cn } from '../lib/cn'
 import { Button } from './Button'
 import { inputClass } from './Field'
@@ -23,78 +24,14 @@ import { Modal } from './Modal'
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
-const FIRST_YEAR = 1900
 
-/**
- * Digits only, with the slashes filled in: "04" becomes "04/" while typing. While deleting, a
- * slash is added only if it is still there, so backspace can go back over it.
- */
-export function maskDob(raw: string, deleting = false): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 8)
-  const keepSlash = !deleting || raw.endsWith('/')
-  let out = digits.slice(0, 2)
-  if (digits.length > 2 || (digits.length === 2 && keepSlash)) out += '/'
-  out += digits.slice(2, 4)
-  if (digits.length > 4 || (digits.length === 4 && keepSlash)) out += '/'
-  return out + digits.slice(4)
-}
-
-/**
- * Where the cursor goes in masked text: just after its `digits`-th digit, and past a slash that
- * follows it when typing, so the next digit lands in the next part.
- */
-export function caretAfterDigits(text: string, digits: number, pastSlash: boolean): number {
-  let pos = 0
-  for (let seen = 0; pos < text.length && seen < digits; pos++) if (/\d/.test(text[pos]!)) seen++
-  if (pastSlash && text[pos] === '/') pos++
-  return pos
-}
-
-/** A pasted whole date (ISO, MM/DD/YYYY or eight digits) as MM/DD/YYYY; null for anything else. */
-export function pastedDob(pasted: string): string | null {
-  const text = pasted.trim()
-  const two = (n: string) => n.padStart(2, '0')
-  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text)
-  if (m) return `${two(m[2]!)}/${two(m[3]!)}/${m[1]}`
-  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text)
-  if (m) return `${two(m[1]!)}/${two(m[2]!)}/${m[3]}`
-  return /^\d{8}$/.test(text) ? maskDob(text) : null
-}
-
-function iso(year: number, month: number, day: number): string {
-  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-}
-
-function realDate(year: number, month: number, day: number): boolean {
-  const d = new Date(Date.UTC(year, month - 1, day))
-  return year >= FIRST_YEAR && d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day
-}
-
-/** yyyy-mm-dd for a complete real date, '' for nothing typed, otherwise the text as typed. */
-export function dobValue(text: string): string {
-  const digits = text.replace(/\D/g, '')
-  if (!digits) return ''
-  if (digits.length !== 8) return text
-  const [month, day, year] = [Number(digits.slice(0, 2)), Number(digits.slice(2, 4)), Number(digits.slice(4))]
-  return realDate(year, month, day) ? iso(year, month, day) : text
-}
-
-/** yyyy-mm-dd as MM/DD/YYYY; anything else is shown as it is. */
-export function dobText(value: string): string {
-  const m = ISO.exec(value)
-  return m ? `${m[2]}/${m[3]}/${m[1]}` : value
-}
+// The typing rules are shared with every app (src/lib/usInputFormat.ts); re-exported for old imports.
+export { caretAfterDigits, dobText, dobValue, maskDob, pastedDob }
 
 function addDays(value: string, days: number): string {
   const [y, m, d] = value.split('-').map(Number) as [number, number, number]
   const next = new Date(Date.UTC(y, m - 1, d + days))
   return iso(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate())
-}
-
-/** Today on this device, as yyyy-mm-dd. */
-function localToday(): string {
-  const now = new Date()
-  return iso(now.getFullYear(), now.getMonth() + 1, now.getDate())
 }
 
 function spoken(value: string): string {
@@ -148,18 +85,9 @@ export function DateOfBirthInput({ id, label, value, onChange, onValueChange, ma
   }
 
   function type(event: ChangeEvent<HTMLInputElement>) {
-    let raw = event.target.value
-    let at = event.target.selectionStart ?? raw.length
-    const deleting = raw.length < text.length
-    // Backspace or Delete took only a slash in the middle: take the digit beside it instead.
-    // A slash at the end still just goes, so backspace can go back over it.
-    if (deleting && at < raw.length && raw.replace(/\D/g, '') === text.replace(/\D/g, '')) {
-      const kind = (event.nativeEvent as InputEvent).inputType
-      if (kind === 'deleteContentBackward' && at > 0) {
-        at -= 1
-        raw = raw.slice(0, at) + raw.slice(at + 1)
-      } else if (kind === 'deleteContentForward') raw = raw.slice(0, at) + raw.slice(at + 1)
-    }
+    const deleting = event.target.value.length < text.length
+    // Backspace or Delete that took only a slash in the middle takes the digit beside it instead.
+    const { raw, at } = deleteAcrossFormat(text, event.target.value, event.target.selectionStart ?? event.target.value.length, (event.nativeEvent as InputEvent).inputType)
     apply(raw, at, deleting)
   }
 
@@ -213,7 +141,7 @@ export function DateOfBirthInput({ id, label, value, onChange, onValueChange, ma
           aria-haspopup="dialog"
           aria-label={`Choose ${label} from a calendar`}
           title="Choose from a calendar"
-          className="focus-ring absolute right-1.5 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg border border-primary-600/20 bg-primary-50 text-primary-text transition-colors duration-150 hover:border-primary-600/40 hover:bg-primary-100 sm:h-9 sm:w-9"
+          className="focus-ring absolute right-1.5 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 before:absolute before:-inset-0.5 before:content-[''] items-center justify-center rounded-lg border border-primary-600/20 bg-primary-50 text-primary-text transition-colors duration-150 hover:border-primary-600/40 hover:bg-primary-100 sm:h-9 sm:w-9"
         >
           <CalendarDays aria-hidden="true" className="h-4 w-4" />
         </button>
