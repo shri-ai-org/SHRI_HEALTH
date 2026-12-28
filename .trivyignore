@@ -1,2 +1,4 @@
 # Advisories accepted for now, one per line: the ID, then a comment with the reason, the owner and
-# the date to look again. Nothing is listed: every HIGH and CRITICAL advisory fails the scan.
+# the date to look again. Nothing is listed: every HIGH and CRITICAL advisory fails the scan (for
+# images, every one with a fix; unfixed ones are listed in the job's output). Each line here is
+# reviewed by Thulasi (CODEOWNERS) like any other change.
