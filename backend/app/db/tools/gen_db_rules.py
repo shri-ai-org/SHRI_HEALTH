@@ -296,6 +296,12 @@ GUARDS = {
     # Migration 0045 (D133): an analysis keeps its study, patient, kind and requester; it moves
     # queued, running, then succeeded or failed, and a finished one changes only to record its
     # acknowledgement, once.
+    # Migration 0056 (D142, #635 W10): a therapy plan keeps its patient and visit; its content
+    # changes only while a draft, and its status moves only by the contract's actions. Its
+    # activities change only while it is a draft, and a linked prescription is its patient's.
+    "care_plan": [("guard", "BEFORE UPDATE", "shri_care_plan_guard()")],
+    "care_plan_activity": [("guard", "BEFORE INSERT OR UPDATE OR DELETE",
+                            "shri_care_plan_activity_guard()")],
     "imaging_analysis": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('imaging_study_id', "
                           "'patient_id', 'kind', 'requested_by_user_id', 'operation_id', "
                           "'created_at')"),
@@ -681,7 +687,9 @@ PORTAL_NEVER = {"fhir_resource_history", "provenance", "provenance_agent", "prov
                 "detected_issue_mitigation", "annotation", "practitioner_qualification",
                 "patient_link",
                 # The DICOM viewer is staff-only until a portal contract covers it (D132).
-                "imaging_study", "imaging_study_source_file"}
+                "imaging_study", "imaging_study_source_file",
+                # Therapy plans are staff-only until a portal contract covers them (D142).
+                "care_plan", "care_plan_activity"}
 #: Shared practice data the portal reads by clinic only: who and where (booking, the names on
 #: a visit), never a chart.
 PORTAL_REFERENCE = {"location", "organization", "practitioner", "practitioner_role", "schedule",
