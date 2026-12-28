@@ -88,6 +88,48 @@ CREATE INDEX ix_pharmacy_name_trgm ON admin.pharmacy USING gin (name gin_trgm_op
 
 CREATE INDEX ix_pharmacy_postal ON admin.pharmacy (postal_code);
 
+CREATE TABLE admin.lab_requisition (
+	requisition_number VARCHAR(40) NOT NULL, 
+	lab_provider_id UUID NOT NULL, 
+	lab_account_id UUID, 
+	patient_id UUID NOT NULL, 
+	encounter_id UUID, 
+	ordering_practitioner_id UUID NOT NULL, 
+	facility_id UUID NOT NULL, 
+	bill_to VARCHAR(40) NOT NULL, 
+	coverage_id UUID, 
+	collection_mode VARCHAR(40) NOT NULL, 
+	is_fasting BOOLEAN, 
+	scheduled_collection_at TIMESTAMP WITH TIME ZONE, 
+	fulfillment_status VARCHAR(40) DEFAULT 'not-sent' NOT NULL, 
+	transmitted_at TIMESTAMP WITH TIME ZONE, 
+	acknowledged_at TIMESTAMP WITH TIME ZONE, 
+	outbound_message_id UUID, 
+	requisition_document_id UUID, 
+	idempotency_key VARCHAR(100), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_lab_requisition PRIMARY KEY (id), 
+	CONSTRAINT uq_lab_requisition_tenant_id_requisition_number UNIQUE (tenant_id, requisition_number), 
+	CONSTRAINT uq_lab_requisition_tenant_id_idempotency_key UNIQUE (tenant_id, idempotency_key), 
+	CONSTRAINT uq_lab_requisition_id_patient_id UNIQUE (id, patient_id), 
+	CONSTRAINT ck_lab_requisition_insurance_needs_coverage CHECK (bill_to <> 'insurance' OR coverage_id IS NOT NULL), 
+	CONSTRAINT ck_lab_requisition_ack_after_send CHECK (transmitted_at IS NULL OR acknowledged_at IS NULL OR acknowledged_at >= transmitted_at), 
+	CONSTRAINT ck_lab_requisition_bill_to_codes CHECK (bill_to IN ('insurance', 'patient', 'client')), 
+	CONSTRAINT ck_lab_requisition_collection_mode_codes CHECK (collection_mode IN ('in-office', 'psc', 'home')), 
+	CONSTRAINT ck_lab_requisition_fulfillment_status_codes CHECK (fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'scheduled', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error')), 
+	CONSTRAINT uq_lab_requisition_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT uq_lab_requisition_patient_id_id UNIQUE (patient_id, id)
+);
+
+CREATE INDEX ix_lab_requisition_patient_id ON admin.lab_requisition (patient_id);
+
+CREATE INDEX ix_lab_requisition_tenant_id ON admin.lab_requisition (tenant_id);
+
 CREATE TABLE admin.openemr_column_map (
 	openemr_version VARCHAR(20) NOT NULL, 
 	source_table VARCHAR(80) NOT NULL, 
@@ -143,6 +185,168 @@ CREATE TABLE admin.payer (
 );
 
 CREATE INDEX ix_payer_name_trgm ON admin.payer USING gin (name gin_trgm_ops);
+
+CREATE TABLE clinical.document_reference (
+	status VARCHAR(40) DEFAULT 'current' NOT NULL, 
+	doc_status VARCHAR(40), 
+	type_system VARCHAR(300), 
+	type_code VARCHAR(64), 
+	type_display VARCHAR(500), 
+	type_text VARCHAR(1000), 
+	subject_patient_id UUID, 
+	date TIMESTAMP WITH TIME ZONE, 
+	authenticator_practitioner_id UUID, 
+	custodian_organization_id UUID, 
+	description VARCHAR(1000), 
+	context_encounter_id UUID, 
+	context_period_start TIMESTAMP WITH TIME ZONE, 
+	context_period_end TIMESTAMP WITH TIME ZONE, 
+	context_practice_setting_system VARCHAR(300), 
+	context_practice_setting_code VARCHAR(64), 
+	context_practice_setting_display VARCHAR(500), 
+	context_practice_setting_text VARCHAR(1000), 
+	ext_origin VARCHAR(40) NOT NULL, 
+	ext_indexing_status VARCHAR(40) DEFAULT 'not-required' NOT NULL, 
+	ext_composition_id UUID, 
+	ext_service_request_id UUID, 
+	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
+	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	meta_txid BIGINT, 
+	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
+	extension JSONB DEFAULT '[]' NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_document_reference PRIMARY KEY (id), 
+	CONSTRAINT ck_document_reference_subject_unless_unindexed CHECK (subject_patient_id IS NOT NULL OR ext_indexing_status IN ('pending', 'rejected') OR ext_origin = 'generated'), 
+	CONSTRAINT ck_document_reference_indexed_has_subject CHECK (ext_indexing_status <> 'indexed' OR subject_patient_id IS NOT NULL), 
+	CONSTRAINT ck_document_reference_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
+	CONSTRAINT ck_document_reference_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
+	CONSTRAINT ck_document_reference_status_codes CHECK (status IN ('current', 'superseded', 'entered-in-error')), 
+	CONSTRAINT ck_document_reference_doc_status_codes CHECK (doc_status IN ('preliminary', 'final', 'amended', 'entered-in-error')), 
+	CONSTRAINT ck_document_reference_ext_origin_codes CHECK (ext_origin IN ('upload', 'scan', 'fax', 'lab', 'ccda', 'migration', 'generated', 'portal')), 
+	CONSTRAINT ck_document_reference_ext_indexing_status_codes CHECK (ext_indexing_status IN ('not-required', 'pending', 'indexed', 'rejected')), 
+	CONSTRAINT ck_document_reference_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT ck_document_reference_fhir_type_coding CHECK ((type_code IS NULL) = (type_system IS NULL)), 
+	CONSTRAINT ck_document_reference_fhir_type_display CHECK (type_display IS NULL OR type_code IS NOT NULL), 
+	CONSTRAINT ck_document_reference_fhir_type_required CHECK ((type_code IS NOT NULL OR type_text IS NOT NULL)), 
+	CONSTRAINT ck_document_reference_fhir_context_period_per_1 CHECK (context_period_end IS NULL OR context_period_start IS NULL OR context_period_start <= context_period_end), 
+	CONSTRAINT ck_document_reference_fhir_context_practice_setting_coding CHECK ((context_practice_setting_code IS NULL) = (context_practice_setting_system IS NULL)), 
+	CONSTRAINT ck_document_reference_fhir_context_practice_setting_display CHECK (context_practice_setting_display IS NULL OR context_practice_setting_code IS NOT NULL), 
+	CONSTRAINT uq_document_reference_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT uq_document_reference_subject_patient_id_id UNIQUE (subject_patient_id, id), 
+	CONSTRAINT ck_document_reference_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_document_reference_indexing ON clinical.document_reference (tenant_id, ext_indexing_status) WHERE ext_indexing_status = 'pending';
+
+CREATE INDEX ix_document_reference_patient_date ON clinical.document_reference (subject_patient_id, date);
+
+CREATE INDEX ix_document_reference_tenant_id ON clinical.document_reference (tenant_id);
+
+CREATE TABLE clinical.service_request (
+	status VARCHAR(40) DEFAULT 'draft' NOT NULL, 
+	intent VARCHAR(40) DEFAULT 'order' NOT NULL, 
+	priority VARCHAR(40) DEFAULT 'routine', 
+	do_not_perform BOOLEAN, 
+	code_system VARCHAR(300), 
+	code_code VARCHAR(64), 
+	code_display VARCHAR(500), 
+	code_text VARCHAR(1000), 
+	subject_patient_id UUID NOT NULL, 
+	encounter_id UUID, 
+	requisition_system VARCHAR(300), 
+	requisition_value VARCHAR(200), 
+	occurrence_date_time TIMESTAMP WITH TIME ZONE, 
+	occurrence_period_start TIMESTAMP WITH TIME ZONE, 
+	occurrence_period_end TIMESTAMP WITH TIME ZONE, 
+	authored_on TIMESTAMP WITH TIME ZONE, 
+	requester_practitioner_id UUID, 
+	requester_practitioner_role_id UUID, 
+	requester_organization_id UUID, 
+	performer_type_system VARCHAR(300), 
+	performer_type_code VARCHAR(64), 
+	performer_type_display VARCHAR(500), 
+	performer_type_text VARCHAR(1000), 
+	body_site_system VARCHAR(300), 
+	body_site_code VARCHAR(64), 
+	body_site_display VARCHAR(500), 
+	body_site_text VARCHAR(1000), 
+	patient_instruction VARCHAR(2000), 
+	ext_lab_requisition_id UUID, 
+	ext_compendium_test_id UUID, 
+	ext_fulfillment_status VARCHAR(40) DEFAULT 'not-sent' NOT NULL, 
+	ext_filler_order_number VARCHAR(60), 
+	ext_signed_at TIMESTAMP WITH TIME ZONE, 
+	ext_signed_by_practitioner_id UUID, 
+	ext_signed_by_user_id UUID, 
+	ext_cancel_reason VARCHAR(500), 
+	ext_duplicate_override_reason VARCHAR(500), 
+	ext_idempotency_key VARCHAR(100), 
+	ext_repeat_minutes SMALLINT, 
+	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
+	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	meta_txid BIGINT, 
+	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
+	extension JSONB DEFAULT '[]' NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_service_request PRIMARY KEY (id), 
+	CONSTRAINT ck_service_request_active_requires_signature CHECK (status IN ('draft', 'revoked', 'entered-in-error') OR entry_source IN ('imported', 'interface') OR (ext_signed_at IS NOT NULL AND ext_signed_by_practitioner_id IS NOT NULL)), 
+	CONSTRAINT ck_service_request_revoked_has_reason CHECK (status <> 'revoked' OR ext_cancel_reason IS NOT NULL), 
+	CONSTRAINT ck_service_request_duplicate_override_reason CHECK (ext_duplicate_override_reason IS NULL OR length(trim(ext_duplicate_override_reason)) >= 3), 
+	CONSTRAINT ck_service_request_repeat_minutes CHECK (ext_repeat_minutes IN (15, 20, 30, 60)), 
+	CONSTRAINT uq_service_request_tenant_id_ext_idempotency_key UNIQUE (tenant_id, ext_idempotency_key), 
+	CONSTRAINT ck_service_request_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
+	CONSTRAINT ck_service_request_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
+	CONSTRAINT ck_service_request_status_codes CHECK (status IN ('draft', 'active', 'on-hold', 'revoked', 'completed', 'entered-in-error', 'unknown')), 
+	CONSTRAINT ck_service_request_intent_codes CHECK (intent IN ('proposal', 'plan', 'directive', 'order', 'original-order', 'reflex-order', 'filler-order', 'instance-order', 'option')), 
+	CONSTRAINT ck_service_request_priority_codes CHECK (priority IN ('routine', 'urgent', 'asap', 'stat')), 
+	CONSTRAINT ck_service_request_ext_fulfillment_status_codes CHECK (ext_fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'scheduled', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error')), 
+	CONSTRAINT ck_service_request_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT ck_service_request_fhir_code_coding CHECK ((code_code IS NULL) = (code_system IS NULL)), 
+	CONSTRAINT ck_service_request_fhir_code_display CHECK (code_display IS NULL OR code_code IS NOT NULL), 
+	CONSTRAINT ck_service_request_fhir_code_required CHECK ((code_code IS NOT NULL OR code_text IS NOT NULL)), 
+	CONSTRAINT ck_service_request_fhir_occurrence_period_per_1 CHECK (occurrence_period_end IS NULL OR occurrence_period_start IS NULL OR occurrence_period_start <= occurrence_period_end), 
+	CONSTRAINT ck_service_request_fhir_requester_arc CHECK (num_nonnulls(requester_practitioner_id, requester_practitioner_role_id, requester_organization_id) = 1), 
+	CONSTRAINT ck_service_request_fhir_performer_type_coding CHECK ((performer_type_code IS NULL) = (performer_type_system IS NULL)), 
+	CONSTRAINT ck_service_request_fhir_performer_type_display CHECK (performer_type_display IS NULL OR performer_type_code IS NOT NULL), 
+	CONSTRAINT ck_service_request_fhir_body_site_coding CHECK ((body_site_code IS NULL) = (body_site_system IS NULL)), 
+	CONSTRAINT ck_service_request_fhir_body_site_display CHECK (body_site_display IS NULL OR body_site_code IS NOT NULL), 
+	CONSTRAINT ck_service_request_fhir_occurrence_x CHECK (((occurrence_date_time IS NOT NULL))::int + ((occurrence_period_start IS NOT NULL OR occurrence_period_end IS NOT NULL))::int <= 1), 
+	CONSTRAINT uq_service_request_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT uq_service_request_subject_patient_id_id UNIQUE (subject_patient_id, id), 
+	CONSTRAINT ck_service_request_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_service_request_ext_lab_requisition_id ON clinical.service_request (ext_lab_requisition_id);
+
+CREATE INDEX ix_service_request_patient_status ON clinical.service_request (subject_patient_id, status);
+
+CREATE INDEX ix_service_request_pending ON clinical.service_request (tenant_id, ext_fulfillment_status, requester_practitioner_id);
+
+CREATE INDEX ix_service_request_requisition ON clinical.service_request (tenant_id, requisition_value);
+
+CREATE INDEX ix_service_request_tenant_id ON clinical.service_request (tenant_id);
 
 CREATE TABLE admin.prompt_template (
 	code VARCHAR(80) NOT NULL, 
@@ -310,6 +514,50 @@ CREATE TABLE admin.payer_clearinghouse_id (
 	CONSTRAINT fk_payer_clearinghouse_id_payer_id_payer FOREIGN KEY(payer_id) REFERENCES admin.payer (id) ON DELETE CASCADE
 );
 
+CREATE TABLE clinical.document_reference_category (
+	document_reference_id UUID NOT NULL, 
+	category_system VARCHAR(300), 
+	category_code VARCHAR(64), 
+	category_display VARCHAR(500), 
+	category_text VARCHAR(1000), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_document_reference_category PRIMARY KEY (id), 
+	CONSTRAINT uq_document_reference_category_document_reference_id_ca_05cc UNIQUE (document_reference_id, category_system, category_code), 
+	CONSTRAINT fk_document_reference_category_document_reference_id_do_1222 FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_document_reference_category_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_document_reference_category_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_document_reference_category_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
+	CONSTRAINT ck_document_reference_category_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
+	CONSTRAINT ck_document_reference_category_fhir_category_required CHECK ((category_code IS NOT NULL OR category_text IS NOT NULL))
+);
+
+CREATE INDEX ix_document_reference_category_document_reference_id ON clinical.document_reference_category (document_reference_id);
+
+CREATE INDEX ix_document_reference_category_tenant_id ON clinical.document_reference_category (tenant_id);
+
+CREATE TABLE clinical.document_reference_relates_to (
+	document_reference_id UUID NOT NULL, 
+	code VARCHAR(40) NOT NULL, 
+	target_document_reference_id UUID NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_document_reference_relates_to PRIMARY KEY (id), 
+	CONSTRAINT ck_document_reference_relates_to_not_self CHECK (target_document_reference_id <> document_reference_id), 
+	CONSTRAINT fk_document_reference_relates_to_document_reference_id__9f2b FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_document_reference_relates_to_target_document_refere_4316 FOREIGN KEY(target_document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_document_reference_relates_to_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_document_reference_relates_to_code_codes CHECK (code IN ('replaces', 'transforms', 'signs', 'appends'))
+);
+
+CREATE INDEX ix_document_reference_relates_to_document_reference_id ON clinical.document_reference_relates_to (document_reference_id);
+
+CREATE INDEX ix_document_reference_relates_to_tenant_id ON clinical.document_reference_relates_to (tenant_id);
+
 CREATE TABLE clinical.fhir_resource_history (
 	id BIGINT GENERATED ALWAYS AS IDENTITY, 
 	resource_type VARCHAR(64) NOT NULL, 
@@ -330,6 +578,49 @@ CREATE TABLE clinical.fhir_resource_history (
 CREATE INDEX ix_fhir_resource_history_tenant_id ON clinical.fhir_resource_history (tenant_id);
 
 CREATE INDEX ix_fhir_resource_history_time ON clinical.fhir_resource_history (tenant_id, recorded_at);
+
+CREATE TABLE clinical.service_request_category (
+	service_request_id UUID NOT NULL, 
+	category_system VARCHAR(300), 
+	category_code VARCHAR(64), 
+	category_display VARCHAR(500), 
+	category_text VARCHAR(1000), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_service_request_category PRIMARY KEY (id), 
+	CONSTRAINT uq_service_request_category_service_request_id_category_2115 UNIQUE (service_request_id, category_system, category_code), 
+	CONSTRAINT fk_service_request_category_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_service_request_category_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_service_request_category_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_service_request_category_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
+	CONSTRAINT ck_service_request_category_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
+	CONSTRAINT ck_service_request_category_fhir_category_required CHECK ((category_code IS NOT NULL OR category_text IS NOT NULL))
+);
+
+CREATE INDEX ix_service_request_category_service_request_id ON clinical.service_request_category (service_request_id);
+
+CREATE INDEX ix_service_request_category_tenant_id ON clinical.service_request_category (tenant_id);
+
+CREATE TABLE clinical.service_request_coding (
+	service_request_id UUID NOT NULL, 
+	system VARCHAR(300) NOT NULL, 
+	code VARCHAR(64) NOT NULL, 
+	display VARCHAR(500), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_service_request_coding PRIMARY KEY (id), 
+	CONSTRAINT uq_service_request_coding_service_request_id_system_code UNIQUE (service_request_id, system, code), 
+	CONSTRAINT fk_service_request_coding_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_service_request_coding_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_service_request_coding_service_request_id ON clinical.service_request_coding (service_request_id);
+
+CREATE INDEX ix_service_request_coding_tenant_id ON clinical.service_request_coding (tenant_id);
 
 CREATE TABLE admin.ai_feature_setting (
 	feature VARCHAR(40) NOT NULL, 
@@ -379,14 +670,14 @@ CREATE TABLE admin.binary_object (
 	CONSTRAINT ck_binary_object_sha256_format CHECK (sha256 ~ '^[0-9a-f]{64}$'), 
 	CONSTRAINT ck_binary_object_size CHECK (size_bytes >= 0), 
 	CONSTRAINT ck_binary_object_scanned_at CHECK ((scan_status = 'pending') = (scanned_at IS NULL)), 
-	CONSTRAINT ck_binary_object_generated_clean CHECK (purpose NOT IN ('receipt', 'after-visit-summary', 'imaging', 'export') OR state = 'clean'), 
+	CONSTRAINT ck_binary_object_generated_clean CHECK (purpose NOT IN ('receipt', 'after-visit-summary', 'imaging', 'export', 'cover-sheet') OR state = 'clean'), 
 	CONSTRAINT ck_binary_object_key_when_clean CHECK (state = 'clean' OR wrapped_data_key IS NULL), 
-	CONSTRAINT ck_binary_object_clean_when_scanned CHECK (state <> 'clean' OR scan_status = 'clean' OR purpose IN ('receipt', 'after-visit-summary', 'imaging', 'export')), 
+	CONSTRAINT ck_binary_object_clean_when_scanned CHECK (state <> 'clean' OR scan_status = 'clean' OR purpose IN ('receipt', 'after-visit-summary', 'imaging', 'export', 'cover-sheet')), 
 	CONSTRAINT fk_binary_object_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_binary_object_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_binary_object_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT ck_binary_object_scan_status_codes CHECK (scan_status IN ('pending', 'clean', 'infected', 'error')), 
-	CONSTRAINT ck_binary_object_purpose_codes CHECK (purpose IN ('insurance-card', 'identity', 'receipt', 'encounter-audio', 'after-visit-summary', 'document', 'fax', 'ccda', 'export', 'onboarding-import', 'imaging', 'dicom-import')), 
+	CONSTRAINT ck_binary_object_purpose_codes CHECK (purpose IN ('insurance-card', 'identity', 'receipt', 'encounter-audio', 'after-visit-summary', 'document', 'fax', 'ccda', 'export', 'onboarding-import', 'imaging', 'dicom-import', 'cover-sheet')), 
 	CONSTRAINT ck_binary_object_state_codes CHECK (state IN ('pending-upload', 'quarantined', 'clean', 'rejected')), 
 	CONSTRAINT uq_binary_object_tenant_id_id UNIQUE (tenant_id, id)
 );
@@ -1105,6 +1396,38 @@ CREATE INDEX ix_integration_message_outbound_due ON admin.integration_message (n
 
 CREATE INDEX ix_integration_message_tenant_id ON admin.integration_message (tenant_id);
 
+CREATE TABLE admin.migration_run (
+	source_system VARCHAR(40) NOT NULL, 
+	source_version VARCHAR(40) NOT NULL, 
+	target_environment VARCHAR(20) NOT NULL, 
+	status VARCHAR(40) NOT NULL, 
+	started_at TIMESTAMP WITH TIME ZONE, 
+	completed_at TIMESTAMP WITH TIME ZONE, 
+	accepted_by_user_id UUID, 
+	accepted_at TIMESTAMP WITH TIME ZONE, 
+	rollback_plan_document_id UUID, 
+	log_binary_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_migration_run PRIMARY KEY (id), 
+	CONSTRAINT ck_migration_run_accepted_has_acceptor CHECK (status <> 'accepted' OR (accepted_by_user_id IS NOT NULL AND accepted_at IS NOT NULL)), 
+	CONSTRAINT ck_migration_run_environment CHECK (target_environment IN ('test', 'production')), 
+	CONSTRAINT fk_migration_run_accepted_by_user_id_app_user FOREIGN KEY(accepted_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_migration_run_rollback_plan_document_id_document_reference FOREIGN KEY(rollback_plan_document_id) REFERENCES clinical.document_reference (id), 
+	CONSTRAINT fk_migration_run_log_binary_id_binary_object FOREIGN KEY(log_binary_id) REFERENCES admin.binary_object (id), 
+	CONSTRAINT fk_migration_run_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_migration_run_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_migration_run_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_migration_run_status_codes CHECK (status IN ('planned', 'extracting', 'profiling', 'mapping', 'importing', 'reconciling', 'awaiting-acceptance', 'accepted', 'failed', 'rolled-back')), 
+	CONSTRAINT uq_migration_run_tenant_id_id UNIQUE (tenant_id, id)
+);
+
+CREATE INDEX ix_migration_run_tenant_id ON admin.migration_run (tenant_id);
+
 CREATE TABLE admin.appointment_type (
 	code VARCHAR(40) NOT NULL, 
 	name VARCHAR(120) NOT NULL, 
@@ -1459,6 +1782,32 @@ CREATE INDEX ix_location_part_of ON clinical.location (part_of_location_id);
 
 CREATE INDEX ix_location_tenant_id ON clinical.location (tenant_id);
 
+CREATE TABLE clinical.document_reference_content (
+	document_reference_id UUID NOT NULL, 
+	attachment_content_type VARCHAR(100), 
+	attachment_binary_object_id UUID NOT NULL, 
+	attachment_title VARCHAR(300), 
+	attachment_creation TIMESTAMP WITH TIME ZONE, 
+	format_system VARCHAR(300), 
+	format_code VARCHAR(64), 
+	format_display VARCHAR(500), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_document_reference_content PRIMARY KEY (id), 
+	CONSTRAINT fk_document_reference_content_document_reference_id_doc_6da5 FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_document_reference_content_attachment_binary_object__847c FOREIGN KEY(attachment_binary_object_id) REFERENCES admin.binary_object (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_document_reference_content_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_document_reference_content_fhir_attachment_required CHECK ((attachment_binary_object_id IS NOT NULL)), 
+	CONSTRAINT ck_document_reference_content_fhir_format_coding CHECK ((format_code IS NULL) = (format_system IS NULL)), 
+	CONSTRAINT ck_document_reference_content_fhir_format_display CHECK (format_display IS NULL OR format_code IS NOT NULL)
+);
+
+CREATE INDEX ix_document_reference_content_document_reference_id ON clinical.document_reference_content (document_reference_id);
+
+CREATE INDEX ix_document_reference_content_tenant_id ON clinical.document_reference_content (tenant_id);
+
 CREATE TABLE clinical.medication (
 	code_system VARCHAR(300), 
 	code_code VARCHAR(64), 
@@ -1563,6 +1912,42 @@ CREATE TABLE admin.communication_preference (
 );
 
 CREATE INDEX ix_communication_preference_tenant_id ON admin.communication_preference (tenant_id);
+
+CREATE TABLE admin.fax_transmission (
+	direction VARCHAR(40) NOT NULL, 
+	status VARCHAR(40) NOT NULL, 
+	remote_number_masked VARCHAR(30) NOT NULL, 
+	page_count SMALLINT, 
+	vendor_fax_id VARCHAR(100), 
+	document_reference_id UUID, 
+	sent_by_user_id UUID, 
+	occurred_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	integration_message_id UUID, 
+	error_message VARCHAR(500), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_fax_transmission PRIMARY KEY (id), 
+	CONSTRAINT uq_fax_transmission_tenant_id_vendor_fax_id UNIQUE (tenant_id, vendor_fax_id), 
+	CONSTRAINT ck_fax_transmission_page_count CHECK (page_count IS NULL OR page_count >= 0), 
+	CONSTRAINT ck_fax_transmission_inbound_status CHECK (direction = 'outbound' OR status IN ('received', 'failed')), 
+	CONSTRAINT ck_fax_transmission_outbound_status CHECK (direction = 'inbound' OR status <> 'received'), 
+	CONSTRAINT ck_fax_transmission_failed_reason CHECK (status <> 'failed' OR error_message IS NOT NULL), 
+	CONSTRAINT fk_fax_transmission_document_reference_id_document_reference FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id), 
+	CONSTRAINT fk_fax_transmission_sent_by_user_id_app_user FOREIGN KEY(sent_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_fax_transmission_integration_message_id_integration_message FOREIGN KEY(integration_message_id) REFERENCES admin.integration_message (id), 
+	CONSTRAINT fk_fax_transmission_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_fax_transmission_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_fax_transmission_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_fax_transmission_direction_codes CHECK (direction IN ('inbound', 'outbound')), 
+	CONSTRAINT ck_fax_transmission_status_codes CHECK (status IN ('queued', 'sending', 'sent', 'failed', 'received')), 
+	CONSTRAINT uq_fax_transmission_tenant_id_id UNIQUE (tenant_id, id)
+);
+
+CREATE INDEX ix_fax_transmission_tenant_id ON admin.fax_transmission (tenant_id);
 
 CREATE TABLE admin.pre_registration (
 	idempotency_key UUID NOT NULL, 
@@ -1727,6 +2112,33 @@ CREATE INDEX ix_compendium_test_name_trgm ON admin.compendium_test USING gin (te
 
 CREATE INDEX ix_compendium_test_tenant_id ON admin.compendium_test (tenant_id);
 
+CREATE TABLE admin.service_request_status_event (
+	service_request_id UUID NOT NULL, 
+	fulfillment_status VARCHAR(40) NOT NULL, 
+	occurred_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	integration_message_id UUID, 
+	user_id UUID, 
+	note VARCHAR(500), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_service_request_status_event PRIMARY KEY (id), 
+	CONSTRAINT fk_service_request_status_event_service_request_id_serv_33d1 FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
+	CONSTRAINT fk_service_request_status_event_integration_message_id__f814 FOREIGN KEY(integration_message_id) REFERENCES admin.integration_message (id), 
+	CONSTRAINT fk_service_request_status_event_user_id_app_user FOREIGN KEY(user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_service_request_status_event_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_service_request_status_event_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_service_request_status_event_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_service_request_status_event_fulfillment_status_codes CHECK (fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'scheduled', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error'))
+);
+
+CREATE INDEX ix_service_request_status_event_tenant_id ON admin.service_request_status_event (tenant_id);
+
+CREATE INDEX ix_sr_status_event_time ON admin.service_request_status_event (service_request_id, occurred_at);
+
 CREATE TABLE audit.audit_event (
 	id BIGINT GENERATED ALWAYS AS IDENTITY, 
 	event_uuid UUID DEFAULT gen_random_uuid() NOT NULL, 
@@ -1808,6 +2220,89 @@ CREATE TABLE admin.duplicate_candidate (
 );
 
 CREATE INDEX ix_duplicate_candidate_tenant_id ON admin.duplicate_candidate (tenant_id);
+
+CREATE TABLE admin.migration_reconciliation (
+	migration_run_id UUID NOT NULL, 
+	entity VARCHAR(60) NOT NULL, 
+	source_count INTEGER NOT NULL, 
+	target_count INTEGER NOT NULL, 
+	mismatch_count INTEGER NOT NULL, 
+	sample_checked INTEGER NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_migration_reconciliation PRIMARY KEY (id), 
+	CONSTRAINT uq_migration_reconciliation_migration_run_id_entity UNIQUE (migration_run_id, entity), 
+	CONSTRAINT ck_migration_reconciliation_counts CHECK (source_count >= 0 AND target_count >= 0 AND mismatch_count >= 0), 
+	CONSTRAINT fk_migration_reconciliation_migration_run_id_migration_run FOREIGN KEY(migration_run_id) REFERENCES admin.migration_run (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_migration_reconciliation_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_migration_reconciliation_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_migration_reconciliation_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_migration_reconciliation_tenant_id ON admin.migration_reconciliation (tenant_id);
+
+CREATE TABLE admin.migration_record_map (
+	migration_run_id UUID NOT NULL, 
+	source_table VARCHAR(80) NOT NULL, 
+	source_id VARCHAR(80) NOT NULL, 
+	target_resource_type VARCHAR(64), 
+	target_id UUID, 
+	status VARCHAR(40) NOT NULL, 
+	source_checksum VARCHAR(64), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_migration_record_map PRIMARY KEY (id), 
+	CONSTRAINT uq_migration_record_map_migration_run_id_source_table_source_id UNIQUE (migration_run_id, source_table, source_id), 
+	CONSTRAINT ck_migration_record_map_imported_target CHECK (status <> 'imported' OR target_id IS NOT NULL), 
+	CONSTRAINT fk_migration_record_map_migration_run_id_migration_run FOREIGN KEY(migration_run_id) REFERENCES admin.migration_run (id), 
+	CONSTRAINT fk_migration_record_map_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_migration_record_map_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_migration_record_map_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_migration_record_map_status_codes CHECK (status IN ('imported', 'skipped', 'failed', 'needs-review'))
+);
+
+CREATE INDEX ix_migration_record_map_target ON admin.migration_record_map (target_resource_type, target_id);
+
+CREATE INDEX ix_migration_record_map_tenant_id ON admin.migration_record_map (tenant_id);
+
+CREATE TABLE admin.migration_issue (
+	migration_run_id UUID NOT NULL, 
+	severity VARCHAR(40) NOT NULL, 
+	issue_type VARCHAR(40) NOT NULL, 
+	source_table VARCHAR(80), 
+	source_id VARCHAR(80), 
+	field_name VARCHAR(80), 
+	message TEXT NOT NULL, 
+	resolution TEXT, 
+	resolved_by_user_id UUID, 
+	resolved_at TIMESTAMP WITH TIME ZONE, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_migration_issue PRIMARY KEY (id), 
+	CONSTRAINT ck_migration_issue_resolved_pair CHECK ((resolved_at IS NULL) = (resolved_by_user_id IS NULL)), 
+	CONSTRAINT fk_migration_issue_migration_run_id_migration_run FOREIGN KEY(migration_run_id) REFERENCES admin.migration_run (id), 
+	CONSTRAINT fk_migration_issue_resolved_by_user_id_app_user FOREIGN KEY(resolved_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_migration_issue_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_migration_issue_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_migration_issue_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_migration_issue_severity_codes CHECK (severity IN ('info', 'warning', 'error', 'blocker'))
+);
+
+CREATE INDEX ix_migration_issue_run_severity ON admin.migration_issue (migration_run_id, severity);
+
+CREATE INDEX ix_migration_issue_tenant_id ON admin.migration_issue (tenant_id);
 
 CREATE TABLE admin.idempotency_record (
 	user_id UUID, 
@@ -2233,6 +2728,56 @@ CREATE INDEX ix_practitioner_role_location_practitioner_role_id ON clinical.prac
 
 CREATE INDEX ix_practitioner_role_location_tenant_id ON clinical.practitioner_role_location (tenant_id);
 
+CREATE TABLE clinical.provenance (
+	target_resource_type VARCHAR(64) NOT NULL, 
+	target_id UUID NOT NULL, 
+	target_version_id INTEGER, 
+	occurred_date_time TIMESTAMP WITH TIME ZONE, 
+	recorded TIMESTAMP WITH TIME ZONE NOT NULL, 
+	location_id UUID, 
+	activity_system VARCHAR(300), 
+	activity_code VARCHAR(64), 
+	activity_display VARCHAR(500), 
+	activity_text VARCHAR(1000), 
+	reason_system VARCHAR(300), 
+	reason_code VARCHAR(64), 
+	reason_display VARCHAR(500), 
+	reason_text VARCHAR(1000), 
+	ext_ai_suggestion_id UUID, 
+	ext_migration_run_id UUID, 
+	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
+	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	meta_txid BIGINT, 
+	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
+	extension JSONB DEFAULT '[]' NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_provenance PRIMARY KEY (id), 
+	CONSTRAINT ck_provenance_target_type_format CHECK (target_resource_type ~ '^[A-Z][A-Za-z]{2,63}$'), 
+	CONSTRAINT ck_provenance_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
+	CONSTRAINT ck_provenance_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
+	CONSTRAINT fk_provenance_location_id_location FOREIGN KEY(location_id) REFERENCES clinical.location (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_provenance_activity_system_code_system FOREIGN KEY(activity_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_provenance_reason_system_code_system FOREIGN KEY(reason_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_provenance_ext_migration_run_id_migration_run FOREIGN KEY(ext_migration_run_id) REFERENCES admin.migration_run (id), 
+	CONSTRAINT fk_provenance_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_provenance_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_provenance_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_provenance_fhir_activity_coding CHECK ((activity_code IS NULL) = (activity_system IS NULL)), 
+	CONSTRAINT ck_provenance_fhir_activity_display CHECK (activity_display IS NULL OR activity_code IS NOT NULL), 
+	CONSTRAINT ck_provenance_fhir_reason_coding CHECK ((reason_code IS NULL) = (reason_system IS NULL)), 
+	CONSTRAINT ck_provenance_fhir_reason_display CHECK (reason_display IS NULL OR reason_code IS NOT NULL), 
+	CONSTRAINT uq_provenance_tenant_id_id UNIQUE (tenant_id, id)
+);
+
+CREATE INDEX ix_provenance_target ON clinical.provenance (target_resource_type, target_id);
+
+CREATE INDEX ix_provenance_tenant_id ON clinical.provenance (tenant_id);
+
 CREATE TABLE clinical.medication_ingredient (
 	medication_id UUID NOT NULL, 
 	item_codeable_concept_system VARCHAR(300), 
@@ -2327,6 +2872,28 @@ CREATE TABLE clinical.detected_issue (
 CREATE INDEX ix_detected_issue_patient_time ON clinical.detected_issue (patient_id, identified_date_time);
 
 CREATE INDEX ix_detected_issue_tenant_id ON clinical.detected_issue (tenant_id);
+
+CREATE TABLE clinical.service_request_performer (
+	service_request_id UUID NOT NULL, 
+	organization_id UUID, 
+	practitioner_id UUID, 
+	practitioner_role_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_service_request_performer PRIMARY KEY (id), 
+	CONSTRAINT fk_service_request_performer_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_service_request_performer_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_service_request_performer_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_service_request_performer_practitioner_role_id_pract_d006 FOREIGN KEY(practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_service_request_performer_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_service_request_performer_fhir_performer_arc CHECK (num_nonnulls(organization_id, practitioner_id, practitioner_role_id) = 1)
+);
+
+CREATE INDEX ix_service_request_performer_service_request_id ON clinical.service_request_performer (service_request_id);
+
+CREATE INDEX ix_service_request_performer_tenant_id ON clinical.service_request_performer (tenant_id);
 
 CREATE TABLE clinical.specimen (
 	accession_identifier_system VARCHAR(300), 
@@ -3093,6 +3660,113 @@ CREATE INDEX ix_related_person_relationship_related_person_id ON clinical.relate
 
 CREATE INDEX ix_related_person_relationship_tenant_id ON clinical.related_person_relationship (tenant_id);
 
+CREATE TABLE clinical.document_reference_author (
+	document_reference_id UUID NOT NULL, 
+	practitioner_id UUID, 
+	practitioner_role_id UUID, 
+	organization_id UUID, 
+	patient_id UUID, 
+	related_person_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_document_reference_author PRIMARY KEY (id), 
+	CONSTRAINT fk_document_reference_author_document_reference_id_docu_0d46 FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_document_reference_author_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_document_reference_author_practitioner_role_id_pract_0f39 FOREIGN KEY(practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_document_reference_author_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_document_reference_author_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_document_reference_author_related_person_id_related_person FOREIGN KEY(related_person_id) REFERENCES clinical.related_person (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_document_reference_author_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_document_reference_author_fhir_author_arc CHECK (num_nonnulls(practitioner_id, practitioner_role_id, organization_id, patient_id, related_person_id) = 1)
+);
+
+CREATE INDEX ix_document_reference_author_document_reference_id ON clinical.document_reference_author (document_reference_id);
+
+CREATE INDEX ix_document_reference_author_tenant_id ON clinical.document_reference_author (tenant_id);
+
+CREATE TABLE clinical.consent (
+	status VARCHAR(40) NOT NULL, 
+	scope_system VARCHAR(300), 
+	scope_code VARCHAR(64), 
+	scope_display VARCHAR(500), 
+	scope_text VARCHAR(1000), 
+	patient_id UUID NOT NULL, 
+	date_time TIMESTAMP WITH TIME ZONE, 
+	source_attachment_content_type VARCHAR(100), 
+	source_attachment_binary_object_id UUID, 
+	source_attachment_title VARCHAR(300), 
+	source_attachment_creation TIMESTAMP WITH TIME ZONE, 
+	source_document_reference_id UUID, 
+	policy_rule_system VARCHAR(300), 
+	policy_rule_code VARCHAR(64), 
+	policy_rule_display VARCHAR(500), 
+	policy_rule_text VARCHAR(1000), 
+	provision_type VARCHAR(40) DEFAULT 'permit', 
+	provision_period_start TIMESTAMP WITH TIME ZONE, 
+	provision_period_end TIMESTAMP WITH TIME ZONE, 
+	ext_kind VARCHAR(40) NOT NULL, 
+	ext_signature_method VARCHAR(40), 
+	ext_policy_version VARCHAR(40), 
+	ext_grantor_related_person_id UUID, 
+	ext_encounter_id UUID, 
+	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
+	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	meta_txid BIGINT, 
+	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
+	extension JSONB DEFAULT '[]' NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_consent PRIMARY KEY (id), 
+	CONSTRAINT uq_consent_id_ext_kind UNIQUE (id, ext_kind), 
+	CONSTRAINT ck_consent_active_has_date CHECK (status <> 'active' OR date_time IS NOT NULL), 
+	CONSTRAINT ck_consent_period_order CHECK (provision_period_end IS NULL OR provision_period_start IS NULL OR provision_period_end >= provision_period_start), 
+	CONSTRAINT ck_consent_active_has_method CHECK (status <> 'active' OR ext_signature_method IS NOT NULL), 
+	CONSTRAINT ck_consent_visit_for_recording_only CHECK (ext_encounter_id IS NULL OR ext_kind = 'ambient-recording'), 
+	CONSTRAINT ck_consent_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
+	CONSTRAINT ck_consent_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
+	CONSTRAINT fk_consent_scope_system_code_system FOREIGN KEY(scope_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_consent_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_consent_source_attachment_binary_object_id_binary_object FOREIGN KEY(source_attachment_binary_object_id) REFERENCES admin.binary_object (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_consent_source_document_reference_id_document_reference FOREIGN KEY(source_document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_consent_policy_rule_system_code_system FOREIGN KEY(policy_rule_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_consent_ext_grantor_related_person_id_related_person FOREIGN KEY(ext_grantor_related_person_id) REFERENCES clinical.related_person (id), 
+	CONSTRAINT fk_consent_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_consent_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_consent_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_consent_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_consent_status_codes CHECK (status IN ('draft', 'proposed', 'active', 'rejected', 'inactive', 'entered-in-error')), 
+	CONSTRAINT ck_consent_provision_type_codes CHECK (provision_type IN ('deny', 'permit')), 
+	CONSTRAINT ck_consent_ext_kind_codes CHECK (ext_kind IN ('treatment', 'privacy-notice', 'ambient-recording', 'telehealth', 'research', 'information-sharing', 'financial', 'procedure')), 
+	CONSTRAINT ck_consent_ext_signature_method_codes CHECK (ext_signature_method IN ('verbal', 'written', 'electronic')), 
+	CONSTRAINT ck_consent_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT ck_consent_fhir_scope_coding CHECK ((scope_code IS NULL) = (scope_system IS NULL)), 
+	CONSTRAINT ck_consent_fhir_scope_display CHECK (scope_display IS NULL OR scope_code IS NOT NULL), 
+	CONSTRAINT ck_consent_fhir_scope_required CHECK ((scope_code IS NOT NULL OR scope_text IS NOT NULL)), 
+	CONSTRAINT ck_consent_fhir_policy_rule_coding CHECK ((policy_rule_code IS NULL) = (policy_rule_system IS NULL)), 
+	CONSTRAINT ck_consent_fhir_policy_rule_display CHECK (policy_rule_display IS NULL OR policy_rule_code IS NOT NULL), 
+	CONSTRAINT ck_consent_fhir_provision_period_per_1 CHECK (provision_period_end IS NULL OR provision_period_start IS NULL OR provision_period_start <= provision_period_end), 
+	CONSTRAINT ck_consent_fhir_source_x CHECK (((source_attachment_binary_object_id IS NOT NULL))::int + ((source_document_reference_id IS NOT NULL))::int <= 1), 
+	CONSTRAINT uq_consent_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT uq_consent_patient_id_id UNIQUE (patient_id, id), 
+	CONSTRAINT ck_consent_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_consent_patient_kind ON clinical.consent (patient_id, ext_kind, status);
+
+CREATE INDEX ix_consent_tenant_id ON clinical.consent (tenant_id);
+
 CREATE TABLE clinical.coverage (
 	status VARCHAR(40) NOT NULL, 
 	type_system VARCHAR(300), 
@@ -3160,6 +3834,85 @@ CREATE TABLE clinical.coverage (
 );
 
 CREATE INDEX ix_coverage_tenant_id ON clinical.coverage (tenant_id);
+
+CREATE TABLE clinical.provenance_agent (
+	provenance_id UUID NOT NULL, 
+	type_system VARCHAR(300), 
+	type_code VARCHAR(64), 
+	type_display VARCHAR(500), 
+	type_text VARCHAR(1000), 
+	who_practitioner_id UUID, 
+	who_practitioner_role_id UUID, 
+	who_organization_id UUID, 
+	who_patient_id UUID, 
+	who_related_person_id UUID, 
+	who_display VARCHAR(300), 
+	on_behalf_of_organization_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_provenance_agent PRIMARY KEY (id), 
+	CONSTRAINT ck_provenance_agent_has_who CHECK (num_nonnulls(who_practitioner_id, who_practitioner_role_id, who_organization_id, who_patient_id, who_related_person_id, who_display) >= 1), 
+	CONSTRAINT fk_provenance_agent_provenance_id_provenance FOREIGN KEY(provenance_id) REFERENCES clinical.provenance (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_provenance_agent_type_system_code_system FOREIGN KEY(type_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_provenance_agent_who_practitioner_id_practitioner FOREIGN KEY(who_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_provenance_agent_who_practitioner_role_id_practitioner_role FOREIGN KEY(who_practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_provenance_agent_who_organization_id_organization FOREIGN KEY(who_organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_provenance_agent_who_patient_id_patient FOREIGN KEY(who_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_provenance_agent_who_related_person_id_related_person FOREIGN KEY(who_related_person_id) REFERENCES clinical.related_person (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_provenance_agent_on_behalf_of_organization_id_organization FOREIGN KEY(on_behalf_of_organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_provenance_agent_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_provenance_agent_fhir_type_coding CHECK ((type_code IS NULL) = (type_system IS NULL)), 
+	CONSTRAINT ck_provenance_agent_fhir_type_display CHECK (type_display IS NULL OR type_code IS NOT NULL), 
+	CONSTRAINT ck_provenance_agent_fhir_who_arc CHECK (num_nonnulls(who_practitioner_id, who_practitioner_role_id, who_organization_id, who_patient_id, who_related_person_id) <= 1)
+);
+
+CREATE INDEX ix_provenance_agent_provenance_id ON clinical.provenance_agent (provenance_id);
+
+CREATE INDEX ix_provenance_agent_tenant_id ON clinical.provenance_agent (tenant_id);
+
+CREATE TABLE clinical.provenance_entity (
+	provenance_id UUID NOT NULL, 
+	role VARCHAR(40) NOT NULL, 
+	what_resource_type VARCHAR(64) NOT NULL, 
+	what_id VARCHAR(64) NOT NULL, 
+	what_version_id INTEGER, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_provenance_entity PRIMARY KEY (id), 
+	CONSTRAINT fk_provenance_entity_provenance_id_provenance FOREIGN KEY(provenance_id) REFERENCES clinical.provenance (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_provenance_entity_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_provenance_entity_role_codes CHECK (role IN ('derivation', 'revision', 'quotation', 'source', 'removal'))
+);
+
+CREATE INDEX ix_provenance_entity_provenance_id ON clinical.provenance_entity (provenance_id);
+
+CREATE INDEX ix_provenance_entity_tenant_id ON clinical.provenance_entity (tenant_id);
+
+CREATE TABLE clinical.provenance_signature (
+	provenance_id UUID NOT NULL, 
+	type_code VARCHAR(64) NOT NULL, 
+	"when" TIMESTAMP WITH TIME ZONE NOT NULL, 
+	who_practitioner_id UUID NOT NULL, 
+	sig_format VARCHAR(100), 
+	data_sha256 VARCHAR(64) NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_provenance_signature PRIMARY KEY (id), 
+	CONSTRAINT ck_provenance_signature_sha256_format CHECK (data_sha256 ~ '^[0-9a-f]{64}$'), 
+	CONSTRAINT fk_provenance_signature_provenance_id_provenance FOREIGN KEY(provenance_id) REFERENCES clinical.provenance (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_provenance_signature_who_practitioner_id_practitioner FOREIGN KEY(who_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_provenance_signature_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_provenance_signature_provenance_id ON clinical.provenance_signature (provenance_id);
+
+CREATE INDEX ix_provenance_signature_tenant_id ON clinical.provenance_signature (tenant_id);
 
 CREATE TABLE clinical.schedule (
 	active BOOLEAN DEFAULT true NOT NULL, 
@@ -3240,6 +3993,24 @@ CREATE INDEX ix_detected_issue_mitigation_detected_issue_id ON clinical.detected
 
 CREATE INDEX ix_detected_issue_mitigation_tenant_id ON clinical.detected_issue_mitigation (tenant_id);
 
+CREATE TABLE clinical.service_request_specimen (
+	service_request_id UUID NOT NULL, 
+	specimen_id UUID NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_service_request_specimen PRIMARY KEY (id), 
+	CONSTRAINT uq_service_request_specimen_service_request_id_specimen_id UNIQUE (service_request_id, specimen_id), 
+	CONSTRAINT fk_service_request_specimen_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_service_request_specimen_specimen_id_specimen FOREIGN KEY(specimen_id) REFERENCES clinical.specimen (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_service_request_specimen_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_service_request_specimen_service_request_id ON clinical.service_request_specimen (service_request_id);
+
+CREATE INDEX ix_service_request_specimen_tenant_id ON clinical.service_request_specimen (tenant_id);
+
 CREATE TABLE admin.lab_account_bill_to (
 	lab_account_id UUID NOT NULL, 
 	bill_to VARCHAR(40) NOT NULL, 
@@ -3274,6 +4045,33 @@ CREATE TABLE admin.compendium_aoe_option (
 );
 
 CREATE INDEX ix_compendium_aoe_option_tenant_id ON admin.compendium_aoe_option (tenant_id);
+
+CREATE TABLE admin.medical_necessity_check (
+	service_request_id UUID NOT NULL, 
+	coverage_id UUID, 
+	outcome VARCHAR(40) NOT NULL, 
+	policy_id VARCHAR(40), 
+	message VARCHAR(500), 
+	checked_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_medical_necessity_check PRIMARY KEY (id), 
+	CONSTRAINT fk_medical_necessity_check_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
+	CONSTRAINT fk_medical_necessity_check_coverage_id_coverage FOREIGN KEY(coverage_id) REFERENCES clinical.coverage (id), 
+	CONSTRAINT fk_medical_necessity_check_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medical_necessity_check_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_medical_necessity_check_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_medical_necessity_check_outcome_codes CHECK (outcome IN ('covered', 'not-covered', 'frequency-limited', 'unknown')), 
+	CONSTRAINT uq_medical_necessity_check_tenant_id_id UNIQUE (tenant_id, id)
+);
+
+CREATE INDEX ix_medical_necessity_check_service_request_id ON admin.medical_necessity_check (service_request_id);
+
+CREATE INDEX ix_medical_necessity_check_tenant_id ON admin.medical_necessity_check (tenant_id);
 
 CREATE TABLE admin.portal_account (
 	keycloak_user_id VARCHAR(100), 
@@ -3373,6 +4171,76 @@ CREATE TABLE admin.schedule_exception (
 CREATE INDEX ix_schedule_exception_schedule_id ON admin.schedule_exception (schedule_id);
 
 CREATE INDEX ix_schedule_exception_tenant_id ON admin.schedule_exception (tenant_id);
+
+CREATE TABLE clinical.consent_category (
+	consent_id UUID NOT NULL, 
+	category_system VARCHAR(300), 
+	category_code VARCHAR(64), 
+	category_display VARCHAR(500), 
+	category_text VARCHAR(1000), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_consent_category PRIMARY KEY (id), 
+	CONSTRAINT uq_consent_category_consent_id_category_system_category_code UNIQUE (consent_id, category_system, category_code), 
+	CONSTRAINT fk_consent_category_consent_id_consent FOREIGN KEY(consent_id) REFERENCES clinical.consent (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_consent_category_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_consent_category_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_consent_category_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
+	CONSTRAINT ck_consent_category_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
+	CONSTRAINT ck_consent_category_fhir_category_required CHECK ((category_code IS NOT NULL OR category_text IS NOT NULL))
+);
+
+CREATE INDEX ix_consent_category_consent_id ON clinical.consent_category (consent_id);
+
+CREATE INDEX ix_consent_category_tenant_id ON clinical.consent_category (tenant_id);
+
+CREATE TABLE clinical.consent_performer (
+	consent_id UUID NOT NULL, 
+	patient_id UUID, 
+	related_person_id UUID, 
+	practitioner_id UUID, 
+	organization_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_consent_performer PRIMARY KEY (id), 
+	CONSTRAINT fk_consent_performer_consent_id_consent FOREIGN KEY(consent_id) REFERENCES clinical.consent (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_consent_performer_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_consent_performer_related_person_id_related_person FOREIGN KEY(related_person_id) REFERENCES clinical.related_person (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_consent_performer_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_consent_performer_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_consent_performer_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_consent_performer_fhir_performer_arc CHECK (num_nonnulls(patient_id, related_person_id, practitioner_id, organization_id) = 1)
+);
+
+CREATE INDEX ix_consent_performer_consent_id ON clinical.consent_performer (consent_id);
+
+CREATE INDEX ix_consent_performer_tenant_id ON clinical.consent_performer (tenant_id);
+
+CREATE TABLE clinical.consent_verification (
+	consent_id UUID NOT NULL, 
+	verified BOOLEAN NOT NULL, 
+	verified_with_patient_id UUID, 
+	verified_with_related_person_id UUID, 
+	verification_date TIMESTAMP WITH TIME ZONE, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_consent_verification PRIMARY KEY (id), 
+	CONSTRAINT fk_consent_verification_consent_id_consent FOREIGN KEY(consent_id) REFERENCES clinical.consent (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_consent_verification_verified_with_patient_id_patient FOREIGN KEY(verified_with_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_consent_verification_verified_with_related_person_id_a092 FOREIGN KEY(verified_with_related_person_id) REFERENCES clinical.related_person (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_consent_verification_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_consent_verification_fhir_verified_with_arc CHECK (num_nonnulls(verified_with_patient_id, verified_with_related_person_id) <= 1)
+);
+
+CREATE INDEX ix_consent_verification_consent_id ON clinical.consent_verification (consent_id);
+
+CREATE INDEX ix_consent_verification_tenant_id ON clinical.consent_verification (tenant_id);
 
 CREATE TABLE clinical.coverage_payor (
 	coverage_id UUID NOT NULL, 
@@ -3578,6 +4446,24 @@ CREATE INDEX ix_appointment_subject_patient_id ON clinical.appointment (subject_
 
 CREATE INDEX ix_appointment_tenant_id ON clinical.appointment (tenant_id);
 
+CREATE TABLE clinical.service_request_insurance (
+	service_request_id UUID NOT NULL, 
+	coverage_id UUID NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_service_request_insurance PRIMARY KEY (id), 
+	CONSTRAINT uq_service_request_insurance_service_request_id_coverage_id UNIQUE (service_request_id, coverage_id), 
+	CONSTRAINT fk_service_request_insurance_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_service_request_insurance_coverage_id_coverage FOREIGN KEY(coverage_id) REFERENCES clinical.coverage (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_service_request_insurance_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_service_request_insurance_service_request_id ON clinical.service_request_insurance (service_request_id);
+
+CREATE INDEX ix_service_request_insurance_tenant_id ON clinical.service_request_insurance (tenant_id);
+
 CREATE TABLE admin.outbound_communication (
 	patient_id UUID, 
 	channel VARCHAR(40) NOT NULL, 
@@ -3614,6 +4500,71 @@ CREATE TABLE admin.outbound_communication (
 CREATE INDEX ix_outbound_communication_patient_time ON admin.outbound_communication (patient_id, created_at);
 
 CREATE INDEX ix_outbound_communication_tenant_id ON admin.outbound_communication (tenant_id);
+
+CREATE TABLE admin.service_request_aoe_answer (
+	service_request_id UUID NOT NULL, 
+	question_id UUID NOT NULL, 
+	answer_type VARCHAR(40) NOT NULL, 
+	value_string VARCHAR(500), 
+	value_decimal NUMERIC(18, 6), 
+	value_integer INTEGER, 
+	value_date DATE, 
+	value_boolean BOOLEAN, 
+	value_option_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_service_request_aoe_answer PRIMARY KEY (id), 
+	CONSTRAINT uq_service_request_aoe_answer_service_request_id_question_id UNIQUE (service_request_id, question_id), 
+	CONSTRAINT ck_service_request_aoe_answer_one_value CHECK (num_nonnulls(value_string, value_decimal, value_integer, value_date, value_boolean, value_option_id) = 1), 
+	CONSTRAINT ck_service_request_aoe_answer_value_matches_type CHECK ((answer_type = 'string' AND value_string IS NOT NULL) OR (answer_type = 'decimal' AND value_decimal IS NOT NULL) OR (answer_type = 'integer' AND value_integer IS NOT NULL) OR (answer_type = 'date' AND value_date IS NOT NULL) OR (answer_type = 'boolean' AND value_boolean IS NOT NULL) OR (answer_type = 'choice' AND value_option_id IS NOT NULL)), 
+	CONSTRAINT fk_service_request_aoe_answer_question_type FOREIGN KEY(question_id, answer_type) REFERENCES admin.compendium_aoe_question (id, answer_type), 
+	CONSTRAINT fk_service_request_aoe_answer_option_question FOREIGN KEY(value_option_id, question_id) REFERENCES admin.compendium_aoe_option (id, question_id), 
+	CONSTRAINT fk_service_request_aoe_answer_service_request_id_servic_1ad1 FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_service_request_aoe_answer_question_id_compendium_ao_1a6a FOREIGN KEY(question_id) REFERENCES admin.compendium_aoe_question (id), 
+	CONSTRAINT fk_service_request_aoe_answer_value_option_id_compendiu_5f04 FOREIGN KEY(value_option_id) REFERENCES admin.compendium_aoe_option (id), 
+	CONSTRAINT fk_service_request_aoe_answer_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_service_request_aoe_answer_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_service_request_aoe_answer_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_service_request_aoe_answer_answer_type_codes CHECK (answer_type IN ('string', 'decimal', 'integer', 'date', 'boolean', 'choice'))
+);
+
+CREATE INDEX ix_service_request_aoe_answer_service_request_id ON admin.service_request_aoe_answer (service_request_id);
+
+CREATE INDEX ix_service_request_aoe_answer_tenant_id ON admin.service_request_aoe_answer (tenant_id);
+
+CREATE TABLE admin.abn_notice (
+	service_request_id UUID NOT NULL, 
+	medical_necessity_check_id UUID, 
+	reason VARCHAR(500) NOT NULL, 
+	estimated_cost NUMERIC(12, 2), 
+	option_selected VARCHAR(40), 
+	signed_at TIMESTAMP WITH TIME ZONE, 
+	patient_refused_to_sign BOOLEAN NOT NULL, 
+	signed_document_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_abn_notice PRIMARY KEY (id), 
+	CONSTRAINT ck_abn_notice_signed_has_option CHECK ((signed_at IS NULL) = (option_selected IS NULL)), 
+	CONSTRAINT ck_abn_notice_signed_has_document CHECK (signed_at IS NULL OR signed_document_id IS NOT NULL OR patient_refused_to_sign), 
+	CONSTRAINT uq_abn_notice_service_request_id UNIQUE (service_request_id), 
+	CONSTRAINT fk_abn_notice_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
+	CONSTRAINT fk_abn_notice_medical_necessity_check_id_medical_necess_6f1d FOREIGN KEY(medical_necessity_check_id) REFERENCES admin.medical_necessity_check (id), 
+	CONSTRAINT fk_abn_notice_signed_document_id_document_reference FOREIGN KEY(signed_document_id) REFERENCES clinical.document_reference (id), 
+	CONSTRAINT fk_abn_notice_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_abn_notice_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_abn_notice_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_abn_notice_option_selected_codes CHECK (option_selected IN ('option-1', 'option-2', 'option-3'))
+);
+
+CREATE INDEX ix_abn_notice_tenant_id ON admin.abn_notice (tenant_id);
 
 CREATE TABLE admin.portal_session (
 	account_id UUID NOT NULL, 
@@ -3863,6 +4814,43 @@ CREATE INDEX ix_ai_request_patient_id ON admin.ai_request (patient_id);
 
 CREATE INDEX ix_ai_request_tenant_id ON admin.ai_request (tenant_id);
 
+CREATE TABLE admin.audio_recording (
+	encounter_id UUID NOT NULL, 
+	patient_id UUID NOT NULL, 
+	consent_id UUID NOT NULL, 
+	consent_kind VARCHAR(40) GENERATED ALWAYS AS ('ambient-recording') STORED NOT NULL, 
+	mode VARCHAR(40) NOT NULL, 
+	binary_object_id UUID, 
+	duration_seconds INTEGER, 
+	status VARCHAR(40) NOT NULL, 
+	retention_until DATE, 
+	purged_at TIMESTAMP WITH TIME ZONE, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_audio_recording PRIMARY KEY (id), 
+	CONSTRAINT fk_audio_recording_consent_kind FOREIGN KEY(consent_id, consent_kind) REFERENCES clinical.consent (id, ext_kind), 
+	CONSTRAINT ck_audio_recording_duration CHECK (duration_seconds IS NULL OR duration_seconds >= 0), 
+	CONSTRAINT ck_audio_recording_purged_at CHECK ((status = 'purged') = (purged_at IS NOT NULL)), 
+	CONSTRAINT fk_audio_recording_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
+	CONSTRAINT fk_audio_recording_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_audio_recording_consent_id_consent FOREIGN KEY(consent_id) REFERENCES clinical.consent (id), 
+	CONSTRAINT fk_audio_recording_binary_object_id_binary_object FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id), 
+	CONSTRAINT fk_audio_recording_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_audio_recording_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_audio_recording_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_audio_recording_mode_codes CHECK (mode IN ('ambient', 'dictation', 'upload')), 
+	CONSTRAINT ck_audio_recording_status_codes CHECK (status IN ('uploaded', 'transcribing', 'transcribed', 'failed', 'purged')), 
+	CONSTRAINT uq_audio_recording_tenant_id_id UNIQUE (tenant_id, id)
+);
+
+CREATE INDEX ix_audio_recording_encounter_id ON admin.audio_recording (encounter_id);
+
+CREATE INDEX ix_audio_recording_tenant_id ON admin.audio_recording (tenant_id);
+
 CREATE TABLE admin.outbound_communication_param (
 	communication_id UUID NOT NULL, 
 	name VARCHAR(60) NOT NULL, 
@@ -3922,6 +4910,45 @@ CREATE TABLE admin.video_visit (
 );
 
 CREATE INDEX ix_video_visit_tenant_id ON admin.video_visit (tenant_id);
+
+CREATE TABLE admin.cover_sheet (
+	patient_id UUID NOT NULL, 
+	encounter_id UUID, 
+	service_request_id UUID, 
+	category VARCHAR(40), 
+	code VARCHAR(8) NOT NULL, 
+	binary_object_id UUID NOT NULL, 
+	expires_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	used_at TIMESTAMP WITH TIME ZONE, 
+	document_reference_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_cover_sheet PRIMARY KEY (id), 
+	CONSTRAINT uq_cover_sheet_tenant_id_code UNIQUE (tenant_id, code), 
+	CONSTRAINT uq_cover_sheet_document_reference_id UNIQUE (document_reference_id), 
+	CONSTRAINT ck_cover_sheet_code_format CHECK (code ~ '^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{8}$'), 
+	CONSTRAINT ck_cover_sheet_not_generated_category CHECK (category IS DISTINCT FROM 'after-visit-summary'), 
+	CONSTRAINT ck_cover_sheet_expires_after_made CHECK (expires_at > created_at), 
+	CONSTRAINT ck_cover_sheet_used_with_document CHECK ((used_at IS NULL) = (document_reference_id IS NULL)), 
+	CONSTRAINT ck_cover_sheet_used_before_expiry CHECK (used_at IS NULL OR used_at <= expires_at), 
+	CONSTRAINT fk_cover_sheet_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_cover_sheet_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
+	CONSTRAINT fk_cover_sheet_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
+	CONSTRAINT fk_cover_sheet_binary_object_id_binary_object FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id), 
+	CONSTRAINT fk_cover_sheet_document_reference_id_document_reference FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id), 
+	CONSTRAINT fk_cover_sheet_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_cover_sheet_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_cover_sheet_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_cover_sheet_category_codes CHECK (category IN ('consent', 'outside-record', 'lab-report', 'imaging-report', 'referral', 'identity', 'insurance', 'correspondence', 'clinical-photo', 'after-visit-summary', 'other'))
+);
+
+CREATE INDEX ix_cover_sheet_patient_id ON admin.cover_sheet (patient_id);
+
+CREATE INDEX ix_cover_sheet_tenant_id ON admin.cover_sheet (tenant_id);
 
 CREATE TABLE admin.order_batch (
 	order_set_id UUID NOT NULL, 
@@ -4285,6 +5312,217 @@ CREATE INDEX ix_allergy_intolerance_patient_status ON clinical.allergy_intoleran
 
 CREATE INDEX ix_allergy_intolerance_tenant_id ON clinical.allergy_intolerance (tenant_id);
 
+CREATE TABLE clinical.observation (
+	status VARCHAR(40) NOT NULL, 
+	code_system VARCHAR(300), 
+	code_code VARCHAR(64), 
+	code_display VARCHAR(500), 
+	code_text VARCHAR(1000), 
+	subject_patient_id UUID NOT NULL, 
+	encounter_id UUID, 
+	based_on_service_request_id UUID, 
+	effective_date_time TIMESTAMP WITH TIME ZONE, 
+	effective_period_start TIMESTAMP WITH TIME ZONE, 
+	effective_period_end TIMESTAMP WITH TIME ZONE, 
+	effective_instant TIMESTAMP WITH TIME ZONE, 
+	issued TIMESTAMP WITH TIME ZONE, 
+	value_quantity_value NUMERIC(18, 6), 
+	value_quantity_comparator VARCHAR(2), 
+	value_quantity_unit VARCHAR(60), 
+	value_quantity_system VARCHAR(300), 
+	value_quantity_code VARCHAR(60), 
+	value_codeable_concept_system VARCHAR(300), 
+	value_codeable_concept_code VARCHAR(64), 
+	value_codeable_concept_display VARCHAR(500), 
+	value_codeable_concept_text VARCHAR(1000), 
+	value_string TEXT, 
+	value_boolean BOOLEAN, 
+	value_integer INTEGER, 
+	value_range_low_value NUMERIC(18, 6), 
+	value_range_low_unit VARCHAR(60), 
+	value_range_low_code VARCHAR(60), 
+	value_range_high_value NUMERIC(18, 6), 
+	value_range_high_unit VARCHAR(60), 
+	value_range_high_code VARCHAR(60), 
+	value_date_time TIMESTAMP WITH TIME ZONE, 
+	data_absent_reason_system VARCHAR(300), 
+	data_absent_reason_code VARCHAR(64), 
+	data_absent_reason_display VARCHAR(500), 
+	data_absent_reason_text VARCHAR(1000), 
+	body_site_system VARCHAR(300), 
+	body_site_code VARCHAR(64), 
+	body_site_display VARCHAR(500), 
+	body_site_text VARCHAR(1000), 
+	method_system VARCHAR(300), 
+	method_code VARCHAR(64), 
+	method_display VARCHAR(500), 
+	method_text VARCHAR(1000), 
+	specimen_id UUID, 
+	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
+	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	meta_txid BIGINT, 
+	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
+	extension JSONB DEFAULT '[]' NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_observation PRIMARY KEY (id), 
+	CONSTRAINT ck_observation_fhir_obs_6 CHECK (data_absent_reason_code IS NULL OR (value_quantity_value IS NULL AND value_codeable_concept_code IS NULL AND value_codeable_concept_text IS NULL AND value_string IS NULL AND value_boolean IS NULL AND value_integer IS NULL AND value_range_low_value IS NULL AND value_range_high_value IS NULL AND value_date_time IS NULL)), 
+	CONSTRAINT ck_observation_final_has_effective CHECK (status NOT IN ('final', 'amended', 'corrected') OR effective_date_time IS NOT NULL OR effective_period_start IS NOT NULL OR effective_instant IS NOT NULL), 
+	CONSTRAINT ck_observation_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
+	CONSTRAINT ck_observation_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
+	CONSTRAINT fk_observation_code_system_code_system FOREIGN KEY(code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_observation_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_observation_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_observation_based_on_service_request_id_service_request FOREIGN KEY(based_on_service_request_id) REFERENCES clinical.service_request (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_observation_value_codeable_concept_system_code_system FOREIGN KEY(value_codeable_concept_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_observation_data_absent_reason_system_code_system FOREIGN KEY(data_absent_reason_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_observation_body_site_system_code_system FOREIGN KEY(body_site_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_observation_method_system_code_system FOREIGN KEY(method_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_observation_specimen_id_specimen FOREIGN KEY(specimen_id) REFERENCES clinical.specimen (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_observation_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_observation_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_observation_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_observation_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_observation_status_codes CHECK (status IN ('registered', 'preliminary', 'final', 'amended', 'corrected', 'cancelled', 'entered-in-error', 'unknown')), 
+	CONSTRAINT ck_observation_value_quantity_comparator_codes CHECK (value_quantity_comparator IN ('<', '<=', '>=', '>')), 
+	CONSTRAINT ck_observation_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT ck_observation_fhir_code_coding CHECK ((code_code IS NULL) = (code_system IS NULL)), 
+	CONSTRAINT ck_observation_fhir_code_display CHECK (code_display IS NULL OR code_code IS NOT NULL), 
+	CONSTRAINT ck_observation_fhir_code_required CHECK ((code_code IS NOT NULL OR code_text IS NOT NULL)), 
+	CONSTRAINT ck_observation_fhir_effective_period_per_1 CHECK (effective_period_end IS NULL OR effective_period_start IS NULL OR effective_period_start <= effective_period_end), 
+	CONSTRAINT ck_observation_fhir_value_quantity_qty_3 CHECK (value_quantity_code IS NULL OR value_quantity_system IS NOT NULL), 
+	CONSTRAINT ck_observation_fhir_value_quantity_comparator CHECK (value_quantity_comparator IS NULL OR value_quantity_value IS NOT NULL), 
+	CONSTRAINT ck_observation_fhir_value_codeable_concept_coding CHECK ((value_codeable_concept_code IS NULL) = (value_codeable_concept_system IS NULL)), 
+	CONSTRAINT ck_observation_fhir_value_codeable_concept_display CHECK (value_codeable_concept_display IS NULL OR value_codeable_concept_code IS NOT NULL), 
+	CONSTRAINT ck_observation_fhir_value_range_rng_2 CHECK (value_range_low_value IS NULL OR value_range_high_value IS NULL OR value_range_low_value <= value_range_high_value), 
+	CONSTRAINT ck_observation_fhir_data_absent_reason_coding CHECK ((data_absent_reason_code IS NULL) = (data_absent_reason_system IS NULL)), 
+	CONSTRAINT ck_observation_fhir_data_absent_reason_display CHECK (data_absent_reason_display IS NULL OR data_absent_reason_code IS NOT NULL), 
+	CONSTRAINT ck_observation_fhir_body_site_coding CHECK ((body_site_code IS NULL) = (body_site_system IS NULL)), 
+	CONSTRAINT ck_observation_fhir_body_site_display CHECK (body_site_display IS NULL OR body_site_code IS NOT NULL), 
+	CONSTRAINT ck_observation_fhir_method_coding CHECK ((method_code IS NULL) = (method_system IS NULL)), 
+	CONSTRAINT ck_observation_fhir_method_display CHECK (method_display IS NULL OR method_code IS NOT NULL), 
+	CONSTRAINT ck_observation_fhir_effective_x CHECK (((effective_date_time IS NOT NULL))::int + ((effective_period_start IS NOT NULL OR effective_period_end IS NOT NULL))::int + ((effective_instant IS NOT NULL))::int <= 1), 
+	CONSTRAINT ck_observation_fhir_value_x CHECK (((value_quantity_value IS NOT NULL OR value_quantity_code IS NOT NULL))::int + ((value_codeable_concept_code IS NOT NULL OR value_codeable_concept_text IS NOT NULL))::int + ((value_string IS NOT NULL))::int + ((value_boolean IS NOT NULL))::int + ((value_integer IS NOT NULL))::int + ((value_range_low_value IS NOT NULL OR value_range_high_value IS NOT NULL))::int + ((value_date_time IS NOT NULL))::int <= 1), 
+	CONSTRAINT uq_observation_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT ck_observation_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_observation_based_on_service_request_id ON clinical.observation (based_on_service_request_id);
+
+CREATE INDEX ix_observation_encounter ON clinical.observation (encounter_id);
+
+CREATE INDEX ix_observation_patient_code_time ON clinical.observation (subject_patient_id, code_code, effective_date_time);
+
+CREATE INDEX ix_observation_tenant_id ON clinical.observation (tenant_id);
+
+CREATE TABLE clinical.procedure (
+	status VARCHAR(40) NOT NULL, 
+	status_reason_system VARCHAR(300), 
+	status_reason_code VARCHAR(64), 
+	status_reason_display VARCHAR(500), 
+	status_reason_text VARCHAR(1000), 
+	category_system VARCHAR(300), 
+	category_code VARCHAR(64), 
+	category_display VARCHAR(500), 
+	category_text VARCHAR(1000), 
+	code_system VARCHAR(300), 
+	code_code VARCHAR(64), 
+	code_display VARCHAR(500), 
+	code_text VARCHAR(1000), 
+	subject_patient_id UUID NOT NULL, 
+	encounter_id UUID, 
+	based_on_service_request_id UUID, 
+	performed_date_time TIMESTAMP WITH TIME ZONE, 
+	performed_period_start TIMESTAMP WITH TIME ZONE, 
+	performed_period_end TIMESTAMP WITH TIME ZONE, 
+	performed_string VARCHAR(200), 
+	performed_age_value NUMERIC(18, 6), 
+	performed_age_comparator VARCHAR(2), 
+	performed_age_unit VARCHAR(60), 
+	performed_age_system VARCHAR(300), 
+	performed_age_code VARCHAR(60), 
+	recorder_practitioner_id UUID, 
+	recorder_patient_id UUID, 
+	asserter_practitioner_id UUID, 
+	asserter_patient_id UUID, 
+	location_id UUID, 
+	outcome_system VARCHAR(300), 
+	outcome_code VARCHAR(64), 
+	outcome_display VARCHAR(500), 
+	outcome_text VARCHAR(1000), 
+	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
+	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	meta_txid BIGINT, 
+	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
+	extension JSONB DEFAULT '[]' NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_procedure PRIMARY KEY (id), 
+	CONSTRAINT ck_procedure_us_core_completed_performed CHECK (status <> 'completed' OR performed_date_time IS NOT NULL OR performed_period_start IS NOT NULL OR performed_string IS NOT NULL OR performed_age_value IS NOT NULL), 
+	CONSTRAINT ck_procedure_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
+	CONSTRAINT ck_procedure_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
+	CONSTRAINT fk_procedure_status_reason_system_code_system FOREIGN KEY(status_reason_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_procedure_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_procedure_code_system_code_system FOREIGN KEY(code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_procedure_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_procedure_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_procedure_based_on_service_request_id_service_request FOREIGN KEY(based_on_service_request_id) REFERENCES clinical.service_request (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_procedure_recorder_practitioner_id_practitioner FOREIGN KEY(recorder_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_procedure_recorder_patient_id_patient FOREIGN KEY(recorder_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_procedure_asserter_practitioner_id_practitioner FOREIGN KEY(asserter_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_procedure_asserter_patient_id_patient FOREIGN KEY(asserter_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_procedure_location_id_location FOREIGN KEY(location_id) REFERENCES clinical.location (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_procedure_outcome_system_code_system FOREIGN KEY(outcome_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_procedure_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_procedure_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_procedure_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_procedure_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_procedure_status_codes CHECK (status IN ('preparation', 'in-progress', 'not-done', 'on-hold', 'stopped', 'completed', 'entered-in-error', 'unknown')), 
+	CONSTRAINT ck_procedure_performed_age_comparator_codes CHECK (performed_age_comparator IN ('<', '<=', '>=', '>')), 
+	CONSTRAINT ck_procedure_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT ck_procedure_fhir_status_reason_coding CHECK ((status_reason_code IS NULL) = (status_reason_system IS NULL)), 
+	CONSTRAINT ck_procedure_fhir_status_reason_display CHECK (status_reason_display IS NULL OR status_reason_code IS NOT NULL), 
+	CONSTRAINT ck_procedure_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
+	CONSTRAINT ck_procedure_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
+	CONSTRAINT ck_procedure_fhir_code_coding CHECK ((code_code IS NULL) = (code_system IS NULL)), 
+	CONSTRAINT ck_procedure_fhir_code_display CHECK (code_display IS NULL OR code_code IS NOT NULL), 
+	CONSTRAINT ck_procedure_fhir_code_required CHECK ((code_code IS NOT NULL OR code_text IS NOT NULL)), 
+	CONSTRAINT ck_procedure_fhir_performed_period_per_1 CHECK (performed_period_end IS NULL OR performed_period_start IS NULL OR performed_period_start <= performed_period_end), 
+	CONSTRAINT ck_procedure_fhir_performed_age_qty_3 CHECK (performed_age_code IS NULL OR performed_age_system IS NOT NULL), 
+	CONSTRAINT ck_procedure_fhir_performed_age_comparator CHECK (performed_age_comparator IS NULL OR performed_age_value IS NOT NULL), 
+	CONSTRAINT ck_procedure_fhir_recorder_arc CHECK (num_nonnulls(recorder_practitioner_id, recorder_patient_id) <= 1), 
+	CONSTRAINT ck_procedure_fhir_asserter_arc CHECK (num_nonnulls(asserter_practitioner_id, asserter_patient_id) <= 1), 
+	CONSTRAINT ck_procedure_fhir_outcome_coding CHECK ((outcome_code IS NULL) = (outcome_system IS NULL)), 
+	CONSTRAINT ck_procedure_fhir_outcome_display CHECK (outcome_display IS NULL OR outcome_code IS NOT NULL), 
+	CONSTRAINT ck_procedure_fhir_performed_x CHECK (((performed_date_time IS NOT NULL))::int + ((performed_period_start IS NOT NULL OR performed_period_end IS NOT NULL))::int + ((performed_string IS NOT NULL))::int + ((performed_age_value IS NOT NULL OR performed_age_code IS NOT NULL))::int <= 1), 
+	CONSTRAINT uq_procedure_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT ck_procedure_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_procedure_patient_time ON clinical.procedure (subject_patient_id, performed_date_time);
+
+CREATE INDEX ix_procedure_tenant_id ON clinical.procedure (tenant_id);
+
 CREATE TABLE clinical.immunization (
 	status VARCHAR(40) NOT NULL, 
 	status_reason_system VARCHAR(300), 
@@ -4435,6 +5673,82 @@ CREATE TABLE clinical.care_plan (
 CREATE INDEX ix_care_plan_patient_start ON clinical.care_plan (subject_patient_id, period_start);
 
 CREATE INDEX ix_care_plan_tenant_id ON clinical.care_plan (tenant_id);
+
+CREATE TABLE clinical.identifier (
+	patient_id UUID, 
+	practitioner_id UUID, 
+	organization_id UUID, 
+	location_id UUID, 
+	related_person_id UUID, 
+	encounter_id UUID, 
+	coverage_id UUID, 
+	document_reference_id UUID, 
+	use VARCHAR(40), 
+	type_system VARCHAR(300), 
+	type_code VARCHAR(64), 
+	type_display VARCHAR(500), 
+	type_text VARCHAR(1000), 
+	system VARCHAR(300), 
+	value VARCHAR(200) NOT NULL, 
+	period_start TIMESTAMP WITH TIME ZONE, 
+	period_end TIMESTAMP WITH TIME ZONE, 
+	assigner_display VARCHAR(300), 
+	supporting_document_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_identifier PRIMARY KEY (id), 
+	CONSTRAINT ck_identifier_ssn_not_clear_text CHECK (system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn' OR value ~ '^(sha256:[0-9a-f]{64}|\*\*\*-\*\*-[0-9]{4})$'), 
+	CONSTRAINT ck_identifier_npi_valid CHECK (system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-npi' OR shri_npi_valid(value)), 
+	CONSTRAINT ck_identifier_supporting_document_patient_only CHECK (supporting_document_id IS NULL OR patient_id IS NOT NULL), 
+	CONSTRAINT fk_identifier_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_identifier_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_identifier_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_identifier_location_id_location FOREIGN KEY(location_id) REFERENCES clinical.location (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_identifier_related_person_id_related_person FOREIGN KEY(related_person_id) REFERENCES clinical.related_person (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_identifier_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_identifier_coverage_id_coverage FOREIGN KEY(coverage_id) REFERENCES clinical.coverage (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_identifier_document_reference_id_document_reference FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_identifier_type_system_code_system FOREIGN KEY(type_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_identifier_supporting_document_id_document_reference FOREIGN KEY(supporting_document_id) REFERENCES clinical.document_reference (id), 
+	CONSTRAINT fk_identifier_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_identifier_use_codes CHECK (use IN ('usual', 'official', 'temp', 'secondary', 'old')), 
+	CONSTRAINT ck_identifier_fhir_type_coding CHECK ((type_code IS NULL) = (type_system IS NULL)), 
+	CONSTRAINT ck_identifier_fhir_type_display CHECK (type_display IS NULL OR type_code IS NOT NULL), 
+	CONSTRAINT ck_identifier_fhir_period_per_1 CHECK (period_end IS NULL OR period_start IS NULL OR period_start <= period_end), 
+	CONSTRAINT ck_identifier_one_owner CHECK (num_nonnulls(patient_id, practitioner_id, organization_id, location_id, related_person_id, encounter_id, coverage_id, document_reference_id) = 1)
+);
+
+CREATE INDEX ix_identifier_coverage_id ON clinical.identifier (coverage_id);
+
+CREATE INDEX ix_identifier_document_reference_id ON clinical.identifier (document_reference_id);
+
+CREATE INDEX ix_identifier_encounter_id ON clinical.identifier (encounter_id);
+
+CREATE INDEX ix_identifier_location_id ON clinical.identifier (location_id);
+
+CREATE INDEX ix_identifier_organization_id ON clinical.identifier (organization_id);
+
+CREATE INDEX ix_identifier_patient_id ON clinical.identifier (patient_id);
+
+CREATE INDEX ix_identifier_practitioner_id ON clinical.identifier (practitioner_id);
+
+CREATE INDEX ix_identifier_related_person_id ON clinical.identifier (related_person_id);
+
+CREATE INDEX ix_identifier_tenant_id ON clinical.identifier (tenant_id);
+
+CREATE INDEX ix_identifier_value ON clinical.identifier (tenant_id, value);
+
+CREATE UNIQUE INDEX uq_identifier_coverage_value ON clinical.identifier (tenant_id, system, value) WHERE coverage_id IS NOT NULL AND use IS DISTINCT FROM 'old' AND system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn';
+
+CREATE UNIQUE INDEX uq_identifier_location_value ON clinical.identifier (tenant_id, system, value) WHERE location_id IS NOT NULL AND use IS DISTINCT FROM 'old' AND system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn';
+
+CREATE UNIQUE INDEX uq_identifier_organization_value ON clinical.identifier (tenant_id, system, value) WHERE organization_id IS NOT NULL AND use IS DISTINCT FROM 'old' AND system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn';
+
+CREATE UNIQUE INDEX uq_identifier_patient_value ON clinical.identifier (tenant_id, system, value) WHERE patient_id IS NOT NULL AND use IS DISTINCT FROM 'old' AND system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn';
+
+CREATE UNIQUE INDEX uq_identifier_practitioner_value ON clinical.identifier (tenant_id, system, value) WHERE practitioner_id IS NOT NULL AND use IS DISTINCT FROM 'old' AND system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn';
 
 CREATE TABLE clinical.composition (
 	status VARCHAR(40) DEFAULT 'preliminary' NOT NULL, 
@@ -4967,6 +6281,35 @@ CREATE INDEX ix_ai_suggestion_target ON admin.ai_suggestion (target_resource_typ
 
 CREATE INDEX ix_ai_suggestion_tenant_id ON admin.ai_suggestion (tenant_id);
 
+CREATE TABLE admin.transcript (
+	audio_recording_id UUID NOT NULL, 
+	encounter_id UUID NOT NULL, 
+	ai_request_id UUID, 
+	language VARCHAR(20) NOT NULL, 
+	binary_object_id UUID NOT NULL, 
+	segment_count INTEGER, 
+	asr_model VARCHAR(80), 
+	retention_until DATE, 
+	purged_at TIMESTAMP WITH TIME ZONE, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_transcript PRIMARY KEY (id), 
+	CONSTRAINT uq_transcript_audio_recording_id UNIQUE (audio_recording_id), 
+	CONSTRAINT fk_transcript_audio_recording_id_audio_recording FOREIGN KEY(audio_recording_id) REFERENCES admin.audio_recording (id), 
+	CONSTRAINT fk_transcript_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
+	CONSTRAINT fk_transcript_ai_request_id_ai_request FOREIGN KEY(ai_request_id) REFERENCES admin.ai_request (id), 
+	CONSTRAINT fk_transcript_binary_object_id_binary_object FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id), 
+	CONSTRAINT fk_transcript_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_transcript_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_transcript_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_transcript_tenant_id ON admin.transcript (tenant_id);
+
 CREATE TABLE admin.erx_transaction (
 	medication_request_id UUID, 
 	patient_id UUID, 
@@ -5037,6 +6380,119 @@ CREATE INDEX ix_result_acknowledgement_diagnostic_report_id ON admin.result_ackn
 
 CREATE INDEX ix_result_acknowledgement_tenant_id ON admin.result_acknowledgement (tenant_id);
 
+CREATE TABLE admin.unmatched_result (
+	inbound_message_id UUID NOT NULL, 
+	lab_provider_id UUID, 
+	reason VARCHAR(40) NOT NULL, 
+	received_family_name VARCHAR(100), 
+	received_given_name VARCHAR(100), 
+	received_birth_date DATE, 
+	received_sex VARCHAR(10), 
+	received_patient_identifier VARCHAR(100), 
+	received_placer_order_number VARCHAR(60), 
+	received_filler_order_number VARCHAR(60), 
+	status VARCHAR(40) DEFAULT 'open' NOT NULL, 
+	matched_patient_id UUID, 
+	matched_service_request_id UUID, 
+	resulting_report_id UUID, 
+	resolved_by_user_id UUID, 
+	resolved_at TIMESTAMP WITH TIME ZONE, 
+	resolution_note VARCHAR(500), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_unmatched_result PRIMARY KEY (id), 
+	CONSTRAINT ck_unmatched_result_matched_is_complete CHECK (status <> 'matched' OR (matched_patient_id IS NOT NULL AND resulting_report_id IS NOT NULL)), 
+	CONSTRAINT ck_unmatched_result_resolved_time CHECK ((status = 'open') = (resolved_at IS NULL)), 
+	CONSTRAINT ck_unmatched_result_resolved_by CHECK ((resolved_at IS NULL) = (resolved_by_user_id IS NULL)), 
+	CONSTRAINT uq_unmatched_result_inbound_message_id UNIQUE (inbound_message_id), 
+	CONSTRAINT fk_unmatched_result_inbound_message_id_integration_message FOREIGN KEY(inbound_message_id) REFERENCES admin.integration_message (id), 
+	CONSTRAINT fk_unmatched_result_lab_provider_id_lab_provider FOREIGN KEY(lab_provider_id) REFERENCES admin.lab_provider (id), 
+	CONSTRAINT fk_unmatched_result_matched_patient_id_patient FOREIGN KEY(matched_patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_unmatched_result_matched_service_request_id_service_request FOREIGN KEY(matched_service_request_id) REFERENCES clinical.service_request (id), 
+	CONSTRAINT fk_unmatched_result_resulting_report_id_diagnostic_report FOREIGN KEY(resulting_report_id) REFERENCES clinical.diagnostic_report (id), 
+	CONSTRAINT fk_unmatched_result_resolved_by_user_id_app_user FOREIGN KEY(resolved_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_unmatched_result_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_unmatched_result_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_unmatched_result_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_unmatched_result_reason_codes CHECK (reason IN ('no-patient', 'no-order', 'multiple-patients', 'demographic-mismatch')), 
+	CONSTRAINT ck_unmatched_result_status_codes CHECK (status IN ('open', 'matched', 'rejected')), 
+	CONSTRAINT uq_unmatched_result_tenant_id_id UNIQUE (tenant_id, id)
+);
+
+CREATE INDEX ix_unmatched_result_open ON admin.unmatched_result (tenant_id, status);
+
+CREATE INDEX ix_unmatched_result_tenant_id ON admin.unmatched_result (tenant_id);
+
+CREATE TABLE admin.release_hold (
+	patient_id UUID NOT NULL, 
+	document_reference_id UUID, 
+	diagnostic_report_id UUID, 
+	condition_id UUID, 
+	reason VARCHAR(40) NOT NULL, 
+	held_by_user_id UUID NOT NULL, 
+	held_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	lifted_at TIMESTAMP WITH TIME ZONE, 
+	lifted_by_user_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_release_hold PRIMARY KEY (id), 
+	CONSTRAINT ck_release_hold_one_item CHECK (num_nonnulls(document_reference_id, diagnostic_report_id, condition_id) = 1), 
+	CONSTRAINT ck_release_hold_lifted_by_whom CHECK ((lifted_at IS NULL) = (lifted_by_user_id IS NULL)), 
+	CONSTRAINT ck_release_hold_lifted_after_held CHECK (lifted_at IS NULL OR lifted_at >= held_at), 
+	CONSTRAINT fk_release_hold_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_release_hold_document_reference_id_document_reference FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id), 
+	CONSTRAINT fk_release_hold_diagnostic_report_id_diagnostic_report FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id), 
+	CONSTRAINT fk_release_hold_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id), 
+	CONSTRAINT fk_release_hold_held_by_user_id_app_user FOREIGN KEY(held_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_release_hold_lifted_by_user_id_app_user FOREIGN KEY(lifted_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_release_hold_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_release_hold_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_release_hold_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_release_hold_reason_codes CHECK (reason IN ('risk-of-harm', 'patient-request'))
+);
+
+CREATE INDEX ix_release_hold_patient_id ON admin.release_hold (patient_id);
+
+CREATE INDEX ix_release_hold_tenant_id ON admin.release_hold (tenant_id);
+
+CREATE UNIQUE INDEX uq_release_hold_one_active_condition ON admin.release_hold (condition_id) WHERE lifted_at IS NULL AND condition_id IS NOT NULL;
+
+CREATE UNIQUE INDEX uq_release_hold_one_active_document ON admin.release_hold (document_reference_id) WHERE lifted_at IS NULL AND document_reference_id IS NOT NULL;
+
+CREATE UNIQUE INDEX uq_release_hold_one_active_report ON admin.release_hold (diagnostic_report_id) WHERE lifted_at IS NULL AND diagnostic_report_id IS NOT NULL;
+
+CREATE TABLE admin.order_batch_order (
+	order_batch_id UUID NOT NULL, 
+	service_request_id UUID NOT NULL, 
+	order_set_item_id UUID NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_order_batch_order PRIMARY KEY (id), 
+	CONSTRAINT uq_order_batch_order_service_request_id UNIQUE (service_request_id), 
+	CONSTRAINT fk_order_batch_order_order_batch_id_order_batch FOREIGN KEY(order_batch_id) REFERENCES admin.order_batch (id), 
+	CONSTRAINT fk_order_batch_order_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
+	CONSTRAINT fk_order_batch_order_order_set_item_id_order_set_item FOREIGN KEY(order_set_item_id) REFERENCES admin.order_set_item (id), 
+	CONSTRAINT fk_order_batch_order_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_order_batch_order_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_order_batch_order_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_order_batch_order_order_batch_id ON admin.order_batch_order (order_batch_id);
+
+CREATE INDEX ix_order_batch_order_tenant_id ON admin.order_batch_order (tenant_id);
+
 CREATE TABLE admin.eligibility_service_type (
 	eligibility_check_id UUID NOT NULL, 
 	service_type_code VARCHAR(2) NOT NULL, 
@@ -5082,6 +6538,58 @@ CREATE TABLE admin.eligibility_benefit (
 CREATE INDEX ix_eligibility_benefit_eligibility_check_id ON admin.eligibility_benefit (eligibility_check_id);
 
 CREATE INDEX ix_eligibility_benefit_tenant_id ON admin.eligibility_benefit (tenant_id);
+
+CREATE TABLE admin.charge (
+	superbill_id UUID NOT NULL, 
+	encounter_id UUID NOT NULL, 
+	line_number SMALLINT NOT NULL, 
+	code_system VARCHAR(300) NOT NULL, 
+	code VARCHAR(10) NOT NULL, 
+	description VARCHAR(300), 
+	units NUMERIC(8, 3) NOT NULL, 
+	unit_charge NUMERIC(12, 2) NOT NULL, 
+	total_charge NUMERIC(12, 2) NOT NULL, 
+	ndc_code VARCHAR(11), 
+	service_date DATE NOT NULL, 
+	rendering_practitioner_id UUID, 
+	procedure_id UUID, 
+	is_void BOOLEAN NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_charge PRIMARY KEY (id), 
+	CONSTRAINT uq_charge_superbill_id_line_number UNIQUE (superbill_id, line_number), 
+	CONSTRAINT uq_charge_id_encounter_id UNIQUE (id, encounter_id), 
+	CONSTRAINT fk_charge_superbill_encounter FOREIGN KEY(superbill_id, encounter_id) REFERENCES admin.superbill (id, encounter_id), 
+	CONSTRAINT ck_charge_procedure_system CHECK (code_system IN ('http://www.ama-assn.org/go/cpt', 'urn:oid:2.16.840.1.113883.6.285')), 
+	CONSTRAINT ck_charge_units_positive CHECK (units > 0), 
+	CONSTRAINT ck_charge_unit_charge CHECK (unit_charge >= 0), 
+	CONSTRAINT ck_charge_total_matches CHECK (total_charge = round(units * unit_charge, 2)), 
+	CONSTRAINT ck_charge_ndc_format CHECK (ndc_code IS NULL OR ndc_code ~ '^[0-9]{11}$'), 
+	CONSTRAINT fk_charge_superbill_id_superbill FOREIGN KEY(superbill_id) REFERENCES admin.superbill (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_charge_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
+	CONSTRAINT fk_charge_code_system_code_system FOREIGN KEY(code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_charge_rendering_practitioner_id_practitioner FOREIGN KEY(rendering_practitioner_id) REFERENCES clinical.practitioner (id), 
+	CONSTRAINT fk_charge_procedure_id_procedure FOREIGN KEY(procedure_id) REFERENCES clinical.procedure (id), 
+	CONSTRAINT fk_charge_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_charge_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_charge_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_charge_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_charge_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT uq_charge_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT ck_charge_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_charge_tenant_id ON admin.charge (tenant_id);
 
 CREATE TABLE admin.claim (
 	superbill_id UUID NOT NULL, 
@@ -5257,2480 +6765,6 @@ CREATE TABLE clinical.allergy_intolerance_reaction (
 CREATE INDEX ix_allergy_intolerance_reaction_allergy_intolerance_id ON clinical.allergy_intolerance_reaction (allergy_intolerance_id);
 
 CREATE INDEX ix_allergy_intolerance_reaction_tenant_id ON clinical.allergy_intolerance_reaction (tenant_id);
-
-CREATE TABLE clinical.care_plan_activity (
-	care_plan_id UUID NOT NULL, 
-	sequence SMALLINT NOT NULL, 
-	detail_kind VARCHAR(40) NOT NULL, 
-	detail_status VARCHAR(40) DEFAULT 'not-started' NOT NULL, 
-	detail_product_code_system VARCHAR(300), 
-	detail_product_code_code VARCHAR(64), 
-	detail_product_code_display VARCHAR(500), 
-	detail_product_code_text VARCHAR(1000), 
-	detail_description VARCHAR(500), 
-	detail_scheduled_count INTEGER, 
-	detail_scheduled_period INTEGER, 
-	detail_scheduled_period_unit VARCHAR(40), 
-	medication_request_id UUID, 
-	ext_dose VARCHAR(100), 
-	ext_route VARCHAR(100), 
-	ext_frequency VARCHAR(100), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_care_plan_activity PRIMARY KEY (id), 
-	CONSTRAINT uq_care_plan_activity_sequence UNIQUE (care_plan_id, sequence), 
-	CONSTRAINT ck_care_plan_activity_sequence_range CHECK (sequence >= 0 AND sequence < 50), 
-	CONSTRAINT ck_care_plan_activity_fields_of_kind CHECK (CASE detail_kind WHEN 'MedicationRequest' THEN detail_product_code_code IS NOT NULL AND detail_description IS NULL AND detail_scheduled_count IS NULL AND detail_scheduled_period IS NULL AND detail_scheduled_period_unit IS NULL ELSE detail_description IS NOT NULL AND detail_product_code_code IS NULL AND detail_product_code_text IS NULL AND ext_dose IS NULL AND ext_route IS NULL AND ext_frequency IS NULL AND medication_request_id IS NULL END), 
-	CONSTRAINT ck_care_plan_activity_session_count_range CHECK (detail_scheduled_count IS NULL OR detail_scheduled_count BETWEEN 1 AND 365), 
-	CONSTRAINT ck_care_plan_activity_repeat_value_and_unit CHECK ((detail_scheduled_period IS NULL) = (detail_scheduled_period_unit IS NULL)), 
-	CONSTRAINT ck_care_plan_activity_repeat_range CHECK (detail_scheduled_period IS NULL OR detail_scheduled_period BETWEEN 1 AND 52), 
-	CONSTRAINT fk_care_plan_activity_care_plan_id_care_plan FOREIGN KEY(care_plan_id) REFERENCES clinical.care_plan (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_care_plan_activity_detail_product_code_system_code_system FOREIGN KEY(detail_product_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_care_plan_activity_medication_request_id_medication_request FOREIGN KEY(medication_request_id) REFERENCES clinical.medication_request (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_care_plan_activity_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_care_plan_activity_detail_kind_codes CHECK (detail_kind IN ('MedicationRequest', 'ServiceRequest')), 
-	CONSTRAINT ck_care_plan_activity_detail_status_codes CHECK (detail_status IN ('not-started', 'scheduled', 'in-progress', 'on-hold', 'completed', 'cancelled', 'stopped', 'unknown', 'entered-in-error')), 
-	CONSTRAINT ck_care_plan_activity_detail_scheduled_period_unit_codes CHECK (detail_scheduled_period_unit IN ('d', 'wk')), 
-	CONSTRAINT ck_care_plan_activity_fhir_detail_product_codeable_con_7f63cac7 CHECK ((detail_product_code_code IS NULL) = (detail_product_code_system IS NULL)), 
-	CONSTRAINT ck_care_plan_activity_fhir_detail_product_codeable_con_bb36eaaa CHECK (detail_product_code_display IS NULL OR detail_product_code_code IS NOT NULL)
-);
-
-CREATE INDEX ix_care_plan_activity_care_plan_id ON clinical.care_plan_activity (care_plan_id);
-
-CREATE INDEX ix_care_plan_activity_medication_request_id ON clinical.care_plan_activity (medication_request_id);
-
-CREATE INDEX ix_care_plan_activity_tenant_id ON clinical.care_plan_activity (tenant_id);
-
-CREATE TABLE clinical.document_reference (
-	status VARCHAR(40) DEFAULT 'current' NOT NULL, 
-	doc_status VARCHAR(40), 
-	type_system VARCHAR(300), 
-	type_code VARCHAR(64), 
-	type_display VARCHAR(500), 
-	type_text VARCHAR(1000), 
-	subject_patient_id UUID, 
-	date TIMESTAMP WITH TIME ZONE, 
-	authenticator_practitioner_id UUID, 
-	custodian_organization_id UUID, 
-	description VARCHAR(1000), 
-	context_encounter_id UUID, 
-	context_period_start TIMESTAMP WITH TIME ZONE, 
-	context_period_end TIMESTAMP WITH TIME ZONE, 
-	context_practice_setting_system VARCHAR(300), 
-	context_practice_setting_code VARCHAR(64), 
-	context_practice_setting_display VARCHAR(500), 
-	context_practice_setting_text VARCHAR(1000), 
-	ext_origin VARCHAR(40) NOT NULL, 
-	ext_indexing_status VARCHAR(40) DEFAULT 'not-required' NOT NULL, 
-	ext_composition_id UUID, 
-	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
-	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	meta_txid BIGINT, 
-	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
-	extension JSONB DEFAULT '[]' NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	source_system VARCHAR(100), 
-	source_record_id VARCHAR(200), 
-	verified_at TIMESTAMP WITH TIME ZONE, 
-	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
-	verified_by_user_id UUID, 
-	ai_suggestion_id UUID, 
-	CONSTRAINT pk_document_reference PRIMARY KEY (id), 
-	CONSTRAINT ck_document_reference_subject_unless_unindexed CHECK (subject_patient_id IS NOT NULL OR ext_indexing_status IN ('pending', 'rejected') OR ext_origin = 'generated'), 
-	CONSTRAINT ck_document_reference_indexed_has_subject CHECK (ext_indexing_status <> 'indexed' OR subject_patient_id IS NOT NULL), 
-	CONSTRAINT ck_document_reference_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
-	CONSTRAINT ck_document_reference_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
-	CONSTRAINT fk_document_reference_type_system_code_system FOREIGN KEY(type_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_document_reference_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_authenticator_practitioner_id_pra_2b4f FOREIGN KEY(authenticator_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_custodian_organization_id_organization FOREIGN KEY(custodian_organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_context_encounter_id_encounter FOREIGN KEY(context_encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_context_practice_setting_system_c_3d10 FOREIGN KEY(context_practice_setting_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_document_reference_ext_composition_id_composition FOREIGN KEY(ext_composition_id) REFERENCES clinical.composition (id), 
-	CONSTRAINT fk_document_reference_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_document_reference_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_document_reference_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_document_reference_status_codes CHECK (status IN ('current', 'superseded', 'entered-in-error')), 
-	CONSTRAINT ck_document_reference_doc_status_codes CHECK (doc_status IN ('preliminary', 'final', 'amended', 'entered-in-error')), 
-	CONSTRAINT ck_document_reference_ext_origin_codes CHECK (ext_origin IN ('upload', 'scan', 'fax', 'lab', 'ccda', 'migration', 'generated', 'portal')), 
-	CONSTRAINT ck_document_reference_ext_indexing_status_codes CHECK (ext_indexing_status IN ('not-required', 'pending', 'indexed', 'rejected')), 
-	CONSTRAINT ck_document_reference_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
-	CONSTRAINT ck_document_reference_fhir_type_coding CHECK ((type_code IS NULL) = (type_system IS NULL)), 
-	CONSTRAINT ck_document_reference_fhir_type_display CHECK (type_display IS NULL OR type_code IS NOT NULL), 
-	CONSTRAINT ck_document_reference_fhir_type_required CHECK ((type_code IS NOT NULL OR type_text IS NOT NULL)), 
-	CONSTRAINT ck_document_reference_fhir_context_period_per_1 CHECK (context_period_end IS NULL OR context_period_start IS NULL OR context_period_start <= context_period_end), 
-	CONSTRAINT ck_document_reference_fhir_context_practice_setting_coding CHECK ((context_practice_setting_code IS NULL) = (context_practice_setting_system IS NULL)), 
-	CONSTRAINT ck_document_reference_fhir_context_practice_setting_display CHECK (context_practice_setting_display IS NULL OR context_practice_setting_code IS NOT NULL), 
-	CONSTRAINT uq_document_reference_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT uq_document_reference_subject_patient_id_id UNIQUE (subject_patient_id, id), 
-	CONSTRAINT ck_document_reference_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
-);
-
-CREATE INDEX ix_document_reference_indexing ON clinical.document_reference (tenant_id, ext_indexing_status) WHERE ext_indexing_status = 'pending';
-
-CREATE INDEX ix_document_reference_patient_date ON clinical.document_reference (subject_patient_id, date);
-
-CREATE INDEX ix_document_reference_tenant_id ON clinical.document_reference (tenant_id);
-
-CREATE TABLE clinical.composition_author (
-	composition_id UUID NOT NULL, 
-	practitioner_id UUID, 
-	practitioner_role_id UUID, 
-	organization_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_composition_author PRIMARY KEY (id), 
-	CONSTRAINT fk_composition_author_composition_id_composition FOREIGN KEY(composition_id) REFERENCES clinical.composition (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_composition_author_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_composition_author_practitioner_role_id_practitioner_role FOREIGN KEY(practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_composition_author_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_composition_author_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_composition_author_fhir_author_arc CHECK (num_nonnulls(practitioner_id, practitioner_role_id, organization_id) = 1)
-);
-
-CREATE INDEX ix_composition_author_composition_id ON clinical.composition_author (composition_id);
-
-CREATE INDEX ix_composition_author_tenant_id ON clinical.composition_author (tenant_id);
-
-CREATE TABLE clinical.composition_attester (
-	composition_id UUID NOT NULL, 
-	mode VARCHAR(40) NOT NULL, 
-	time TIMESTAMP WITH TIME ZONE NOT NULL, 
-	party_practitioner_id UUID NOT NULL, 
-	ext_user_id UUID NOT NULL, 
-	ext_content_sha256 VARCHAR(64) NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_composition_attester PRIMARY KEY (id), 
-	CONSTRAINT uq_composition_attester_composition_id_mode_party_pract_176b UNIQUE (composition_id, mode, party_practitioner_id), 
-	CONSTRAINT fk_composition_attester_composition_id_composition FOREIGN KEY(composition_id) REFERENCES clinical.composition (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_composition_attester_party_practitioner_id_practitioner FOREIGN KEY(party_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_composition_attester_ext_user_id_app_user FOREIGN KEY(ext_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_composition_attester_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_composition_attester_mode_codes CHECK (mode IN ('personal', 'professional', 'legal', 'official'))
-);
-
-CREATE INDEX ix_composition_attester_composition_id ON clinical.composition_attester (composition_id);
-
-CREATE INDEX ix_composition_attester_tenant_id ON clinical.composition_attester (tenant_id);
-
-CREATE TABLE clinical.composition_relates_to (
-	composition_id UUID NOT NULL, 
-	code VARCHAR(40) NOT NULL, 
-	target_composition_id UUID NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_composition_relates_to PRIMARY KEY (id), 
-	CONSTRAINT ck_composition_relates_to_not_self CHECK (target_composition_id <> composition_id), 
-	CONSTRAINT uq_composition_relates_to_composition_id_code_target_co_4ad7 UNIQUE (composition_id, code, target_composition_id), 
-	CONSTRAINT fk_composition_relates_to_composition_id_composition FOREIGN KEY(composition_id) REFERENCES clinical.composition (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_composition_relates_to_target_composition_id_composition FOREIGN KEY(target_composition_id) REFERENCES clinical.composition (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_composition_relates_to_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_composition_relates_to_code_codes CHECK (code IN ('replaces', 'transforms', 'signs', 'appends'))
-);
-
-CREATE INDEX ix_composition_relates_to_composition_id ON clinical.composition_relates_to (composition_id);
-
-CREATE INDEX ix_composition_relates_to_target ON clinical.composition_relates_to (target_composition_id);
-
-CREATE INDEX ix_composition_relates_to_tenant_id ON clinical.composition_relates_to (tenant_id);
-
-CREATE TABLE clinical.composition_section (
-	composition_id UUID NOT NULL, 
-	parent_section_id UUID, 
-	sequence SMALLINT NOT NULL, 
-	title VARCHAR(200), 
-	code_system VARCHAR(300), 
-	code_code VARCHAR(64), 
-	code_display VARCHAR(500), 
-	code_text VARCHAR(1000), 
-	text_status VARCHAR(20), 
-	text_div TEXT, 
-	empty_reason_system VARCHAR(300), 
-	empty_reason_code VARCHAR(64), 
-	empty_reason_display VARCHAR(500), 
-	empty_reason_text VARCHAR(1000), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	source_system VARCHAR(100), 
-	source_record_id VARCHAR(200), 
-	verified_at TIMESTAMP WITH TIME ZONE, 
-	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
-	verified_by_user_id UUID, 
-	ai_suggestion_id UUID, 
-	CONSTRAINT pk_composition_section PRIMARY KEY (id), 
-	CONSTRAINT uq_composition_section_composition_id_sequence UNIQUE (composition_id, sequence), 
-	CONSTRAINT ck_composition_section_not_own_parent CHECK (parent_section_id IS DISTINCT FROM id), 
-	CONSTRAINT ck_composition_section_fhir_cmp_1 CHECK (text_div IS NOT NULL OR empty_reason_code IS NOT NULL OR parent_section_id IS NULL), 
-	CONSTRAINT fk_composition_section_composition_id_composition FOREIGN KEY(composition_id) REFERENCES clinical.composition (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_composition_section_parent_section_id_composition_section FOREIGN KEY(parent_section_id) REFERENCES clinical.composition_section (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_composition_section_code_system_code_system FOREIGN KEY(code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_composition_section_empty_reason_system_code_system FOREIGN KEY(empty_reason_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_composition_section_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_composition_section_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_composition_section_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
-	CONSTRAINT ck_composition_section_fhir_code_coding CHECK ((code_code IS NULL) = (code_system IS NULL)), 
-	CONSTRAINT ck_composition_section_fhir_code_display CHECK (code_display IS NULL OR code_code IS NOT NULL), 
-	CONSTRAINT ck_composition_section_fhir_empty_reason_coding CHECK ((empty_reason_code IS NULL) = (empty_reason_system IS NULL)), 
-	CONSTRAINT ck_composition_section_fhir_empty_reason_display CHECK (empty_reason_display IS NULL OR empty_reason_code IS NOT NULL), 
-	CONSTRAINT uq_composition_section_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT ck_composition_section_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
-);
-
-CREATE INDEX ix_composition_section_composition_id ON clinical.composition_section (composition_id);
-
-CREATE INDEX ix_composition_section_tenant_id ON clinical.composition_section (tenant_id);
-
-CREATE TABLE clinical.encounter_diagnosis (
-	encounter_id UUID NOT NULL, 
-	condition_id UUID NOT NULL, 
-	use_system VARCHAR(300), 
-	use_code VARCHAR(64), 
-	use_display VARCHAR(500), 
-	use_text VARCHAR(1000), 
-	rank INTEGER NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_encounter_diagnosis PRIMARY KEY (id), 
-	CONSTRAINT uq_encounter_diagnosis_encounter_id_condition_id UNIQUE (encounter_id, condition_id), 
-	CONSTRAINT uq_encounter_diagnosis_encounter_id_rank UNIQUE (encounter_id, rank), 
-	CONSTRAINT ck_encounter_diagnosis_rank_range CHECK (rank BETWEEN 1 AND 12), 
-	CONSTRAINT fk_encounter_diagnosis_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_encounter_diagnosis_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_encounter_diagnosis_use_system_code_system FOREIGN KEY(use_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_encounter_diagnosis_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_encounter_diagnosis_fhir_use_coding CHECK ((use_code IS NULL) = (use_system IS NULL)), 
-	CONSTRAINT ck_encounter_diagnosis_fhir_use_display CHECK (use_display IS NULL OR use_code IS NOT NULL)
-);
-
-CREATE INDEX ix_encounter_diagnosis_encounter_id ON clinical.encounter_diagnosis (encounter_id);
-
-CREATE INDEX ix_encounter_diagnosis_tenant_id ON clinical.encounter_diagnosis (tenant_id);
-
-CREATE TABLE clinical.medication_statement (
-	status VARCHAR(40) NOT NULL, 
-	status_reason_system VARCHAR(300), 
-	status_reason_code VARCHAR(64), 
-	status_reason_display VARCHAR(500), 
-	status_reason_text VARCHAR(1000), 
-	category_system VARCHAR(300), 
-	category_code VARCHAR(64), 
-	category_display VARCHAR(500), 
-	category_text VARCHAR(1000), 
-	medication_codeable_concept_system VARCHAR(300), 
-	medication_codeable_concept_code VARCHAR(64), 
-	medication_codeable_concept_display VARCHAR(500), 
-	medication_codeable_concept_text VARCHAR(1000), 
-	medication_medication_id UUID, 
-	subject_patient_id UUID NOT NULL, 
-	context_encounter_id UUID, 
-	based_on_medication_request_id UUID, 
-	effective_date_time TIMESTAMP WITH TIME ZONE, 
-	effective_period_start TIMESTAMP WITH TIME ZONE, 
-	effective_period_end TIMESTAMP WITH TIME ZONE, 
-	date_asserted TIMESTAMP WITH TIME ZONE, 
-	information_source_patient_id UUID, 
-	information_source_practitioner_id UUID, 
-	information_source_related_person_id UUID, 
-	information_source_organization_id UUID, 
-	ext_last_reconciled_at TIMESTAMP WITH TIME ZONE, 
-	ext_last_reconciled_by_user_id UUID, 
-	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
-	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	meta_txid BIGINT, 
-	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
-	extension JSONB DEFAULT '[]' NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	source_system VARCHAR(100), 
-	source_record_id VARCHAR(200), 
-	verified_at TIMESTAMP WITH TIME ZONE, 
-	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
-	verified_by_user_id UUID, 
-	ai_suggestion_id UUID, 
-	CONSTRAINT pk_medication_statement PRIMARY KEY (id), 
-	CONSTRAINT ck_medication_statement_medication_code_binding CHECK (medication_codeable_concept_system IS NULL OR medication_codeable_concept_system IN ('http://www.nlm.nih.gov/research/umls/rxnorm', 'http://hl7.org/fhir/sid/ndc')), 
-	CONSTRAINT ck_medication_statement_stopped_has_end_or_reason CHECK (status NOT IN ('stopped', 'completed') OR effective_period_end IS NOT NULL OR effective_date_time IS NOT NULL OR status_reason_text IS NOT NULL OR status_reason_code IS NOT NULL), 
-	CONSTRAINT ck_medication_statement_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
-	CONSTRAINT ck_medication_statement_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
-	CONSTRAINT fk_medication_statement_status_reason_system_code_system FOREIGN KEY(status_reason_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_medication_statement_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_medication_statement_medication_codeable_concept_sys_10d7 FOREIGN KEY(medication_codeable_concept_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_medication_statement_medication_medication_id_medication FOREIGN KEY(medication_medication_id) REFERENCES clinical.medication (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_statement_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_statement_context_encounter_id_encounter FOREIGN KEY(context_encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_statement_based_on_medication_request_id__7fab FOREIGN KEY(based_on_medication_request_id) REFERENCES clinical.medication_request (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_statement_information_source_patient_id_patient FOREIGN KEY(information_source_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_statement_information_source_practitioner_ef25 FOREIGN KEY(information_source_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_statement_information_source_related_pers_1baa FOREIGN KEY(information_source_related_person_id) REFERENCES clinical.related_person (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_statement_information_source_organization_7532 FOREIGN KEY(information_source_organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_statement_ext_last_reconciled_by_user_id_app_user FOREIGN KEY(ext_last_reconciled_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_medication_statement_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_statement_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_medication_statement_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_medication_statement_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_medication_statement_status_codes CHECK (status IN ('active', 'completed', 'entered-in-error', 'intended', 'stopped', 'on-hold', 'unknown', 'not-taken')), 
-	CONSTRAINT ck_medication_statement_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
-	CONSTRAINT ck_medication_statement_fhir_status_reason_coding CHECK ((status_reason_code IS NULL) = (status_reason_system IS NULL)), 
-	CONSTRAINT ck_medication_statement_fhir_status_reason_display CHECK (status_reason_display IS NULL OR status_reason_code IS NOT NULL), 
-	CONSTRAINT ck_medication_statement_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
-	CONSTRAINT ck_medication_statement_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
-	CONSTRAINT ck_medication_statement_fhir_medication_codeable_concept_coding CHECK ((medication_codeable_concept_code IS NULL) = (medication_codeable_concept_system IS NULL)), 
-	CONSTRAINT ck_medication_statement_fhir_medication_codeable_conce_ebef88ae CHECK (medication_codeable_concept_display IS NULL OR medication_codeable_concept_code IS NOT NULL), 
-	CONSTRAINT ck_medication_statement_fhir_effective_period_per_1 CHECK (effective_period_end IS NULL OR effective_period_start IS NULL OR effective_period_start <= effective_period_end), 
-	CONSTRAINT ck_medication_statement_fhir_information_source_arc CHECK (num_nonnulls(information_source_patient_id, information_source_practitioner_id, information_source_related_person_id, information_source_organization_id) <= 1), 
-	CONSTRAINT ck_medication_statement_fhir_medication_x CHECK (((medication_codeable_concept_code IS NOT NULL OR medication_codeable_concept_text IS NOT NULL))::int + ((medication_medication_id IS NOT NULL))::int = 1), 
-	CONSTRAINT ck_medication_statement_fhir_effective_x CHECK (((effective_date_time IS NOT NULL))::int + ((effective_period_start IS NOT NULL OR effective_period_end IS NOT NULL))::int <= 1), 
-	CONSTRAINT uq_medication_statement_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT ck_medication_statement_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
-);
-
-CREATE INDEX ix_medication_statement_patient_status ON clinical.medication_statement (subject_patient_id, status);
-
-CREATE INDEX ix_medication_statement_tenant_id ON clinical.medication_statement (tenant_id);
-
-CREATE TABLE clinical.medication_dispense (
-	status VARCHAR(40) NOT NULL, 
-	medication_codeable_concept_system VARCHAR(300), 
-	medication_codeable_concept_code VARCHAR(64), 
-	medication_codeable_concept_display VARCHAR(500), 
-	medication_codeable_concept_text VARCHAR(1000), 
-	medication_medication_id UUID, 
-	subject_patient_id UUID NOT NULL, 
-	context_encounter_id UUID, 
-	authorizing_prescription_id UUID, 
-	quantity_value NUMERIC(18, 6), 
-	quantity_unit VARCHAR(60), 
-	quantity_system VARCHAR(300), 
-	quantity_code VARCHAR(60), 
-	days_supply_value NUMERIC(18, 6), 
-	days_supply_unit VARCHAR(60), 
-	days_supply_system VARCHAR(300), 
-	days_supply_code VARCHAR(60), 
-	when_prepared TIMESTAMP WITH TIME ZONE, 
-	when_handed_over TIMESTAMP WITH TIME ZONE, 
-	ext_pharmacy_id UUID, 
-	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
-	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	meta_txid BIGINT, 
-	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
-	extension JSONB DEFAULT '[]' NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	source_system VARCHAR(100), 
-	source_record_id VARCHAR(200), 
-	verified_at TIMESTAMP WITH TIME ZONE, 
-	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
-	verified_by_user_id UUID, 
-	ai_suggestion_id UUID, 
-	CONSTRAINT pk_medication_dispense PRIMARY KEY (id), 
-	CONSTRAINT ck_medication_dispense_fhir_mdd_1 CHECK (when_handed_over IS NULL OR when_prepared IS NULL OR when_handed_over >= when_prepared), 
-	CONSTRAINT ck_medication_dispense_medication_code_binding CHECK (medication_codeable_concept_system IS NULL OR medication_codeable_concept_system IN ('http://www.nlm.nih.gov/research/umls/rxnorm', 'http://hl7.org/fhir/sid/ndc')), 
-	CONSTRAINT ck_medication_dispense_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
-	CONSTRAINT ck_medication_dispense_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
-	CONSTRAINT fk_medication_dispense_medication_codeable_concept_syst_773d FOREIGN KEY(medication_codeable_concept_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_medication_dispense_medication_medication_id_medication FOREIGN KEY(medication_medication_id) REFERENCES clinical.medication (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_dispense_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_dispense_context_encounter_id_encounter FOREIGN KEY(context_encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_dispense_authorizing_prescription_id_medi_1313 FOREIGN KEY(authorizing_prescription_id) REFERENCES clinical.medication_request (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_dispense_ext_pharmacy_id_pharmacy FOREIGN KEY(ext_pharmacy_id) REFERENCES admin.pharmacy (id), 
-	CONSTRAINT fk_medication_dispense_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_dispense_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_medication_dispense_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_medication_dispense_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_medication_dispense_status_codes CHECK (status IN ('preparation', 'in-progress', 'cancelled', 'on-hold', 'completed', 'entered-in-error', 'stopped', 'declined', 'unknown')), 
-	CONSTRAINT ck_medication_dispense_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
-	CONSTRAINT ck_medication_dispense_fhir_medication_codeable_concept_coding CHECK ((medication_codeable_concept_code IS NULL) = (medication_codeable_concept_system IS NULL)), 
-	CONSTRAINT ck_medication_dispense_fhir_medication_codeable_concept_display CHECK (medication_codeable_concept_display IS NULL OR medication_codeable_concept_code IS NOT NULL), 
-	CONSTRAINT ck_medication_dispense_fhir_quantity_qty_3 CHECK (quantity_code IS NULL OR quantity_system IS NOT NULL), 
-	CONSTRAINT ck_medication_dispense_fhir_days_supply_qty_3 CHECK (days_supply_code IS NULL OR days_supply_system IS NOT NULL), 
-	CONSTRAINT ck_medication_dispense_fhir_medication_x CHECK (((medication_codeable_concept_code IS NOT NULL OR medication_codeable_concept_text IS NOT NULL))::int + ((medication_medication_id IS NOT NULL))::int = 1), 
-	CONSTRAINT uq_medication_dispense_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT ck_medication_dispense_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
-);
-
-CREATE INDEX ix_medication_dispense_patient_time ON clinical.medication_dispense (subject_patient_id, when_handed_over);
-
-CREATE INDEX ix_medication_dispense_tenant_id ON clinical.medication_dispense (tenant_id);
-
-CREATE TABLE clinical.diagnostic_report_category (
-	diagnostic_report_id UUID NOT NULL, 
-	category_system VARCHAR(300), 
-	category_code VARCHAR(64), 
-	category_display VARCHAR(500), 
-	category_text VARCHAR(1000), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_diagnostic_report_category PRIMARY KEY (id), 
-	CONSTRAINT uq_diagnostic_report_category_diagnostic_report_id_cate_d2b7 UNIQUE (diagnostic_report_id, category_system, category_code), 
-	CONSTRAINT fk_diagnostic_report_category_diagnostic_report_id_diag_edab FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_diagnostic_report_category_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_diagnostic_report_category_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_diagnostic_report_category_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
-	CONSTRAINT ck_diagnostic_report_category_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
-	CONSTRAINT ck_diagnostic_report_category_fhir_category_required CHECK ((category_code IS NOT NULL OR category_text IS NOT NULL))
-);
-
-CREATE INDEX ix_diagnostic_report_category_diagnostic_report_id ON clinical.diagnostic_report_category (diagnostic_report_id);
-
-CREATE INDEX ix_diagnostic_report_category_tenant_id ON clinical.diagnostic_report_category (tenant_id);
-
-CREATE TABLE clinical.diagnostic_report_coding (
-	diagnostic_report_id UUID NOT NULL, 
-	system VARCHAR(300) NOT NULL, 
-	code VARCHAR(64) NOT NULL, 
-	display VARCHAR(500), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_diagnostic_report_coding PRIMARY KEY (id), 
-	CONSTRAINT uq_diagnostic_report_coding_diagnostic_report_id_system_code UNIQUE (diagnostic_report_id, system, code), 
-	CONSTRAINT fk_diagnostic_report_coding_diagnostic_report_id_diagno_7e33 FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_diagnostic_report_coding_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
-);
-
-CREATE INDEX ix_diagnostic_report_coding_diagnostic_report_id ON clinical.diagnostic_report_coding (diagnostic_report_id);
-
-CREATE INDEX ix_diagnostic_report_coding_tenant_id ON clinical.diagnostic_report_coding (tenant_id);
-
-CREATE TABLE clinical.diagnostic_report_performer (
-	diagnostic_report_id UUID NOT NULL, 
-	organization_id UUID, 
-	practitioner_id UUID, 
-	practitioner_role_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_diagnostic_report_performer PRIMARY KEY (id), 
-	CONSTRAINT fk_diagnostic_report_performer_diagnostic_report_id_dia_cf80 FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_diagnostic_report_performer_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_diagnostic_report_performer_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_diagnostic_report_performer_practitioner_role_id_pra_d3d7 FOREIGN KEY(practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_diagnostic_report_performer_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_diagnostic_report_performer_fhir_performer_arc CHECK (num_nonnulls(organization_id, practitioner_id, practitioner_role_id) = 1)
-);
-
-CREATE INDEX ix_diagnostic_report_performer_diagnostic_report_id ON clinical.diagnostic_report_performer (diagnostic_report_id);
-
-CREATE INDEX ix_diagnostic_report_performer_tenant_id ON clinical.diagnostic_report_performer (tenant_id);
-
-CREATE TABLE clinical.diagnostic_report_specimen (
-	diagnostic_report_id UUID NOT NULL, 
-	specimen_id UUID NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_diagnostic_report_specimen PRIMARY KEY (id), 
-	CONSTRAINT uq_diagnostic_report_specimen_diagnostic_report_id_specimen_id UNIQUE (diagnostic_report_id, specimen_id), 
-	CONSTRAINT fk_diagnostic_report_specimen_diagnostic_report_id_diag_9fc9 FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_diagnostic_report_specimen_specimen_id_specimen FOREIGN KEY(specimen_id) REFERENCES clinical.specimen (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_diagnostic_report_specimen_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
-);
-
-CREATE INDEX ix_diagnostic_report_specimen_diagnostic_report_id ON clinical.diagnostic_report_specimen (diagnostic_report_id);
-
-CREATE INDEX ix_diagnostic_report_specimen_tenant_id ON clinical.diagnostic_report_specimen (tenant_id);
-
-CREATE TABLE clinical.diagnostic_report_presented_form (
-	diagnostic_report_id UUID NOT NULL, 
-	content_type VARCHAR(100), 
-	binary_object_id UUID NOT NULL, 
-	title VARCHAR(300), 
-	creation TIMESTAMP WITH TIME ZONE, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_diagnostic_report_presented_form PRIMARY KEY (id), 
-	CONSTRAINT fk_diagnostic_report_presented_form_diagnostic_report_i_793a FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_diagnostic_report_presented_form_binary_object_id_bi_d779 FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_diagnostic_report_presented_form_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_diagnostic_report_presented_form_fhir_value_required CHECK ((binary_object_id IS NOT NULL))
-);
-
-CREATE INDEX ix_diagnostic_report_presented_form_diagnostic_report_id ON clinical.diagnostic_report_presented_form (diagnostic_report_id);
-
-CREATE INDEX ix_diagnostic_report_presented_form_tenant_id ON clinical.diagnostic_report_presented_form (tenant_id);
-
-CREATE TABLE clinical.imaging_study (
-	status VARCHAR(40) NOT NULL, 
-	subject_patient_id UUID NOT NULL, 
-	started TIMESTAMP WITH TIME ZONE, 
-	number_of_series INTEGER, 
-	number_of_instances INTEGER, 
-	description VARCHAR(200), 
-	facility_id UUID NOT NULL, 
-	store_study_instance_uid VARCHAR(64) NOT NULL, 
-	original_study_instance_uid VARCHAR(64) NOT NULL, 
-	modalities VARCHAR(16)[] DEFAULT '{}' NOT NULL, 
-	diagnostic_report_id UUID, 
-	imported_by_user_id UUID, 
-	imported_at TIMESTAMP WITH TIME ZONE, 
-	mismatch_reason VARCHAR(500), 
-	attribution JSONB, 
-	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
-	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	meta_txid BIGINT, 
-	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
-	extension JSONB DEFAULT '[]' NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	source_system VARCHAR(100), 
-	source_record_id VARCHAR(200), 
-	verified_at TIMESTAMP WITH TIME ZONE, 
-	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
-	verified_by_user_id UUID, 
-	ai_suggestion_id UUID, 
-	CONSTRAINT pk_imaging_study PRIMARY KEY (id), 
-	CONSTRAINT ck_imaging_study_store_uid_format CHECK (store_study_instance_uid ~ '^[0-9]+(\.[0-9]+)*$' AND length(store_study_instance_uid) <= 64), 
-	CONSTRAINT ck_imaging_study_original_uid_format CHECK (original_study_instance_uid ~ '^[0-9]+(\.[0-9]+)*$' AND length(original_study_instance_uid) <= 64), 
-	CONSTRAINT ck_imaging_study_modalities_upper CHECK (array_position(modalities, NULL) IS NULL AND array_to_string(modalities, ',') ~ '^[A-Z0-9]*(,[A-Z0-9]+)*$'), 
-	CONSTRAINT ck_imaging_study_series_count_not_negative CHECK (number_of_series IS NULL OR number_of_series >= 0), 
-	CONSTRAINT ck_imaging_study_instance_count_not_negative CHECK (number_of_instances IS NULL OR number_of_instances >= 0), 
-	CONSTRAINT ck_imaging_study_mismatch_reason_given CHECK (mismatch_reason IS NULL OR btrim(mismatch_reason) <> ''), 
-	CONSTRAINT ck_imaging_study_attribution_is_object CHECK (attribution IS NULL OR jsonb_typeof(attribution) = 'object'), 
-	CONSTRAINT uq_imaging_study_store_uid UNIQUE (store_study_instance_uid), 
-	CONSTRAINT ck_imaging_study_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
-	CONSTRAINT ck_imaging_study_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
-	CONSTRAINT fk_imaging_study_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_imaging_study_facility_id_facility FOREIGN KEY(facility_id) REFERENCES admin.facility (id), 
-	CONSTRAINT fk_imaging_study_diagnostic_report_id_diagnostic_report FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id), 
-	CONSTRAINT fk_imaging_study_imported_by_user_id_app_user FOREIGN KEY(imported_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_imaging_study_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_imaging_study_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_imaging_study_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_imaging_study_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_imaging_study_status_codes CHECK (status IN ('registered', 'available', 'cancelled', 'entered-in-error', 'unknown')), 
-	CONSTRAINT ck_imaging_study_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
-	CONSTRAINT uq_imaging_study_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT uq_imaging_study_subject_patient_id_id UNIQUE (subject_patient_id, id), 
-	CONSTRAINT ck_imaging_study_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
-);
-
-CREATE INDEX ix_imaging_study_patient_started ON clinical.imaging_study (subject_patient_id, started);
-
-CREATE INDEX ix_imaging_study_tenant_id ON clinical.imaging_study (tenant_id);
-
-CREATE UNIQUE INDEX uq_imaging_study_live_original_uid ON clinical.imaging_study (tenant_id, original_study_instance_uid) WHERE status <> 'entered-in-error';
-
-CREATE TABLE admin.imaging_analysis (
-	imaging_study_id UUID NOT NULL, 
-	patient_id UUID NOT NULL, 
-	kind VARCHAR(40) NOT NULL, 
-	status VARCHAR(40) DEFAULT 'queued' NOT NULL, 
-	precomputed BOOLEAN DEFAULT false NOT NULL, 
-	requested_by_user_id UUID NOT NULL, 
-	operation_id UUID NOT NULL, 
-	completed_at TIMESTAMP WITH TIME ZONE, 
-	model_name VARCHAR(120), 
-	model_version VARCHAR(40), 
-	model_license VARCHAR(60), 
-	runtime_seconds INTEGER, 
-	bleed_volume_ml NUMERIC(7, 2), 
-	core_volume_ml NUMERIC(7, 2), 
-	at_risk_volume_ml NUMERIC(7, 2), 
-	overlay_series_uid VARCHAR(64), 
-	failure_reason VARCHAR(200), 
-	acknowledged_at TIMESTAMP WITH TIME ZONE, 
-	acknowledged_by_user_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_imaging_analysis PRIMARY KEY (id), 
-	CONSTRAINT ck_imaging_analysis_succeeded_has_model CHECK ((status = 'succeeded') = (model_name IS NOT NULL AND model_version IS NOT NULL AND model_license IS NOT NULL)), 
-	CONSTRAINT ck_imaging_analysis_completed_when_final CHECK ((status IN ('succeeded', 'failed')) = (completed_at IS NOT NULL)), 
-	CONSTRAINT ck_imaging_analysis_failed_has_reason CHECK ((status = 'failed') = (failure_reason IS NOT NULL)), 
-	CONSTRAINT ck_imaging_analysis_findings_by_kind CHECK (CASE WHEN status <> 'succeeded' THEN num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, overlay_series_uid) = 0 WHEN kind = 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND bleed_volume_ml IS NULL END), 
-	CONSTRAINT ck_imaging_analysis_volumes CHECK (bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 AND at_risk_volume_ml BETWEEN 0 AND 5000), 
-	CONSTRAINT ck_imaging_analysis_runtime CHECK (runtime_seconds BETWEEN 0 AND 86400), 
-	CONSTRAINT ck_imaging_analysis_acknowledged_with_who CHECK ((acknowledged_at IS NULL) = (acknowledged_by_user_id IS NULL)), 
-	CONSTRAINT ck_imaging_analysis_acknowledged_result_only CHECK (acknowledged_at IS NULL OR status = 'succeeded'), 
-	CONSTRAINT ck_imaging_analysis_failure_reason_given CHECK (failure_reason IS NULL OR btrim(failure_reason) <> ''), 
-	CONSTRAINT fk_imaging_analysis_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id), 
-	CONSTRAINT fk_imaging_analysis_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
-	CONSTRAINT fk_imaging_analysis_requested_by_user_id_app_user FOREIGN KEY(requested_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_imaging_analysis_acknowledged_by_user_id_app_user FOREIGN KEY(acknowledged_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_imaging_analysis_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_imaging_analysis_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_imaging_analysis_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_imaging_analysis_kind_codes CHECK (kind IN ('bleed', 'perfusion')), 
-	CONSTRAINT ck_imaging_analysis_status_codes CHECK (status IN ('queued', 'running', 'succeeded', 'failed'))
-);
-
-CREATE INDEX ix_imaging_analysis_study ON admin.imaging_analysis (tenant_id, imaging_study_id, created_at);
-
-CREATE INDEX ix_imaging_analysis_tenant_id ON admin.imaging_analysis (tenant_id);
-
-CREATE TABLE admin.imaging_analysis_precomputed (
-	imaging_study_id UUID NOT NULL, 
-	patient_id UUID NOT NULL, 
-	kind VARCHAR(40) NOT NULL, 
-	model_name VARCHAR(120) NOT NULL, 
-	model_version VARCHAR(40) NOT NULL, 
-	model_license VARCHAR(60) NOT NULL, 
-	runtime_seconds INTEGER, 
-	bleed_volume_ml NUMERIC(7, 2), 
-	core_volume_ml NUMERIC(7, 2), 
-	at_risk_volume_ml NUMERIC(7, 2), 
-	overlay_series_uid VARCHAR(64), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_imaging_analysis_precomputed PRIMARY KEY (id), 
-	CONSTRAINT uq_imaging_analysis_precomputed_tenant_id_imaging_study_id_kind UNIQUE (tenant_id, imaging_study_id, kind), 
-	CONSTRAINT ck_imaging_analysis_precomputed_findings_by_kind CHECK (CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND bleed_volume_ml IS NULL END), 
-	CONSTRAINT ck_imaging_analysis_precomputed_volumes CHECK (bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 AND at_risk_volume_ml BETWEEN 0 AND 5000), 
-	CONSTRAINT ck_imaging_analysis_precomputed_runtime CHECK (runtime_seconds BETWEEN 0 AND 86400), 
-	CONSTRAINT fk_imaging_analysis_precomputed_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id), 
-	CONSTRAINT fk_imaging_analysis_precomputed_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
-	CONSTRAINT fk_imaging_analysis_precomputed_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_imaging_analysis_precomputed_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_imaging_analysis_precomputed_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_imaging_analysis_precomputed_kind_codes CHECK (kind IN ('bleed', 'perfusion'))
-);
-
-CREATE INDEX ix_imaging_analysis_precomputed_tenant_id ON admin.imaging_analysis_precomputed (tenant_id);
-
-CREATE TABLE admin.ai_suggestion_evidence (
-	ai_suggestion_id UUID NOT NULL, 
-	sequence SMALLINT NOT NULL, 
-	resource_type VARCHAR(64) NOT NULL, 
-	resource_id UUID NOT NULL, 
-	excerpt VARCHAR(1000), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_ai_suggestion_evidence PRIMARY KEY (id), 
-	CONSTRAINT uq_ai_suggestion_evidence_ai_suggestion_id_sequence UNIQUE (ai_suggestion_id, sequence), 
-	CONSTRAINT ck_ai_suggestion_evidence_resource_type_format CHECK (resource_type ~ '^[A-Z][A-Za-z]{2,63}$'), 
-	CONSTRAINT fk_ai_suggestion_evidence_ai_suggestion_id_ai_suggestion FOREIGN KEY(ai_suggestion_id) REFERENCES admin.ai_suggestion (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_ai_suggestion_evidence_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_ai_suggestion_evidence_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_ai_suggestion_evidence_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
-);
-
-CREATE INDEX ix_ai_suggestion_evidence_tenant_id ON admin.ai_suggestion_evidence (tenant_id);
-
-CREATE TABLE admin.ai_suggestion_unknown (
-	ai_suggestion_id UUID NOT NULL, 
-	description VARCHAR(500) NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_ai_suggestion_unknown PRIMARY KEY (id), 
-	CONSTRAINT fk_ai_suggestion_unknown_ai_suggestion_id_ai_suggestion FOREIGN KEY(ai_suggestion_id) REFERENCES admin.ai_suggestion (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_ai_suggestion_unknown_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_ai_suggestion_unknown_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_ai_suggestion_unknown_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
-);
-
-CREATE INDEX ix_ai_suggestion_unknown_ai_suggestion_id ON admin.ai_suggestion_unknown (ai_suggestion_id);
-
-CREATE INDEX ix_ai_suggestion_unknown_tenant_id ON admin.ai_suggestion_unknown (tenant_id);
-
-CREATE TABLE admin.fax_transmission (
-	direction VARCHAR(40) NOT NULL, 
-	status VARCHAR(40) NOT NULL, 
-	remote_number_masked VARCHAR(30) NOT NULL, 
-	page_count SMALLINT, 
-	vendor_fax_id VARCHAR(100), 
-	document_reference_id UUID, 
-	sent_by_user_id UUID, 
-	occurred_at TIMESTAMP WITH TIME ZONE NOT NULL, 
-	integration_message_id UUID, 
-	error_message VARCHAR(500), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_fax_transmission PRIMARY KEY (id), 
-	CONSTRAINT uq_fax_transmission_tenant_id_vendor_fax_id UNIQUE (tenant_id, vendor_fax_id), 
-	CONSTRAINT ck_fax_transmission_page_count CHECK (page_count IS NULL OR page_count >= 0), 
-	CONSTRAINT ck_fax_transmission_inbound_status CHECK (direction = 'outbound' OR status IN ('received', 'failed')), 
-	CONSTRAINT ck_fax_transmission_outbound_status CHECK (direction = 'inbound' OR status <> 'received'), 
-	CONSTRAINT ck_fax_transmission_failed_reason CHECK (status <> 'failed' OR error_message IS NOT NULL), 
-	CONSTRAINT fk_fax_transmission_document_reference_id_document_reference FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id), 
-	CONSTRAINT fk_fax_transmission_sent_by_user_id_app_user FOREIGN KEY(sent_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_fax_transmission_integration_message_id_integration_message FOREIGN KEY(integration_message_id) REFERENCES admin.integration_message (id), 
-	CONSTRAINT fk_fax_transmission_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_fax_transmission_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_fax_transmission_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_fax_transmission_direction_codes CHECK (direction IN ('inbound', 'outbound')), 
-	CONSTRAINT ck_fax_transmission_status_codes CHECK (status IN ('queued', 'sending', 'sent', 'failed', 'received')), 
-	CONSTRAINT uq_fax_transmission_tenant_id_id UNIQUE (tenant_id, id)
-);
-
-CREATE INDEX ix_fax_transmission_tenant_id ON admin.fax_transmission (tenant_id);
-
-CREATE TABLE admin.lab_requisition (
-	requisition_number VARCHAR(40) NOT NULL, 
-	lab_provider_id UUID NOT NULL, 
-	lab_account_id UUID, 
-	patient_id UUID NOT NULL, 
-	encounter_id UUID, 
-	ordering_practitioner_id UUID NOT NULL, 
-	facility_id UUID NOT NULL, 
-	bill_to VARCHAR(40) NOT NULL, 
-	coverage_id UUID, 
-	collection_mode VARCHAR(40) NOT NULL, 
-	is_fasting BOOLEAN, 
-	scheduled_collection_at TIMESTAMP WITH TIME ZONE, 
-	fulfillment_status VARCHAR(40) DEFAULT 'not-sent' NOT NULL, 
-	transmitted_at TIMESTAMP WITH TIME ZONE, 
-	acknowledged_at TIMESTAMP WITH TIME ZONE, 
-	outbound_message_id UUID, 
-	requisition_document_id UUID, 
-	idempotency_key VARCHAR(100), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_lab_requisition PRIMARY KEY (id), 
-	CONSTRAINT uq_lab_requisition_tenant_id_requisition_number UNIQUE (tenant_id, requisition_number), 
-	CONSTRAINT uq_lab_requisition_tenant_id_idempotency_key UNIQUE (tenant_id, idempotency_key), 
-	CONSTRAINT uq_lab_requisition_id_patient_id UNIQUE (id, patient_id), 
-	CONSTRAINT ck_lab_requisition_insurance_needs_coverage CHECK (bill_to <> 'insurance' OR coverage_id IS NOT NULL), 
-	CONSTRAINT ck_lab_requisition_ack_after_send CHECK (transmitted_at IS NULL OR acknowledged_at IS NULL OR acknowledged_at >= transmitted_at), 
-	CONSTRAINT fk_lab_requisition_lab_provider_id_lab_provider FOREIGN KEY(lab_provider_id) REFERENCES admin.lab_provider (id), 
-	CONSTRAINT fk_lab_requisition_lab_account_id_lab_account FOREIGN KEY(lab_account_id) REFERENCES admin.lab_account (id), 
-	CONSTRAINT fk_lab_requisition_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
-	CONSTRAINT fk_lab_requisition_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
-	CONSTRAINT fk_lab_requisition_ordering_practitioner_id_practitioner FOREIGN KEY(ordering_practitioner_id) REFERENCES clinical.practitioner (id), 
-	CONSTRAINT fk_lab_requisition_facility_id_facility FOREIGN KEY(facility_id) REFERENCES admin.facility (id), 
-	CONSTRAINT fk_lab_requisition_coverage_id_coverage FOREIGN KEY(coverage_id) REFERENCES clinical.coverage (id), 
-	CONSTRAINT fk_lab_requisition_outbound_message_id_integration_message FOREIGN KEY(outbound_message_id) REFERENCES admin.integration_message (id), 
-	CONSTRAINT fk_lab_requisition_requisition_document_id_document_reference FOREIGN KEY(requisition_document_id) REFERENCES clinical.document_reference (id), 
-	CONSTRAINT fk_lab_requisition_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_lab_requisition_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_lab_requisition_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_lab_requisition_bill_to_codes CHECK (bill_to IN ('insurance', 'patient', 'client')), 
-	CONSTRAINT ck_lab_requisition_collection_mode_codes CHECK (collection_mode IN ('in-office', 'psc', 'home')), 
-	CONSTRAINT ck_lab_requisition_fulfillment_status_codes CHECK (fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'scheduled', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error')), 
-	CONSTRAINT uq_lab_requisition_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT uq_lab_requisition_patient_id_id UNIQUE (patient_id, id)
-);
-
-CREATE INDEX ix_lab_requisition_patient_id ON admin.lab_requisition (patient_id);
-
-CREATE INDEX ix_lab_requisition_tenant_id ON admin.lab_requisition (tenant_id);
-
-CREATE TABLE admin.migration_run (
-	source_system VARCHAR(40) NOT NULL, 
-	source_version VARCHAR(40) NOT NULL, 
-	target_environment VARCHAR(20) NOT NULL, 
-	status VARCHAR(40) NOT NULL, 
-	started_at TIMESTAMP WITH TIME ZONE, 
-	completed_at TIMESTAMP WITH TIME ZONE, 
-	accepted_by_user_id UUID, 
-	accepted_at TIMESTAMP WITH TIME ZONE, 
-	rollback_plan_document_id UUID, 
-	log_binary_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_migration_run PRIMARY KEY (id), 
-	CONSTRAINT ck_migration_run_accepted_has_acceptor CHECK (status <> 'accepted' OR (accepted_by_user_id IS NOT NULL AND accepted_at IS NOT NULL)), 
-	CONSTRAINT ck_migration_run_environment CHECK (target_environment IN ('test', 'production')), 
-	CONSTRAINT fk_migration_run_accepted_by_user_id_app_user FOREIGN KEY(accepted_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_migration_run_rollback_plan_document_id_document_reference FOREIGN KEY(rollback_plan_document_id) REFERENCES clinical.document_reference (id), 
-	CONSTRAINT fk_migration_run_log_binary_id_binary_object FOREIGN KEY(log_binary_id) REFERENCES admin.binary_object (id), 
-	CONSTRAINT fk_migration_run_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_migration_run_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_migration_run_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_migration_run_status_codes CHECK (status IN ('planned', 'extracting', 'profiling', 'mapping', 'importing', 'reconciling', 'awaiting-acceptance', 'accepted', 'failed', 'rolled-back')), 
-	CONSTRAINT uq_migration_run_tenant_id_id UNIQUE (tenant_id, id)
-);
-
-CREATE INDEX ix_migration_run_tenant_id ON admin.migration_run (tenant_id);
-
-CREATE TABLE admin.release_hold (
-	patient_id UUID NOT NULL, 
-	document_reference_id UUID, 
-	diagnostic_report_id UUID, 
-	condition_id UUID, 
-	reason VARCHAR(40) NOT NULL, 
-	held_by_user_id UUID NOT NULL, 
-	held_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	lifted_at TIMESTAMP WITH TIME ZONE, 
-	lifted_by_user_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_release_hold PRIMARY KEY (id), 
-	CONSTRAINT ck_release_hold_one_item CHECK (num_nonnulls(document_reference_id, diagnostic_report_id, condition_id) = 1), 
-	CONSTRAINT ck_release_hold_lifted_by_whom CHECK ((lifted_at IS NULL) = (lifted_by_user_id IS NULL)), 
-	CONSTRAINT ck_release_hold_lifted_after_held CHECK (lifted_at IS NULL OR lifted_at >= held_at), 
-	CONSTRAINT fk_release_hold_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
-	CONSTRAINT fk_release_hold_document_reference_id_document_reference FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id), 
-	CONSTRAINT fk_release_hold_diagnostic_report_id_diagnostic_report FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id), 
-	CONSTRAINT fk_release_hold_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id), 
-	CONSTRAINT fk_release_hold_held_by_user_id_app_user FOREIGN KEY(held_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_release_hold_lifted_by_user_id_app_user FOREIGN KEY(lifted_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_release_hold_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_release_hold_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_release_hold_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_release_hold_reason_codes CHECK (reason IN ('risk-of-harm', 'patient-request'))
-);
-
-CREATE INDEX ix_release_hold_patient_id ON admin.release_hold (patient_id);
-
-CREATE INDEX ix_release_hold_tenant_id ON admin.release_hold (tenant_id);
-
-CREATE UNIQUE INDEX uq_release_hold_one_active_condition ON admin.release_hold (condition_id) WHERE lifted_at IS NULL AND condition_id IS NOT NULL;
-
-CREATE UNIQUE INDEX uq_release_hold_one_active_document ON admin.release_hold (document_reference_id) WHERE lifted_at IS NULL AND document_reference_id IS NOT NULL;
-
-CREATE UNIQUE INDEX uq_release_hold_one_active_report ON admin.release_hold (diagnostic_report_id) WHERE lifted_at IS NULL AND diagnostic_report_id IS NOT NULL;
-
-CREATE TABLE admin.claim_diagnosis (
-	claim_id UUID NOT NULL, 
-	sequence SMALLINT NOT NULL, 
-	icd10_code VARCHAR(8) NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_claim_diagnosis PRIMARY KEY (id), 
-	CONSTRAINT uq_claim_diagnosis_claim_id_sequence UNIQUE (claim_id, sequence), 
-	CONSTRAINT uq_claim_diagnosis_claim_id_icd10_code UNIQUE (claim_id, icd10_code), 
-	CONSTRAINT ck_claim_diagnosis_sequence CHECK (sequence BETWEEN 1 AND 12), 
-	CONSTRAINT ck_claim_diagnosis_icd10_format CHECK (icd10_code ~ '^[A-TV-Z][0-9][0-9A-Z](\.?[0-9A-Z]{1,4})?$'), 
-	CONSTRAINT fk_claim_diagnosis_claim_id_claim FOREIGN KEY(claim_id) REFERENCES admin.claim (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_claim_diagnosis_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_claim_diagnosis_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_claim_diagnosis_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
-);
-
-CREATE INDEX ix_claim_diagnosis_tenant_id ON admin.claim_diagnosis (tenant_id);
-
-CREATE TABLE admin.claim_status_event (
-	claim_id UUID NOT NULL, 
-	source VARCHAR(40) NOT NULL, 
-	status_category_code VARCHAR(5), 
-	status_code VARCHAR(10), 
-	description VARCHAR(500), 
-	occurred_at TIMESTAMP WITH TIME ZONE NOT NULL, 
-	integration_message_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_claim_status_event PRIMARY KEY (id), 
-	CONSTRAINT fk_claim_status_event_claim_id_claim FOREIGN KEY(claim_id) REFERENCES admin.claim (id), 
-	CONSTRAINT fk_claim_status_event_integration_message_id_integratio_6160 FOREIGN KEY(integration_message_id) REFERENCES admin.integration_message (id), 
-	CONSTRAINT fk_claim_status_event_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_claim_status_event_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_claim_status_event_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_claim_status_event_source_codes CHECK (source IN ('999', '277CA', '277', '835', 'manual', 'scrubber'))
-);
-
-CREATE INDEX ix_claim_status_event_tenant_id ON admin.claim_status_event (tenant_id);
-
-CREATE INDEX ix_claim_status_event_time ON admin.claim_status_event (claim_id, occurred_at);
-
-CREATE TABLE admin.remittance_claim (
-	remittance_id UUID NOT NULL, 
-	claim_id UUID, 
-	patient_control_number VARCHAR(38) NOT NULL, 
-	claim_status_code VARCHAR(2) NOT NULL, 
-	charge_amount NUMERIC(12, 2) NOT NULL, 
-	paid_amount NUMERIC(12, 2) NOT NULL, 
-	patient_responsibility NUMERIC(12, 2) NOT NULL, 
-	payer_claim_control_number VARCHAR(50), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_remittance_claim PRIMARY KEY (id), 
-	CONSTRAINT ck_remittance_claim_charge_amount CHECK (charge_amount >= 0), 
-	CONSTRAINT fk_remittance_claim_remittance_id_remittance FOREIGN KEY(remittance_id) REFERENCES admin.remittance (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_remittance_claim_claim_id_claim FOREIGN KEY(claim_id) REFERENCES admin.claim (id), 
-	CONSTRAINT fk_remittance_claim_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_remittance_claim_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_remittance_claim_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT uq_remittance_claim_tenant_id_id UNIQUE (tenant_id, id)
-);
-
-CREATE INDEX ix_remittance_claim_claim_id ON admin.remittance_claim (claim_id);
-
-CREATE INDEX ix_remittance_claim_remittance_id ON admin.remittance_claim (remittance_id);
-
-CREATE INDEX ix_remittance_claim_tenant_id ON admin.remittance_claim (tenant_id);
-
-CREATE TABLE clinical.allergy_reaction_manifestation (
-	reaction_id UUID NOT NULL, 
-	manifestation_system VARCHAR(300), 
-	manifestation_code VARCHAR(64), 
-	manifestation_display VARCHAR(500), 
-	manifestation_text VARCHAR(1000), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_allergy_reaction_manifestation PRIMARY KEY (id), 
-	CONSTRAINT fk_allergy_reaction_manifestation_reaction_id_allergy_i_2a54 FOREIGN KEY(reaction_id) REFERENCES clinical.allergy_intolerance_reaction (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_allergy_reaction_manifestation_manifestation_system__70f8 FOREIGN KEY(manifestation_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_allergy_reaction_manifestation_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_allergy_reaction_manifestation_fhir_manifestation_coding CHECK ((manifestation_code IS NULL) = (manifestation_system IS NULL)), 
-	CONSTRAINT ck_allergy_reaction_manifestation_fhir_manifestation_display CHECK (manifestation_display IS NULL OR manifestation_code IS NOT NULL), 
-	CONSTRAINT ck_allergy_reaction_manifestation_fhir_manifestation_required CHECK ((manifestation_code IS NOT NULL OR manifestation_text IS NOT NULL))
-);
-
-CREATE INDEX ix_allergy_reaction_manifestation_reaction_id ON clinical.allergy_reaction_manifestation (reaction_id);
-
-CREATE INDEX ix_allergy_reaction_manifestation_tenant_id ON clinical.allergy_reaction_manifestation (tenant_id);
-
-CREATE TABLE clinical.identifier (
-	patient_id UUID, 
-	practitioner_id UUID, 
-	organization_id UUID, 
-	location_id UUID, 
-	related_person_id UUID, 
-	encounter_id UUID, 
-	coverage_id UUID, 
-	document_reference_id UUID, 
-	use VARCHAR(40), 
-	type_system VARCHAR(300), 
-	type_code VARCHAR(64), 
-	type_display VARCHAR(500), 
-	type_text VARCHAR(1000), 
-	system VARCHAR(300), 
-	value VARCHAR(200) NOT NULL, 
-	period_start TIMESTAMP WITH TIME ZONE, 
-	period_end TIMESTAMP WITH TIME ZONE, 
-	assigner_display VARCHAR(300), 
-	supporting_document_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_identifier PRIMARY KEY (id), 
-	CONSTRAINT ck_identifier_ssn_not_clear_text CHECK (system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn' OR value ~ '^(sha256:[0-9a-f]{64}|\*\*\*-\*\*-[0-9]{4})$'), 
-	CONSTRAINT ck_identifier_npi_valid CHECK (system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-npi' OR shri_npi_valid(value)), 
-	CONSTRAINT ck_identifier_supporting_document_patient_only CHECK (supporting_document_id IS NULL OR patient_id IS NOT NULL), 
-	CONSTRAINT fk_identifier_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_identifier_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_identifier_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_identifier_location_id_location FOREIGN KEY(location_id) REFERENCES clinical.location (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_identifier_related_person_id_related_person FOREIGN KEY(related_person_id) REFERENCES clinical.related_person (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_identifier_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_identifier_coverage_id_coverage FOREIGN KEY(coverage_id) REFERENCES clinical.coverage (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_identifier_document_reference_id_document_reference FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_identifier_type_system_code_system FOREIGN KEY(type_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_identifier_supporting_document_id_document_reference FOREIGN KEY(supporting_document_id) REFERENCES clinical.document_reference (id), 
-	CONSTRAINT fk_identifier_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_identifier_use_codes CHECK (use IN ('usual', 'official', 'temp', 'secondary', 'old')), 
-	CONSTRAINT ck_identifier_fhir_type_coding CHECK ((type_code IS NULL) = (type_system IS NULL)), 
-	CONSTRAINT ck_identifier_fhir_type_display CHECK (type_display IS NULL OR type_code IS NOT NULL), 
-	CONSTRAINT ck_identifier_fhir_period_per_1 CHECK (period_end IS NULL OR period_start IS NULL OR period_start <= period_end), 
-	CONSTRAINT ck_identifier_one_owner CHECK (num_nonnulls(patient_id, practitioner_id, organization_id, location_id, related_person_id, encounter_id, coverage_id, document_reference_id) = 1)
-);
-
-CREATE INDEX ix_identifier_coverage_id ON clinical.identifier (coverage_id);
-
-CREATE INDEX ix_identifier_document_reference_id ON clinical.identifier (document_reference_id);
-
-CREATE INDEX ix_identifier_encounter_id ON clinical.identifier (encounter_id);
-
-CREATE INDEX ix_identifier_location_id ON clinical.identifier (location_id);
-
-CREATE INDEX ix_identifier_organization_id ON clinical.identifier (organization_id);
-
-CREATE INDEX ix_identifier_patient_id ON clinical.identifier (patient_id);
-
-CREATE INDEX ix_identifier_practitioner_id ON clinical.identifier (practitioner_id);
-
-CREATE INDEX ix_identifier_related_person_id ON clinical.identifier (related_person_id);
-
-CREATE INDEX ix_identifier_tenant_id ON clinical.identifier (tenant_id);
-
-CREATE INDEX ix_identifier_value ON clinical.identifier (tenant_id, value);
-
-CREATE UNIQUE INDEX uq_identifier_coverage_value ON clinical.identifier (tenant_id, system, value) WHERE coverage_id IS NOT NULL AND use IS DISTINCT FROM 'old' AND system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn';
-
-CREATE UNIQUE INDEX uq_identifier_location_value ON clinical.identifier (tenant_id, system, value) WHERE location_id IS NOT NULL AND use IS DISTINCT FROM 'old' AND system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn';
-
-CREATE UNIQUE INDEX uq_identifier_organization_value ON clinical.identifier (tenant_id, system, value) WHERE organization_id IS NOT NULL AND use IS DISTINCT FROM 'old' AND system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn';
-
-CREATE UNIQUE INDEX uq_identifier_patient_value ON clinical.identifier (tenant_id, system, value) WHERE patient_id IS NOT NULL AND use IS DISTINCT FROM 'old' AND system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn';
-
-CREATE UNIQUE INDEX uq_identifier_practitioner_value ON clinical.identifier (tenant_id, system, value) WHERE practitioner_id IS NOT NULL AND use IS DISTINCT FROM 'old' AND system IS DISTINCT FROM 'http://hl7.org/fhir/sid/us-ssn';
-
-CREATE TABLE clinical.dosage (
-	medication_request_id UUID, 
-	medication_statement_id UUID, 
-	medication_dispense_id UUID, 
-	sequence INTEGER, 
-	text VARCHAR(1000), 
-	patient_instruction VARCHAR(1000), 
-	timing_code_system VARCHAR(300), 
-	timing_code_code VARCHAR(64), 
-	timing_code_display VARCHAR(500), 
-	timing_code_text VARCHAR(1000), 
-	timing_repeat_frequency INTEGER, 
-	timing_repeat_period NUMERIC(18, 6), 
-	timing_repeat_period_unit VARCHAR(40), 
-	timing_repeat_bounds_duration_value NUMERIC(18, 6), 
-	timing_repeat_bounds_duration_unit VARCHAR(60), 
-	timing_repeat_bounds_duration_system VARCHAR(300), 
-	timing_repeat_bounds_duration_code VARCHAR(60), 
-	as_needed_boolean BOOLEAN, 
-	as_needed_codeable_concept_system VARCHAR(300), 
-	as_needed_codeable_concept_code VARCHAR(64), 
-	as_needed_codeable_concept_display VARCHAR(500), 
-	as_needed_codeable_concept_text VARCHAR(1000), 
-	site_system VARCHAR(300), 
-	site_code VARCHAR(64), 
-	site_display VARCHAR(500), 
-	site_text VARCHAR(1000), 
-	route_system VARCHAR(300), 
-	route_code VARCHAR(64), 
-	route_display VARCHAR(500), 
-	route_text VARCHAR(1000), 
-	method_system VARCHAR(300), 
-	method_code VARCHAR(64), 
-	method_display VARCHAR(500), 
-	method_text VARCHAR(1000), 
-	dose_and_rate_dose_quantity_value NUMERIC(18, 6), 
-	dose_and_rate_dose_quantity_unit VARCHAR(60), 
-	dose_and_rate_dose_quantity_system VARCHAR(300), 
-	dose_and_rate_dose_quantity_code VARCHAR(60), 
-	dose_and_rate_dose_range_low_value NUMERIC(18, 6), 
-	dose_and_rate_dose_range_low_unit VARCHAR(60), 
-	dose_and_rate_dose_range_low_code VARCHAR(60), 
-	dose_and_rate_dose_range_high_value NUMERIC(18, 6), 
-	dose_and_rate_dose_range_high_unit VARCHAR(60), 
-	dose_and_rate_dose_range_high_code VARCHAR(60), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_dosage PRIMARY KEY (id), 
-	CONSTRAINT ck_dosage_sequence_positive CHECK (sequence IS NULL OR sequence >= 1), 
-	CONSTRAINT ck_dosage_frequency_positive CHECK (timing_repeat_frequency IS NULL OR timing_repeat_frequency >= 1), 
-	CONSTRAINT ck_dosage_tim_1_period_unit CHECK ((timing_repeat_period IS NULL) = (timing_repeat_period_unit IS NULL)), 
-	CONSTRAINT ck_dosage_period_positive CHECK (timing_repeat_period IS NULL OR timing_repeat_period > 0), 
-	CONSTRAINT ck_dosage_dose_positive CHECK (dose_and_rate_dose_quantity_value IS NULL OR dose_and_rate_dose_quantity_value > 0), 
-	CONSTRAINT fk_dosage_medication_request_id_medication_request FOREIGN KEY(medication_request_id) REFERENCES clinical.medication_request (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_dosage_medication_statement_id_medication_statement FOREIGN KEY(medication_statement_id) REFERENCES clinical.medication_statement (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_dosage_medication_dispense_id_medication_dispense FOREIGN KEY(medication_dispense_id) REFERENCES clinical.medication_dispense (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_dosage_timing_code_system_code_system FOREIGN KEY(timing_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_dosage_as_needed_codeable_concept_system_code_system FOREIGN KEY(as_needed_codeable_concept_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_dosage_site_system_code_system FOREIGN KEY(site_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_dosage_route_system_code_system FOREIGN KEY(route_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_dosage_method_system_code_system FOREIGN KEY(method_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_dosage_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_dosage_timing_repeat_period_unit_codes CHECK (timing_repeat_period_unit IN ('s', 'min', 'h', 'd', 'wk', 'mo', 'a')), 
-	CONSTRAINT ck_dosage_fhir_timing_code_coding CHECK ((timing_code_code IS NULL) = (timing_code_system IS NULL)), 
-	CONSTRAINT ck_dosage_fhir_timing_code_display CHECK (timing_code_display IS NULL OR timing_code_code IS NOT NULL), 
-	CONSTRAINT ck_dosage_fhir_timing_repeat_bounds_duration_qty_3 CHECK (timing_repeat_bounds_duration_code IS NULL OR timing_repeat_bounds_duration_system IS NOT NULL), 
-	CONSTRAINT ck_dosage_fhir_as_needed_codeable_concept_coding CHECK ((as_needed_codeable_concept_code IS NULL) = (as_needed_codeable_concept_system IS NULL)), 
-	CONSTRAINT ck_dosage_fhir_as_needed_codeable_concept_display CHECK (as_needed_codeable_concept_display IS NULL OR as_needed_codeable_concept_code IS NOT NULL), 
-	CONSTRAINT ck_dosage_fhir_site_coding CHECK ((site_code IS NULL) = (site_system IS NULL)), 
-	CONSTRAINT ck_dosage_fhir_site_display CHECK (site_display IS NULL OR site_code IS NOT NULL), 
-	CONSTRAINT ck_dosage_fhir_route_coding CHECK ((route_code IS NULL) = (route_system IS NULL)), 
-	CONSTRAINT ck_dosage_fhir_route_display CHECK (route_display IS NULL OR route_code IS NOT NULL), 
-	CONSTRAINT ck_dosage_fhir_method_coding CHECK ((method_code IS NULL) = (method_system IS NULL)), 
-	CONSTRAINT ck_dosage_fhir_method_display CHECK (method_display IS NULL OR method_code IS NOT NULL), 
-	CONSTRAINT ck_dosage_fhir_dose_and_rate_dose_quantity_qty_3 CHECK (dose_and_rate_dose_quantity_code IS NULL OR dose_and_rate_dose_quantity_system IS NOT NULL), 
-	CONSTRAINT ck_dosage_fhir_dose_and_rate_dose_range_rng_2 CHECK (dose_and_rate_dose_range_low_value IS NULL OR dose_and_rate_dose_range_high_value IS NULL OR dose_and_rate_dose_range_low_value <= dose_and_rate_dose_range_high_value), 
-	CONSTRAINT ck_dosage_fhir_as_needed_x CHECK (((as_needed_boolean IS NOT NULL))::int + ((as_needed_codeable_concept_code IS NOT NULL OR as_needed_codeable_concept_text IS NOT NULL))::int <= 1), 
-	CONSTRAINT ck_dosage_fhir_dose_and_rate_dose_x CHECK (((dose_and_rate_dose_quantity_value IS NOT NULL OR dose_and_rate_dose_quantity_code IS NOT NULL))::int + ((dose_and_rate_dose_range_low_value IS NOT NULL OR dose_and_rate_dose_range_high_value IS NOT NULL))::int <= 1), 
-	CONSTRAINT ck_dosage_one_owner CHECK (num_nonnulls(medication_request_id, medication_statement_id, medication_dispense_id) = 1)
-);
-
-CREATE INDEX ix_dosage_medication_dispense_id ON clinical.dosage (medication_dispense_id);
-
-CREATE INDEX ix_dosage_medication_request_id ON clinical.dosage (medication_request_id);
-
-CREATE INDEX ix_dosage_medication_statement_id ON clinical.dosage (medication_statement_id);
-
-CREATE INDEX ix_dosage_tenant_id ON clinical.dosage (tenant_id);
-
-CREATE TABLE clinical.document_reference_category (
-	document_reference_id UUID NOT NULL, 
-	category_system VARCHAR(300), 
-	category_code VARCHAR(64), 
-	category_display VARCHAR(500), 
-	category_text VARCHAR(1000), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_document_reference_category PRIMARY KEY (id), 
-	CONSTRAINT uq_document_reference_category_document_reference_id_ca_05cc UNIQUE (document_reference_id, category_system, category_code), 
-	CONSTRAINT fk_document_reference_category_document_reference_id_do_1222 FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_document_reference_category_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_document_reference_category_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_document_reference_category_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
-	CONSTRAINT ck_document_reference_category_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
-	CONSTRAINT ck_document_reference_category_fhir_category_required CHECK ((category_code IS NOT NULL OR category_text IS NOT NULL))
-);
-
-CREATE INDEX ix_document_reference_category_document_reference_id ON clinical.document_reference_category (document_reference_id);
-
-CREATE INDEX ix_document_reference_category_tenant_id ON clinical.document_reference_category (tenant_id);
-
-CREATE TABLE clinical.document_reference_author (
-	document_reference_id UUID NOT NULL, 
-	practitioner_id UUID, 
-	practitioner_role_id UUID, 
-	organization_id UUID, 
-	patient_id UUID, 
-	related_person_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_document_reference_author PRIMARY KEY (id), 
-	CONSTRAINT fk_document_reference_author_document_reference_id_docu_0d46 FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_document_reference_author_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_author_practitioner_role_id_pract_0f39 FOREIGN KEY(practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_author_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_author_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_author_related_person_id_related_person FOREIGN KEY(related_person_id) REFERENCES clinical.related_person (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_author_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_document_reference_author_fhir_author_arc CHECK (num_nonnulls(practitioner_id, practitioner_role_id, organization_id, patient_id, related_person_id) = 1)
-);
-
-CREATE INDEX ix_document_reference_author_document_reference_id ON clinical.document_reference_author (document_reference_id);
-
-CREATE INDEX ix_document_reference_author_tenant_id ON clinical.document_reference_author (tenant_id);
-
-CREATE TABLE clinical.document_reference_relates_to (
-	document_reference_id UUID NOT NULL, 
-	code VARCHAR(40) NOT NULL, 
-	target_document_reference_id UUID NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_document_reference_relates_to PRIMARY KEY (id), 
-	CONSTRAINT ck_document_reference_relates_to_not_self CHECK (target_document_reference_id <> document_reference_id), 
-	CONSTRAINT fk_document_reference_relates_to_document_reference_id__9f2b FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_document_reference_relates_to_target_document_refere_4316 FOREIGN KEY(target_document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_relates_to_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_document_reference_relates_to_code_codes CHECK (code IN ('replaces', 'transforms', 'signs', 'appends'))
-);
-
-CREATE INDEX ix_document_reference_relates_to_document_reference_id ON clinical.document_reference_relates_to (document_reference_id);
-
-CREATE INDEX ix_document_reference_relates_to_tenant_id ON clinical.document_reference_relates_to (tenant_id);
-
-CREATE TABLE clinical.document_reference_content (
-	document_reference_id UUID NOT NULL, 
-	attachment_content_type VARCHAR(100), 
-	attachment_binary_object_id UUID NOT NULL, 
-	attachment_title VARCHAR(300), 
-	attachment_creation TIMESTAMP WITH TIME ZONE, 
-	format_system VARCHAR(300), 
-	format_code VARCHAR(64), 
-	format_display VARCHAR(500), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_document_reference_content PRIMARY KEY (id), 
-	CONSTRAINT fk_document_reference_content_document_reference_id_doc_6da5 FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_document_reference_content_attachment_binary_object__847c FOREIGN KEY(attachment_binary_object_id) REFERENCES admin.binary_object (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_document_reference_content_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_document_reference_content_fhir_attachment_required CHECK ((attachment_binary_object_id IS NOT NULL)), 
-	CONSTRAINT ck_document_reference_content_fhir_format_coding CHECK ((format_code IS NULL) = (format_system IS NULL)), 
-	CONSTRAINT ck_document_reference_content_fhir_format_display CHECK (format_display IS NULL OR format_code IS NOT NULL)
-);
-
-CREATE INDEX ix_document_reference_content_document_reference_id ON clinical.document_reference_content (document_reference_id);
-
-CREATE INDEX ix_document_reference_content_tenant_id ON clinical.document_reference_content (tenant_id);
-
-CREATE TABLE clinical.consent (
-	status VARCHAR(40) NOT NULL, 
-	scope_system VARCHAR(300), 
-	scope_code VARCHAR(64), 
-	scope_display VARCHAR(500), 
-	scope_text VARCHAR(1000), 
-	patient_id UUID NOT NULL, 
-	date_time TIMESTAMP WITH TIME ZONE, 
-	source_attachment_content_type VARCHAR(100), 
-	source_attachment_binary_object_id UUID, 
-	source_attachment_title VARCHAR(300), 
-	source_attachment_creation TIMESTAMP WITH TIME ZONE, 
-	source_document_reference_id UUID, 
-	policy_rule_system VARCHAR(300), 
-	policy_rule_code VARCHAR(64), 
-	policy_rule_display VARCHAR(500), 
-	policy_rule_text VARCHAR(1000), 
-	provision_type VARCHAR(40) DEFAULT 'permit', 
-	provision_period_start TIMESTAMP WITH TIME ZONE, 
-	provision_period_end TIMESTAMP WITH TIME ZONE, 
-	ext_kind VARCHAR(40) NOT NULL, 
-	ext_signature_method VARCHAR(40), 
-	ext_policy_version VARCHAR(40), 
-	ext_grantor_related_person_id UUID, 
-	ext_encounter_id UUID, 
-	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
-	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	meta_txid BIGINT, 
-	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
-	extension JSONB DEFAULT '[]' NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	source_system VARCHAR(100), 
-	source_record_id VARCHAR(200), 
-	verified_at TIMESTAMP WITH TIME ZONE, 
-	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
-	verified_by_user_id UUID, 
-	ai_suggestion_id UUID, 
-	CONSTRAINT pk_consent PRIMARY KEY (id), 
-	CONSTRAINT uq_consent_id_ext_kind UNIQUE (id, ext_kind), 
-	CONSTRAINT ck_consent_active_has_date CHECK (status <> 'active' OR date_time IS NOT NULL), 
-	CONSTRAINT ck_consent_period_order CHECK (provision_period_end IS NULL OR provision_period_start IS NULL OR provision_period_end >= provision_period_start), 
-	CONSTRAINT ck_consent_active_has_method CHECK (status <> 'active' OR ext_signature_method IS NOT NULL), 
-	CONSTRAINT ck_consent_visit_for_recording_only CHECK (ext_encounter_id IS NULL OR ext_kind = 'ambient-recording'), 
-	CONSTRAINT ck_consent_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
-	CONSTRAINT ck_consent_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
-	CONSTRAINT fk_consent_scope_system_code_system FOREIGN KEY(scope_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_consent_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_consent_source_attachment_binary_object_id_binary_object FOREIGN KEY(source_attachment_binary_object_id) REFERENCES admin.binary_object (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_consent_source_document_reference_id_document_reference FOREIGN KEY(source_document_reference_id) REFERENCES clinical.document_reference (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_consent_policy_rule_system_code_system FOREIGN KEY(policy_rule_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_consent_ext_grantor_related_person_id_related_person FOREIGN KEY(ext_grantor_related_person_id) REFERENCES clinical.related_person (id), 
-	CONSTRAINT fk_consent_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_consent_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_consent_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_consent_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_consent_status_codes CHECK (status IN ('draft', 'proposed', 'active', 'rejected', 'inactive', 'entered-in-error')), 
-	CONSTRAINT ck_consent_provision_type_codes CHECK (provision_type IN ('deny', 'permit')), 
-	CONSTRAINT ck_consent_ext_kind_codes CHECK (ext_kind IN ('treatment', 'privacy-notice', 'ambient-recording', 'telehealth', 'research', 'information-sharing', 'financial', 'procedure')), 
-	CONSTRAINT ck_consent_ext_signature_method_codes CHECK (ext_signature_method IN ('verbal', 'written', 'electronic')), 
-	CONSTRAINT ck_consent_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
-	CONSTRAINT ck_consent_fhir_scope_coding CHECK ((scope_code IS NULL) = (scope_system IS NULL)), 
-	CONSTRAINT ck_consent_fhir_scope_display CHECK (scope_display IS NULL OR scope_code IS NOT NULL), 
-	CONSTRAINT ck_consent_fhir_scope_required CHECK ((scope_code IS NOT NULL OR scope_text IS NOT NULL)), 
-	CONSTRAINT ck_consent_fhir_policy_rule_coding CHECK ((policy_rule_code IS NULL) = (policy_rule_system IS NULL)), 
-	CONSTRAINT ck_consent_fhir_policy_rule_display CHECK (policy_rule_display IS NULL OR policy_rule_code IS NOT NULL), 
-	CONSTRAINT ck_consent_fhir_provision_period_per_1 CHECK (provision_period_end IS NULL OR provision_period_start IS NULL OR provision_period_start <= provision_period_end), 
-	CONSTRAINT ck_consent_fhir_source_x CHECK (((source_attachment_binary_object_id IS NOT NULL))::int + ((source_document_reference_id IS NOT NULL))::int <= 1), 
-	CONSTRAINT uq_consent_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT uq_consent_patient_id_id UNIQUE (patient_id, id), 
-	CONSTRAINT ck_consent_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
-);
-
-CREATE INDEX ix_consent_patient_kind ON clinical.consent (patient_id, ext_kind, status);
-
-CREATE INDEX ix_consent_tenant_id ON clinical.consent (tenant_id);
-
-CREATE TABLE clinical.imaging_study_source_file (
-	imaging_study_id UUID NOT NULL, 
-	binary_object_id UUID NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_imaging_study_source_file PRIMARY KEY (id), 
-	CONSTRAINT uq_imaging_study_source_file UNIQUE (imaging_study_id, binary_object_id), 
-	CONSTRAINT fk_imaging_study_source_file_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_imaging_study_source_file_binary_object_id_binary_object FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id), 
-	CONSTRAINT fk_imaging_study_source_file_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
-);
-
-CREATE INDEX ix_imaging_study_source_file_binary_object_id ON clinical.imaging_study_source_file (binary_object_id);
-
-CREATE INDEX ix_imaging_study_source_file_imaging_study_id ON clinical.imaging_study_source_file (imaging_study_id);
-
-CREATE INDEX ix_imaging_study_source_file_tenant_id ON clinical.imaging_study_source_file (tenant_id);
-
-CREATE TABLE admin.audio_recording (
-	encounter_id UUID NOT NULL, 
-	patient_id UUID NOT NULL, 
-	consent_id UUID NOT NULL, 
-	consent_kind VARCHAR(40) GENERATED ALWAYS AS ('ambient-recording') STORED NOT NULL, 
-	mode VARCHAR(40) NOT NULL, 
-	binary_object_id UUID, 
-	duration_seconds INTEGER, 
-	status VARCHAR(40) NOT NULL, 
-	retention_until DATE, 
-	purged_at TIMESTAMP WITH TIME ZONE, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_audio_recording PRIMARY KEY (id), 
-	CONSTRAINT fk_audio_recording_consent_kind FOREIGN KEY(consent_id, consent_kind) REFERENCES clinical.consent (id, ext_kind), 
-	CONSTRAINT ck_audio_recording_duration CHECK (duration_seconds IS NULL OR duration_seconds >= 0), 
-	CONSTRAINT ck_audio_recording_purged_at CHECK ((status = 'purged') = (purged_at IS NOT NULL)), 
-	CONSTRAINT fk_audio_recording_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
-	CONSTRAINT fk_audio_recording_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
-	CONSTRAINT fk_audio_recording_consent_id_consent FOREIGN KEY(consent_id) REFERENCES clinical.consent (id), 
-	CONSTRAINT fk_audio_recording_binary_object_id_binary_object FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id), 
-	CONSTRAINT fk_audio_recording_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_audio_recording_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_audio_recording_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_audio_recording_mode_codes CHECK (mode IN ('ambient', 'dictation', 'upload')), 
-	CONSTRAINT ck_audio_recording_status_codes CHECK (status IN ('uploaded', 'transcribing', 'transcribed', 'failed', 'purged')), 
-	CONSTRAINT uq_audio_recording_tenant_id_id UNIQUE (tenant_id, id)
-);
-
-CREATE INDEX ix_audio_recording_encounter_id ON admin.audio_recording (encounter_id);
-
-CREATE INDEX ix_audio_recording_tenant_id ON admin.audio_recording (tenant_id);
-
-CREATE TABLE admin.migration_reconciliation (
-	migration_run_id UUID NOT NULL, 
-	entity VARCHAR(60) NOT NULL, 
-	source_count INTEGER NOT NULL, 
-	target_count INTEGER NOT NULL, 
-	mismatch_count INTEGER NOT NULL, 
-	sample_checked INTEGER NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_migration_reconciliation PRIMARY KEY (id), 
-	CONSTRAINT uq_migration_reconciliation_migration_run_id_entity UNIQUE (migration_run_id, entity), 
-	CONSTRAINT ck_migration_reconciliation_counts CHECK (source_count >= 0 AND target_count >= 0 AND mismatch_count >= 0), 
-	CONSTRAINT fk_migration_reconciliation_migration_run_id_migration_run FOREIGN KEY(migration_run_id) REFERENCES admin.migration_run (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_migration_reconciliation_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_migration_reconciliation_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_migration_reconciliation_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
-);
-
-CREATE INDEX ix_migration_reconciliation_tenant_id ON admin.migration_reconciliation (tenant_id);
-
-CREATE TABLE admin.migration_record_map (
-	migration_run_id UUID NOT NULL, 
-	source_table VARCHAR(80) NOT NULL, 
-	source_id VARCHAR(80) NOT NULL, 
-	target_resource_type VARCHAR(64), 
-	target_id UUID, 
-	status VARCHAR(40) NOT NULL, 
-	source_checksum VARCHAR(64), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_migration_record_map PRIMARY KEY (id), 
-	CONSTRAINT uq_migration_record_map_migration_run_id_source_table_source_id UNIQUE (migration_run_id, source_table, source_id), 
-	CONSTRAINT ck_migration_record_map_imported_target CHECK (status <> 'imported' OR target_id IS NOT NULL), 
-	CONSTRAINT fk_migration_record_map_migration_run_id_migration_run FOREIGN KEY(migration_run_id) REFERENCES admin.migration_run (id), 
-	CONSTRAINT fk_migration_record_map_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_migration_record_map_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_migration_record_map_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_migration_record_map_status_codes CHECK (status IN ('imported', 'skipped', 'failed', 'needs-review'))
-);
-
-CREATE INDEX ix_migration_record_map_target ON admin.migration_record_map (target_resource_type, target_id);
-
-CREATE INDEX ix_migration_record_map_tenant_id ON admin.migration_record_map (tenant_id);
-
-CREATE TABLE admin.migration_issue (
-	migration_run_id UUID NOT NULL, 
-	severity VARCHAR(40) NOT NULL, 
-	issue_type VARCHAR(40) NOT NULL, 
-	source_table VARCHAR(80), 
-	source_id VARCHAR(80), 
-	field_name VARCHAR(80), 
-	message TEXT NOT NULL, 
-	resolution TEXT, 
-	resolved_by_user_id UUID, 
-	resolved_at TIMESTAMP WITH TIME ZONE, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_migration_issue PRIMARY KEY (id), 
-	CONSTRAINT ck_migration_issue_resolved_pair CHECK ((resolved_at IS NULL) = (resolved_by_user_id IS NULL)), 
-	CONSTRAINT fk_migration_issue_migration_run_id_migration_run FOREIGN KEY(migration_run_id) REFERENCES admin.migration_run (id), 
-	CONSTRAINT fk_migration_issue_resolved_by_user_id_app_user FOREIGN KEY(resolved_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_migration_issue_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_migration_issue_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_migration_issue_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_migration_issue_severity_codes CHECK (severity IN ('info', 'warning', 'error', 'blocker'))
-);
-
-CREATE INDEX ix_migration_issue_run_severity ON admin.migration_issue (migration_run_id, severity);
-
-CREATE INDEX ix_migration_issue_tenant_id ON admin.migration_issue (tenant_id);
-
-CREATE TABLE clinical.consent_category (
-	consent_id UUID NOT NULL, 
-	category_system VARCHAR(300), 
-	category_code VARCHAR(64), 
-	category_display VARCHAR(500), 
-	category_text VARCHAR(1000), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_consent_category PRIMARY KEY (id), 
-	CONSTRAINT uq_consent_category_consent_id_category_system_category_code UNIQUE (consent_id, category_system, category_code), 
-	CONSTRAINT fk_consent_category_consent_id_consent FOREIGN KEY(consent_id) REFERENCES clinical.consent (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_consent_category_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_consent_category_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_consent_category_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
-	CONSTRAINT ck_consent_category_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
-	CONSTRAINT ck_consent_category_fhir_category_required CHECK ((category_code IS NOT NULL OR category_text IS NOT NULL))
-);
-
-CREATE INDEX ix_consent_category_consent_id ON clinical.consent_category (consent_id);
-
-CREATE INDEX ix_consent_category_tenant_id ON clinical.consent_category (tenant_id);
-
-CREATE TABLE clinical.consent_performer (
-	consent_id UUID NOT NULL, 
-	patient_id UUID, 
-	related_person_id UUID, 
-	practitioner_id UUID, 
-	organization_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_consent_performer PRIMARY KEY (id), 
-	CONSTRAINT fk_consent_performer_consent_id_consent FOREIGN KEY(consent_id) REFERENCES clinical.consent (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_consent_performer_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_consent_performer_related_person_id_related_person FOREIGN KEY(related_person_id) REFERENCES clinical.related_person (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_consent_performer_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_consent_performer_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_consent_performer_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_consent_performer_fhir_performer_arc CHECK (num_nonnulls(patient_id, related_person_id, practitioner_id, organization_id) = 1)
-);
-
-CREATE INDEX ix_consent_performer_consent_id ON clinical.consent_performer (consent_id);
-
-CREATE INDEX ix_consent_performer_tenant_id ON clinical.consent_performer (tenant_id);
-
-CREATE TABLE clinical.consent_verification (
-	consent_id UUID NOT NULL, 
-	verified BOOLEAN NOT NULL, 
-	verified_with_patient_id UUID, 
-	verified_with_related_person_id UUID, 
-	verification_date TIMESTAMP WITH TIME ZONE, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_consent_verification PRIMARY KEY (id), 
-	CONSTRAINT fk_consent_verification_consent_id_consent FOREIGN KEY(consent_id) REFERENCES clinical.consent (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_consent_verification_verified_with_patient_id_patient FOREIGN KEY(verified_with_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_consent_verification_verified_with_related_person_id_a092 FOREIGN KEY(verified_with_related_person_id) REFERENCES clinical.related_person (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_consent_verification_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_consent_verification_fhir_verified_with_arc CHECK (num_nonnulls(verified_with_patient_id, verified_with_related_person_id) <= 1)
-);
-
-CREATE INDEX ix_consent_verification_consent_id ON clinical.consent_verification (consent_id);
-
-CREATE INDEX ix_consent_verification_tenant_id ON clinical.consent_verification (tenant_id);
-
-CREATE TABLE clinical.provenance (
-	target_resource_type VARCHAR(64) NOT NULL, 
-	target_id UUID NOT NULL, 
-	target_version_id INTEGER, 
-	occurred_date_time TIMESTAMP WITH TIME ZONE, 
-	recorded TIMESTAMP WITH TIME ZONE NOT NULL, 
-	location_id UUID, 
-	activity_system VARCHAR(300), 
-	activity_code VARCHAR(64), 
-	activity_display VARCHAR(500), 
-	activity_text VARCHAR(1000), 
-	reason_system VARCHAR(300), 
-	reason_code VARCHAR(64), 
-	reason_display VARCHAR(500), 
-	reason_text VARCHAR(1000), 
-	ext_ai_suggestion_id UUID, 
-	ext_migration_run_id UUID, 
-	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
-	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	meta_txid BIGINT, 
-	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
-	extension JSONB DEFAULT '[]' NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_provenance PRIMARY KEY (id), 
-	CONSTRAINT ck_provenance_target_type_format CHECK (target_resource_type ~ '^[A-Z][A-Za-z]{2,63}$'), 
-	CONSTRAINT ck_provenance_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
-	CONSTRAINT ck_provenance_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
-	CONSTRAINT fk_provenance_location_id_location FOREIGN KEY(location_id) REFERENCES clinical.location (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_provenance_activity_system_code_system FOREIGN KEY(activity_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_provenance_reason_system_code_system FOREIGN KEY(reason_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_provenance_ext_migration_run_id_migration_run FOREIGN KEY(ext_migration_run_id) REFERENCES admin.migration_run (id), 
-	CONSTRAINT fk_provenance_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_provenance_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_provenance_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_provenance_fhir_activity_coding CHECK ((activity_code IS NULL) = (activity_system IS NULL)), 
-	CONSTRAINT ck_provenance_fhir_activity_display CHECK (activity_display IS NULL OR activity_code IS NOT NULL), 
-	CONSTRAINT ck_provenance_fhir_reason_coding CHECK ((reason_code IS NULL) = (reason_system IS NULL)), 
-	CONSTRAINT ck_provenance_fhir_reason_display CHECK (reason_display IS NULL OR reason_code IS NOT NULL), 
-	CONSTRAINT uq_provenance_tenant_id_id UNIQUE (tenant_id, id)
-);
-
-CREATE INDEX ix_provenance_target ON clinical.provenance (target_resource_type, target_id);
-
-CREATE INDEX ix_provenance_tenant_id ON clinical.provenance (tenant_id);
-
-CREATE TABLE clinical.service_request (
-	status VARCHAR(40) DEFAULT 'draft' NOT NULL, 
-	intent VARCHAR(40) DEFAULT 'order' NOT NULL, 
-	priority VARCHAR(40) DEFAULT 'routine', 
-	do_not_perform BOOLEAN, 
-	code_system VARCHAR(300), 
-	code_code VARCHAR(64), 
-	code_display VARCHAR(500), 
-	code_text VARCHAR(1000), 
-	subject_patient_id UUID NOT NULL, 
-	encounter_id UUID, 
-	requisition_system VARCHAR(300), 
-	requisition_value VARCHAR(200), 
-	occurrence_date_time TIMESTAMP WITH TIME ZONE, 
-	occurrence_period_start TIMESTAMP WITH TIME ZONE, 
-	occurrence_period_end TIMESTAMP WITH TIME ZONE, 
-	authored_on TIMESTAMP WITH TIME ZONE, 
-	requester_practitioner_id UUID, 
-	requester_practitioner_role_id UUID, 
-	requester_organization_id UUID, 
-	performer_type_system VARCHAR(300), 
-	performer_type_code VARCHAR(64), 
-	performer_type_display VARCHAR(500), 
-	performer_type_text VARCHAR(1000), 
-	body_site_system VARCHAR(300), 
-	body_site_code VARCHAR(64), 
-	body_site_display VARCHAR(500), 
-	body_site_text VARCHAR(1000), 
-	patient_instruction VARCHAR(2000), 
-	ext_lab_requisition_id UUID, 
-	ext_compendium_test_id UUID, 
-	ext_fulfillment_status VARCHAR(40) DEFAULT 'not-sent' NOT NULL, 
-	ext_filler_order_number VARCHAR(60), 
-	ext_signed_at TIMESTAMP WITH TIME ZONE, 
-	ext_signed_by_practitioner_id UUID, 
-	ext_signed_by_user_id UUID, 
-	ext_cancel_reason VARCHAR(500), 
-	ext_duplicate_override_reason VARCHAR(500), 
-	ext_idempotency_key VARCHAR(100), 
-	ext_repeat_minutes SMALLINT, 
-	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
-	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	meta_txid BIGINT, 
-	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
-	extension JSONB DEFAULT '[]' NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	source_system VARCHAR(100), 
-	source_record_id VARCHAR(200), 
-	verified_at TIMESTAMP WITH TIME ZONE, 
-	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
-	verified_by_user_id UUID, 
-	ai_suggestion_id UUID, 
-	CONSTRAINT pk_service_request PRIMARY KEY (id), 
-	CONSTRAINT ck_service_request_active_requires_signature CHECK (status IN ('draft', 'revoked', 'entered-in-error') OR entry_source IN ('imported', 'interface') OR (ext_signed_at IS NOT NULL AND ext_signed_by_practitioner_id IS NOT NULL)), 
-	CONSTRAINT ck_service_request_revoked_has_reason CHECK (status <> 'revoked' OR ext_cancel_reason IS NOT NULL), 
-	CONSTRAINT ck_service_request_duplicate_override_reason CHECK (ext_duplicate_override_reason IS NULL OR length(trim(ext_duplicate_override_reason)) >= 3), 
-	CONSTRAINT ck_service_request_repeat_minutes CHECK (ext_repeat_minutes IN (15, 20, 30, 60)), 
-	CONSTRAINT uq_service_request_tenant_id_ext_idempotency_key UNIQUE (tenant_id, ext_idempotency_key), 
-	CONSTRAINT ck_service_request_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
-	CONSTRAINT ck_service_request_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
-	CONSTRAINT fk_service_request_code_system_code_system FOREIGN KEY(code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_service_request_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_requester_practitioner_id_practitioner FOREIGN KEY(requester_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_requester_practitioner_role_id_pract_46ff FOREIGN KEY(requester_practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_requester_organization_id_organization FOREIGN KEY(requester_organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_performer_type_system_code_system FOREIGN KEY(performer_type_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_service_request_body_site_system_code_system FOREIGN KEY(body_site_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_service_request_ext_lab_requisition_id_lab_requisition FOREIGN KEY(ext_lab_requisition_id) REFERENCES admin.lab_requisition (id), 
-	CONSTRAINT fk_service_request_ext_compendium_test_id_compendium_test FOREIGN KEY(ext_compendium_test_id) REFERENCES admin.compendium_test (id), 
-	CONSTRAINT fk_service_request_ext_signed_by_practitioner_id_practitioner FOREIGN KEY(ext_signed_by_practitioner_id) REFERENCES clinical.practitioner (id), 
-	CONSTRAINT fk_service_request_ext_signed_by_user_id_app_user FOREIGN KEY(ext_signed_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_service_request_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_service_request_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_service_request_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_service_request_status_codes CHECK (status IN ('draft', 'active', 'on-hold', 'revoked', 'completed', 'entered-in-error', 'unknown')), 
-	CONSTRAINT ck_service_request_intent_codes CHECK (intent IN ('proposal', 'plan', 'directive', 'order', 'original-order', 'reflex-order', 'filler-order', 'instance-order', 'option')), 
-	CONSTRAINT ck_service_request_priority_codes CHECK (priority IN ('routine', 'urgent', 'asap', 'stat')), 
-	CONSTRAINT ck_service_request_ext_fulfillment_status_codes CHECK (ext_fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'scheduled', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error')), 
-	CONSTRAINT ck_service_request_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
-	CONSTRAINT ck_service_request_fhir_code_coding CHECK ((code_code IS NULL) = (code_system IS NULL)), 
-	CONSTRAINT ck_service_request_fhir_code_display CHECK (code_display IS NULL OR code_code IS NOT NULL), 
-	CONSTRAINT ck_service_request_fhir_code_required CHECK ((code_code IS NOT NULL OR code_text IS NOT NULL)), 
-	CONSTRAINT ck_service_request_fhir_occurrence_period_per_1 CHECK (occurrence_period_end IS NULL OR occurrence_period_start IS NULL OR occurrence_period_start <= occurrence_period_end), 
-	CONSTRAINT ck_service_request_fhir_requester_arc CHECK (num_nonnulls(requester_practitioner_id, requester_practitioner_role_id, requester_organization_id) = 1), 
-	CONSTRAINT ck_service_request_fhir_performer_type_coding CHECK ((performer_type_code IS NULL) = (performer_type_system IS NULL)), 
-	CONSTRAINT ck_service_request_fhir_performer_type_display CHECK (performer_type_display IS NULL OR performer_type_code IS NOT NULL), 
-	CONSTRAINT ck_service_request_fhir_body_site_coding CHECK ((body_site_code IS NULL) = (body_site_system IS NULL)), 
-	CONSTRAINT ck_service_request_fhir_body_site_display CHECK (body_site_display IS NULL OR body_site_code IS NOT NULL), 
-	CONSTRAINT ck_service_request_fhir_occurrence_x CHECK (((occurrence_date_time IS NOT NULL))::int + ((occurrence_period_start IS NOT NULL OR occurrence_period_end IS NOT NULL))::int <= 1), 
-	CONSTRAINT uq_service_request_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT uq_service_request_subject_patient_id_id UNIQUE (subject_patient_id, id), 
-	CONSTRAINT ck_service_request_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
-);
-
-CREATE INDEX ix_service_request_ext_lab_requisition_id ON clinical.service_request (ext_lab_requisition_id);
-
-CREATE INDEX ix_service_request_patient_status ON clinical.service_request (subject_patient_id, status);
-
-CREATE INDEX ix_service_request_pending ON clinical.service_request (tenant_id, ext_fulfillment_status, requester_practitioner_id);
-
-CREATE INDEX ix_service_request_requisition ON clinical.service_request (tenant_id, requisition_value);
-
-CREATE INDEX ix_service_request_tenant_id ON clinical.service_request (tenant_id);
-
-CREATE TABLE admin.transcript (
-	audio_recording_id UUID NOT NULL, 
-	encounter_id UUID NOT NULL, 
-	ai_request_id UUID, 
-	language VARCHAR(20) NOT NULL, 
-	binary_object_id UUID NOT NULL, 
-	segment_count INTEGER, 
-	asr_model VARCHAR(80), 
-	retention_until DATE, 
-	purged_at TIMESTAMP WITH TIME ZONE, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_transcript PRIMARY KEY (id), 
-	CONSTRAINT uq_transcript_audio_recording_id UNIQUE (audio_recording_id), 
-	CONSTRAINT fk_transcript_audio_recording_id_audio_recording FOREIGN KEY(audio_recording_id) REFERENCES admin.audio_recording (id), 
-	CONSTRAINT fk_transcript_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
-	CONSTRAINT fk_transcript_ai_request_id_ai_request FOREIGN KEY(ai_request_id) REFERENCES admin.ai_request (id), 
-	CONSTRAINT fk_transcript_binary_object_id_binary_object FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id), 
-	CONSTRAINT fk_transcript_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_transcript_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_transcript_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
-);
-
-CREATE INDEX ix_transcript_tenant_id ON admin.transcript (tenant_id);
-
-CREATE TABLE admin.service_request_aoe_answer (
-	service_request_id UUID NOT NULL, 
-	question_id UUID NOT NULL, 
-	answer_type VARCHAR(40) NOT NULL, 
-	value_string VARCHAR(500), 
-	value_decimal NUMERIC(18, 6), 
-	value_integer INTEGER, 
-	value_date DATE, 
-	value_boolean BOOLEAN, 
-	value_option_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_service_request_aoe_answer PRIMARY KEY (id), 
-	CONSTRAINT uq_service_request_aoe_answer_service_request_id_question_id UNIQUE (service_request_id, question_id), 
-	CONSTRAINT ck_service_request_aoe_answer_one_value CHECK (num_nonnulls(value_string, value_decimal, value_integer, value_date, value_boolean, value_option_id) = 1), 
-	CONSTRAINT ck_service_request_aoe_answer_value_matches_type CHECK ((answer_type = 'string' AND value_string IS NOT NULL) OR (answer_type = 'decimal' AND value_decimal IS NOT NULL) OR (answer_type = 'integer' AND value_integer IS NOT NULL) OR (answer_type = 'date' AND value_date IS NOT NULL) OR (answer_type = 'boolean' AND value_boolean IS NOT NULL) OR (answer_type = 'choice' AND value_option_id IS NOT NULL)), 
-	CONSTRAINT fk_service_request_aoe_answer_question_type FOREIGN KEY(question_id, answer_type) REFERENCES admin.compendium_aoe_question (id, answer_type), 
-	CONSTRAINT fk_service_request_aoe_answer_option_question FOREIGN KEY(value_option_id, question_id) REFERENCES admin.compendium_aoe_option (id, question_id), 
-	CONSTRAINT fk_service_request_aoe_answer_service_request_id_servic_1ad1 FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_service_request_aoe_answer_question_id_compendium_ao_1a6a FOREIGN KEY(question_id) REFERENCES admin.compendium_aoe_question (id), 
-	CONSTRAINT fk_service_request_aoe_answer_value_option_id_compendiu_5f04 FOREIGN KEY(value_option_id) REFERENCES admin.compendium_aoe_option (id), 
-	CONSTRAINT fk_service_request_aoe_answer_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_aoe_answer_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_service_request_aoe_answer_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_service_request_aoe_answer_answer_type_codes CHECK (answer_type IN ('string', 'decimal', 'integer', 'date', 'boolean', 'choice'))
-);
-
-CREATE INDEX ix_service_request_aoe_answer_service_request_id ON admin.service_request_aoe_answer (service_request_id);
-
-CREATE INDEX ix_service_request_aoe_answer_tenant_id ON admin.service_request_aoe_answer (tenant_id);
-
-CREATE TABLE admin.medical_necessity_check (
-	service_request_id UUID NOT NULL, 
-	coverage_id UUID, 
-	outcome VARCHAR(40) NOT NULL, 
-	policy_id VARCHAR(40), 
-	message VARCHAR(500), 
-	checked_at TIMESTAMP WITH TIME ZONE NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_medical_necessity_check PRIMARY KEY (id), 
-	CONSTRAINT fk_medical_necessity_check_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
-	CONSTRAINT fk_medical_necessity_check_coverage_id_coverage FOREIGN KEY(coverage_id) REFERENCES clinical.coverage (id), 
-	CONSTRAINT fk_medical_necessity_check_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medical_necessity_check_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_medical_necessity_check_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_medical_necessity_check_outcome_codes CHECK (outcome IN ('covered', 'not-covered', 'frequency-limited', 'unknown')), 
-	CONSTRAINT uq_medical_necessity_check_tenant_id_id UNIQUE (tenant_id, id)
-);
-
-CREATE INDEX ix_medical_necessity_check_service_request_id ON admin.medical_necessity_check (service_request_id);
-
-CREATE INDEX ix_medical_necessity_check_tenant_id ON admin.medical_necessity_check (tenant_id);
-
-CREATE TABLE admin.service_request_status_event (
-	service_request_id UUID NOT NULL, 
-	fulfillment_status VARCHAR(40) NOT NULL, 
-	occurred_at TIMESTAMP WITH TIME ZONE NOT NULL, 
-	integration_message_id UUID, 
-	user_id UUID, 
-	note VARCHAR(500), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_service_request_status_event PRIMARY KEY (id), 
-	CONSTRAINT fk_service_request_status_event_service_request_id_serv_33d1 FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
-	CONSTRAINT fk_service_request_status_event_integration_message_id__f814 FOREIGN KEY(integration_message_id) REFERENCES admin.integration_message (id), 
-	CONSTRAINT fk_service_request_status_event_user_id_app_user FOREIGN KEY(user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_service_request_status_event_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_status_event_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_service_request_status_event_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_service_request_status_event_fulfillment_status_codes CHECK (fulfillment_status IN ('not-sent', 'transmitted', 'acknowledged', 'scheduled', 'specimen-collected', 'in-process', 'partial-result', 'completed', 'cancelled', 'error'))
-);
-
-CREATE INDEX ix_service_request_status_event_tenant_id ON admin.service_request_status_event (tenant_id);
-
-CREATE INDEX ix_sr_status_event_time ON admin.service_request_status_event (service_request_id, occurred_at);
-
-CREATE TABLE admin.unmatched_result (
-	inbound_message_id UUID NOT NULL, 
-	lab_provider_id UUID, 
-	reason VARCHAR(40) NOT NULL, 
-	received_family_name VARCHAR(100), 
-	received_given_name VARCHAR(100), 
-	received_birth_date DATE, 
-	received_sex VARCHAR(10), 
-	received_patient_identifier VARCHAR(100), 
-	received_placer_order_number VARCHAR(60), 
-	received_filler_order_number VARCHAR(60), 
-	status VARCHAR(40) DEFAULT 'open' NOT NULL, 
-	matched_patient_id UUID, 
-	matched_service_request_id UUID, 
-	resulting_report_id UUID, 
-	resolved_by_user_id UUID, 
-	resolved_at TIMESTAMP WITH TIME ZONE, 
-	resolution_note VARCHAR(500), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_unmatched_result PRIMARY KEY (id), 
-	CONSTRAINT ck_unmatched_result_matched_is_complete CHECK (status <> 'matched' OR (matched_patient_id IS NOT NULL AND resulting_report_id IS NOT NULL)), 
-	CONSTRAINT ck_unmatched_result_resolved_time CHECK ((status = 'open') = (resolved_at IS NULL)), 
-	CONSTRAINT ck_unmatched_result_resolved_by CHECK ((resolved_at IS NULL) = (resolved_by_user_id IS NULL)), 
-	CONSTRAINT uq_unmatched_result_inbound_message_id UNIQUE (inbound_message_id), 
-	CONSTRAINT fk_unmatched_result_inbound_message_id_integration_message FOREIGN KEY(inbound_message_id) REFERENCES admin.integration_message (id), 
-	CONSTRAINT fk_unmatched_result_lab_provider_id_lab_provider FOREIGN KEY(lab_provider_id) REFERENCES admin.lab_provider (id), 
-	CONSTRAINT fk_unmatched_result_matched_patient_id_patient FOREIGN KEY(matched_patient_id) REFERENCES clinical.patient (id), 
-	CONSTRAINT fk_unmatched_result_matched_service_request_id_service_request FOREIGN KEY(matched_service_request_id) REFERENCES clinical.service_request (id), 
-	CONSTRAINT fk_unmatched_result_resulting_report_id_diagnostic_report FOREIGN KEY(resulting_report_id) REFERENCES clinical.diagnostic_report (id), 
-	CONSTRAINT fk_unmatched_result_resolved_by_user_id_app_user FOREIGN KEY(resolved_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_unmatched_result_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_unmatched_result_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_unmatched_result_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_unmatched_result_reason_codes CHECK (reason IN ('no-patient', 'no-order', 'multiple-patients', 'demographic-mismatch')), 
-	CONSTRAINT ck_unmatched_result_status_codes CHECK (status IN ('open', 'matched', 'rejected')), 
-	CONSTRAINT uq_unmatched_result_tenant_id_id UNIQUE (tenant_id, id)
-);
-
-CREATE INDEX ix_unmatched_result_open ON admin.unmatched_result (tenant_id, status);
-
-CREATE INDEX ix_unmatched_result_tenant_id ON admin.unmatched_result (tenant_id);
-
-CREATE TABLE admin.order_batch_order (
-	order_batch_id UUID NOT NULL, 
-	service_request_id UUID NOT NULL, 
-	order_set_item_id UUID NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_order_batch_order PRIMARY KEY (id), 
-	CONSTRAINT uq_order_batch_order_service_request_id UNIQUE (service_request_id), 
-	CONSTRAINT fk_order_batch_order_order_batch_id_order_batch FOREIGN KEY(order_batch_id) REFERENCES admin.order_batch (id), 
-	CONSTRAINT fk_order_batch_order_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
-	CONSTRAINT fk_order_batch_order_order_set_item_id_order_set_item FOREIGN KEY(order_set_item_id) REFERENCES admin.order_set_item (id), 
-	CONSTRAINT fk_order_batch_order_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_order_batch_order_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_order_batch_order_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
-);
-
-CREATE INDEX ix_order_batch_order_order_batch_id ON admin.order_batch_order (order_batch_id);
-
-CREATE INDEX ix_order_batch_order_tenant_id ON admin.order_batch_order (tenant_id);
-
-CREATE TABLE clinical.observation (
-	status VARCHAR(40) NOT NULL, 
-	code_system VARCHAR(300), 
-	code_code VARCHAR(64), 
-	code_display VARCHAR(500), 
-	code_text VARCHAR(1000), 
-	subject_patient_id UUID NOT NULL, 
-	encounter_id UUID, 
-	based_on_service_request_id UUID, 
-	effective_date_time TIMESTAMP WITH TIME ZONE, 
-	effective_period_start TIMESTAMP WITH TIME ZONE, 
-	effective_period_end TIMESTAMP WITH TIME ZONE, 
-	effective_instant TIMESTAMP WITH TIME ZONE, 
-	issued TIMESTAMP WITH TIME ZONE, 
-	value_quantity_value NUMERIC(18, 6), 
-	value_quantity_comparator VARCHAR(2), 
-	value_quantity_unit VARCHAR(60), 
-	value_quantity_system VARCHAR(300), 
-	value_quantity_code VARCHAR(60), 
-	value_codeable_concept_system VARCHAR(300), 
-	value_codeable_concept_code VARCHAR(64), 
-	value_codeable_concept_display VARCHAR(500), 
-	value_codeable_concept_text VARCHAR(1000), 
-	value_string TEXT, 
-	value_boolean BOOLEAN, 
-	value_integer INTEGER, 
-	value_range_low_value NUMERIC(18, 6), 
-	value_range_low_unit VARCHAR(60), 
-	value_range_low_code VARCHAR(60), 
-	value_range_high_value NUMERIC(18, 6), 
-	value_range_high_unit VARCHAR(60), 
-	value_range_high_code VARCHAR(60), 
-	value_date_time TIMESTAMP WITH TIME ZONE, 
-	data_absent_reason_system VARCHAR(300), 
-	data_absent_reason_code VARCHAR(64), 
-	data_absent_reason_display VARCHAR(500), 
-	data_absent_reason_text VARCHAR(1000), 
-	body_site_system VARCHAR(300), 
-	body_site_code VARCHAR(64), 
-	body_site_display VARCHAR(500), 
-	body_site_text VARCHAR(1000), 
-	method_system VARCHAR(300), 
-	method_code VARCHAR(64), 
-	method_display VARCHAR(500), 
-	method_text VARCHAR(1000), 
-	specimen_id UUID, 
-	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
-	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	meta_txid BIGINT, 
-	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
-	extension JSONB DEFAULT '[]' NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	source_system VARCHAR(100), 
-	source_record_id VARCHAR(200), 
-	verified_at TIMESTAMP WITH TIME ZONE, 
-	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
-	verified_by_user_id UUID, 
-	ai_suggestion_id UUID, 
-	CONSTRAINT pk_observation PRIMARY KEY (id), 
-	CONSTRAINT ck_observation_fhir_obs_6 CHECK (data_absent_reason_code IS NULL OR (value_quantity_value IS NULL AND value_codeable_concept_code IS NULL AND value_codeable_concept_text IS NULL AND value_string IS NULL AND value_boolean IS NULL AND value_integer IS NULL AND value_range_low_value IS NULL AND value_range_high_value IS NULL AND value_date_time IS NULL)), 
-	CONSTRAINT ck_observation_final_has_effective CHECK (status NOT IN ('final', 'amended', 'corrected') OR effective_date_time IS NOT NULL OR effective_period_start IS NOT NULL OR effective_instant IS NOT NULL), 
-	CONSTRAINT ck_observation_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
-	CONSTRAINT ck_observation_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
-	CONSTRAINT fk_observation_code_system_code_system FOREIGN KEY(code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_observation_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_observation_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_observation_based_on_service_request_id_service_request FOREIGN KEY(based_on_service_request_id) REFERENCES clinical.service_request (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_observation_value_codeable_concept_system_code_system FOREIGN KEY(value_codeable_concept_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_observation_data_absent_reason_system_code_system FOREIGN KEY(data_absent_reason_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_observation_body_site_system_code_system FOREIGN KEY(body_site_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_observation_method_system_code_system FOREIGN KEY(method_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_observation_specimen_id_specimen FOREIGN KEY(specimen_id) REFERENCES clinical.specimen (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_observation_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_observation_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_observation_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_observation_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_observation_status_codes CHECK (status IN ('registered', 'preliminary', 'final', 'amended', 'corrected', 'cancelled', 'entered-in-error', 'unknown')), 
-	CONSTRAINT ck_observation_value_quantity_comparator_codes CHECK (value_quantity_comparator IN ('<', '<=', '>=', '>')), 
-	CONSTRAINT ck_observation_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
-	CONSTRAINT ck_observation_fhir_code_coding CHECK ((code_code IS NULL) = (code_system IS NULL)), 
-	CONSTRAINT ck_observation_fhir_code_display CHECK (code_display IS NULL OR code_code IS NOT NULL), 
-	CONSTRAINT ck_observation_fhir_code_required CHECK ((code_code IS NOT NULL OR code_text IS NOT NULL)), 
-	CONSTRAINT ck_observation_fhir_effective_period_per_1 CHECK (effective_period_end IS NULL OR effective_period_start IS NULL OR effective_period_start <= effective_period_end), 
-	CONSTRAINT ck_observation_fhir_value_quantity_qty_3 CHECK (value_quantity_code IS NULL OR value_quantity_system IS NOT NULL), 
-	CONSTRAINT ck_observation_fhir_value_quantity_comparator CHECK (value_quantity_comparator IS NULL OR value_quantity_value IS NOT NULL), 
-	CONSTRAINT ck_observation_fhir_value_codeable_concept_coding CHECK ((value_codeable_concept_code IS NULL) = (value_codeable_concept_system IS NULL)), 
-	CONSTRAINT ck_observation_fhir_value_codeable_concept_display CHECK (value_codeable_concept_display IS NULL OR value_codeable_concept_code IS NOT NULL), 
-	CONSTRAINT ck_observation_fhir_value_range_rng_2 CHECK (value_range_low_value IS NULL OR value_range_high_value IS NULL OR value_range_low_value <= value_range_high_value), 
-	CONSTRAINT ck_observation_fhir_data_absent_reason_coding CHECK ((data_absent_reason_code IS NULL) = (data_absent_reason_system IS NULL)), 
-	CONSTRAINT ck_observation_fhir_data_absent_reason_display CHECK (data_absent_reason_display IS NULL OR data_absent_reason_code IS NOT NULL), 
-	CONSTRAINT ck_observation_fhir_body_site_coding CHECK ((body_site_code IS NULL) = (body_site_system IS NULL)), 
-	CONSTRAINT ck_observation_fhir_body_site_display CHECK (body_site_display IS NULL OR body_site_code IS NOT NULL), 
-	CONSTRAINT ck_observation_fhir_method_coding CHECK ((method_code IS NULL) = (method_system IS NULL)), 
-	CONSTRAINT ck_observation_fhir_method_display CHECK (method_display IS NULL OR method_code IS NOT NULL), 
-	CONSTRAINT ck_observation_fhir_effective_x CHECK (((effective_date_time IS NOT NULL))::int + ((effective_period_start IS NOT NULL OR effective_period_end IS NOT NULL))::int + ((effective_instant IS NOT NULL))::int <= 1), 
-	CONSTRAINT ck_observation_fhir_value_x CHECK (((value_quantity_value IS NOT NULL OR value_quantity_code IS NOT NULL))::int + ((value_codeable_concept_code IS NOT NULL OR value_codeable_concept_text IS NOT NULL))::int + ((value_string IS NOT NULL))::int + ((value_boolean IS NOT NULL))::int + ((value_integer IS NOT NULL))::int + ((value_range_low_value IS NOT NULL OR value_range_high_value IS NOT NULL))::int + ((value_date_time IS NOT NULL))::int <= 1), 
-	CONSTRAINT uq_observation_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT ck_observation_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
-);
-
-CREATE INDEX ix_observation_based_on_service_request_id ON clinical.observation (based_on_service_request_id);
-
-CREATE INDEX ix_observation_encounter ON clinical.observation (encounter_id);
-
-CREATE INDEX ix_observation_patient_code_time ON clinical.observation (subject_patient_id, code_code, effective_date_time);
-
-CREATE INDEX ix_observation_tenant_id ON clinical.observation (tenant_id);
-
-CREATE TABLE clinical.procedure (
-	status VARCHAR(40) NOT NULL, 
-	status_reason_system VARCHAR(300), 
-	status_reason_code VARCHAR(64), 
-	status_reason_display VARCHAR(500), 
-	status_reason_text VARCHAR(1000), 
-	category_system VARCHAR(300), 
-	category_code VARCHAR(64), 
-	category_display VARCHAR(500), 
-	category_text VARCHAR(1000), 
-	code_system VARCHAR(300), 
-	code_code VARCHAR(64), 
-	code_display VARCHAR(500), 
-	code_text VARCHAR(1000), 
-	subject_patient_id UUID NOT NULL, 
-	encounter_id UUID, 
-	based_on_service_request_id UUID, 
-	performed_date_time TIMESTAMP WITH TIME ZONE, 
-	performed_period_start TIMESTAMP WITH TIME ZONE, 
-	performed_period_end TIMESTAMP WITH TIME ZONE, 
-	performed_string VARCHAR(200), 
-	performed_age_value NUMERIC(18, 6), 
-	performed_age_comparator VARCHAR(2), 
-	performed_age_unit VARCHAR(60), 
-	performed_age_system VARCHAR(300), 
-	performed_age_code VARCHAR(60), 
-	recorder_practitioner_id UUID, 
-	recorder_patient_id UUID, 
-	asserter_practitioner_id UUID, 
-	asserter_patient_id UUID, 
-	location_id UUID, 
-	outcome_system VARCHAR(300), 
-	outcome_code VARCHAR(64), 
-	outcome_display VARCHAR(500), 
-	outcome_text VARCHAR(1000), 
-	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
-	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	meta_txid BIGINT, 
-	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
-	extension JSONB DEFAULT '[]' NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	source_system VARCHAR(100), 
-	source_record_id VARCHAR(200), 
-	verified_at TIMESTAMP WITH TIME ZONE, 
-	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
-	verified_by_user_id UUID, 
-	ai_suggestion_id UUID, 
-	CONSTRAINT pk_procedure PRIMARY KEY (id), 
-	CONSTRAINT ck_procedure_us_core_completed_performed CHECK (status <> 'completed' OR performed_date_time IS NOT NULL OR performed_period_start IS NOT NULL OR performed_string IS NOT NULL OR performed_age_value IS NOT NULL), 
-	CONSTRAINT ck_procedure_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
-	CONSTRAINT ck_procedure_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
-	CONSTRAINT fk_procedure_status_reason_system_code_system FOREIGN KEY(status_reason_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_procedure_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_procedure_code_system_code_system FOREIGN KEY(code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_procedure_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_procedure_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_procedure_based_on_service_request_id_service_request FOREIGN KEY(based_on_service_request_id) REFERENCES clinical.service_request (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_procedure_recorder_practitioner_id_practitioner FOREIGN KEY(recorder_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_procedure_recorder_patient_id_patient FOREIGN KEY(recorder_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_procedure_asserter_practitioner_id_practitioner FOREIGN KEY(asserter_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_procedure_asserter_patient_id_patient FOREIGN KEY(asserter_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_procedure_location_id_location FOREIGN KEY(location_id) REFERENCES clinical.location (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_procedure_outcome_system_code_system FOREIGN KEY(outcome_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_procedure_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_procedure_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_procedure_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_procedure_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_procedure_status_codes CHECK (status IN ('preparation', 'in-progress', 'not-done', 'on-hold', 'stopped', 'completed', 'entered-in-error', 'unknown')), 
-	CONSTRAINT ck_procedure_performed_age_comparator_codes CHECK (performed_age_comparator IN ('<', '<=', '>=', '>')), 
-	CONSTRAINT ck_procedure_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
-	CONSTRAINT ck_procedure_fhir_status_reason_coding CHECK ((status_reason_code IS NULL) = (status_reason_system IS NULL)), 
-	CONSTRAINT ck_procedure_fhir_status_reason_display CHECK (status_reason_display IS NULL OR status_reason_code IS NOT NULL), 
-	CONSTRAINT ck_procedure_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
-	CONSTRAINT ck_procedure_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
-	CONSTRAINT ck_procedure_fhir_code_coding CHECK ((code_code IS NULL) = (code_system IS NULL)), 
-	CONSTRAINT ck_procedure_fhir_code_display CHECK (code_display IS NULL OR code_code IS NOT NULL), 
-	CONSTRAINT ck_procedure_fhir_code_required CHECK ((code_code IS NOT NULL OR code_text IS NOT NULL)), 
-	CONSTRAINT ck_procedure_fhir_performed_period_per_1 CHECK (performed_period_end IS NULL OR performed_period_start IS NULL OR performed_period_start <= performed_period_end), 
-	CONSTRAINT ck_procedure_fhir_performed_age_qty_3 CHECK (performed_age_code IS NULL OR performed_age_system IS NOT NULL), 
-	CONSTRAINT ck_procedure_fhir_performed_age_comparator CHECK (performed_age_comparator IS NULL OR performed_age_value IS NOT NULL), 
-	CONSTRAINT ck_procedure_fhir_recorder_arc CHECK (num_nonnulls(recorder_practitioner_id, recorder_patient_id) <= 1), 
-	CONSTRAINT ck_procedure_fhir_asserter_arc CHECK (num_nonnulls(asserter_practitioner_id, asserter_patient_id) <= 1), 
-	CONSTRAINT ck_procedure_fhir_outcome_coding CHECK ((outcome_code IS NULL) = (outcome_system IS NULL)), 
-	CONSTRAINT ck_procedure_fhir_outcome_display CHECK (outcome_display IS NULL OR outcome_code IS NOT NULL), 
-	CONSTRAINT ck_procedure_fhir_performed_x CHECK (((performed_date_time IS NOT NULL))::int + ((performed_period_start IS NOT NULL OR performed_period_end IS NOT NULL))::int + ((performed_string IS NOT NULL))::int + ((performed_age_value IS NOT NULL OR performed_age_code IS NOT NULL))::int <= 1), 
-	CONSTRAINT uq_procedure_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT ck_procedure_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
-);
-
-CREATE INDEX ix_procedure_patient_time ON clinical.procedure (subject_patient_id, performed_date_time);
-
-CREATE INDEX ix_procedure_tenant_id ON clinical.procedure (tenant_id);
-
-CREATE TABLE clinical.provenance_agent (
-	provenance_id UUID NOT NULL, 
-	type_system VARCHAR(300), 
-	type_code VARCHAR(64), 
-	type_display VARCHAR(500), 
-	type_text VARCHAR(1000), 
-	who_practitioner_id UUID, 
-	who_practitioner_role_id UUID, 
-	who_organization_id UUID, 
-	who_patient_id UUID, 
-	who_related_person_id UUID, 
-	who_display VARCHAR(300), 
-	on_behalf_of_organization_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_provenance_agent PRIMARY KEY (id), 
-	CONSTRAINT ck_provenance_agent_has_who CHECK (num_nonnulls(who_practitioner_id, who_practitioner_role_id, who_organization_id, who_patient_id, who_related_person_id, who_display) >= 1), 
-	CONSTRAINT fk_provenance_agent_provenance_id_provenance FOREIGN KEY(provenance_id) REFERENCES clinical.provenance (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_provenance_agent_type_system_code_system FOREIGN KEY(type_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_provenance_agent_who_practitioner_id_practitioner FOREIGN KEY(who_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_provenance_agent_who_practitioner_role_id_practitioner_role FOREIGN KEY(who_practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_provenance_agent_who_organization_id_organization FOREIGN KEY(who_organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_provenance_agent_who_patient_id_patient FOREIGN KEY(who_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_provenance_agent_who_related_person_id_related_person FOREIGN KEY(who_related_person_id) REFERENCES clinical.related_person (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_provenance_agent_on_behalf_of_organization_id_organization FOREIGN KEY(on_behalf_of_organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_provenance_agent_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_provenance_agent_fhir_type_coding CHECK ((type_code IS NULL) = (type_system IS NULL)), 
-	CONSTRAINT ck_provenance_agent_fhir_type_display CHECK (type_display IS NULL OR type_code IS NOT NULL), 
-	CONSTRAINT ck_provenance_agent_fhir_who_arc CHECK (num_nonnulls(who_practitioner_id, who_practitioner_role_id, who_organization_id, who_patient_id, who_related_person_id) <= 1)
-);
-
-CREATE INDEX ix_provenance_agent_provenance_id ON clinical.provenance_agent (provenance_id);
-
-CREATE INDEX ix_provenance_agent_tenant_id ON clinical.provenance_agent (tenant_id);
-
-CREATE TABLE clinical.provenance_entity (
-	provenance_id UUID NOT NULL, 
-	role VARCHAR(40) NOT NULL, 
-	what_resource_type VARCHAR(64) NOT NULL, 
-	what_id VARCHAR(64) NOT NULL, 
-	what_version_id INTEGER, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_provenance_entity PRIMARY KEY (id), 
-	CONSTRAINT fk_provenance_entity_provenance_id_provenance FOREIGN KEY(provenance_id) REFERENCES clinical.provenance (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_provenance_entity_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_provenance_entity_role_codes CHECK (role IN ('derivation', 'revision', 'quotation', 'source', 'removal'))
-);
-
-CREATE INDEX ix_provenance_entity_provenance_id ON clinical.provenance_entity (provenance_id);
-
-CREATE INDEX ix_provenance_entity_tenant_id ON clinical.provenance_entity (tenant_id);
-
-CREATE TABLE clinical.provenance_signature (
-	provenance_id UUID NOT NULL, 
-	type_code VARCHAR(64) NOT NULL, 
-	"when" TIMESTAMP WITH TIME ZONE NOT NULL, 
-	who_practitioner_id UUID NOT NULL, 
-	sig_format VARCHAR(100), 
-	data_sha256 VARCHAR(64) NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_provenance_signature PRIMARY KEY (id), 
-	CONSTRAINT ck_provenance_signature_sha256_format CHECK (data_sha256 ~ '^[0-9a-f]{64}$'), 
-	CONSTRAINT fk_provenance_signature_provenance_id_provenance FOREIGN KEY(provenance_id) REFERENCES clinical.provenance (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_provenance_signature_who_practitioner_id_practitioner FOREIGN KEY(who_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_provenance_signature_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
-);
-
-CREATE INDEX ix_provenance_signature_provenance_id ON clinical.provenance_signature (provenance_id);
-
-CREATE INDEX ix_provenance_signature_tenant_id ON clinical.provenance_signature (tenant_id);
-
-CREATE TABLE clinical.service_request_category (
-	service_request_id UUID NOT NULL, 
-	category_system VARCHAR(300), 
-	category_code VARCHAR(64), 
-	category_display VARCHAR(500), 
-	category_text VARCHAR(1000), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_service_request_category PRIMARY KEY (id), 
-	CONSTRAINT uq_service_request_category_service_request_id_category_2115 UNIQUE (service_request_id, category_system, category_code), 
-	CONSTRAINT fk_service_request_category_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_service_request_category_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_service_request_category_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_service_request_category_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
-	CONSTRAINT ck_service_request_category_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
-	CONSTRAINT ck_service_request_category_fhir_category_required CHECK ((category_code IS NOT NULL OR category_text IS NOT NULL))
-);
-
-CREATE INDEX ix_service_request_category_service_request_id ON clinical.service_request_category (service_request_id);
-
-CREATE INDEX ix_service_request_category_tenant_id ON clinical.service_request_category (tenant_id);
-
-CREATE TABLE clinical.service_request_coding (
-	service_request_id UUID NOT NULL, 
-	system VARCHAR(300) NOT NULL, 
-	code VARCHAR(64) NOT NULL, 
-	display VARCHAR(500), 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_service_request_coding PRIMARY KEY (id), 
-	CONSTRAINT uq_service_request_coding_service_request_id_system_code UNIQUE (service_request_id, system, code), 
-	CONSTRAINT fk_service_request_coding_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_service_request_coding_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
-);
-
-CREATE INDEX ix_service_request_coding_service_request_id ON clinical.service_request_coding (service_request_id);
-
-CREATE INDEX ix_service_request_coding_tenant_id ON clinical.service_request_coding (tenant_id);
-
-CREATE TABLE clinical.service_request_performer (
-	service_request_id UUID NOT NULL, 
-	organization_id UUID, 
-	practitioner_id UUID, 
-	practitioner_role_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_service_request_performer PRIMARY KEY (id), 
-	CONSTRAINT fk_service_request_performer_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_service_request_performer_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_performer_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_performer_practitioner_role_id_pract_d006 FOREIGN KEY(practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_performer_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_service_request_performer_fhir_performer_arc CHECK (num_nonnulls(organization_id, practitioner_id, practitioner_role_id) = 1)
-);
-
-CREATE INDEX ix_service_request_performer_service_request_id ON clinical.service_request_performer (service_request_id);
-
-CREATE INDEX ix_service_request_performer_tenant_id ON clinical.service_request_performer (tenant_id);
-
-CREATE TABLE clinical.service_request_insurance (
-	service_request_id UUID NOT NULL, 
-	coverage_id UUID NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_service_request_insurance PRIMARY KEY (id), 
-	CONSTRAINT uq_service_request_insurance_service_request_id_coverage_id UNIQUE (service_request_id, coverage_id), 
-	CONSTRAINT fk_service_request_insurance_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_service_request_insurance_coverage_id_coverage FOREIGN KEY(coverage_id) REFERENCES clinical.coverage (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_insurance_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
-);
-
-CREATE INDEX ix_service_request_insurance_service_request_id ON clinical.service_request_insurance (service_request_id);
-
-CREATE INDEX ix_service_request_insurance_tenant_id ON clinical.service_request_insurance (tenant_id);
-
-CREATE TABLE clinical.service_request_specimen (
-	service_request_id UUID NOT NULL, 
-	specimen_id UUID NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_service_request_specimen PRIMARY KEY (id), 
-	CONSTRAINT uq_service_request_specimen_service_request_id_specimen_id UNIQUE (service_request_id, specimen_id), 
-	CONSTRAINT fk_service_request_specimen_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_service_request_specimen_specimen_id_specimen FOREIGN KEY(specimen_id) REFERENCES clinical.specimen (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_specimen_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
-);
-
-CREATE INDEX ix_service_request_specimen_service_request_id ON clinical.service_request_specimen (service_request_id);
-
-CREATE INDEX ix_service_request_specimen_tenant_id ON clinical.service_request_specimen (tenant_id);
-
-CREATE TABLE clinical.diagnostic_report_based_on (
-	diagnostic_report_id UUID NOT NULL, 
-	service_request_id UUID NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_diagnostic_report_based_on PRIMARY KEY (id), 
-	CONSTRAINT uq_diagnostic_report_based_on_diagnostic_report_id_serv_1455 UNIQUE (diagnostic_report_id, service_request_id), 
-	CONSTRAINT fk_diagnostic_report_based_on_diagnostic_report_id_diag_a80c FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_diagnostic_report_based_on_service_request_id_servic_4591 FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_diagnostic_report_based_on_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
-);
-
-CREATE INDEX ix_diagnostic_report_based_on_diagnostic_report_id ON clinical.diagnostic_report_based_on (diagnostic_report_id);
-
-CREATE INDEX ix_diagnostic_report_based_on_sr ON clinical.diagnostic_report_based_on (service_request_id);
-
-CREATE INDEX ix_diagnostic_report_based_on_tenant_id ON clinical.diagnostic_report_based_on (tenant_id);
-
-CREATE TABLE admin.abn_notice (
-	service_request_id UUID NOT NULL, 
-	medical_necessity_check_id UUID, 
-	reason VARCHAR(500) NOT NULL, 
-	estimated_cost NUMERIC(12, 2), 
-	option_selected VARCHAR(40), 
-	signed_at TIMESTAMP WITH TIME ZONE, 
-	patient_refused_to_sign BOOLEAN NOT NULL, 
-	signed_document_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_abn_notice PRIMARY KEY (id), 
-	CONSTRAINT ck_abn_notice_signed_has_option CHECK ((signed_at IS NULL) = (option_selected IS NULL)), 
-	CONSTRAINT ck_abn_notice_signed_has_document CHECK (signed_at IS NULL OR signed_document_id IS NOT NULL OR patient_refused_to_sign), 
-	CONSTRAINT uq_abn_notice_service_request_id UNIQUE (service_request_id), 
-	CONSTRAINT fk_abn_notice_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
-	CONSTRAINT fk_abn_notice_medical_necessity_check_id_medical_necess_6f1d FOREIGN KEY(medical_necessity_check_id) REFERENCES admin.medical_necessity_check (id), 
-	CONSTRAINT fk_abn_notice_signed_document_id_document_reference FOREIGN KEY(signed_document_id) REFERENCES clinical.document_reference (id), 
-	CONSTRAINT fk_abn_notice_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_abn_notice_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_abn_notice_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_abn_notice_option_selected_codes CHECK (option_selected IN ('option-1', 'option-2', 'option-3'))
-);
-
-CREATE INDEX ix_abn_notice_tenant_id ON admin.abn_notice (tenant_id);
-
-CREATE TABLE admin.unmatched_result_candidate (
-	unmatched_result_id UUID NOT NULL, 
-	patient_id UUID NOT NULL, 
-	score NUMERIC(5, 4) NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_unmatched_result_candidate PRIMARY KEY (id), 
-	CONSTRAINT uq_unmatched_result_candidate_unmatched_result_id_patient_id UNIQUE (unmatched_result_id, patient_id), 
-	CONSTRAINT ck_unmatched_result_candidate_score_range CHECK (score BETWEEN 0 AND 1), 
-	CONSTRAINT fk_unmatched_result_candidate_unmatched_result_id_unmat_b13e FOREIGN KEY(unmatched_result_id) REFERENCES admin.unmatched_result (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_unmatched_result_candidate_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
-	CONSTRAINT fk_unmatched_result_candidate_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_unmatched_result_candidate_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_unmatched_result_candidate_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
-);
-
-CREATE INDEX ix_unmatched_result_candidate_tenant_id ON admin.unmatched_result_candidate (tenant_id);
-
-CREATE TABLE admin.work_item (
-	item_type VARCHAR(40) NOT NULL, 
-	status VARCHAR(40) DEFAULT 'open' NOT NULL, 
-	priority SMALLINT NOT NULL, 
-	title VARCHAR(200) NOT NULL, 
-	body TEXT, 
-	assigned_user_id UUID, 
-	assigned_role_id UUID, 
-	facility_id UUID, 
-	due_at TIMESTAMP WITH TIME ZONE, 
-	escalation_level SMALLINT NOT NULL, 
-	escalated_at TIMESTAMP WITH TIME ZONE, 
-	completed_at TIMESTAMP WITH TIME ZONE, 
-	completed_by_user_id UUID, 
-	patient_id UUID, 
-	encounter_id UUID, 
-	diagnostic_report_id UUID, 
-	composition_id UUID, 
-	document_reference_id UUID, 
-	medication_request_id UUID, 
-	service_request_id UUID, 
-	appointment_id UUID, 
-	unmatched_result_id UUID, 
-	claim_id UUID, 
-	fax_transmission_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_work_item PRIMARY KEY (id), 
-	CONSTRAINT ck_work_item_priority CHECK (priority BETWEEN 1 AND 5), 
-	CONSTRAINT ck_work_item_escalation_level CHECK (escalation_level >= 0), 
-	CONSTRAINT ck_work_item_one_subject CHECK (num_nonnulls(diagnostic_report_id, composition_id, document_reference_id, medication_request_id, service_request_id, appointment_id, unmatched_result_id, claim_id, fax_transmission_id) <= 1), 
-	CONSTRAINT ck_work_item_completed_has_time CHECK ((status = 'completed') = (completed_at IS NOT NULL)), 
-	CONSTRAINT ck_work_item_one_assignee CHECK (num_nonnulls(assigned_user_id, assigned_role_id) <= 1), 
-	CONSTRAINT ck_work_item_patient_message CHECK (item_type <> 'patient-message' OR (patient_id IS NOT NULL AND body IS NULL AND char_length(title) >= 3 AND title ~ '[^[:space:]]' AND encounter_id IS NULL AND num_nonnulls(diagnostic_report_id, composition_id, document_reference_id, medication_request_id, service_request_id, appointment_id, unmatched_result_id, claim_id, fax_transmission_id) = 0)), 
-	CONSTRAINT fk_work_item_assigned_user_id_app_user FOREIGN KEY(assigned_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_work_item_assigned_role_id_role FOREIGN KEY(assigned_role_id) REFERENCES admin.role (id), 
-	CONSTRAINT fk_work_item_facility_id_facility FOREIGN KEY(facility_id) REFERENCES admin.facility (id), 
-	CONSTRAINT fk_work_item_completed_by_user_id_app_user FOREIGN KEY(completed_by_user_id) REFERENCES admin.app_user (id), 
-	CONSTRAINT fk_work_item_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
-	CONSTRAINT fk_work_item_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
-	CONSTRAINT fk_work_item_diagnostic_report_id_diagnostic_report FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id), 
-	CONSTRAINT fk_work_item_composition_id_composition FOREIGN KEY(composition_id) REFERENCES clinical.composition (id), 
-	CONSTRAINT fk_work_item_document_reference_id_document_reference FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id), 
-	CONSTRAINT fk_work_item_medication_request_id_medication_request FOREIGN KEY(medication_request_id) REFERENCES clinical.medication_request (id), 
-	CONSTRAINT fk_work_item_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
-	CONSTRAINT fk_work_item_appointment_id_appointment FOREIGN KEY(appointment_id) REFERENCES clinical.appointment (id), 
-	CONSTRAINT fk_work_item_unmatched_result_id_unmatched_result FOREIGN KEY(unmatched_result_id) REFERENCES admin.unmatched_result (id), 
-	CONSTRAINT fk_work_item_claim_id_claim FOREIGN KEY(claim_id) REFERENCES admin.claim (id), 
-	CONSTRAINT fk_work_item_fax_transmission_id_fax_transmission FOREIGN KEY(fax_transmission_id) REFERENCES admin.fax_transmission (id), 
-	CONSTRAINT fk_work_item_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_work_item_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_work_item_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_work_item_item_type_codes CHECK (item_type IN ('result-review', 'refill-request', 'message', 'task', 'document-review', 'unsigned-note', 'cosign', 'fax-indexing', 'unmatched-result', 'eligibility', 'claim-rejection', 'rooming', 'patient-message', 'nurse-communication')), 
-	CONSTRAINT ck_work_item_status_codes CHECK (status IN ('open', 'in-progress', 'on-hold', 'completed', 'cancelled')), 
-	CONSTRAINT uq_work_item_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT uq_work_item_patient_id_id UNIQUE (patient_id, id)
-);
-
-CREATE INDEX ix_work_item_open ON admin.work_item (tenant_id, assigned_user_id, status, priority) WHERE status IN ('open', 'in-progress', 'on-hold');
-
-CREATE INDEX ix_work_item_patient_id ON admin.work_item (patient_id);
-
-CREATE INDEX ix_work_item_role_open ON admin.work_item (tenant_id, assigned_role_id, status) WHERE status IN ('open', 'in-progress', 'on-hold');
-
-CREATE INDEX ix_work_item_tenant_id ON admin.work_item (tenant_id);
-
-CREATE TABLE admin.charge (
-	superbill_id UUID NOT NULL, 
-	encounter_id UUID NOT NULL, 
-	line_number SMALLINT NOT NULL, 
-	code_system VARCHAR(300) NOT NULL, 
-	code VARCHAR(10) NOT NULL, 
-	description VARCHAR(300), 
-	units NUMERIC(8, 3) NOT NULL, 
-	unit_charge NUMERIC(12, 2) NOT NULL, 
-	total_charge NUMERIC(12, 2) NOT NULL, 
-	ndc_code VARCHAR(11), 
-	service_date DATE NOT NULL, 
-	rendering_practitioner_id UUID, 
-	procedure_id UUID, 
-	is_void BOOLEAN NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	source_system VARCHAR(100), 
-	source_record_id VARCHAR(200), 
-	verified_at TIMESTAMP WITH TIME ZONE, 
-	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
-	verified_by_user_id UUID, 
-	ai_suggestion_id UUID, 
-	CONSTRAINT pk_charge PRIMARY KEY (id), 
-	CONSTRAINT uq_charge_superbill_id_line_number UNIQUE (superbill_id, line_number), 
-	CONSTRAINT uq_charge_id_encounter_id UNIQUE (id, encounter_id), 
-	CONSTRAINT fk_charge_superbill_encounter FOREIGN KEY(superbill_id, encounter_id) REFERENCES admin.superbill (id, encounter_id), 
-	CONSTRAINT ck_charge_procedure_system CHECK (code_system IN ('http://www.ama-assn.org/go/cpt', 'urn:oid:2.16.840.1.113883.6.285')), 
-	CONSTRAINT ck_charge_units_positive CHECK (units > 0), 
-	CONSTRAINT ck_charge_unit_charge CHECK (unit_charge >= 0), 
-	CONSTRAINT ck_charge_total_matches CHECK (total_charge = round(units * unit_charge, 2)), 
-	CONSTRAINT ck_charge_ndc_format CHECK (ndc_code IS NULL OR ndc_code ~ '^[0-9]{11}$'), 
-	CONSTRAINT fk_charge_superbill_id_superbill FOREIGN KEY(superbill_id) REFERENCES admin.superbill (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_charge_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
-	CONSTRAINT fk_charge_code_system_code_system FOREIGN KEY(code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_charge_rendering_practitioner_id_practitioner FOREIGN KEY(rendering_practitioner_id) REFERENCES clinical.practitioner (id), 
-	CONSTRAINT fk_charge_procedure_id_procedure FOREIGN KEY(procedure_id) REFERENCES clinical.procedure (id), 
-	CONSTRAINT fk_charge_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_charge_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_charge_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_charge_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_charge_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
-	CONSTRAINT uq_charge_tenant_id_id UNIQUE (tenant_id, id), 
-	CONSTRAINT ck_charge_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
-);
-
-CREATE INDEX ix_charge_tenant_id ON admin.charge (tenant_id);
 
 CREATE TABLE clinical.observation_category (
 	observation_id UUID NOT NULL, 
@@ -8064,6 +7098,1081 @@ CREATE INDEX ix_procedure_body_site_procedure_id ON clinical.procedure_body_site
 
 CREATE INDEX ix_procedure_body_site_tenant_id ON clinical.procedure_body_site (tenant_id);
 
+CREATE TABLE clinical.care_plan_activity (
+	care_plan_id UUID NOT NULL, 
+	sequence SMALLINT NOT NULL, 
+	detail_kind VARCHAR(40) NOT NULL, 
+	detail_status VARCHAR(40) DEFAULT 'not-started' NOT NULL, 
+	detail_product_code_system VARCHAR(300), 
+	detail_product_code_code VARCHAR(64), 
+	detail_product_code_display VARCHAR(500), 
+	detail_product_code_text VARCHAR(1000), 
+	detail_description VARCHAR(500), 
+	detail_scheduled_count INTEGER, 
+	detail_scheduled_period INTEGER, 
+	detail_scheduled_period_unit VARCHAR(40), 
+	medication_request_id UUID, 
+	ext_dose VARCHAR(100), 
+	ext_route VARCHAR(100), 
+	ext_frequency VARCHAR(100), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_care_plan_activity PRIMARY KEY (id), 
+	CONSTRAINT uq_care_plan_activity_sequence UNIQUE (care_plan_id, sequence), 
+	CONSTRAINT ck_care_plan_activity_sequence_range CHECK (sequence >= 0 AND sequence < 50), 
+	CONSTRAINT ck_care_plan_activity_fields_of_kind CHECK (CASE detail_kind WHEN 'MedicationRequest' THEN detail_product_code_code IS NOT NULL AND detail_description IS NULL AND detail_scheduled_count IS NULL AND detail_scheduled_period IS NULL AND detail_scheduled_period_unit IS NULL ELSE detail_description IS NOT NULL AND detail_product_code_code IS NULL AND detail_product_code_text IS NULL AND ext_dose IS NULL AND ext_route IS NULL AND ext_frequency IS NULL AND medication_request_id IS NULL END), 
+	CONSTRAINT ck_care_plan_activity_session_count_range CHECK (detail_scheduled_count IS NULL OR detail_scheduled_count BETWEEN 1 AND 365), 
+	CONSTRAINT ck_care_plan_activity_repeat_value_and_unit CHECK ((detail_scheduled_period IS NULL) = (detail_scheduled_period_unit IS NULL)), 
+	CONSTRAINT ck_care_plan_activity_repeat_range CHECK (detail_scheduled_period IS NULL OR detail_scheduled_period BETWEEN 1 AND 52), 
+	CONSTRAINT fk_care_plan_activity_care_plan_id_care_plan FOREIGN KEY(care_plan_id) REFERENCES clinical.care_plan (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_care_plan_activity_detail_product_code_system_code_system FOREIGN KEY(detail_product_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_care_plan_activity_medication_request_id_medication_request FOREIGN KEY(medication_request_id) REFERENCES clinical.medication_request (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_care_plan_activity_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_care_plan_activity_detail_kind_codes CHECK (detail_kind IN ('MedicationRequest', 'ServiceRequest')), 
+	CONSTRAINT ck_care_plan_activity_detail_status_codes CHECK (detail_status IN ('not-started', 'scheduled', 'in-progress', 'on-hold', 'completed', 'cancelled', 'stopped', 'unknown', 'entered-in-error')), 
+	CONSTRAINT ck_care_plan_activity_detail_scheduled_period_unit_codes CHECK (detail_scheduled_period_unit IN ('d', 'wk')), 
+	CONSTRAINT ck_care_plan_activity_fhir_detail_product_codeable_con_7f63cac7 CHECK ((detail_product_code_code IS NULL) = (detail_product_code_system IS NULL)), 
+	CONSTRAINT ck_care_plan_activity_fhir_detail_product_codeable_con_bb36eaaa CHECK (detail_product_code_display IS NULL OR detail_product_code_code IS NOT NULL)
+);
+
+CREATE INDEX ix_care_plan_activity_care_plan_id ON clinical.care_plan_activity (care_plan_id);
+
+CREATE INDEX ix_care_plan_activity_medication_request_id ON clinical.care_plan_activity (medication_request_id);
+
+CREATE INDEX ix_care_plan_activity_tenant_id ON clinical.care_plan_activity (tenant_id);
+
+CREATE TABLE clinical.composition_author (
+	composition_id UUID NOT NULL, 
+	practitioner_id UUID, 
+	practitioner_role_id UUID, 
+	organization_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_composition_author PRIMARY KEY (id), 
+	CONSTRAINT fk_composition_author_composition_id_composition FOREIGN KEY(composition_id) REFERENCES clinical.composition (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_composition_author_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_composition_author_practitioner_role_id_practitioner_role FOREIGN KEY(practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_composition_author_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_composition_author_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_composition_author_fhir_author_arc CHECK (num_nonnulls(practitioner_id, practitioner_role_id, organization_id) = 1)
+);
+
+CREATE INDEX ix_composition_author_composition_id ON clinical.composition_author (composition_id);
+
+CREATE INDEX ix_composition_author_tenant_id ON clinical.composition_author (tenant_id);
+
+CREATE TABLE clinical.composition_attester (
+	composition_id UUID NOT NULL, 
+	mode VARCHAR(40) NOT NULL, 
+	time TIMESTAMP WITH TIME ZONE NOT NULL, 
+	party_practitioner_id UUID NOT NULL, 
+	ext_user_id UUID NOT NULL, 
+	ext_content_sha256 VARCHAR(64) NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_composition_attester PRIMARY KEY (id), 
+	CONSTRAINT uq_composition_attester_composition_id_mode_party_pract_176b UNIQUE (composition_id, mode, party_practitioner_id), 
+	CONSTRAINT fk_composition_attester_composition_id_composition FOREIGN KEY(composition_id) REFERENCES clinical.composition (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_composition_attester_party_practitioner_id_practitioner FOREIGN KEY(party_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_composition_attester_ext_user_id_app_user FOREIGN KEY(ext_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_composition_attester_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_composition_attester_mode_codes CHECK (mode IN ('personal', 'professional', 'legal', 'official'))
+);
+
+CREATE INDEX ix_composition_attester_composition_id ON clinical.composition_attester (composition_id);
+
+CREATE INDEX ix_composition_attester_tenant_id ON clinical.composition_attester (tenant_id);
+
+CREATE TABLE clinical.composition_relates_to (
+	composition_id UUID NOT NULL, 
+	code VARCHAR(40) NOT NULL, 
+	target_composition_id UUID NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_composition_relates_to PRIMARY KEY (id), 
+	CONSTRAINT ck_composition_relates_to_not_self CHECK (target_composition_id <> composition_id), 
+	CONSTRAINT uq_composition_relates_to_composition_id_code_target_co_4ad7 UNIQUE (composition_id, code, target_composition_id), 
+	CONSTRAINT fk_composition_relates_to_composition_id_composition FOREIGN KEY(composition_id) REFERENCES clinical.composition (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_composition_relates_to_target_composition_id_composition FOREIGN KEY(target_composition_id) REFERENCES clinical.composition (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_composition_relates_to_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_composition_relates_to_code_codes CHECK (code IN ('replaces', 'transforms', 'signs', 'appends'))
+);
+
+CREATE INDEX ix_composition_relates_to_composition_id ON clinical.composition_relates_to (composition_id);
+
+CREATE INDEX ix_composition_relates_to_target ON clinical.composition_relates_to (target_composition_id);
+
+CREATE INDEX ix_composition_relates_to_tenant_id ON clinical.composition_relates_to (tenant_id);
+
+CREATE TABLE clinical.composition_section (
+	composition_id UUID NOT NULL, 
+	parent_section_id UUID, 
+	sequence SMALLINT NOT NULL, 
+	title VARCHAR(200), 
+	code_system VARCHAR(300), 
+	code_code VARCHAR(64), 
+	code_display VARCHAR(500), 
+	code_text VARCHAR(1000), 
+	text_status VARCHAR(20), 
+	text_div TEXT, 
+	empty_reason_system VARCHAR(300), 
+	empty_reason_code VARCHAR(64), 
+	empty_reason_display VARCHAR(500), 
+	empty_reason_text VARCHAR(1000), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_composition_section PRIMARY KEY (id), 
+	CONSTRAINT uq_composition_section_composition_id_sequence UNIQUE (composition_id, sequence), 
+	CONSTRAINT ck_composition_section_not_own_parent CHECK (parent_section_id IS DISTINCT FROM id), 
+	CONSTRAINT ck_composition_section_fhir_cmp_1 CHECK (text_div IS NOT NULL OR empty_reason_code IS NOT NULL OR parent_section_id IS NULL), 
+	CONSTRAINT fk_composition_section_composition_id_composition FOREIGN KEY(composition_id) REFERENCES clinical.composition (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_composition_section_parent_section_id_composition_section FOREIGN KEY(parent_section_id) REFERENCES clinical.composition_section (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_composition_section_code_system_code_system FOREIGN KEY(code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_composition_section_empty_reason_system_code_system FOREIGN KEY(empty_reason_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_composition_section_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_composition_section_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_composition_section_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT ck_composition_section_fhir_code_coding CHECK ((code_code IS NULL) = (code_system IS NULL)), 
+	CONSTRAINT ck_composition_section_fhir_code_display CHECK (code_display IS NULL OR code_code IS NOT NULL), 
+	CONSTRAINT ck_composition_section_fhir_empty_reason_coding CHECK ((empty_reason_code IS NULL) = (empty_reason_system IS NULL)), 
+	CONSTRAINT ck_composition_section_fhir_empty_reason_display CHECK (empty_reason_display IS NULL OR empty_reason_code IS NOT NULL), 
+	CONSTRAINT uq_composition_section_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT ck_composition_section_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_composition_section_composition_id ON clinical.composition_section (composition_id);
+
+CREATE INDEX ix_composition_section_tenant_id ON clinical.composition_section (tenant_id);
+
+CREATE TABLE clinical.appointment_reason (
+	appointment_id UUID NOT NULL, 
+	reason_code_system VARCHAR(300), 
+	reason_code_code VARCHAR(64), 
+	reason_code_display VARCHAR(500), 
+	reason_code_text VARCHAR(1000), 
+	condition_id UUID, 
+	procedure_id UUID, 
+	observation_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_appointment_reason PRIMARY KEY (id), 
+	CONSTRAINT fk_appointment_reason_appointment_id_appointment FOREIGN KEY(appointment_id) REFERENCES clinical.appointment (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_appointment_reason_reason_code_system_code_system FOREIGN KEY(reason_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_appointment_reason_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_appointment_reason_procedure_id_procedure FOREIGN KEY(procedure_id) REFERENCES clinical.procedure (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_appointment_reason_observation_id_observation FOREIGN KEY(observation_id) REFERENCES clinical.observation (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_appointment_reason_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_appointment_reason_fhir_reason_code_coding CHECK ((reason_code_code IS NULL) = (reason_code_system IS NULL)), 
+	CONSTRAINT ck_appointment_reason_fhir_reason_code_display CHECK (reason_code_display IS NULL OR reason_code_code IS NOT NULL), 
+	CONSTRAINT ck_appointment_reason_fhir_reason_reference_arc CHECK (num_nonnulls(condition_id, procedure_id, observation_id) <= 1), 
+	CONSTRAINT ck_appointment_reason_fhir_reason_x CHECK (((reason_code_code IS NOT NULL OR reason_code_text IS NOT NULL))::int + ((condition_id IS NOT NULL OR procedure_id IS NOT NULL OR observation_id IS NOT NULL))::int = 1)
+);
+
+CREATE INDEX ix_appointment_reason_appointment_id ON clinical.appointment_reason (appointment_id);
+
+CREATE INDEX ix_appointment_reason_tenant_id ON clinical.appointment_reason (tenant_id);
+
+CREATE TABLE clinical.encounter_reason (
+	encounter_id UUID NOT NULL, 
+	reason_code_system VARCHAR(300), 
+	reason_code_code VARCHAR(64), 
+	reason_code_display VARCHAR(500), 
+	reason_code_text VARCHAR(1000), 
+	condition_id UUID, 
+	procedure_id UUID, 
+	observation_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_encounter_reason PRIMARY KEY (id), 
+	CONSTRAINT fk_encounter_reason_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_encounter_reason_reason_code_system_code_system FOREIGN KEY(reason_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_encounter_reason_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_encounter_reason_procedure_id_procedure FOREIGN KEY(procedure_id) REFERENCES clinical.procedure (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_encounter_reason_observation_id_observation FOREIGN KEY(observation_id) REFERENCES clinical.observation (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_encounter_reason_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_encounter_reason_fhir_reason_code_coding CHECK ((reason_code_code IS NULL) = (reason_code_system IS NULL)), 
+	CONSTRAINT ck_encounter_reason_fhir_reason_code_display CHECK (reason_code_display IS NULL OR reason_code_code IS NOT NULL), 
+	CONSTRAINT ck_encounter_reason_fhir_reason_reference_arc CHECK (num_nonnulls(condition_id, procedure_id, observation_id) <= 1), 
+	CONSTRAINT ck_encounter_reason_fhir_reason_x CHECK (((reason_code_code IS NOT NULL OR reason_code_text IS NOT NULL))::int + ((condition_id IS NOT NULL OR procedure_id IS NOT NULL OR observation_id IS NOT NULL))::int = 1)
+);
+
+CREATE INDEX ix_encounter_reason_encounter_id ON clinical.encounter_reason (encounter_id);
+
+CREATE INDEX ix_encounter_reason_tenant_id ON clinical.encounter_reason (tenant_id);
+
+CREATE TABLE clinical.encounter_diagnosis (
+	encounter_id UUID NOT NULL, 
+	condition_id UUID NOT NULL, 
+	use_system VARCHAR(300), 
+	use_code VARCHAR(64), 
+	use_display VARCHAR(500), 
+	use_text VARCHAR(1000), 
+	rank INTEGER NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_encounter_diagnosis PRIMARY KEY (id), 
+	CONSTRAINT uq_encounter_diagnosis_encounter_id_condition_id UNIQUE (encounter_id, condition_id), 
+	CONSTRAINT uq_encounter_diagnosis_encounter_id_rank UNIQUE (encounter_id, rank), 
+	CONSTRAINT ck_encounter_diagnosis_rank_range CHECK (rank BETWEEN 1 AND 12), 
+	CONSTRAINT fk_encounter_diagnosis_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_encounter_diagnosis_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_encounter_diagnosis_use_system_code_system FOREIGN KEY(use_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_encounter_diagnosis_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_encounter_diagnosis_fhir_use_coding CHECK ((use_code IS NULL) = (use_system IS NULL)), 
+	CONSTRAINT ck_encounter_diagnosis_fhir_use_display CHECK (use_display IS NULL OR use_code IS NOT NULL)
+);
+
+CREATE INDEX ix_encounter_diagnosis_encounter_id ON clinical.encounter_diagnosis (encounter_id);
+
+CREATE INDEX ix_encounter_diagnosis_tenant_id ON clinical.encounter_diagnosis (tenant_id);
+
+CREATE TABLE clinical.medication_request_reason (
+	medication_request_id UUID NOT NULL, 
+	reason_code_system VARCHAR(300), 
+	reason_code_code VARCHAR(64), 
+	reason_code_display VARCHAR(500), 
+	reason_code_text VARCHAR(1000), 
+	condition_id UUID, 
+	observation_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_medication_request_reason PRIMARY KEY (id), 
+	CONSTRAINT fk_medication_request_reason_medication_request_id_medi_dd01 FOREIGN KEY(medication_request_id) REFERENCES clinical.medication_request (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_medication_request_reason_reason_code_system_code_system FOREIGN KEY(reason_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_medication_request_reason_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_request_reason_observation_id_observation FOREIGN KEY(observation_id) REFERENCES clinical.observation (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_request_reason_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_medication_request_reason_fhir_reason_code_coding CHECK ((reason_code_code IS NULL) = (reason_code_system IS NULL)), 
+	CONSTRAINT ck_medication_request_reason_fhir_reason_code_display CHECK (reason_code_display IS NULL OR reason_code_code IS NOT NULL), 
+	CONSTRAINT ck_medication_request_reason_fhir_reason_reference_arc CHECK (num_nonnulls(condition_id, observation_id) <= 1), 
+	CONSTRAINT ck_medication_request_reason_fhir_reason_x CHECK (((reason_code_code IS NOT NULL OR reason_code_text IS NOT NULL))::int + ((condition_id IS NOT NULL OR observation_id IS NOT NULL))::int = 1)
+);
+
+CREATE INDEX ix_medication_request_reason_medication_request_id ON clinical.medication_request_reason (medication_request_id);
+
+CREATE INDEX ix_medication_request_reason_tenant_id ON clinical.medication_request_reason (tenant_id);
+
+CREATE TABLE clinical.medication_statement (
+	status VARCHAR(40) NOT NULL, 
+	status_reason_system VARCHAR(300), 
+	status_reason_code VARCHAR(64), 
+	status_reason_display VARCHAR(500), 
+	status_reason_text VARCHAR(1000), 
+	category_system VARCHAR(300), 
+	category_code VARCHAR(64), 
+	category_display VARCHAR(500), 
+	category_text VARCHAR(1000), 
+	medication_codeable_concept_system VARCHAR(300), 
+	medication_codeable_concept_code VARCHAR(64), 
+	medication_codeable_concept_display VARCHAR(500), 
+	medication_codeable_concept_text VARCHAR(1000), 
+	medication_medication_id UUID, 
+	subject_patient_id UUID NOT NULL, 
+	context_encounter_id UUID, 
+	based_on_medication_request_id UUID, 
+	effective_date_time TIMESTAMP WITH TIME ZONE, 
+	effective_period_start TIMESTAMP WITH TIME ZONE, 
+	effective_period_end TIMESTAMP WITH TIME ZONE, 
+	date_asserted TIMESTAMP WITH TIME ZONE, 
+	information_source_patient_id UUID, 
+	information_source_practitioner_id UUID, 
+	information_source_related_person_id UUID, 
+	information_source_organization_id UUID, 
+	ext_last_reconciled_at TIMESTAMP WITH TIME ZONE, 
+	ext_last_reconciled_by_user_id UUID, 
+	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
+	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	meta_txid BIGINT, 
+	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
+	extension JSONB DEFAULT '[]' NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_medication_statement PRIMARY KEY (id), 
+	CONSTRAINT ck_medication_statement_medication_code_binding CHECK (medication_codeable_concept_system IS NULL OR medication_codeable_concept_system IN ('http://www.nlm.nih.gov/research/umls/rxnorm', 'http://hl7.org/fhir/sid/ndc')), 
+	CONSTRAINT ck_medication_statement_stopped_has_end_or_reason CHECK (status NOT IN ('stopped', 'completed') OR effective_period_end IS NOT NULL OR effective_date_time IS NOT NULL OR status_reason_text IS NOT NULL OR status_reason_code IS NOT NULL), 
+	CONSTRAINT ck_medication_statement_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
+	CONSTRAINT ck_medication_statement_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
+	CONSTRAINT fk_medication_statement_status_reason_system_code_system FOREIGN KEY(status_reason_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_medication_statement_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_medication_statement_medication_codeable_concept_sys_10d7 FOREIGN KEY(medication_codeable_concept_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_medication_statement_medication_medication_id_medication FOREIGN KEY(medication_medication_id) REFERENCES clinical.medication (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_statement_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_statement_context_encounter_id_encounter FOREIGN KEY(context_encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_statement_based_on_medication_request_id__7fab FOREIGN KEY(based_on_medication_request_id) REFERENCES clinical.medication_request (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_statement_information_source_patient_id_patient FOREIGN KEY(information_source_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_statement_information_source_practitioner_ef25 FOREIGN KEY(information_source_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_statement_information_source_related_pers_1baa FOREIGN KEY(information_source_related_person_id) REFERENCES clinical.related_person (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_statement_information_source_organization_7532 FOREIGN KEY(information_source_organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_statement_ext_last_reconciled_by_user_id_app_user FOREIGN KEY(ext_last_reconciled_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_medication_statement_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_statement_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_medication_statement_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_medication_statement_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_medication_statement_status_codes CHECK (status IN ('active', 'completed', 'entered-in-error', 'intended', 'stopped', 'on-hold', 'unknown', 'not-taken')), 
+	CONSTRAINT ck_medication_statement_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT ck_medication_statement_fhir_status_reason_coding CHECK ((status_reason_code IS NULL) = (status_reason_system IS NULL)), 
+	CONSTRAINT ck_medication_statement_fhir_status_reason_display CHECK (status_reason_display IS NULL OR status_reason_code IS NOT NULL), 
+	CONSTRAINT ck_medication_statement_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
+	CONSTRAINT ck_medication_statement_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
+	CONSTRAINT ck_medication_statement_fhir_medication_codeable_concept_coding CHECK ((medication_codeable_concept_code IS NULL) = (medication_codeable_concept_system IS NULL)), 
+	CONSTRAINT ck_medication_statement_fhir_medication_codeable_conce_ebef88ae CHECK (medication_codeable_concept_display IS NULL OR medication_codeable_concept_code IS NOT NULL), 
+	CONSTRAINT ck_medication_statement_fhir_effective_period_per_1 CHECK (effective_period_end IS NULL OR effective_period_start IS NULL OR effective_period_start <= effective_period_end), 
+	CONSTRAINT ck_medication_statement_fhir_information_source_arc CHECK (num_nonnulls(information_source_patient_id, information_source_practitioner_id, information_source_related_person_id, information_source_organization_id) <= 1), 
+	CONSTRAINT ck_medication_statement_fhir_medication_x CHECK (((medication_codeable_concept_code IS NOT NULL OR medication_codeable_concept_text IS NOT NULL))::int + ((medication_medication_id IS NOT NULL))::int = 1), 
+	CONSTRAINT ck_medication_statement_fhir_effective_x CHECK (((effective_date_time IS NOT NULL))::int + ((effective_period_start IS NOT NULL OR effective_period_end IS NOT NULL))::int <= 1), 
+	CONSTRAINT uq_medication_statement_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT ck_medication_statement_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_medication_statement_patient_status ON clinical.medication_statement (subject_patient_id, status);
+
+CREATE INDEX ix_medication_statement_tenant_id ON clinical.medication_statement (tenant_id);
+
+CREATE TABLE clinical.medication_dispense (
+	status VARCHAR(40) NOT NULL, 
+	medication_codeable_concept_system VARCHAR(300), 
+	medication_codeable_concept_code VARCHAR(64), 
+	medication_codeable_concept_display VARCHAR(500), 
+	medication_codeable_concept_text VARCHAR(1000), 
+	medication_medication_id UUID, 
+	subject_patient_id UUID NOT NULL, 
+	context_encounter_id UUID, 
+	authorizing_prescription_id UUID, 
+	quantity_value NUMERIC(18, 6), 
+	quantity_unit VARCHAR(60), 
+	quantity_system VARCHAR(300), 
+	quantity_code VARCHAR(60), 
+	days_supply_value NUMERIC(18, 6), 
+	days_supply_unit VARCHAR(60), 
+	days_supply_system VARCHAR(300), 
+	days_supply_code VARCHAR(60), 
+	when_prepared TIMESTAMP WITH TIME ZONE, 
+	when_handed_over TIMESTAMP WITH TIME ZONE, 
+	ext_pharmacy_id UUID, 
+	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
+	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	meta_txid BIGINT, 
+	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
+	extension JSONB DEFAULT '[]' NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_medication_dispense PRIMARY KEY (id), 
+	CONSTRAINT ck_medication_dispense_fhir_mdd_1 CHECK (when_handed_over IS NULL OR when_prepared IS NULL OR when_handed_over >= when_prepared), 
+	CONSTRAINT ck_medication_dispense_medication_code_binding CHECK (medication_codeable_concept_system IS NULL OR medication_codeable_concept_system IN ('http://www.nlm.nih.gov/research/umls/rxnorm', 'http://hl7.org/fhir/sid/ndc')), 
+	CONSTRAINT ck_medication_dispense_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
+	CONSTRAINT ck_medication_dispense_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
+	CONSTRAINT fk_medication_dispense_medication_codeable_concept_syst_773d FOREIGN KEY(medication_codeable_concept_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_medication_dispense_medication_medication_id_medication FOREIGN KEY(medication_medication_id) REFERENCES clinical.medication (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_dispense_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_dispense_context_encounter_id_encounter FOREIGN KEY(context_encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_dispense_authorizing_prescription_id_medi_1313 FOREIGN KEY(authorizing_prescription_id) REFERENCES clinical.medication_request (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_dispense_ext_pharmacy_id_pharmacy FOREIGN KEY(ext_pharmacy_id) REFERENCES admin.pharmacy (id), 
+	CONSTRAINT fk_medication_dispense_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_medication_dispense_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_medication_dispense_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_medication_dispense_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_medication_dispense_status_codes CHECK (status IN ('preparation', 'in-progress', 'cancelled', 'on-hold', 'completed', 'entered-in-error', 'stopped', 'declined', 'unknown')), 
+	CONSTRAINT ck_medication_dispense_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT ck_medication_dispense_fhir_medication_codeable_concept_coding CHECK ((medication_codeable_concept_code IS NULL) = (medication_codeable_concept_system IS NULL)), 
+	CONSTRAINT ck_medication_dispense_fhir_medication_codeable_concept_display CHECK (medication_codeable_concept_display IS NULL OR medication_codeable_concept_code IS NOT NULL), 
+	CONSTRAINT ck_medication_dispense_fhir_quantity_qty_3 CHECK (quantity_code IS NULL OR quantity_system IS NOT NULL), 
+	CONSTRAINT ck_medication_dispense_fhir_days_supply_qty_3 CHECK (days_supply_code IS NULL OR days_supply_system IS NOT NULL), 
+	CONSTRAINT ck_medication_dispense_fhir_medication_x CHECK (((medication_codeable_concept_code IS NOT NULL OR medication_codeable_concept_text IS NOT NULL))::int + ((medication_medication_id IS NOT NULL))::int = 1), 
+	CONSTRAINT uq_medication_dispense_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT ck_medication_dispense_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_medication_dispense_patient_time ON clinical.medication_dispense (subject_patient_id, when_handed_over);
+
+CREATE INDEX ix_medication_dispense_tenant_id ON clinical.medication_dispense (tenant_id);
+
+CREATE TABLE clinical.service_request_reason (
+	service_request_id UUID NOT NULL, 
+	rank SMALLINT NOT NULL, 
+	reason_code_system VARCHAR(300), 
+	reason_code_code VARCHAR(64), 
+	reason_code_display VARCHAR(500), 
+	reason_code_text VARCHAR(1000), 
+	condition_id UUID, 
+	observation_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_service_request_reason PRIMARY KEY (id), 
+	CONSTRAINT uq_service_request_reason_service_request_id_rank UNIQUE (service_request_id, rank), 
+	CONSTRAINT ck_service_request_reason_rank_range CHECK (rank BETWEEN 1 AND 12), 
+	CONSTRAINT fk_service_request_reason_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_service_request_reason_reason_code_system_code_system FOREIGN KEY(reason_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_service_request_reason_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_service_request_reason_observation_id_observation FOREIGN KEY(observation_id) REFERENCES clinical.observation (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_service_request_reason_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_service_request_reason_fhir_reason_code_coding CHECK ((reason_code_code IS NULL) = (reason_code_system IS NULL)), 
+	CONSTRAINT ck_service_request_reason_fhir_reason_code_display CHECK (reason_code_display IS NULL OR reason_code_code IS NOT NULL), 
+	CONSTRAINT ck_service_request_reason_fhir_reason_reference_arc CHECK (num_nonnulls(condition_id, observation_id) <= 1), 
+	CONSTRAINT ck_service_request_reason_fhir_reason_x CHECK (((reason_code_code IS NOT NULL OR reason_code_text IS NOT NULL))::int + ((condition_id IS NOT NULL OR observation_id IS NOT NULL))::int = 1)
+);
+
+CREATE INDEX ix_service_request_reason_service_request_id ON clinical.service_request_reason (service_request_id);
+
+CREATE INDEX ix_service_request_reason_tenant_id ON clinical.service_request_reason (tenant_id);
+
+CREATE TABLE clinical.diagnostic_report_category (
+	diagnostic_report_id UUID NOT NULL, 
+	category_system VARCHAR(300), 
+	category_code VARCHAR(64), 
+	category_display VARCHAR(500), 
+	category_text VARCHAR(1000), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_diagnostic_report_category PRIMARY KEY (id), 
+	CONSTRAINT uq_diagnostic_report_category_diagnostic_report_id_cate_d2b7 UNIQUE (diagnostic_report_id, category_system, category_code), 
+	CONSTRAINT fk_diagnostic_report_category_diagnostic_report_id_diag_edab FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_diagnostic_report_category_category_system_code_system FOREIGN KEY(category_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_diagnostic_report_category_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_diagnostic_report_category_fhir_category_coding CHECK ((category_code IS NULL) = (category_system IS NULL)), 
+	CONSTRAINT ck_diagnostic_report_category_fhir_category_display CHECK (category_display IS NULL OR category_code IS NOT NULL), 
+	CONSTRAINT ck_diagnostic_report_category_fhir_category_required CHECK ((category_code IS NOT NULL OR category_text IS NOT NULL))
+);
+
+CREATE INDEX ix_diagnostic_report_category_diagnostic_report_id ON clinical.diagnostic_report_category (diagnostic_report_id);
+
+CREATE INDEX ix_diagnostic_report_category_tenant_id ON clinical.diagnostic_report_category (tenant_id);
+
+CREATE TABLE clinical.diagnostic_report_coding (
+	diagnostic_report_id UUID NOT NULL, 
+	system VARCHAR(300) NOT NULL, 
+	code VARCHAR(64) NOT NULL, 
+	display VARCHAR(500), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_diagnostic_report_coding PRIMARY KEY (id), 
+	CONSTRAINT uq_diagnostic_report_coding_diagnostic_report_id_system_code UNIQUE (diagnostic_report_id, system, code), 
+	CONSTRAINT fk_diagnostic_report_coding_diagnostic_report_id_diagno_7e33 FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_diagnostic_report_coding_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_diagnostic_report_coding_diagnostic_report_id ON clinical.diagnostic_report_coding (diagnostic_report_id);
+
+CREATE INDEX ix_diagnostic_report_coding_tenant_id ON clinical.diagnostic_report_coding (tenant_id);
+
+CREATE TABLE clinical.diagnostic_report_based_on (
+	diagnostic_report_id UUID NOT NULL, 
+	service_request_id UUID NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_diagnostic_report_based_on PRIMARY KEY (id), 
+	CONSTRAINT uq_diagnostic_report_based_on_diagnostic_report_id_serv_1455 UNIQUE (diagnostic_report_id, service_request_id), 
+	CONSTRAINT fk_diagnostic_report_based_on_diagnostic_report_id_diag_a80c FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_diagnostic_report_based_on_service_request_id_servic_4591 FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_diagnostic_report_based_on_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_diagnostic_report_based_on_diagnostic_report_id ON clinical.diagnostic_report_based_on (diagnostic_report_id);
+
+CREATE INDEX ix_diagnostic_report_based_on_sr ON clinical.diagnostic_report_based_on (service_request_id);
+
+CREATE INDEX ix_diagnostic_report_based_on_tenant_id ON clinical.diagnostic_report_based_on (tenant_id);
+
+CREATE TABLE clinical.diagnostic_report_performer (
+	diagnostic_report_id UUID NOT NULL, 
+	organization_id UUID, 
+	practitioner_id UUID, 
+	practitioner_role_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_diagnostic_report_performer PRIMARY KEY (id), 
+	CONSTRAINT fk_diagnostic_report_performer_diagnostic_report_id_dia_cf80 FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_diagnostic_report_performer_organization_id_organization FOREIGN KEY(organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_diagnostic_report_performer_practitioner_id_practitioner FOREIGN KEY(practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_diagnostic_report_performer_practitioner_role_id_pra_d3d7 FOREIGN KEY(practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_diagnostic_report_performer_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_diagnostic_report_performer_fhir_performer_arc CHECK (num_nonnulls(organization_id, practitioner_id, practitioner_role_id) = 1)
+);
+
+CREATE INDEX ix_diagnostic_report_performer_diagnostic_report_id ON clinical.diagnostic_report_performer (diagnostic_report_id);
+
+CREATE INDEX ix_diagnostic_report_performer_tenant_id ON clinical.diagnostic_report_performer (tenant_id);
+
+CREATE TABLE clinical.diagnostic_report_specimen (
+	diagnostic_report_id UUID NOT NULL, 
+	specimen_id UUID NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_diagnostic_report_specimen PRIMARY KEY (id), 
+	CONSTRAINT uq_diagnostic_report_specimen_diagnostic_report_id_specimen_id UNIQUE (diagnostic_report_id, specimen_id), 
+	CONSTRAINT fk_diagnostic_report_specimen_diagnostic_report_id_diag_9fc9 FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_diagnostic_report_specimen_specimen_id_specimen FOREIGN KEY(specimen_id) REFERENCES clinical.specimen (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_diagnostic_report_specimen_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_diagnostic_report_specimen_diagnostic_report_id ON clinical.diagnostic_report_specimen (diagnostic_report_id);
+
+CREATE INDEX ix_diagnostic_report_specimen_tenant_id ON clinical.diagnostic_report_specimen (tenant_id);
+
+CREATE TABLE clinical.diagnostic_report_result (
+	diagnostic_report_id UUID NOT NULL, 
+	observation_id UUID NOT NULL, 
+	sequence SMALLINT NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_diagnostic_report_result PRIMARY KEY (id), 
+	CONSTRAINT uq_diagnostic_report_result_diagnostic_report_id_observation_id UNIQUE (diagnostic_report_id, observation_id), 
+	CONSTRAINT fk_diagnostic_report_result_diagnostic_report_id_diagno_e4e0 FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_diagnostic_report_result_observation_id_observation FOREIGN KEY(observation_id) REFERENCES clinical.observation (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_diagnostic_report_result_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_diagnostic_report_result_diagnostic_report_id ON clinical.diagnostic_report_result (diagnostic_report_id);
+
+CREATE INDEX ix_diagnostic_report_result_obs ON clinical.diagnostic_report_result (observation_id);
+
+CREATE INDEX ix_diagnostic_report_result_tenant_id ON clinical.diagnostic_report_result (tenant_id);
+
+CREATE TABLE clinical.diagnostic_report_presented_form (
+	diagnostic_report_id UUID NOT NULL, 
+	content_type VARCHAR(100), 
+	binary_object_id UUID NOT NULL, 
+	title VARCHAR(300), 
+	creation TIMESTAMP WITH TIME ZONE, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_diagnostic_report_presented_form PRIMARY KEY (id), 
+	CONSTRAINT fk_diagnostic_report_presented_form_diagnostic_report_i_793a FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_diagnostic_report_presented_form_binary_object_id_bi_d779 FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_diagnostic_report_presented_form_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_diagnostic_report_presented_form_fhir_value_required CHECK ((binary_object_id IS NOT NULL))
+);
+
+CREATE INDEX ix_diagnostic_report_presented_form_diagnostic_report_id ON clinical.diagnostic_report_presented_form (diagnostic_report_id);
+
+CREATE INDEX ix_diagnostic_report_presented_form_tenant_id ON clinical.diagnostic_report_presented_form (tenant_id);
+
+CREATE TABLE clinical.imaging_study (
+	status VARCHAR(40) NOT NULL, 
+	subject_patient_id UUID NOT NULL, 
+	started TIMESTAMP WITH TIME ZONE, 
+	number_of_series INTEGER, 
+	number_of_instances INTEGER, 
+	description VARCHAR(200), 
+	facility_id UUID NOT NULL, 
+	store_study_instance_uid VARCHAR(64) NOT NULL, 
+	original_study_instance_uid VARCHAR(64) NOT NULL, 
+	modalities VARCHAR(16)[] DEFAULT '{}' NOT NULL, 
+	diagnostic_report_id UUID, 
+	imported_by_user_id UUID, 
+	imported_at TIMESTAMP WITH TIME ZONE, 
+	mismatch_reason VARCHAR(500), 
+	attribution JSONB, 
+	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
+	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	meta_txid BIGINT, 
+	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
+	extension JSONB DEFAULT '[]' NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_imaging_study PRIMARY KEY (id), 
+	CONSTRAINT ck_imaging_study_store_uid_format CHECK (store_study_instance_uid ~ '^[0-9]+(\.[0-9]+)*$' AND length(store_study_instance_uid) <= 64), 
+	CONSTRAINT ck_imaging_study_original_uid_format CHECK (original_study_instance_uid ~ '^[0-9]+(\.[0-9]+)*$' AND length(original_study_instance_uid) <= 64), 
+	CONSTRAINT ck_imaging_study_modalities_upper CHECK (array_position(modalities, NULL) IS NULL AND array_to_string(modalities, ',') ~ '^[A-Z0-9]*(,[A-Z0-9]+)*$'), 
+	CONSTRAINT ck_imaging_study_series_count_not_negative CHECK (number_of_series IS NULL OR number_of_series >= 0), 
+	CONSTRAINT ck_imaging_study_instance_count_not_negative CHECK (number_of_instances IS NULL OR number_of_instances >= 0), 
+	CONSTRAINT ck_imaging_study_mismatch_reason_given CHECK (mismatch_reason IS NULL OR btrim(mismatch_reason) <> ''), 
+	CONSTRAINT ck_imaging_study_attribution_is_object CHECK (attribution IS NULL OR jsonb_typeof(attribution) = 'object'), 
+	CONSTRAINT uq_imaging_study_store_uid UNIQUE (store_study_instance_uid), 
+	CONSTRAINT ck_imaging_study_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
+	CONSTRAINT ck_imaging_study_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
+	CONSTRAINT fk_imaging_study_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_imaging_study_facility_id_facility FOREIGN KEY(facility_id) REFERENCES admin.facility (id), 
+	CONSTRAINT fk_imaging_study_diagnostic_report_id_diagnostic_report FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id), 
+	CONSTRAINT fk_imaging_study_imported_by_user_id_app_user FOREIGN KEY(imported_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_imaging_study_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_imaging_study_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_imaging_study_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_imaging_study_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_imaging_study_status_codes CHECK (status IN ('registered', 'available', 'cancelled', 'entered-in-error', 'unknown')), 
+	CONSTRAINT ck_imaging_study_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT uq_imaging_study_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT uq_imaging_study_subject_patient_id_id UNIQUE (subject_patient_id, id), 
+	CONSTRAINT ck_imaging_study_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_imaging_study_patient_started ON clinical.imaging_study (subject_patient_id, started);
+
+CREATE INDEX ix_imaging_study_tenant_id ON clinical.imaging_study (tenant_id);
+
+CREATE UNIQUE INDEX uq_imaging_study_live_original_uid ON clinical.imaging_study (tenant_id, original_study_instance_uid) WHERE status <> 'entered-in-error';
+
+CREATE TABLE admin.imaging_analysis (
+	imaging_study_id UUID NOT NULL, 
+	patient_id UUID NOT NULL, 
+	kind VARCHAR(40) NOT NULL, 
+	status VARCHAR(40) DEFAULT 'queued' NOT NULL, 
+	precomputed BOOLEAN DEFAULT false NOT NULL, 
+	requested_by_user_id UUID NOT NULL, 
+	operation_id UUID NOT NULL, 
+	completed_at TIMESTAMP WITH TIME ZONE, 
+	model_name VARCHAR(120), 
+	model_version VARCHAR(40), 
+	model_license VARCHAR(60), 
+	runtime_seconds INTEGER, 
+	bleed_volume_ml NUMERIC(7, 2), 
+	core_volume_ml NUMERIC(7, 2), 
+	at_risk_volume_ml NUMERIC(7, 2), 
+	overlay_series_uid VARCHAR(64), 
+	failure_reason VARCHAR(200), 
+	acknowledged_at TIMESTAMP WITH TIME ZONE, 
+	acknowledged_by_user_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_imaging_analysis PRIMARY KEY (id), 
+	CONSTRAINT ck_imaging_analysis_succeeded_has_model CHECK ((status = 'succeeded') = (model_name IS NOT NULL AND model_version IS NOT NULL AND model_license IS NOT NULL)), 
+	CONSTRAINT ck_imaging_analysis_completed_when_final CHECK ((status IN ('succeeded', 'failed')) = (completed_at IS NOT NULL)), 
+	CONSTRAINT ck_imaging_analysis_failed_has_reason CHECK ((status = 'failed') = (failure_reason IS NOT NULL)), 
+	CONSTRAINT ck_imaging_analysis_findings_by_kind CHECK (CASE WHEN status <> 'succeeded' THEN num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, overlay_series_uid) = 0 WHEN kind = 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND bleed_volume_ml IS NULL END), 
+	CONSTRAINT ck_imaging_analysis_volumes CHECK (bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 AND at_risk_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_runtime CHECK (runtime_seconds BETWEEN 0 AND 86400), 
+	CONSTRAINT ck_imaging_analysis_acknowledged_with_who CHECK ((acknowledged_at IS NULL) = (acknowledged_by_user_id IS NULL)), 
+	CONSTRAINT ck_imaging_analysis_acknowledged_result_only CHECK (acknowledged_at IS NULL OR status = 'succeeded'), 
+	CONSTRAINT ck_imaging_analysis_failure_reason_given CHECK (failure_reason IS NULL OR btrim(failure_reason) <> ''), 
+	CONSTRAINT fk_imaging_analysis_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id), 
+	CONSTRAINT fk_imaging_analysis_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_imaging_analysis_requested_by_user_id_app_user FOREIGN KEY(requested_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_imaging_analysis_acknowledged_by_user_id_app_user FOREIGN KEY(acknowledged_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_imaging_analysis_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_imaging_analysis_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_imaging_analysis_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_imaging_analysis_kind_codes CHECK (kind IN ('bleed', 'perfusion')), 
+	CONSTRAINT ck_imaging_analysis_status_codes CHECK (status IN ('queued', 'running', 'succeeded', 'failed'))
+);
+
+CREATE INDEX ix_imaging_analysis_study ON admin.imaging_analysis (tenant_id, imaging_study_id, created_at);
+
+CREATE INDEX ix_imaging_analysis_tenant_id ON admin.imaging_analysis (tenant_id);
+
+CREATE TABLE admin.imaging_analysis_precomputed (
+	imaging_study_id UUID NOT NULL, 
+	patient_id UUID NOT NULL, 
+	kind VARCHAR(40) NOT NULL, 
+	model_name VARCHAR(120) NOT NULL, 
+	model_version VARCHAR(40) NOT NULL, 
+	model_license VARCHAR(60) NOT NULL, 
+	runtime_seconds INTEGER, 
+	bleed_volume_ml NUMERIC(7, 2), 
+	core_volume_ml NUMERIC(7, 2), 
+	at_risk_volume_ml NUMERIC(7, 2), 
+	overlay_series_uid VARCHAR(64), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_imaging_analysis_precomputed PRIMARY KEY (id), 
+	CONSTRAINT uq_imaging_analysis_precomputed_tenant_id_imaging_study_id_kind UNIQUE (tenant_id, imaging_study_id, kind), 
+	CONSTRAINT ck_imaging_analysis_precomputed_findings_by_kind CHECK (CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND bleed_volume_ml IS NULL END), 
+	CONSTRAINT ck_imaging_analysis_precomputed_volumes CHECK (bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 AND at_risk_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_precomputed_runtime CHECK (runtime_seconds BETWEEN 0 AND 86400), 
+	CONSTRAINT fk_imaging_analysis_precomputed_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id), 
+	CONSTRAINT fk_imaging_analysis_precomputed_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_imaging_analysis_precomputed_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_imaging_analysis_precomputed_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_imaging_analysis_precomputed_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_imaging_analysis_precomputed_kind_codes CHECK (kind IN ('bleed', 'perfusion'))
+);
+
+CREATE INDEX ix_imaging_analysis_precomputed_tenant_id ON admin.imaging_analysis_precomputed (tenant_id);
+
+CREATE TABLE admin.ai_suggestion_evidence (
+	ai_suggestion_id UUID NOT NULL, 
+	sequence SMALLINT NOT NULL, 
+	resource_type VARCHAR(64) NOT NULL, 
+	resource_id UUID NOT NULL, 
+	excerpt VARCHAR(1000), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_ai_suggestion_evidence PRIMARY KEY (id), 
+	CONSTRAINT uq_ai_suggestion_evidence_ai_suggestion_id_sequence UNIQUE (ai_suggestion_id, sequence), 
+	CONSTRAINT ck_ai_suggestion_evidence_resource_type_format CHECK (resource_type ~ '^[A-Z][A-Za-z]{2,63}$'), 
+	CONSTRAINT fk_ai_suggestion_evidence_ai_suggestion_id_ai_suggestion FOREIGN KEY(ai_suggestion_id) REFERENCES admin.ai_suggestion (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_ai_suggestion_evidence_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_ai_suggestion_evidence_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_ai_suggestion_evidence_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_ai_suggestion_evidence_tenant_id ON admin.ai_suggestion_evidence (tenant_id);
+
+CREATE TABLE admin.ai_suggestion_unknown (
+	ai_suggestion_id UUID NOT NULL, 
+	description VARCHAR(500) NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_ai_suggestion_unknown PRIMARY KEY (id), 
+	CONSTRAINT fk_ai_suggestion_unknown_ai_suggestion_id_ai_suggestion FOREIGN KEY(ai_suggestion_id) REFERENCES admin.ai_suggestion (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_ai_suggestion_unknown_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_ai_suggestion_unknown_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_ai_suggestion_unknown_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_ai_suggestion_unknown_ai_suggestion_id ON admin.ai_suggestion_unknown (ai_suggestion_id);
+
+CREATE INDEX ix_ai_suggestion_unknown_tenant_id ON admin.ai_suggestion_unknown (tenant_id);
+
+CREATE TABLE admin.unmatched_result_candidate (
+	unmatched_result_id UUID NOT NULL, 
+	patient_id UUID NOT NULL, 
+	score NUMERIC(5, 4) NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_unmatched_result_candidate PRIMARY KEY (id), 
+	CONSTRAINT uq_unmatched_result_candidate_unmatched_result_id_patient_id UNIQUE (unmatched_result_id, patient_id), 
+	CONSTRAINT ck_unmatched_result_candidate_score_range CHECK (score BETWEEN 0 AND 1), 
+	CONSTRAINT fk_unmatched_result_candidate_unmatched_result_id_unmat_b13e FOREIGN KEY(unmatched_result_id) REFERENCES admin.unmatched_result (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_unmatched_result_candidate_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_unmatched_result_candidate_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_unmatched_result_candidate_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_unmatched_result_candidate_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_unmatched_result_candidate_tenant_id ON admin.unmatched_result_candidate (tenant_id);
+
+CREATE TABLE admin.work_item (
+	item_type VARCHAR(40) NOT NULL, 
+	status VARCHAR(40) DEFAULT 'open' NOT NULL, 
+	priority SMALLINT NOT NULL, 
+	title VARCHAR(200) NOT NULL, 
+	body TEXT, 
+	assigned_user_id UUID, 
+	assigned_role_id UUID, 
+	facility_id UUID, 
+	due_at TIMESTAMP WITH TIME ZONE, 
+	escalation_level SMALLINT NOT NULL, 
+	escalated_at TIMESTAMP WITH TIME ZONE, 
+	completed_at TIMESTAMP WITH TIME ZONE, 
+	completed_by_user_id UUID, 
+	patient_id UUID, 
+	encounter_id UUID, 
+	diagnostic_report_id UUID, 
+	composition_id UUID, 
+	document_reference_id UUID, 
+	medication_request_id UUID, 
+	service_request_id UUID, 
+	appointment_id UUID, 
+	unmatched_result_id UUID, 
+	claim_id UUID, 
+	fax_transmission_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_work_item PRIMARY KEY (id), 
+	CONSTRAINT ck_work_item_priority CHECK (priority BETWEEN 1 AND 5), 
+	CONSTRAINT ck_work_item_escalation_level CHECK (escalation_level >= 0), 
+	CONSTRAINT ck_work_item_one_subject CHECK (num_nonnulls(diagnostic_report_id, composition_id, document_reference_id, medication_request_id, service_request_id, appointment_id, unmatched_result_id, claim_id, fax_transmission_id) <= 1), 
+	CONSTRAINT ck_work_item_completed_has_time CHECK ((status = 'completed') = (completed_at IS NOT NULL)), 
+	CONSTRAINT ck_work_item_one_assignee CHECK (num_nonnulls(assigned_user_id, assigned_role_id) <= 1), 
+	CONSTRAINT ck_work_item_patient_message CHECK (item_type <> 'patient-message' OR (patient_id IS NOT NULL AND body IS NULL AND char_length(title) >= 3 AND title ~ '[^[:space:]]' AND encounter_id IS NULL AND num_nonnulls(diagnostic_report_id, composition_id, document_reference_id, medication_request_id, service_request_id, appointment_id, unmatched_result_id, claim_id, fax_transmission_id) = 0)), 
+	CONSTRAINT fk_work_item_assigned_user_id_app_user FOREIGN KEY(assigned_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_work_item_assigned_role_id_role FOREIGN KEY(assigned_role_id) REFERENCES admin.role (id), 
+	CONSTRAINT fk_work_item_facility_id_facility FOREIGN KEY(facility_id) REFERENCES admin.facility (id), 
+	CONSTRAINT fk_work_item_completed_by_user_id_app_user FOREIGN KEY(completed_by_user_id) REFERENCES admin.app_user (id), 
+	CONSTRAINT fk_work_item_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_work_item_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
+	CONSTRAINT fk_work_item_diagnostic_report_id_diagnostic_report FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id), 
+	CONSTRAINT fk_work_item_composition_id_composition FOREIGN KEY(composition_id) REFERENCES clinical.composition (id), 
+	CONSTRAINT fk_work_item_document_reference_id_document_reference FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id), 
+	CONSTRAINT fk_work_item_medication_request_id_medication_request FOREIGN KEY(medication_request_id) REFERENCES clinical.medication_request (id), 
+	CONSTRAINT fk_work_item_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
+	CONSTRAINT fk_work_item_appointment_id_appointment FOREIGN KEY(appointment_id) REFERENCES clinical.appointment (id), 
+	CONSTRAINT fk_work_item_unmatched_result_id_unmatched_result FOREIGN KEY(unmatched_result_id) REFERENCES admin.unmatched_result (id), 
+	CONSTRAINT fk_work_item_claim_id_claim FOREIGN KEY(claim_id) REFERENCES admin.claim (id), 
+	CONSTRAINT fk_work_item_fax_transmission_id_fax_transmission FOREIGN KEY(fax_transmission_id) REFERENCES admin.fax_transmission (id), 
+	CONSTRAINT fk_work_item_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_work_item_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_work_item_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_work_item_item_type_codes CHECK (item_type IN ('result-review', 'refill-request', 'message', 'task', 'document-review', 'unsigned-note', 'cosign', 'fax-indexing', 'unmatched-result', 'eligibility', 'claim-rejection', 'rooming', 'patient-message', 'nurse-communication')), 
+	CONSTRAINT ck_work_item_status_codes CHECK (status IN ('open', 'in-progress', 'on-hold', 'completed', 'cancelled')), 
+	CONSTRAINT uq_work_item_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT uq_work_item_patient_id_id UNIQUE (patient_id, id)
+);
+
+CREATE INDEX ix_work_item_open ON admin.work_item (tenant_id, assigned_user_id, status, priority) WHERE status IN ('open', 'in-progress', 'on-hold');
+
+CREATE INDEX ix_work_item_patient_id ON admin.work_item (patient_id);
+
+CREATE INDEX ix_work_item_role_open ON admin.work_item (tenant_id, assigned_role_id, status) WHERE status IN ('open', 'in-progress', 'on-hold');
+
+CREATE INDEX ix_work_item_tenant_id ON admin.work_item (tenant_id);
+
+CREATE TABLE admin.charge_modifier (
+	charge_id UUID NOT NULL, 
+	position SMALLINT NOT NULL, 
+	modifier VARCHAR(2) NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_charge_modifier PRIMARY KEY (id), 
+	CONSTRAINT uq_charge_modifier_charge_id_position UNIQUE (charge_id, position), 
+	CONSTRAINT uq_charge_modifier_charge_id_modifier UNIQUE (charge_id, modifier), 
+	CONSTRAINT ck_charge_modifier_position CHECK (position BETWEEN 1 AND 4), 
+	CONSTRAINT ck_charge_modifier_modifier_format CHECK (modifier ~ '^[A-Z0-9]{2}$'), 
+	CONSTRAINT fk_charge_modifier_charge_id_charge FOREIGN KEY(charge_id) REFERENCES admin.charge (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_charge_modifier_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_charge_modifier_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_charge_modifier_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_charge_modifier_tenant_id ON admin.charge_modifier (tenant_id);
+
+CREATE TABLE admin.charge_diagnosis_pointer (
+	charge_id UUID NOT NULL, 
+	encounter_id UUID NOT NULL, 
+	position SMALLINT NOT NULL, 
+	diagnosis_rank SMALLINT NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_charge_diagnosis_pointer PRIMARY KEY (id), 
+	CONSTRAINT uq_charge_diagnosis_pointer_charge_id_position UNIQUE (charge_id, position), 
+	CONSTRAINT uq_charge_diagnosis_pointer_charge_id_diagnosis_rank UNIQUE (charge_id, diagnosis_rank), 
+	CONSTRAINT ck_charge_diagnosis_pointer_position CHECK (position BETWEEN 1 AND 4), 
+	CONSTRAINT fk_charge_dx_pointer_charge_encounter FOREIGN KEY(charge_id, encounter_id) REFERENCES admin.charge (id, encounter_id) ON DELETE CASCADE, 
+	CONSTRAINT fk_charge_dx_pointer_encounter_diagnosis FOREIGN KEY(encounter_id, diagnosis_rank) REFERENCES clinical.encounter_diagnosis (encounter_id, rank), 
+	CONSTRAINT fk_charge_diagnosis_pointer_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_charge_diagnosis_pointer_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_charge_diagnosis_pointer_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_charge_diagnosis_pointer_charge_id ON admin.charge_diagnosis_pointer (charge_id);
+
+CREATE INDEX ix_charge_diagnosis_pointer_tenant_id ON admin.charge_diagnosis_pointer (tenant_id);
+
+CREATE TABLE admin.claim_diagnosis (
+	claim_id UUID NOT NULL, 
+	sequence SMALLINT NOT NULL, 
+	icd10_code VARCHAR(8) NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_claim_diagnosis PRIMARY KEY (id), 
+	CONSTRAINT uq_claim_diagnosis_claim_id_sequence UNIQUE (claim_id, sequence), 
+	CONSTRAINT uq_claim_diagnosis_claim_id_icd10_code UNIQUE (claim_id, icd10_code), 
+	CONSTRAINT ck_claim_diagnosis_sequence CHECK (sequence BETWEEN 1 AND 12), 
+	CONSTRAINT ck_claim_diagnosis_icd10_format CHECK (icd10_code ~ '^[A-TV-Z][0-9][0-9A-Z](\.?[0-9A-Z]{1,4})?$'), 
+	CONSTRAINT fk_claim_diagnosis_claim_id_claim FOREIGN KEY(claim_id) REFERENCES admin.claim (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_claim_diagnosis_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_claim_diagnosis_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_claim_diagnosis_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_claim_diagnosis_tenant_id ON admin.claim_diagnosis (tenant_id);
+
+CREATE TABLE admin.claim_line (
+	claim_id UUID NOT NULL, 
+	charge_id UUID NOT NULL, 
+	line_number SMALLINT NOT NULL, 
+	procedure_code VARCHAR(10) NOT NULL, 
+	units NUMERIC(8, 3) NOT NULL, 
+	charge_amount NUMERIC(12, 2) NOT NULL, 
+	paid_amount NUMERIC(12, 2) NOT NULL, 
+	service_date DATE NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_claim_line PRIMARY KEY (id), 
+	CONSTRAINT uq_claim_line_claim_id_line_number UNIQUE (claim_id, line_number), 
+	CONSTRAINT uq_claim_line_id_claim_id UNIQUE (id, claim_id), 
+	CONSTRAINT ck_claim_line_units_positive CHECK (units > 0), 
+	CONSTRAINT ck_claim_line_amounts CHECK (charge_amount >= 0 AND paid_amount >= 0), 
+	CONSTRAINT fk_claim_line_claim_id_claim FOREIGN KEY(claim_id) REFERENCES admin.claim (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_claim_line_charge_id_charge FOREIGN KEY(charge_id) REFERENCES admin.charge (id), 
+	CONSTRAINT fk_claim_line_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_claim_line_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_claim_line_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT uq_claim_line_tenant_id_id UNIQUE (tenant_id, id)
+);
+
+CREATE INDEX ix_claim_line_tenant_id ON admin.claim_line (tenant_id);
+
+CREATE TABLE admin.claim_status_event (
+	claim_id UUID NOT NULL, 
+	source VARCHAR(40) NOT NULL, 
+	status_category_code VARCHAR(5), 
+	status_code VARCHAR(10), 
+	description VARCHAR(500), 
+	occurred_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	integration_message_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_claim_status_event PRIMARY KEY (id), 
+	CONSTRAINT fk_claim_status_event_claim_id_claim FOREIGN KEY(claim_id) REFERENCES admin.claim (id), 
+	CONSTRAINT fk_claim_status_event_integration_message_id_integratio_6160 FOREIGN KEY(integration_message_id) REFERENCES admin.integration_message (id), 
+	CONSTRAINT fk_claim_status_event_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_claim_status_event_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_claim_status_event_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_claim_status_event_source_codes CHECK (source IN ('999', '277CA', '277', '835', 'manual', 'scrubber'))
+);
+
+CREATE INDEX ix_claim_status_event_tenant_id ON admin.claim_status_event (tenant_id);
+
+CREATE INDEX ix_claim_status_event_time ON admin.claim_status_event (claim_id, occurred_at);
+
+CREATE TABLE admin.remittance_claim (
+	remittance_id UUID NOT NULL, 
+	claim_id UUID, 
+	patient_control_number VARCHAR(38) NOT NULL, 
+	claim_status_code VARCHAR(2) NOT NULL, 
+	charge_amount NUMERIC(12, 2) NOT NULL, 
+	paid_amount NUMERIC(12, 2) NOT NULL, 
+	patient_responsibility NUMERIC(12, 2) NOT NULL, 
+	payer_claim_control_number VARCHAR(50), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	CONSTRAINT pk_remittance_claim PRIMARY KEY (id), 
+	CONSTRAINT ck_remittance_claim_charge_amount CHECK (charge_amount >= 0), 
+	CONSTRAINT fk_remittance_claim_remittance_id_remittance FOREIGN KEY(remittance_id) REFERENCES admin.remittance (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_remittance_claim_claim_id_claim FOREIGN KEY(claim_id) REFERENCES admin.claim (id), 
+	CONSTRAINT fk_remittance_claim_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_remittance_claim_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_remittance_claim_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT uq_remittance_claim_tenant_id_id UNIQUE (tenant_id, id)
+);
+
+CREATE INDEX ix_remittance_claim_claim_id ON admin.remittance_claim (claim_id);
+
+CREATE INDEX ix_remittance_claim_remittance_id ON admin.remittance_claim (remittance_id);
+
+CREATE INDEX ix_remittance_claim_tenant_id ON admin.remittance_claim (tenant_id);
+
+CREATE TABLE clinical.allergy_reaction_manifestation (
+	reaction_id UUID NOT NULL, 
+	manifestation_system VARCHAR(300), 
+	manifestation_code VARCHAR(64), 
+	manifestation_display VARCHAR(500), 
+	manifestation_text VARCHAR(1000), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_allergy_reaction_manifestation PRIMARY KEY (id), 
+	CONSTRAINT fk_allergy_reaction_manifestation_reaction_id_allergy_i_2a54 FOREIGN KEY(reaction_id) REFERENCES clinical.allergy_intolerance_reaction (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_allergy_reaction_manifestation_manifestation_system__70f8 FOREIGN KEY(manifestation_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_allergy_reaction_manifestation_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_allergy_reaction_manifestation_fhir_manifestation_coding CHECK ((manifestation_code IS NULL) = (manifestation_system IS NULL)), 
+	CONSTRAINT ck_allergy_reaction_manifestation_fhir_manifestation_display CHECK (manifestation_display IS NULL OR manifestation_code IS NOT NULL), 
+	CONSTRAINT ck_allergy_reaction_manifestation_fhir_manifestation_required CHECK ((manifestation_code IS NOT NULL OR manifestation_text IS NOT NULL))
+);
+
+CREATE INDEX ix_allergy_reaction_manifestation_reaction_id ON clinical.allergy_reaction_manifestation (reaction_id);
+
+CREATE INDEX ix_allergy_reaction_manifestation_tenant_id ON clinical.allergy_reaction_manifestation (tenant_id);
+
 CREATE TABLE clinical.annotation (
 	condition_id UUID, 
 	allergy_intolerance_id UUID, 
@@ -8127,6 +8236,97 @@ CREATE INDEX ix_annotation_specimen_id ON clinical.annotation (specimen_id);
 
 CREATE INDEX ix_annotation_tenant_id ON clinical.annotation (tenant_id);
 
+CREATE TABLE clinical.dosage (
+	medication_request_id UUID, 
+	medication_statement_id UUID, 
+	medication_dispense_id UUID, 
+	sequence INTEGER, 
+	text VARCHAR(1000), 
+	patient_instruction VARCHAR(1000), 
+	timing_code_system VARCHAR(300), 
+	timing_code_code VARCHAR(64), 
+	timing_code_display VARCHAR(500), 
+	timing_code_text VARCHAR(1000), 
+	timing_repeat_frequency INTEGER, 
+	timing_repeat_period NUMERIC(18, 6), 
+	timing_repeat_period_unit VARCHAR(40), 
+	timing_repeat_bounds_duration_value NUMERIC(18, 6), 
+	timing_repeat_bounds_duration_unit VARCHAR(60), 
+	timing_repeat_bounds_duration_system VARCHAR(300), 
+	timing_repeat_bounds_duration_code VARCHAR(60), 
+	as_needed_boolean BOOLEAN, 
+	as_needed_codeable_concept_system VARCHAR(300), 
+	as_needed_codeable_concept_code VARCHAR(64), 
+	as_needed_codeable_concept_display VARCHAR(500), 
+	as_needed_codeable_concept_text VARCHAR(1000), 
+	site_system VARCHAR(300), 
+	site_code VARCHAR(64), 
+	site_display VARCHAR(500), 
+	site_text VARCHAR(1000), 
+	route_system VARCHAR(300), 
+	route_code VARCHAR(64), 
+	route_display VARCHAR(500), 
+	route_text VARCHAR(1000), 
+	method_system VARCHAR(300), 
+	method_code VARCHAR(64), 
+	method_display VARCHAR(500), 
+	method_text VARCHAR(1000), 
+	dose_and_rate_dose_quantity_value NUMERIC(18, 6), 
+	dose_and_rate_dose_quantity_unit VARCHAR(60), 
+	dose_and_rate_dose_quantity_system VARCHAR(300), 
+	dose_and_rate_dose_quantity_code VARCHAR(60), 
+	dose_and_rate_dose_range_low_value NUMERIC(18, 6), 
+	dose_and_rate_dose_range_low_unit VARCHAR(60), 
+	dose_and_rate_dose_range_low_code VARCHAR(60), 
+	dose_and_rate_dose_range_high_value NUMERIC(18, 6), 
+	dose_and_rate_dose_range_high_unit VARCHAR(60), 
+	dose_and_rate_dose_range_high_code VARCHAR(60), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_dosage PRIMARY KEY (id), 
+	CONSTRAINT ck_dosage_sequence_positive CHECK (sequence IS NULL OR sequence >= 1), 
+	CONSTRAINT ck_dosage_frequency_positive CHECK (timing_repeat_frequency IS NULL OR timing_repeat_frequency >= 1), 
+	CONSTRAINT ck_dosage_tim_1_period_unit CHECK ((timing_repeat_period IS NULL) = (timing_repeat_period_unit IS NULL)), 
+	CONSTRAINT ck_dosage_period_positive CHECK (timing_repeat_period IS NULL OR timing_repeat_period > 0), 
+	CONSTRAINT ck_dosage_dose_positive CHECK (dose_and_rate_dose_quantity_value IS NULL OR dose_and_rate_dose_quantity_value > 0), 
+	CONSTRAINT fk_dosage_medication_request_id_medication_request FOREIGN KEY(medication_request_id) REFERENCES clinical.medication_request (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_dosage_medication_statement_id_medication_statement FOREIGN KEY(medication_statement_id) REFERENCES clinical.medication_statement (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_dosage_medication_dispense_id_medication_dispense FOREIGN KEY(medication_dispense_id) REFERENCES clinical.medication_dispense (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_dosage_timing_code_system_code_system FOREIGN KEY(timing_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_dosage_as_needed_codeable_concept_system_code_system FOREIGN KEY(as_needed_codeable_concept_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_dosage_site_system_code_system FOREIGN KEY(site_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_dosage_route_system_code_system FOREIGN KEY(route_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_dosage_method_system_code_system FOREIGN KEY(method_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_dosage_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_dosage_timing_repeat_period_unit_codes CHECK (timing_repeat_period_unit IN ('s', 'min', 'h', 'd', 'wk', 'mo', 'a')), 
+	CONSTRAINT ck_dosage_fhir_timing_code_coding CHECK ((timing_code_code IS NULL) = (timing_code_system IS NULL)), 
+	CONSTRAINT ck_dosage_fhir_timing_code_display CHECK (timing_code_display IS NULL OR timing_code_code IS NOT NULL), 
+	CONSTRAINT ck_dosage_fhir_timing_repeat_bounds_duration_qty_3 CHECK (timing_repeat_bounds_duration_code IS NULL OR timing_repeat_bounds_duration_system IS NOT NULL), 
+	CONSTRAINT ck_dosage_fhir_as_needed_codeable_concept_coding CHECK ((as_needed_codeable_concept_code IS NULL) = (as_needed_codeable_concept_system IS NULL)), 
+	CONSTRAINT ck_dosage_fhir_as_needed_codeable_concept_display CHECK (as_needed_codeable_concept_display IS NULL OR as_needed_codeable_concept_code IS NOT NULL), 
+	CONSTRAINT ck_dosage_fhir_site_coding CHECK ((site_code IS NULL) = (site_system IS NULL)), 
+	CONSTRAINT ck_dosage_fhir_site_display CHECK (site_display IS NULL OR site_code IS NOT NULL), 
+	CONSTRAINT ck_dosage_fhir_route_coding CHECK ((route_code IS NULL) = (route_system IS NULL)), 
+	CONSTRAINT ck_dosage_fhir_route_display CHECK (route_display IS NULL OR route_code IS NOT NULL), 
+	CONSTRAINT ck_dosage_fhir_method_coding CHECK ((method_code IS NULL) = (method_system IS NULL)), 
+	CONSTRAINT ck_dosage_fhir_method_display CHECK (method_display IS NULL OR method_code IS NOT NULL), 
+	CONSTRAINT ck_dosage_fhir_dose_and_rate_dose_quantity_qty_3 CHECK (dose_and_rate_dose_quantity_code IS NULL OR dose_and_rate_dose_quantity_system IS NOT NULL), 
+	CONSTRAINT ck_dosage_fhir_dose_and_rate_dose_range_rng_2 CHECK (dose_and_rate_dose_range_low_value IS NULL OR dose_and_rate_dose_range_high_value IS NULL OR dose_and_rate_dose_range_low_value <= dose_and_rate_dose_range_high_value), 
+	CONSTRAINT ck_dosage_fhir_as_needed_x CHECK (((as_needed_boolean IS NOT NULL))::int + ((as_needed_codeable_concept_code IS NOT NULL OR as_needed_codeable_concept_text IS NOT NULL))::int <= 1), 
+	CONSTRAINT ck_dosage_fhir_dose_and_rate_dose_x CHECK (((dose_and_rate_dose_quantity_value IS NOT NULL OR dose_and_rate_dose_quantity_code IS NOT NULL))::int + ((dose_and_rate_dose_range_low_value IS NOT NULL OR dose_and_rate_dose_range_high_value IS NOT NULL))::int <= 1), 
+	CONSTRAINT ck_dosage_one_owner CHECK (num_nonnulls(medication_request_id, medication_statement_id, medication_dispense_id) = 1)
+);
+
+CREATE INDEX ix_dosage_medication_dispense_id ON clinical.dosage (medication_dispense_id);
+
+CREATE INDEX ix_dosage_medication_request_id ON clinical.dosage (medication_request_id);
+
+CREATE INDEX ix_dosage_medication_statement_id ON clinical.dosage (medication_statement_id);
+
+CREATE INDEX ix_dosage_tenant_id ON clinical.dosage (tenant_id);
+
 CREATE TABLE clinical.composition_section_entry (
 	section_id UUID NOT NULL, 
 	sequence SMALLINT NOT NULL, 
@@ -8164,94 +8364,6 @@ CREATE TABLE clinical.composition_section_entry (
 CREATE INDEX ix_composition_section_entry_section_id ON clinical.composition_section_entry (section_id);
 
 CREATE INDEX ix_composition_section_entry_tenant_id ON clinical.composition_section_entry (tenant_id);
-
-CREATE TABLE clinical.appointment_reason (
-	appointment_id UUID NOT NULL, 
-	reason_code_system VARCHAR(300), 
-	reason_code_code VARCHAR(64), 
-	reason_code_display VARCHAR(500), 
-	reason_code_text VARCHAR(1000), 
-	condition_id UUID, 
-	procedure_id UUID, 
-	observation_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_appointment_reason PRIMARY KEY (id), 
-	CONSTRAINT fk_appointment_reason_appointment_id_appointment FOREIGN KEY(appointment_id) REFERENCES clinical.appointment (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_appointment_reason_reason_code_system_code_system FOREIGN KEY(reason_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_appointment_reason_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_appointment_reason_procedure_id_procedure FOREIGN KEY(procedure_id) REFERENCES clinical.procedure (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_appointment_reason_observation_id_observation FOREIGN KEY(observation_id) REFERENCES clinical.observation (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_appointment_reason_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_appointment_reason_fhir_reason_code_coding CHECK ((reason_code_code IS NULL) = (reason_code_system IS NULL)), 
-	CONSTRAINT ck_appointment_reason_fhir_reason_code_display CHECK (reason_code_display IS NULL OR reason_code_code IS NOT NULL), 
-	CONSTRAINT ck_appointment_reason_fhir_reason_reference_arc CHECK (num_nonnulls(condition_id, procedure_id, observation_id) <= 1), 
-	CONSTRAINT ck_appointment_reason_fhir_reason_x CHECK (((reason_code_code IS NOT NULL OR reason_code_text IS NOT NULL))::int + ((condition_id IS NOT NULL OR procedure_id IS NOT NULL OR observation_id IS NOT NULL))::int = 1)
-);
-
-CREATE INDEX ix_appointment_reason_appointment_id ON clinical.appointment_reason (appointment_id);
-
-CREATE INDEX ix_appointment_reason_tenant_id ON clinical.appointment_reason (tenant_id);
-
-CREATE TABLE clinical.encounter_reason (
-	encounter_id UUID NOT NULL, 
-	reason_code_system VARCHAR(300), 
-	reason_code_code VARCHAR(64), 
-	reason_code_display VARCHAR(500), 
-	reason_code_text VARCHAR(1000), 
-	condition_id UUID, 
-	procedure_id UUID, 
-	observation_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_encounter_reason PRIMARY KEY (id), 
-	CONSTRAINT fk_encounter_reason_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_encounter_reason_reason_code_system_code_system FOREIGN KEY(reason_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_encounter_reason_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_encounter_reason_procedure_id_procedure FOREIGN KEY(procedure_id) REFERENCES clinical.procedure (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_encounter_reason_observation_id_observation FOREIGN KEY(observation_id) REFERENCES clinical.observation (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_encounter_reason_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_encounter_reason_fhir_reason_code_coding CHECK ((reason_code_code IS NULL) = (reason_code_system IS NULL)), 
-	CONSTRAINT ck_encounter_reason_fhir_reason_code_display CHECK (reason_code_display IS NULL OR reason_code_code IS NOT NULL), 
-	CONSTRAINT ck_encounter_reason_fhir_reason_reference_arc CHECK (num_nonnulls(condition_id, procedure_id, observation_id) <= 1), 
-	CONSTRAINT ck_encounter_reason_fhir_reason_x CHECK (((reason_code_code IS NOT NULL OR reason_code_text IS NOT NULL))::int + ((condition_id IS NOT NULL OR procedure_id IS NOT NULL OR observation_id IS NOT NULL))::int = 1)
-);
-
-CREATE INDEX ix_encounter_reason_encounter_id ON clinical.encounter_reason (encounter_id);
-
-CREATE INDEX ix_encounter_reason_tenant_id ON clinical.encounter_reason (tenant_id);
-
-CREATE TABLE clinical.medication_request_reason (
-	medication_request_id UUID NOT NULL, 
-	reason_code_system VARCHAR(300), 
-	reason_code_code VARCHAR(64), 
-	reason_code_display VARCHAR(500), 
-	reason_code_text VARCHAR(1000), 
-	condition_id UUID, 
-	observation_id UUID, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_medication_request_reason PRIMARY KEY (id), 
-	CONSTRAINT fk_medication_request_reason_medication_request_id_medi_dd01 FOREIGN KEY(medication_request_id) REFERENCES clinical.medication_request (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_medication_request_reason_reason_code_system_code_system FOREIGN KEY(reason_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_medication_request_reason_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_request_reason_observation_id_observation FOREIGN KEY(observation_id) REFERENCES clinical.observation (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_medication_request_reason_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_medication_request_reason_fhir_reason_code_coding CHECK ((reason_code_code IS NULL) = (reason_code_system IS NULL)), 
-	CONSTRAINT ck_medication_request_reason_fhir_reason_code_display CHECK (reason_code_display IS NULL OR reason_code_code IS NOT NULL), 
-	CONSTRAINT ck_medication_request_reason_fhir_reason_reference_arc CHECK (num_nonnulls(condition_id, observation_id) <= 1), 
-	CONSTRAINT ck_medication_request_reason_fhir_reason_x CHECK (((reason_code_code IS NOT NULL OR reason_code_text IS NOT NULL))::int + ((condition_id IS NOT NULL OR observation_id IS NOT NULL))::int = 1)
-);
-
-CREATE INDEX ix_medication_request_reason_medication_request_id ON clinical.medication_request_reason (medication_request_id);
-
-CREATE INDEX ix_medication_request_reason_tenant_id ON clinical.medication_request_reason (tenant_id);
 
 CREATE TABLE clinical.medication_statement_reason (
 	medication_statement_id UUID NOT NULL, 
@@ -8311,57 +8423,25 @@ CREATE INDEX ix_detected_issue_implicated_medreq ON clinical.detected_issue_impl
 
 CREATE INDEX ix_detected_issue_implicated_tenant_id ON clinical.detected_issue_implicated (tenant_id);
 
-CREATE TABLE clinical.service_request_reason (
-	service_request_id UUID NOT NULL, 
-	rank SMALLINT NOT NULL, 
-	reason_code_system VARCHAR(300), 
-	reason_code_code VARCHAR(64), 
-	reason_code_display VARCHAR(500), 
-	reason_code_text VARCHAR(1000), 
-	condition_id UUID, 
-	observation_id UUID, 
+CREATE TABLE clinical.imaging_study_source_file (
+	imaging_study_id UUID NOT NULL, 
+	binary_object_id UUID NOT NULL, 
 	id UUID NOT NULL, 
 	tenant_id UUID NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_service_request_reason PRIMARY KEY (id), 
-	CONSTRAINT uq_service_request_reason_service_request_id_rank UNIQUE (service_request_id, rank), 
-	CONSTRAINT ck_service_request_reason_rank_range CHECK (rank BETWEEN 1 AND 12), 
-	CONSTRAINT fk_service_request_reason_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_service_request_reason_reason_code_system_code_system FOREIGN KEY(reason_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
-	CONSTRAINT fk_service_request_reason_condition_id_condition FOREIGN KEY(condition_id) REFERENCES clinical.condition (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_reason_observation_id_observation FOREIGN KEY(observation_id) REFERENCES clinical.observation (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_service_request_reason_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT ck_service_request_reason_fhir_reason_code_coding CHECK ((reason_code_code IS NULL) = (reason_code_system IS NULL)), 
-	CONSTRAINT ck_service_request_reason_fhir_reason_code_display CHECK (reason_code_display IS NULL OR reason_code_code IS NOT NULL), 
-	CONSTRAINT ck_service_request_reason_fhir_reason_reference_arc CHECK (num_nonnulls(condition_id, observation_id) <= 1), 
-	CONSTRAINT ck_service_request_reason_fhir_reason_x CHECK (((reason_code_code IS NOT NULL OR reason_code_text IS NOT NULL))::int + ((condition_id IS NOT NULL OR observation_id IS NOT NULL))::int = 1)
+	CONSTRAINT pk_imaging_study_source_file PRIMARY KEY (id), 
+	CONSTRAINT uq_imaging_study_source_file UNIQUE (imaging_study_id, binary_object_id), 
+	CONSTRAINT fk_imaging_study_source_file_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_imaging_study_source_file_binary_object_id_binary_object FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id), 
+	CONSTRAINT fk_imaging_study_source_file_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
 );
 
-CREATE INDEX ix_service_request_reason_service_request_id ON clinical.service_request_reason (service_request_id);
+CREATE INDEX ix_imaging_study_source_file_binary_object_id ON clinical.imaging_study_source_file (binary_object_id);
 
-CREATE INDEX ix_service_request_reason_tenant_id ON clinical.service_request_reason (tenant_id);
+CREATE INDEX ix_imaging_study_source_file_imaging_study_id ON clinical.imaging_study_source_file (imaging_study_id);
 
-CREATE TABLE clinical.diagnostic_report_result (
-	diagnostic_report_id UUID NOT NULL, 
-	observation_id UUID NOT NULL, 
-	sequence SMALLINT NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	CONSTRAINT pk_diagnostic_report_result PRIMARY KEY (id), 
-	CONSTRAINT uq_diagnostic_report_result_diagnostic_report_id_observation_id UNIQUE (diagnostic_report_id, observation_id), 
-	CONSTRAINT fk_diagnostic_report_result_diagnostic_report_id_diagno_e4e0 FOREIGN KEY(diagnostic_report_id) REFERENCES clinical.diagnostic_report (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_diagnostic_report_result_observation_id_observation FOREIGN KEY(observation_id) REFERENCES clinical.observation (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_diagnostic_report_result_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT
-);
-
-CREATE INDEX ix_diagnostic_report_result_diagnostic_report_id ON clinical.diagnostic_report_result (diagnostic_report_id);
-
-CREATE INDEX ix_diagnostic_report_result_obs ON clinical.diagnostic_report_result (observation_id);
-
-CREATE INDEX ix_diagnostic_report_result_tenant_id ON clinical.diagnostic_report_result (tenant_id);
+CREATE INDEX ix_imaging_study_source_file_tenant_id ON clinical.imaging_study_source_file (tenant_id);
 
 CREATE TABLE admin.portal_change_request (
 	patient_id UUID NOT NULL, 
@@ -8459,85 +8539,6 @@ CREATE TABLE admin.work_item_event (
 CREATE INDEX ix_work_item_event_tenant_id ON admin.work_item_event (tenant_id);
 
 CREATE INDEX ix_work_item_event_work_item_id ON admin.work_item_event (work_item_id);
-
-CREATE TABLE admin.charge_modifier (
-	charge_id UUID NOT NULL, 
-	position SMALLINT NOT NULL, 
-	modifier VARCHAR(2) NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_charge_modifier PRIMARY KEY (id), 
-	CONSTRAINT uq_charge_modifier_charge_id_position UNIQUE (charge_id, position), 
-	CONSTRAINT uq_charge_modifier_charge_id_modifier UNIQUE (charge_id, modifier), 
-	CONSTRAINT ck_charge_modifier_position CHECK (position BETWEEN 1 AND 4), 
-	CONSTRAINT ck_charge_modifier_modifier_format CHECK (modifier ~ '^[A-Z0-9]{2}$'), 
-	CONSTRAINT fk_charge_modifier_charge_id_charge FOREIGN KEY(charge_id) REFERENCES admin.charge (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_charge_modifier_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_charge_modifier_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_charge_modifier_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
-);
-
-CREATE INDEX ix_charge_modifier_tenant_id ON admin.charge_modifier (tenant_id);
-
-CREATE TABLE admin.charge_diagnosis_pointer (
-	charge_id UUID NOT NULL, 
-	encounter_id UUID NOT NULL, 
-	position SMALLINT NOT NULL, 
-	diagnosis_rank SMALLINT NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_charge_diagnosis_pointer PRIMARY KEY (id), 
-	CONSTRAINT uq_charge_diagnosis_pointer_charge_id_position UNIQUE (charge_id, position), 
-	CONSTRAINT uq_charge_diagnosis_pointer_charge_id_diagnosis_rank UNIQUE (charge_id, diagnosis_rank), 
-	CONSTRAINT ck_charge_diagnosis_pointer_position CHECK (position BETWEEN 1 AND 4), 
-	CONSTRAINT fk_charge_dx_pointer_charge_encounter FOREIGN KEY(charge_id, encounter_id) REFERENCES admin.charge (id, encounter_id) ON DELETE CASCADE, 
-	CONSTRAINT fk_charge_dx_pointer_encounter_diagnosis FOREIGN KEY(encounter_id, diagnosis_rank) REFERENCES clinical.encounter_diagnosis (encounter_id, rank), 
-	CONSTRAINT fk_charge_diagnosis_pointer_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_charge_diagnosis_pointer_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_charge_diagnosis_pointer_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL
-);
-
-CREATE INDEX ix_charge_diagnosis_pointer_charge_id ON admin.charge_diagnosis_pointer (charge_id);
-
-CREATE INDEX ix_charge_diagnosis_pointer_tenant_id ON admin.charge_diagnosis_pointer (tenant_id);
-
-CREATE TABLE admin.claim_line (
-	claim_id UUID NOT NULL, 
-	charge_id UUID NOT NULL, 
-	line_number SMALLINT NOT NULL, 
-	procedure_code VARCHAR(10) NOT NULL, 
-	units NUMERIC(8, 3) NOT NULL, 
-	charge_amount NUMERIC(12, 2) NOT NULL, 
-	paid_amount NUMERIC(12, 2) NOT NULL, 
-	service_date DATE NOT NULL, 
-	id UUID NOT NULL, 
-	tenant_id UUID NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	created_by_user_id UUID, 
-	updated_by_user_id UUID, 
-	CONSTRAINT pk_claim_line PRIMARY KEY (id), 
-	CONSTRAINT uq_claim_line_claim_id_line_number UNIQUE (claim_id, line_number), 
-	CONSTRAINT uq_claim_line_id_claim_id UNIQUE (id, claim_id), 
-	CONSTRAINT ck_claim_line_units_positive CHECK (units > 0), 
-	CONSTRAINT ck_claim_line_amounts CHECK (charge_amount >= 0 AND paid_amount >= 0), 
-	CONSTRAINT fk_claim_line_claim_id_claim FOREIGN KEY(claim_id) REFERENCES admin.claim (id) ON DELETE CASCADE, 
-	CONSTRAINT fk_claim_line_charge_id_charge FOREIGN KEY(charge_id) REFERENCES admin.charge (id), 
-	CONSTRAINT fk_claim_line_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
-	CONSTRAINT fk_claim_line_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT fk_claim_line_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT uq_claim_line_tenant_id_id UNIQUE (tenant_id, id)
-);
-
-CREATE INDEX ix_claim_line_tenant_id ON admin.claim_line (tenant_id);
 
 CREATE TABLE admin.claim_line_modifier (
 	claim_line_id UUID NOT NULL, 
@@ -8780,6 +8781,22 @@ ALTER TABLE admin.cosign_rule ADD CONSTRAINT fk_cosign_rule_supervisee_practitio
 
 ALTER TABLE admin.cosign_rule ADD CONSTRAINT fk_cosign_rule_supervising_practitioner_id_tenant FOREIGN KEY(tenant_id, supervising_practitioner_id) REFERENCES clinical.practitioner (tenant_id, id);
 
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_binary_object_id_tenant FOREIGN KEY(tenant_id, binary_object_id) REFERENCES admin.binary_object (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_document_reference_id_same_patient FOREIGN KEY(patient_id, document_reference_id) REFERENCES clinical.document_reference (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_document_reference_id_tenant FOREIGN KEY(tenant_id, document_reference_id) REFERENCES clinical.document_reference (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_encounter_id_same_patient FOREIGN KEY(patient_id, encounter_id) REFERENCES clinical.encounter (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_encounter_id_tenant FOREIGN KEY(tenant_id, encounter_id) REFERENCES clinical.encounter (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_service_request_id_same_patient FOREIGN KEY(patient_id, service_request_id) REFERENCES clinical.service_request (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_service_request_id_tenant FOREIGN KEY(tenant_id, service_request_id) REFERENCES clinical.service_request (tenant_id, id);
+
 ALTER TABLE admin.duplicate_candidate ADD CONSTRAINT fk_duplicate_candidate_patient_a_id_tenant FOREIGN KEY(tenant_id, patient_a_id) REFERENCES clinical.patient (tenant_id, id);
 
 ALTER TABLE admin.duplicate_candidate ADD CONSTRAINT fk_duplicate_candidate_patient_b_id_tenant FOREIGN KEY(tenant_id, patient_b_id) REFERENCES clinical.patient (tenant_id, id);
@@ -8868,29 +8885,53 @@ ALTER TABLE admin.lab_provider ADD CONSTRAINT fk_lab_provider_integration_endpoi
 
 ALTER TABLE admin.lab_provider ADD CONSTRAINT fk_lab_provider_organization_id_tenant FOREIGN KEY(tenant_id, organization_id) REFERENCES clinical.organization (tenant_id, id);
 
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_coverage_id_coverage FOREIGN KEY(coverage_id) REFERENCES clinical.coverage (id);
+
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_coverage_id_same_patient FOREIGN KEY(patient_id, coverage_id) REFERENCES clinical.coverage (beneficiary_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_coverage_id_tenant FOREIGN KEY(tenant_id, coverage_id) REFERENCES clinical.coverage (tenant_id, id);
+
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL;
+
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id);
 
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_encounter_id_same_patient FOREIGN KEY(patient_id, encounter_id) REFERENCES clinical.encounter (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_encounter_id_tenant FOREIGN KEY(tenant_id, encounter_id) REFERENCES clinical.encounter (tenant_id, id);
 
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_facility_id_facility FOREIGN KEY(facility_id) REFERENCES admin.facility (id);
+
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_facility_id_tenant FOREIGN KEY(tenant_id, facility_id) REFERENCES admin.facility (tenant_id, id);
+
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_lab_account_id_lab_account FOREIGN KEY(lab_account_id) REFERENCES admin.lab_account (id);
 
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_lab_account_id_tenant FOREIGN KEY(tenant_id, lab_account_id) REFERENCES admin.lab_account (tenant_id, id);
 
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_lab_provider_id_lab_provider FOREIGN KEY(lab_provider_id) REFERENCES admin.lab_provider (id);
+
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_lab_provider_id_tenant FOREIGN KEY(tenant_id, lab_provider_id) REFERENCES admin.lab_provider (tenant_id, id);
+
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_ordering_practitioner_id_practitioner FOREIGN KEY(ordering_practitioner_id) REFERENCES clinical.practitioner (id);
 
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_ordering_practitioner_id_tenant FOREIGN KEY(tenant_id, ordering_practitioner_id) REFERENCES clinical.practitioner (tenant_id, id);
 
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_outbound_message_id_integration_message FOREIGN KEY(outbound_message_id) REFERENCES admin.integration_message (id);
+
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_outbound_message_id_tenant FOREIGN KEY(tenant_id, outbound_message_id) REFERENCES admin.integration_message (tenant_id, id);
 
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id);
+
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_requisition_document_id_document_reference FOREIGN KEY(requisition_document_id) REFERENCES clinical.document_reference (id);
 
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_requisition_document_id_same_patient FOREIGN KEY(patient_id, requisition_document_id) REFERENCES clinical.document_reference (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_requisition_document_id_tenant FOREIGN KEY(tenant_id, requisition_document_id) REFERENCES clinical.document_reference (tenant_id, id);
+
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT;
+
+ALTER TABLE admin.lab_requisition ADD CONSTRAINT fk_lab_requisition_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL;
 
 ALTER TABLE admin.medical_necessity_check ADD CONSTRAINT fk_medical_necessity_check_coverage_id_tenant FOREIGN KEY(tenant_id, coverage_id) REFERENCES clinical.coverage (tenant_id, id);
 
@@ -9546,19 +9587,47 @@ ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ai_
 
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ai_suggestion_id_tenant FOREIGN KEY(tenant_id, ai_suggestion_id) REFERENCES admin.ai_suggestion (tenant_id, id);
 
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_authenticator_practitioner_id_pra_2b4f FOREIGN KEY(authenticator_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT;
+
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_authenticator_practitioner_id_tenant FOREIGN KEY(tenant_id, authenticator_practitioner_id) REFERENCES clinical.practitioner (tenant_id, id);
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_context_encounter_id_encounter FOREIGN KEY(context_encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT;
 
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_context_encounter_id_same_patient FOREIGN KEY(subject_patient_id, context_encounter_id) REFERENCES clinical.encounter (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_context_encounter_id_tenant FOREIGN KEY(tenant_id, context_encounter_id) REFERENCES clinical.encounter (tenant_id, id);
 
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_context_practice_setting_system_c_3d10 FOREIGN KEY(context_practice_setting_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE;
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL;
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_custodian_organization_id_organization FOREIGN KEY(custodian_organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT;
+
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_custodian_organization_id_tenant FOREIGN KEY(tenant_id, custodian_organization_id) REFERENCES clinical.organization (tenant_id, id);
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_composition_id_composition FOREIGN KEY(ext_composition_id) REFERENCES clinical.composition (id);
 
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_composition_id_same_patient FOREIGN KEY(subject_patient_id, ext_composition_id) REFERENCES clinical.composition (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_composition_id_tenant FOREIGN KEY(tenant_id, ext_composition_id) REFERENCES clinical.composition (tenant_id, id);
 
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_service_request_id_same_patient FOREIGN KEY(subject_patient_id, ext_service_request_id) REFERENCES clinical.service_request (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_service_request_id_service_request FOREIGN KEY(ext_service_request_id) REFERENCES clinical.service_request (id);
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_service_request_id_tenant FOREIGN KEY(tenant_id, ext_service_request_id) REFERENCES clinical.service_request (tenant_id, id);
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT;
+
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_subject_patient_id_tenant FOREIGN KEY(tenant_id, subject_patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT;
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_type_system_code_system FOREIGN KEY(type_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE;
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL;
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL;
 
 ALTER TABLE clinical.document_reference_author ADD CONSTRAINT fk_document_reference_author_document_reference_id_tenant FOREIGN KEY(tenant_id, document_reference_id) REFERENCES clinical.document_reference (tenant_id, id);
 
@@ -10008,25 +10077,57 @@ ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_ai_sugges
 
 ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_ai_suggestion_id_tenant FOREIGN KEY(tenant_id, ai_suggestion_id) REFERENCES admin.ai_suggestion (tenant_id, id);
 
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_body_site_system_code_system FOREIGN KEY(body_site_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE;
+
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_code_system_code_system FOREIGN KEY(code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE;
+
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL;
+
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT;
+
 ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_encounter_id_same_patient FOREIGN KEY(subject_patient_id, encounter_id) REFERENCES clinical.encounter (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_encounter_id_tenant FOREIGN KEY(tenant_id, encounter_id) REFERENCES clinical.encounter (tenant_id, id);
 
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_ext_compendium_test_id_compendium_test FOREIGN KEY(ext_compendium_test_id) REFERENCES admin.compendium_test (id);
+
 ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_ext_compendium_test_id_tenant FOREIGN KEY(tenant_id, ext_compendium_test_id) REFERENCES admin.compendium_test (tenant_id, id);
+
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_ext_lab_requisition_id_lab_requisition FOREIGN KEY(ext_lab_requisition_id) REFERENCES admin.lab_requisition (id);
 
 ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_ext_lab_requisition_id_same_patient FOREIGN KEY(subject_patient_id, ext_lab_requisition_id) REFERENCES admin.lab_requisition (patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_ext_lab_requisition_id_tenant FOREIGN KEY(tenant_id, ext_lab_requisition_id) REFERENCES admin.lab_requisition (tenant_id, id);
 
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_ext_signed_by_practitioner_id_practitioner FOREIGN KEY(ext_signed_by_practitioner_id) REFERENCES clinical.practitioner (id);
+
 ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_ext_signed_by_practitioner_id_tenant FOREIGN KEY(tenant_id, ext_signed_by_practitioner_id) REFERENCES clinical.practitioner (tenant_id, id);
+
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_ext_signed_by_user_id_app_user FOREIGN KEY(ext_signed_by_user_id) REFERENCES admin.app_user (id);
+
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_performer_type_system_code_system FOREIGN KEY(performer_type_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE;
+
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_requester_organization_id_organization FOREIGN KEY(requester_organization_id) REFERENCES clinical.organization (id) ON DELETE RESTRICT;
 
 ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_requester_organization_id_tenant FOREIGN KEY(tenant_id, requester_organization_id) REFERENCES clinical.organization (tenant_id, id);
 
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_requester_practitioner_id_practitioner FOREIGN KEY(requester_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT;
+
 ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_requester_practitioner_id_tenant FOREIGN KEY(tenant_id, requester_practitioner_id) REFERENCES clinical.practitioner (tenant_id, id);
+
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_requester_practitioner_role_id_pract_46ff FOREIGN KEY(requester_practitioner_role_id) REFERENCES clinical.practitioner_role (id) ON DELETE RESTRICT;
 
 ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_requester_practitioner_role_id_tenant FOREIGN KEY(tenant_id, requester_practitioner_role_id) REFERENCES clinical.practitioner_role (tenant_id, id);
 
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT;
+
 ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_subject_patient_id_tenant FOREIGN KEY(tenant_id, subject_patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT;
+
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL;
+
+ALTER TABLE clinical.service_request ADD CONSTRAINT fk_service_request_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL;
 
 ALTER TABLE clinical.service_request_category ADD CONSTRAINT fk_service_request_category_service_request_id_tenant FOREIGN KEY(tenant_id, service_request_id) REFERENCES clinical.service_request (tenant_id, id);
 

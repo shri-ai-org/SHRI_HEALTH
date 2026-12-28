@@ -2,12 +2,15 @@
 
 **Request an upload** (``createUploadUrl``): the purpose decides what may be uploaded. The demo's
 two uploaded purposes, ``insurance-card`` and ``identity``, take JPEG or PNG up to 10 MB
-(``MAX_IMAGE_BYTES``, 10 MiB; M13). ``receipt``, ``after-visit-summary``, ``imaging`` and
-``export`` (0053) are made by the server, never uploaded: an imaging file or an export is never
+(``MAX_IMAGE_BYTES``, 10 MiB; M13). ``receipt``, ``after-visit-summary``, ``imaging``,
+``export`` (0053) and ``cover-sheet`` (0057) are made by the server, never uploaded: an imaging file or an export is never
 scanned (0023, 0053), so no upload may arrive under either. ``dicom-import`` (D132) takes one
 ``application/dicom`` file up to 100 MiB (``MAX_DICOM_BYTES``, the virus scanner's limit, #683),
 scanned like any upload; it has no download link (no read permission), as only the uploader's
 own imaging-study import reads it.
+``document`` (#635 W11) takes a scanned PDF, JPEG or PNG up to 25 MiB (``MAX_DOCUMENT_BYTES``,
+provisional), filed to a chart with a cover sheet; ``cover-sheet`` (0057) is the sheet's PDF,
+made by the server.
 Every other purpose has no upload rule yet and is refused the same way,
 ``422 business-rule-violation`` naming the field. The file's row is written ``pending-upload``
 in the quarantine bucket, with the declared size and SHA-256, and the answer is a link to
@@ -35,8 +38,8 @@ in the quarantine bucket, with the declared size and SHA-256, and the answer is 
 1. ``404 not-found``: the clinic has no such file;
 2. ``403 permission-denied`` (audited like require()'s): the user lacks the purpose's read
    permission (``READ_PERMISSIONS``, files.yaml ``FilePurpose``). A purpose not mapped here is
-   denied: ``encounter-audio``, ``document``, ``fax``, ``ccda``, ``export``, ``onboarding-import``
-   wait for their modules;
+   denied: ``encounter-audio``, ``fax``, ``ccda``, ``export``, ``onboarding-import`` wait for
+   their modules;
 3. **an unattached file is its uploader's only**: anyone else gets ``404 not-found``, as for a
    file that doesn't exist (API_STANDARDS §12). An attached file is read through its record's
    patient: a restricted chart needs a break-glass grant or care-team membership (core's
@@ -90,6 +93,9 @@ IMAGE_TYPES = frozenset({"image/jpeg", "image/png"})
 #: pinned scanner's StreamMaxLength and MaxFileSize (#680 7767821442, #683); a larger file could
 #: never be scanned clean.
 MAX_DICOM_BYTES = 100 * 1024 * 1024
+#: A scanned document (#635 W11): a PDF or a photo of the pages, up to 25 MiB (provisional).
+MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
+DOCUMENT_TYPES = IMAGE_TYPES | {"application/pdf"}
 
 
 @dataclass(frozen=True)
@@ -103,6 +109,7 @@ UPLOAD_RULES: dict[str, UploadRule] = {
     "insurance-card": UploadRule(IMAGE_TYPES, MAX_IMAGE_BYTES),
     "identity": UploadRule(IMAGE_TYPES, MAX_IMAGE_BYTES),
     "dicom-import": UploadRule(frozenset({"application/dicom"}), MAX_DICOM_BYTES),
+    "document": UploadRule(DOCUMENT_TYPES, MAX_DOCUMENT_BYTES),
 }
 #: The read permission each purpose needs for a download link, any one of them (files.yaml).
 #: `dicom-import` has none: no download link, only the uploader's own import reads it (D132).
@@ -114,6 +121,10 @@ READ_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "after-visit-summary": ("encounters:read", "after-visit-summaries:read"),
     # An imaging report's illustrative image is read with its report (#386).
     "imaging": ("results:read",),
+    # A filed document, from the Media tab (#635 W11), and a cover sheet's PDF, printed by
+    # whoever made the sheet (createCoverSheet).
+    "document": ("documents:read",),
+    "cover-sheet": ("documents:create",),
 }
 #: How each accepted media type starts, so a file can't claim to be what it isn't: the bytes
 #: at that offset (a DICOM file's "DICM" follows its 128-byte preamble).
@@ -121,6 +132,7 @@ SIGNATURES: dict[str, tuple[int, bytes]] = {
     "image/jpeg": (0, b"\xff\xd8\xff"),
     "image/png": (0, b"\x89PNG\r\n\x1a\n"),
     "application/dicom": (128, b"DICM"),
+    "application/pdf": (0, b"%PDF-"),
 }
 
 

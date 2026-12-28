@@ -126,14 +126,30 @@ def test_upload_needs_files_create(as_user: Client, world: World, name: str) -> 
 
 
 def test_the_upload_rules_refuse_every_server_made_purpose() -> None:
-    """Receipt, after-visit-summary, imaging and export are never uploaded, so an imaging file or
-    an export (never scanned, 0023, 0053) can't arrive through an upload."""
-    for purpose in ("receipt", "after-visit-summary", "imaging", "export"):
+    """Receipt, after-visit-summary, imaging, export and cover-sheet are never uploaded, so a
+    file the server makes (never scanned, 0023, 0053, 0057) can't arrive through an upload."""
+    for purpose in ("receipt", "after-visit-summary", "imaging", "export", "cover-sheet"):
         body = schemas.UploadUrlRequest(
             purpose=purpose, content_type="image/jpeg", size_bytes=10, sha256="0" * 64)
         assert service.upload_rule_errors(body) == [
             {"in": "body", "pointer": "/purpose", "code": "not-allowed-value"}], purpose
-    assert storage.GENERATED_PURPOSES == {"receipt", "after-visit-summary", "imaging", "export"}
+    assert storage.GENERATED_PURPOSES == {"receipt", "after-visit-summary", "imaging", "export",
+                                          "cover-sheet"}
+
+
+def test_a_scanned_document_is_a_pdf_or_a_photo_up_to_25_mib() -> None:
+    """#635 W11: the scan a cover sheet files is uploaded as purpose ``document``."""
+    for content_type in ("application/pdf", "image/jpeg", "image/png"):
+        body = schemas.UploadUrlRequest(purpose="document", content_type=content_type,
+                                        size_bytes=25 * 1024 * 1024, sha256="0" * 64)
+        assert service.upload_rule_errors(body) == [], content_type
+    too_big = schemas.UploadUrlRequest(purpose="document", content_type="application/pdf",
+                                       size_bytes=25 * 1024 * 1024 + 1, sha256="0" * 64)
+    assert service.upload_rule_errors(too_big) == [
+        {"in": "body", "pointer": "/sizeBytes", "code": "out-of-range"}]
+    assert service.READ_PERMISSIONS["document"] == ("documents:read",)
+    assert service.READ_PERMISSIONS["cover-sheet"] == ("documents:create",)
+    assert service.SIGNATURES["application/pdf"] == (0, b"%PDF-")
 
 
 @pytest.mark.parametrize(("overrides", "errors"), [
@@ -146,7 +162,7 @@ def test_the_upload_rules_refuse_every_server_made_purpose() -> None:
     ({"purpose": "after-visit-summary"}, [("/purpose", "not-allowed-value")]),
     ({"purpose": "imaging"}, [("/purpose", "not-allowed-value")]),   # never scanned (0023)
     ({"purpose": "export"}, [("/purpose", "not-allowed-value")]),    # never scanned (0053)
-    ({"purpose": "document"}, [("/purpose", "not-allowed-value")]),
+    ({"purpose": "cover-sheet"}, [("/purpose", "not-allowed-value")]),   # server-made (0057)
     ({"purpose": "encounter-audio"}, [("/purpose", "not-allowed-value")]),
 ])
 def test_type_size_and_purpose_rules(as_user: Client, world: World, overrides: dict[str, Any],

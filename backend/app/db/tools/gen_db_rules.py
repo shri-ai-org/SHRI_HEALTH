@@ -131,6 +131,10 @@ APP_PRIVS = {
                          "runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml, "
                          "overlay_series_uid, failure_reason, acknowledged_at, "
                          "acknowledged_by_user_id, updated_at, updated_by_user_id)"],
+    # Migration 0057 (#635 W11): the API makes a cover sheet, and filing its scan records the
+    # time and the document, once (GUARDS). Nothing is deleted.
+    "cover_sheet": ["SELECT", "INSERT", "UPDATE (used_at, document_reference_id, updated_at, "
+                    "updated_by_user_id)"],
     # The seed loads results computed ahead of time (D133); the API only reads them.
     "imaging_analysis_precomputed": ["SELECT"],
     # Migration 0048 (D134, #635 W1): the start writes it; the patient's join and the end move
@@ -306,6 +310,12 @@ GUARDS = {
                           "'patient_id', 'kind', 'requested_by_user_id', 'operation_id', "
                           "'created_at')"),
                          ("guard", "BEFORE UPDATE", "shri_imaging_analysis_guard()")],
+    # Migration 0057 (#635 W11): what a cover sheet was made for never changes, and it files
+    # one scan, once, before it expires.
+    "cover_sheet": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('patient_id', "
+                     "'encounter_id', 'service_request_id', 'category', 'code', "
+                     "'binary_object_id', 'expires_at', 'created_at', 'created_by_user_id')"),
+                    ("guard", "BEFORE UPDATE", "shri_cover_sheet_guard()")],
     "video_visit": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('appointment_id', "
                      "'encounter_id', 'patient_id', 'room_name', 'started_at', "
                      "'started_by_user_id', 'created_at')"),

@@ -694,6 +694,30 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   if_version=)` (NULLIFY Provenance), `care_plan_labels(db, ids)` (each plan's labels, its own
   and its visit's, D142) and `list_care_plan_ids(db, patient_id)` (newest start first, entered
   in error left out). Which labels a user may see is the service's call, with core's rules.
+- **Scan cover sheets and the Media tab (#635 W11, contract #839, migration 0057):**
+  `admin.cover_sheet`, one printed sheet: the patient, and optionally one visit, one order
+  (`service_request_id`, the contract's `orderId`) and one `category` (never
+  `after-visit-summary`), each the patient's (same-patient keys); its `code`, eight characters
+  of `COVER_SHEET_ALPHABET` with a Luhn mod 30 check character (unique per clinic; the
+  contract shows it as `K7PM-4XR7`); `binary_object_id`, the printable PDF (purpose
+  `cover-sheet`, made by the server, clean from the start); `expires_at`, 30 days after it was
+  made; and once it files its scan, `used_at` and `document_reference_id` together (unique).
+  The contract's `status` is read, never stored: `used`, else `expired` after `expires_at`,
+  else `active`. What a sheet was made for never changes, and it files one scan, once
+  (`shri_fixed_columns`, `shri_cover_sheet_guard`). shri_app: SELECT, INSERT and UPDATE of
+  the filing columns; never DELETE; no other role. A document's order is
+  `document_reference.ext_service_request_id` (the same patient's); its Media category is a
+  `document_reference_category` coding in `SHRI_DOCUMENT_CATEGORY`. The helpers are
+  `app.db.cover_sheets`: `new_code()`, `canonical_code(typed)` (`InvalidInput` at `code` for
+  a malformed code or a wrong check character, before any lookup), `create_cover_sheet(db,
+  CoverSheetIn, code)` (`CodeTaken`: draw again), `look_up_cover_sheet(db, code)`,
+  `cover_sheet(db, id)`, `file_cover_sheet_scan(db, id, FilingIn)` (under the sheet's lock;
+  `InvalidTransition('used' | 'expired')`; the scan a clean `document` file this user uploaded,
+  not yet filed, `InvalidInput` at `fileId`; a DocumentReference with origin `scan`, LOINC
+  `11503-0`, its category, visit and order, and its CREATE Provenance) and
+  `patient_documents(db, patient_ids, hidden_labels=, categories=, encounter_id=, date_from=,
+  date_to=)` (current documents, newest `documentDate` first). Chart access and audit are the
+  documents service's.
 - **Stroke CT analyses (D133, #647 W7, migration 0045, provisional number):**
   `admin.imaging_analysis`, one `bleed` or `perfusion` analysis of an imaging study (0042) and
   that study's patient (a same-patient key). The contract's `requestedAt` is `created_at` and
