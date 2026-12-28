@@ -10,7 +10,7 @@ const BASE: NurseCommunication = {
   encounterId: 'e1',
   instruction: 'Neuro checks',
   priority: 'routine',
-  assignee: { type: 'role', id: 'RN' },
+  assignee: { type: 'role', id: '9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c', code: 'RN' },
   status: 'active',
   orderedAt: '2026-12-22T18:00:00Z',
   orderedBy: { id: 'u1', displayName: 'Dr. Lowe58' },
@@ -28,8 +28,8 @@ describe('nurseCommunications', () => {
     expect(nurseCommRights((p) => p === 'nurse-communications:complete')).toEqual({ write: false, complete: true, cancel: false })
   })
 
-  it('sends the role code as the assignee until #85 answers', () => {
-    expect(assigneeFor('MA')).toEqual({ type: 'role', id: 'MA' })
+  it('sends the role by its code, never an ID', () => {
+    expect(assigneeFor('MA')).toEqual({ type: 'role', code: 'MA' })
   })
 
   it('checks free text', () => {
