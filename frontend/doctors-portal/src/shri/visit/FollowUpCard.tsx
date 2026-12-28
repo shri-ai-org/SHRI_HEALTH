@@ -14,8 +14,19 @@ import { Icon, Pill } from '../ui/primitives'
 
 type View = { kind: 'idle' } | { kind: 'loading'; interval: Interval } | { kind: 'error'; interval: Interval } | { kind: 'ready'; interval: Interval; choice: FollowUpChoice }
 
-export function FollowUpCard({ encounterId, picked, onPick }: { encounterId: string; picked: Slot | undefined; onPick: (slot: Slot | undefined) => void }) {
+export function FollowUpCard({ encounterId, picked, onPick, readOnly }: { encounterId: string; picked: Slot | undefined; onPick: (slot: Slot | undefined) => void; readOnly?: boolean }) {
   const [view, setView] = useState<View>({ kind: 'idle' })
+  // A signed visit books nothing more here (live test, 28 Dec): Sign & finish already booked its pick.
+  if (readOnly)
+    return (
+      <section id={cardId('follow-up')} tabIndex={-1} aria-labelledby="follow-up-title" className="rounded-[20px] bg-sh-card p-[16px] text-sh-text outline-none">
+        <div className="mb-[6px] flex items-center gap-[10px]">
+          <span className="grid size-[30px] place-items-center rounded-[10px] bg-sh-accent-soft text-sh-accent-ink"><Icon icon={CalendarPlus} size={16} /></span>
+          <h2 id="follow-up-title" className="text-[14px] font-semibold">Follow-up</h2>
+        </div>
+        <p className="text-[13px] text-sh-text-2">This visit is signed. Book another visit from the patient's appointments.</p>
+      </section>
+    )
 
   async function choose(interval: Interval) {
     setView({ kind: 'loading', interval })
