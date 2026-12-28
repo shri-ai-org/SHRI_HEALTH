@@ -31,7 +31,7 @@ function marksFor(status: PatientCareStatus): Mark[] {
       icon: teleconsult ? Video : Stethoscope,
       tone: teleconsult ? 'purple' : 'teal',
       // SHRI_HEALTH: U.S. wording with the API ("OPD" is India's term for the outpatient clinic).
-      label: [teleconsult ? 'Teleconsult' : REAL_API ? 'Visit today' : 'Outpatient (OPD)', outpatient.doctor, when].filter(Boolean).join(' · '),
+      label: [teleconsult ? 'Video visit' : REAL_API ? 'Visit today' : 'Outpatient (OPD)', outpatient.doctor, when].filter(Boolean).join(' · '),
       detail: outpatient.token ?? (outpatient.time ? formatTime(outpatient.time) : REAL_API ? 'Visit' : 'OPD'),
     })
   }

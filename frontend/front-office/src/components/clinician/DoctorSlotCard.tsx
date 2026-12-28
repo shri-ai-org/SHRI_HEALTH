@@ -132,7 +132,7 @@ export function DoctorSlotCard({
                 ) : null}
                 {modes.includes('Teleconsult') ? (
                   <Badge tone="purple" size="xs">
-                    {modes.length === 1 ? 'Teleconsult only' : 'Teleconsult'}
+                    {modes.length === 1 ? 'Video visits only' : 'Video visit'}
                   </Badge>
                 ) : null}
               </span>
