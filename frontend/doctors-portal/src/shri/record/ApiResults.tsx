@@ -138,7 +138,9 @@ export function ApiResultsCard({ patient: p, className }: { patient: Patient; cl
   const navigate = useNavigate()
   const labs = usePatientLabResults(p.id)
   const latest = labs.items.flatMap((r) => r.analytes.map((a) => ({ a, at: r.collectedAt ?? r.issuedAt }))).slice(0, 6)
-  const outside = labs.items.flatMap((r) => r.analytes).filter((a) => a.outside).length
+  // The chip counts the rows the card shows, so it never says "3 outside range" above rows that are all
+  // in range (older results are on See all; Vimal's audit, 8017699378).
+  const outside = latest.filter(({ a }) => a.outside).length
   return (
     <SectionCard
       icon={FlaskConical}

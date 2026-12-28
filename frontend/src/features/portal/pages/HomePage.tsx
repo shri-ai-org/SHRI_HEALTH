@@ -29,6 +29,11 @@ const CARDS = [
 /** The areas this build shows (the Stage 5 cut leaves three, which fill one row on wide screens). */
 const cards = CARDS.filter((c) => pathEnabled(c.to))
 
+/** The welcome line promises messages only when this build has a Messages page (Vimal's audit, 8017699378). */
+export function welcomeLine(messages: boolean = pathEnabled('/messages/inbox')): string {
+  return messages ? 'Your health, appointments and messages in one place.' : 'Your health and appointments in one place.'
+}
+
 /** Alerts and Reminders show the next three upcoming appointments (M20: from `?when=upcoming`). */
 const ALERTS = 3
 
@@ -41,7 +46,7 @@ export function HomePage() {
 
   return (
     <>
-      <PageHeader title={`Welcome, ${session.patient.displayName}`} description="Your health, appointments and messages in one place." />
+      <PageHeader title={`Welcome, ${session.patient.displayName}`} description={welcomeLine()} />
       <div className="grid gap-5 lg:grid-cols-[1fr_20rem]">
         <ul className={`grid gap-4 sm:grid-cols-2 ${cards.length === 3 ? 'xl:grid-cols-3' : cards.length === 2 ? 'xl:grid-cols-2' : 'xl:grid-cols-4'}`}>
           {cards.map(({ to, icon: Icon, title, text, accent }) => (
