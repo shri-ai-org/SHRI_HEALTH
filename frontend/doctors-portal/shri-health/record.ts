@@ -166,7 +166,7 @@ export function noteVersionsFor(noteId: string): NoteVersions {
 // `appointmentsOf` and `nextOf` (src/shri/logic/schedule.ts) for an API patient: their bookings about
 // three months back and three ahead (GET /appointments?patientId=…, 31-day windows, D62). Field mapping, ShriAppointment
 // ⇐ AppointmentSummary: at ⇐ startAt; kind ⇐ Teleconsult for a telehealth type, Follow-up for a
-// follow-up type, else Review; status ⇐ booked or arrived → Booked (Today on today's date),
+// follow-up type, else Review; status ⇐ booked or arrived → Booked (Today on today's date, Missed on a day that has passed),
 // checked-in → Today, fulfilled → Completed, noshow → Missed, cancelled → Cancelled; clinic ⇐ the
 // appointment type's name; with ⇐ the provider; purpose ⇐ the reason for the visit, else the type.
 // "What to bring" (prepare) and the room have no place in the summary.
@@ -174,13 +174,17 @@ export function noteVersionsFor(noteId: string): NoteVersions {
 /** A Date's own calendar day (a clinic-time Date gives the clinic's day). */
 const ISO_DAY = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-function statusOf(a: AppointmentSummary): ShriStatus {
-  const today = ISO_DAY(clinicNow()) === ISO_DAY(clinicDate(a.startAt))
+export function statusOf(a: AppointmentSummary): ShriStatus {
+  const day = ISO_DAY(clinicDate(a.startAt))
+  const today = ISO_DAY(clinicNow())
   if (a.status === 'fulfilled') return 'Completed'
   if (a.status === 'noshow') return 'Missed'
   if (a.status === 'cancelled') return 'Cancelled'
   if (a.status === 'checked-in') return 'Today'
-  return today ? 'Today' : 'Booked'
+  // A day that has passed with the visit still booked: the patient never checked in, so it is past,
+  // not "Also booked" (live test 28 Dec: Dec 24–26 were listed as booked).
+  if (day < today) return 'Missed'
+  return day === today ? 'Today' : 'Booked'
 }
 
 function fromAppointment(a: AppointmentSummary): ShriAppointment {
