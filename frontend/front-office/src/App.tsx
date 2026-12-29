@@ -138,10 +138,12 @@ function App() {
             <Route path="/op-queue" element={<KeepQueryRedirect to="/patients/outpatients?filter=waiting" />} />
 
             {/* Services */}
-            <Route path="/services/guest-pass" element={<GuestPassPage />} />
-            <Route path="/services/guest-pass/print" element={<GuestPassPrintPage />} />
-            <Route path="/services/enquiry" element={<EnquiryEstimatePage />} />
-            <Route path="/services/mlc" element={<MlcPage />} />
+            {/* Guest Pass, Enquiry & Estimate and MLC are India's (ID kinds, mobile, medico-legal): with the
+                SHRI_HEALTH API their addresses lead to Not found, as the menu already hides them (live test 28 Dec). */}
+            {REAL_API ? null : <Route path="/services/guest-pass" element={<GuestPassPage />} />}
+            {REAL_API ? null : <Route path="/services/guest-pass/print" element={<GuestPassPrintPage />} />}
+            {REAL_API ? null : <Route path="/services/enquiry" element={<EnquiryEstimatePage />} />}
+            {REAL_API ? null : <Route path="/services/mlc" element={<MlcPage />} />}
 
             {/* Billing — one page; collecting happens in the billing flow */}
             <Route path="/billing" element={<BillingPage />} />
@@ -172,10 +174,10 @@ function App() {
 
             {/* Legacy paths kept working so older links don't dead-end */}
             <Route path="/front-office" element={<Navigate to="/" replace />} />
-            <Route path="/services/attendant-pass" element={<Navigate to="/services/guest-pass" replace />} />
-            <Route path="/front-office/attendant-pass" element={<Navigate to="/services/guest-pass" replace />} />
-            <Route path="/front-office/enquiry" element={<Navigate to="/services/enquiry" replace />} />
-            <Route path="/front-office/mlc" element={<Navigate to="/services/mlc" replace />} />
+            {REAL_API ? null : <Route path="/services/attendant-pass" element={<Navigate to="/services/guest-pass" replace />} />}
+            {REAL_API ? null : <Route path="/front-office/attendant-pass" element={<Navigate to="/services/guest-pass" replace />} />}
+            {REAL_API ? null : <Route path="/front-office/enquiry" element={<Navigate to="/services/enquiry" replace />} />}
+            {REAL_API ? null : <Route path="/front-office/mlc" element={<Navigate to="/services/mlc" replace />} />}
 
             {/* Anything else: say so, inside the shell, instead of silently
                 landing on the dashboard. */}
