@@ -28,6 +28,7 @@ import {
 import { Card, Icon, Pill, StatusPill } from '../ui/primitives'
 
 import { JitsiRoom } from './JitsiRoom'
+import { holdLiveCall } from './liveCall'
 
 type PanelState =
   | { kind: 'idle' }
@@ -65,6 +66,9 @@ export function VideoVisitPanel({
 }) {
   const [state, setState] = useState<PanelState>({ kind: 'idle' })
   const [others, setOthers] = useState(0)
+  // Leaving this page would hang up on the patient, so nothing may while the call is live (LiveCallGuard).
+  const live = state.kind === 'in-call'
+  useEffect(() => (live ? holdLiveCall() : undefined), [live])
 
   async function start() {
     setState({ kind: 'busy', word: 'Starting the video visit…' })

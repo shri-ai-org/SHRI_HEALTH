@@ -111,14 +111,15 @@ function Workspace({ id }: { id: string | undefined }) {
       <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading the visit…</p>}>
         <ConsultationLayout
           encounterId={encounter.id}
+          patient={patient}
           access={access}
-          visit={
+          visit={(signed) => (
             <VisitWithPanel>
               <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading the note…</p>}>
-                <VisitNote encounter={encounter} patient={patient} onePage={access.finish} />
+                <VisitNote encounter={encounter} patient={patient} onePage={access.finish} locked={signed} />
               </Suspense>
             </VisitWithPanel>
-          }
+          )}
         />
       </Suspense>
     )

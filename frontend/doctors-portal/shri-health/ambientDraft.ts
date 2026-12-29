@@ -33,6 +33,15 @@ export function ambientNext(phase: AmbientPhase, event: AmbientEvent): AmbientPh
   }
 }
 
+/**
+ * What Draft with AI can hear, said before and while it listens: this device's microphone only.
+ * On a video visit the patient's side of the call is not captured (Vimal's live test, 28 Dec).
+ */
+export const hearsNotice = (telehealth: boolean) =>
+  telehealth
+    ? 'Draft with AI hears only you, through this device’s microphone. It doesn’t capture the patient’s side of the call, so repeat aloud what matters.'
+    : 'Draft with AI listens through this device’s microphone.'
+
 /** The red "Recording" chip shows only while audio is being captured. */
 export const isRecording = (phase: AmbientPhase) => phase === 'listening'
 

@@ -967,7 +967,7 @@ export function createSeedState(): AppState {
       completedAt: status === 'Completed' ? (encounter.closedAt ?? at(34)) - MINUTE : null,
       recalled: false,
     })
-    logAt(encounter.arrival + 2 * MINUTE, 'Token generated', `${tokenNumber} · ${name}`)
+    logAt(encounter.arrival + 2 * MINUTE, 'Queue number given', `${tokenNumber} · ${name}`)
   })
 
   // ----------------------------------------------------------- inpatients

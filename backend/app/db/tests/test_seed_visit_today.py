@@ -55,10 +55,30 @@ def test_a_visit_on_another_day_is_left_booked() -> None:
     assert visit_today.step_times(_at(day, 9), _at(day + dt.timedelta(days=1), 9, 40)) is None
 
 
+def test_a_suite_running_across_midnight_keeps_the_reset_on_the_demo_day(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The seed fixed the demo day at import; a test reached after midnight in San Jose still
+    writes today's visit on that day, not the next."""
+    yesterday = dt.datetime.now(dt.UTC).astimezone(ZONE).date() - dt.timedelta(days=1)
+    monkeypatch.setattr(demo, "DEMO_DAY", yesterday)
+    assert _reset_time().astimezone(ZONE).date() == yesterday
+    assert visit_today.step_times(_reset_time(), _at(yesterday, 9, 40)) is not None
+
+
 @pytest.fixture
 def seeded(migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     seed_all(migrator_engine, monkeypatch)
     yield
+
+
+def _reset_time() -> dt.datetime:
+    """The clock, kept on the demo day: the seed fixed ``demo.DEMO_DAY`` when it was imported,
+    so a suite that runs across midnight in San Jose (13:30 IST) would otherwise ask for
+    today's visit on the next day, and find none. The last minute of the demo day stands in."""
+    now = dt.datetime.now(dt.UTC)
+    if now.astimezone(ZONE).date() == demo.DEMO_DAY:
+        return now
+    return _at(demo.DEMO_DAY, 23, 59)
 
 
 def _rolled_back[T](body: Callable[[AsyncSession], Awaitable[T]]) -> T:
@@ -68,7 +88,7 @@ def _rolled_back[T](body: Callable[[AsyncSession], Awaitable[T]]) -> T:
         try:
             async with AsyncSession(engine, expire_on_commit=False) as db:
                 async with db.begin() as tx:
-                    await visit_today.write(db, dt.datetime.now(dt.UTC))
+                    await visit_today.write(db, _reset_time())
                     found = await body(db)
                     await tx.rollback()
                     return found
@@ -201,7 +221,7 @@ def test_a_new_hba1c_waits_for_review(seeded: None) -> None:
 @SKIP_WITHOUT_DATABASE
 def test_a_second_run_writes_nothing(seeded: None) -> None:
     async def body(db: AsyncSession) -> int:
-        return await visit_today.write(db, dt.datetime.now(dt.UTC))
+        return await visit_today.write(db, _reset_time())
 
     assert _rolled_back(body) == 0
 

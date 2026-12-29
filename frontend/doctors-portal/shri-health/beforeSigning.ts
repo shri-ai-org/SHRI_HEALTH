@@ -5,7 +5,7 @@
  */
 import type { WrapUpChecklist, WrapUpItem } from '../../src/api/generated/model'
 
-export type VisitCard = 'note' | 'diagnoses' | 'prescriptions' | 'orders' | 'instructions' | 'follow-up'
+export type VisitCard = 'summary' | 'imaging' | 'note' | 'diagnoses' | 'prescriptions' | 'orders' | 'instructions' | 'follow-up'
 
 const ITEM: Record<WrapUpItem['kind'], { label: string; card: VisitCard }> = {
   'no-draft-note': { label: 'Start the note', card: 'note' },

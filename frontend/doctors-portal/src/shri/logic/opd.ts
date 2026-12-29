@@ -40,11 +40,14 @@ export interface OpdRow extends PatientListRow {
   live: LiveStatus
   /** When they are due: the clinic booking, or the call's time. */
   due: Date
+  /** With the API: whose visit it is, and why the patient comes (absent on a restricted chart, D60). */
+  providerId?: string
+  reason?: string
 }
 
 const FOLLOW_UP: RowMark = { label: 'Follow-up', icon: 'History', tone: 'neutral', iconOnly: true }
 const NEW_PATIENT: RowMark = { label: 'New patient', icon: 'UserPlus', tone: 'normal' }
-const TELECONSULT_PLACE = { icon: 'Video', label: 'Teleconsult' }
+const TELECONSULT_PLACE = { icon: 'Video', label: 'Video visit' }
 const OPD_PLACE = { icon: 'UserRound', label: 'OPD' }
 
 /** A teleconsult still to come and a patient not yet arrived are both still to come — ordered between them by their time. */

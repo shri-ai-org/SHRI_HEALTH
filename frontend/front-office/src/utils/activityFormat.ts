@@ -5,5 +5,5 @@ export const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'S
 export function timeLabel(timestamp: number, withDate: boolean): string {
   const date = calendarDate(todayKey(new Date(timestamp)))
   const time = formatTimestampTime(timestamp)
-  return withDate ? `${date.getDate()} ${MONTH[date.getMonth()]} · ${time}` : time
+  return withDate ? `${MONTH[date.getMonth()]} ${date.getDate()} · ${time}` : time
 }

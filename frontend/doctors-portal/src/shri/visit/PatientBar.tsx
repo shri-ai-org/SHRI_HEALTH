@@ -79,7 +79,7 @@ export function PatientBar(p: PatientBarProps) {
   const drafting = p.state === 'in-consultation' && p.canDraft
   const main = drafting ? null : mainAction(p.state, p.allowed)
   return (
-    <header aria-label="Patient" className="z-10 flex flex-wrap min-[1024px]:sticky min-[1024px]:top-0 items-center gap-x-[14px] gap-y-[6px] rounded-[20px] bg-sh-card px-[18px] py-[10px] text-sh-text">
+    <header aria-label="Patient" className="flex flex-wrap items-center gap-x-[14px] gap-y-[6px] rounded-[20px] bg-sh-card px-[18px] py-[10px] text-sh-text">
       <div className="min-w-0">
         <h1 className="text-[19px] font-medium leading-tight">
           {patientName(p.patient)}{' '}

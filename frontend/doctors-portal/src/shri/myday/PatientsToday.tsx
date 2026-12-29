@@ -2,16 +2,21 @@
  * §5.5 — OPD / Inpatients tabs over the old build's lists (`opdList`,
  * `inpatientList`, in their own order: whoever the hospital is acting on
  * first), the KPI filter chip, and rows that open the record. The stroke
- * network's personas get the telestroke queue instead. The list scrolls on its
- * own and fades at the bottom while there is more.
+ * network's personas get the telestroke queue instead. The list is as long as the
+ * day; the page scrolls, never the card. With the API a provider sees their own
+ * visits (`ownVisits`, as the KPI cards count them), each with its time and
+ * reason, and a link to the whole clinic's list when others are booked too.
  */
 
 import { Ambulance, BedDouble, Check, ChevronRight, HeartPulse, RefreshCw, UserRound, Video, X, type LucideIcon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { ageSex } from '@/data/format'
 import type { PatientListRow, RowMark } from '@/data/myday'
+
+import { formatTime } from '../../../shri-health/format'
+import { ownVisits, type OpdRow } from '../../../shri-health/opd'
 
 import { P } from '../app/paths'
 import { cn } from '../lib/cn'
@@ -25,7 +30,7 @@ import { rowPatient, useMyDay } from './useMyDay'
 
 /** The place as a reader sees it (Vimal: a clinic session is "Clinic"); the rows' own label stays the key ('OPD' is matched elsewhere). */
 const PLACE_WORD: Record<string, string> = { OPD: 'Clinic' }
-const PLACE_KEY: Record<string, Place> = { OPD: 'opd', Teleconsult: 'tele', Telestroke: 'tele', Ward: 'ward', ICU: 'icu', ED: 'ed' }
+const PLACE_KEY: Record<string, Place> = { OPD: 'opd', 'Video visit': 'tele', Telestroke: 'tele', Ward: 'ward', ICU: 'icu', ED: 'ed' }
 const PLACE_ICON: Record<Place, LucideIcon> = { opd: UserRound, tele: Video, ward: BedDouble, icu: HeartPulse, ed: Ambulance }
 const MARK_TONE: Record<RowMark['tone'], Tone> = { critical: 'crit', attention: 'warn', normal: 'norm', neutral: 'neu' }
 
@@ -52,25 +57,9 @@ export function PatientsToday({ className }: { className?: string }) {
   const clearFilter = useShri((st) => st.clearFilter)
   const partial = d.forced === 'PARTIAL'
 
-  const rows = d.stroke ? d.telestroke : filtered(patientTab === 'opd' ? d.opd : d.inpatients, patientFilter)
+  const visits = REAL_API ? ownVisits(d.opd) : d.opd
+  const rows = d.stroke ? d.telestroke : filtered(patientTab === 'opd' ? visits : d.inpatients, patientFilter)
   const regionDown = partial && (d.stroke || patientTab === 'ip')
-
-  /* Bottom fade only while there is more below the fold. */
-  const listRef = useRef<HTMLDivElement>(null)
-  const [more, setMore] = useState(false)
-  const measure = useCallback(() => {
-    const el = listRef.current
-    if (!el) return
-    setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 2)
-  }, [])
-  useEffect(() => {
-    measure()
-    const el = listRef.current
-    if (!el) return
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [measure, rows.length, patientTab])
 
   let empty: ReactNode = null
   if (regionDown) {
@@ -95,7 +84,7 @@ export function PatientsToday({ className }: { className?: string }) {
     ) : d.stroke ? (
       <p>No spoke is waiting on a telestroke consult.</p>
     ) : patientTab === 'opd' ? (
-      <p>No visits are booked today.</p>
+      <p>{visits.length === d.opd.length ? 'No visits are booked today.' : 'No visits are booked with you today.'}</p>
     ) : (
       <p>No inpatients are assigned to you. An admission under your name would put them here.</p>
     )
@@ -123,7 +112,7 @@ export function PatientsToday({ className }: { className?: string }) {
               </button>
             )}
             <div role="tablist" aria-label="Patients Today" className="flex items-center gap-[4px]">
-              <Tab active={patientTab === 'opd'} icon={UserRound} label="Today’s visits" count={d.opd.length} onClick={() => setPatientTab('opd')} />
+              <Tab active={patientTab === 'opd'} icon={UserRound} label="Today’s visits" count={visits.length} onClick={() => setPatientTab('opd')} />
               {!REAL_API && <Tab active={patientTab === 'ip'} icon={BedDouble} label="Inpatients" count={d.inpatients.length} onClick={() => setPatientTab('ip')} />}
             </div>
           </>
@@ -136,18 +125,12 @@ export function PatientsToday({ className }: { className?: string }) {
         </p>
       )}
       <div
-        ref={listRef}
-        onScroll={measure}
         role={d.stroke ? undefined : 'tabpanel'}
         aria-label={d.stroke ? 'Telestroke requests from the spokes' : patientTab === 'opd' ? "Today's visits" : 'Inpatients under you'}
-        className={cn(
-          // A 6px gutter whose thumb shows on hover; Firefox (no ::-webkit-scrollbar) gets its thin bar instead.
-          '-mx-[6px] min-h-0 flex-1 overflow-y-auto [&::-webkit-scrollbar]:w-[6px] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent [&:hover::-webkit-scrollbar-thumb]:bg-sh-line-strong supports-[not_selector(::-webkit-scrollbar)]:[scrollbar-width:thin]',
-          more && 'sh-fade-bottom',
-        )}
+        className="-mx-[6px]"
       >
         {empty ? (
-          <div className="flex h-full min-h-[120px] flex-col items-center justify-center text-center text-[14px] text-sh-text-2">{empty}</div>
+          <div className="flex min-h-[120px] flex-col items-center justify-center text-center text-[14px] text-sh-text-2">{empty}</div>
         ) : (
           <ul className="flex flex-col gap-[2px] pb-[6px]">
             {rows.map((r) => (
@@ -159,6 +142,12 @@ export function PatientsToday({ className }: { className?: string }) {
           </ul>
         )}
       </div>
+      {visits.length !== d.opd.length && (
+        <Link to="/op-queue" className="mt-[6px] inline-flex min-h-[44px] items-center gap-[6px] self-start rounded-full px-[10px] text-[13px] font-medium text-sh-text-2 hover:bg-sh-hover hover:text-sh-text">
+          All {d.opd.length} patients in the clinic today
+          <Icon icon={ChevronRight} size={14} />
+        </Link>
+      )}
     </Card>
   )
 }
@@ -198,16 +187,21 @@ export function PatientRowItem({ row }: { row: PatientListRow }) {
   const place = PLACE_KEY[row.place.label] ?? 'opd'
   const critical = row.status?.tone === 'critical'
   const status = rowStatus(row.status)
+  // With the API: when the visit is, and why the patient comes.
+  const visit = 'providerId' in row ? (row as OpdRow) : undefined
   return (
     <Link
       to={P.record(p.id)}
       className={cn(
         'grid items-center gap-[12px] rounded-[14px] px-[6px] py-[7px] text-sh-text transition-colors duration-150 hover:bg-sh-hover',
         // The status column is sized to the widest pill ("Admission in progress" wraps to its icon and word).
-        'grid-cols-[44px_minmax(0,1fr)_minmax(0,150px)_16px]',
+        visit
+          ? 'grid-cols-[44px_minmax(0,1fr)_fit-content(130px)_16px] sm:grid-cols-[72px_44px_minmax(0,1fr)_fit-content(150px)_16px] lg:grid-cols-[72px_44px_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,150px)_16px]'
+          : 'grid-cols-[44px_minmax(0,1fr)_minmax(0,150px)_16px]',
         row.done && 'opacity-55',
       )}
     >
+      {visit && <span className="text-[13px] font-medium tabular-nums text-sh-text-2 max-sm:hidden">{formatTime(visit.due)}</span>}
       <span
         className="sh-place relative inline-flex size-[42px] items-center justify-center rounded-[14px] bg-(--p-bg) text-(--p-fg)"
         data-place={place}
@@ -223,8 +217,15 @@ export function PatientRowItem({ row }: { row: PatientListRow }) {
         <span className="block truncate text-[14px]/[18px] font-medium">{p.name}</span>
         <span className="block truncate text-[12px]/[16px] tabular-nums text-sh-text-3">
           {ageSex(p.age, p.sex)} · {row.detail ?? p.uhid}
+          {visit && <span className="sm:hidden"> · {formatTime(visit.due)}</span>}
         </span>
+        {visit?.reason && <span className="block truncate text-[12px]/[16px] text-sh-text-2 lg:hidden" title={visit.reason}>{visit.reason}</span>}
       </span>
+      {visit && (
+        <span className="min-w-0 truncate text-[13px] text-sh-text-2 max-lg:hidden" title={visit.reason}>
+          {visit.reason}
+        </span>
+      )}
 
       <span className="flex min-w-0 flex-col items-start gap-[2px]">
         {row.status && status && (

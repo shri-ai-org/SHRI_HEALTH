@@ -126,7 +126,7 @@ function clinicalDay(persona: PersonaId, state: DayState): DayBlock[] {
     {
       id: 'tele',
       at: teleFirst.scheduledAt,
-      title: 'Teleconsult',
+      title: 'Video visit',
       summary: `${TELECONSULT_QUEUE.length} ${TELECONSULT_QUEUE.length === 1 ? 'patient' : 'patients'}`,
       icon: 'Video',
       to: '/tele/queue',
@@ -298,7 +298,7 @@ export function isFollowUp(patientId: string): boolean {
 }
 
 /** A teleconsult's row: the video icon for its place, and when the call is — or that it will be a phone call. */
-const TELECONSULT_PLACE: PatientListRow['place'] = { icon: 'Video', label: 'Teleconsult' }
+const TELECONSULT_PLACE: PatientListRow['place'] = { icon: 'Video', label: 'Video visit' }
 
 function teleStatus(t: TeleRow): RowMark {
   return t.videoReady
