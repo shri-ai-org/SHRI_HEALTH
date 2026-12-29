@@ -9,6 +9,20 @@ It is the study of her 21 June 2021 head CT report (``stroke.py``), and her prec
 result is TotalSegmentator ``cerebral_bleed``'s (D133 rule 5: the card shows "Precomputed";
 every result shows "Research use only, not for diagnosis", the contract's fixed notice).
 
+**The nine new bleed cases** (Vimal's chart spec, PR #870, PATIENTS.md sections 3 and 6), folders
+``bleed-087``, ``bleed-062``, ``bleed-095``, ``bleed-098``, ``bleed-076``, ``bleed-073``,
+``bleed-019``, ``bleed-009`` and ``bleed-090`` (case numbers 2 to 10), are the head CTs of the
+patients in ``bleeds.py`` (n 23 to 31), from the same collection, each with its outline and the
+precomputed result of the spec's section 6 table (the only bleed volume on these charts: the
+reports and notes quote none). They show the model at its best (overlap 0.60 or more with the
+expert outline, chosen for that) and say nothing about how often it is right (``bleeds.py``).
+**The three mammogram folders** (``mammo-00039``, ``mammo-00051``, ``mammo-01671``) are the
+breast cancer patients' (#870 section 5), whose charts come in a later release: until then they
+are ``PENDING_CASES``. The manifest may list them; each must still carry a valid credit, and is
+then skipped with one log line naming the folder: none of its files is read and nothing is
+written. When the breast patients land, their folders move from ``PENDING_CASES`` into
+``CASES``. A case in ``CASES`` that the manifest doesn't list is simply not loaded.
+
 **The files are never in the repository (D131).** They are in Vimal's private cases folder on
 each demo server, with its ``manifest.json``, which the deploy kit mounts read-only into the
 seed's runs as ``SEED_CASES_DIR``. The manifest lists each case: its folder, the original Study
@@ -16,13 +30,13 @@ and Series Instance UIDs, the credit (the contract's ``ImagingAttribution``) and
 its SHA-256 and size, and optionally the AI outline (``overlay``: the file, its SHA-256 and
 size, and its own Series Instance UID). ``case_manifest()`` reads it and refuses it, with
 ``ManifestMismatch``, when a file is missing, isn't the file the manifest pins, isn't a DICOM
-file of the listed study and series, or repeats an instance; or when a case isn't one this
-module knows. So a
+file of the listed study and series, or repeats an instance; or when a case is neither one this
+module knows (``CASES``) nor one waiting for its chart (``PENDING_CASES``, skipped). So a
 changed file never reaches a chart. With no ``SEED_CASES_DIR`` (development, CI) there are no
 studies and nothing is written.
 
 **How a case is loaded,** in one transaction, as shri_migrator in the demo clinic, as the demo
-doctor, after ``stroke``:
+doctor, after ``stroke`` and ``bleeds``:
 
 1. every UID the files (and the outline) carry is replaced, in place and at the same length,
    as the imaging import does (``dicom.reidentify``, D132: each import is stored under its own
@@ -58,6 +72,7 @@ import asyncio
 import datetime as dt
 import hashlib
 import json
+import logging
 import os
 import uuid
 from collections.abc import Sequence
@@ -74,7 +89,7 @@ from app.core.db import TENANT_ID_INFO_KEY
 from app.core.deps import CLINIC_A, FACILITY_A
 from app.db.imaging_studies import ImagingStudyIn, create_imaging_study
 from app.db.models import MAPPERS
-from app.db.seed import cohort, stroke
+from app.db.seed import bleeds, cohort, stroke
 from app.db.seed.demo import PATIENT
 from app.db.seed.history import DOCTOR_USER, _as_user
 from app.db.seed.images import ManifestMismatch, SeedFiles, seed_files
@@ -86,6 +101,7 @@ from app.modules.imaging.config import orthanc_settings
 from app.modules.imaging.orthanc import HttpImageStore
 
 M = MAPPERS
+logger = logging.getLogger(__name__)
 
 #: The folder the deploy kit mounts read-only; unset: no studies.
 FOLDER_VARIABLE = "SEED_CASES_DIR"
@@ -135,13 +151,36 @@ class Case:
     precomputed: tuple[Precomputed, ...]
 
 
+def _bleed(n: int, patient: int, day: dt.date, seconds: int, volume: str) -> Case:
+    """One of the nine bleed cases: its head CT report and TotalSegmentator's precomputed
+    result, the seconds and mL of Vimal's run (PATIENTS.md section 6)."""
+    return Case(n, patient, stroke.CT_HEAD, day, "CT head without contrast",
+                (Precomputed("bleed", "TotalSegmentator cerebral_bleed", "2.18.0", "Apache-2.0",
+                             seconds, Decimal(volume)),))
+
+
 #: The cases this seed knows, by the manifest's folder name.
 CASES = {
     "lorraine-ct-1": Case(
         1, 22, stroke.CT_HEAD, dt.date(2021, 6, 21), "CT head without contrast",
         (Precomputed("bleed", "TotalSegmentator cerebral_bleed", "2.18.0", "Apache-2.0", 776,
                      Decimal("37.55")),)),
+    "bleed-087": _bleed(2, 23, dt.date(2024, 3, 14), 579, "45.68"),     # Marcus Delaney
+    "bleed-062": _bleed(3, 24, dt.date(2025, 9, 2), 773, "12.87"),      # Ruth Ashworth
+    "bleed-095": _bleed(4, 25, dt.date(2023, 11, 21), 800, "36.45"),    # Victor Lindqvist
+    "bleed-098": _bleed(5, 26, dt.date(2022, 5, 9), 766, "180.77"),     # Diane Kowalski
+    "bleed-076": _bleed(6, 27, dt.date(2023, 1, 17), 768, "137.20"),    # Samuel Adeyemi
+    "bleed-073": _bleed(7, 28, dt.date(2024, 8, 6), 769, "124.26"),     # Helen Marchetti
+    "bleed-019": _bleed(8, 29, dt.date(2025, 2, 11), 808, "4.24"),      # Owen Hadley
+    "bleed-009": _bleed(9, 30, dt.date(2023, 10, 3), 791, "26.76"),     # Joyce Barrett
+    "bleed-090": _bleed(10, 31, dt.date(2024, 6, 25), 798, "51.81"),    # Raymond Ferrante
 }
+
+
+#: Folders the manifest may list before their charts exist: the breast cancer patients'
+#: mammograms (PR #870, PATIENTS.md section 5), waiting for those patients. Each is skipped (its
+#: credit still checked); when the breast patients land, the folder moves into ``CASES``.
+PENDING_CASES = frozenset({"mammo-00039", "mammo-00051", "mammo-01671"})
 
 
 @dataclass(frozen=True)
@@ -213,6 +252,10 @@ def case_manifest(folder: Path | None = None) -> tuple[SeedCase, ...]:
     cases: list[SeedCase] = []
     for entry in listed:
         name = entry["folder"]
+        if name in PENDING_CASES:
+            _attribution(name, entry.get("attribution"))     # an unlicensed entry still stops it
+            logger.info("seed cases: %s is waiting for its chart; skipped", name)
+            continue
         case = CASES.get(name)
         if case is None or Path(name).name != name:
             raise ManifestMismatch(f"{name}: not a case the seed knows")
@@ -282,17 +325,23 @@ async def _stored(store: CaseStore, study_uid: str) -> int:
         return 0
 
 
+def _report(case: Case) -> tuple[int, stroke.Scan]:
+    """The case's report number and study: the stroke or bleed seed's report of that patient,
+    code and day (exactly one)."""
+    ids = [(k, p.chart.person.n, s) for k, p, s in stroke.scan_ids()]
+    ids += [(k, p.chart.person.n, s) for k, p, s in bleeds.scan_ids()]
+    [found] = [(k, s) for k, n, s in ids if n == case.patient and s.code == case.report_code
+               and s.done[0] == case.report_day]
+    return found
+
+
 def report_id(case: Case) -> uuid.UUID:
-    """The case's report: the stroke seed's report of that patient, code and day."""
-    [k] = [k for k, p, s in stroke.scan_ids() if p.chart.person.n == case.patient
-           and s.code == case.report_code and s.done[0] == case.report_day]
-    return sid(cohort.COHORT_REPORT, k)
+    """The case's report: the stroke or bleed seed's report of that patient, code and day."""
+    return sid(cohort.COHORT_REPORT, _report(case)[0])
 
 
 def _performed(case: Case) -> dt.datetime:
-    [s] = [s for _, p, s in stroke.scan_ids() if p.chart.person.n == case.patient
-           and s.code == case.report_code and s.done[0] == case.report_day]
-    return s.performed().astimezone(dt.UTC)
+    return _report(case)[1].performed().astimezone(dt.UTC)
 
 
 async def _exists(db: AsyncSession, sql: str, **params: object) -> bool:

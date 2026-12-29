@@ -765,10 +765,13 @@ def test_no_background_patient_has_a_shown_persons_surname(
         "Foster", "Ortiz", "Hughes", "Wallace", "Russell", "Coleman", "Simmons"} | {
         "Miller", "Thompson", "Wilson", "Davis", "Nguyen", "Gonzalez", "Carter", "Brooks",
         "Ramirez", "Chen", "Johnson"} | {
-        "Whitaker", "Haskins", "Harrington"} == names.RESERVED_SURNAMES
-    from app.db.seed import cohort, stroke
+        "Whitaker", "Haskins", "Harrington"} | {
+        "Delaney", "Ashworth", "Lindqvist", "Kowalski", "Adeyemi", "Marchetti", "Hadley",
+        "Barrett", "Ferrante"} == names.RESERVED_SURNAMES
+    from app.db.seed import bleeds, cohort, stroke
 
-    named = {p.family for p in (*demo.PATIENTS, *cohort.PATIENTS, *stroke.PATIENTS)} | {
+    named = {p.family for p in (*demo.PATIENTS, *cohort.PATIENTS, *stroke.PATIENTS,
+                                *bleeds.PATIENTS)} | {
         family for _, family, *_ in starter.PROVIDERS} | {
         name.split()[-1] for _, _, _, name, _, _ in demo.DEMO_USERS}
     assert named <= names.RESERVED_SURNAMES

@@ -13,15 +13,16 @@ The reset has two halves. Dropping and recreating the database, with its databas
    and imaging reports (``results.py``) in a third, and Linda Thompson's after-visit
    summaries and refill-ready prescription (``linda.py``) in a fourth, and demo data pack 2
    (``cohort.py``: the history-search patients, the demo doctor's consultations and pending
-   items, Robert Miller's prescription), the stroke patients, Linda's secure-message threads
-   (``messages.py``), Robert Miller's visit today, checked in and roomed with his recording
-   consent and a new HbA1c (``visit_today.py``), two telehealth visits with demo.doctor
-   (``telehealth.py``), the clinic's pre-registration link and two requests waiting in its
-   queue (``pre_registration.py``), the DICOM cases (``cases.py``, Lorraine Harrington's CT,
-   only when ``SEED_CASES_DIR`` lists one), and last the demo patients' visits on the 13
-   working days after the demo day (``demo.book_window``); the images, the summaries and the
-   requests' details are stored encrypted, so the file store and the key service must be
-   reachable, and the image store too for a DICOM case;
+   items, Robert Miller's prescription), the stroke patients and the nine brain-bleed
+   patients (``bleeds.py``), Linda's secure-message threads (``messages.py``), Robert Miller's
+   visit today, checked in and roomed with his recording consent and a new HbA1c
+   (``visit_today.py``), two telehealth visits with demo.doctor (``telehealth.py``), the
+   clinic's pre-registration link and two requests waiting in its queue
+   (``pre_registration.py``), the DICOM cases (``cases.py``, Lorraine Harrington's CT and the
+   nine bleed patients' CTs, only when ``SEED_CASES_DIR`` lists one), and last the demo
+   patients' visits on the 13 working days after the demo day (``demo.book_window``); the
+   images, the summaries and the requests' details are stored encrypted, so the file store and
+   the key service must be reachable, and the image store too for a DICOM case;
 5. check the result and print a short summary: the migration head, and the demo clinic's
    patients and appointments, read inside that clinic as row-level security requires. The
    reset fails (a non-zero exit and one line) unless the clinic has at least 520 patients, its
@@ -45,6 +46,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import CLINIC_A, FACILITY_A
 from app.db.seed import (
+    bleeds,
     cases,
     cohort,
     history,
@@ -121,6 +123,7 @@ def reset(engine: Engine) -> ResetSummary:
     linda.run(engine)
     cohort.run(engine)
     stroke.run(engine)
+    bleeds.run(engine)
     messages.run(engine)
     visit_today.run(engine)
     telehealth.run(engine)
@@ -145,7 +148,8 @@ def verify(db: Session, found: ResetSummary) -> list[str]:
     """Each way the reset left the demo unusable, as one short phrase; empty when all is well.
     Runs in the summary's transaction, with the demo clinic set."""
     problems = []
-    expected = len(PATIENTS) + len(population()) + len(cohort.PATIENTS) + len(stroke.PATIENTS)
+    expected = (len(PATIENTS) + len(population()) + len(cohort.PATIENTS) + len(stroke.PATIENTS)
+                + len(bleeds.PATIENTS))
     if found.patients < expected:
         problems.append(f"{found.patients} patients, expected at least {expected}")
     zone = db.execute(text("SELECT t.timezone, f.timezone FROM admin.tenant t, admin.facility f "

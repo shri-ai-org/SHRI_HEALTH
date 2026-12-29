@@ -898,7 +898,7 @@ rerun, for a full-size table).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 522` runs, as the master user, read-only, the
+- `python -m app.db.tools.server_check --patients 531` runs, as the master user, read-only, the
   database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, only `shri_migrator` able to create in our four
@@ -1050,6 +1050,20 @@ minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one ack
 never before what they follow (the entry, the latest score, the warning) and never after the
 transaction's time. The visit is Gerald's only one without an appointment; no
 new kind.
+
+The nine brain-bleed patients (`seed/bleeds.py`, Vimal's chart spec in PR #870; n 23 to 31 in
+the spec's order, their visits 231 to 319) reuse the same kinds the same way: the demo layer's
+patient and past-visit kinds, pack 2's order, report, acknowledgement and future-booking kinds
+(orders, reports and acknowledgements 3001 onward for their labs and 3501 onward for their
+imaging; the booking's n is the patient's), and the stroke patients' outside hospital
+(`RESULT_ORG` n 4); no new kind. Their head CTs are the DICOM cases 2 to 10 (`seed/cases.py`,
+folders `bleed-087` to `bleed-090`), so `CASE_STUDY` n 2 to 10, `CASE_FILE` n 20001 to 109999
+and `CASE_PRECOMPUTED`, `CASE_ANALYSIS` and `CASE_OPERATION` n 21 to 101 (case * 10 + 1).
+The three mammogram folders the server's manifest also lists (`mammo-00039`, `mammo-00051`,
+`mammo-01671`, the breast patients' of #870 section 5) are `cases.PENDING_CASES`: their credit
+is checked, then they are skipped with one log line, no file read and no row or ID written,
+until those patients land and the folders move into `CASES` (with the next case numbers). Any
+other folder `CASES` doesn't know still stops the seed.
 
 Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
