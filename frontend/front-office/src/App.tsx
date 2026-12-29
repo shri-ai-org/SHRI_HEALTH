@@ -33,6 +33,7 @@ import { getAdmissionById } from './domain/admissionSelectors'
 import { PatientInsurancePage, TemporaryInsuranceRedirect } from '../shri-health/TemporaryRoutes'
 import { AdminArea } from '../shri-health/admin/AdminArea'
 import { REAL_API } from '../shri-health/client'
+import { indiaServicesOn, inpatientsOn } from '../shri-health/indiaFeatures'
 
 /**
  * Starts the page afresh when its query changes — Register opened from the
@@ -107,7 +108,7 @@ function App() {
             {/* Patients — one place, three views: everyone, outpatients, inpatients */}
             <Route path="/patients" element={<PatientsPage />} />
             <Route path="/patients/outpatients" element={<OutpatientsPage />} />
-            <Route path="/patients/inpatients" element={<InpatientsPage />} />
+            {inpatientsOn() ? <Route path="/patients/inpatients" element={<InpatientsPage />} /> : null}
             {/* SHRI_HEALTH: the neuro checks worklist (#635 section B item 3); the page itself checks the switch and the role. */}
             {REAL_API ? <Route path="/patients/neuro-checks" element={<NeuroChecksPage />} /> : null}
             {preRegistrationOn() ? <Route path="/patients/pre-registrations" element={<PreRegistrationsPage />} /> : null}
@@ -138,12 +139,12 @@ function App() {
             <Route path="/op-queue" element={<KeepQueryRedirect to="/patients/outpatients?filter=waiting" />} />
 
             {/* Services */}
-            {/* Guest Pass, Enquiry & Estimate and MLC are India's (ID kinds, mobile, medico-legal): with the
-                SHRI_HEALTH API their addresses lead to Not found, as the menu already hides them (live test 28 Dec). */}
-            {REAL_API ? null : <Route path="/services/guest-pass" element={<GuestPassPage />} />}
-            {REAL_API ? null : <Route path="/services/guest-pass/print" element={<GuestPassPrintPage />} />}
-            {REAL_API ? null : <Route path="/services/enquiry" element={<EnquiryEstimatePage />} />}
-            {REAL_API ? null : <Route path="/services/mlc" element={<MlcPage />} />}
+            {/* Guest Pass, Enquiry & Estimate and MLC are India's (ID kinds, mobile, medico-legal): behind
+                VITE_FEATURE_INDIA_SERVICES, off, their addresses lead to Not found (live test 28 Dec; Vimal 8146244042). */}
+            {!indiaServicesOn() ? null : <Route path="/services/guest-pass" element={<GuestPassPage />} />}
+            {!indiaServicesOn() ? null : <Route path="/services/guest-pass/print" element={<GuestPassPrintPage />} />}
+            {!indiaServicesOn() ? null : <Route path="/services/enquiry" element={<EnquiryEstimatePage />} />}
+            {!indiaServicesOn() ? null : <Route path="/services/mlc" element={<MlcPage />} />}
 
             {/* Billing — one page; collecting happens in the billing flow */}
             <Route path="/billing" element={<BillingPage />} />
@@ -155,12 +156,12 @@ function App() {
 
             {/* Old Inpatients addresses lead to Patients › Inpatients; admit and
                 discharge are flows over the page. */}
-            <Route path="/admissions" element={<KeepQueryRedirect to="/patients/inpatients" />} />
-            <Route path="/admissions/new" element={<Navigate to="/patients?flow=admit" replace />} />
-            <Route path="/admissions/list" element={<Navigate to="/patients/inpatients" replace />} />
-            <Route path="/admissions/beds" element={<Navigate to="/patients/inpatients?filter=beds" replace />} />
-            <Route path="/admissions/discharge" element={<DischargeRedirect />} />
-            <Route path="/admissions/:admissionId" element={<AdmissionRedirect />} />
+            {inpatientsOn() ? <Route path="/admissions" element={<KeepQueryRedirect to="/patients/inpatients" />} /> : null}
+            {inpatientsOn() ? <Route path="/admissions/new" element={<Navigate to="/patients?flow=admit" replace />} /> : null}
+            {inpatientsOn() ? <Route path="/admissions/list" element={<Navigate to="/patients/inpatients" replace />} /> : null}
+            {inpatientsOn() ? <Route path="/admissions/beds" element={<Navigate to="/patients/inpatients?filter=beds" replace />} /> : null}
+            {inpatientsOn() ? <Route path="/admissions/discharge" element={<DischargeRedirect />} /> : null}
+            {inpatientsOn() ? <Route path="/admissions/:admissionId" element={<AdmissionRedirect />} /> : null}
 
             {/* Payments — the old list pages now land on Billing's filters, and
                 Collect Payment opens the billing flow; one bill and its
@@ -174,10 +175,10 @@ function App() {
 
             {/* Legacy paths kept working so older links don't dead-end */}
             <Route path="/front-office" element={<Navigate to="/" replace />} />
-            {REAL_API ? null : <Route path="/services/attendant-pass" element={<Navigate to="/services/guest-pass" replace />} />}
-            {REAL_API ? null : <Route path="/front-office/attendant-pass" element={<Navigate to="/services/guest-pass" replace />} />}
-            {REAL_API ? null : <Route path="/front-office/enquiry" element={<Navigate to="/services/enquiry" replace />} />}
-            {REAL_API ? null : <Route path="/front-office/mlc" element={<Navigate to="/services/mlc" replace />} />}
+            {!indiaServicesOn() ? null : <Route path="/services/attendant-pass" element={<Navigate to="/services/guest-pass" replace />} />}
+            {!indiaServicesOn() ? null : <Route path="/front-office/attendant-pass" element={<Navigate to="/services/guest-pass" replace />} />}
+            {!indiaServicesOn() ? null : <Route path="/front-office/enquiry" element={<Navigate to="/services/enquiry" replace />} />}
+            {!indiaServicesOn() ? null : <Route path="/front-office/mlc" element={<Navigate to="/services/mlc" replace />} />}
 
             {/* Anything else: say so, inside the shell, instead of silently
                 landing on the dashboard. */}
