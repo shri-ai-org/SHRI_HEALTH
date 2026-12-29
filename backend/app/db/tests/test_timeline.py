@@ -1,7 +1,8 @@
 """The read-only timeline helpers (app.db.timeline) against a live database, as shri_app through
 the core's tenant session: every item cites its resource, nothing of another patient or clinic
 shows, restricted charts need break-glass, and entered-in-error, drafts, non-final results and
-PSY-labelled records never appear. Fixtures are test_fhir_store's; the visit is
+PSY-labelled records never appear; a lab result carrying another sensitivity label shows to the
+care team only, and one labelled SUD or ETH to no one. Fixtures are test_fhir_store's; the visit is
 test_fhir_store_visits'."""
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ from app.db.tests.conftest import SKIP_WITHOUT_DATABASE, make_tenant, open_sessi
 from app.db.tests.test_fhir_store import _create, _rows, clinic, database, session
 from app.db.tests.test_fhir_store_merges import _merge, _pair
 from app.db.tests.test_fhir_store_visits import NOW, WHY, _facility, _visit
+from app.db.tests.test_labelled_records import care_team
 from app.db.tools.gen_db_rules import PORTAL_RESULT_STATUSES
 
 pytestmark = [pytest.mark.db, SKIP_WITHOUT_DATABASE]
@@ -356,6 +358,37 @@ async def test_entered_in_error_drafts_and_psy_never_show(
     assert {wrong.id, psy_problem.id, bad_allergy.id, bad_vital.id, draft.id, psy_lab,
             labelled}.isdisjoint(_ids(found))
     assert not (await _series(database, clinic, pid, "4548-4")).points
+
+
+async def test_a_labelled_result_shows_to_the_care_team_and_psy_sud_eth_to_no_one(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    patient, enc = await _visit(database, clinic)
+    pid = patient.id
+
+    async def lab(minutes: int) -> tuple[uuid.UUID, uuid.UUID]:
+        report, (obs,) = await _lab(database, clinic, admin_engine, pid, enc.id,
+                                    NOW + dt.timedelta(minutes=minutes),
+                                    _hba1c("4548-4", "6.1", "H"))
+        return report, obs
+
+    _, plain = await lab(1)
+    labelled = {}
+    for n, label in enumerate(("HIV", "R", "SUD", "ETH", "PSY"), start=2):
+        _, labelled[label] = await lab(n)
+        _label(admin_engine, "observation", labelled[label], [label])
+    cel_report, labelled["CEL"] = await lab(9)            # labelled through its report
+    _label(admin_engine, "diagnostic_report", cel_report, ["CEL"])
+
+    async def seen() -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+        found = await _timeline(database, clinic, pid)
+        series = await _series(database, clinic, pid, "4548-4")
+        return ({i.resource_id for i in found.items if i.kind == "result"},
+                {p.observation_id for p in series.points})
+
+    assert await seen() == ({plain}, {plain})              # not on the care team
+    care_team(admin_engine, clinic, pid)
+    shown = {plain, labelled["HIV"], labelled["R"], labelled["CEL"]}
+    assert await seen() == (shown, shown)                   # never SUD, ETH or PSY
 
 
 async def test_a_preliminary_result_shows_only_once_final(

@@ -79,7 +79,7 @@ function kpis(d: MyDay): KpiValue[] {
   const top = d.criticalResults[0]
   return [
     today(opd, d.opd.length),
-    { id: 'waiting', label: REAL_API ? 'Waiting or roomed' : 'Waiting', icon: Clock, value: waiting.length, sub: waiting[0] ? `${surname(waiting[0].patientId)} next` : 'No one waiting' },
+    { id: 'waiting', label: REAL_API ? 'Waiting or ready' : 'Waiting', icon: Clock, value: waiting.length, sub: waiting[0] ? `${surname(waiting[0].patientId)} next` : 'No one waiting' },
     { id: 'inroom', label: REAL_API ? 'With doctor' : 'In Room', icon: Stethoscope, value: inroom.length, sub: inroom[0] ? surname(inroom[0].patientId) : 'Room free' },
     { id: 'admissions', label: 'Admissions', icon: BedDouble, value: admitting.length + admittedToday.length, sub: `${admitting.length} in progress` },
     { id: 'icu', label: 'ICU', icon: HeartPulse, value: icu.length, sub: icu.length > 0 ? icu.map((r) => r.detail).filter(Boolean).join(' · ') : 'No ICU patients' },

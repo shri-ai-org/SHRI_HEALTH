@@ -88,7 +88,7 @@ export function GlanceCard({ patient: p }: { patient: Patient }) {
             <dt className="flex items-center gap-[10px] text-[15px]/[1.3] font-semibold text-sh-text">
               <IconTile icon={LOOK[key].icon} tone={key === 'allergies' && !calm ? 'crit' : tone} size={32} />
               {TAB[key] ? (
-                <Link to={recordPath(p, TAB[key]!)} className="rounded-[4px] underline decoration-sh-line-strong underline-offset-[3px] hover:decoration-current">
+                <Link to={recordPath(p, TAB[key]!)} className="rounded-[4px] underline decoration-sh-line-strong underline-offset-[3px] hover:decoration-current max-[1023px]:inline-flex max-[1023px]:min-h-[44px] max-[1023px]:items-center">
                   {TITLE[key]}
                 </Link>
               ) : (

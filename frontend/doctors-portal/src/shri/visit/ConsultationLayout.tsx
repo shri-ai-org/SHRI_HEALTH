@@ -57,6 +57,8 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
   const navigate = useNavigate()
   const [state, setState] = useState<VisitState>(ws.visitState)
   const [busy, setBusy] = useState(false)
+  /** Sign and finish asks first (live test 28 Dec: it signed at once), whichever control or Ctrl+Enter asked. */
+  const [confirmSign, setConfirmSign] = useState(false)
   const [notice, setNotice] = useState('')
   const [checklist, setChecklist] = useState<WrapUpChecklist | null>(null)
   const [followUp, setFollowUp] = useState<Slot | undefined>()
@@ -140,7 +142,8 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
     if (r.ok && r.value) setChecklist(r.value.checklist)
   }
 
-  async function onAction(action: VisitAction) {
+  async function onAction(action: VisitAction, confirmed = false) {
+    if (action === 'sign' && !confirmed) return setConfirmSign(true)
     setNotice('')
     if (action === 'next') return inLiveCall() ? setNotice(CALL_OPEN) : navigate('/')
     // The microphone never outlasts the consultation: Recording and Stop show only during it. Words
@@ -219,6 +222,17 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
           ))}
         </nav>
       </div>
+      <ConfirmDialog
+        open={confirmSign}
+        title="Sign and finish this visit?"
+        consequence="The note is signed and locked, and the visit is finished. A change after this is an addendum."
+        confirmLabel="Sign and finish"
+        onConfirm={() => {
+          setConfirmSign(false)
+          void onAction('sign', true)
+        }}
+        onCancel={() => setConfirmSign(false)}
+      />
       <ConfirmDialog
         open={ambient === 'asking-consent'}
         title="Patient agreed to recording?"

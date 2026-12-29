@@ -13,7 +13,7 @@ import type { Tone } from '../../utils/tone'
 import { formatTime } from '../../domain/time'
 
 /** What the row's status reads as, and the time beside it. */
-function statusOf(row: OutpatientRow): { label: string; tone: Tone; note: string | null } {
+export function statusOf(row: OutpatientRow): { label: string; tone: Tone; note: string | null } {
   const token = row.token
   switch (row.stage) {
     case 'upcoming':
@@ -26,6 +26,9 @@ function statusOf(row: OutpatientRow): { label: string; tone: Tone; note: string
         note: row.lateMinutes ? `${row.lateMinutes} min late` : null,
       }
     case 'waiting':
+      // A roomed visit waits in its room for the clinician: the row's one status says so (live test 28 Dec:
+      // the row showed "Waiting for consultation" and a second "Roomed" badge).
+      if (row.appointment?.serverVisitStatus === 'roomed') return { label: 'Ready for clinician', tone: 'stable', note: null }
       return {
         label: 'Waiting for consultation',
         tone: 'info',

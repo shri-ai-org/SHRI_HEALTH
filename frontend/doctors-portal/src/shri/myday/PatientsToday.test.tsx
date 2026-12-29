@@ -39,7 +39,7 @@ describe('Patients Today rows (bugs 6 and 7)', () => {
 
   it.each([
     ['Waiting', 'Clock', 'attention'],
-    ['Roomed', 'DoorOpen', 'attention'],
+    ['Ready', 'DoorOpen', 'attention'],
     ['With doctor', 'DoorOpen', 'normal'],
     ['Seen', 'Check', 'neutral'],
     ['Video visit', 'Video', 'neutral'],
@@ -58,15 +58,15 @@ describe('Patients Today rows (bugs 6 and 7)', () => {
   })
 
   it('puts a long room or place on its own muted line that truncates, with the full text as its title', async () => {
-    show(row({ label: `Roomed · ${LONG_PLACE}`, icon: 'DoorOpen', tone: 'attention' }))
-    expect(screen.getByText('Roomed')).toBeTruthy()
+    show(row({ label: `Ready · ${LONG_PLACE}`, icon: 'DoorOpen', tone: 'attention' }))
+    expect(screen.getByText('Ready')).toBeTruthy()
     const detail = screen.getByText(LONG_PLACE)
     expect(containmentProblems(detail, LONG_PLACE)).toEqual([])
     expect(await axeViolations()).toEqual([])
   })
 
   it('splits only at the first " · "', () => {
-    expect(rowStatus({ label: 'Roomed · A · B', icon: 'DoorOpen', tone: 'attention' })).toEqual({ word: 'Roomed', detail: 'A · B' })
+    expect(rowStatus({ label: 'Ready · A · B', icon: 'DoorOpen', tone: 'attention' })).toEqual({ word: 'Ready', detail: 'A · B' })
     expect(rowStatus({ label: 'Booked', icon: 'CircleDashed', tone: 'neutral' })).toBeNull()
     expect(rowStatus(undefined)).toBeNull()
   })
@@ -74,7 +74,7 @@ describe('Patients Today rows (bugs 6 and 7)', () => {
 
 describe('Patients Today rows with the API', () => {
   it('say when the visit is and why the patient comes', async () => {
-    const visit = { ...row({ label: 'Roomed · Exam 1', icon: 'DoorOpen', tone: 'attention' }), live: 'Waiting', due: new Date(2026, 11, 29, 9, 30), providerId: 'dr1', reason: 'Stroke follow-up' } as PatientListRow
+    const visit = { ...row({ label: 'Ready · Exam 1', icon: 'DoorOpen', tone: 'attention' }), live: 'Waiting', due: new Date(2026, 11, 29, 9, 30), providerId: 'dr1', reason: 'Stroke follow-up' } as PatientListRow
     const { container } = show(visit)
     expect(screen.getAllByText(/9:30 AM/).length).toBeGreaterThan(0)
     expect(screen.getAllByText('Stroke follow-up').length).toBeGreaterThan(0)
