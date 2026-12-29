@@ -16,7 +16,7 @@ import type { BookableFacility, Me, Session, SessionUser, StatusBoardItem } from
 import { problemCopy } from '../../src/design-system/problem/problem'
 
 import { clinicDate, formatTime, setFacilityTimeZone, tick } from './format'
-import { read } from './resource'
+import { read, warm } from './resource'
 
 export { nextToCall, opdCounts, type OpdRow } from '../src/shri/logic/opd'
 
@@ -231,6 +231,11 @@ export const useBoard = create<BoardState>()((set, get) => ({
       })
   },
 }))
+
+/** Start today's list for a screen that shows it further down, so it isn't asked for last. */
+export function warmBoard(): void {
+  warm('opd:board', () => useBoard.getState().load())
+}
 
 /** Today's list for the facility, read once through Suspense, then kept fresh by the live stream
  *  (and every 30 s, as the fallback). */
