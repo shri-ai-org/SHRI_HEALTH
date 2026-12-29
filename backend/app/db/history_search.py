@@ -59,9 +59,10 @@ Scope, always:
   out of the page and of the count (D125), whoever asks, care team included;
 - a record that carries a sensitivity label (``app.core.sensitivity``'s ``SENSITIVE_LABELS``;
   for a lab result, its own or its report's) matches only for a user who may see that label on
-  its chart (``labelled_records.sees_label``: the care team, and never PSY, SUD or ETH);
-  otherwise it is left out as if it weren't there. The labels found on the charts that could
-  match are read first, and the function is asked once per chart and label;
+  its chart (``labelled_records.sees_label``: the care team or a break-glass grant, D141, and
+  never PSY, SUD or ETH); otherwise it is left out as if it weren't there. The labels found on
+  the charts that could match are read first, and the function is asked once per chart and
+  label;
 - ``entered-in-error`` records never match;
 - every criterion reads the chart's records at every facility of the clinic (D138 (2)): only
   which patients are listed keeps to the user's facilities (D138 (4)).

@@ -305,20 +305,22 @@ chart read. Every item carries `kind`, `resource_type`, `resource_id` and `date`
   17856-6, 4549-2). `Forbidden` without `results:read`.
 - **Never returned:** entered-in-error records; drafts (an unsigned prescription, a refill
   request); results not `final`, `amended`, `corrected` or `appended` (the portal's set,
-  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't; anything labelled `PSY`.
-  Lab results (the timeline's and `lab_series`) read the one sensitivity-label list
-  (`app.core.sensitivity`): a result carrying a label, or in a report that does, shows only to
-  a user who may see that label on the chart (`labelled_records.sees_label`, below). Nothing is
-  left out because it was made at another facility of the clinic (D138 (2)): whether the user
-  may open the patient is core's chart check alone (D138 (1)).
+  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't. Every kind reads the one
+  sensitivity-label list (`app.core.sensitivity`): a visit (with its reasons), problem,
+  medication, allergy, lab result (or its report), vital sign or vaccine carrying a label shows
+  only to a user who may see that label on the chart (`labelled_records.sees_label`, below);
+  PSY, SUD and ETH to no one. Nothing is left out because it was made at another facility of
+  the clinic (D138 (2)): whether the user may open the patient is core's chart check alone
+  (D138 (1)).
 - A merged chart reads as one (`chart_patient_ids()`, `Timeline.chart_patient_ids`).
 
 **Who sees a labelled record, `app.db.labelled_records`.** The chart reads here (history
-search, the care-gap list given the asker, the timeline's lab results) use
+search, the care-gap list given the asker, every kind on the timeline) use
 `app.core.sensitivity`'s one list, `SENSITIVE_LABELS` (R, V, PSY, SUD, ETH, HIV, SEX, SOC, CEL;
 the AI module re-exports it). `sees_label(db, user, patient_id, label)` is the one place that
-decides who may see a record carrying one: the patient's current care team (D37), never for
-PSY, SUD or ETH (`NEVER_OPENED`), the care team included. `hidden_labels(db, user, patient_id,
+decides who may see a record carrying one, through core's `access.sees_labelled_records`
+(#793): the patient's current care team (D37) or a current break-glass grant (D141), never for
+PSY, SUD or ETH (`NEVER_OPENED`), the care team and a grant included. `hidden_labels(db, user, patient_id,
 found)` asks it once per label a read found and returns the labels to leave out. A record the
 user may not see is left out as if it weren't there; a care gap resting on one is left out
 whole.
