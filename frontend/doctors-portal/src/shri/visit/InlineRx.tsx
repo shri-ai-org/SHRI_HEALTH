@@ -328,7 +328,7 @@ function Line({ line, foreign, saving, signed, transmission, editable, diagnoses
       )}
 
       {editable && !saving && (
-        <Disclosure label="More" className="mt-[4px]">
+        <Disclosure label="more options" className="mt-[4px]">
           <div className="flex flex-col gap-[10px] px-[10px] pb-[4px]">
             <IcdField id={`${id}-indication`} label="Indication (ICD-10, optional)" hint="Kept on this screen only; it isn’t sent to the pharmacy yet." value={line.indicationCode ? [line.indicationCode] : []} onChange={(v) => onChange({ indication: v[0] ?? null })} suggestions={diagnoses} />
             <label className="flex min-h-[36px] items-center gap-[10px]">

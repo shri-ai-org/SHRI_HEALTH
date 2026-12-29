@@ -239,6 +239,12 @@ function unitOf(doseForm?: string): string {
   return word.endsWith('s') ? word.slice(0, -1) : word
 }
 
+/** The same for a saved draft with no quantity yet, from the drug's RxNorm name; nothing when it gives none. */
+function unitOfDrug(p: Prescription): string | undefined {
+  const name = p.medication.text ?? p.medication.codings?.[0]?.display ?? ''
+  return /\b(tablet|capsule|solution|suspension|syrup|elixir)$/i.test(name.trim()) ? unitOf(name) : undefined
+}
+
 /** A new line's first edit: its dispensing unit, from the dose form. */
 function unitEdit(doseForm?: string): RxLineEdit {
   return { quantityUnit: unitOf(doseForm) }
@@ -508,7 +514,7 @@ export const useClinical = create<NoteState>()((set, get) => {
         [encounterId]: {
           ...blankRx(encounterId),
           added: live.map(({ p }) => toLine(p)),
-          edits: Object.fromEntries(live.map(({ p }): [string, RxLineEdit] => [p.id, { quantity: p.quantity ? String(p.quantity.value) : undefined, quantityUnit: p.quantity?.unit, refills: p.refills }])),
+          edits: Object.fromEntries(live.map(({ p }): [string, RxLineEdit] => [p.id, { quantity: p.quantity ? String(p.quantity.value) : undefined, quantityUnit: p.quantity?.unit ?? unitOfDrug(p), refills: p.refills }])),
           status: live.length > 0 && live.every(({ p }) => p.status === 'active') ? 'signed' : 'draft',
           // When it was signed, from the server (the latest line's), so the read-only banner says it after a reload.
           signedAt: live.map(({ p }) => p.signedAt).filter((at): at is string => Boolean(at)).sort().pop() },

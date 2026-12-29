@@ -13,7 +13,6 @@ vi.mock('../../../../src/api/generated/endpoints/ai/ai', () => ({
   listAmbientSuggestions: (...a: unknown[]) => listAmbientSuggestions(...a),
   decideAmbientSuggestion: (...a: unknown[]) => decideAmbientSuggestion(...a),
 }))
-vi.mock('../../../shri-health/visitSuggestions', async (orig) => ({ ...(await orig<object>()), inlineDraftsOn: () => true }))
 
 let roles = ['MD']
 vi.mock('../../../shri-health/opd', async (orig) => ({ ...(await orig<object>()), signedInUser: () => ({ roles }), hasPermission: () => true }))

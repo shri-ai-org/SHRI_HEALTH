@@ -22,7 +22,7 @@ vi.mock('./RecordFrame', () => ({
 // No network in a unit test: the trend's data is empty.
 vi.mock('../logic/record', async (actual) => ({ ...(await actual<object>()), useTrendSeries: () => [] }))
 vi.mock('../../../shri-health/vitals', async (actual) => ({ ...(await actual<object>()), vitalsFor: () => ({ history: [] }) }))
-vi.mock('./ImagingOverviewCard', () => ({ ImagingOverviewCard: card('Report viewer') }))
+vi.mock('../imaging/ImagingPanel', () => ({ ImagingPanel: card('Imaging') }))
 vi.mock('./VitalsCard', () => ({ VitalsCard: card('Vitals') }))
 vi.mock('./ApiResults', () => ({ ApiResultsCard: card('Test results') }))
 vi.mock('./GlanceCard', () => ({ GlanceCard: card('At a glance') }))
@@ -42,22 +42,20 @@ function renderPage() {
 }
 
 describe('Record Overview layout (the mock)', () => {
-  it('puts the report viewer, vitals and test results first, then at a glance, then the rest as before', () => {
+  it('puts the scans, vitals and test results first, then at a glance, then the rest', () => {
     renderPage()
     const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-    expect(titles).toEqual(['Report viewer', 'Vitals', 'Test results', 'At a glance', 'AI insights', 'Notes', 'Trend', 'Patient report'])
+    expect(titles).toEqual(['Imaging', 'Vitals', 'Test results', 'At a glance', 'AI insights', 'Notes', 'Trend', 'Patient report'])
   })
 
-  it('lays row one out as the viewer beside vitals over test results from md, with one 16px gap everywhere', () => {
+  it('gives the scans 8 of 12 columns, or one full line when there are none, and has no scroll box or height limit', () => {
     renderPage()
-    const row = screen.getByRole('heading', { name: 'Report viewer' }).closest('section')!.parentElement!
-    expect(row.className).toContain('md:grid-cols-[5fr_8fr]')
-    // Cards in a row share its height, so no row leaves a gap under a short card (Minalini, 29 Dec).
-    expect(row.className).not.toContain('items-start')
-    const insightsRow = screen.getByRole('heading', { name: 'AI insights' }).closest('section')!.parentElement!
-    expect(insightsRow.className).not.toContain('items-start')
-    // Every grid or stack on the page uses the same gap, and no other.
-    for (const el of document.querySelectorAll<HTMLElement>('#record-panel [class*="gap-"]')) expect(el.className).toMatch(/(^|\s)gap-\[16px\](\s|$)/)
+    const scans = screen.getByRole('heading', { name: 'Imaging' }).closest('section')!.parentElement!
+    expect(scans.className).toContain('lg:col-span-8')
+    expect(scans.className).toContain('lg:group-has-data-no-imaging/top:col-span-12')
+    expect(document.querySelector('#record-panel [class*="overflow-y"], #record-panel [class*="max-h-"]')).toBeNull()
+    // Cards in a row share its height.
+    expect(document.querySelector('#record-panel .items-start')).toBeNull()
   })
 
   it('has no axe violations', async () => {

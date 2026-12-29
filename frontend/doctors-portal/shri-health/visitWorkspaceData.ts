@@ -7,6 +7,8 @@
 // client only; nothing is sent from here that the screen didn't ask for.
 import { ApiError, etagOf, newIdempotencyKey } from '../../src/api/client'
 import {
+  createAfterVisitSummary,
+  getAfterVisitSummaryDownloadUrl,
   getNote,
   getVisitWorkspace,
   signAndFinishEncounter,
@@ -15,19 +17,15 @@ import {
 } from '../../src/api/generated/endpoints/encounters/encounters'
 import type { FollowUpBooking, SignAndFinishResult, VisitWorkspace, WrapUpChecklist } from '../../src/api/generated/model'
 
-import { forget, read } from './resource'
+import { read, reload } from './resource'
 
 const keyOf = (encounterId: string) => `visit-workspace:${encounterId}`
 
-/** The whole visit, read once through Suspense; an action forgets it so the next render reads again. */
+/** The whole visit, read once through Suspense; an action reads it again. */
 export function useVisitWorkspace(encounterId: string): VisitWorkspace {
-  return read(keyOf(encounterId), async () => (await getVisitWorkspace(encounterId)).data as VisitWorkspace)
+  return read(keyOf(encounterId), () => load(encounterId))
 }
-
-/** Read the visit again on the next render (after an action, or when the server says it changed). */
-export function refreshVisitWorkspace(encounterId: string): void {
-  forget(keyOf(encounterId))
-}
+const load = async (encounterId: string) => (await getVisitWorkspace(encounterId)).data as VisitWorkspace
 
 /** Why Start consultation can't be pressed here, or undefined. A telehealth visit with no
  *  checked-in appointment starts with startVideoVisit, which isn't on main yet (#644). */
@@ -56,8 +54,8 @@ async function attempt<T>(encounterId: string, run: () => Promise<T>): Promise<A
     return { ok: false, message: failureMessage(error) }
   } finally {
     // Read the visit again either way: after a change, or when it moved on (409, 412), the bar
-    // shows where it really is.
-    refreshVisitWorkspace(encounterId)
+    // shows where it really is. The page keeps showing the visit meanwhile, so it never blinks or jumps.
+    await reload(keyOf(encounterId), () => load(encounterId))
   }
 }
 
@@ -87,4 +85,28 @@ export function signAndFinishVisit(encounterId: string, noteId: string | undefin
     const res = await signAndFinishEncounter(encounterId, { noteId, ...(followUp ? { followUp } : {}) }, { 'If-Match': etag ?? '', 'Idempotency-Key': newIdempotencyKey() })
     return res.data as SignAndFinishResult
   })
+}
+
+/** Makes the after-visit summary from the note just signed (D98), for the patient and for check-out. */
+export async function makeAfterVisitSummary(encounterId: string): Promise<ActionResult> {
+  try {
+    await createAfterVisitSummary(encounterId, undefined, { 'Idempotency-Key': newIdempotencyKey() })
+    return { ok: true, value: undefined }
+  } catch (e) {
+    // A role that may not make one is left alone; check-out works without it.
+    if (e instanceof ApiError && e.status === 403) return { ok: true, value: undefined }
+    return { ok: false, message: 'The visit is signed, but its after-visit summary could not be made. Check-out still works.' }
+  }
+}
+
+/** The one-time link to the latest after-visit summary (D105). */
+export async function afterVisitSummaryLink(encounterId: string): Promise<ActionResult<string>> {
+  try {
+    const res = await getAfterVisitSummaryDownloadUrl(encounterId)
+    if (res.status === 200) return { ok: true, value: res.data.url }
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return { ok: false, message: 'The after-visit summary isn’t ready yet. Try again in a moment.' }
+    if (e instanceof ApiError && e.status === 403) return { ok: false, message: 'Your role can’t open the after-visit summary.' }
+  }
+  return { ok: false, message: 'The after-visit summary could not be opened. Try again.' }
 }

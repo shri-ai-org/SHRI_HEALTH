@@ -201,9 +201,12 @@ export function TherapyPlanCard({
   canAdd,
   rights = therapyRights(),
   data = REAL,
+  compact = false,
 }: {
   patientId: string
   encounterId: string
+  /** On the visit page: no empty card, only a button to add a plan. */
+  compact?: boolean
   /** False once the visit is signed: the list stays, adding a plan does not. */
   canAdd: boolean
   rights?: TherapyRights
@@ -289,6 +292,20 @@ export function TherapyPlanCard({
         )}
         {p.note && <p className="mt-[6px] text-[12px] text-sh-text-2">{p.note}</p>}
       </li>
+    )
+  }
+
+  // A server without therapy plans yet answers "not found" for the list: nothing to show on the visit.
+  if (compact && state?.kind === 'problem' && state.problem.kind === 'not-found') return null
+  // Most patients have no plan: only the button shows until there is one, or one is being written.
+  if (compact && !adding && !notice && (state === null || (state.kind === 'ok' && state.items.length === 0))) {
+    if (state === null || !canAdd || !rights.create) return null
+    return (
+      <div>
+        <Pill variant="control" size="xl" icon={Plus} onClick={() => setAdding(true)}>
+          Add a therapy plan
+        </Pill>
+      </div>
     )
   }
 

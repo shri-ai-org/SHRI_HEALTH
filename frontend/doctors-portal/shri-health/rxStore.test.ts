@@ -4,6 +4,8 @@ import { ApiError } from '../../src/api/client'
 
 // The prescription record's writes (Vimal's live test, 28 Dec): what is signed is what is on screen,
 // a removed draft stays removed, and another drug can be added after signing. Synthetic only.
+/** On: a read runs its loader. */
+const loaders = vi.hoisted(() => ({ on: false }))
 const calls: [string, string, unknown?][] = []
 const toasts: { title: string; detail?: string }[] = []
 let version = 1
@@ -23,7 +25,7 @@ vi.mock('../../src/api/generated/endpoints/medications/medications', () => ({
   listPharmacies: async () => ({ status: 200, data: { items: [] } }),
   overrideAlert: async (id: string) => { calls.push(['override', id]); await onOverride(); return answer({}) },
 }))
-vi.mock('./resource', async (orig) => ({ ...(await orig<object>()), read: () => undefined }))
+vi.mock('./resource', async (orig) => ({ ...(await orig<object>()), read: (_key: string, load: () => unknown) => (loaders.on ? void load() : undefined) }))
 vi.mock('./encounter', async (orig) => ({ ...(await orig<object>()), maybeEncounter: () => ({ patientId: 'pt1' }) }))
 vi.mock('./formulary', async (orig) => ({ ...(await orig<object>()), rxNormProduct: () => ({ code: '1', display: 'x', drug: { doseForm: 'Oral Capsule' } }) }))
 
@@ -51,6 +53,17 @@ beforeEach(() => {
     rxServer: { p1: { etag: '"1"', pharmacyId: 'ph1', alerts: [], queue: Promise.resolve() } },
     rxPharmacy: { e1: { id: 'ph1', name: 'Garden Pharmacy', detail: '' } },
   } as never)
+})
+
+describe('a saved draft read back', () => {
+  it('has its unit from the drug when no quantity was saved yet', async () => {
+    loaders.on = true
+    useClinical.setState({ prescriptions: {} } as never)
+    store().rx('e1')
+    await settle()
+    loaders.on = false
+    expect(store().prescriptions.e1!.edits?.p1).toMatchObject({ quantity: undefined, quantityUnit: 'capsule' })
+  })
 })
 
 describe('signing', () => {
