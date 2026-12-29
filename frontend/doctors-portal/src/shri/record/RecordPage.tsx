@@ -4,10 +4,10 @@
  * vitals, the AI's readings, how the results fall, the one trend that matters
  * and the patient's report, with each part of the record one tab away.
  *
- * Banner → header → tabs → cards, in rows whose cards share one height, and only the page scrolls
- * (Vimal, 29 Dec): the scans beside vitals over test results; problems, medications, allergies and the
- * last visit; the AI chart summary beside the notes; the trend beside the patient report. A patient
- * with no imaging gets one line there, and vitals and results take the row.
+ * Banner → header → tabs → cards, in clinical priority and only the page scrolls (Vimal's one page,
+ * 29 Dec; order by Minalini, 29 Dec): the scans across the top; active problems over allergies beside
+ * current medications; vitals beside test results; the notes beside the last visit over the patient's
+ * report; the trend beside the AI chart summary. A patient with no imaging gets one line there.
  */
 
 import { BedDouble, Clock, DoorOpen, FileText, NotebookPen, Stethoscope, Video, type LucideIcon } from 'lucide-react'
@@ -33,7 +33,7 @@ import { Pill, PillTag, Skeleton } from '../ui/primitives'
 
 import { ImagingPanel } from '../imaging/ImagingPanel'
 import { ApiResultsCard } from './ApiResults'
-import { GlanceCard } from './GlanceCard'
+import { GlanceCard, useGlance, type GlanceState } from './GlanceCard'
 import { InsightsCard } from './InsightsCard'
 import { PatientReportCard } from './PatientReportCard'
 import { RecordFrame } from './RecordFrame'
@@ -110,34 +110,55 @@ function HubActions({ patient: p }: { patient: Patient }) {
 }
 
 function Hub({ patient: p }: { patient: Patient }) {
+  return REAL_API ? <HubWithGlance patient={p} /> : <HubLayout patient={p} />
+}
+
+/** With the API the four "at a glance" tiles sit in different sections, read once here. */
+function HubWithGlance({ patient: p }: { patient: Patient }) {
+  const glance = useGlance(p.id)
+  return <HubLayout patient={p} glance={glance} />
+}
+
+/** Clinical priority, top to bottom (Minalini, 29 Dec): (1) the scans, then active problems, then current
+ *  medications beside allergies; (2) vitals beside test results; (3) the notes beside the last visit over the
+ *  patient's report; (4) the trend beside the AI chart summary. One 16px gap; below lg the cards stack. */
+function HubLayout({ patient: p, glance }: { patient: Patient; glance?: GlanceState }) {
   const series = useTrendSeries(p)
   return (
     <>
-      <div className="group/top grid grid-cols-1 gap-[16px] lg:grid-cols-12">
-        {/* SHRI_HEALTH: with the API, every scan and imaging report, looked at in place. */}
-        <div className="min-w-0 *:h-full lg:col-span-8 lg:group-has-data-no-imaging/top:col-span-12">{REAL_API ? <ImagingPanel patientId={p.id} /> : <ReportCard patient={p} />}</div>
-        <div className="grid min-w-0 grid-cols-1 grid-rows-[auto_1fr] gap-[16px] md:max-lg:grid-cols-2 md:max-lg:grid-rows-1 lg:col-span-4 lg:group-has-data-no-imaging/top:col-span-12 lg:group-has-data-no-imaging/top:grid-cols-2 lg:group-has-data-no-imaging/top:grid-rows-1">
-          <VitalsCard patient={p} />
-          {REAL_API ? <ApiResultsCard patient={p} /> : <ResultsCard patient={p} />}
+      <div className="min-w-0">{REAL_API ? <ImagingPanel patientId={p.id} /> : <ReportCard patient={p} />}</div>
+
+      {glance && (
+        <div className="grid grid-cols-1 gap-[16px] md:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-[16px] [&>*]:flex-auto">
+            <GlanceCard patient={p} keys={['problems']} state={glance} className="min-w-0" />
+            <GlanceCard patient={p} keys={['allergies']} state={glance} className="min-w-0" />
+          </div>
+          <GlanceCard patient={p} keys={['medications']} state={glance} className="min-w-0" />
         </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-[16px] lg:grid-cols-12 [&>*:last-child]:min-w-0">
+        <VitalsCard patient={p} className="min-w-0 lg:col-span-4" />
+        {REAL_API ? <ApiResultsCard patient={p} className="lg:col-span-8" /> : <ResultsCard patient={p} className="lg:col-span-8" />}
       </div>
 
-      {/* SHRI_HEALTH: with the API, problems, medications, allergies and the last visit (item 4, #85). */}
-      {REAL_API && <GlanceCard patient={p} />}
-
       <div className={PAIR}>
-        <InsightsCard patient={p} />
         <Suspense fallback={<CardLoading title="Consultation notes" icon={NotebookPen} />}>
           <NotesCard patient={p} />
         </Suspense>
+        <div className="flex min-w-0 flex-col gap-[16px] [&>*:last-child]:flex-1">
+          {glance && <GlanceCard patient={p} keys={['lastVisit']} state={glance} className="min-w-0" />}
+          <Suspense fallback={<CardLoading title="Patient report" icon={FileText} />}>
+            <PatientReportCard patient={p} />
+          </Suspense>
+        </div>
       </div>
 
       <div className={PAIR}>
         {/* SHRI_HEALTH: with the API the trend is the patient's vitals (listPatientVitals); lab trends are on Test results. */}
         <TrendCard series={REAL_API ? [] : series} vitals={REAL_API ? vitalsFor(p.id).history : vitalsHistoryFor(p.id)} />
-        <Suspense fallback={<CardLoading title="Patient report" icon={FileText} />}>
-          <PatientReportCard patient={p} />
-        </Suspense>
+        <InsightsCard patient={p} />
       </div>
     </>
   )
