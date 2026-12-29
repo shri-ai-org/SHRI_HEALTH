@@ -15,4 +15,12 @@ describe('the Outpatients row status', () => {
   it('keeps Waiting for consultation for a checked-in visit not yet roomed', () => {
     expect(statusOf(row('checked-in')).label).toBe('Waiting for consultation')
   })
+
+  it('says when the note is not signed yet, once the patient has been with the clinician, and holds nothing up', () => {
+    const at = (stage: string, noteSigned?: boolean) => ({ stage, appointment: { status: 'Completed', noteSigned }, token: { status: 'Completed', consultingMinutes: 5 } }) as unknown as OutpatientRow
+    expect(statusOf(at('done', false))).toEqual({ label: 'Completed', tone: 'stable', note: 'Note not signed yet' })
+    expect(statusOf(at('in-room', false)).note).toBe('In the room for 5 min · Note not signed yet')
+    expect(statusOf(at('done', true)).note).toBeNull()
+    expect(statusOf(at('done')).note).toBeNull()
+  })
 })

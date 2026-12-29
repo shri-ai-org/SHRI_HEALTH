@@ -20,8 +20,10 @@ Rules for both helpers:
   (``app.core.sensitivity``): a result that carries a label, or is in a report that does, shows
   only to a user who may see that label on this chart (``labelled_records.sees_label``: the
   care team, and never PSY, SUD or ETH).
-- Visits and vitals are those at the user's facilities only (SECURITY_MODEL §5.1, as
-  ``listPatientEncounters`` and the vitals list keep them).
+- The whole chart, across all of the clinic's facilities (D138 (2)): whether the user may open
+  the patient at all is the chart check's (D138 (1), core's ``ensure_chart_access``), never a
+  filter here, and no record is left out because it was made at another facility. Only the
+  sensitivity rules above and the chart check limit what is read (D138 (3)).
 """
 
 from __future__ import annotations
@@ -279,7 +281,6 @@ LEFT JOIN LATERAL (
      AND p.individual_practitioner_id IS NOT NULL
    ORDER BY p.created_at, p.id LIMIT 1) rp ON true
 WHERE e.subject_patient_id = ANY(:patients) AND e.status <> 'entered-in-error'
-  AND e.ext_facility_id = ANY(CAST(:facilities AS uuid[]))
   AND NOT (e.meta_security && CAST(:hidden AS varchar[]))
 """)
 
@@ -370,9 +371,6 @@ WHERE o.subject_patient_id = ANY(:patients) AND o.status = ANY(CAST(:results AS 
   AND NOT (o.meta_security && CAST(:hidden AS varchar[]))
   AND EXISTS (SELECT 1 FROM clinical.observation_category k
                WHERE k.observation_id = o.id AND k.category_code = 'vital-signs')
-  AND EXISTS (SELECT 1 FROM clinical.encounter fe
-               WHERE fe.id = o.encounter_id
-                 AND fe.ext_facility_id = ANY(CAST(:facilities AS uuid[])))
 """)
 _VITAL_PARTS = text("""
 SELECT c.observation_id, c.code_system, c.code_code, c.code_display, c.code_text,
@@ -432,7 +430,7 @@ async def patient_timeline(db: AsyncSession, patient_id: uuid.UUID, *, user: Cur
     medication with no end date counts as ongoing. Kinds the user may not read (``KINDS``) are
     left out and named in ``left_out``."""
     ids = await open_chart(db, user, patient_id)
-    params = {**_PARAMS, "patients": ids, "facilities": sorted(user.facility_ids)}
+    params = {**_PARAMS, "patients": ids}
     readers = {"encounter": _visits, "problem": _problems, "medication": _medications,
                "allergy": _allergies, "result": _labs, "vital": _vitals,
                "immunization": _immunizations}
