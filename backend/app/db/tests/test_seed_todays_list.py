@@ -1,0 +1,146 @@
+"""Today's visits (``demo.TODAYS_VISITS``, Vimal's list on #85, 29 Dec): the order, who is off
+the list, and a full chart for everyone on it: problems, allergies or a "no known allergies"
+statement, medications, a vitals trend, labs, at least two signed past notes, an imaging report
+with an image or a DICOM case (Gerald Whitaker and Leonard Haskins: a known gap, text-only
+reports, ``NO_IMAGE_YET``), insurance and a reason for today's visit. The tables are
+checked without a database; then a seeded database is checked for every patient on the list,
+so a patient appended later (another seed module) is checked the same way. The images
+themselves are private (D131): only the report and its slot are checked here. Synthetic data
+only."""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import Engine, text
+
+from app.db.models import systems
+from app.db.seed import cases, demo, results, stroke
+from app.db.seed.starter import sid
+from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
+from app.db.tests.test_seed import migrator_engine
+from app.db.tests.test_seed_stroke import seeded
+
+__all__ = ["migrator_engine", "seeded"]      # fixtures, used by name
+
+LORRAINE, GERALD, LEONARD = 22, 20, 21
+ROBERT, PATRICIA, LINDA, MARIA, JAMES = 2, 5, 3, 7, 4
+
+
+# ---------------------------------------------------------------------------------- the tables
+def test_the_order_is_vimals_and_nobody_else_is_booked_today() -> None:
+    assert demo.VISIT_ORDER == (LORRAINE, GERALD, LEONARD, ROBERT, PATRICIA, LINDA, MARIA, JAMES)
+    today = demo.todays_patients()
+    assert set(today) == set(demo.VISIT_ORDER)
+    # Off the list, charts kept: no visit today, and no demo-layer patient but the five above.
+    off = {1, 6, 8, 9, 10}
+    assert off.isdisjoint(demo.VISIT_ORDER)
+    assert {p.n for p in demo.PATIENTS if p.visit is not None} == {
+        ROBERT, PATRICIA, LINDA, MARIA, JAMES}
+    assert {p.n for p in demo.PATIENTS} >= off
+
+
+def test_everyone_on_the_list_has_a_visit_type_a_provider_and_a_reason() -> None:
+    for n, p in demo.todays_patients().items():
+        assert p.visit is not None, n
+        assert (p.reason or demo.DEMO_DAY_REASONS.get(n)), n
+
+
+def _image_slots() -> set[int]:
+    """Patients with an imaging report the image manifest can name (``SeedImage.fits``: the
+    patient, the report's LOINC and the study's day): the history's radiology studies and the
+    stroke patients' scans."""
+    slots = {s.patient for s in results.STUDIES if s.category == "RAD"}
+    slots |= {p.chart.person.n for _, p, _ in stroke.scan_ids()}
+    return slots
+
+
+#: KNOWN GAP (Anand's rule of 29 Dec: never invent an image): Gerald Whitaker and Leonard
+#: Haskins have imaging reports (text only), but the demo server's private manifest has no
+#: image for either (server_check.IMAGES) and neither has a DICOM case. Left as it is until
+#: Vimal has an image for them; drop a patient from here once the server has one.
+NO_IMAGE_YET = frozenset({GERALD, LEONARD})
+
+
+def test_everyone_on_the_list_has_an_imaging_report_with_an_image_or_a_case() -> None:
+    """The report (text) for everyone; an image on the server (Vimal's manifest, counted by
+    the server check) or a DICOM case for everyone but the known gap above."""
+    from app.db.tools import server_check
+
+    assert [n for n in demo.VISIT_ORDER if n not in _image_slots()] == []
+    with_image = set(server_check.IMAGES) | {c.patient for c in cases.CASES.values()}
+    missing = {n for n in demo.VISIT_ORDER if n not in with_image}
+    assert missing == NO_IMAGE_YET                 # a gap closed or a new one: update the list
+    assert {c.patient for c in cases.CASES.values()} == {LORRAINE}     # her 2021 head CT
+
+
+# ------------------------------------------------------------------------- on a seeded database
+COMPLETENESS = text("""
+SELECT
+  (SELECT count(*) FROM clinical.condition c JOIN clinical.condition_category k
+     ON k.condition_id = c.id AND k.category_code = 'problem-list-item'
+   WHERE c.subject_patient_id = :p
+     AND c.verification_status IS DISTINCT FROM 'entered-in-error') AS problems,
+  (SELECT count(*) FROM clinical.allergy_intolerance a WHERE a.patient_id = :p
+     AND a.verification_status IS DISTINCT FROM 'entered-in-error'
+     AND a.clinical_status = 'active') AS allergies,
+  (SELECT count(*) FROM clinical.medication_request m WHERE m.subject_patient_id = :p
+     AND m.intent IN ('plan', 'order')
+     AND m.status NOT IN ('draft', 'entered-in-error')) AS medications,
+  (SELECT count(DISTINCT (o.effective_date_time AT TIME ZONE 'UTC')::date)
+   FROM clinical.observation o JOIN clinical.observation_category k
+     ON k.observation_id = o.id AND k.category_code = 'vital-signs'
+   WHERE o.subject_patient_id = :p AND o.status <> 'entered-in-error') AS vital_days,
+  (SELECT count(*) FROM clinical.diagnostic_report r JOIN clinical.diagnostic_report_category k
+     ON k.diagnostic_report_id = r.id AND k.category_code = 'LAB'
+   WHERE r.subject_patient_id = :p AND r.status = 'final') AS labs,
+  (SELECT count(*) FROM clinical.diagnostic_report r JOIN clinical.diagnostic_report_category k
+     ON k.diagnostic_report_id = r.id AND k.category_code = 'RAD'
+   WHERE r.subject_patient_id = :p AND r.status = 'final') AS imaging,
+  (SELECT count(*) FROM clinical.composition n WHERE n.subject_patient_id = :p
+     AND n.status IN ('final', 'amended')
+     AND EXISTS (SELECT 1 FROM clinical.composition_attester a
+                 WHERE a.composition_id = n.id)) AS signed_notes,
+  (SELECT count(*) FROM clinical.coverage v WHERE v.beneficiary_patient_id = :p
+     AND v.status = 'active') AS coverages,
+  (SELECT r.reason_code_text FROM clinical.appointment a JOIN clinical.appointment_reason r
+     ON r.appointment_id = a.id WHERE a.id = :a
+     AND (a.start AT TIME ZONE :zone)::date = :day) AS reason
+""")
+#: The fewest of each a chart on today's list may have (a trend needs several readings).
+AT_LEAST = {"problems": 1, "allergies": 1, "medications": 1, "vital_days": 3, "labs": 1,
+            "imaging": 1, "signed_notes": 2, "coverages": 1}
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
+def test_every_chart_on_todays_list_is_complete(seeded: None, admin_engine: Engine) -> None:
+    gaps: dict[int, list[str]] = {}
+    with admin_engine.connect() as c:
+        for n in demo.VISIT_ORDER:
+            row = c.execute(COMPLETENESS, {
+                "p": sid(demo.PATIENT, n), "a": sid(demo.APPOINTMENT, n),
+                "zone": demo.CLINIC_ZONE.key, "day": demo.DEMO_DAY}).one()._asdict()
+            short = [k for k, least in AT_LEAST.items() if row[k] < least]
+            if not row["reason"]:
+                short.append("reason")
+            if short:
+                gaps[n] = short
+    assert gaps == {}
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
+def test_the_stroke_patients_record_no_known_allergies_as_the_contract_does(
+        seeded: None, admin_engine: Engine) -> None:
+    """SNOMED CT 716186003, as rooming's "No known allergies" button sends it (AllergyCreate):
+    active, confirmed, at the last past visit; one each, and a rerun adds none."""
+    with admin_engine.connect() as c:
+        rows = c.execute(text(
+            "SELECT a.patient_id, a.code_system, a.code_code, a.code_display, a.code_text, "
+            "a.clinical_status, a.verification_status, a.encounter_id IS NOT NULL AS at_visit "
+            "FROM clinical.allergy_intolerance a WHERE a.patient_id = ANY(:ps)"),
+            {"ps": [sid(demo.PATIENT, n) for n in (GERALD, LEONARD, LORRAINE)]}).all()
+    assert sorted(r.patient_id for r in rows) == sorted(
+        sid(demo.PATIENT, n) for n in (GERALD, LEONARD, LORRAINE))
+    assert {tuple(r)[1:] for r in rows} == {
+        (systems.SNOMED, "716186003", "No known allergy", "No known allergies", "active",
+         "confirmed", True)}

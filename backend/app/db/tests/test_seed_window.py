@@ -23,7 +23,7 @@ from app.db.tests.test_seed_demo import RESET_AT
 
 __all__ = ["migrator_engine", "seeded"]      # fixtures, used by name
 SJ = demo.CLINIC_ZONE
-LINDA, DOCTOR = 3, starter.sid(starter.PRACTITIONER, 3)
+FIRST, DOCTOR = demo.VISIT_ORDER[0], starter.sid(starter.PRACTITIONER, 3)
 #: Reset days far from every other seeded booking (no copy is left out for an overlap), with
 #: 25 Dec and 1 Jan on weekdays: Monday 9 Dec 2030, Saturday 7 Dec, Tuesday 24 and 31 Dec.
 WEEKDAY, SATURDAY = dt.date(2030, 12, 9), dt.date(2030, 12, 7)
@@ -104,7 +104,7 @@ def test_each_of_the_next_13_working_days_has_the_demo_days_visits_at_the_same_t
     assert written == sum(len(after[d]) for d in days)
     for day in days:
         visits = after[day]
-        assert visits[0][1] == LINDA, day                      # Linda first, every day
+        assert visits[0][1] == FIRST, day                      # Lorraine first, every day
         assert all(s.astimezone(SJ).time() == clock[n] for s, n in visits), day
         assert len(visits) >= 6, day                          # server_check's "visits today"
     left_out = {(d, n) for d in days for n in demo.VISIT_ORDER} - {
@@ -119,15 +119,15 @@ def test_a_copy_keeps_the_type_provider_room_and_reason_and_has_its_own_ids(
         db: Session) -> None:
     demo.book_window(db, RESET_AT)
     day = demo.window_days(demo.DEMO_DAY)[4]
-    n = demo.window_n(day, LINDA)
+    n = demo.window_n(day, FIRST)
     rows = db.execute(text(
         "SELECT a.id, a.status, a.ext_appointment_type_id, a.ext_facility_id, "
         "a.minutes_duration, (SELECT r.reason_code_text FROM clinical.appointment_reason r "
         "WHERE r.appointment_id = a.id), array_agg(x.id ORDER BY x.id) AS parts FROM "
         "clinical.appointment a JOIN clinical.appointment_participant x ON x.appointment_id = "
         "a.id WHERE a.id IN (:first, :copy) GROUP BY a.id ORDER BY a.id"),
-        {"first": sid(demo.APPOINTMENT, LINDA), "copy": sid(demo.APPOINTMENT, n)}).all()
-    first, copy = sorted(rows, key=lambda r: r.id != sid(demo.APPOINTMENT, LINDA))
+        {"first": sid(demo.APPOINTMENT, FIRST), "copy": sid(demo.APPOINTMENT, n)}).all()
+    first, copy = sorted(rows, key=lambda r: r.id != sid(demo.APPOINTMENT, FIRST))
     assert copy[1:6] == first[1:6]                             # status, type, facility, ...
     assert sorted(copy.parts) == sorted([sid(demo.A_PATIENT, n), sid(demo.A_PROVIDER, n),
                                          sid(demo.A_LOCATION, n)])
@@ -137,9 +137,9 @@ def test_a_copy_keeps_the_type_provider_room_and_reason_and_has_its_own_ids(
 @SKIP_WITHOUT_DATABASE
 def test_a_copy_that_would_overlap_is_left_out_and_a_rerun_books_nothing(db: Session) -> None:
     day, after = demo.window_days(demo.DEMO_DAY)[2:4]
-    linda = db.get_one(demo.M["appointment"], sid(demo.APPOINTMENT, LINDA))
-    start = dt.datetime.combine(day, linda.start.astimezone(SJ).time(), tzinfo=SJ)
-    other = next(n for n in demo.VISIT_ORDER if n != LINDA)
+    first = db.get_one(demo.M["appointment"], sid(demo.APPOINTMENT, FIRST))
+    start = dt.datetime.combine(day, first.start.astimezone(SJ).time(), tzinfo=SJ)
+    other = next(n for n in demo.VISIT_ORDER if n != FIRST)
     db.execute(text(                         # another patient already with demo.doctor then
         "INSERT INTO clinical.appointment (id, tenant_id, status, subject_patient_id, start, "
         "\"end\", minutes_duration, created) VALUES (:a, :t, 'booked', :p, :s, :e, 10, now())"),
@@ -150,9 +150,9 @@ def test_a_copy_that_would_overlap_is_left_out_and_a_rerun_books_nothing(db: Ses
         "actor_practitioner_id, required, status) VALUES (:x, :t, :a, :d, 'required', "
         "'accepted')"), {"x": sid(99, 7002), "t": CLINIC_A, "a": sid(99, 7001), "d": DOCTOR})
     demo.book_window(db, RESET_AT)
-    assert db.get(demo.M["appointment"], sid(demo.APPOINTMENT, demo.window_n(day, LINDA))) is None
+    assert db.get(demo.M["appointment"], sid(demo.APPOINTMENT, demo.window_n(day, FIRST))) is None
     assert db.get(demo.M["appointment"], sid(demo.APPOINTMENT, demo.window_n(
-        after, LINDA))) is not None
+        after, FIRST))) is not None
     assert demo.book_window(db, RESET_AT) == 0
 
 
@@ -178,7 +178,7 @@ def test_the_server_check_holds_on_every_day_of_the_window(db: Session) -> None:
     conn = db.connection()
     passing = {c.name for c, v in sc.run(conn, sc.demo_checks(demo.DEMO_DAY)) if c.passes(v)}
     assert {"visits today with demo.doctor (the clinic's day)",
-            "Linda Thompson's visit is the first of today's seeded visits"} <= passing
+            "Lorraine Harrington's visit is the first of today's seeded visits"} <= passing
     failing: dict[int, list[str]] = {}
     for k, day in enumerate(demo.window_days(demo.DEMO_DAY), start=1):
         failed = sorted(c.name for c, v in sc.run(conn, sc.demo_checks(day))
@@ -191,14 +191,15 @@ def test_the_server_check_holds_on_every_day_of_the_window(db: Session) -> None:
 @pytest.mark.db
 @SKIP_WITHOUT_DATABASE
 @pytest.mark.parametrize("reset", RESET_DAYS)
-def test_a_reset_on_any_day_books_linda_at_7_05_on_each_working_day_and_on_no_other(
+def test_a_reset_on_any_day_books_the_first_visit_at_7_05_on_each_working_day_and_no_other(
         db: Session, reset: dt.date) -> None:
-    """The audit's case (#85 7999177333): a reset at 06:55 books Linda at 07:05. The demo day's
+    """The audit's case (#85 7999177333): a reset at 06:55 books the first visit (Linda then,
+    Lorraine since 29 Dec) at 07:05. The demo day's
     visits are moved to ``reset`` (same order and spacing) as that reset would book them; every
-    copy is then on a working day, and every working day has all of them, Linda first at 07:05."""
+    copy is then on a working day, and every working day has all of them, the first at 07:05."""
     ids = [sid(demo.APPOINTMENT, n) for n in demo.VISIT_ORDER]
-    linda = db.get_one(demo.M["appointment"], sid(demo.APPOINTMENT, LINDA))
-    shift = dt.datetime.combine(reset, dt.time(7, 5), SJ) - linda.start
+    first = db.get_one(demo.M["appointment"], sid(demo.APPOINTMENT, FIRST))
+    shift = dt.datetime.combine(reset, dt.time(7, 5), SJ) - first.start
     db.execute(text('UPDATE clinical.appointment SET start = start + :d, "end" = "end" + :d '
                     "WHERE id = ANY(:ids)"), {"d": shift, "ids": ids})
     db.expire_all()
