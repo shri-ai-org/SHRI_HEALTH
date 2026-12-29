@@ -409,7 +409,7 @@ def write_seg(series: Path, bleed: Any, affine: Any, model: str, path: Path) -> 
         series_number=9901,
         sop_instance_uid=highdicom.UID(),
         instance_number=1,
-        manufacturer="Shri Health (research use only)",
+        manufacturer="Shri-AI Health (research use only)",
         manufacturer_model_name="shri-imaging-ai",
         software_versions=f"{meta['package']} {meta['version']}",
         device_serial_number="shri-imaging-ai",
