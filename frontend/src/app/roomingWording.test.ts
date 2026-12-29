@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest'
 
 // The MA rooming workflow says "Complete rooming" and "Ready for clinician" (Minalini, 29 Dec), never
 // "Mark roomed" or the status "Roomed". Comments are stripped first. The backend's `roomed` value and the
-// code names (markRoomed) stay. The doctors' portal is out of scope for now (asked on #85).
+// code names (markRoomed) stay. The doctors' portal says "Ready" (Vimal, 8181040529).
 const ROOT = join(__dirname, '..', '..')
-const DIRS = ['front-office/src', 'front-office/shri-health', 'src/features', 'src/design-system']
-const OLD = /Mark (as )?roomed|marked roomed|['"`>]\s*Roomed\b|^\s*Roomed\s*$/
+const DIRS = ['front-office/src', 'front-office/shri-health', 'src/features', 'src/design-system', 'doctors-portal/src', 'doctors-portal/shri-health']
+const OLD = /Mark (as )?roomed|marked roomed|['"`>]\s*Roomed\b|^\s*Roomed\b|Waiting or roomed|\} roomed/
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
