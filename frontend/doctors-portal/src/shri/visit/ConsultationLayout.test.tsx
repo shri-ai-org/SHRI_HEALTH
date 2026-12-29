@@ -110,6 +110,23 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     wrapUpVisit.mockResolvedValue({ ok: true, value: undefined })
   })
 
+  it('Alt+W pressed again never makes the visit read as signed', async () => {
+    signAndFinishVisit.mockClear()
+    wrapUpVisit.mockClear()
+    wrapUpVisit.mockResolvedValue({ ok: true, value: { checklist: clear } })
+    await show(false)
+    for (const times of [1, 2, 3]) {
+      await waitFor(() => expect((signButtons()[0] as HTMLButtonElement).disabled).toBe(false))
+      fireEvent.keyDown(window, { key: 'w', code: 'KeyW', altKey: true })
+      await waitFor(() => expect(wrapUpVisit).toHaveBeenCalledTimes(times))
+      await screen.findByRole('region', { name: 'Before signing' })
+    }
+    await waitFor(() => expect((signButtons()[0] as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.queryByRole('region', { name: 'Visit finished' })).toBeNull()
+    expect(signAndFinishVisit).not.toHaveBeenCalled()
+    wrapUpVisit.mockResolvedValue({ ok: true, value: undefined })
+  })
+
   it('a message pinned over the page can be closed', async () => {
     wrapUpVisit.mockResolvedValueOnce({ ok: false, message: 'The server could not be reached.' } as never)
     await show(false)

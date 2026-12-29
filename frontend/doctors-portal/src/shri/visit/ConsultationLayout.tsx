@@ -16,7 +16,7 @@ import { clinicNow, formatTime } from '../../../shri-health/format'
 import { readOverview } from '../../../shri-health/overview'
 import type { WorkspaceAccess } from '../../../shri-health/visitWorkspace'
 import { afterVisitSummaryLink, makeAfterVisitSummary, signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
-import { nextState, shortcutFor, type VisitAction, type VisitState } from '../../../shri-health/visitState'
+import { shortcutFor, type VisitAction, type VisitState } from '../../../shri-health/visitState'
 import { CALL_OPEN, inLiveCall } from '../telehealth/liveCall'
 import { VideoVisitPanel } from '../telehealth/VideoVisitPanel'
 import { beforeSigning, cardId, type VisitCard } from '../../../shri-health/beforeSigning'
@@ -229,7 +229,8 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
       if (inLiveCall()) setNotice('The visit is signed. The video call is still open: end it when you’re done.')
       void makeAfterVisitSummary(encounterId).then((r) => { if (!r.ok) setNotice(r.message) })
     }
-    setState(nextState(state))
+    // From the action, never "the next step": only a signed visit may ever read as signed.
+    setState(action === 'start' ? 'in-consultation' : action === 'wrap-up' ? 'wrapping-up' : 'done')
   }
 
   const bar = (insurance?: OverviewInsurance) => (
