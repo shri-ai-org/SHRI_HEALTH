@@ -107,6 +107,8 @@ export interface NoteEditorParts {
 export interface NoteEditorProps extends Omit<NoteAuthoringProps, 'screenId' | 'rail' | 'railTitle' | 'railBadge' | 'bannerExtra'> {
   /** Lays out the editor's parts; the sign, addendum and print dialogs are the editor's own. */
   frame: (parts: NoteEditorParts) => ReactNode
+  /** The visit is signed (finished): the note is read only and labeled Signed, whatever the store still holds. */
+  locked?: boolean
 }
 
 const SOAP_AND_INSTRUCTIONS: readonly NoteKey[] = ['subjective', 'objective', 'assessment', 'plan', 'instructions']
@@ -157,6 +159,7 @@ export function NoteEditor({
   onSigned,
   showCoding = true,
   frame,
+  locked: visitSigned = false,
 }: NoteEditorProps) {
   const navigate = useNavigate()
   const may = useMayOpenPath()
@@ -191,7 +194,7 @@ export function NoteEditor({
   const [showValidation, setShowValidation] = useState(false)
   const [printOpen, setPrintOpen] = useState(false)
 
-  const locked = record.status === 'signed' || forced === 'LOCKED'
+  const locked = record.status === 'signed' || forced === 'LOCKED' || visitSigned
   const mayAmend = can(persona, 'op.note.amend') || can(persona, 'ip.note.amend')
   const maySign = canSignNotes(persona)
 
@@ -340,7 +343,7 @@ export function NoteEditor({
         chips: (
           <>
             <PillTag tone={locked ? 'neu' : 'warn'} size="sm" icon={locked ? Lock : PenLine}>
-              {record.status === 'signed' ? 'Signed' : record.status === 'cosign-pending' ? 'Co-sign pending' : 'Draft'}
+              {record.status === 'cosign-pending' ? 'Co-sign pending' : record.status === 'signed' || visitSigned ? 'Signed' : 'Draft'}
             </PillTag>
             {enc.encounterNo && <span title={encounterLabel(enc)}><Chip word={enc.encounterNo} tone="neu" /></span>}
             {/* Only once it has left the building — "not published" is the silent default. */}

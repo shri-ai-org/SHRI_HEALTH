@@ -124,4 +124,12 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     await show(false)
     expect(screen.queryByRole('button', { name: 'Draft with AI' })).toBeNull()
   })
+
+  it('hands the note its signed state, and the follow-up card books nothing on a signed visit', async () => {
+    await prime(`visit-workspace:${E}`, { ...ws(false), visitState: 'done' })
+    await prime(`overview:${P}`, overview)
+    render(<MemoryRouter><ConsultationLayout encounterId={E} access={{ start: true, visit: true, finish: true } as never} visit={(signed) => <p>{signed ? 'Note signed' : 'Note draft'}</p>} /></MemoryRouter>)
+    expect(screen.getByText('Note signed')).toBeTruthy()
+    expect(screen.getByText(/This visit is signed\. Book another visit/)).toBeTruthy()
+  })
 })

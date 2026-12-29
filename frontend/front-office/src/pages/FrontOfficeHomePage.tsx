@@ -139,7 +139,7 @@ export function FrontOfficeHomePage() {
   return (
     <div>
       <PageHeader
-        title="SHRI Health Care Entry"
+        title="Front desk"
         pinActions
         actions={
           <>

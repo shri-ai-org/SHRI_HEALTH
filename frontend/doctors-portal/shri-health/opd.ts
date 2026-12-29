@@ -63,7 +63,7 @@ const MARK: Record<LiveStatus, RowMark> = {
   Waiting: { label: 'Waiting', icon: 'Clock', tone: 'attention' },
   'In room': { label: 'In room', icon: 'DoorOpen', tone: 'normal' },
   Seen: { label: 'Seen', icon: 'Check', tone: 'neutral', iconOnly: true },
-  Teleconsult: { label: 'Teleconsult', icon: 'Video', tone: 'neutral' },
+  Teleconsult: { label: 'Video visit', icon: 'Video', tone: 'neutral' },
   'Not arrived': { label: 'Not arrived', icon: 'CircleDashed', tone: 'neutral' },
 }
 const RANK: Record<LiveStatus, number> = { 'Admission in progress': 0, Waiting: 1, 'In room': 2, Teleconsult: 3, 'Not arrived': 3, Seen: 4 }

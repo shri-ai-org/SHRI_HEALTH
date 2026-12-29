@@ -25,7 +25,7 @@ import { rowPatient, useMyDay } from './useMyDay'
 
 /** The place as a reader sees it (Vimal: a clinic session is "Clinic"); the rows' own label stays the key ('OPD' is matched elsewhere). */
 const PLACE_WORD: Record<string, string> = { OPD: 'Clinic' }
-const PLACE_KEY: Record<string, Place> = { OPD: 'opd', Teleconsult: 'tele', Telestroke: 'tele', Ward: 'ward', ICU: 'icu', ED: 'ed' }
+const PLACE_KEY: Record<string, Place> = { OPD: 'opd', 'Video visit': 'tele', Telestroke: 'tele', Ward: 'ward', ICU: 'icu', ED: 'ed' }
 const PLACE_ICON: Record<Place, LucideIcon> = { opd: UserRound, tele: Video, ward: BedDouble, icu: HeartPulse, ed: Ambulance }
 const MARK_TONE: Record<RowMark['tone'], Tone> = { critical: 'crit', attention: 'warn', normal: 'norm', neutral: 'neu' }
 
