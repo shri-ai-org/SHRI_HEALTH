@@ -5,7 +5,7 @@ import { Alert, Badge, Button, EmptyState, Field, formatAddressLines, formatTime
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem, useResource } from '../../api/useResource'
 import { pathEnabled } from '../../features'
-import { isJoinableVideoVisit, videoJoinWindow } from '../../videoVisit'
+import { isJoinableVideoVisit, joinClosed, videoJoinWindow } from '../../videoVisit'
 import { Link, useRouter } from '../../router'
 import { AppointmentStatusBadge, AsyncPanel, Card, DefinitionList, formatLongDay, formatShortDate, HeldMarker, matches, PageHeader, Pager, SearchBox, Table, usePaged } from '../../ui'
 
@@ -345,7 +345,7 @@ export function VideoConsultPage() {
   const [q, setQ] = useState('')
   // When the page opened; the Join button appears for visits already open then.
   const [now] = useState(() => new Date())
-  const roomOpen = (a: PortalAppointment) => a.status === 'checked-in' || (videoJoinWindow(a, now).open && now.getTime() < Date.parse(a.endAt))
+  const roomOpen = (a: PortalAppointment) => videoJoinWindow(a, now).open && !joinClosed(a, now)
 
   return (
     <>
@@ -365,7 +365,7 @@ export function VideoConsultPage() {
       </div>
       <AsyncPanel resource={list} label="video visits">
         {(all) => {
-          const rows = all.filter(isJoinableVideoVisit).filter((a) => matches(q, a.provider.displayName, a.reasonForVisit, a.appointmentType.name))
+          const rows = all.filter((a) => isJoinableVideoVisit(a, now)).filter((a) => matches(q, a.provider.displayName, a.reasonForVisit, a.appointmentType.name))
           return (
             <Table
               caption="Upcoming video visits"
