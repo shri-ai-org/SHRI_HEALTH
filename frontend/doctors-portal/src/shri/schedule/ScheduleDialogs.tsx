@@ -417,7 +417,7 @@ function CancelDialog({ appointment: a, onClose }: { appointment: ShriAppointmen
 const VISITS: { kind: Appointment['kind']; label: string }[] = [
   { kind: 'Follow-up', label: 'Follow-up' },
   { kind: 'Review', label: 'Review' },
-  { kind: 'Teleconsult', label: 'Teleconsult' },
+  { kind: 'Teleconsult', label: 'Video visit' },
   { kind: 'Procedure', label: 'Procedure / surgery' },
 ]
 /** How long a procedure or an operation is booked for. */
@@ -463,7 +463,7 @@ function NewAppointmentDialog({ date, at, until, offHours = false, onClose }: { 
   const blockedBy = model.items.find((i) => i.kind === 'blocked' && i.start < end && start < i.end)
   const clashes = model.items.filter((i) => isActivity(i.kind) && i.start < end && start < i.end)
   const ready = valid && !gone && !blockedBy && patientId !== '' && purpose.trim() !== ''
-  const clinic = kind === 'Teleconsult' ? 'Teleconsult' : procedure ? place : usualClinic(book, me.name)
+  const clinic = kind === 'Teleconsult' ? 'Video visit' : procedure ? place : usualClinic(book, me.name)
 
   return (
     <Dialog

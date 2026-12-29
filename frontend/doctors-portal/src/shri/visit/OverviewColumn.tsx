@@ -11,6 +11,7 @@ import type { OverviewTrend } from '../../../../src/api/generated/model'
 import { formatDate } from '../../../shri-health/format'
 import { conceptText, latest, overviewLines, readOverview, summary, trendTitle, worsening } from '../../../shri-health/overview'
 import { forget } from '../../../shri-health/resource'
+import { unitText } from '../../../shri-health/results'
 import { EmptyState } from '../ui/EmptyState'
 import { Chip, Icon, Skeleton } from '../ui/primitives'
 import { Sparkline } from '../ui/Sparkline'
@@ -51,7 +52,7 @@ function TrendRow({ t }: { t: OverviewTrend }) {
         {worsening(t) && <span className="sr-only"> (worsening)</span>}
       </span>
       <span title={trendTitle(t)}>
-        <Sparkline bare label={t.display} unit={t.unit} points={points} />
+        <Sparkline bare label={t.display} unit={unitText(t.unit ?? '')} points={points} />
       </span>
     </div>
   )

@@ -631,6 +631,10 @@ paths:
     $ref: 'modules/portal.yaml#/paths/~1portal~1auth~1refresh'
   /portal/auth/logout:
     $ref: 'modules/portal.yaml#/paths/~1portal~1auth~1logout'
+  /portal/auth/logout-everywhere:
+    $ref: 'modules/portal.yaml#/paths/~1portal~1auth~1logout-everywhere'
+  /portal/me/sessions:
+    $ref: 'modules/portal.yaml#/paths/~1portal~1me~1sessions'
   /portal/enrollments:
     $ref: 'modules/portal.yaml#/paths/~1portal~1enrollments'
   /portal/password-help:

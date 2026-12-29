@@ -57,7 +57,7 @@ export type ItemKind = ActivityKind | 'blocked' | 'free' | 'off'
 export const KIND_LABEL: Record<ItemKind, string> = {
   brief: 'Morning brief',
   opd: 'Clinic',
-  tele: 'Teleconsult',
+  tele: 'Video visit',
   ward: 'Ward round',
   paper: 'Paperwork',
   discharge: 'Discharge',

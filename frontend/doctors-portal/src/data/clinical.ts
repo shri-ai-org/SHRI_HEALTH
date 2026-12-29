@@ -37,6 +37,8 @@ export interface Encounter {
   /** OP queue token, where there is one. */
   token?: string
   ward?: string
+  /** The visit is signed and closed (`finished`): nothing more is drafted on it. */
+  finished?: boolean
 }
 
 const ENCOUNTERS_BASE: Encounter[] = [

@@ -26,7 +26,7 @@ export interface MainAction {
 const MAIN: Record<VisitState, MainAction> = {
   waiting: { action: 'start', label: 'Start consultation', keys: 'Alt+S' },
   'in-consultation': { action: 'wrap-up', label: 'Wrap up', keys: 'Alt+W' },
-  'wrapping-up': { action: 'sign', label: 'Sign & finish', keys: 'Ctrl+Enter' },
+  'wrapping-up': { action: 'sign', label: 'Sign and finish', keys: 'Ctrl+Enter' },
   done: { action: 'next', label: 'Next patient', keys: '' },
 }
 

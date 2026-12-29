@@ -162,7 +162,8 @@ export function useStreamingDictation(opts?: DictationOptions & { onUnreachable?
       useVoiceArbiter.getState().take(arbiterId, () => stopRef.current())
       const ASR_URL = asrUrl()
       if (supportNotice) return endRun(supportNotice)
-      if (!ASR_URL) return endRun(NOTICE.unsupported)
+      // No service named is our setup, not the browser's: the message must not blame the browser.
+      if (!ASR_URL) return endRun(NOTICE.noService)
       setPhase('requesting')
 
       void (async () => {

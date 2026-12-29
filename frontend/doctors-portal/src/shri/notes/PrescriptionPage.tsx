@@ -125,7 +125,9 @@ function Prescription({ enc }: { enc: Encounter }) {
   // D110 (Vimal on #271): with the API only MD and APP draft or edit a prescription; anyone else
   // sees it read-only, with no drug search, add or Remove (the server refuses their writes).
   const viewOnly = REAL_API && !mayPrescribe
-  const readOnly = locked || viewOnly
+  // A signed visit takes no new prescriptions (live test, 28 Dec): read only, labeled as signed.
+  const visitSigned = Boolean(enc.finished)
+  const readOnly = locked || viewOnly || visitSigned
 
   /** Recomputed from the rule on every render — never cached from the seed. */
   const basket = basketFor(proposedBasket(p.id), record, p.allergies)
@@ -268,8 +270,8 @@ function Prescription({ enc }: { enc: Encounter }) {
         sub={`${items}${incomplete.length > 0 ? ` · ${incomplete.length} incomplete` : ''}`}
         chips={
           <>
-            <PillTag tone={locked ? 'neu' : 'warn'} size="sm" icon={locked ? Lock : PillIcon}>
-              {locked ? 'Signed' : 'Draft'}
+            <PillTag tone={locked || visitSigned ? 'neu' : 'warn'} size="sm" icon={locked || visitSigned ? Lock : PillIcon}>
+              {locked ? 'Signed' : visitSigned ? 'Visit signed' : 'Draft'}
             </PillTag>
             {outstandingStop && (
               <PillTag tone="crit" size="sm" icon={OctagonAlert}>
@@ -356,6 +358,8 @@ function Prescription({ enc }: { enc: Encounter }) {
         }
       >
         {locked && <LockedBanner by={record.signedBy ?? (REAL_API ? 'the prescriber' : me.name)} at={record.signedAt ? formatClinicDateTime(record.signedAt) : REAL_API ? formatClinicDateTime(new Date().toISOString()) : formatTime(NOW)} reason="signed" />}
+
+        {!locked && visitSigned && <p className="text-[13px] text-sh-text-2">This visit is signed, so nothing can be added or changed here.</p>}
 
         {!locked && (showValidation || forced === 'VALIDATION') && problems.length > 0 && (
           <ValidationSummary problems={problems} onFocusFirst={() => document.getElementById(problems[0].target)?.scrollIntoView({ block: 'center' })} />

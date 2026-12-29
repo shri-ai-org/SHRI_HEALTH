@@ -305,7 +305,7 @@ const NARROW_TABS = 4
  * §4.2 — under 768px the rail becomes a bottom tab bar, fixed to the viewport
  * and lifted above the home indicator. Every tab is at least 44px wide down to
  * 352px; below 360px the bar keeps its first four and folds the rest into a
- * "More" sheet so no tab drops under 44px.
+ * "More" sheet so no tab drops under 44px. The rail's "More" items are always in that sheet.
  */
 export function NavTabBar() {
   const active = useActiveKey()
@@ -314,13 +314,20 @@ export function NavTabBar() {
   const [wantMore, setMoreOpen] = useState(false)
   const sheet = useRef<HTMLDivElement>(null)
 
-  const tabs: Tab[] = useRail().primary.map((t) => ({ key: t.key, label: t.short, icon: t.icon, to: t.to }))
+  const rail = useRail()
+  const tabs: Tab[] = rail.primary.map((t) => ({ key: t.key, label: t.short, icon: t.icon, to: t.to }))
   const fold = narrow && tabs.length > NARROW_TABS + 1
   const shown = fold ? tabs.slice(0, NARROW_TABS) : tabs
-  const folded = fold ? tabs.slice(NARROW_TABS) : []
+  // The rail's own "More" items (Referrals, Refill requests…) live in the sheet too, so the phone
+  // reaches every screen the rail does (live test 28 Dec: only Home and Patients at 390).
+  const folded: Tab[] = [
+    ...(fold ? tabs.slice(NARROW_TABS) : []),
+    ...rail.more.map((t) => ({ key: t.key, label: t.label, icon: t.icon, to: t.to })),
+  ]
+  const hasMore = folded.length > 0
   const moreActive = folded.some((t) => t.key === active)
-  // Wider than 360px nothing is folded, so a sheet left open has nothing to show.
-  const moreOpen = wantMore && fold
+  // With nothing in the sheet, a sheet left open has nothing to show.
+  const moreOpen = wantMore && hasMore
 
   const closeMore = useCallback(() => setMoreOpen(false), [])
   useOutsideClick(sheet, moreOpen, closeMore)
@@ -389,7 +396,7 @@ export function NavTabBar() {
         {shown.map((t) => (
           <TabButton key={t.key} tab={t} on={t.key === active} current={current(t.key === active, t.to)} onActivate={activate} />
         ))}
-        {fold && (
+        {hasMore && (
           <TabButton
             tab={{ key: 'more', label: 'More', icon: Ellipsis }}
             on={moreActive}

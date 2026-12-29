@@ -289,14 +289,14 @@ export async function draftOrder(d: DraftInput, idempotencyKey: string): Promise
   }
 }
 
-export type VisitRead = { kind: 'ok'; patientId: string } | { kind: 'problem'; problem: OrderProblem }
+export type VisitRead = { kind: 'ok'; patientId: string; finished?: boolean } | { kind: 'problem'; problem: OrderProblem }
 
 /** The visit's patient, for a new draft on it. */
 export async function readVisit(encounterId: string): Promise<VisitRead> {
   try {
     const enc = await getEncounter(encounterId)
     if (enc.status !== 200) throw new Error('The visit could not be read')
-    return { kind: 'ok', patientId: enc.data.patientId }
+    return { kind: 'ok', patientId: enc.data.patientId, finished: enc.data.status === 'finished' }
   } catch (err) {
     return { kind: 'problem', problem: orderProblem(err) }
   }
