@@ -79,7 +79,7 @@ export function GlanceCard({ patient: p }: { patient: Patient }) {
       <h2 id="glance-title" className="sr-only">
         At a glance
       </h2>
-      <dl className="grid grid-cols-1 items-start gap-[16px] md:grid-cols-2 lg:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-[16px] md:grid-cols-2 lg:grid-cols-3">
         {GLANCE_KEYS.map((key) => (
           <div
             key={key}

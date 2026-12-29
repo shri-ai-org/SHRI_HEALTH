@@ -62,11 +62,11 @@ describe('GlanceCard look', () => {
 })
 
 describe('GlanceCard calm layout', () => {
-  it('puts the six tiles straight on the page, each as tall as its content', async () => {
+  it('puts the six tiles straight on the page, tiles in a row the same height', async () => {
     const { container } = renderCard()
     await screen.findByText('Penicillin')
     expect(screen.getByRole('heading', { name: 'At a glance' }).className).toContain('sr-only')
-    expect(container.querySelector('dl')!.className).toContain('items-start')
+    expect(container.querySelector('dl')!.className).not.toContain('items-start')
     expect(container.querySelector('[data-glance="allergies"]')!.className).not.toContain('border-l')
   })
 })

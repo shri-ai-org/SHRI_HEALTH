@@ -112,22 +112,23 @@ function Hub({ patient: p }: { patient: Patient }) {
   const series = useTrendSeries(p)
   return (
     <>
-      {/* Row one, as in the mock: the report viewer, vitals and test results side by side, tops aligned and each
-          as tall as its content. Two columns on a tablet (vitals over results beside the viewer), one on a phone. */}
-      <div className="grid grid-cols-1 items-start gap-[16px] sm:grid-cols-2 lg:grid-cols-[5fr_4fr_4fr]">
+      {/* Row one: the report viewer, vitals and test results side by side, all as tall as the row so no gap is
+          left under a short card. Two columns on a tablet (vitals over results beside the viewer, results filling
+          the column), one on a phone. */}
+      <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-[5fr_4fr_4fr]">
         {/* SHRI_HEALTH: with the API, the latest imaging report with its illustrative image. */}
         {REAL_API ? <ImagingOverviewCard patient={p} /> : <ReportCard patient={p} />}
         <div className="flex min-w-0 flex-col gap-[16px] lg:contents">
           <VitalsCard patient={p} />
-          {REAL_API ? <ApiResultsCard patient={p} className="lg:max-h-[340px]" /> : <ResultsCard patient={p} className="lg:max-h-[340px]" />}
+          {REAL_API ? <ApiResultsCard patient={p} className="flex-1" /> : <ResultsCard patient={p} className="flex-1" />}
         </div>
       </div>
 
       {/* SHRI_HEALTH: with the API, the chart at a glance second (item 4, #85). */}
       {REAL_API && <GlanceCard patient={p} />}
 
-      {/* The AI's readings and the patient's notes, as before, each as tall as its content. */}
-      <div className="grid grid-cols-1 items-start gap-[16px] lg:grid-cols-2">
+      {/* The AI's readings and the patient's notes, side by side and the same height (each at most 420 px). */}
+      <div className="grid grid-cols-1 gap-[16px] lg:grid-cols-2">
         <InsightsCard patient={p} className="lg:max-h-[420px]" />
         <NotesCard patient={p} className="lg:max-h-[420px]" />
       </div>
