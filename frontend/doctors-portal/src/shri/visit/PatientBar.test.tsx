@@ -82,5 +82,12 @@ describe('PatientBar (#635 Stage 2)', () => {
     bar({ allergies: [none, allergy] })
     expect(screen.queryByText('No known allergies')).toBeNull()
     expect(screen.getByText('Penicillin').className).toContain('crit')
+    cleanup()
+    // A statement that was refuted, or is no longer active, says nothing about allergies.
+    for (const gone of [{ verificationStatus: 'refuted' }, { clinicalStatus: 'inactive' }]) {
+      bar({ allergies: [{ ...none, ...gone } as unknown as Allergy] })
+      expect(screen.getByText('Allergies not recorded')).toBeTruthy()
+      cleanup()
+    }
   })
 })

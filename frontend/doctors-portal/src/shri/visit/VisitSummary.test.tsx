@@ -61,6 +61,11 @@ describe('VisitSummary (Vimal, 29 Dec)', () => {
     getPatientOverview.mockResolvedValue({ status: 200, data: { ...OVERVIEW, allergies: [none] } })
     show()
     expect((await screen.findByText('No known allergies')).className).not.toContain('crit')
+    cleanup()
+    forgetAll()
+    getPatientOverview.mockResolvedValue({ status: 200, data: { ...OVERVIEW, allergies: [{ ...none, verificationStatus: 'refuted' }] } })
+    show()
+    expect(await screen.findByText('Allergies not recorded.')).toBeTruthy()
   })
 
   it('leaves the open visit out of past visits', async () => {
