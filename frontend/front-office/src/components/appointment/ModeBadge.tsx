@@ -9,7 +9,7 @@ export function ModeBadge({ mode, showInPerson = false }: { mode: ConsultMode; s
     return (
       <Badge tone="purple">
         <Video className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-        Teleconsult
+        Video visit
       </Badge>
     )
   }

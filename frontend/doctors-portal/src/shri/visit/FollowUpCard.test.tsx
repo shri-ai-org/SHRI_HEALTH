@@ -13,10 +13,10 @@ const slot = (startAt: string, overbook = false) => ({ startAt, endAt: startAt, 
 const ok = (items: Slot[]) => ({ status: 200, data: { targetDate: '2027-01-04', timeZone: 'America/Los_Angeles', providerId: 'pr', facilityId: 'f', items } })
 let last: Slot | undefined
 
-function Host() {
+function Host({ signed = false }: { signed?: boolean }) {
   const [picked, setPicked] = useState<Slot | undefined>()
   last = picked
-  return <FollowUpCard encounterId="e1" picked={picked} onPick={setPicked} />
+  return <FollowUpCard encounterId="e1" picked={picked} onPick={setPicked} readOnly={signed} />
 }
 
 afterEach(() => { cleanup(); listFollowUpSlots.mockReset(); last = undefined })
@@ -43,6 +43,15 @@ describe('FollowUpCard (#635 Stage 2)', () => {
     fireEvent.click(screen.getByRole('button', { name: '1 mo' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('radio', { name: 'Mon 01/04/2027 9:30 AM' })).toBeTruthy()
+  })
+
+  it('says when the follow-up is once the visit is signed', async () => {
+    listFollowUpSlots.mockResolvedValue(ok([slot('2027-01-04T17:30:00Z')]))
+    const { rerender } = render(<Host />)
+    fireEvent.click(screen.getByRole('button', { name: '2 wks' }))
+    await screen.findByRole('radio')
+    rerender(<Host signed />)
+    expect(screen.getByText(/Booked for Mon 01\/04\/2027 9:30 AM/)).toBeTruthy()
   })
 
   it('books nothing more on a signed visit', async () => {

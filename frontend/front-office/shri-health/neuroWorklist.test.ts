@@ -105,6 +105,12 @@ describe('the neuro checks worklist (#758)', () => {
     expect(dueText('2026-12-17T18:08:00Z', server)).toBe('in 8 min')
     expect(dueText(NOW, server)).toBe('due now')
     expect(dueText('2026-12-17T17:48:00Z', server)).toBe('12 min late')
+    // Live test 28 Dec: a 4-day-old check read "5500 min late".
+    expect(dueText(new Date(server - 5500 * 60000).toISOString(), server)).toBe('3 days 19 hr late')
+    expect(dueText(new Date(server - 125 * 60000).toISOString(), server)).toBe('2 hr 5 min late')
+    expect(dueText(new Date(server - 60 * 60000).toISOString(), server)).toBe('1 hr late')
+    expect(dueText(new Date(server - 1440 * 60000).toISOString(), server)).toBe('1 day late')
+    expect(dueText(new Date(server + 90 * 60000).toISOString(), server)).toBe('in 1 hr 30 min')
     expect(dueText(undefined, server)).toBeUndefined()
     expect(serverNowOf({ items: [], serverTime: NOW }, 1000, 61000)).toBe(server + 60000)
     expect(dueCount({ items: [ROWS[0], item(4, { status: 'late' }), ROWS[1]], serverTime: NOW })).toBe(2)

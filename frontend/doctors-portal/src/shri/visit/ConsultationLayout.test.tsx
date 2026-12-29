@@ -1,7 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { PATIENTS } from '@/data/kit'
 import { axeViolations } from '../../../../src/test/axe'
 import { forgetAll, read } from '../../../shri-health/resource'
 import { ConsultationLayout } from './ConsultationLayout'
@@ -31,12 +32,20 @@ const saveDraft = vi.fn()
 const store = { notes: {} as Record<string, unknown>, server: {} as Record<string, unknown> }
 vi.mock('../../../shri-health/clinical', () => ({ useClinical: { getState: () => ({ draftWithAi, saveDraft, ...store }) } }))
 vi.mock('../../../../src/api/generated/endpoints/ai/ai', () => ({ createRecordingConsent: (...a: unknown[]) => createRecordingConsent(...a) }))
-const wrapUpVisit = vi.fn((_encounterId: string) => Promise.resolve({ ok: true, value: undefined }))
+const wrapUpVisit = vi.fn((_encounterId: string): Promise<{ ok: true; value: unknown }> => Promise.resolve({ ok: true, value: undefined }))
 vi.mock('../../../shri-health/visitWorkspaceData', async (original) => ({
   ...(await original<typeof import('../../../shri-health/visitWorkspaceData')>()),
   wrapUpVisit: (id: string) => wrapUpVisit(id),
+  signAndFinishVisit: (...a: unknown[]) => signAndFinishVisit(...a),
+  makeAfterVisitSummary: (id: string) => makeAfterVisitSummary(id),
+  afterVisitSummaryLink: (id: string) => afterVisitSummaryLink(id),
 }))
-vi.mock('./DraftCards', () => ({ PrescriptionsCard: () => null, OrdersCard: () => null }))
+const signAndFinishVisit = vi.fn((..._a: unknown[]) => Promise.resolve({ ok: true, value: undefined }))
+const makeAfterVisitSummary = vi.fn((_id: string) => Promise.resolve({ ok: true, value: undefined }))
+const afterVisitSummaryLink = vi.fn((_id: string) => Promise.resolve({ ok: true, value: 'https://test.invalid/summary' }))
+vi.mock('./VisitSummary', () => ({ VisitSummary: () => <section aria-label="Patient overview" /> }))
+vi.mock('../imaging/ImagingPanel', () => ({ ImagingPanel: () => <section aria-label="Imaging viewer" /> }))
+vi.mock('./DraftCards', () => ({ PrescriptionsCard: () => <section aria-label="Prescriptions card" />, OrdersCard: () => <section aria-label="Orders card" /> }))
 vi.mock('./DiagnosesCard', () => ({ DiagnosesCard: () => <section aria-label="Diagnoses card" /> }))
 vi.mock('../telehealth/VideoVisitPanel', () => ({ VideoVisitPanel: ({ appointmentId }: { appointmentId: string }) => <section aria-label="Video visit">{appointmentId}</section> }))
 
@@ -58,7 +67,7 @@ async function prime(key: string, value: unknown) {
 async function show(telehealth: boolean, extra: object = {}) {
   await prime(`visit-workspace:${E}`, { ...ws(telehealth), ...extra })
   await prime(`overview:${P}`, overview)
-  render(<MemoryRouter><ConsultationLayout encounterId={E} access={{ start: true, visit: true, finish: true } as never} visit={<p>Note editor</p>} /></MemoryRouter>)
+  render(<MemoryRouter><ConsultationLayout encounterId={E} patient={PATIENTS[0]!} access={{ start: true, visit: true, finish: true } as never} visit={<p>Note editor</p>} /></MemoryRouter>)
 }
 
 afterEach(() => {
@@ -78,9 +87,38 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     expect(await axeViolations()).toEqual([])
   })
 
-  it('keeps every visit card at full height so the column scrolls instead of cards overlapping', async () => {
+  it('is one page, top to bottom, that scrolls as a whole: no fixed height and no scroll box of its own', async () => {
+    await show(true)
+    const page = screen.getByRole('region', { name: 'Visit' })
+    const order = ['Video visit', 'Patient overview', 'Imaging viewer', 'Diagnoses card', 'Prescriptions card', 'Orders card'].map((name) => screen.getByRole('region', { name }))
+    for (const [i, el] of order.entries()) if (i) expect(order[i - 1]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(page.querySelector('[class*="overflow-y"], [class*="100dvh"], [class*="max-h-"]')).toBeNull()
+  })
+
+  it('jumps to a part of the visit from the bar', async () => {
     await show(false)
-    expect(screen.getByLabelText('Visit').className).toContain('[&>*]:shrink-0')
+    const card = document.getElementById('visit-card-imaging')!
+    card.scrollIntoView = vi.fn()
+    fireEvent.click(screen.getByRole('button', { name: 'Imaging' }))
+    expect(card.scrollIntoView).toHaveBeenCalled()
+    expect(document.activeElement).toBe(card)
+  })
+
+  it('stays here after Sign and finish, with the after-visit summary and the next patient at the foot', async () => {
+    wrapUpVisit.mockResolvedValueOnce({ ok: true, value: { checklist: { visitState: 'wrapping-up', canSignAndFinish: true, items: [] } } })
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    await show(false)
+    fireEvent.click(screen.getByRole('button', { name: /^Wrap up/ }))
+    const sign = await screen.findAllByRole('button', { name: /Sign and finish/ })
+    expect(sign).toHaveLength(1)
+    fireEvent.click(sign[0]!)
+    const foot = await screen.findByRole('region', { name: 'Visit finished' })
+    expect(signAndFinishVisit).toHaveBeenCalledTimes(1)
+    expect(makeAfterVisitSummary).toHaveBeenCalledWith(E)
+    expect(within(foot).getByRole('button', { name: 'Next patient' })).toBeTruthy()
+    fireEvent.click(within(foot).getByRole('button', { name: 'After-visit summary' }))
+    await waitFor(() => expect(open).toHaveBeenCalledWith('https://test.invalid/summary', '_blank', 'noopener'))
+    expect(screen.getByRole('region', { name: 'Patient overview' })).toBeTruthy()
   })
 
   it('has no video panel for an in-person visit', async () => {
@@ -215,7 +253,7 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
   it('hands the note its signed state, and the follow-up card books nothing on a signed visit', async () => {
     await prime(`visit-workspace:${E}`, { ...ws(false), visitState: 'done' })
     await prime(`overview:${P}`, overview)
-    render(<MemoryRouter><ConsultationLayout encounterId={E} access={{ start: true, visit: true, finish: true } as never} visit={(signed) => <p>{signed ? 'Note signed' : 'Note draft'}</p>} /></MemoryRouter>)
+    render(<MemoryRouter><ConsultationLayout encounterId={E} patient={PATIENTS[0]!} access={{ start: true, visit: true, finish: true } as never} visit={(signed) => <p>{signed ? 'Note signed' : 'Note draft'}</p>} /></MemoryRouter>)
     expect(screen.getByText('Note signed')).toBeTruthy()
     expect(screen.getByText(/This visit is signed\. Book another visit/)).toBeTruthy()
   })

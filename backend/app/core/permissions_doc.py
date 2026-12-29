@@ -41,6 +41,8 @@ CLINICAL_REVIEW = frozenset({
     "nurse-communications:read", "order-sets:read",
     "imaging-analyses:create", "imaging-analyses:read",  # D133 (#647, #653)
     "video-visits:start", "video-visits:join",  # D134 (#743, #744)
+    "therapy-plans:read", "therapy-plans:create", "therapy-plans:update",  # #635 W10 (#828)
+    "therapy-plans:change-status", "therapy-plans:entered-in-error",
     "after-visit-summaries:create", "ai-suggestions:decision", "alerts:override",
     "allergies:create", "allergies:entered-in-error", "allergies:read", "allergies:update",
     "appointments:status", "chart-summaries:create", "chart-summaries:read", "diagnoses:create",

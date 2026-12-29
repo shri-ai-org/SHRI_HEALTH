@@ -1018,8 +1018,8 @@ stays, as the test's only allowed overlap.
 | 88 | `CASE_STUDY` (cases) | a DICOM case's imaging study (`n` = the case) | Lorraine's CT |
 | 89 | `CASE_FILE` (cases) | its source files (`n` = case * 10000 + the file's place) | Lorraine's CT |
 | 90 | `CASE_PRECOMPUTED` (cases) | its precomputed results (`n` = case * 10 + the result) | Lorraine's CT |
-| 91 | `TODAY_STEP` (visit_today) | Robert Miller's visit step today (`n` 1 checked in, 2 roomed) | #635 Stage 2 |
-| 92 | `TODAY_ROOM` (visit_today) | his exam room today (the encounter's active location) | #635 Stage 2 |
+| 91 | `TODAY_STEP` (visit_today) | a visit step today: Robert Miller's (`n` 1 checked in, 2 roomed), Lorraine Harrington's (3 checked in, 4 roomed) | #635 Stage 2; Lorraine, Vimal's list of 29 Dec |
+| 92 | `TODAY_ROOM` (visit_today) | that visit's exam room today (the encounter's active location; `n` 1 Robert's, 2 Lorraine's) | #635 Stage 2; Lorraine, Vimal's list of 29 Dec |
 | 93 | `TODAY_ORDER` (visit_today) | the new HbA1c's order (ServiceRequest) | #635 Stage 2 |
 | 94 | `TODAY_REPORT` (visit_today) | its report (DiagnosticReport), waiting for review | #635 Stage 2 |
 | 95 | `TELE_APPOINTMENT` (telehealth) | a telehealth visit on the demo day (`n` = the patient) | #635 Stage 4 |
@@ -1038,7 +1038,11 @@ stays, as the test's only allowed overlap.
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
 (orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
-the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind.
+the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind. Their visits today (Vimal's list on
+#85, 29 Dec: `demo.TODAYS_VISITS`) are the demo layer's `APPOINTMENT` (`n` = the patient), booked by
+`load_demo` after it registers them; their "no known allergies" statements (SNOMED CT 716186003) are
+FHIR rows without a fixed ID, written once. Lorraine's room today is the main office's second exam
+room, the starter's `ROOM` kind with `n` 111 (`visit_today.EXAM_ROOM_2`); no new kind.
 Gerald (n 20) also gets an overnight observation stay (class `AMB`, as the encounters contract
 allows; its reason and a text-only type say "observation stay, overnight"), admitted at 19:40 the
 evening before the reset's day in San Jose and in progress on the demo day

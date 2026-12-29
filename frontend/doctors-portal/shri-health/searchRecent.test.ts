@@ -42,8 +42,10 @@ describe('usePatientSearch: today and recent', () => {
     listAppointments.mockResolvedValueOnce({ status: 200, data: { items: [{ startAt: '2026-12-28T17:00:00Z', patient: { id: 'p1' } }] } })
     getPatientSummaries.mockResolvedValue({ status: 200, data: { items: [summary] } })
     act(() => result.current.retry())
-    await waitFor(() => expect(result.current.failed).toBe(false))
-    expect(result.current.rows).toHaveLength(1)
+    // Trying again loads: neither the old error nor an empty list.
+    expect(result.current).toMatchObject({ loading: true, failed: false })
+    await waitFor(() => expect(result.current.rows).toHaveLength(1))
+    expect(result.current).toMatchObject({ loading: false, failed: false })
   })
 
   it('says it failed when the patient summaries call fails', async () => {
@@ -60,5 +62,15 @@ describe('usePatientSearch: today and recent', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(result.current.failed).toBe(false)
     expect(result.current.rows).toEqual([])
+  })
+
+  it('is loading until the first answer, so the box never says there is nobody first', async () => {
+    let answer: (v: unknown) => void = () => undefined
+    listAppointments.mockReturnValue(new Promise((r) => (answer = r)))
+    const { result } = renderHook(() => usePatientSearch(''))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(result.current).toMatchObject({ rows: [], loading: true, failed: false })
+    await act(async () => answer({ status: 200, data: { items: [] } }))
+    await waitFor(() => expect(result.current.loading).toBe(false))
   })
 })

@@ -4,11 +4,10 @@
  * vitals, the AI's readings, how the results fall, the one trend that matters
  * and the patient's report, with each part of the record one tab away.
  *
- * Banner → header → tabs → cards. Every card is on every record, in the same
- * place — row one 5:4:4 (report viewer · vitals · test results, tops aligned),
- * then the chart at a glance, then AI insights · notes and trend · patient
- * report, each row 1:1. One 16px gap between every card; each card is as tall
- * as its content. Two columns from `sm`, one on a phone, the viewer first.
+ * Banner → header → tabs → cards, in rows whose cards share one height, and only the page scrolls
+ * (Vimal, 29 Dec): the scans beside vitals over test results; problems, medications, allergies and the
+ * last visit; the AI chart summary beside the notes; the trend beside the patient report. A patient
+ * with no imaging gets one line there, and vitals and results take the row.
  */
 
 import { BedDouble, Clock, DoorOpen, Stethoscope, Video } from 'lucide-react'
@@ -31,8 +30,8 @@ import { useDischargeFlow } from '../state/dischargeFlow'
 import { useShri } from '../state/store'
 import { Pill, PillTag } from '../ui/primitives'
 
+import { ImagingPanel } from '../imaging/ImagingPanel'
 import { ApiResultsCard } from './ApiResults'
-import { ImagingOverviewCard } from './ImagingOverviewCard'
 import { GlanceCard } from './GlanceCard'
 import { InsightsCard } from './InsightsCard'
 import { PatientReportCard } from './PatientReportCard'
@@ -112,32 +111,32 @@ function Hub({ patient: p }: { patient: Patient }) {
   const series = useTrendSeries(p)
   return (
     <>
-      {/* Row one, as in the mock: the report viewer, vitals and test results side by side, tops aligned and each
-          as tall as its content. Two columns on a tablet (vitals over results beside the viewer), one on a phone. */}
-      <div className="grid grid-cols-1 items-start gap-[16px] sm:grid-cols-2 lg:grid-cols-[5fr_4fr_4fr]">
-        {/* SHRI_HEALTH: with the API, the latest imaging report with its illustrative image. */}
-        {REAL_API ? <ImagingOverviewCard patient={p} /> : <ReportCard patient={p} />}
-        <div className="flex min-w-0 flex-col gap-[16px] lg:contents">
+      <div className="group/top grid grid-cols-1 gap-[16px] lg:grid-cols-12">
+        {/* SHRI_HEALTH: with the API, every scan and imaging report, looked at in place. */}
+        <div className="min-w-0 *:h-full lg:col-span-8 lg:group-has-data-no-imaging/top:col-span-12">{REAL_API ? <ImagingPanel patientId={p.id} /> : <ReportCard patient={p} />}</div>
+        <div className="grid min-w-0 grid-cols-1 grid-rows-[auto_1fr] gap-[16px] md:max-lg:grid-cols-2 md:max-lg:grid-rows-1 lg:col-span-4 lg:group-has-data-no-imaging/top:col-span-12 lg:group-has-data-no-imaging/top:grid-cols-2 lg:group-has-data-no-imaging/top:grid-rows-1">
           <VitalsCard patient={p} />
-          {REAL_API ? <ApiResultsCard patient={p} className="lg:max-h-[340px]" /> : <ResultsCard patient={p} className="lg:max-h-[340px]" />}
+          {REAL_API ? <ApiResultsCard patient={p} /> : <ResultsCard patient={p} />}
         </div>
       </div>
 
-      {/* SHRI_HEALTH: with the API, the chart at a glance second (item 4, #85). */}
+      {/* SHRI_HEALTH: with the API, problems, medications, allergies and the last visit (item 4, #85). */}
       {REAL_API && <GlanceCard patient={p} />}
 
-      {/* The AI's readings and the patient's notes, as before, each as tall as its content. */}
-      <div className="grid grid-cols-1 items-start gap-[16px] lg:grid-cols-2">
-        <InsightsCard patient={p} className="lg:max-h-[420px]" />
-        <NotesCard patient={p} className="lg:max-h-[420px]" />
+      <div className={PAIR}>
+        <InsightsCard patient={p} />
+        <NotesCard patient={p} />
       </div>
 
-      {/* Below: the one trend that matters, and the patient's report. */}
-      <div className="grid grid-cols-1 gap-[16px] lg:grid-cols-2">
-        {/* SHRI_HEALTH: with the API the trend is the patient's vitals (listPatientVitals); lab results have no series yet. */}
+      <div className={PAIR}>
+        {/* SHRI_HEALTH: with the API the trend is the patient's vitals (listPatientVitals); lab trends are on Test results. */}
         <TrendCard series={REAL_API ? [] : series} vitals={REAL_API ? vitalsFor(p.id).history : vitalsHistoryFor(p.id)} />
         <PatientReportCard patient={p} />
       </div>
     </>
   )
 }
+
+/** Two cards side by side, the same height; one that is alone in its row takes all of it, and beside
+ *  a card with nothing to read yet (`data-short`) each has a row of its own. */
+const PAIR = 'grid grid-cols-1 gap-[16px] lg:grid-cols-2 [&>*:only-child]:col-span-full has-data-short:[&>*]:col-span-full'

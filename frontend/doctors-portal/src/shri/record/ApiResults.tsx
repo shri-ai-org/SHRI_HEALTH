@@ -159,7 +159,7 @@ export function ApiResultsCard({ patient: p, className }: { patient: Patient; cl
       ) : latest.length === 0 ? (
         <RecordEmpty>No results yet.</RecordEmpty>
       ) : (
-        <ul className="-mx-[4px] flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto px-[4px] pb-[2px]" aria-label="Latest results">
+        <ul className="flex flex-col gap-[6px]" aria-label="Latest results">
           {latest.map(({ a, at }) => (
             <li key={a.id} className="grid min-h-[44px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[10px] gap-y-[2px] rounded-[14px] bg-sh-inner px-[12px] py-[7px]">
               <span className="truncate text-[14px] font-semibold text-sh-text" title={a.name}>{a.name}</span>
