@@ -10,7 +10,8 @@
  * with no imaging gets one line there, and vitals and results take the row.
  */
 
-import { BedDouble, Clock, DoorOpen, Stethoscope, Video } from 'lucide-react'
+import { BedDouble, Clock, DoorOpen, FileText, NotebookPen, Stethoscope, Video, type LucideIcon } from 'lucide-react'
+import { Suspense } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { can } from '@/atlas/personas'
@@ -28,7 +29,7 @@ import { inpatientBed } from '../logic/discharge'
 import { consultPath, noteActionLabel, useTrendSeries } from '../logic/record'
 import { useDischargeFlow } from '../state/dischargeFlow'
 import { useShri } from '../state/store'
-import { Pill, PillTag } from '../ui/primitives'
+import { Pill, PillTag, Skeleton } from '../ui/primitives'
 
 import { ImagingPanel } from '../imaging/ImagingPanel'
 import { ApiResultsCard } from './ApiResults'
@@ -36,6 +37,7 @@ import { GlanceCard } from './GlanceCard'
 import { InsightsCard } from './InsightsCard'
 import { PatientReportCard } from './PatientReportCard'
 import { RecordFrame } from './RecordFrame'
+import { SectionCard } from './recordUi'
 import { ReportCard } from './ReportCard'
 import { ResultsCard } from './ResultsCard'
 import { NotesCard } from './NotesCard'
@@ -125,15 +127,30 @@ function Hub({ patient: p }: { patient: Patient }) {
 
       <div className={PAIR}>
         <InsightsCard patient={p} />
-        <NotesCard patient={p} />
+        <Suspense fallback={<CardLoading title="Consultation notes" icon={NotebookPen} />}>
+          <NotesCard patient={p} />
+        </Suspense>
       </div>
 
       <div className={PAIR}>
         {/* SHRI_HEALTH: with the API the trend is the patient's vitals (listPatientVitals); lab trends are on Test results. */}
         <TrendCard series={REAL_API ? [] : series} vitals={REAL_API ? vitalsFor(p.id).history : vitalsHistoryFor(p.id)} />
-        <PatientReportCard patient={p} />
+        <Suspense fallback={<CardLoading title="Patient report" icon={FileText} />}>
+          <PatientReportCard patient={p} />
+        </Suspense>
       </div>
     </>
+  )
+}
+
+/** The two cards that read every past note: the rest of the Overview doesn't wait for them. */
+function CardLoading({ title, icon }: { title: string; icon: LucideIcon }) {
+  return (
+    <SectionCard icon={icon} tone="accent" title={title}>
+      <div aria-busy="true" role="status" aria-label={`Loading: ${title}`}>
+        <Skeleton className="h-[140px] w-full rounded-[12px]" />
+      </div>
+    </SectionCard>
   )
 }
 

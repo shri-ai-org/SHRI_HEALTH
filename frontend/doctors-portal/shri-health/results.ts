@@ -159,14 +159,16 @@ export async function allPages<A, T>(fetchPage: (cursor?: string) => Promise<{ s
 }
 
 /** The patient's lab reports from the API, newest first (suspends until read). */
-export function usePatientLabResults(patientId: string): ReadList<LabReport> {
+export const usePatientLabResults = (patientId: string): ReadList<LabReport> => labResultsOf(patientId)
+export function labResultsOf(patientId: string): ReadList<LabReport> {
   return read(`lab-results:${patientId}`, () =>
     allPages((cursor) => listLabResults(patientId, { limit: PAGE, ...(cursor ? { cursor } : {}) }), labReport, 'lab results'),
   )
 }
 
 /** The patient's imaging reports from the API, newest first, text only (suspends until read). */
-export function usePatientImagingReports(patientId: string): ReadList<ImagingReportRow> {
+export const usePatientImagingReports = (patientId: string): ReadList<ImagingReportRow> => imagingReportsOf(patientId)
+export function imagingReportsOf(patientId: string): ReadList<ImagingReportRow> {
   return read(`imaging-reports:${patientId}`, () =>
     allPages((cursor) => listImagingReports(patientId, { limit: PAGE, ...(cursor ? { cursor } : {}) }), imagingReport, 'imaging reports'),
   )
