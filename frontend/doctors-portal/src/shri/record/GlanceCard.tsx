@@ -1,20 +1,20 @@
 /**
- * SHRI_HEALTH: "At a glance" — the first card on the record overview (S-06-11) with the API (item 4
- * of the demo plan, #85). Six rows, each from a read the record already uses (logic/glance.ts),
- * read together under one skeleton: the active problems, the current medications, the allergies,
- * the latest vitals, the latest abnormal lab results and the last visit. A row whose read fails
+ * SHRI_HEALTH: "At a glance" — the row under the scans on the record overview (S-06-11) with the API (item 4
+ * of the demo plan, #85). Four tiles, each from a read the record already uses (logic/glance.ts),
+ * read together under one skeleton: the active problems, the current medications, the allergies and
+ * the last visit; vitals and test results have their own cards above. A row whose read fails
  * says so and retries alone; the others stay. A restricted chart goes to the route's sealed card.
- * Each row's title opens its tab, where the record has one (Condition, Prescriptions, Test results,
- * Appointments); allergies and vitals have no tab of their own. Every time is the clinic's (D40).
+ * Each row's title opens its tab, where the record has one (Condition, Prescriptions,
+ * Appointments); allergies have no tab of their own. Every time is the clinic's (D40).
  */
 
-import { Activity, CalendarCheck, FlaskConical, Pill, Stethoscope, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { CalendarCheck, Pill, Stethoscope, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import type { Patient } from '@/data/kit'
 
-import { formatClinicDateTime, formatDate } from '../../../shri-health/format'
+import { formatDate } from '../../../shri-health/format'
 import { cn } from '../lib/cn'
 import { GLANCE_KEYS, isRestricted, loadGlance, loadRow, type Glance, type GlanceKey, type Listed } from '../logic/glance'
 import { recordPath, type RecordSection } from '../logic/record'
@@ -25,30 +25,21 @@ const TITLE: Record<GlanceKey, string> = {
   problems: 'Active problems',
   medications: 'Current medications',
   allergies: 'Allergies',
-  vitals: 'Latest vitals',
-  labs: 'Latest abnormal results',
   lastVisit: 'Last visit',
 }
-/** The tab each row opens; allergies and vitals have none. */
-const TAB: Partial<Record<GlanceKey, RecordSection>> = { problems: 'condition', medications: 'prescriptions', labs: 'results', lastVisit: 'appointments' }
+/** The tab each row opens; allergies have none. */
+const TAB: Partial<Record<GlanceKey, RecordSection>> = { problems: 'condition', medications: 'prescriptions', lastVisit: 'appointments' }
 
 const NONE = 'None recorded'
 
 /** Each tile's look: a 4px bar and a tinted icon tile (recordUi). Colour means something: crit for
- *  allergies (on the critical fill, the block the eye finds first), warn for abnormal labs, the
- *  accent for the rest. */
+ *  allergies (on the critical fill, the block the eye finds first), the accent for the rest. */
 const LOOK: Record<GlanceKey, { icon: LucideIcon; tone: RecordTone; fill?: string }> = {
   problems: { icon: Stethoscope, tone: 'accent' },
   medications: { icon: Pill, tone: 'accent' },
   allergies: { icon: TriangleAlert, tone: 'crit', fill: 'bg-sh-crit-bg' },
-  vitals: { icon: Activity, tone: 'accent' },
-  labs: { icon: FlaskConical, tone: 'warn' },
   lastVisit: { icon: CalendarCheck, tone: 'accent' },
 }
-
-/** The medicines list runs long, so it takes two rows beside the short tiles, and the last visit runs full
- *  width under them: tiles in a row share its height without large empty blocks (Minalini, 29 Dec). */
-const SPAN: Partial<Record<GlanceKey, string>> = { medications: 'md:row-span-2', lastVisit: 'md:col-span-2 lg:col-span-3' }
 
 export function GlanceCard({ patient: p }: { patient: Patient }) {
   const [glance, setGlance] = useState<Glance | null>(null)
@@ -83,15 +74,19 @@ export function GlanceCard({ patient: p }: { patient: Patient }) {
       <h2 id="glance-title" className="sr-only">
         At a glance
       </h2>
-      <dl className="grid grid-cols-1 gap-[16px] md:grid-cols-2 lg:grid-cols-3">
-        {GLANCE_KEYS.map((key) => (
+      <dl className="grid grid-cols-1 gap-[16px] md:grid-cols-2 xl:grid-cols-4">
+        {GLANCE_KEYS.map((key) => {
+          // Red only for an allergy on file, never for "No known allergies" or a list nobody filled in.
+          const calm = key === 'allergies' && glance?.allergies.status === 'ok' && glance.allergies.data.kind !== 'listed'
+          const tone = calm ? 'accent' : LOOK[key].tone
+          return (
           <div
             key={key}
             data-glance={key}
-            className={cn('min-w-0 rounded-[20px] py-[14px] pl-[20px] pr-[16px]', SPAN[key], toneInsetBar(LOOK[key].tone), LOOK[key].fill ?? 'bg-sh-card')}
+            className={cn('min-w-0 rounded-[20px] py-[14px] pl-[20px] pr-[16px]', toneInsetBar(tone), (calm ? undefined : LOOK[key].fill) ?? 'bg-sh-card')}
           >
             <dt className="flex items-center gap-[10px] text-[15px]/[1.3] font-semibold text-sh-text">
-              <IconTile icon={LOOK[key].icon} tone={key === 'allergies' ? 'crit' : LOOK[key].tone} size={32} />
+              <IconTile icon={LOOK[key].icon} tone={key === 'allergies' && !calm ? 'crit' : tone} size={32} />
               {TAB[key] ? (
                 <Link to={recordPath(p, TAB[key]!)} className="rounded-[4px] underline decoration-sh-line-strong underline-offset-[3px] hover:decoration-current">
                   {TITLE[key]}
@@ -123,7 +118,8 @@ export function GlanceCard({ patient: p }: { patient: Patient }) {
               )}
             </dd>
           </div>
-        ))}
+          )
+        })}
       </dl>
     </section>
   )
@@ -141,12 +137,6 @@ function ListedLines<T>({ list, line, gap = 'gap-[6px]' }: { list: Listed<T>; li
       {list.more > 0 && <li className="text-sh-text-2">and {list.more} more</li>}
     </ul>
   )
-}
-
-/** "120/80 mmHg" → the number bold, the unit muted; display only. */
-function splitUnit(value: string): [string, string] {
-  const i = value.indexOf(' ')
-  return i < 0 ? [value, ''] : [value.slice(0, i), value.slice(i + 1).trim()]
 }
 
 function RowValue({ glance, k }: { glance: Glance; k: GlanceKey }) {
@@ -193,50 +183,6 @@ function RowValue({ glance, k }: { glance: Glance; k: GlanceKey }) {
       if (d.kind === 'not-recorded') return <RecordEmpty>Not recorded</RecordEmpty>
       return (
         <AllergyBlock items={d.items} />
-      )
-    }
-    case 'vitals': {
-      const d = glance.vitals.status === 'ok' ? glance.vitals.data : null
-      if (!d) return <RecordEmpty>{NONE}</RecordEmpty>
-      return (
-        <>
-          <p className="flex flex-wrap gap-x-[16px] gap-y-[6px] tabular-nums">
-            {d.readings.map((r) => {
-              const [n, unit] = splitUnit(r.value)
-              return (
-                <span key={r.label} className="flex flex-col">
-                  <span className="text-[13px] text-sh-text-2">{r.label}</span>
-                  <span>
-                    <span className="text-[18px]/[1.2] font-bold text-sh-text">{n}</span>
-                    {unit && <span className="text-[13px] text-sh-text-2"> {unit}</span>}
-                  </span>
-                </span>
-              )
-            })}
-          </p>
-          <p className="mt-[8px] text-[13px] text-sh-text-2">{formatClinicDateTime(d.at)}</p>
-        </>
-      )
-    }
-    case 'labs': {
-      const d = glance.labs.status === 'ok' ? glance.labs.data : null
-      if (!d) return null
-      if (d.length === 0) return <RecordEmpty>{NONE}</RecordEmpty>
-      return (
-        <ul className="flex flex-col gap-[8px]">
-          {d.map((l, i) => (
-            <li key={i} className="min-w-0 tabular-nums">
-              <span className="block truncate">
-                <span className="font-semibold">{l.test}</span> <span className="text-[14px] font-bold">{l.value}</span>
-                {l.unit && <span className="text-sh-text-2"> {l.unit}</span>}
-              </span>
-              <span className="block text-[13px] text-sh-text-2">
-                <span className={cn('font-semibold', l.flag.startsWith('Critical') ? 'text-sh-crit-fg' : 'text-sh-warn-fg')}>{l.flag}</span>
-                <span className="text-sh-text-2"> · {formatDate(l.at)}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
       )
     }
     case 'lastVisit': {

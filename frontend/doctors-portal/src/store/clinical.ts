@@ -67,6 +67,8 @@ export interface NoteRecord {
 /** A G4 override of one line's hard stop, with both identities, as §4.6 requires. */
 export interface RxOverride {
   lineId: string
+  /** The server's alerts it answers: the ones shown when the reason was given, never a later one. */
+  alertIds?: string[]
   reason: string
   reasonText?: string
   prescriber: string
