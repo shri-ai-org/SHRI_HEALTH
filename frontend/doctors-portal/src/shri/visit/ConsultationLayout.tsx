@@ -2,10 +2,10 @@
  * The visit page (#635; redesigned with Vimal, 29 Dec): one page for the whole visit, top to bottom,
  * and only the page scrolls. A sticky patient bar with jump links, the video call, the summary on four
  * cards, the scans, the note, diagnoses beside prescriptions, orders beside nurse instructions, the
- * follow-up, then Before signing. Nothing here opens another screen, signing included.
+ * follow-up, then Sign and finish or Before signing. Nothing here opens another screen, signing included.
  * Behind VITE_FEATURE_CONSULTATION_V2 (VisitWorkspacePage picks it).
  */
-import { Download, UserRoundCheck } from 'lucide-react'
+import { Download, ShieldCheck, UserRoundCheck, X } from 'lucide-react'
 import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -16,16 +16,16 @@ import { clinicNow, formatTime } from '../../../shri-health/format'
 import { readOverview } from '../../../shri-health/overview'
 import type { WorkspaceAccess } from '../../../shri-health/visitWorkspace'
 import { afterVisitSummaryLink, makeAfterVisitSummary, signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
-import { nextState, type VisitAction, type VisitState } from '../../../shri-health/visitState'
+import { shortcutFor, type VisitAction, type VisitState } from '../../../shri-health/visitState'
 import { CALL_OPEN, inLiveCall } from '../telehealth/liveCall'
 import { VideoVisitPanel } from '../telehealth/VideoVisitPanel'
-import { cardId, type VisitCard } from '../../../shri-health/beforeSigning'
+import { beforeSigning, cardId, type VisitCard } from '../../../shri-health/beforeSigning'
 import { ambientNext, hearsNotice, recordConsent, type AmbientPhase } from '../../../shri-health/ambientDraft'
 import { useClinical } from '../../../shri-health/clinical'
 import { useVoiceEngine } from '../logic/voiceEngine'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { Pill } from '../ui/primitives'
-import { BeforeSigningBar } from './BeforeSigningBar'
+import { Pill, RoundButton } from '../ui/primitives'
+import { BEFORE_SIGNING, BeforeSigningBar } from './BeforeSigningBar'
 import { DiagnosesCard } from './DiagnosesCard'
 import { OrdersCard, PrescriptionsCard } from './DraftCards'
 import { FollowUpCard } from './FollowUpCard'
@@ -59,6 +59,8 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
   const [busy, setBusy] = useState(false)
   /** Sign and finish asks first (live test 28 Dec: it signed at once), whichever control or Ctrl+Enter asked. */
   const [confirmSign, setConfirmSign] = useState(false)
+  /** Counts the times Sign and finish found something in the way: Before signing then takes the focus. */
+  const [heldBack, setHeldBack] = useState(0)
   const [notice, setNotice] = useState('')
   const [checklist, setChecklist] = useState<WrapUpChecklist | null>(null)
   const [followUp, setFollowUp] = useState<Slot | undefined>()
@@ -115,6 +117,8 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
     return () => seen.disconnect()
   }, [])
   const unavailable = unavailableReason(ws)
+  const stop = busy || Boolean(unavailable)
+  const canDraft = ambientOn && access.finish
   /** Why it isn't listening; this page has Resume, not a mic button. */
   const listenNotice = ambient === 'off' ? null : (listen.supportNotice ?? listen.notice)?.replace('press the mic to continue', 'press Resume to continue')
 
@@ -135,6 +139,15 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
     return !hasUnsavedNote(encounterId)
   }
 
+  /** Check again, in Before signing: the note's latest text is saved first, so it counts. */
+  async function checkAgain() {
+    setBusy(true)
+    const saved = await noteSaved()
+    if (saved) await refreshChecklist()
+    setBusy(false)
+    if (!saved) setNotice('Your latest note text could not be saved, so nothing changed. Try again.')
+  }
+
   /** Before signing, read again after the visit's prescriptions or orders changed on this page. */
   async function refreshChecklist() {
     if (state !== 'wrapping-up' || !checklist) return
@@ -142,8 +155,37 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
     if (r.ok && r.value) setChecklist(r.value.checklist)
   }
 
+  useEffect(() => {
+    if (!heldBack) return
+    const el = document.getElementById(BEFORE_SIGNING)
+    el?.scrollIntoView?.({ block: 'nearest' })
+    el?.focus({ preventScroll: true })
+  }, [heldBack])
+
+  /** The visit's shortcuts: Alt+S start, Alt+D Draft with AI, Alt+W wrap up only, Ctrl+Enter sign and finish. */
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented || ev.repeat || stop || document.querySelector('[aria-modal="true"]')) return
+      const action = shortcutFor(ev)
+      // Wrapping up is only a check (the server keeps the visit in consultation), so drafting goes on.
+      const consulting = state === 'in-consultation' || state === 'wrapping-up'
+      const run =
+        ev.code === 'KeyD' && ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey
+          ? consulting && canDraft && ambient === 'off' && draft
+          : action === 'start'
+            ? state === 'waiting' && access.start && (() => void onAction('start'))
+            : action === 'wrap-up'
+              ? consulting && access.visit && (() => void onAction('wrap-up'))
+              : action === 'sign' && consulting && access.finish && (() => void onAction('sign'))
+      if (!run) return
+      ev.preventDefault()
+      run()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
   async function onAction(action: VisitAction, confirmed = false) {
-    if (action === 'sign' && !confirmed) return setConfirmSign(true)
     setNotice('')
     if (action === 'next') return inLiveCall() ? setNotice(CALL_OPEN) : navigate('/')
     // The microphone never outlasts the consultation: Recording and Stop show only during it. Words
@@ -161,6 +203,16 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
       setBusy(false)
       return setNotice('Your latest note text could not be saved, so nothing changed. Try again.')
     }
+    // One press of Sign and finish: the wrap-up checks run first (again, if the visit is already
+    // wrapping up). Whatever blocks is shown in Before signing; if nothing does, the doctor confirms.
+    if (action === 'sign' && !confirmed) {
+      const checked = await wrapUpVisit(encounterId)
+      setBusy(false)
+      if (!checked.ok) return setNotice(checked.message)
+      setChecklist(checked.value.checklist)
+      setState('wrapping-up')
+      return beforeSigning(checked.value.checklist).canSign ? setConfirmSign(true) : setHeldBack((n) => n + 1)
+    }
     const result =
       action === 'start'
         ? await startVisit(encounterId)
@@ -177,7 +229,8 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
       if (inLiveCall()) setNotice('The visit is signed. The video call is still open: end it when you’re done.')
       void makeAfterVisitSummary(encounterId).then((r) => { if (!r.ok) setNotice(r.message) })
     }
-    setState(nextState(state))
+    // From the action, never "the next step": only a signed visit may ever read as signed.
+    setState(action === 'start' ? 'in-consultation' : action === 'wrap-up' ? 'wrapping-up' : 'done')
   }
 
   const bar = (insurance?: OverviewInsurance) => (
@@ -190,22 +243,20 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
       state={state}
       waitingSince={ws.waitingSince}
       consultationStartedAt={ws.consultationStartedAt}
-      // Sign and finish shows once: in Before signing when that is on the page.
-      allowed={{ start: access.start, document: access.visit, finish: access.finish && !(checklist && state === 'wrapping-up') }}
-      canDraft={ambientOn && access.finish}
+      allowed={{ start: access.start, document: access.visit, finish: access.finish }}
+      canDraft={canDraft}
       ambient={capturing || ambient === 'paused' ? ambient : 'off'}
       onPause={() => { listen.stop(); setAmbient((a) => ambientNext(a, 'pause')) }}
       onResume={() => { listen.start({ resume: true }); setAmbient((a) => ambientNext(a, 'resume')) }}
       onStop={() => void stopAndDraft()}
       now={clinicNow()}
-      busy={busy || Boolean(unavailable)}
+      busy={stop}
       onAction={(a) => void onAction(a)}
       onDraft={draft}
     />
   )
 
   const done = state === 'done'
-  const stop = busy || Boolean(unavailable)
   return (
     <div ref={page} data-consultation="" aria-label="Visit" role="region" className="flex w-full min-w-0 flex-col gap-[12px]">
       <div ref={stuck} className="flex flex-col gap-[4px] bg-sh-surface pb-[6px] min-[1024px]:sticky min-[1024px]:top-0 min-[1024px]:z-20 min-[1024px]:pt-[8px]">
@@ -243,9 +294,13 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
         onCancel={() => setAmbient((a) => ambientNext(a, 'cancel'))}
       />
       {(notice || unavailable || listenNotice) && (
-        <div role="status" className="rounded-[14px] bg-sh-warn-bg px-[14px] py-[8px] text-[13px] text-sh-warn-fg min-[1024px]:sticky min-[1024px]:top-[calc(var(--visit-bar,120px)+4px)] min-[1024px]:z-10">
-          {notice || unavailable}
-          {listenNotice ? ` ${listenNotice}` : ''}
+        <div className="flex items-center gap-[8px] rounded-[14px] bg-sh-warn-bg py-[4px] pr-[6px] pl-[14px] text-[13px] text-sh-warn-fg min-[1024px]:sticky min-[1024px]:top-[calc(var(--visit-bar,120px)+4px)] min-[1024px]:z-10">
+          <p role="status" className="min-w-0 flex-1 py-[4px]">
+            {notice || unavailable}
+            {listenNotice ? ` ${listenNotice}` : ''}
+          </p>
+          {/* It stays pinned over the scans until read (Vimal, 29 Dec), so it can be put away. */}
+          {notice && <RoundButton variant="ghost" size={44} icon={X} label="Close message" onClick={() => setNotice('')} />}
         </div>
       )}
       {capturing && ambient === 'listening' && (
@@ -283,7 +338,20 @@ export function ConsultationLayout({ encounterId, patient, access, visit }: { en
       </div>
       {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
       {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} readOnly={done} />}
-      {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} busy={stop} onSign={access.finish ? () => void onAction('sign') : undefined} />}
+      {checklist && state === 'wrapping-up' ? (
+        <BeforeSigningBar checklist={checklist} busy={stop} onSign={access.finish ? () => void onAction('sign') : undefined} onCheckAgain={() => void checkAgain()} />
+      ) : (
+        state !== 'waiting' &&
+        !done &&
+        access.finish && (
+          <section aria-label="Finish the visit" className="flex min-h-[64px] flex-wrap items-center justify-end gap-[10px] rounded-[20px] bg-sh-card px-[16px] py-[10px] text-sh-text min-[1024px]:pr-[104px]">
+            <p className="mr-auto text-[13px] text-sh-text-2">Signing locks the note and finishes the visit. You are asked to confirm first.</p>
+            <Pill variant="primary" size="lg" icon={ShieldCheck} className="h-[44px] justify-center max-[1023px]:w-full" title="Ctrl+Enter" aria-keyshortcuts="Ctrl+Enter" disabled={stop} onClick={() => void onAction('sign')}>
+              Sign and finish
+            </Pill>
+          </section>
+        )
+      )}
       {done && access.finish && <Finished encounterId={encounterId} onNext={() => void onAction('next')} />}
     </div>
   )

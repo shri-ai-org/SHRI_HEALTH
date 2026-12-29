@@ -41,17 +41,21 @@ describe('PatientBar (#635 Stage 2)', () => {
     expect(await axeViolations()).toEqual([])
   })
 
-  it('in consultation: a timer chip and Draft with AI, no Sign & finish', () => {
+  it('in consultation: a timer chip, Draft with AI and a solid Sign and finish, no Wrap up', () => {
     const p = bar({ state: 'in-consultation', consultationStartedAt: new Date(NOW.getTime() - 7 * 60_000).toISOString() })
     expect(screen.getByText('In consultation 7 min')).toBeTruthy()
     expect(screen.queryByText(/Waiting/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }))
     expect(p.onDraft).toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Sign and finish' })).toBeNull()
+    const sign = screen.getByRole('button', { name: 'Sign and finish' })
+    expect(sign.className).toContain('bg-sh-primary')
+    fireEvent.click(sign)
+    expect(p.onAction).toHaveBeenCalledWith('sign')
+    expect(screen.queryByRole('button', { name: 'Wrap up' })).toBeNull()
   })
 
-  it('in consultation without Draft with AI: Wrap up is the main action', () => {
-    const p = bar({ state: 'in-consultation', canDraft: false, consultationStartedAt: NOW.toISOString() })
+  it('in consultation for a role that may not sign: Wrap up is the main action', () => {
+    const p = bar({ state: 'in-consultation', canDraft: false, allowed: { start: true, document: true, finish: false }, consultationStartedAt: NOW.toISOString() })
     expect(screen.getAllByRole('button')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Wrap up' }))
     expect(p.onAction).toHaveBeenCalledWith('wrap-up')

@@ -10,7 +10,7 @@ export function PasswordHelpLayout({ title, intro, children, footer }: { title: 
       <div className="w-full max-w-md">
         <div className="mb-6 flex items-center justify-center gap-3">
           <BrandMark />
-          <span className="text-sm font-semibold tracking-[0.2em] text-ink">SHRI HEALTH</span>
+          <span className="text-sm font-semibold tracking-[0.2em] text-ink">SHRI-AI HEALTH</span>
         </div>
         <Card className="p-6 sm:p-8">
           <h1 className="text-xl font-semibold text-ink">{title}</h1>

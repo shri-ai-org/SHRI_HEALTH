@@ -11,7 +11,7 @@ import { appointmentsOf as mockAppointmentsOf, isActive, nextOf as mockNextOf, t
 import { useClinical } from './clinical'
 import { encounterOfToday } from './opd'
 import { clinicDate, clinicNow } from './format'
-import { read, warm } from './resource'
+import { read } from './resource'
 import { consultationPageOn, workspacePath } from './visitWorkspace'
 import { getNote, listEncounterNotes, listNoteVersions, listPatientEncounters } from '../../src/api/generated/endpoints/encounters/encounters'
 import { listAppointments } from '../../src/api/generated/endpoints/scheduling/scheduling'
@@ -107,11 +107,6 @@ async function loadPastNotes(patientId: string): Promise<PastNote[]> {
 export function pastNotesFor(patientId: string): PastNote[] {
   if (!UUID_RE.test(patientId)) return mockPastNotesFor(patientId)
   return read(`pastnotes:${patientId}`, () => loadPastNotes(patientId))
-}
-
-/** Start the notes of a chart that has just opened; its tabs count them, so the page waits for them. */
-export function warmPastNotes(patientId: string): void {
-  if (UUID_RE.test(patientId)) warm(`pastnotes:${patientId}`, () => loadPastNotes(patientId))
 }
 
 // ---- The patient's open visit ----------------------------------------------------------------

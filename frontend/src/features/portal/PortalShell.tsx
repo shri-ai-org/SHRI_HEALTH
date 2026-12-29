@@ -95,12 +95,12 @@ export function PortalShell({ children }: { children: ReactNode }) {
             <span className="sr-only">Menu</span>
           </button>
 
-          <Link to="/" className="flex min-h-11 items-center gap-2 rounded-lg pr-2" aria-label="Shri Health patient portal, home">
+          <Link to="/" className="flex min-h-11 items-center gap-2 rounded-lg pr-2" aria-label="Shri-AI Health patient portal, home">
             <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-xl bg-white text-sm font-extrabold text-indigo-800 shadow-card">
               SH
             </span>
             <span className="hidden flex-col leading-tight whitespace-nowrap sm:flex">
-              <span className="text-sm font-bold text-white">Shri Health</span>
+              <span className="text-sm font-bold text-white">Shri-AI Health</span>
               <span className="text-xs text-white">Patient portal</span>
             </span>
           </Link>

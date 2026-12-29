@@ -43,8 +43,8 @@ export function headerText(h: RecordHeader) {
 function writtenBy(segs: TeleSegment[]) {
   const service = segs.some((s) => s.source === 'shri-asr')
   const browser = segs.some((s) => s.source === 'browser')
-  if (service && browser) return ' (written down by the Shri Health speech service until it stopped, then by the browser: the doctor’s words only)'
-  if (service) return ' (Shri Health speech service: Tamil and English heard, English written)'
+  if (service && browser) return ' (written down by the Shri-AI Health speech service until it stopped, then by the browser: the doctor’s words only)'
+  if (service) return ' (Shri-AI Health speech service: Tamil and English heard, English written)'
   if (browser) return ' (written down by the browser: the doctor’s words only, in English)'
   return ''
 }

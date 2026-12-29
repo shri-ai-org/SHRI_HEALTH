@@ -10,8 +10,8 @@ vi.mock('../../src/api/generated/endpoints/encounters/encounters', () => ({
   getNote: (...a: unknown[]) => getNote(...a),
 }))
 
-import { pastNotesFor, warmPastNotes } from './record'
-import { forgetAll } from './resource'
+import { pastNotesFor } from './record'
+import { forgetAll, start } from './resource'
 
 const PID = '0b6f2a52-6a1e-4c1e-9f55-2d3c4b5a6e7f'
 const settle = async () => {
@@ -57,15 +57,15 @@ describe('past notes of a chart', () => {
   })
 
   it('a chart started early reads its notes once', async () => {
-    warmPastNotes(PID)
-    warmPastNotes(PID)
+    start(() => pastNotesFor(PID))
+    start(() => pastNotesFor(PID))
     expect(await settle()).toHaveLength(9)
     expect(listEncounters).toHaveBeenCalledTimes(1)
   })
 
   it('a note that can’t be read fails the list, as before', async () => {
     getNote.mockRejectedValueOnce(new Error('network'))
-    warmPastNotes(PID)
+    start(() => pastNotesFor(PID))
     await expect(settle()).rejects.toThrow('network')
   })
 })

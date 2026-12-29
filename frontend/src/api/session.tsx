@@ -452,7 +452,7 @@ function UnreachablePrompt({ onRetry }: { onRetry: () => Promise<void> }) {
   }
   return (
     <EndedCard>
-      <h1 className="shri-ended-title">Can’t reach Shri Health</h1>
+      <h1 className="shri-ended-title">Can’t reach Shri-AI Health</h1>
       <p className="shri-ended-text">The server didn’t answer. Check your connection, then try again.</p>
       {tries > 0 ? (
         <p role="status" className="shri-ended-note">

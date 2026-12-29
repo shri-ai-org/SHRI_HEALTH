@@ -40,8 +40,8 @@ export function Sidebar() {
       <div className={cn('flex h-16 shrink-0 items-center border-b border-border-soft', expanded ? 'gap-1 pl-2 pr-2' : 'justify-center px-2')}>
         <a
           href="https://shri-ai.org"
-          aria-label="SHRI HEALTH Care Entry — shri-ai.org"
-          title="SHRI HEALTH"
+          aria-label="SHRI-AI HEALTH Care Entry — shri-ai.org"
+          title="SHRI-AI HEALTH"
           className={cn(
             'focus-ring flex min-w-0 items-center gap-2.5 rounded-lg py-1.5 transition-colors hover:bg-surface-2',
             expanded ? 'flex-1 justify-start px-2' : 'justify-center px-1.5',
@@ -50,7 +50,7 @@ export function Sidebar() {
           <BrandMark className="h-8" />
           {expanded ? (
             <span className="min-w-0">
-              <span className="block whitespace-nowrap text-[15px] font-bold uppercase leading-tight tracking-[0.06em] text-ink">SHRI Health</span>
+              <span className="block whitespace-nowrap text-[15px] font-bold uppercase leading-tight tracking-[0.06em] text-ink">SHRI-AI Health</span>
               <span className="block text-xs font-medium leading-tight text-ink-subtle">Care Entry</span>
             </span>
           ) : null}
