@@ -25,7 +25,7 @@ import type { StaffRef } from './staffRef';
 import type { Timestamp } from './timestamp';
 
 /**
- * A stroke imaging analysis (D133, D137): research use only, not for diagnosis.
+ * An imaging analysis (D133, D137, D144): research use only, not for diagnosis.
  */
 export interface ImagingAnalysis {
   /** Analysis ID. */
@@ -53,7 +53,7 @@ export interface ImagingAnalysis {
      * @maximum 86400
      */
   runtimeSeconds?: number;
-  /** Volumes, by kind; absent until it succeeds. */
+  /** What the model measured, by kind; absent until it succeeds. */
   findings?: ImagingAnalysisFindings;
   /** The findings card; absent until it succeeds. */
   findingsCard?: ImagingFindingsCard;

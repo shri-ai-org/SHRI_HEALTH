@@ -39,6 +39,7 @@ export const KIND_TITLE: Record<ImagingAnalysisKind, string> = {
   bleed: 'CT brain bleed analysis',
   perfusion: 'CT brain perfusion analysis',
   ischemic: 'MRI stroke analysis',
+  lung: 'CT lung nodule analysis',
 }
 
 export function modalityName(modalities: readonly string[]): string {

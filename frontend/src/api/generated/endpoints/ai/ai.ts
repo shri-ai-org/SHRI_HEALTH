@@ -2444,8 +2444,8 @@ export const getCreateImagingAnalysisUrl = () => {
 }
 
 /**
- * "Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. On a brain MRI, `ischemic` outlines an ischemic stroke lesion from its diffusion series and gives its volume in mL (DeepISLES, D137; #635 Stage 3). **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`); nothing is written to the chart, a note or an order. The CT models run only in the separate `shri-imaging-ai` container and the MRI model only in `shri-deepisles` (CPU, one imaging job at a time on a host); the job is queued and `Location` points to its operation. On the demo host a case that takes over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is in place, and the screen then labels it "Precomputed", never as a live run. Every run is audited (`ai`). Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the screens hide the action and the results from it. Without the container, or without its model for the `kind` asked for, `503`.
- * @summary Run a stroke imaging analysis
+ * "Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. On a brain MRI, `ischemic` outlines an ischemic stroke lesion from its diffusion series and gives its volume in mL (DeepISLES, D137; #635 Stage 3). On a chest CT, `lung` outlines nodules and gives their number and each one's size and volume (TotalSegmentator `lung_nodules`, D144); it never says whether a nodule is cancer, how likely that is, or what to do next. **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`); nothing is written to the chart, a note or an order. The CT models run only in the separate `shri-imaging-ai` container and the MRI model only in `shri-deepisles` (CPU, one imaging job at a time on a host); the job is queued and `Location` points to its operation. On the demo host a case that takes over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is in place, and the screen then labels it "Precomputed", never as a live run. A `lung` result is always computed ahead of time and no live run is offered (D144): on a study without one, `409`. Every run is audited (`ai`). Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the screens hide the action and the results from it. Without the container, or without its model for the `kind` asked for, `503`.
+ * @summary Run an imaging analysis
  */
 export const createImagingAnalysis = async (imagingAnalysisCreate: ImagingAnalysisCreate,
     headers?: CreateImagingAnalysisHeaders, options?: Parameters<typeof apiFetch>[1]): Promise<createImagingAnalysisResponse> => {
@@ -2534,7 +2534,7 @@ export const getListImagingAnalysesUrl = (params: ListImagingAnalysesParams,) =>
 }
 
 /**
- * The stroke CT analyses of one imaging study, newest first (D133). Not shown to a role `imaging-analysis` is switched off for (D125). Each carries the research-use notice.
+ * The analyses of one imaging study, newest first (D133, D137, D144). Not shown to a role `imaging-analysis` is switched off for (D125). Each carries the research-use notice.
  * @summary List a study's analyses
  */
 export const listImagingAnalyses = async (params: ListImagingAnalysesParams, options?: Parameters<typeof apiFetch>[1]): Promise<listImagingAnalysesResponse> => {

@@ -605,6 +605,7 @@ export * from './locationList';
 export * from './locationPatch';
 export * from './locationPatchPhysicalType';
 export * from './locationPhysicalType';
+export * from './lungNodule';
 export * from './markAllergyEnteredInErrorBody';
 export * from './markCoverageEnteredInErrorHeaders';
 export * from './markFamilyHistoryEnteredInErrorBody';
