@@ -25,8 +25,13 @@ export function readFailure(err: unknown, what: string): string {
   return `Couldn't read ${what}. Try again.`
 }
 
-/** `breakGlass` → "Break glass", `integration-messages` → "Integration messages". */
+/** Abbreviations that stay in capitals: `phi-read` → "PHI read", `ai` → "AI". */
+const ABBREVIATIONS = new Set(['phi', 'ai', 'mfa', 'api', 'id', 'sso', 'sms', 'pdf', 'mrn', 'fhir', 'hl7', 'npi'])
+
+/** `breakGlass` → "Break glass", `integration-messages` → "Integration messages", `phi-read` → "PHI read". */
 export function words(code: string): string {
   const spaced = code.replace(/[-_]/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+  const parts = spaced.split(' ').map((w) => (ABBREVIATIONS.has(w) ? w.toUpperCase() : w))
+  const text = parts.join(' ')
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }

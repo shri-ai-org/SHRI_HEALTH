@@ -628,6 +628,34 @@ def test_only_a_recording_consent_names_a_visit_of_its_own_patient(db: Session) 
         _recording_consent(db, someone, ext_encounter_id=visit.id)
 
 
+def test_a_recording_belongs_to_the_same_patient_as_its_consent(db: Session) -> None:
+    """Another patient's consent is refused, named visit or not; the patient's own consent works
+    either way (Thulasi's note on #747). With no visit named, the recording's same-patient key
+    refuses it; one naming the other patient's visit is refused first, as another visit's."""
+    ctx = b.practice(db)
+    pt, someone = b.patient(db), b.patient(db, "Okafor", "Ada")
+    visit, theirs = b.encounter(db, pt, ctx), b.encounter(db, someone, ctx)
+    with fails(db, "23503", "fk_audio_recording_consent_id_same_patient"):
+        db.add(M["audio_recording"](encounter_id=visit.id, patient_id=pt.id,
+                                    consent_id=_recording_consent(db, someone).id,
+                                    mode="ambient"))
+        db.flush()
+    with fails(db, "P0001", message="consent that permits it, for this visit"):
+        db.add(M["audio_recording"](
+            encounter_id=visit.id, patient_id=pt.id, mode="ambient",
+            consent_id=_recording_consent(db, someone, ext_encounter_id=theirs.id).id))
+        db.flush()
+    with fails(db, "23503", "fk_audio_recording_encounter_id_same_patient"):
+        db.add(M["audio_recording"](encounter_id=theirs.id, patient_id=pt.id,
+                                    consent_id=_recording_consent(db, pt).id, mode="ambient"))
+        db.flush()
+    for consent in (_recording_consent(db, pt),
+                    _recording_consent(db, pt, ext_encounter_id=visit.id)):
+        db.add(M["audio_recording"](encounter_id=visit.id, patient_id=pt.id,
+                                    consent_id=consent.id, mode="ambient"))
+        db.flush()
+
+
 def test_ai_generated_rows_need_an_accepted_suggestion(db: Session) -> None:
     pt = b.patient(db)
     with fails(db, "P0001", message="needs an accepted or edited ai_suggestion"):

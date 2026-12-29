@@ -80,8 +80,11 @@ const textOf = (c: CodeableConcept, fallback: string) => c.text ?? c.codings?.[0
 
 const num = (q?: Quantity) => (q ? String(q.value) : '')
 
-/** A UCUM unit as people write it: `mL/min/{1.73_m2}` is "mL/min/1.73 m²" (as the patient portal shows it). */
-export const unitText = (unit: string): string => unit.replace(/\{([^}]*)\}/g, '$1').replace(/_m2\b/g, ' m²')
+const UCUM_WORDS: Record<string, string> = { 'mm[Hg]': 'mmHg', '[lb_av]': 'lb', '[in_i]': 'in', '[degF]': '°F', Cel: '°C', 'kg/m2': 'kg/m²', '{beats}/min': 'beats/min' }
+
+/** A UCUM unit as people write it: `mL/min/{1.73_m2}` is "mL/min/1.73 m²", `mm[Hg]` is "mmHg", `[lb_av]` is "lb" (as the patient portal shows it). */
+export const unitText = (unit: string): string =>
+  UCUM_WORDS[unit] ?? unit.replace(/\{([^}]*)\}/g, '$1').replace(/_m2\b/g, ' m²')
 
 export function rangeText(r?: ReferenceRange): string {
   if (!r) return ''

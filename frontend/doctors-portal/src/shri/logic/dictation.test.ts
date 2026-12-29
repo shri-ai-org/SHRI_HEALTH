@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { useStreamingDictation } from './asrStream'
 import { CAP_NOTICE, HIDDEN_NOTICE, MAX_NETWORK_ERRORS, MAX_RUN_SEC, restartDelay, useDictation } from './dictation'
 import { NOTICE } from './speech'
 
@@ -229,5 +230,17 @@ describe('the microphone keeps listening until Stop', () => {
     act(() => live().say('no fever'))
     expect(result.current.settled).toBe('cough for three days no fever')
     act(() => setVisibility('visible'))
+  })
+})
+
+describe('the streaming engine with no speech service named', () => {
+  it('says the service isn’t set up, never that the browser can’t', () => {
+    vi.stubGlobal('AudioWorkletNode', class {})
+    vi.stubEnv('VITE_ASR_URL', '')
+    const { result } = renderHook(() => useStreamingDictation({ arbiterId: 'x' }))
+    act(() => result.current.start())
+    expect(result.current.notice).toBe(NOTICE.noService)
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
   })
 })

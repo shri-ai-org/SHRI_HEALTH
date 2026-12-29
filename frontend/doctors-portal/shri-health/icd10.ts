@@ -30,7 +30,7 @@ export function useSearchIcd(query: string, _options: { extra?: IcdEntry[] } = {
     }
     let current = true
     const t = window.setTimeout(() => {
-      searchCodes({ system: 'icd-10-cm', q, limit: LIMIT })
+      searchCodes({ system: 'icd-10-cm', q, limit: LIMIT, billableOnly: true })
         .then((res) => {
           if (current) setFound((res.data as CodeMatchList).items.map((c) => ({ code: c.code, label: c.display, leaf: c.billable === true })))
         })

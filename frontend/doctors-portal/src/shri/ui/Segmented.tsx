@@ -44,7 +44,7 @@ export function Segmented<K extends string>({
             aria-selected={on}
             onClick={() => onChange(o.key)}
             className={cn(
-              'inline-flex h-[36px] shrink-0 items-center gap-[6px] rounded-full px-[12px] text-[13px] font-medium transition-colors duration-150',
+              'inline-flex h-[36px] max-[1023px]:min-h-[44px] shrink-0 items-center gap-[6px] rounded-full px-[12px] text-[13px] font-medium transition-colors duration-150',
               on ? 'bg-sh-primary text-sh-on-primary' : 'bg-sh-control text-sh-text hover:bg-sh-hover-strong',
             )}
           >
