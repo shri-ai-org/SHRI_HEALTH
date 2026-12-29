@@ -12,7 +12,8 @@ import { VisitSummary } from './VisitSummary'
 const getPatientOverview = vi.fn()
 vi.mock('../../../../src/api/generated/endpoints/patients/patients', () => ({ getPatientOverview: (...a: unknown[]) => getPatientOverview(...a) }))
 
-vi.mock('./VisitPreviousNotes', async (orig) => ({ ...(await orig<object>()), previousNotesOn: () => true, VisitPreviousNotes: () => <p>Signed notes</p> }))
+vi.mock('./VisitPreviousNotes', () => ({ VisitPreviousNotes: () => <p>Signed notes</p> }))
+vi.mock('../../../shri-health/previousNotes', async (orig) => ({ ...(await orig<object>()), previousNotesOn: () => true }))
 
 const PATIENT = { ...PATIENTS[0]!, id: 'p1' }
 const show = (openVisit = 'open') => render(<MemoryRouter><VisitSummary patient={PATIENT} encounterId={openVisit} /></MemoryRouter>)
