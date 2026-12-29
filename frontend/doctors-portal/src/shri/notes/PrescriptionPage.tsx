@@ -504,7 +504,7 @@ function Prescription({ enc }: { enc: Encounter }) {
                   <ul className="flex flex-col gap-[12px]">
                     {basket.map((line) => (
                       <RxLineCard
-                        key={line.id}
+                        key={line.screenKey ?? line.id}
                         line={line}
                         encounterId={enc.id}
                         weightKg={p.weightKg}

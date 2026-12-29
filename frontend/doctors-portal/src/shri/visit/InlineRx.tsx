@@ -14,7 +14,7 @@ import { useUI } from '@/store/ui'
 
 import { formatClinicDateTime } from '../../../shri-health/format'
 import { useClinical, type RxLineEdit } from '../../../shri-health/clinical'
-import { AS_NEEDED, FREQUENCIES, quantityFor, routeOf, ROUTES, writeDirections } from '../../../shri-health/directions'
+import { AS_NEEDED, directionsOf, FREQUENCIES, quantityFor, routeOf, ROUTES } from '../../../shri-health/directions'
 import { noDose } from '../../../shri-health/doseSafety'
 import { useFormulary } from '../../../shri-health/formulary'
 import { signedInUser } from '../../../shri-health/opd'
@@ -118,7 +118,7 @@ export function InlinePrescriptions({ encounterId, readOnly, onChanged }: { enco
         <ul className="flex flex-col gap-[10px]">
           {lines.map((l) => (
             <Line
-              key={l.id}
+              key={l.screenKey ?? l.id}
               line={l}
               foreign={foreignText(l, rec.added?.find((a) => a.id === l.id))}
               saving={pending(l)}
@@ -195,7 +195,7 @@ export function InlinePrescriptions({ encounterId, readOnly, onChanged }: { enco
         onCancel={() => setAsking(false)}
       >
         <ul className="flex flex-col gap-[6px] text-[13px] text-sh-text">
-          {drafts.map((l) => <li key={l.id}><span className="font-semibold">{l.drug}</span><br />{directionsOf(l, foreignText(l, rec.added?.find((a) => a.id === l.id)))}. {l.quantity} {l.quantityUnit}, {l.refills} {l.refills === 1 ? 'refill' : 'refills'}.</li>)}
+          {drafts.map((l) => <li key={l.id}><span className="font-semibold">{l.drug}</span><br />{directionsOf(l, Boolean(foreignText(l, rec.added?.find((a) => a.id === l.id))))}. {amount(l)}, {l.refills} {l.refills === 1 ? 'refill' : 'refills'}.</li>)}
         </ul>
         {toCheck.length > 0 && (
           <div role="note" aria-label="Check the dose before signing" className="mt-[10px] rounded-[12px] bg-sh-warn-bg px-[12px] py-[8px] text-[13px] text-sh-warn-fg">
@@ -213,8 +213,8 @@ function foreignText(l: BasketLine, saved?: { dose: string; instructions?: strin
   return saved?.instructions && noDose(saved.dose) && l.instructions === saved.instructions ? saved.instructions : undefined
 }
 
-/** The line's directions as they will be sent. */
-const directionsOf = (l: BasketLine, foreign?: string) => writeDirections({ dose: l.dose, route: l.route, frequency: l.frequency, durationDays: l.durationDays, refills: l.refills, maxDaily: l.prn ? l.maxDaily : undefined, extra: foreign ? undefined : l.instructions })
+/** "21 tablets". Only the units that take a plural s get one. */
+const amount = (l: BasketLine) => `${l.quantity} ${l.quantityUnit}${/^(tablet|capsule)$/i.test(l.quantityUnit) && Number(l.quantity) !== 1 ? 's' : ''}`
 
 function Line({ line, foreign, saving, signed, transmission, editable, diagnoses, onChange, onOverride, onRemove }: {
   line: BasketLine
@@ -229,7 +229,7 @@ function Line({ line, foreign, saving, signed, transmission, editable, diagnoses
   onRemove: () => void
 }) {
   const id = useId()
-  const directions = directionsOf(line, foreign)
+  const directions = directionsOf(line, Boolean(foreign))
   const blocked = Boolean(line.stop && !line.override)
   const frequency = line.frequency === NOT_CHOSEN ? '' : line.frequency
   const known = [...FREQUENCIES, ...AS_NEEDED]
@@ -299,7 +299,7 @@ function Line({ line, foreign, saving, signed, transmission, editable, diagnoses
       {(directions || (!editable && line.instructions)) && (
         <p className="mt-[8px] text-sh-text"><span className="font-semibold">Directions:</span> {directions ?? line.instructions}</p>
       )}
-      {!editable && line.quantity && <p className="mt-[2px] text-sh-text-2">{line.quantity} {line.quantityUnit} · {line.refills} {line.refills === 1 ? 'refill' : 'refills'}</p>}
+      {!editable && line.quantity && <p className="mt-[2px] text-sh-text-2">{amount(line)} · {line.refills} {line.refills === 1 ? 'refill' : 'refills'}</p>}
 
       {line.stop && (
         <div role={blocked ? 'alert' : undefined} className="mt-[8px] flex flex-wrap items-start justify-between gap-[8px] rounded-[12px] bg-sh-crit-bg px-[10px] py-[8px] text-sh-crit-fg">

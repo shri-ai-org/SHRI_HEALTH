@@ -50,16 +50,15 @@ vi.mock('@/store/session', async (orig) => ({ ...(await orig<object>()), useCurr
 vi.mock('../../../shri-health/record', () => ({ useProblemsFor: () => [] }))
 
 const onChanged = vi.fn()
-function at(readOnly = false) {
-  render(
+const tree = (readOnly = false) => (
     <MemoryRouter initialEntries={['/visit']}>
       <Routes>
         <Route path="/visit" element={<PrescriptionsCard encounterId="e1" readOnly={readOnly} onChanged={onChanged} />} />
         <Route path="/encounter/:id/rx" element={<p>Prescription screen</p>} />
       </Routes>
-    </MemoryRouter>,
-  )
-}
+    </MemoryRouter>
+)
+const at = (readOnly = false) => render(tree(readOnly))
 
 const chip = { id: 's1', kind: 'prescription', decision: 'pending', confidence: 'high', rationale: 'Ear infection', proposal: { code: { system: 'rxnorm', code: '1', display: 'Amoxicillin 500 mg' }, dosageText: '3 times a day' } }
 
@@ -118,7 +117,7 @@ describe('Prescribing on the visit page (Vimal’s live test, 28 Dec)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Sign and send' }))
     const ask = await screen.findByRole('alertdialog', { name: 'Sign and send this prescription?' })
     expect(ask.textContent).toContain('Garden Pharmacy')
-    expect(ask.textContent).toContain('Take 500 mg by mouth three times daily for 10 days. 30 capsule, 0 refills.')
+    expect(ask.textContent).toContain('Take 500 mg by mouth three times daily for 10 days. 30 capsules, 0 refills.')
     expect(signRx).not.toHaveBeenCalled()
     fireEvent.click(within(ask).getByRole('button', { name: 'Sign and send' }))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
@@ -185,6 +184,18 @@ describe('Prescribing on the visit page (Vimal’s live test, 28 Dec)', () => {
     expect(screen.getByText('Signed')).toBeTruthy()
     expect(screen.queryByRole('textbox', { name: 'Take for lisinopril 10 MG Oral Tablet' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Remove lisinopril 10 MG Oral Tablet' })).toBeNull()
+  })
+
+  it('keeps the cursor in the box when the server confirms a new line', async () => {
+    rec({ added: [{ ...line, id: 'pending:1', dose: '5' }] })
+    const { rerender } = at()
+    const typing = await screen.findByRole('textbox', { name: `Take for ${DRUG}` })
+    typing.focus()
+    rec({ added: [{ ...line, dose: '5', screenKey: 'pending:1' }] })
+    rerender(tree())
+    await screen.findByText('Draft')
+    expect(document.activeElement).toBe(typing)
+    expect(typing.isConnected).toBe(true)
   })
 
   it('removes a draft', async () => {

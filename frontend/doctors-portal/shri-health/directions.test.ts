@@ -13,6 +13,10 @@ describe('the directions (Vimal’s live test, 28 Dec)', () => {
     expect(writeDirections({ ...base, dose: '10 units', route: 'Subcutaneous', frequency: 'at bedtime', durationDays: 30, refills: 2 })).toBe('Inject 10 units under the skin at bedtime')
   })
 
+  it('leaves out a maximum once it isn’t taken as needed', () => {
+    expect(writeDirections({ ...base, maxDaily: '4 capsules' })).toBe('Take 1 capsule by mouth three times daily for 10 days')
+  })
+
   it('says nothing until the dose, the route and how often are stated', () => {
     for (const gap of [{ dose: '' }, { dose: '—' }, { route: '' }, { frequency: '' }, { frequency: 'as prescribed' }]) expect(writeDirections({ ...base, ...gap })).toBeUndefined()
   })
@@ -20,7 +24,7 @@ describe('the directions (Vimal’s live test, 28 Dec)', () => {
   it('reads back exactly what it wrote, for every route and frequency', () => {
     for (const route of Object.keys(ROUTES)) {
       for (const frequency of [...FREQUENCIES, ...AS_NEEDED]) {
-        for (const more of [{}, { extra: 'Take with food. Avoid alcohol.' }, { refills: 3 }, { maxDaily: '4' }, { durationDays: 0 }]) {
+        for (const more of [{}, { extra: 'Take with food. Avoid alcohol.' }, { refills: 3 }, ...(AS_NEEDED.includes(frequency) ? [{ maxDaily: '4' }] : []), { durationDays: 0 }]) {
           const d = { ...base, route, frequency, maxDaily: undefined, extra: undefined, ...more }
           const text = writeDirections(d)
           const back = readDirections(text, { days: d.durationDays, refills: d.refills })

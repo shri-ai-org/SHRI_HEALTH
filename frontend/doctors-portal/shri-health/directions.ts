@@ -54,13 +54,17 @@ export interface Directions {
   extra?: string
 }
 
+/** Taken as needed: only these carry a 24-hour maximum. */
+export const asNeeded = (frequency: string) => /as (required|needed)/i.test(frequency)
+
 /** The directions as the label says them; undefined until the dose, route and frequency are stated. */
 export function writeDirections(d: Directions): string | undefined {
   const route = ROUTES[d.route]
   const dose = d.dose.trim()
   const frequency = d.frequency.trim()
   if (!route || noDose(dose) || frequency === '' || frequency === 'as prescribed') return undefined
-  const max = d.maxDaily?.trim()
+  // A maximum typed before the frequency changed to a regular one isn't part of what is taken now.
+  const max = asNeeded(frequency) ? d.maxDaily?.trim() : undefined
   // With refills the medicine goes on past one supply, so the label doesn't tell the patient to stop.
   const days = d.durationDays > 0 && !(d.refills > 0) ? ` for ${d.durationDays} ${d.durationDays === 1 ? 'day' : 'days'}` : ''
   const extra = d.extra?.trim()
@@ -92,3 +96,7 @@ export function quantityFor(line: DoseLine): { value: string; unit: string } | u
   // Tablets and capsules are dispensed whole; half a tablet for 7 days is 4 tablets.
   return { value: String(per.unit === 'ml' ? total : Math.ceil(total - 0.001)), unit: per.unit === 'ml' ? 'mL' : per.unit }
 }
+
+/** A basket line's directions as they are saved. `replacing`: its instructions are someone else's text that these replace. */
+export const directionsOf = (l: { dose: string; route: string; frequency: string; durationDays: number; refills: number; maxDaily?: string; instructions?: string }, replacing = false) =>
+  writeDirections({ dose: l.dose, route: l.route, frequency: l.frequency, durationDays: l.durationDays, refills: l.refills, maxDaily: l.maxDaily, extra: replacing ? undefined : l.instructions })
