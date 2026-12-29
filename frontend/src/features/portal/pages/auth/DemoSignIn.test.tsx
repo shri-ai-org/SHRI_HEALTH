@@ -44,6 +44,22 @@ describe('the demo sign-in (D121)', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
   })
 
+  it('formats the mobile number as typed or pasted and refuses a short one', async () => {
+    vi.stubEnv('VITE_FEATURE_DEMO_SIGN_IN', 'on')
+    const demoSignIn = vi.fn()
+    const { user } = renderPage({ demoSignIn })
+    const box = screen.getByLabelText(/Mobile number/)
+    await user.type(box, '408555')
+    expect(box).toHaveValue('(408) 555')
+    await fill(user, '', '07/19/1984')
+    expect(demoSignIn).not.toHaveBeenCalled()
+    expect(screen.getAllByText('Enter your mobile number, for example (408) 555-0142').length).toBeGreaterThan(0)
+    await user.clear(box)
+    await user.click(box)
+    await user.paste('+1 408.555.0142')
+    expect(box).toHaveValue('(408) 555-0142')
+  })
+
   it('signs a new patient in with the mobile number and date of birth', async () => {
     vi.stubEnv('VITE_FEATURE_DEMO_SIGN_IN', 'on')
     const demoSignIn = vi.fn().mockResolvedValue(SESSION)
@@ -52,7 +68,7 @@ describe('the demo sign-in (D121)', () => {
     // The patient realm's sign-in stays for patients who already have an account.
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
     await fill(user, '(408) 555-0142', '07/19/1984')
-    expect(demoSignIn).toHaveBeenCalledWith({ mobileNumber: '(408) 555-0142', birthDate: '1984-07-19' })
+    expect(demoSignIn).toHaveBeenCalledWith({ mobileNumber: '+14085550142', birthDate: '1984-07-19' })
     expect(onDemoSignIn).toHaveBeenCalledWith(SESSION)
   })
 
