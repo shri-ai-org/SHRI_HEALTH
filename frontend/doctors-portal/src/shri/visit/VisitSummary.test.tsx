@@ -56,6 +56,13 @@ describe('VisitSummary (Vimal, 29 Dec)', () => {
     expect(await axeViolations()).toEqual([])
   })
 
+  it('says no known allergies in plain text, not as a warning', async () => {
+    const none = { id: 'n', patientId: 'p1', verificationStatus: 'confirmed', code: { text: 'No known allergies', codings: [{ system: 'http://snomed.info/sct', code: '716186003' }] } }
+    getPatientOverview.mockResolvedValue({ status: 200, data: { ...OVERVIEW, allergies: [none] } })
+    show()
+    expect((await screen.findByText('No known allergies')).className).not.toContain('crit')
+  })
+
   it('leaves the open visit out of past visits', async () => {
     getPatientOverview.mockResolvedValue({ status: 200, data: { ...OVERVIEW, visits: [
       { id: 'open', startedAt: '2026-12-24T17:00:00Z', types: [{ text: 'Today check-up' }] },

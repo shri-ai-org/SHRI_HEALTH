@@ -73,4 +73,14 @@ describe('PatientBar (#635 Stage 2)', () => {
     bar({ allergies: [] })
     expect(screen.getByText('Allergies not recorded')).toBeTruthy()
   })
+
+  it('says no known allergies in plain text, and shows only the real allergy beside an old statement', () => {
+    const none = { ...allergy, id: 'a0', code: { text: 'No known allergies', codings: [{ system: 'http://snomed.info/sct', code: '716186003' }] } } as unknown as Allergy
+    bar({ allergies: [none] })
+    expect(screen.getByText('No known allergies').className).not.toContain('crit')
+    cleanup()
+    bar({ allergies: [none, allergy] })
+    expect(screen.queryByText('No known allergies')).toBeNull()
+    expect(screen.getByText('Penicillin').className).toContain('crit')
+  })
 })

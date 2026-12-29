@@ -17,6 +17,7 @@ import { forget } from '../../../shri-health/resource'
 import { unitText, usePatientLabResults } from '../../../shri-health/results'
 import { visitWorkspaceOn } from '../../../shri-health/visitWorkspace'
 import { cn } from '../lib/cn'
+import { isNoKnownAllergy } from '../logic/glance'
 import { LabTrendCard } from '../record/LabTrendCard'
 import { EmptyState } from '../ui/EmptyState'
 import { Chip, Icon, Pill, Skeleton } from '../ui/primitives'
@@ -100,7 +101,9 @@ function Cards({ patientId, openEncounterId }: { patientId: string; openEncounte
   if (r.denied) return <EmptyState icon={Lock} why="You do not have access to this patient's overview." />
   const o = r.overview
   // The visit on screen is not a past one (visual audit, item 12).
-  const lines = overviewLines({ ...o, visits: o.visits?.filter((v) => v.id !== openEncounterId) })
+  const known = o.allergies?.filter((a) => !isNoKnownAllergy(a))
+  const noneKnown = (o.allergies ?? []).some((a) => isNoKnownAllergy(a) && a.verificationStatus !== 'entered-in-error')
+  const lines = overviewLines({ ...o, allergies: known, visits: o.visits?.filter((v) => v.id !== openEncounterId) })
   const past = o.medications?.past ?? []
   const medications = o.unavailable.includes('medications') ? undefined : (o.medications?.active ?? [])
   // What was measured first; a value never measured says so after it.
@@ -117,7 +120,7 @@ function Cards({ patientId, openEncounterId }: { patientId: string; openEncounte
             <Lines items={lines.problems} empty="No problems recorded." what="problems" row={text} />
           </Part>
           <Part title="Allergies">
-            <Lines items={lines.allergies} empty="Allergies not recorded." what="allergies" row={(a) => <span className="font-medium text-sh-crit-fg">{a}</span>} />
+            <Lines items={lines.allergies} empty={noneKnown ? 'No known allergies' : 'Allergies not recorded.'} what="allergies" row={(a) => <span className="font-medium text-sh-crit-fg">{a}</span>} />
           </Part>
         </SummaryCard>
         <SummaryCard icon={PillIcon} title="Current medications">
