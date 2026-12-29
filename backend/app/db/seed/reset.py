@@ -18,11 +18,12 @@ The reset has two halves. Dropping and recreating the database, with its databas
    visit today, checked in and roomed with his recording consent and a new HbA1c
    (``visit_today.py``), two telehealth visits with demo.doctor (``telehealth.py``), the
    clinic's pre-registration link and two requests waiting in its queue
-   (``pre_registration.py``), the DICOM cases (``cases.py``, Lorraine Harrington's CT and the
-   nine bleed patients' CTs, only when ``SEED_CASES_DIR`` lists one), and last the demo
-   patients' visits on the 13 working days after the demo day (``demo.book_window``); the
-   images, the summaries and the requests' details are stored encrypted, so the file store and
-   the key service must be reachable, and the image store too for a DICOM case;
+   (``pre_registration.py``), the DICOM cases (``cases.py``, Lorraine Harrington's CT, the
+   nine bleed patients' CTs and Vimal's four MRI and CT studies of 29 Dec, only when
+   ``SEED_CASES_DIR`` lists one), and last the demo patients' visits on the 13 working days
+   after the demo day (``demo.book_window``); the images, the summaries and the requests'
+   details are stored encrypted, so the file store and the key service must be reachable, and
+   the image store too for a DICOM case;
 5. check the result and print a short summary: the migration head, and the demo clinic's
    patients and appointments, read inside that clinic as row-level security requires. The
    reset fails (a non-zero exit and one line) unless the clinic has at least 520 patients, its

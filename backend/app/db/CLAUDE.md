@@ -1038,7 +1038,8 @@ stays, as the test's only allowed overlap.
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
 (orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
-the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind. Their visits today (Vimal's list on
+the same n; a report added later, `Scan.appended`, takes the next number after all the others, so
+Leonard's outside brain MRI of 15 May 2023 is 2112 and no earlier report's ID moved), and `RESULT_ORG` n 4 (the outside hospital); no new kind. Their visits today (Vimal's list on
 #85, 29 Dec: `demo.TODAYS_VISITS`) are the demo layer's `APPOINTMENT` (`n` = the patient), booked by
 `load_demo` after it registers them; their "no known allergies" statements (SNOMED CT 716186003) are
 FHIR rows without a fixed ID, written once. Lorraine's room today is the main office's second exam
@@ -1068,6 +1069,12 @@ The three mammogram folders the server's manifest also lists (`mammo-00039`, `ma
 is checked, then they are skipped with one log line, no file read and no row or ID written,
 until those patients land and the folders move into `CASES` (with the next case numbers). Any
 other folder `CASES` doesn't know still stops the seed.
+Vimal's four studies of 29 Dec (#85) are the cases 11 to 14, with no AI result (no
+`CASE_PRECOMPUTED`, `CASE_ANALYSIS` or `CASE_OPERATION` row): `gerald-mr-1` (Gerald's brain MRI
+of 14 March 2019), `leonard-mr-1` (Leonard's outside brain MRI of 15 May 2023, report 2112),
+`linda-mr-1` (Linda Thompson's lumbar MRI) and `maria-ct-1` (Maria Gonzalez's low-dose chest CT),
+so `CASE_STUDY` n 11 to 14 and `CASE_FILE` n 110001 to 149999. Linda's and Maria's reports are
+`results.py`'s (`LAB_REPORT`), and their manifest pictures are skipped (`Study.pictures`).
 
 Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.

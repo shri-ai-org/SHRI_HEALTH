@@ -42,7 +42,9 @@ CARE_GAPS = ("SELECT to_regprocedure('admin.care_gaps(uuid,date)') IS NOT NULL",
 #: The real, de-identified images on the demo patients' reports (D131), by patient: Vimal's
 #: manifest on the demo server's image folder (#628), stored by a reset. The history patients'
 #: reports, and stroke patient 22's 2021 head CT (Vimal's case-1, from Friday 18 Dec's deploy).
-IMAGES = {2: 6, 3: 1, 4: 2, 5: 2, 6: 1, 7: 6, 22: 3}
+#: Linda's lumbar MRI picture and Maria's three chest CT pictures came off on 29 Dec (their
+#: reports show DICOM cases now, ``results.Study.pictures``): Linda 0, Maria 3, still checked.
+IMAGES = {2: 6, 3: 0, 4: 2, 5: 2, 6: 1, 7: 3, 22: 3}
 IMAGES_FIX = ("copy the image folder, set SHRI_SEED_IMAGES (#628), then reset (D131; Vimal's "
               "manifest, Anand's seed)")
 

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import CLINIC_A, FACILITY_A
 from app.db.imaging_studies import DICOM_UID
-from app.db.seed import bleeds, cases, cohort, demo, stroke
+from app.db.seed import bleeds, cases, cohort, demo, results, stroke
 from app.db.seed.history import DOCTOR_USER
 from app.db.seed.images import ManifestMismatch, SeedFiles
 from app.db.seed.starter import sid
@@ -228,7 +228,7 @@ def test_a_known_case_the_manifest_doesnt_list_is_not_loaded(tmp_path: Path) -> 
     """Only listed cases are read and loaded: a manifest of Lorraine's case alone gives hers;
     nothing listed loads nothing (and never needs the stores or the database)."""
     [only] = cases.case_manifest(_manifest(tmp_path, [_entry(tmp_path, FOLDER, 3600)]))
-    assert only.folder == FOLDER and len(cases.CASES) == 10
+    assert only.folder == FOLDER and len(cases.CASES) == 14
     assert asyncio.run(cases.load_cases(None, None, None, ())) == 0  # type: ignore[arg-type]
 
 
@@ -245,8 +245,8 @@ BLEEDS = (("bleed-087", 2, 23, dt.date(2024, 3, 14), 579, "45.68"),
 
 
 def test_the_nine_bleed_cases_are_their_patients_head_ct_reports_and_vimals_results() -> None:
-    assert [f for f in cases.CASES if f != FOLDER] == [b[0] for b in BLEEDS]
-    assert len({c.n for c in cases.CASES.values()}) == len(cases.CASES)
+    assert [f for f in cases.CASES if f != FOLDER][:len(BLEEDS)] == [b[0] for b in BLEEDS]
+    assert sorted(c.n for c in cases.CASES.values()) == list(range(1, len(cases.CASES) + 1))
     for folder, n, patient, day, seconds, ml in BLEEDS:
         case = cases.CASES[folder]
         assert (case.n, case.patient, case.report_code, case.report_day, case.description) == (
@@ -259,6 +259,30 @@ def test_the_nine_bleed_cases_are_their_patients_head_ct_reports_and_vimals_resu
         [k] = [k for k, p, s in bleeds.scan_ids() if p.chart.person.n == patient
                and s.code == stroke.CT_HEAD and s.done[0] == day]
         assert cases.report_id(case) == sid(cohort.COHORT_REPORT, k)
+
+
+#: Vimal's four of 29 Dec (#85): folder, case, patient, report code, report day, description.
+STUDIES = (("gerald-mr-1", 11, 20, stroke.MR_BRAIN, dt.date(2019, 3, 14), "MRI brain"),
+           ("leonard-mr-1", 12, 21, stroke.MR_BRAIN, dt.date(2023, 5, 15), "MRI brain"),
+           ("linda-mr-1", 13, 3, "30679-5", dt.date(2026, 3, 10), "MRI lumbar spine"),
+           ("maria-ct-1", 14, 7, "79086-5", dt.date(2026, 9, 22), "CT chest low dose"))
+
+
+def test_vimals_four_studies_are_on_their_reports_without_an_ai_result() -> None:
+    """Gerald's and Leonard's brain MRIs are stroke reports (``COHORT_REPORT``; Leonard's the
+    appended 2112), Linda's lumbar MRI and Maria's chest CT history reports (``LAB_REPORT``)."""
+    assert list(cases.CASES)[-len(STUDIES):] == [f for f, *_ in STUDIES]
+    for folder, n, patient, code, day, description in STUDIES:
+        case = cases.CASES[folder]
+        assert (case.n, case.patient, case.report_code, case.report_day, case.description,
+                case.precomputed) == (n, patient, code, day, description, ())
+    [gerald, leonard] = [cases.report_id(cases.CASES[f]) for f in ("gerald-mr-1", "leonard-mr-1")]
+    assert gerald == sid(cohort.COHORT_REPORT, stroke.SCAN_FIRST + 1)
+    assert leonard == sid(cohort.COHORT_REPORT, stroke.SCAN_FIRST + 11)
+    for folder, patient, code in (("linda-mr-1", 3, "30679-5"), ("maria-ct-1", 7, "79086-5")):
+        [k] = [k for k, s in enumerate(results.STUDIES, start=1)
+               if (s.patient, s.code) == (patient, code)]
+        assert cases.report_id(cases.CASES[folder]) == sid(results.LAB_REPORT, k)
 
 
 def test_the_seeds_uids_are_its_own_the_same_length_and_the_same_every_run() -> None:
@@ -297,7 +321,7 @@ def _load(store: FakeStore, files: SeedFiles, listed: Any) -> int:
 def test_a_store_that_loses_an_instance_writes_nothing(
         seeded: None, admin_engine: Engine, tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch) -> None:
-    """Its own case number (past the real ones, 1 to 10) and UIDs, so it never meets a real
+    """Its own case number (past the real ones, 1 to 14) and UIDs, so it never meets a real
     case's study."""
     monkeypatch.setitem(cases.CASES, "lost-case", cases.Case(
         99, LORRAINE, cases.CASES[FOLDER].report_code, cases.CASES[FOLDER].report_day,
@@ -523,3 +547,40 @@ def test_each_bleed_case_is_its_patients_study_on_the_head_ct_report(
         assert (row.number_of_instances, row.bleed_volume_ml, row.runtime_seconds) == (
             2, Decimal(ml), seconds)
         assert (row.status, row.acknowledged_at) == ("succeeded", None)
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
+def test_vimals_four_studies_load_on_their_reports_with_no_result_and_once(
+        seeded: None, admin_engine: Engine, tmp_path: Path) -> None:
+    """The four from one synthetic manifest (two slices each, no outline): each study on its
+    report, with its description, and no precomputed result or analysis; a second run writes
+    nothing."""
+    entries = [_entry(tmp_path, folder, 8000 + 100 * i, overlay=False)
+               for i, (folder, *_) in enumerate(STUDIES)]
+    listed = cases.case_manifest(_manifest(tmp_path, entries))
+    store, files = FakeStore(), SeedFiles(MemoryFileStore(), FakeFileCrypto())
+    ids = [sid(cases.CASE_STUDY, n) for _, n, *_ in STUDIES]
+    with admin_engine.connect() as c:                # an earlier run may have written them
+        before = c.execute(text("SELECT count(*) FROM clinical.imaging_study WHERE id = "
+                                "ANY(:s)"), {"s": ids}).scalar()
+    assert _load(store, files, listed) == (0 if before == len(STUDIES) else len(STUDIES))
+    assert _load(store, files, listed) == 0                       # a second run: nothing
+    with admin_engine.connect() as c:
+        rows = {r.id: r for r in c.execute(text(
+            "SELECT s.id, s.subject_patient_id, s.diagnostic_report_id, s.description, "
+            "s.number_of_instances, r.code_code, (r.effective_date_time AT TIME ZONE :z)::date "
+            "AS d FROM clinical.imaging_study s JOIN clinical.diagnostic_report r ON r.id = "
+            "s.diagnostic_report_id WHERE s.id = ANY(:s)"),
+            {"s": ids, "z": demo.CLINIC_ZONE.key})}
+        results_ = c.execute(text(
+            "SELECT (SELECT count(*) FROM admin.imaging_analysis_precomputed WHERE "
+            "imaging_study_id = ANY(:s)) + (SELECT count(*) FROM admin.imaging_analysis "
+            "WHERE imaging_study_id = ANY(:s))"), {"s": ids}).scalar()
+    assert results_ == 0
+    for folder, n, patient, code, day, description in STUDIES:
+        row = rows[sid(cases.CASE_STUDY, n)]
+        assert (row.subject_patient_id, row.diagnostic_report_id, row.code_code, row.d,
+                row.description, row.number_of_instances) == (
+            sid(demo.PATIENT, patient), cases.report_id(cases.CASES[folder]), code, day,
+            description, 2)

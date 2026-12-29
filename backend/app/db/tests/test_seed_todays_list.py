@@ -1,8 +1,8 @@
 """Today's visits (``demo.TODAYS_VISITS``, Vimal's list on #85, 29 Dec): the order, who is off
 the list, and a full chart for everyone on it: problems, allergies or a "no known allergies"
 statement, medications, a vitals trend, labs, at least two signed past notes, an imaging report
-with an image or a DICOM case (Gerald Whitaker and Leonard Haskins: a known gap, text-only
-reports, ``NO_IMAGE_YET``), insurance and a reason for today's visit. The tables are
+with an image or a DICOM case (Gerald Whitaker and Leonard Haskins have had cases since 29 Dec,
+so ``NO_IMAGE_YET`` is empty), insurance and a reason for today's visit. The tables are
 checked without a database; then a seeded database is checked for every patient on the list,
 so a patient appended later (another seed module) is checked the same way. The images
 themselves are private (D131): only the report and its slot are checked here. Synthetic data
@@ -58,11 +58,10 @@ def _image_slots() -> set[int]:
     return slots
 
 
-#: KNOWN GAP (Anand's rule of 29 Dec: never invent an image): Gerald Whitaker and Leonard
-#: Haskins have imaging reports (text only), but the demo server's private manifest has no
-#: image for either (server_check.IMAGES) and neither has a DICOM case. Left as it is until
-#: Vimal has an image for them; drop a patient from here once the server has one.
-NO_IMAGE_YET = frozenset({GERALD, LEONARD})
+#: Patients on the list with neither a picture on the server nor a DICOM case (Anand's rule of
+#: 29 Dec: never invent an image). Empty since Vimal's cases of 29 Dec: Gerald Whitaker's and
+#: Leonard Haskins's brain MRIs (``gerald-mr-1``, ``leonard-mr-1``). A new gap goes here.
+NO_IMAGE_YET: frozenset[int] = frozenset()
 
 
 def test_everyone_on_the_list_has_an_imaging_report_with_an_image_or_a_case() -> None:
@@ -71,11 +70,15 @@ def test_everyone_on_the_list_has_an_imaging_report_with_an_image_or_a_case() ->
     from app.db.tools import server_check
 
     assert [n for n in demo.VISIT_ORDER if n not in _image_slots()] == []
-    with_image = set(server_check.IMAGES) | {c.patient for c in cases.CASES.values()}
+    with_image = {n for n, count in server_check.IMAGES.items() if count} | {
+        c.patient for c in cases.CASES.values()}
     missing = {n for n in demo.VISIT_ORDER if n not in with_image}
     assert missing == NO_IMAGE_YET                 # a gap closed or a new one: update the list
-    # Lorraine's 2021 head CT and the nine #870 head CTs, one case each
-    assert {c.patient for c in cases.CASES.values()} == {LORRAINE, *BLEEDS}
+    # Lorraine's 2021 head CT, the nine #870 head CTs, and Vimal's four of 29 Dec (Gerald's
+    # and Leonard's brain MRIs, Linda's lumbar MRI, Maria's chest CT), one case each
+    assert {c.patient for c in cases.CASES.values()} == {LORRAINE, *BLEEDS, GERALD, LEONARD,
+                                                        LINDA, MARIA}
+    assert len({c.patient for c in cases.CASES.values()}) == len(cases.CASES)
 
 
 # ------------------------------------------------------------------------- on a seeded database
