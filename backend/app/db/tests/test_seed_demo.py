@@ -91,7 +91,7 @@ def test_the_front_desk_sees_the_demo_day(migrator_engine: Engine,
                f"ON t.id = a.ext_appointment_type_id WHERE a.start::date = '{demo.DEMO_DAY}' "
                "ORDER BY a.start")
     # demo.doctor's eight, James Wilson's annual physical last (Vimal's list on #85, 29 Dec)
-    assert [r.code for r in day] == ["FU"] * 7 + ["ANNUAL"]
+    assert [r.code for r in day] == ["FU"] * 7 + ["ANNUAL"] + ["FU"] * 9    # the #870 patients last
     first = dt.datetime.combine(demo.DEMO_DAY, demo.DAY_OPENS, SJ)
     assert day[0].start == first                  # 06:12 + 10 minutes, up to the next :05
     assert len(rows("SELECT 1 FROM clinical.coverage WHERE status = 'active'")) >= 4

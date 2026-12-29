@@ -61,7 +61,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from sqlalchemy import Engine, text
@@ -2081,7 +2081,20 @@ def _raymond(a: dt.date) -> BleedPatient:
         OCCASIONAL_DRINKER)
 
 
-PATIENTS = tuple(p.chart.person for p in patients())
+#: Their follow-up visits with the demo doctor today, after the stroke patients and the history
+#: patients on today's list (Vimal's list on #85, 29 Dec: "then the other #870 patients";
+#: ``demo.TODAYS_VISITS`` books them): (visit type, provider index, reason).
+TODAY = {23: ("FU", 3, "Aneurysm and blood pressure follow-up"),
+         24: ("FU", 3, "Brain hemorrhage follow-up; word-finding"),
+         25: ("FU", 3, "Aneurysm follow-up; memory and planning"),
+         26: ("FU", 3, "Brain hemorrhage and shunt follow-up"),
+         27: ("FU", 3, "Brain hemorrhage follow-up; diabetes and kidneys"),
+         28: ("FU", 3, "Brain hemorrhage and shunt follow-up; fatigue"),
+         29: ("FU", 3, "Brain hemorrhage follow-up; anxiety"),
+         30: ("FU", 3, "Aneurysm follow-up; breast cancer survivorship"),
+         31: ("FU", 3, "Aneurysm follow-up; memory")}
+PATIENTS = tuple(replace(p.chart.person, visit=(dt.time(9, 0), *TODAY[p.chart.person.n][:2]),
+                         reason=TODAY[p.chart.person.n][2]) for p in patients())
 
 
 def lab_ids(anchor: dt.date | None = None) -> list[tuple[int, BleedPatient, Lab]]:

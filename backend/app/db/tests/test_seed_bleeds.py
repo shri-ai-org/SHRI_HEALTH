@@ -99,8 +99,9 @@ def test_the_names_are_the_specs_reserved_and_pass_the_name_rules() -> None:
     """Realistic invented names (D112) through the seed's rules: letters only, surnames reserved
     and shared with no other named person, and no name the duplicate check or a search would
     confuse with another named patient's (``names.Rules``' tests; ``Rules.allows`` itself
-    refuses every reserved surname, these included, so it isn't called). Diane and Raymond share first names with pack 2's
-    Diane Wallace and Raymond Russell, which the rules allow (different surnames)."""
+    refuses every reserved surname, these included, so it isn't called). Diane and Raymond
+    share first names with pack 2's Diane Wallace and Raymond Russell, which the rules allow
+    (different surnames)."""
     people = [(p.given, p.family) for p in (*demo.PATIENTS, *cohort.PATIENTS, *stroke.PATIENTS)]
     people += [(p.emergency.given, p.emergency.family) for p in demo.SHOWN_PATIENTS
                if p.emergency]

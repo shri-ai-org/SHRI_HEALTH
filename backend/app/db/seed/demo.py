@@ -95,18 +95,19 @@ DEMO_DAY = _demo_day()
 
 #: Today's demo visits, in booking order (Vimal's list on #85, 29 Dec): Lorraine Harrington
 #: (checked in and roomed, ``visit_today``), Gerald Whitaker, Leonard Haskins, Robert Miller,
-#: Patricia Davis, Linda Thompson, Maria Gonzalez, James Wilson, back to back, each as long as
+#: Patricia Davis, Linda Thompson, Maria Gonzalez, James Wilson, then the nine brain-bleed
+#: patients of #870 (``bleeds``), back to back, each as long as
 #: its visit type. Every patient listed has a full chart (``test_seed_todays_list``). Nobody
 #: else is booked today: Hannah Price, David Nguyen, Emily Carter, Daniel Brooks and Sofia
 #: Ramirez keep their charts, with no demo-day visit.
 #: Each entry is (seed module, patient n): the module's ``PATIENTS`` has the patient, with its
 #: ``visit`` (and ``reason``) set, and the module's ``_register(db)`` registers its patients;
 #: ``load_demo`` registers each listed module's patients, then books the day in this order. A
-#: later module's patients are appended in one line, e.g. ``*(("pack3", n) for n in
-#: range(23, 32)),``.
+#: later module's patients are appended in one line, as ``bleeds``' are.
 TODAYS_VISITS: tuple[tuple[str, int], ...] = (
     ("stroke", 22), ("stroke", 20), ("stroke", 21),
     ("demo", 2), ("demo", 5), ("demo", 3), ("demo", 7), ("demo", 4),
+    *(("bleeds", n) for n in range(23, 32)),
 )
 VISIT_ORDER = tuple(n for _, n in TODAYS_VISITS)
 #: The first visit starts at the next 5-minute mark at least this long after the reset...

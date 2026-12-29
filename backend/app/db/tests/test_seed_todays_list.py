@@ -13,21 +13,25 @@ import pytest
 from sqlalchemy import Engine, text
 
 from app.db.models import systems
-from app.db.seed import cases, demo, results, stroke
+from app.db.seed import bleeds, cases, demo, results, stroke
 from app.db.seed.starter import sid
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
 from app.db.tests.test_seed import migrator_engine
+from app.db.tests.test_seed_bleeds import load_bleeds
 from app.db.tests.test_seed_stroke import seeded
 
 __all__ = ["migrator_engine", "seeded"]      # fixtures, used by name
 
 LORRAINE, GERALD, LEONARD = 22, 20, 21
 ROBERT, PATRICIA, LINDA, MARIA, JAMES = 2, 5, 3, 7, 4
+#: The nine brain-bleed patients of #870 (``seed/bleeds.py``), after James.
+BLEEDS = tuple(range(23, 32))
 
 
 # ---------------------------------------------------------------------------------- the tables
 def test_the_order_is_vimals_and_nobody_else_is_booked_today() -> None:
-    assert demo.VISIT_ORDER == (LORRAINE, GERALD, LEONARD, ROBERT, PATRICIA, LINDA, MARIA, JAMES)
+    assert demo.VISIT_ORDER == (LORRAINE, GERALD, LEONARD, ROBERT, PATRICIA, LINDA, MARIA, JAMES,
+                                *BLEEDS)
     today = demo.todays_patients()
     assert set(today) == set(demo.VISIT_ORDER)
     # Off the list, charts kept: no visit today, and no demo-layer patient but the five above.
@@ -50,6 +54,7 @@ def _image_slots() -> set[int]:
     stroke patients' scans."""
     slots = {s.patient for s in results.STUDIES if s.category == "RAD"}
     slots |= {p.chart.person.n for _, p, _ in stroke.scan_ids()}
+    slots |= {p.chart.person.n for _, p, _ in bleeds.scan_ids()}
     return slots
 
 
@@ -69,7 +74,8 @@ def test_everyone_on_the_list_has_an_imaging_report_with_an_image_or_a_case() ->
     with_image = set(server_check.IMAGES) | {c.patient for c in cases.CASES.values()}
     missing = {n for n in demo.VISIT_ORDER if n not in with_image}
     assert missing == NO_IMAGE_YET                 # a gap closed or a new one: update the list
-    assert {c.patient for c in cases.CASES.values()} == {LORRAINE}     # her 2021 head CT
+    # Lorraine's 2021 head CT and the nine #870 head CTs, one case each
+    assert {c.patient for c in cases.CASES.values()} == {LORRAINE, *BLEEDS}
 
 
 # ------------------------------------------------------------------------- on a seeded database
@@ -113,6 +119,7 @@ AT_LEAST = {"problems": 1, "allergies": 1, "medications": 1, "vital_days": 3, "l
 @SKIP_WITHOUT_DATABASE
 @pytest.mark.db
 def test_every_chart_on_todays_list_is_complete(seeded: None, admin_engine: Engine) -> None:
+    load_bleeds()                                   # the #870 patients' charts (seeded: stroke)
     gaps: dict[int, list[str]] = {}
     with admin_engine.connect() as c:
         for n in demo.VISIT_ORDER:
