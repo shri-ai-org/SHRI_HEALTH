@@ -11,6 +11,7 @@ import type { Slot } from '../../../../src/api/generated/model'
 import { cardId } from '../../../shri-health/beforeSigning'
 import { followUpChoice, INTERVALS, slotLabel, type FollowUpChoice, type Interval } from '../../../shri-health/followUpSlots'
 import { Icon, Pill } from '../ui/primitives'
+import { SECTION } from './sections'
 
 type View = { kind: 'idle' } | { kind: 'loading'; interval: Interval } | { kind: 'error'; interval: Interval } | { kind: 'ready'; interval: Interval; choice: FollowUpChoice }
 
@@ -19,12 +20,14 @@ export function FollowUpCard({ encounterId, picked, onPick, readOnly }: { encoun
   // A signed visit books nothing more here (live test, 28 Dec): Sign & finish already booked its pick.
   if (readOnly)
     return (
-      <section id={cardId('follow-up')} tabIndex={-1} aria-labelledby="follow-up-title" className="rounded-[20px] bg-sh-card p-[16px] text-sh-text outline-none">
+      <section id={cardId('follow-up')} tabIndex={-1} aria-labelledby="follow-up-title" className={`h-full rounded-[20px] bg-sh-card p-[16px] text-sh-text ${SECTION}`}>
         <div className="mb-[6px] flex items-center gap-[10px]">
           <span className="grid size-[30px] place-items-center rounded-[10px] bg-sh-accent-soft text-sh-accent-ink"><Icon icon={CalendarPlus} size={16} /></span>
           <h2 id="follow-up-title" className="text-[14px] font-semibold">Follow-up</h2>
         </div>
-        <p className="text-[13px] text-sh-text-2">This visit is signed. Book another visit from the patient's appointments.</p>
+        <p className="text-[13px] text-sh-text-2">
+          {picked && view.kind === 'ready' ? <span className="font-semibold text-sh-text">Booked for {slotLabel(picked, view.choice.timeZone)}.</span> : 'This visit is signed.'} Book another visit from the patient's appointments.
+        </p>
       </section>
     )
 
@@ -42,7 +45,7 @@ export function FollowUpCard({ encounterId, picked, onPick, readOnly }: { encoun
 
   const current = view.kind === 'idle' ? undefined : view.interval
   return (
-    <section id={cardId('follow-up')} tabIndex={-1} aria-labelledby="follow-up-title" className="rounded-[20px] bg-sh-card p-[16px] text-sh-text outline-none">
+    <section id={cardId('follow-up')} tabIndex={-1} aria-labelledby="follow-up-title" className={`h-full rounded-[20px] bg-sh-card p-[16px] text-sh-text ${SECTION}`}>
       <div className="mb-[10px] flex items-center gap-[10px]">
         <span className="grid size-[30px] place-items-center rounded-[10px] bg-sh-accent-soft text-sh-accent-ink"><Icon icon={CalendarPlus} size={16} /></span>
         <h2 id="follow-up-title" className="text-[14px] font-semibold">Follow-up</h2>

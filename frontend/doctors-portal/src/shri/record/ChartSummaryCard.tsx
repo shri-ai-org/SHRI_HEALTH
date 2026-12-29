@@ -57,6 +57,8 @@ export function ChartSummaryCard({ patientId, className }: { patientId: string; 
 
   return (
     <Card
+      // Nothing to read yet: the Overview gives it one short row of its own instead of half an empty one.
+      data-short={phase.kind === 'done' ? undefined : ''}
       titleSize="sm"
       title={
         <span className="inline-flex items-center gap-[8px]">
@@ -67,8 +69,8 @@ export function ChartSummaryCard({ patientId, className }: { patientId: string; 
       className={cn('shadow-[inset_0_0_0_1.5px_var(--flags-ring)]', className)}
     >
       {phase.kind === 'idle' && (
-        <div className="flex flex-col items-start gap-[10px]">
-          <p className="text-[13px] text-sh-text-2">A summary of this chart, each line linked to the record it comes from. AI-generated; it never changes the chart.</p>
+        <div className="flex flex-wrap items-center justify-between gap-[10px]">
+          <p className="min-w-0 flex-1 basis-[280px] text-[13px] text-sh-text-2">A summary of this chart, each line linked to the record it comes from. AI-generated; it never changes the chart.</p>
           <Pill variant="accent" size="md" icon={Sparkles} onClick={run}>
             Summarize the chart
           </Pill>
@@ -90,7 +92,7 @@ export function ChartSummaryCard({ patientId, className }: { patientId: string; 
         </div>
       )}
       {phase.kind === 'done' && (
-        <div className="sh-scrollbar -mx-[6px] flex min-h-0 flex-col gap-[12px] overflow-y-auto px-[6px] pb-[6px]">
+        <div className="flex flex-col gap-[12px]">
           <PillTag tone="neu" size="xs" icon={Sparkles} className="self-start font-medium">
             AI-generated
           </PillTag>

@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react'
 
 import { ApiError, newIdempotencyKey } from '../../src/api/client'
-import { acknowledgeImagingAnalysis, listImagingAnalyses } from '../../src/api/generated/endpoints/ai/ai'
+import { acknowledgeImagingAnalysis, createImagingAnalysis, listImagingAnalyses } from '../../src/api/generated/endpoints/ai/ai'
 import {
   getImagingStudy,
   listPatientImagingStudies,
@@ -121,6 +121,15 @@ export async function acknowledgeScanAnalysis(imagingAnalysisId: string): Promis
   return res.data
 }
 
+/**
+ * "Run stroke CT analysis" (D133): queues one bleed analysis of a head CT. The server decides whether
+ * it can run; its refusal is what the screen says. Nothing is ever made up here.
+ */
+export async function runBleedAnalysis(imagingStudyId: string): Promise<void> {
+  const res = await createImagingAnalysis({ imagingStudyId, kind: 'bleed' }, { 'Idempotency-Key': newIdempotencyKey() })
+  if (res.status !== 202) throw new Error('The analysis could not be started')
+}
+
 // ---- Slices ---------------------------------------------------------------------------------
 
 export interface Slice {
@@ -142,6 +151,10 @@ export interface Series {
   slope: number
   intercept: number
   window?: { center: number; width: number }
+  /** Colour pictures (photographs, some ultrasound): three bytes a pixel. */
+  rgb?: boolean
+  /** The lowest value is white, not black (some X-rays). */
+  inverted?: boolean
   /** Rows run left to right and columns front to back, so the patient's right is on the left. */
   axial: boolean
   slices: Slice[]
@@ -171,7 +184,13 @@ export function readSeries(seriesUid: string, instances: Dataset[]): Series {
       slices.push({ sop, frame: 1, z: Number(values(d, '00200032')[2] ?? num(d, '00200013', slices.length)) })
     }
   }
-  slices.sort((a, b) => b.z - a.z) // head first
+  const positions = slices.map((s) => s.z)
+  if (Math.max(...positions) - Math.min(...positions) > 0.01) slices.sort((a, b) => b.z - a.z) // head first
+  else {
+    // Side or front views share one height: they go in the order they were taken.
+    const taken = new Map(instances.map((d) => [text(d, '00080018'), num(d, '00200013', 0)]))
+    slices.sort((a, b) => taken.get(a.sop)! - taken.get(b.sop)! || a.frame - b.frame)
+  }
   const spacing = values(first, '00280030').map(Number)
   const orientation = values(first, '00200037').map((v) => Math.round(Number(v)))
   const center = num(first, '00281050', NaN)
@@ -186,6 +205,8 @@ export function readSeries(seriesUid: string, instances: Dataset[]): Series {
     slope: num(first, '00281053', 1),
     intercept: num(first, '00281052', 0),
     ...(Number.isFinite(center) && Number.isFinite(width) ? { window: { center, width } } : {}),
+    ...(num(first, '00280002', 1) === 3 ? { rgb: true } : {}),
+    ...(text(first, '00280004') === 'MONOCHROME1' ? { inverted: true } : {}),
     axial: orientation.join(',') === '1,0,0,0,1,0',
     slices,
   }
@@ -195,6 +216,14 @@ export interface ScanImages {
   image: Series
   /** The AI's outline, in its own series; absent when the result has none. */
   outline?: Series
+  /** Every picture series of the scan, the one with most images first. */
+  choices: SeriesChoice[]
+}
+
+export interface SeriesChoice {
+  uid: string
+  name: string
+  count: number
 }
 
 async function metadata(studyId: string, studyUid: string, seriesUid: string): Promise<Series> {
@@ -203,20 +232,25 @@ async function metadata(studyId: string, studyUid: string, seriesUid: string): P
   return readSeries(seriesUid, res.data as unknown as Dataset[])
 }
 
-/** The scan's series (the one with most images) and, when asked for, the outline's. */
-export async function loadScanImages(study: ScanStudy, overlaySeriesUid?: string): Promise<ScanImages> {
+/**
+ * One series of the scan (the one with most images unless another is picked) and, when asked for, the
+ * outline's. The outline was drawn on the main series, so it is never put on another.
+ */
+export async function loadScanImages(study: ScanStudy, overlaySeriesUid?: string, seriesUid?: string): Promise<ScanImages> {
   // Opening the study first: the API records the viewing before any image is sent (D132).
   await searchDicomwebStudies(study.id)
   const res = await searchDicomwebSeries(study.id, study.studyInstanceUid)
   if (res.status !== 200) throw new Error('The scan could not be read')
-  const series = (res.data as unknown as Dataset[])
-    .map((d) => ({ uid: text(d, '0020000E'), count: num(d, '00201209', 0), modality: text(d, '00080060') }))
+  const choices = (res.data as unknown as Dataset[])
+    .map((d) => ({ uid: text(d, '0020000E'), name: text(d, '0008103E'), count: num(d, '00201209', 0), modality: text(d, '00080060') }))
     .filter((s) => s.uid && s.uid !== overlaySeriesUid && s.modality !== 'SEG')
-    .sort((a, b) => b.count - a.count)[0]
+    .sort((a, b) => b.count - a.count)
+    .map(({ uid, name, count }, i) => ({ uid, name: name || `Series ${i + 1}`, count }))
+  const series = choices.find((c) => c.uid === seriesUid) ?? choices[0]
   if (!series) throw new Error('The scan has no images')
   const image = await metadata(study.id, study.studyInstanceUid, series.uid)
-  const outline = overlaySeriesUid ? await metadata(study.id, study.studyInstanceUid, overlaySeriesUid) : undefined
-  return { image, ...(outline ? { outline } : {}) }
+  const outline = overlaySeriesUid && series === choices[0] ? await metadata(study.id, study.studyInstanceUid, overlaySeriesUid) : undefined
+  return { image, choices, ...(outline ? { outline } : {}) }
 }
 
 /** The bytes of one frame, from the `multipart/related` answer. */
@@ -237,7 +271,7 @@ export async function loadFrame(study: ScanStudy, series: Series, slice: Slice):
   })
   const body: unknown = res.data
   if (!(body instanceof ArrayBuffer)) throw new Error('The image could not be read')
-  return framePixels(new Uint8Array(body), series.rows * series.columns * (series.bits / 8))
+  return framePixels(new Uint8Array(body), series.rows * series.columns * (series.bits / 8) * (series.rgb ? 3 : 1))
 }
 
 /**
@@ -272,15 +306,35 @@ export interface Window {
   width: number
 }
 
-/** Grey pixels (RGBA) for one slice in a window, with the outline painted over it. */
+const rawAt = (series: Series, view: DataView, i: number) =>
+  series.bits === 8 ? view.getUint8(i) : series.signed ? view.getInt16(i * 2, true) : view.getUint16(i * 2, true)
+
+/** The window a picture without one of its own is shown in: from its darkest to its brightest point. */
+export function fullWindow(series: Series, pixels: Uint8Array): Window {
+  const view = new DataView(pixels.buffer, pixels.byteOffset, pixels.byteLength)
+  let low = Infinity
+  let high = -Infinity
+  for (let i = 0; i < series.rows * series.columns; i++) {
+    const v = rawAt(series, view, i) * series.slope + series.intercept
+    if (v < low) low = v
+    if (v > high) high = v
+  }
+  return { center: (low + high) / 2, width: Math.max(1, high - low) }
+}
+
+/** The pixels (RGBA) for one slice in a window, with the outline painted over it. */
 export function paint(series: Series, pixels: Uint8Array, window: Window, outline?: Uint8Array): Uint8ClampedArray {
   const size = series.rows * series.columns
   const out = new Uint8ClampedArray(size * 4)
   const view = new DataView(pixels.buffer, pixels.byteOffset, pixels.byteLength)
   const low = window.center - window.width / 2
   for (let i = 0; i < size; i++) {
-    const raw = series.bits === 8 ? view.getUint8(i) : series.signed ? view.getInt16(i * 2, true) : view.getUint16(i * 2, true)
-    const grey = ((raw * series.slope + series.intercept - low) / window.width) * 255
+    if (series.rgb) {
+      out.set([pixels[i * 3]!, pixels[i * 3 + 1]!, pixels[i * 3 + 2]!, 255], i * 4)
+      continue
+    }
+    const scaled = ((rawAt(series, view, i) * series.slope + series.intercept - low) / window.width) * 255
+    const grey = series.inverted ? 255 - scaled : scaled
     const marked = outline !== undefined && outline[i]! > 0
     out[i * 4] = marked ? grey * 0.45 + 140 : grey
     out[i * 4 + 1] = marked ? grey * 0.45 + 30 : grey

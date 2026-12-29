@@ -54,4 +54,11 @@ describe('dose checks before signing (fixed rules, D99)', () => {
     expect(timesPerDay('as prescribed')).toBeUndefined()
     expect(timesPerDay('once a week')).toBeUndefined()
   })
+
+  it('accepts half tablets rounded up to a whole one, and nothing further', () => {
+    const half = { drug: 'metoprolol tartrate 50 MG Oral Tablet', dose: '25 mg', frequency: 'once daily', durationDays: 7, quantityUnit: 'tablet' }
+    expect(doseWarnings({ ...half, quantity: '4' })).toEqual([])
+    expect(doseWarnings({ ...half, quantity: '5' })).toHaveLength(1)
+    expect(doseWarnings({ ...half, quantity: '3' })).toHaveLength(1)
+  })
 })
