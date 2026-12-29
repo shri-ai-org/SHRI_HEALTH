@@ -632,7 +632,7 @@ function Prescription({ enc }: { enc: Encounter }) {
 }
 
 /** A signed prescription's transmission, in words (TransmissionStatus), with its tone. */
-const TRANSMISSION: Record<string, { text: string; tone: 'norm' | 'neu' | 'crit' }> = {
+export const TRANSMISSION: Record<string, { text: string; tone: 'norm' | 'neu' | 'crit' }> = {
   'not-sent': { text: 'Not sent to the pharmacy yet', tone: 'neu' },
   queued: { text: 'Queued to send to the pharmacy', tone: 'neu' },
   sent: { text: 'Sent to the pharmacy', tone: 'norm' },
@@ -673,7 +673,8 @@ function RxLineCard({
   // A signed sig this screen didn't write has no separate dose: its directions (below) say it all.
   const sigOnly = signed && line.dose === '—' && Boolean(line.instructions)
   const weight = weightKg !== undefined ? `${weightKg} kg` : 'no weight recorded'
-  const routeOptions = [...new Set([line.proposedRouteFrequency, ...ROUTE_FREQUENCIES])]
+  // The visit page offers more routes and frequencies than this list, so the line's own choice is always in it.
+  const routeOptions = [...new Set([line.proposedRouteFrequency, line.routeFrequency, ...ROUTE_FREQUENCIES])]
   const adjustment = line.doseAdjustment
 
   return (
@@ -899,7 +900,7 @@ function RxLineCard({
  * preferred pharmacy is the front desk's (setPreferredPharmacy, #279, FD and ADM only). A role that may
  * not prescribe (D110) sees the pharmacy and can't change it.
  */
-function PharmacyCard({ encounterId, readOnly = false }: { encounterId: string; readOnly?: boolean }) {
+export function PharmacyCard({ encounterId, readOnly = false, inCard = false }: { encounterId: string; readOnly?: boolean; /** Inside another card (the visit page): a small heading, no card of its own. */ inCard?: boolean }) {
   const pharmacy = useClinical((s) => s.rxPharmacy[encounterId])
   const load = useClinical((s) => s.loadRxPharmacy)
   const choose = useClinical((s) => s.chooseRxPharmacy)
@@ -935,8 +936,9 @@ function PharmacyCard({ encounterId, readOnly = false }: { encounterId: string; 
   }, [query])
 
   const picking = !readOnly && (changing || pharmacy === null)
+  const Shell = inCard ? PharmacySection : Card
   return (
-    <Card titleSize="sm" title="Pharmacy" id={`${encounterId}:pharmacy`}>
+    <Shell titleSize="sm" title="Pharmacy" id={`${encounterId}:pharmacy`}>
       {pharmacy === undefined ? (
         <p role="status" className="text-[13px] text-sh-text-3">Reading the patient's pharmacy…</p>
       ) : readOnly && !pharmacy ? (
@@ -991,7 +993,16 @@ function PharmacyCard({ encounterId, readOnly = false }: { encounterId: string; 
         </div>
       )}
       <p className="mt-[10px] text-[12px] text-sh-text-3">Sent with this visit's prescriptions only; it doesn't change the patient's preferred pharmacy.</p>
-    </Card>
+    </Shell>
+  )
+}
+
+function PharmacySection({ title, id, children }: { title: string; id: string; titleSize?: 'sm'; children: ReactNode }) {
+  return (
+    <section id={id} aria-label={title} className="border-t border-sh-line pt-[10px]">
+      <h3 className="mb-[6px] text-[13px] font-semibold text-sh-text">{title}</h3>
+      {children}
+    </section>
   )
 }
 

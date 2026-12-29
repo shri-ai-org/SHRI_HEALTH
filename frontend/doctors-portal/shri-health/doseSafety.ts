@@ -66,7 +66,7 @@ function amountOf(dose: string): Amount | undefined {
 }
 
 /** How many tablets, capsules or mL one dose is; undefined when it can't be told. */
-function unitsPerDose(line: DoseLine): Amount | undefined {
+export function unitsPerDose(line: DoseLine): Amount | undefined {
   const dose = amountOf(line.dose)
   if (!dose) return undefined
   if (COUNT.test(dose.unit)) return dose
@@ -117,7 +117,8 @@ export function doseWarnings(line: DoseLine): string[] {
   const quantity = Number(line.quantity)
   if (times !== undefined && line.durationDays > 0 && quantity > 0 && countUnit(line.quantityUnit ?? '') === per.unit) {
     const needed = per.value * times * line.durationDays
-    if (Math.abs(needed - quantity) > 0.01) {
+    // Tablets are dispensed whole: half a tablet for 7 days is 4, not a mismatch with 3.5.
+    if (Math.abs(needed - quantity) > 0.01 && !(solid && quantity === Math.ceil(needed - 0.001))) {
       out.push(`The quantity is ${words(quantity, per.unit)}, but ${typed} ${line.frequency} for ${line.durationDays} days needs ${words(needed, per.unit)}.`)
     }
   }

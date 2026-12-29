@@ -106,6 +106,13 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
     return !hasUnsavedNote(encounterId)
   }
 
+  /** Before signing, read again after the visit's prescriptions changed on this page. */
+  async function refreshChecklist() {
+    if (state !== 'wrapping-up' || !checklist) return
+    const r = await wrapUpVisit(encounterId)
+    if (r.ok && r.value) setChecklist(r.value.checklist)
+  }
+
   async function onAction(action: VisitAction) {
     setNotice('')
     if (action === 'next') return inLiveCall() ? setNotice(CALL_OPEN) : navigate('/')
@@ -201,7 +208,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
           )}
           <div id={cardId('note')} tabIndex={-1} className="outline-none">{typeof visit === 'function' ? visit(state === 'done') : visit}</div>
           {access.visit && <DiagnosesCard encounterId={encounterId} readOnly={state === 'done'} />}
-          {access.visit && <PrescriptionsCard encounterId={encounterId} readOnly={state === 'done'} />}
+          {access.visit && <PrescriptionsCard encounterId={encounterId} readOnly={state === 'done'} onChanged={() => void refreshChecklist()} />}
           {access.visit && <OrdersCard patientId={ws.patient.id} encounterId={encounterId} readOnly={state === 'done'} />}
           {/* #635 W3 on the visit page too, not only on the Orders screen (Vimal's audit, 8017699378; VITE_FEATURE_NURSE_COMMUNICATION). */}
           {access.visit && nurseCommOn() && <NurseInstructionsCard patientId={ws.patient.id} encounterId={encounterId} />}

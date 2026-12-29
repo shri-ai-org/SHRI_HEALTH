@@ -1,9 +1,8 @@
 /**
  * The consultation page's Prescriptions and Orders cards (#635 Stage 2 part 2, the approved stopgap,
  * Vimal 7938559955): each lists the visit's drafts and opens the existing screen to add, change or
- * sign them. Behind VITE_FEATURE_INLINE_DRAFTS (off by default) the Prescriptions card edits the drafts in
- * place (Vimal's Stage 2 cut, Tue 29): add a drug, set the dose and directions, accept or reject the AI's
- * suggestions; signing, the pharmacy and safety alerts stay on the Prescriptions screen, one click away.
+ * sign them. Behind VITE_FEATURE_INLINE_DRAFTS (off by default) the Prescriptions card does all of it in
+ * place, signing included, and never leaves the visit (InlineRx.tsx; Vimal's live test, 28 Dec).
  * The Orders card does the same for lab orders: search a test, pick the priority, add a draft, accept
  * or reject the AI's order suggestions; signing and sending stay on the Orders screen.
  */
@@ -14,18 +13,14 @@ import { useNavigate } from 'react-router-dom'
 import { newIdempotencyKey } from '../../../../src/api/client'
 import type { Order, Prescription } from '../../../../src/api/generated/model'
 import { cardId, type VisitCard } from '../../../shri-health/beforeSigning'
-import { useClinical, type RxLineEdit } from '../../../shri-health/clinical'
-import { useFormulary } from '../../../shri-health/formulary'
 import { draftOrder, orderRights, PRIORITY_LABELS, problemText, searchLabTests, type LabTest } from '../../../shri-health/labOrders'
-import { signedInUser } from '../../../shri-health/opd'
 import { orderSetsOn } from '../../../shri-health/orderSets'
 import { conceptText } from '../../../shri-health/overview'
-import { doseWarnings, noDose, STRAY_DASH_GAP, strayDash } from '../../../shri-health/doseSafety'
 import { forget } from '../../../shri-health/resource'
 import { ordersKey, prescriptionsKey, readDraftOrders, readDraftPrescriptions, type Drafts } from '../../../shri-health/visitDrafts'
 import { inlineDraftsOn } from '../../../shri-health/visitSuggestions'
-import { newLine, ROUTE_FREQUENCIES } from '../logic/rx'
-import { Icon, Pill, PillTag } from '../ui/primitives'
+import { Icon, Pill } from '../ui/primitives'
+import { InlinePrescriptions } from './InlineRx'
 import { SuggestionChips } from './SuggestionChips'
 
 function Frame({ card, icon, title, children }: { card: VisitCard; icon: LucideIcon; title: string; children: ReactNode }) {
@@ -67,103 +62,6 @@ function Prescriptions({ encounterId }: { encounterId: string }) {
 }
 
 const field = 'min-h-[36px] rounded-[10px] bg-sh-control px-[10px] text-[13px] text-sh-text max-[1023px]:min-h-[44px]'
-
-/** The visit's prescriptions from the clinical store the Prescriptions screen uses, edited in place. */
-function InlinePrescriptions({ encounterId, readOnly }: { encounterId: string; readOnly: boolean }) {
-  const navigate = useNavigate()
-  const uid = useId()
-  const rx = useClinical((s) => s.rx)
-  useClinical((s) => s.prescriptions[encounterId])
-  const server = useClinical((s) => s.rxServer)
-  const addRxLine = useClinical((s) => s.addRxLine)
-  const editRxLine = useClinical((s) => s.editRxLine)
-  const [search, setSearch] = useState('')
-  const matches = useFormulary(search).slice(0, 5)
-  const rec = rx(encounterId)
-  const mayPrescribe = signedInUser()?.roles.some((r) => r === 'MD' || r === 'APP') ?? false
-  // A signed visit is read only, whatever the prescription's own status (Vimal's audit, 8017699378).
-  const editable = mayPrescribe && rec.status === 'draft' && !readOnly
-  const lines = (rec.added ?? []).filter((l) => !rec.removedLines.includes(l.id))
-  const alerted = lines.filter((l) => (server[l.id]?.alerts?.filter((a) => !a.override).length ?? 0) > 0).map((l) => l.drug)
-  const add = (drug: string) => {
-    if (addRxLine(encounterId, newLine(drug))) setSearch('')
-  }
-  return (
-    <>
-      {editable && <SuggestionChips encounterId={encounterId} kind="prescription" onAccepted={() => forget(`rx:${encounterId}`)} />}
-      {lines.length === 0 ? (
-        <p className="text-[13px] text-sh-text-2">No prescriptions for this visit yet.</p>
-      ) : (
-        <ul className="flex flex-col">
-          {lines.map((l) => {
-            const edit: RxLineEdit = rec.edits?.[l.id] ?? {}
-            const dose = edit.dose ?? (noDose(l.dose) ? '' : l.dose)
-            const how = edit.routeFrequency ?? `${l.route} · ${l.frequency}`
-            const pending = l.id.startsWith('pending:')
-            const signed = server[l.id]?.signed === true
-            const warnings = signed || pending || l.instructions ? [] : strayDash(dose) ? [STRAY_DASH_GAP] : doseWarnings({
-              drug: l.drug, dose, frequency: how.split(' · ').slice(1).join(' · '), durationDays: edit.durationDays ?? l.durationDays, quantity: edit.quantity, quantityUnit: edit.quantityUnit,
-            })
-            // A sig this card didn't write (another screen, a refill) is shown as the server sent it, never as empty boxes.
-            const sig = l.instructions ?? [dose, how].filter(Boolean).join(' · ')
-            return (
-              <li key={l.id} className="flex flex-col gap-[6px] border-t border-sh-line py-[8px] text-[13px] first:border-t-0">
-                <span className="flex flex-wrap items-center gap-[6px] font-semibold">
-                  {l.drug}
-                  {pending ? (
-                    <span className="font-normal text-sh-text-2">Saving…</span>
-                  ) : (
-                    <PillTag tone={signed ? 'norm' : 'neu'} size="sm" icon={signed ? Lock : undefined}>{signed ? 'Signed' : 'Draft'}</PillTag>
-                  )}
-                </span>
-                {editable && !pending && !signed && !l.instructions ? (
-                  <div className="flex gap-[8px]">
-                    <input aria-label={`Dose for ${l.drug}`} placeholder="Dose, e.g. 500 mg" value={dose} className={`${field} w-[40%] min-w-0 max-w-[180px]`}
-                      onChange={(e) => editRxLine(encounterId, l.id, { dose: e.target.value })} />
-                    <select aria-label={`Route and frequency for ${l.drug}`} value={ROUTE_FREQUENCIES.includes(how) ? how : ''} className={`${field} min-w-0 flex-1 sm:max-w-[240px]`}
-                      onChange={(e) => editRxLine(encounterId, l.id, { routeFrequency: e.target.value })}>
-                      <option value="" disabled>Route and frequency</option>
-                      {ROUTE_FREQUENCIES.map((o) => <option key={o} value={o}>{o}</option>)}
-                    </select>
-                  </div>
-                ) : (
-                  !pending && (
-                    <span className="text-sh-text-2">
-                      {sig || 'No directions yet'}
-                      {editable && !signed && l.instructions && ' · change these on the Prescriptions screen'}
-                    </span>
-                  )
-                )}
-                {warnings.map((w) => <p key={w} role="note" className="rounded-[12px] bg-sh-warn-bg px-[10px] py-[6px] text-[12px] text-sh-warn-fg"><span className="font-semibold">Check the dose:</span> {w}</p>)}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      {alerted.length > 0 && <p role="status" className="mt-[8px] rounded-[12px] bg-sh-warn-bg px-[10px] py-[6px] text-[12px] text-sh-warn-fg">{alerted.length === 1 ? 'Safety alert' : 'Safety alerts'} for {alerted.join(', ')}: review on the Prescriptions screen.</p>}
-      {editable && (
-        <div className="mt-[10px]">
-          <label htmlFor={`${uid}-drug`} className="mb-[4px] block text-[12px] font-semibold text-sh-text-2">Add a drug</label>
-          <input id={`${uid}-drug`} type="search" autoComplete="off" placeholder="Type 2 or more letters" value={search} className={`${field} w-full max-w-[440px]`}
-            aria-controls={matches.length > 0 ? `${uid}-matches` : undefined} onChange={(e) => setSearch(e.target.value)} />
-          {matches.length > 0 && (
-            <ul id={`${uid}-matches`} aria-label="Matching drugs" className="mt-[6px] flex max-w-[440px] flex-col gap-[4px]">
-              {matches.map((m) => (
-                <li key={m.drug}>
-                  <button type="button" className="w-full rounded-[10px] px-[10px] py-[6px] text-left text-[13px] text-sh-text hover:bg-sh-hover-strong max-[1023px]:min-h-[44px]" onClick={() => add(m.drug)}>{m.drug}</button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      {!mayPrescribe && <p className="mt-[8px] inline-flex items-center gap-[6px] text-[12px] text-sh-text-2"><Icon icon={Lock} size={12} />Only an MD or APP can change prescriptions.</p>}
-      <Pill variant="control" size="sm" icon={ExternalLink} className="mt-[10px] max-[1023px]:min-h-[44px]" onClick={() => navigate(`/encounter/${encounterId}/rx`)}>
-        {editable ? 'Sign, pharmacy and alerts' : 'Open prescriptions'}
-      </Pill>
-    </>
-  )
-}
 
 function Orders({ patientId, encounterId, readOnly }: { patientId: string; encounterId: string; readOnly: boolean }) {
   const navigate = useNavigate()
@@ -326,13 +224,13 @@ function useForgetOnUnmount(cacheKey: string) {
 }
 
 /** `readOnly`: the visit is signed, so the card only lists (no adding, no AI chips). */
-export function PrescriptionsCard({ encounterId, readOnly = false }: { encounterId: string; readOnly?: boolean }) {
+export function PrescriptionsCard({ encounterId, readOnly = false, onChanged }: { encounterId: string; readOnly?: boolean; onChanged?: () => void }) {
   const rxKey = inlineDraftsOn() ? `rx:${encounterId}` : prescriptionsKey(encounterId)
   useForgetOnUnmount(rxKey)
   return (
     <Frame card="prescriptions" icon={PillIcon} title="Prescriptions">
       <ReadFailed cacheKey={rxKey} what="Prescriptions">
-        <Suspense fallback={loading('prescriptions')}>{inlineDraftsOn() ? <InlinePrescriptions encounterId={encounterId} readOnly={readOnly} /> : <Prescriptions encounterId={encounterId} />}</Suspense>
+        <Suspense fallback={loading('prescriptions')}>{inlineDraftsOn() ? <InlinePrescriptions encounterId={encounterId} readOnly={readOnly} onChanged={onChanged} /> : <Prescriptions encounterId={encounterId} />}</Suspense>
       </ReadFailed>
     </Frame>
   )

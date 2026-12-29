@@ -597,6 +597,8 @@ export interface RxLine {
   indication?: string
   substitutionAllowed: boolean
   instructions?: string
+  /** The most in 24 hours, for a medicine taken as needed. */
+  maxDaily?: string
   /** AI-206 renal/hepatic adjustment proposal, awaiting a G2 disposition. */
   doseAdjustment?: {
     proposed: string
