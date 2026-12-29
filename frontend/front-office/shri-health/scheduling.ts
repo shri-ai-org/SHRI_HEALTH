@@ -40,7 +40,7 @@ import type {
   BookableProvider,
 } from '../../src/api/generated/model'
 import { API_BASE } from '../../src/api/client'
-import { REAL_API, newIdempotencyKey } from './client'
+import { ApiError, REAL_API, newIdempotencyKey } from './client'
 import { loadCandidates } from './patients'
 import { getState, setState } from '../src/domain/store'
 import { addDaysToKey } from '../src/domain/selectors'
@@ -446,17 +446,26 @@ export function isServerAppointment(appointmentId: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(appointmentId)
 }
 
-/** Checks in on the server (self-pay: Care Entry records no insurance yet), then updates the booking. */
-export async function checkInOnServer(appointmentId: string, key: string = newIdempotencyKey()): Promise<void> {
+/**
+ * Checks in on the server, then updates the booking. Without `selfPay` the server uses the patient's
+ * insurance and queues the eligibility check (D15; Vimal 8146184451); with no insurance on file it
+ * answers 422 at `/selfPay` (see needsSelfPayChoice), and the desk then chooses self-pay.
+ */
+export async function checkInOnServer(appointmentId: string, key: string = newIdempotencyKey(), options: { selfPay?: boolean } = {}): Promise<void> {
   // Care Entry's check-in that follows takes only today's bookings: say so before the server is asked.
   const booked = getState().appointments.find((a) => a.appointmentId === appointmentId)
   if (booked && booked.date !== todayKey()) throw new Error(`This booking is for ${formatDateKey(booked.date)} — check the patient in on that day.`)
   await loadBookable()
-  const res = await apiCheckInAppointment(appointmentId, { 'Idempotency-Key': key }, { selfPay: true })
+  const res = await apiCheckInAppointment(appointmentId, { 'Idempotency-Key': key }, options.selfPay ? { selfPay: true } : {})
   if (res.status !== 200) throw new Error('The check-in did not complete')
   // Care Entry's own check-in (domain/actions) then adds the visit and the token, so the booking
   // goes back to Confirmed here for it to move on.
   reconcileAppointments([{ ...res.data.appointment, status: 'booked' }])
+}
+
+/** The server refused a check-in because the patient has no insurance on file: ask the desk "Self-pay?". */
+export function needsSelfPayChoice(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 422 && (error.problem.errors ?? []).some((e) => e.pointer === '/selfPay')
 }
 
 /** One Idempotency-Key per action on a booking, kept while it is retried and dropped once it
