@@ -21,13 +21,22 @@ export function joinWindow(startAt: string, now: Date): JoinWindow {
 
 /**
  * A video visit the patient can still join: booked, or checked in because the clinician pressed
- * "Start consultation" (Vimal 8022688179). Other statuses and in-person visits never.
+ * "Start consultation" (Vimal 8022688179), until 60 minutes after its end. Other statuses and
+ * in-person visits never.
  */
-export function isJoinableVideoVisit(a: Pick<PortalAppointment, 'telehealth' | 'status'>): boolean {
-  return a.telehealth === true && (a.status === 'booked' || a.status === 'checked-in')
+export function isJoinableVideoVisit(a: Pick<PortalAppointment, 'telehealth' | 'status'> & Partial<Pick<PortalAppointment, 'endAt'>>, now: Date = new Date()): boolean {
+  return a.telehealth === true && (a.status === 'booked' || a.status === 'checked-in') && !joinClosed(a, now)
 }
 
-/** A checked-in video visit opens at once, whatever the start or end time; a booked one as joinWindow. */
+/** Joining stops 60 minutes after the visit's end, as the server's list does (Vimal 8109903697). */
+export const CLOSES_AFTER_MS = 60 * 60_000
+
+/** True once the visit ended more than 60 minutes ago, booked or checked in alike. */
+export function joinClosed(a: Partial<Pick<PortalAppointment, 'endAt'>>, now: Date): boolean {
+  return a.endAt !== undefined && now.getTime() > new Date(a.endAt).getTime() + CLOSES_AFTER_MS
+}
+
+/** A checked-in video visit opens at once, whatever the start time; a booked one as joinWindow. Both close as joinClosed. */
 export function videoJoinWindow(a: Pick<PortalAppointment, 'status' | 'startAt'>, now: Date): JoinWindow {
   return a.status === 'checked-in' ? { open: true } : joinWindow(a.startAt, now)
 }
