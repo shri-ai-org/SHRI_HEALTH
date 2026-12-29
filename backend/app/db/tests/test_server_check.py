@@ -16,10 +16,10 @@ __all__ = ["migrator_engine"]       # a fixture, used by name
 
 
 def test_the_default_patient_count_is_the_demo_seeds() -> None:
-    from app.db.seed import cohort, demo, stroke
+    from app.db.seed import bleeds, cohort, demo, stroke
 
     assert sc.PATIENTS == (len(demo.PATIENTS) + demo.POPULATION_SIZE + len(cohort.PATIENTS)
-                           + len(stroke.PATIENTS))
+                           + len(stroke.PATIENTS) + len(bleeds.PATIENTS))
 
 
 def test_a_migrated_database_passes_and_a_wrong_count_fails(admin_engine: Engine) -> None:
@@ -103,8 +103,9 @@ IMAGES = "real images on the demo patients' reports (D131; patient:count)"
 
 def test_the_image_line_expects_the_demo_manifests_counts() -> None:
     [line] = [c for c in sc.demo_checks(dt.date(2026, 12, 15)) if c.name == IMAGES]
-    assert line.expected == "2:6 3:1 4:2 5:2 6:1 7:6 22:3" and "SHRI_SEED_IMAGES" in line.fix
-    assert not line.passes("2:0 3:1 4:1 5:0 6:0 7:0")      # the synthetic test folder's
+    assert line.expected == "2:6 3:0 4:2 5:2 6:1 7:3 22:3" and "SHRI_SEED_IMAGES" in line.fix
+    assert not line.passes("2:0 3:0 4:1 5:0 6:0 7:0")      # the synthetic test folder's
+    assert not line.passes("2:6 3:1 4:2 5:2 6:1 7:6 22:3")  # before 29 Dec: Linda's, Maria's
 
 
 def test_the_demo_checks_pass_on_the_seed_and_name_what_is_missing(
@@ -119,7 +120,7 @@ def test_the_demo_checks_pass_on_the_seed_and_name_what_is_missing(
     messages.run(migrator_engine)               # Linda's message threads (#479)
     with admin_engine.connect() as conn:
         failed = {c.name for c, v in sc.run(conn, sc.demo_checks(demo.DEMO_DAY)) if not c.passes(v)}
-        # The test image folder holds two synthetic images, not the demo server's 18 (D131).
+        # The test image folder holds two synthetic images, not the demo server's 17 (D131).
         # seed_all leaves out Robert Miller's visit today (its own tests write it and roll it
         # back), so his ninth HbA1c is missing here; the test above checks that line's FAIL.
         assert failed <= {"ICD-10-CM codes loaded", "RxNorm codes loaded", IMAGES,

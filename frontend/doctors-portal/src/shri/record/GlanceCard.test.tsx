@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { axeViolations } from '../../../../src/test/axe'
 import { PATIENTS } from '@/data/kit'
 import type { Glance } from '../logic/glance'
-import { GlanceCard } from './GlanceCard'
+import { GlanceCard, useGlance } from './GlanceCard'
 
 // Synthetic values only (D12).
 const GLANCE: Glance = {
@@ -15,7 +15,8 @@ const GLANCE: Glance = {
   lastVisit: { status: 'ok', data: { at: '2026-12-01T17:30:00Z', type: 'Follow-up', clinician: 'Dev MD' } },
 }
 
-vi.mock('../logic/glance', async (importOriginal) => ({ ...(await importOriginal<typeof import('../logic/glance')>()), loadGlance: () => Promise.resolve(GLANCE) }))
+const { loads } = vi.hoisted(() => ({ loads: { n: 0 } }))
+vi.mock('../logic/glance', async (importOriginal) => ({ ...(await importOriginal<typeof import('../logic/glance')>()), loadGlance: () => ((loads.n += 1), Promise.resolve(GLANCE)) }))
 
 afterEach(cleanup)
 
@@ -66,5 +67,31 @@ describe('GlanceCard calm layout', () => {
     expect(screen.getByRole('heading', { name: 'At a glance' }).className).toContain('sr-only')
     expect(container.querySelector('dl')!.className).not.toContain('items-start')
     expect(container.querySelector('[data-glance="allergies"]')!.className).not.toContain('border-l')
+  })
+})
+
+// The Overview places the tiles in different sections (Minalini, 29 Dec): one read, shared.
+function SplitTiles() {
+  const state = useGlance(PATIENTS[0]!.id)
+  return (
+    <>
+      <GlanceCard patient={PATIENTS[0]!} keys={['problems', 'allergies']} state={state} />
+      <GlanceCard patient={PATIENTS[0]!} keys={['medications']} state={state} />
+    </>
+  )
+}
+
+describe('GlanceCard in groups', () => {
+  it('shows only the asked tiles in each group, from one read of the chart', async () => {
+    loads.n = 0
+    const { container } = render(
+      <MemoryRouter>
+        <SplitTiles />
+      </MemoryRouter>,
+    )
+    await screen.findByText('Penicillin')
+    expect([...container.querySelectorAll('[data-glance]')].map((t) => t.getAttribute('data-glance'))).toEqual(['problems', 'allergies', 'medications'])
+    expect(screen.getByRole('heading', { name: 'Active problems and Allergies' })).toBeTruthy()
+    expect(loads.n).toBe(1)
   })
 })

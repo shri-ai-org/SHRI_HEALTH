@@ -75,7 +75,7 @@ describe('Ordering on the visit page', () => {
     expect(within(screen.getByRole('list', { name: 'Orders on this visit' })).getByText('Lipid panel')).toBeTruthy()
     expect(onChanged).toHaveBeenCalled()
     expect(await axeViolations()).toEqual([])
-  })
+  }, 20_000) // the first test also loads the page's code and runs the accessibility check
 
   it('asks why a repeated test is ordered again, right here', async () => {
     api.createOrder.mockRejectedValueOnce(refused(409, 'duplicate-order')).mockResolvedValue({ status: 201, data: order('o1', 'Lipid panel') })

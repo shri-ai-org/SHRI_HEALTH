@@ -44,6 +44,7 @@ import { labOrdersOn } from '../../shri-health/labOrders'
 import { referralsApiOn } from '../../shri-health/referrals'
 import { refillRequestsOn } from '../../shri-health/refills'
 import { mediaTabOn } from '../../shri-health/media'
+import { staffMessagesOn } from '../../shri-health/staffMessages'
 
 /** Development only: the Copilot preview (dev/CopilotPreview.tsx), with VITE_COPILOT_PREVIEW=on; a production build drops it. */
 const CopilotPreview = import.meta.env.DEV && import.meta.env.VITE_COPILOT_PREVIEW === 'on' ? lazy(() => import('./dev/CopilotPreview')) : null
@@ -73,9 +74,13 @@ function routedWithApi(id: string): boolean {
   if (WITH_SERVICE.has(id)) return true
   return !NO_SERVICE.has(id) && !NO_SERVICE_PREFIXES.some((p) => id.startsWith(p))
 }
-/** Refill requests (S-06-21): only with the API and VITE_FEATURE_REFILL_REQUESTS=on; never sample data.
- *  The record's Media tab (S-06-22, #635 W11): only with the API and VITE_FEATURE_MEDIA_TAB=on. */
-const FLAGGED_OFF = new Set([...(REAL_API && refillRequestsOn() ? [] : ['S-06-21']), ...(REAL_API && mediaTabOn() ? [] : ['S-06-22'])])
+/** Refill requests (S-06-21), Messages (S-06-23) and the record's Media tab (S-06-22, #635 W11): only with the API
+ *  and their flags on (VITE_FEATURE_REFILL_REQUESTS, VITE_FEATURE_STAFF_MESSAGES, VITE_FEATURE_MEDIA_TAB); never sample data. */
+const FLAGGED_OFF = new Set([
+  ...(REAL_API && refillRequestsOn() ? [] : ['S-06-21']),
+  ...(REAL_API && staffMessagesOn() ? [] : ['S-06-23']),
+  ...(REAL_API && mediaTabOn() ? [] : ['S-06-22']),
+])
 const ROUTED = (REAL_API ? ROUTED_SCREENS.filter((s) => routedWithApi(s.id)) : ROUTED_SCREENS).filter((s) => !FLAGGED_OFF.has(s.id))
 /** The command wall draws no shell (`isBare`). Sign-in is bare too, and the one public route. */
 const BARE = ROUTED.filter((s) => isBare(s) && s.permission !== 'public')

@@ -452,6 +452,26 @@ export const SCREENS: ScreenSpec[] = [
     permission: 'rx.sign',
   },
   {
+    // SHRI_HEALTH: patients' portal messages and nurse instructions for staff (#475, #476, #846; Anand 8138423043).
+    // Routed and on the rail only with the API and VITE_FEATURE_STAFF_MESSAGES=on (ShriApp, NavRail).
+    id: 'S-06-23',
+    module: 'M-06',
+    name: 'Messages',
+    route: '/messages',
+    archetype: 'ARC-01',
+    tier: 'T1',
+    personas: ['P-04', 'P-05'],
+    ai: [],
+    zones: SHELL_RAIL,
+    density: 'compact',
+    nightDefault: false,
+    z7b: 'GP-17',
+    patientScoped: false,
+    oneLiner: 'Read and answer patients’ portal messages; see nurse instructions.',
+    navSection: null,
+    permission: 'op.encounter.read',
+  },
+  {
     id: 'S-06-16',
     module: 'M-06',
     name: 'Prescriptions',

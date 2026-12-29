@@ -62,7 +62,7 @@ schema changes, never for serving a request.
 | `shri_migrator` | migrations only, and the development and test seed (`app.db.seed`; on staging only with `SEED_ALLOW_STAGING=1`, the synthetic-only test server, #187); never production onboarding, which needs its own design | owns all three schemas |
 | `shri_maintenance` | the scheduled purges only (D23) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005), the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014), the export purge's `admin.list_expired_exports(integer)` and `admin.delete_expired_exports(uuid[])` (0053), and the demo servers' `admin.purge_demo_pre_registrations()` (0054); no table privileges |
 | `shri_public` | the public pre-registration form (D96), the only write without a sign-in | `USAGE` on `admin` and `EXECUTE` on `admin.submit_pre_registration()`; no table privileges (0009) |
-| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply`; "My records" only through `EXECUTE` on `admin.portal_clinic()` and `admin.portal_record_export(...)` (0053), no privilege on `binary_object` or `portal_record_export` |
+| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply`; "My records" only through `EXECUTE` on `admin.portal_clinic()` and `admin.portal_record_export(...)` (0053), no privilege on `binary_object` or `portal_record_export`; its own sessions only through `EXECUTE` on `admin.portal_my_sessions(uuid)` and `admin.portal_end_my_sessions()` (0057), no privilege on `portal_session` or `portal_account` |
 
 `shri_app`, `shri_integration` and `shri_fhir_reader` also have `USAGE` (never `CREATE`) on
 schema `public`, where the rule functions that every trigger calls live (migration 0003). The
@@ -305,9 +305,22 @@ chart read. Every item carries `kind`, `resource_type`, `resource_id` and `date`
   17856-6, 4549-2). `Forbidden` without `results:read`.
 - **Never returned:** entered-in-error records; drafts (an unsigned prescription, a refill
   request); results not `final`, `amended`, `corrected` or `appended` (the portal's set,
-  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't; anything labelled `PSY`,
-  and the results of a `PSY` report. Visits and vitals only at the user's facilities.
+  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't; anything labelled `PSY`.
+  Lab results (the timeline's and `lab_series`) read the one sensitivity-label list
+  (`app.core.sensitivity`): a result carrying a label, or in a report that does, shows only to
+  a user who may see that label on the chart (`labelled_records.sees_label`, below). Visits
+  and vitals only at the user's facilities.
 - A merged chart reads as one (`chart_patient_ids()`, `Timeline.chart_patient_ids`).
+
+**Who sees a labelled record, `app.db.labelled_records`.** The chart reads here (history
+search, the care-gap list given the asker, the timeline's lab results) use
+`app.core.sensitivity`'s one list, `SENSITIVE_LABELS` (R, V, PSY, SUD, ETH, HIV, SEX, SOC, CEL;
+the AI module re-exports it). `sees_label(db, user, patient_id, label)` is the one place that
+decides who may see a record carrying one: the patient's current care team (D37), never for
+PSY, SUD or ETH (`NEVER_OPENED`), the care team included. `hidden_labels(db, user, patient_id,
+found)` asks it once per label a read found and returns the labels to leave out. A record the
+user may not see is left out as if it weren't there; a care gap resting on one is left out
+whole.
 
 **The to-do notes, `app.db.todo_notes`** (D128; #508's `listTodoNotes`, `createTodoNote`,
 `updateTodoNote`; migration 0037), on the same rules (the request's session, never commits):
@@ -538,6 +551,17 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
     - `suspended` (a merged chart) needs `status_before_suspension` (pending-setup or active)
       and `suspended_by_merge_id`. The undo restores that status.
   - **Portal sessions** mirror `app_session`.
+  - **The patient's own sessions (contract #859, migration 0057):** as `shri_portal`, for the
+    session patient's own account only (never an argument); `P0002` with no session patient.
+    `SELECT * FROM admin.portal_my_sessions(:current_session_id)` gives `id, current,
+    created_at, last_active_at, idle_expires_at, expires_at` for each live session (not
+    revoked, before both expiries), the given one first (`current`), then the most recently
+    used, at most 100; never a token, hash or Keycloak sid, and it never extends a session.
+    `SELECT * FROM admin.portal_end_my_sessions()` revokes, in one statement, every session of
+    the account not yet revoked, this one included (an idle-expired one too: the patient
+    realm's SSO idle outlives the portal's), and returns `session_id, keycloak_sid` (NULL for
+    `demo-phone`), so core ends the realm sessions and writes the one audit row; none left
+    gives no rows. shri_portal has no privilege on `portal_session` or `portal_account`.
 - **The portal's database role (D93, migration 0011):** `portal_db` sets
   `app.current_tenant_id` and `app.current_patient_id` (no user) and runs as `shri_portal`.
   - **What it sees:** the session patient's chart only. It never sees drafts,
@@ -794,7 +818,8 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   influenza rule still names only the ACIP schedule's title and year). `code` is
   contract #493's `ruleId` (`^[a-z0-9][a-z0-9-]{1,63}$`, a CHECK). Every rule is
   `to-be-reviewed-by-a-clinician` until a reviewed migration says otherwise.
-  `app.db.care_gaps.care_gaps(db, patient_id, as_of)` (dataclasses) calls
+  `app.db.care_gaps.care_gaps(db, patient_id, as_of, *, user=None)` (dataclasses; given the
+  asker, without the gaps resting on a record they may not see, `labelled_records`) calls
   `admin.care_gaps(:patient, :as_of)`, SECURITY INVOKER, `EXECUTE` for
   `shri_app` only: the caller's row security applies (another clinic's patient: no rows), and
   break-glass for a restricted chart stays the caller's check (D37). One row per active rule
@@ -898,7 +923,7 @@ rerun, for a full-size table).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 522` runs, as the master user, read-only, the
+- `python -m app.db.tools.server_check --patients 531` runs, as the master user, read-only, the
   database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, only `shri_migrator` able to create in our four
@@ -1018,8 +1043,8 @@ stays, as the test's only allowed overlap.
 | 88 | `CASE_STUDY` (cases) | a DICOM case's imaging study (`n` = the case) | Lorraine's CT |
 | 89 | `CASE_FILE` (cases) | its source files (`n` = case * 10000 + the file's place) | Lorraine's CT |
 | 90 | `CASE_PRECOMPUTED` (cases) | its precomputed results (`n` = case * 10 + the result) | Lorraine's CT |
-| 91 | `TODAY_STEP` (visit_today) | Robert Miller's visit step today (`n` 1 checked in, 2 roomed) | #635 Stage 2 |
-| 92 | `TODAY_ROOM` (visit_today) | his exam room today (the encounter's active location) | #635 Stage 2 |
+| 91 | `TODAY_STEP` (visit_today) | a visit step today: Robert Miller's (`n` 1 checked in, 2 roomed), Lorraine Harrington's (3 checked in, 4 roomed) | #635 Stage 2; Lorraine, Vimal's list of 29 Dec |
+| 92 | `TODAY_ROOM` (visit_today) | that visit's exam room today (the encounter's active location; `n` 1 Robert's, 2 Lorraine's) | #635 Stage 2; Lorraine, Vimal's list of 29 Dec |
 | 93 | `TODAY_ORDER` (visit_today) | the new HbA1c's order (ServiceRequest) | #635 Stage 2 |
 | 94 | `TODAY_REPORT` (visit_today) | its report (DiagnosticReport), waiting for review | #635 Stage 2 |
 | 95 | `TELE_APPOINTMENT` (telehealth) | a telehealth visit on the demo day (`n` = the patient) | #635 Stage 4 |
@@ -1038,7 +1063,12 @@ stays, as the test's only allowed overlap.
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
 (orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
-the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind.
+the same n; a report added later, `Scan.appended`, takes the next number after all the others, so
+Leonard's outside brain MRI of 15 May 2023 is 2112 and no earlier report's ID moved), and `RESULT_ORG` n 4 (the outside hospital); no new kind. Their visits today (Vimal's list on
+#85, 29 Dec: `demo.TODAYS_VISITS`) are the demo layer's `APPOINTMENT` (`n` = the patient), booked by
+`load_demo` after it registers them; their "no known allergies" statements (SNOMED CT 716186003) are
+FHIR rows without a fixed ID, written once. Lorraine's room today is the main office's second exam
+room, the starter's `ROOM` kind with `n` 111 (`visit_today.EXAM_ROOM_2`); no new kind.
 Gerald (n 20) also gets an overnight observation stay (class `AMB`, as the encounters contract
 allows; its reason and a text-only type say "observation stay, overnight"), admitted at 19:40 the
 evening before the reset's day in San Jose and in progress on the demo day
@@ -1050,6 +1080,26 @@ minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one ack
 never before what they follow (the entry, the latest score, the warning) and never after the
 transaction's time. The visit is Gerald's only one without an appointment; no
 new kind.
+
+The nine brain-bleed patients (`seed/bleeds.py`, Vimal's chart spec in PR #870; n 23 to 31 in
+the spec's order, their visits 231 to 319) reuse the same kinds the same way: the demo layer's
+patient and past-visit kinds, pack 2's order, report, acknowledgement and future-booking kinds
+(orders, reports and acknowledgements 3001 onward for their labs and 3501 onward for their
+imaging; the booking's n is the patient's), and the stroke patients' outside hospital
+(`RESULT_ORG` n 4); no new kind. Their head CTs are the DICOM cases 2 to 10 (`seed/cases.py`,
+folders `bleed-087` to `bleed-090`), so `CASE_STUDY` n 2 to 10, `CASE_FILE` n 20001 to 109999
+and `CASE_PRECOMPUTED`, `CASE_ANALYSIS` and `CASE_OPERATION` n 21 to 101 (case * 10 + 1).
+The three mammogram folders the server's manifest also lists (`mammo-00039`, `mammo-00051`,
+`mammo-01671`, the breast patients' of #870 section 5) are `cases.PENDING_CASES`: their credit
+is checked, then they are skipped with one log line, no file read and no row or ID written,
+until those patients land and the folders move into `CASES` (with the next case numbers). Any
+other folder `CASES` doesn't know still stops the seed.
+Vimal's four studies of 29 Dec (#85) are the cases 11 to 14, with no AI result (no
+`CASE_PRECOMPUTED`, `CASE_ANALYSIS` or `CASE_OPERATION` row): `gerald-mr-1` (Gerald's brain MRI
+of 14 March 2019), `leonard-mr-1` (Leonard's outside brain MRI of 15 May 2023, report 2112),
+`linda-mr-1` (Linda Thompson's lumbar MRI) and `maria-ct-1` (Maria Gonzalez's low-dose chest CT),
+so `CASE_STUDY` n 11 to 14 and `CASE_FILE` n 110001 to 149999. Linda's and Maria's reports are
+`results.py`'s (`LAB_REPORT`), and their manifest pictures are skipped (`Study.pictures`).
 
 Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.

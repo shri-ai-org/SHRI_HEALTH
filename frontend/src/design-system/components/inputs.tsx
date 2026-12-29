@@ -1,8 +1,8 @@
-import { useId, useState, type InputHTMLAttributes, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { US_STATES } from '../format/address'
 import { formatDate, parseUsDate } from '../format/datetime'
 import { formatMoney, parseMoneyInput } from '../format/money'
-import { formatPhone, parseUsPhone } from '../format/phone'
+import { editPhone, formatPhoneDigits, isForeignPhone, phoneDigits, phoneE164, phoneFromValue } from '../../lib/usInputFormat'
 import { cn } from '../lib/cn'
 import { inputClass } from './Field'
 
@@ -59,28 +59,54 @@ export interface PhoneInputProps extends BaseInputProps {
   onValueChange: (e164: string | null) => void
 }
 
-/** U.S. phone typed any common way; shown as (617) 555-0123 once it is valid. */
-export function PhoneInput({ value, onValueChange, className, onBlur, ...rest }: PhoneInputProps) {
-  const [text, setText] = useState(value ? formatPhone(value) : '')
+/**
+ * U.S. phone shown as (617) 555-0188 while it is typed (Vimal, 28 Dec): digits only, at most 10, a
+ * leading 1 or +1 dropped, backspace goes over the brackets and the space. A paste of
+ * "+1 617-555-0188" or "617.555.0188" fills it the same way. The value is still E.164.
+ */
+export function PhoneInput({ value, onValueChange, className, ...rest }: PhoneInputProps) {
+  const [text, setText] = useState(() => formatPhoneDigits(phoneFromValue(value)))
+  // A new value from outside (a reset, a loaded record) replaces the text; typing doesn't.
+  const [seen, setSeen] = useState(value)
+  if (value !== seen) {
+    setSeen(value)
+    if (value !== (phoneE164(phoneDigits(text)) ?? '') && !(value === '' && text !== '' && !phoneE164(phoneDigits(text)))) setText(formatPhoneDigits(phoneFromValue(value)))
+  }
+  const input = useRef<HTMLInputElement>(null)
+  const caret = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (caret.current !== null && input.current === document.activeElement) input.current?.setSelectionRange(caret.current, caret.current)
+    caret.current = null
+  })
   return (
     <input
       type="tel"
       inputMode="tel"
       autoComplete="tel-national"
       placeholder="(555) 555-0100"
+      maxLength={14}
       className={cn(inputClass, 'tabular-nums', className)}
+      {...rest}
+      ref={input}
       value={text}
       onChange={(e) => {
-        setText(e.target.value)
-        const trimmed = e.target.value.trim()
-        onValueChange(trimmed === '' ? '' : parseUsPhone(trimmed))
+        const next = editPhone(text, e.target.value, e.target.selectionStart ?? e.target.value.length, (e.nativeEvent as InputEvent).inputType)
+        setText(next.text)
+        caret.current = next.caret
+        onValueChange(next.digits === '' ? '' : phoneE164(next.digits))
       }}
-      onBlur={(e) => {
-        const parsed = parseUsPhone(text)
-        if (parsed) setText(formatPhone(parsed))
-        onBlur?.(e)
+      onPaste={(e) => {
+        e.preventDefault()
+        const { selectionStart: start, selectionEnd: end } = e.currentTarget
+        const pasted = e.clipboardData.getData('text')
+        // A whole number replaces what is there; a few digits go in at the cursor.
+        const whole = phoneDigits(pasted).length === 10 || isForeignPhone(pasted)
+        const raw = whole ? pasted : text.slice(0, start ?? text.length) + pasted + text.slice(end ?? text.length)
+        const next = editPhone('', raw, whole ? raw.length : (start ?? text.length) + pasted.length)
+        setText(next.text)
+        caret.current = next.caret
+        onValueChange(next.digits === '' ? '' : phoneE164(next.digits))
       }}
-      {...rest}
     />
   )
 }

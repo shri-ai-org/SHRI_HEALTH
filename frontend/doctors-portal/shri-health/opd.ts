@@ -16,7 +16,7 @@ import type { BookableFacility, Me, Session, SessionUser, StatusBoardItem } from
 import { problemCopy } from '../../src/design-system/problem/problem'
 
 import { clinicDate, formatTime, setFacilityTimeZone, tick } from './format'
-import { read } from './resource'
+import { read, warm } from './resource'
 
 export { nextToCall, opdCounts, type OpdRow } from '../src/shri/logic/opd'
 
@@ -105,7 +105,7 @@ export function visitStep(r: OpdRow): VisitStep | undefined {
 
 /** The row's mark in Vimal's wording (gap 77): roomed names its room; the provider is "With doctor". */
 function markOf(live: LiveStatus, i: StatusBoardItem): RowMark {
-  if (live === 'Waiting' && i.visitStatus === 'roomed') return { label: i.roomName ? `Roomed · ${i.roomName}` : 'Roomed', icon: 'DoorOpen', tone: 'attention' }
+  if (live === 'Waiting' && i.visitStatus === 'roomed') return { label: i.roomName ? `Ready · ${i.roomName}` : 'Ready', icon: 'DoorOpen', tone: 'attention' }
   if (live === 'In room') return { ...MARK['In room'], label: 'With doctor' }
   if (live === 'Not arrived') return { ...MARK['Not arrived'], label: 'Booked' }
   return MARK[live]
@@ -181,9 +181,20 @@ export function clinicName(): string | undefined {
   return [organization, facility && facility !== organization ? facility : undefined].filter(Boolean).join(' · ') || undefined
 }
 
-/** The user's facility (GET /me, or the session where /me isn't built yet) and its time zone. */
+/** The user's facility (GET /me, or the session where /me isn't built yet) and its time zone. The two
+ *  are asked for together: over the internet each one after the other is another wait. */
 export async function userFacility(): Promise<BookableFacility | undefined> {
-  const user = await getMe()
+  const [user, listed] = await Promise.all([signedInUserRead(), listBookableFacilities({ limit: 100 })])
+  signedIn = user
+  const facilities = (listed.data as { items: BookableFacility[] }).items
+  const facility = facilities.find((f) => user.facilityIds.includes(f.id)) ?? facilities[0]
+  if (facility) setFacilityTimeZone(facility.timeZone)
+  if (facility) clinicNames = { ...clinicNames, facility: facility.name }
+  return facility
+}
+
+function signedInUserRead(): Promise<SessionUser> {
+  return getMe()
     .then((res) => {
       permissions = (res.data as Me).permissions
       clinicNames = { organization: (res.data as Me).organization?.name }
@@ -194,12 +205,6 @@ export async function userFacility(): Promise<BookableFacility | undefined> {
       clinicNames = { organization: session.organization?.name }
       return session.user
     })
-  signedIn = user
-  const facilities = ((await listBookableFacilities({ limit: 100 })).data as { items: BookableFacility[] }).items
-  const facility = facilities.find((f) => user.facilityIds.includes(f.id)) ?? facilities[0]
-  if (facility) setFacilityTimeZone(facility.timeZone)
-  if (facility) clinicNames = { ...clinicNames, facility: facility.name }
-  return facility
 }
 
 /** The clinic's time zone, read once before the first screen with SHRI_API=real (main.tsx). */
@@ -231,6 +236,11 @@ export const useBoard = create<BoardState>()((set, get) => ({
       })
   },
 }))
+
+/** Start today's list for a screen that shows it further down, so it isn't asked for last. */
+export function warmBoard(): void {
+  warm('opd:board', () => useBoard.getState().load())
+}
 
 /** Today's list for the facility, read once through Suspense, then kept fresh by the live stream
  *  (and every 30 s, as the fallback). */

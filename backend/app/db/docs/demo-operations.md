@@ -19,15 +19,15 @@ For whoever runs a deploy, a reset or a rehearsal on the demo server. The server
 
 ## The reset rule: after the clinic's day starts
 
-The demo clinic is in San Jose (`America/Los_Angeles`). Its day starts at midnight there, which is 08:00 UTC, **13:30 IST, in winter** (Pacific Standard Time, November to March), and 07:00 UTC, **about 12:30 IST, in summer** (Pacific Daylight Time). A reset before that books "today" on the previous San Jose day. So the reset runs after 13:30 IST in November, including on the demo day. **Before a call or a rehearsal, reset about 15 minutes ahead:** today's visits start just after the reset (below), so Linda Thompson's visit is not stale when the call starts.
+The demo clinic is in San Jose (`America/Los_Angeles`). Its day starts at midnight there, which is 08:00 UTC, **13:30 IST, in winter** (Pacific Standard Time, November to March), and 07:00 UTC, **about 12:30 IST, in summer** (Pacific Daylight Time). A reset before that books "today" on the previous San Jose day. So the reset runs after 13:30 IST in November, including on the demo day. **Before a call or a rehearsal, reset about 15 minutes ahead:** today's visits start just after the reset (below), so Lorraine Harrington's visit is not stale when the call starts.
 
 ## The demo day: `SHRI_DEMO_DAY`
 
 - **Default (empty):** the demo patients are booked on the day the seed runs, in the clinic's time zone.
 - **Set (`YYYY-MM-DD`):** booked on that day instead, to rehearse a particular day. Leave it empty afterwards. `deploy.sh` passes it to the seed only when set. Anything that isn't a date stops the seed with `SHRI_DEMO_DAY must be a date as YYYY-MM-DD (for example 2026-11-20), not '…'`.
-- **What is booked on the demo day, all with demo.doctor, back to back (each as long as its visit type):** **Linda Thompson first**, then Hannah Price (the demo visit's new patient, 40 minutes), Robert Miller, James Wilson (annual, 40 minutes), Patricia Davis, David Nguyen and Maria Gonzalez; three hours in all.
-  - **Default:** the first visit starts at the next 5-minute mark at least 10 minutes after the reset, in San Jose time, and never before the clinic opens at 07:30 (a reset at 00:10 or 06:12 puts Linda at 07:30; one at 10:00 puts her at 10:10). If the run would end after 23:55, it moves earlier on the same San Jose day, because check-in is same-day only. Nothing is at a fixed clock time, and Linda's is always the first visit on My Day.
-  - **With `SHRI_DEMO_DAY` set:** at fixed times from 09:00 on that day (Linda 09:00, the last visit 11:40).
+- **What is booked on the demo day, all with demo.doctor, back to back (each as long as its visit type; Vimal's list on #85, 29 Dec, `demo.TODAYS_VISITS`):** **Lorraine Harrington first, checked in and roomed**, then Gerald Whitaker, Leonard Haskins, Robert Miller (checked in and roomed), Patricia Davis, Linda Thompson, Maria Gonzalez and James Wilson (annual, 40 minutes); three hours in all. Hannah Price, David Nguyen, Emily Carter, Daniel Brooks and Sofia Ramirez keep their charts but have no visit today.
+  - **Default:** the first visit starts at the next 5-minute mark at least 10 minutes after the reset, in San Jose time, and never before the clinic opens at 07:30 (a reset at 00:10 or 06:12 puts Lorraine at 07:30; one at 10:00 puts her at 10:10). If the run would end after 23:55, it moves earlier on the same San Jose day, because check-in is same-day only. Nothing is at a fixed clock time, and Lorraine's is always the first visit on My Day.
+  - **With `SHRI_DEMO_DAY` set:** at fixed times from 09:00 on that day (Lorraine 09:00, the last visit 11:20).
   - A re-run (`up`) never moves a visit already booked.
 - **Open 24 hours:** the demo providers have free times from 00:00 to 23:59 on all seven days, in each facility's time zone (the last free time is 23:20), so a reset, a rehearsal or a call at any hour can book today. The dry run passes at any time of day (one of the two facilities, three hours apart, always has time left today).
 
@@ -43,7 +43,7 @@ The demo clinic is in San Jose (`America/Los_Angeles`). Its day starts at midnig
 Right after a reset, before any dry run or rehearsal (a dry run's new patient makes the patient-count line fail). On the server, as the master user, read-only, inside the API container. Follow the deploy kit for loading the settings file and exporting `SERVER_CHECK_DATABASE_URL`; the URL is never printed. Then:
 
 ```bash
-python -m app.db.tools.server_check --patients 522 --demo
+python -m app.db.tools.server_check --patients 531 --demo
 ```
 
 Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with what to do. Who fixes it:
@@ -55,13 +55,13 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | row security on and forced on every clinic table | `0` | A table without forced RLS | Anand |
 | collation C.UTF-8 (D33) | `C.UTF-8` | The database was created wrongly | Thulasi (image), Anand |
 | no service role bypasses row security | `0` | A role was altered | Thulasi |
-| demo patients loaded | `522` (the 12 shown patients, the 500, demo data pack 2's 7 and the 3 stroke patients) | The seed didn't run, or a dry run added a patient | Reset |
+| demo patients loaded | `531` (the 12 shown patients, the 500, demo data pack 2's 7, the 3 stroke patients and the 9 brain-bleed patients) | The seed didn't run, or a dry run added a patient | Reset |
 | both AI features on in the demo clinic | `2` | Someone switched one off | Switch it on as demo.admin, or reset |
 | the demo clinic's time zone | `America/Los_Angeles` | `up` ran without a reset | Reset |
 | the demo clinic's main office's time zone | `America/Los_Angeles` | The same | Reset |
 | no demo-clinic facility outside Pacific or Eastern time | `0` | The same | Reset |
 | visits today with demo.doctor | at least `6` | Today is a Saturday, Sunday, 25 Dec or 1 Jan in San Jose (the demo visits are booked for the reset day and the next 13 working days, never on those), the last reset was more than 13 working days ago, or `up` only | On a working day, reset |
-| Linda Thompson's visit is the first of today's seeded visits | Linda's patient ID | The same, or a seed older than this guide | On a working day, reset |
+| Lorraine Harrington's visit is the first of today's seeded visits | Lorraine's patient ID | The same, or a seed older than this guide | On a working day, reset |
 | the 11 shown patients | `11` | Seed data missing | Reset; if it stays, Anand |
 | portal accounts active on their charts | `4` | The same | Reset; if it stays, Anand |
 | David Nguyen's chart restricted | `True` | The same | Reset; if it stays, Anand |
@@ -83,14 +83,14 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 
 | Patient | What's there |
 |---|---|
-| **Hannah Price** | The demo visit's new patient, booked right after Linda; demo.patient's portal account |
+| **Hannah Price** | The demo visit's new patient (no visit today since 29 Dec); demo.patient's portal account |
 | **Robert Miller** | The clinician AI workspace's patient: three years of diabetes, hypertension and high cholesterol care (eight visits from November 2023); amoxicillin allergy; metformin, lisinopril, atorvastatin; 26 lab reports, 9 HbA1c values (2 point-of-care; the newest a week before the demo day, waiting for review); a foot exam (2023), an eye exam (2024), a colonoscopy (2019), influenza (Oct 2025) and PCV20 (2024) vaccines; 4 open care gaps on 15 Dec 2026 (the demo day) |
 | **Linda Thompson** | Chronic low back pain; 5 lab reports, a lumbar spine MRI; a portal account |
 | **James Wilson** | Asthma; aspirin allergy; 6 lab reports, a chest X-ray; a portal account |
 | **Patricia Davis** | Breast cancer on anastrozole; 8 lab reports, a mammogram and a bone density scan |
 | **David Nguyen** | Migraine; **restricted chart** (break-glass to open, D37); 3 lab reports, a brain MRI |
 | **Maria Gonzalez** | COPD and knee osteoarthritis; 2 lab reports, a chest X-ray and knee X-rays; a portal account |
-| Emily Carter, Daniel Brooks, Sofia Ramirez, Michael Chen, Aisha Johnson | Registration and insurance only, no clinical history, by design. Emily, Daniel and Sofia have a new-patient visit today with Maya Sullivan, NP (demo.app), after demo.doctor's seven |
+| Emily Carter, Daniel Brooks, Sofia Ramirez, Michael Chen, Aisha Johnson | Registration and insurance only, no clinical history, by design. No visit today since 29 Dec |
 
 ## Demo data pack 2: the history-search patients (`seed/cohort.py`)
 
@@ -107,7 +107,7 @@ Seven more named, fictional patients of the demo doctor at the main office, for 
 | **Tyler Simmons**, 34 | Type 1 diabetes (E10.65), insulin; HbA1c 9.2% in Aug 2025 | HbA1c over 9 in 2025, but not "type 2 diabetes and HbA1c over 9" |
 
 - **Robert Miller's metformin** (Vimal's yes, #85 7368264912) is a prescription written at his 15 Sep 2026 visit (90 days, no refills, the Demo Pharmacy; NewRx accepted; first filled 87 days before the demo day), not a reported entry: still one metformin on his list, so the duplicate warning and the alert-scenarios line are unchanged, and a renewal is due on the demo day.
-- **Bookings:** past visits with demo.doctor on D−28, D−21, D−14 and D−5; revisits booked on D+7 (Raymond Russell), D+14 (Yolanda Ortiz), D+22 (Diane Wallace) and D+28 (Robert Miller, "Diabetes follow-up"). Nothing on the demo day, so today's visits and Linda Thompson's first place are unchanged.
+- **Bookings:** past visits with demo.doctor on D−28, D−21, D−14 and D−5; revisits booked on D+7 (Raymond Russell), D+14 (Yolanda Ortiz), D+22 (Diane Wallace) and D+28 (Robert Miller, "Diabetes follow-up"). Nothing on the demo day, so today's visits and Lorraine Harrington's first place are unchanged.
 - **Results to review:** every seeded report is acknowledged ("reviewed") by demo.doctor one business day after it was issued, except Sandra Coleman's HbA1c.
 
 **Seeded results:** 69 studies for the six history patients, each ordered at a past visit and reported a few hours after collection; Robert Miller's two point-of-care HbA1c tests ten minutes after, by the practice, and the draws his notes quote on the morning of the visit, reported before the note is signed. Lab results carry UCUM units, reference ranges and `H`/`L` flags. Imaging reports are text only: the impression plus the technique and findings, with no images. The screens show each code's short clinical name ("Lipid panel", "LDL cholesterol (calculated)"); the coding keeps the LOINC code and its long name.

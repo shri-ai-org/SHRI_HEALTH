@@ -42,7 +42,7 @@ const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 const since = (r: OpdRow) => formatElapsed((NOW.getTime() - (visitStep(r)?.since?.getTime() ?? NOW.getTime())) / 60000)
 const roomedLabel = (r: OpdRow) => {
   const step = visitStep(r)
-  return step?.roomName ? `Roomed · ${step.roomName}` : 'Roomed'
+  return step?.roomName ? `Ready · ${step.roomName}` : 'Ready'
 }
 const IN_ROOM = REAL_API ? 'With doctor' : 'In room'
 const NOT_ARRIVED = REAL_API ? 'Booked' : 'Not arrived'
@@ -108,7 +108,7 @@ export function OpdQueuePage() {
           return (
             <>
               <PillTag tone="warn" size="sm" icon={DoorOpen}>
-                Roomed, {since(r)} in room
+                Ready, {since(r)} in room
               </PillTag>
               {/* Bug 7: the room is a muted line that truncates, with the full name as its title. */}
               {visitStep(r)?.roomName && (
@@ -201,7 +201,7 @@ export function OpdQueuePage() {
   const longest = Math.max(0, ...waiting.map((r) => (NOW.getTime() - (r.clinic?.arrivedAt?.getTime() ?? NOW.getTime())) / 60000))
   const cols: BoardColumn<OpdRow>[] = [
     { key: 'notarrived', label: NOT_ARRIVED, tone: 'neu', rows: rows.filter((r) => r.live === 'Not arrived') },
-    { key: 'waiting', label: REAL_API ? 'Waiting or roomed' : 'Waiting', tone: 'warn', capacity: waiting.length > 0 ? `longest ${formatElapsed(longest)}` : undefined, rows: waiting },
+    { key: 'waiting', label: REAL_API ? 'Waiting or ready' : 'Waiting', tone: 'warn', capacity: waiting.length > 0 ? `longest ${formatElapsed(longest)}` : undefined, rows: waiting },
     { key: 'video', label: 'Video visit', tone: 'pend', rows: rows.filter((r) => r.live === 'Teleconsult') },
     { key: 'inroom', label: IN_ROOM, tone: 'norm', rows: rows.filter((r) => r.live === 'In room') },
     ...(REAL_API ? [] : [{ key: 'seen', label: 'Seen', tone: 'neu' as const, rows: rows.filter((r) => r.live === 'Seen') }]),
@@ -214,7 +214,7 @@ export function OpdQueuePage() {
       // "running 6 min behind" is the sample's fixed text: left out with the API, which has no such figure.
       sub={
         REAL_API
-          ? `${counts.booked} in the clinic today · ${counts.waiting - roomedCount} waiting · ${roomedCount} roomed · ${counts.inRoom} with doctor`
+          ? `${counts.booked} in the clinic today · ${counts.waiting - roomedCount} waiting · ${roomedCount} ready · ${counts.inRoom} with doctor`
           : `${counts.booked} booked · ${counts.seen} seen · ${counts.waiting} waiting · running 6 min behind`
       }
       actions={

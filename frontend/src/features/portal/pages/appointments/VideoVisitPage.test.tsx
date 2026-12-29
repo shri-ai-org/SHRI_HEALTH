@@ -210,6 +210,13 @@ describe('VideoVisitPage', () => {
     expect(await screen.findByText('This appointment is not an upcoming video visit.')).toBeInTheDocument()
     expect(join).not.toHaveBeenCalled()
   })
+  it('Join closes 60 minutes after the end time, even when checked in (Vimal 8109903697)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(START.getTime() + 4 * 60 * 60_000) })
+    const join = vi.fn()
+    setup({ getAppointment: async () => appointment({ status: 'checked-in' }), joinMyVideoVisit: join })
+    expect(await screen.findByText('This video visit has ended.')).toBeInTheDocument()
+    expect(join).not.toHaveBeenCalled()
+  })
   // Vimal 8022688179: "Start consultation" checks the patient in, so the portal sees checked-in.
   it.each([
     ['an hour before the start', -60],
