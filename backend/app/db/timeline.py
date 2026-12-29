@@ -15,7 +15,11 @@ Rules for both helpers:
 - Never returned: entered-in-error records of any kind; drafts (an unsigned prescription, a
   refill request); results that aren't ``final``, ``amended``, ``corrected`` or ``appended``
   (the portal's set, ``gen_db_rules.PORTAL_RESULT_STATUSES``), or that belong to a report that
-  isn't; anything labelled ``PSY`` (``meta_security``), and a result of a ``PSY`` report.
+  isn't; anything labelled ``PSY`` (``meta_security``).
+- Lab results (the timeline's and ``lab_series``) read the one sensitivity-label list
+  (``app.core.sensitivity``): a result that carries a label, or is in a report that does, shows
+  only to a user who may see that label on this chart (``labelled_records.sees_label``: the
+  care team, and never PSY, SUD or ETH).
 - Visits and vitals are those at the user's facilities only (SECURITY_MODEL §5.1, as
   ``listPatientEncounters`` and the vitals list keep them).
 """
@@ -36,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access import chart_access, ensure_chart_access
 from app.core.deps import CurrentUser
 from app.core.errors import Forbidden
+from app.db import labelled_records
 from app.db.fhir_store import Coded, chart_patient_ids, problem_dates
 from app.db.models import systems
 from app.db.models.fhir.clinical import Condition, ConditionCategory
@@ -43,7 +48,8 @@ from app.db.models.fhir.clinical import Condition, ConditionCategory
 #: Results shown: final ones only, the portal's set (``gen_db_rules.PORTAL_RESULT_STATUSES``;
 #: ``tests/test_timeline.py`` fails if they differ).
 RESULT_STATUSES = ("final", "amended", "corrected", "appended")
-#: Labels that keep a record off the timeline (D86).
+#: Labels that keep a record off the timeline (D86); lab results use the sensitivity labels the
+#: user may not see instead (``_lab_hidden``).
 HIDDEN_LABELS = ("PSY",)
 
 #: Each kind of item, the permission it needs (a kind the user may not read is left out and
@@ -386,6 +392,22 @@ WHERE i.patient_id = ANY(:patients) AND i.status <> 'entered-in-error'
 """)
 
 
+# The labels on the chart's lab results: their own and their reports'.
+_LAB_LABELS = text("""
+WITH lab AS (
+  SELECT o.id, o.meta_security FROM clinical.observation o
+  WHERE o.subject_patient_id = ANY(:patients)
+    AND EXISTS (SELECT 1 FROM clinical.observation_category k
+                 WHERE k.observation_id = o.id AND k.category_code = 'laboratory'))
+SELECT s.label FROM lab o, unnest(o.meta_security) AS s(label)
+UNION
+SELECT s.label FROM lab o
+  JOIN clinical.diagnostic_report_result l ON l.observation_id = o.id
+  JOIN clinical.diagnostic_report r ON r.id = l.diagnostic_report_id,
+  unnest(r.meta_security) AS s(label)
+""")
+
+
 async def open_chart(db: AsyncSession, user: CurrentUser, patient_id: uuid.UUID
                      ) -> list[uuid.UUID]:
     """Core's chart check for the patient (404 unknown, 403 ``break-glass-required``,
@@ -420,7 +442,10 @@ async def patient_timeline(db: AsyncSession, patient_id: uuid.UUID, *, user: Cur
         if not user.can(permission):
             left_out.append(kind)
             continue
-        items.extend(await readers[kind](db, params))
+        read = params
+        if kind == "result":
+            read = {**params, "hidden": await _lab_hidden(db, user, patient_id, ids)}
+        items.extend(await readers[kind](db, read))
     start, end = _moment(since), _moment(until)
     order = list(KINDS)
     kept = sorted((i for i in items if _in_window(i, start, end)),
@@ -436,8 +461,9 @@ async def lab_series(db: AsyncSession, patient_id: uuid.UUID, loinc_code: str, *
         raise Forbidden()
     ids = await open_chart(db, user, patient_id)
     codes = LOINC_ALIASES.get(loinc_code, frozenset({loinc_code}))
-    rows = await _lab_rows(db, {**_PARAMS, "patients": ids}, codes=sorted(codes),
-                           since=_moment(since))
+    hidden = await _lab_hidden(db, user, patient_id, ids)
+    rows = await _lab_rows(db, {**_PARAMS, "patients": ids, "hidden": hidden},
+                           codes=sorted(codes), since=_moment(since))
     points = tuple(LabPoint(r["id"], r["report_id"], r["at"], r["code_code"], r["value"],
                             r["value_text"], r["unit"], r["low_value"], r["high_value"],
                             r["range_text"], r["flag"], r["status"]) for r in rows)
@@ -445,6 +471,14 @@ async def lab_series(db: AsyncSession, patient_id: uuid.UUID, loinc_code: str, *
                    if r["code_display"] or r["code_text"]), None)
     return LabSeries(patient_id, loinc_code, tuple(sorted(codes)),
                      newest or _ALIAS_DISPLAY.get(codes), points)
+
+
+async def _lab_hidden(db: AsyncSession, user: CurrentUser, patient_id: uuid.UUID,
+                      ids: list[uuid.UUID]) -> list[str]:
+    """The labels that keep a lab result off for this user: every sensitivity label, but those
+    on the chart's results that ``labelled_records.sees_label`` opens to them."""
+    found = (await db.execute(_LAB_LABELS, {"patients": ids})).scalars().all()
+    return list(await labelled_records.hidden_labels(db, user, patient_id, found))
 
 
 # ---------------------------------------------------------------------------------- per kind

@@ -16,6 +16,7 @@ import { TextInput } from '../ui/forms'
 import { IcdPicker } from '../ui/IcdPicker'
 import { VoiceField } from '../ui/VoiceField'
 import { Icon, Pill } from '../ui/primitives'
+import { SECTION } from './sections'
 
 function Diagnoses({ encounterId, readOnly }: { encounterId: string; readOnly: boolean }) {
   const problems = useProblemsFor(encounterId)
@@ -97,7 +98,7 @@ function Diagnoses({ encounterId, readOnly }: { encounterId: string; readOnly: b
 /** `readOnly` once the visit is signed (done): the list only, no remove or ICD-10 search (Vimal's audit, 8017699378). */
 export function DiagnosesCard({ encounterId, readOnly = false }: { encounterId: string; readOnly?: boolean }) {
   return (
-    <section id={cardId('diagnoses')} tabIndex={-1} aria-labelledby="diagnoses-title" className="rounded-[20px] bg-sh-card p-[16px] text-sh-text outline-none">
+    <section id={cardId('diagnoses')} tabIndex={-1} aria-labelledby="diagnoses-title" className={`h-full rounded-[20px] bg-sh-card p-[16px] text-sh-text ${SECTION}`}>
       <div className="mb-[10px] flex items-center gap-[10px]">
         <span className="grid size-[30px] place-items-center rounded-[10px] bg-sh-accent-soft text-sh-accent-ink"><Icon icon={Stethoscope} size={16} /></span>
         <h2 id="diagnoses-title" className="text-[14px] font-semibold">Diagnoses</h2>

@@ -6,9 +6,9 @@
  * with the referral's `version`). The incoming triage queue stays the sample page: no contract yet.
  */
 import { ApiError, newIdempotencyKey } from '../../src/api/client'
-import { listReferrals, updateReferralStatus } from '../../src/api/generated/endpoints/orders/orders'
+import { createReferral, listReferrals, updateReferralStatus } from '../../src/api/generated/endpoints/orders/orders'
 import { getPatientSummaries } from '../../src/api/generated/endpoints/patients/patients'
-import type { PatientSummaryList, Referral, ReferralList, ReferralStatus, ReferralStatusUpdateStatus } from '../../src/api/generated/model'
+import type { PatientSummaryList, Referral, ReferralCreate, ReferralList, ReferralStatus, ReferralStatusUpdateStatus } from '../../src/api/generated/model'
 
 /** Off unless the build sets VITE_FEATURE_REFERRALS_API=on. */
 export function referralsApiOn(env: Record<string, unknown> = import.meta.env): boolean {
@@ -44,6 +44,24 @@ export function nextStatuses(status: ReferralStatus): ReferralStatusUpdateStatus
 export async function moveReferral(r: Referral, status: ReferralStatusUpdateStatus, note?: string): Promise<Referral> {
   const res = await updateReferralStatus(r.id, { status, ...(note ? { note } : {}) }, { 'Idempotency-Key': newIdempotencyKey(), 'If-Match': r.version })
   return res.data as Referral
+}
+
+/** The referrals made in this visit, newest first. */
+export async function visitReferrals(patientId: string, encounterId: string): Promise<Referral[]> {
+  const found: Referral[] = []
+  let cursor: string | undefined
+  for (let page = 0; page < 20; page++) {
+    const list = (await listReferrals({ patientId, limit: 100, ...(cursor ? { cursor } : {}) })).data as ReferralList
+    found.push(...list.items.filter((r) => r.encounterId === encounterId))
+    if (!list.nextCursor) break
+    cursor = list.nextCursor
+  }
+  return found
+}
+
+/** Signs and sends a referral in one step (the contract has no draft of one). The same key on a retry of the same body. */
+export async function sendReferral(body: ReferralCreate, idempotencyKey: string): Promise<Referral> {
+  return (await createReferral(body, { 'Idempotency-Key': idempotencyKey })).data as Referral
 }
 
 /** What the page says when a call fails. */

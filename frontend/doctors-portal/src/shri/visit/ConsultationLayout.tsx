@@ -1,41 +1,58 @@
 /**
- * The Stage 2 consultation page (#635; Vimal's mock decisions 7884123226 and 7884905916): one page
- * for the whole visit. A sticky patient bar on top, the patient overview on the left, the visit on
- * the right; each column scrolls on its own and the page itself fits 1440×900 and 1024×768.
- * Behind VITE_FEATURE_CONSULTATION_V2 (VisitWorkspacePage picks it); the rest of the right column
- * (diagnoses, prescriptions, orders, instructions, follow-up, the Before signing bar) follows.
+ * The visit page (#635; redesigned with Vimal, 29 Dec): one page for the whole visit, top to bottom,
+ * and only the page scrolls. A sticky patient bar with jump links, the video call, the summary on four
+ * cards, the scans, the note, diagnoses beside prescriptions, orders beside nurse instructions, the
+ * follow-up, then Before signing. Nothing here opens another screen, signing included.
+ * Behind VITE_FEATURE_CONSULTATION_V2 (VisitWorkspacePage picks it).
  */
+import { Download, UserRoundCheck } from 'lucide-react'
 import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
+
+import type { Patient } from '@/data/kit'
 
 import type { OverviewInsurance, Slot, WrapUpChecklist } from '../../../../src/api/generated/model'
 import { clinicNow, formatTime } from '../../../shri-health/format'
 import { readOverview } from '../../../shri-health/overview'
 import type { WorkspaceAccess } from '../../../shri-health/visitWorkspace'
-import { signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
+import { afterVisitSummaryLink, makeAfterVisitSummary, signAndFinishVisit, startVisit, unavailableReason, useVisitWorkspace, wrapUpVisit } from '../../../shri-health/visitWorkspaceData'
 import { nextState, type VisitAction, type VisitState } from '../../../shri-health/visitState'
 import { CALL_OPEN, inLiveCall } from '../telehealth/liveCall'
 import { VideoVisitPanel } from '../telehealth/VideoVisitPanel'
-import { cardId } from '../../../shri-health/beforeSigning'
+import { cardId, type VisitCard } from '../../../shri-health/beforeSigning'
 import { ambientNext, hearsNotice, recordConsent, type AmbientPhase } from '../../../shri-health/ambientDraft'
 import { useClinical } from '../../../shri-health/clinical'
 import { useVoiceEngine } from '../logic/voiceEngine'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { Pill } from '../ui/primitives'
 import { BeforeSigningBar } from './BeforeSigningBar'
 import { DiagnosesCard } from './DiagnosesCard'
 import { OrdersCard, PrescriptionsCard } from './DraftCards'
 import { FollowUpCard } from './FollowUpCard'
-import { OverviewColumn } from './OverviewColumn'
 import { PatientBar } from './PatientBar'
 import { ProcedureCard } from './ProcedureCard'
+import { jumpTo, SECTION } from './sections'
 import { TherapyPlanCard } from './TherapyPlanCard'
+import { VisitSummary } from './VisitSummary'
 import { hasUnsavedNote } from './VisitNote'
 import { procedureNoteOn } from '../../../shri-health/procedureNote'
 import { therapyPlanOn } from '../../../shri-health/therapyPlans'
 import { nurseCommOn } from '../../../shri-health/nurseCommunications'
+import { ImagingPanel } from '../imaging/ImagingPanel'
 import { NurseInstructionsCard } from '../orders/NurseInstructionsCard'
 
-export function ConsultationLayout({ encounterId, access, visit }: { encounterId: string; access: WorkspaceAccess; visit: ReactNode | ((signed: boolean) => ReactNode) }) {
+/** The jump links under the patient's name, in page order; `null` while the user has no such card. */
+const JUMPS: { card: VisitCard; label: string; needs?: 'visit' | 'finish' }[] = [
+  { card: 'summary', label: 'Summary' },
+  { card: 'imaging', label: 'Imaging' },
+  { card: 'note', label: 'Note' },
+  { card: 'diagnoses', label: 'Diagnoses', needs: 'visit' },
+  { card: 'prescriptions', label: 'Prescriptions', needs: 'visit' },
+  { card: 'orders', label: 'Orders', needs: 'visit' },
+  { card: 'follow-up', label: 'Follow-up', needs: 'finish' },
+]
+
+export function ConsultationLayout({ encounterId, patient, access, visit }: { encounterId: string; patient: Patient; access: WorkspaceAccess; visit: ReactNode | ((signed: boolean) => ReactNode) }) {
   const ws = useVisitWorkspace(encounterId)
   const navigate = useNavigate()
   const [state, setState] = useState<VisitState>(ws.visitState)
@@ -85,6 +102,16 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       setNotice(error instanceof Error && error.message ? error.message : 'The draft could not be made. The note is unchanged.')
     }
   }
+  // The sticky bar's height, for the parts that stop below it (sections.ts); it wraps at some widths.
+  const page = useRef<HTMLDivElement>(null)
+  const stuck = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = stuck.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const seen = new ResizeObserver(() => page.current?.style.setProperty('--visit-bar', `${Math.round(el.getBoundingClientRect().height)}px`))
+    seen.observe(el)
+    return () => seen.disconnect()
+  }, [])
   const unavailable = unavailableReason(ws)
   /** Why it isn't listening; this page has Resume, not a mic button. */
   const listenNotice = ambient === 'off' ? null : (listen.supportNotice ?? listen.notice)?.replace('press the mic to continue', 'press Resume to continue')
@@ -104,6 +131,13 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
     useClinical.getState().saveDraft(encounterId, 'auto')
     await useClinical.getState().server[encounterId]?.queue
     return !hasUnsavedNote(encounterId)
+  }
+
+  /** Before signing, read again after the visit's prescriptions or orders changed on this page. */
+  async function refreshChecklist() {
+    if (state !== 'wrapping-up' || !checklist) return
+    const r = await wrapUpVisit(encounterId)
+    if (r.ok && r.value) setChecklist(r.value.checklist)
   }
 
   async function onAction(action: VisitAction) {
@@ -135,10 +169,11 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
     setBusy(false)
     if (!result.ok) return setNotice(result.message)
     if (action === 'wrap-up' && result.value && 'checklist' in result.value) setChecklist(result.value.checklist)
-    // Sign & finish returns to the schedule (Stage 2); the next patient is highlighted there.
-    // In a live call the page stays: the patient is still there.
-    if (action === 'sign' && !inLiveCall()) return navigate('/')
-    if (action === 'sign') setNotice('The visit is signed. The video call is still open: end it when you’re done.')
+    // The page stays after Sign and finish: the after-visit summary and Next patient are at its foot.
+    if (action === 'sign') {
+      if (inLiveCall()) setNotice('The visit is signed. The video call is still open: end it when you’re done.')
+      void makeAfterVisitSummary(encounterId).then((r) => { if (!r.ok) setNotice(r.message) })
+    }
     setState(nextState(state))
   }
 
@@ -152,7 +187,8 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       state={state}
       waitingSince={ws.waitingSince}
       consultationStartedAt={ws.consultationStartedAt}
-      allowed={{ start: access.start, document: access.visit, finish: access.finish }}
+      // Sign and finish shows once: in Before signing when that is on the page.
+      allowed={{ start: access.start, document: access.visit, finish: access.finish && !(checklist && state === 'wrapping-up') }}
       canDraft={ambientOn && access.finish}
       ambient={capturing || ambient === 'paused' ? ambient : 'off'}
       onPause={() => { listen.stop(); setAmbient((a) => ambientNext(a, 'pause')) }}
@@ -165,13 +201,24 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
     />
   )
 
+  const done = state === 'done'
+  const stop = busy || Boolean(unavailable)
   return (
-    <div data-consultation="" className="flex w-full flex-col gap-[12px] min-[1024px]:h-[calc(100dvh-24px)] min-[1024px]:min-h-0">
-      <WithoutOnFailure fallback={bar()}>
-        <Suspense fallback={bar()}>
-          <WithInsurance patientId={ws.patient.id} render={bar} />
-        </Suspense>
-      </WithoutOnFailure>
+    <div ref={page} data-consultation="" aria-label="Visit" role="region" className="flex w-full min-w-0 flex-col gap-[12px]">
+      <div ref={stuck} className="flex flex-col gap-[4px] bg-sh-surface pb-[6px] min-[1024px]:sticky min-[1024px]:top-0 min-[1024px]:z-20 min-[1024px]:pt-[8px]">
+        <WithoutOnFailure fallback={bar()}>
+          <Suspense fallback={bar()}>
+            <WithInsurance patientId={ws.patient.id} render={bar} />
+          </Suspense>
+        </WithoutOnFailure>
+        <nav aria-label="Parts of the visit" className="flex flex-wrap gap-[2px]">
+          {JUMPS.filter((j) => !j.needs || access[j.needs]).map((j) => (
+            <Pill key={j.card} variant="ghost" size="sm" onClick={() => jumpTo(j.card)}>
+              {j.label}
+            </Pill>
+          ))}
+        </nav>
+      </div>
       <ConfirmDialog
         open={ambient === 'asking-consent'}
         title="Patient agreed to recording?"
@@ -182,7 +229,7 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
         onCancel={() => setAmbient((a) => ambientNext(a, 'cancel'))}
       />
       {(notice || unavailable || listenNotice) && (
-        <div role="status" className="rounded-[14px] bg-sh-warn-bg px-[14px] py-[8px] text-[13px] text-sh-warn-fg">
+        <div role="status" className="rounded-[14px] bg-sh-warn-bg px-[14px] py-[8px] text-[13px] text-sh-warn-fg min-[1024px]:sticky min-[1024px]:top-[calc(var(--visit-bar,120px)+4px)] min-[1024px]:z-10">
           {notice || unavailable}
           {listenNotice ? ` ${listenNotice}` : ''}
         </div>
@@ -190,31 +237,88 @@ export function ConsultationLayout({ encounterId, access, visit }: { encounterId
       {capturing && ambient === 'listening' && (
         <p className="px-[14px] text-[13px] text-sh-text-2">{hearsNotice(Boolean(ws.telehealth))}</p>
       )}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-[12px] min-[1024px]:grid-cols-[360px_minmax(0,1fr)] min-[1440px]:grid-cols-[420px_minmax(0,1fr)]">
-        <OverviewColumn patientId={ws.patient.id} openEncounterId={encounterId} />
-        {/* Cards keep their full height and the column scrolls: Card is min-h-0, so without shrink-0 a
-            card squeezed to its header and the next card drew over it (Vimal's audit, 8017699378). */}
-        <div className="flex min-h-0 flex-col gap-[8px] overflow-y-auto [&>*]:shrink-0" aria-label="Visit">
-          {/* A telehealth visit has its video panel on top of the visit (Stage 4, #720; Vimal, 7368530465). */}
-          {ws.telehealth && ws.appointment && (
-            <VideoVisitPanel appointmentId={ws.appointment.id} patientId={ws.patient.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
-          )}
-          <div id={cardId('note')} tabIndex={-1} className="outline-none">{typeof visit === 'function' ? visit(state === 'done') : visit}</div>
-          {access.visit && <DiagnosesCard encounterId={encounterId} readOnly={state === 'done'} />}
-          {access.visit && <PrescriptionsCard encounterId={encounterId} readOnly={state === 'done'} />}
-          {access.visit && <OrdersCard patientId={ws.patient.id} encounterId={encounterId} readOnly={state === 'done'} />}
-          {/* #635 W3 on the visit page too, not only on the Orders screen (Vimal's audit, 8017699378; VITE_FEATURE_NURSE_COMMUNICATION). */}
-          {access.visit && nurseCommOn() && <NurseInstructionsCard patientId={ws.patient.id} encounterId={encounterId} />}
-          {/* #635 W9: consent signed on screen, then the procedure note (MD and APP; VITE_FEATURE_PROCEDURE_NOTE). */}
-          {procedureNoteOn() && access.finish && <ProcedureCard encounterId={encounterId} patientId={ws.patient.id} canAdd={state !== 'done'} />}
-          {/* #635 W10: the patient's therapy plans; MD and APP add one to this visit (VITE_FEATURE_THERAPY_PLAN). */}
-          {therapyPlanOn() && access.visit && <TherapyPlanCard patientId={ws.patient.id} encounterId={encounterId} canAdd={state !== 'done'} />}
-          {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
-          {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} readOnly={state === 'done'} />}
-          {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} busy={busy || Boolean(unavailable)} onSign={access.finish ? () => void onAction('sign') : undefined} />}
-        </div>
+      {/* The video call (Stage 4, #720). Its place in this list never changes, so nothing on the page
+          can take the call down and open it again. */}
+      {ws.telehealth && ws.appointment && (
+        <VideoVisitPanel appointmentId={ws.appointment.id} patientId={ws.patient.id} patientFirstName={ws.patient.name.given?.[0] ?? ws.patient.name.family} clinicianName={ws.appointment.provider.displayName} />
+      )}
+      <Section card="summary" title="Summary">
+        <VisitSummary patient={patient} encounterId={encounterId} />
+      </Section>
+      <Section card="imaging">
+        <ImagingPanel patientId={ws.patient.id} />
+      </Section>
+      <Section card="note">{typeof visit === 'function' ? visit(done) : visit}</Section>
+      {access.visit && (
+        <Pair>
+          <DiagnosesCard encounterId={encounterId} readOnly={done} />
+          <PrescriptionsCard encounterId={encounterId} readOnly={done} onChanged={() => void refreshChecklist()} />
+        </Pair>
+      )}
+      {access.visit && (
+        <Pair>
+          <OrdersCard patientId={ws.patient.id} encounterId={encounterId} readOnly={done} onChanged={() => void refreshChecklist()} />
+          {/* #635 W3 (VITE_FEATURE_NURSE_COMMUNICATION). */}
+          {nurseCommOn() && <NurseInstructionsCard patientId={ws.patient.id} encounterId={encounterId} />}
+        </Pair>
+      )}
+      {/* #635 W9 and W10: small buttons until the clinician adds a procedure note or a therapy plan. */}
+      <div className="flex flex-wrap gap-[8px] empty:hidden [&>section]:basis-full">
+        {procedureNoteOn() && access.finish && <ProcedureCard encounterId={encounterId} patientId={ws.patient.id} canAdd={!done} />}
+        {therapyPlanOn() && access.visit && <TherapyPlanCard compact patientId={ws.patient.id} encounterId={encounterId} canAdd={!done} />}
       </div>
+      {/* D136: the clinician books their own visit's follow-up (MD and APP, who may finish). */}
+      {access.finish && <FollowUpCard encounterId={encounterId} picked={followUp} onPick={setFollowUp} readOnly={done} />}
+      {checklist && state === 'wrapping-up' && <BeforeSigningBar checklist={checklist} busy={stop} onSign={access.finish ? () => void onAction('sign') : undefined} />}
+      {done && access.finish && <Finished encounterId={encounterId} onNext={() => void onAction('next')} />}
     </div>
+  )
+}
+
+/** One part of the page, where a jump link lands. */
+function Section({ card, title, children }: { card: VisitCard; title?: string; children: ReactNode }) {
+  return (
+    <div id={cardId(card)} tabIndex={-1} className={`min-w-0 ${SECTION}`}>
+      {title && <h2 className="sr-only">{title}</h2>}
+      {children}
+    </div>
+  )
+}
+
+/** Two cards side by side where both fit, else one above the other. */
+function Pair({ children }: { children: ReactNode }) {
+  return (
+    <div className="@container">
+      <div className="grid grid-cols-1 gap-[12px] @min-[820px]:grid-cols-2 [&>*]:min-w-0 [&>*:only-child]:col-span-full">{children}</div>
+    </div>
+  )
+}
+
+/** After signing: the summary to print for the patient, and the next patient. */
+function Finished({ encounterId, onNext }: { encounterId: string; onNext: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  async function download() {
+    setBusy(true)
+    setNote('')
+    const r = await afterVisitSummaryLink(encounterId)
+    setBusy(false)
+    if (!r.ok) return setNote(r.message)
+    // The link is a file to save, good for one use (D105): the visit stays open.
+    window.open(r.value, '_blank', 'noopener')
+    setNote('The after-visit summary was downloaded.')
+  }
+  return (
+    <section aria-label="Visit finished" className="flex min-h-[64px] flex-wrap items-center gap-[10px] rounded-[20px] bg-sh-card px-[16px] py-[10px] text-sh-text">
+      <h2 className="text-[14px] font-semibold">This visit is signed</h2>
+      <Pill variant="control" size="lg" icon={Download} disabled={busy} onClick={() => void download()}>
+        {busy ? 'Opening…' : 'After-visit summary'}
+      </Pill>
+      <Pill variant="primary" size="lg" icon={UserRoundCheck} onClick={onNext}>
+        Next patient
+      </Pill>
+      {note && <p role="status" className="text-[13px] text-sh-text-2">{note}</p>}
+    </section>
   )
 }
 

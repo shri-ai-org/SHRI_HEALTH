@@ -1,13 +1,15 @@
 /**
- * SHRI_HEALTH: a scan's slices from our own API (D132), drawn on a canvas: a slider through the
- * slices, window presets, and the AI's outline on or off. View only; nothing is kept or written.
- * The picture always belongs to the study passed in, so one scan's outline can't sit on another's.
+ * SHRI_HEALTH: a scan's slices from our own API (D132), drawn on a canvas: every slice by wheel, keys,
+ * slider or finger (Stage), window presets, and the AI's outline on or off. View only; nothing is
+ * kept or written. The picture always belongs to the study passed in, so one scan's outline can't sit
+ * on another's. Slices are read as they are needed, with ten read ahead on either side.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { ImagingAnalysis } from '../../../../src/api/generated/model'
 import {
+  fullWindow,
   imageRefusal,
   loadFrame,
   largestOutlineSlice,
@@ -21,12 +23,33 @@ import {
 } from '../../../shri-health/scanAi'
 import { Segmented } from '../ui/Segmented'
 import { Skeleton } from '../ui/primitives'
+import { Stage } from './Stage'
 
-const CT_WINDOWS: { key: string; label: string; window: Window }[] = [
+interface Preset {
+  key: string
+  label: string
+  window: Window
+}
+const BONE: Preset = { key: 'bone', label: 'Bone', window: { center: 500, width: 3000 } }
+const HEAD: Preset[] = [
   { key: 'brain', label: 'Brain', window: { center: 40, width: 80 } },
   { key: 'subdural', label: 'Subdural', window: { center: 75, width: 215 } },
-  { key: 'bone', label: 'Bone', window: { center: 500, width: 3000 } },
+  BONE,
 ]
+const SOFT: Preset = { key: 'soft', label: 'Soft tissue', window: { center: 40, width: 400 } }
+const LUNG: Preset = { key: 'lung', label: 'Lung', window: { center: -600, width: 1500 } }
+
+/** The windows a CT is read in, from what was scanned. The first one opens. */
+export function ctWindows(about: string): Preset[] {
+  if (/\b(chest|thorax|lungs?)\b/i.test(about)) return [LUNG, SOFT, BONE]
+  if (/\b(abdomen|pelvis|spine|neck)\b/i.test(about)) return [SOFT, LUNG, BONE]
+  return HEAD
+}
+
+/** Slices read ahead on either side of the one on screen. */
+const AHEAD = 10
+/** Slices kept, so a long scan doesn't fill the browser's memory. */
+const KEEP = 240
 
 export const OUTLINE_CAUTION = "The AI outline can include small areas that aren't the finding and miss some that are: check it against the scan."
 
@@ -56,35 +79,47 @@ type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; image
 export function ScanSlices({
   study,
   overlaySeriesUid,
-  compact = false,
+  about = '',
   onSlice,
   caution = OUTLINE_CAUTION,
+  height,
 }: {
   study: ScanStudy
   /** The outline's series; leave out to show the scan alone. */
   overlaySeriesUid?: string
-  /** The card's still picture: one slice, no controls. */
-  compact?: boolean
+  /** What was scanned, in the report's words; it picks a CT's windows. */
+  about?: string
   /** What to check on the outline; see outlineCaution. */
   caution?: string
   onSlice?: (dataUrl: string, number: number, of: number, axial: boolean) => void
+  height?: string
 }) {
   const [load, setLoad] = useState<Load>({ state: 'loading' })
-  const [index, setIndex] = useState<number | undefined>()
-  const [preset, setPreset] = useState('brain')
+  const [seriesUid, setSeriesUid] = useState<string | undefined>()
+  const [index, setIndex] = useState(0)
+  /** The slice whose picture is on screen; until it matches `index` the frame says it is loading. */
+  const [drawn, setDrawn] = useState<number | undefined>()
+  const ct = study.modalities.includes('CT')
+  const presets = ctWindows(`${about} ${study.description ?? ''}`)
+  const [preset, setPreset] = useState<string | undefined>()
   const [outlineOn, setOutlineOn] = useState(true)
   const [failedSlice, setFailedSlice] = useState(false)
   const [refused, setRefused] = useState<unknown>()
   const canvas = useRef<HTMLCanvasElement>(null)
   const frames = useRef(new Map<string, Promise<Uint8Array>>())
+  const own = useRef<{ series: string; window: Window } | undefined>(undefined)
+  const move = useCallback((next: (i: number) => number) => setIndex(next), [])
   const cachedFrame = (series: Series, s: Slice) => {
     const key = `${series.seriesUid}/${s.sop}/${s.frame}`
     let found = frames.current.get(key)
-    if (!found) {
+    if (found) frames.current.delete(key)
+    else {
       found = loadFrame(study, series, s)
-      frames.current.set(key, found)
       found.catch(() => frames.current.delete(key))
     }
+    // Last used goes last, so the oldest leaves first.
+    frames.current.set(key, found)
+    if (frames.current.size > KEEP) frames.current.delete(frames.current.keys().next().value!)
     return found
   }
 
@@ -92,9 +127,9 @@ export function ScanSlices({
     let live = true
     frames.current = new Map()
     setLoad({ state: 'loading' })
-    setIndex(undefined)
+    setDrawn(undefined)
     setRefused(undefined)
-    loadScanImages(study, compact ? undefined : overlaySeriesUid)
+    loadScanImages(study, overlaySeriesUid, seriesUid)
       .then(async (images) => {
         // With the outline shown, open on the slice where it is largest; without it, in the middle.
         const open = await largestOutlineSlice(images.image, images.outline, (series, slice) => cachedFrame(series, slice))
@@ -110,13 +145,12 @@ export function ScanSlices({
     return () => {
       live = false
     }
-  }, [study, overlaySeriesUid, compact])
+  }, [study, overlaySeriesUid, seriesUid])
 
   const images = load.state === 'ready' ? load.images : undefined
-  const ct = study.modalities.includes('CT')
 
   useEffect(() => {
-    if (!images || index === undefined) return
+    if (!images) return
     const { image, outline } = images
     const slice = image.slices[index]
     if (!slice) return
@@ -126,17 +160,29 @@ export function ScanSlices({
       ([pixels, mask]) => {
         const ctx = canvas.current?.getContext('2d')
         if (!live || !canvas.current || !ctx) return
-        const window = ct ? CT_WINDOWS.find((w) => w.key === preset)!.window : (image.window ?? { center: 512, width: 1024 })
+        // A picture with no window of its own keeps the one its first slice gave, so brightness doesn't jump.
+        if (own.current?.series !== image.seriesUid) own.current = { series: image.seriesUid, window: image.window ?? fullWindow(image, pixels) }
+        const window = ct ? (presets.find((w) => w.key === preset) ?? presets[0]!).window : own.current.window
         const data = ctx.createImageData(image.columns, image.rows)
         data.data.set(paint(image, pixels, window, mask))
         ctx.putImageData(data, 0, 0)
         setFailedSlice(false)
+        setDrawn(index)
         onSlice?.(canvas.current.toDataURL('image/png'), index + 1, image.slices.length, image.axial)
+        // Read ahead, nearest first, once this one is on screen.
+        for (let by = 1; by <= AHEAD; by++) {
+          for (const n of [index + by, index - by]) {
+            const near = image.slices[n]
+            if (near) void cachedFrame(image, near).catch(() => undefined)
+          }
+        }
       },
       (e: unknown) => {
         if (!live) return
-        if (imageRefusal(e) === 'failed') setFailedSlice(true)
-        else setRefused(e)
+        if (imageRefusal(e) !== 'failed') return setRefused(e)
+        // Never another slice's picture under this one's number.
+        canvas.current?.getContext('2d')?.clearRect(0, 0, image.columns, image.rows)
+        setFailedSlice(true)
       },
     )
     return () => {
@@ -152,65 +198,69 @@ export function ScanSlices({
     return <p className="text-[13px] text-sh-text-2">Result unavailable. There are no images you can open for this scan.</p>
   }
   if (load.state === 'failed') return <p className="text-[13px] text-sh-text-2">The scan couldn't be loaded.</p>
-  if (!images || index === undefined) return <Skeleton className={compact ? 'h-[300px] w-full rounded-[16px] sm:h-[360px]' : 'h-[420px] w-full rounded-[16px]'} />
+  if (!images) return <Skeleton className={`w-full rounded-[16px] ${height ?? 'h-[min(70vh,640px)] min-h-[320px]'}`} />
 
-  const { image, outline } = images
+  const { image, outline, choices } = images
   const width = image.columns * image.spacing[1]
-  const height = image.rows * image.spacing[0]
+  const tall = image.rows * image.spacing[0]
   return (
-    <div className="flex min-w-0 flex-col gap-[10px]">
-      <div className={`relative flex items-center justify-center overflow-hidden rounded-[16px] bg-black ${compact ? 'h-[300px] sm:h-[360px]' : 'h-[60vh] min-h-[320px]'}`}>
-        <canvas
-          ref={canvas}
-          width={image.columns}
-          height={image.rows}
-          role="img"
-          aria-label={`Slice ${index + 1} of ${image.slices.length}`}
-          className="max-h-full max-w-full"
-          style={{ aspectRatio: `${width} / ${height}`, height: '100%', width: 'auto', objectFit: 'contain' }}
-        />
-        {!compact && image.axial && (
-          <>
-            <span aria-hidden="true" className="absolute left-[10px] top-1/2 text-[13px] font-semibold text-white/80">R</span>
-            <span aria-hidden="true" className="absolute right-[10px] top-1/2 text-[13px] font-semibold text-white/80">L</span>
-          </>
-        )}
-      </div>
-      {failedSlice && <p role="alert" className="text-[13px] text-sh-text">This slice couldn't be loaded.</p>}
-      {!compact && (
+    <Stage
+      label={`${about || study.description || 'Scan'}: slice ${index + 1} of ${image.slices.length}`}
+      count={image.slices.length}
+      index={index}
+      onIndex={move}
+      height={height}
+      overlay={
         <>
-          <label className="flex items-center gap-[10px] text-[13px] tabular-nums text-sh-text-2">
-            <span className="shrink-0">
-              Slice {index + 1} of {image.slices.length}
-            </span>
-            <input
-              type="range"
-              min={1}
-              max={image.slices.length}
-              value={index + 1}
-              onChange={(e) => setIndex(Number(e.target.value) - 1)}
-              className="min-w-0 flex-1 accent-[var(--accent)]"
-            />
-          </label>
-          <div className="flex flex-wrap items-center gap-[12px]">
-            {ct && (
-              <Segmented
-                label="Window"
-                value={preset}
-                onChange={setPreset}
-                options={CT_WINDOWS.map((w) => ({ key: w.key, label: w.label }))}
-              />
-            )}
-            {outline && (
-              <label className="flex items-center gap-[8px] text-[14px] text-sh-text">
-                <input type="checkbox" checked={outlineOn} onChange={(e) => setOutlineOn(e.target.checked)} className="size-[16px] accent-[var(--accent)]" />
-                Show the AI outline
-              </label>
-            )}
-          </div>
+          {image.axial && (
+            <>
+              <span aria-hidden="true" className="pointer-events-none absolute left-[10px] top-1/2 text-[13px] font-semibold text-white/80">R</span>
+              <span aria-hidden="true" className="pointer-events-none absolute right-[10px] top-1/2 text-[13px] font-semibold text-white/80">L</span>
+            </>
+          )}
+          {drawn !== index && !failedSlice && <span className="pointer-events-none absolute bottom-[8px] left-[10px] rounded-full bg-black/70 px-[8px] py-[2px] text-[12px] text-white">Loading slice {index + 1}…</span>}
+        </>
+      }
+      controls={
+        <>
+          {choices.length > 1 && (
+            <label className="flex min-w-0 items-center gap-[8px] text-[13px] text-sh-text-2">
+              Series
+              <select value={image.seriesUid} onChange={(e) => setSeriesUid(e.target.value)} className="h-[36px] min-w-0 max-w-[240px] rounded-[10px] border border-sh-line bg-sh-card px-[10px] text-[13px] text-sh-text">
+                {choices.map((c) => (
+                  <option key={c.uid} value={c.uid}>
+                    {c.name} ({c.count})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {ct && <Segmented label="Window" value={(presets.find((w) => w.key === preset) ?? presets[0]!).key} onChange={setPreset} options={presets.map((w) => ({ key: w.key, label: w.label }))} />}
+          {outline && (
+            <label className="flex min-h-[36px] items-center gap-[8px] text-[14px] text-sh-text">
+              <input type="checkbox" checked={outlineOn} onChange={(e) => setOutlineOn(e.target.checked)} className="size-[16px] accent-[var(--accent)]" />
+              Show the AI outline
+            </label>
+          )}
+        </>
+      }
+      note={
+        <>
+          {failedSlice && <p role="alert" className="text-[13px] text-sh-text">This slice couldn't be loaded.</p>}
           {outline && outlineOn && <p className="text-[13px] text-sh-text-2">{caution}</p>}
         </>
-      )}
-    </div>
+      }
+    >
+      <canvas
+        ref={canvas}
+        width={image.columns}
+        height={image.rows}
+        role="img"
+        aria-label={`Slice ${index + 1} of ${image.slices.length}`}
+        aria-busy={drawn !== index}
+        className="max-h-full max-w-full"
+        style={{ aspectRatio: `${width} / ${tall}`, height: '100%', width: 'auto', objectFit: 'contain' }}
+      />
+    </Stage>
   )
 }
