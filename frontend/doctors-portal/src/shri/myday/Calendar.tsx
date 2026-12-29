@@ -90,7 +90,7 @@ function ApiWeek({ className }: { className?: string }) {
   const title = monday.getMonth() === sunday.getMonth() ? `${format(monday, 'MMM d')} – ${format(sunday, 'd, yyyy')}` : `${format(monday, 'MMM d')} – ${format(sunday, 'MMM d, yyyy')}`
   return (
     <Card
-      className={cn('relative max-[360px]:-mx-[16px] max-[360px]:rounded-none lg:min-h-0 lg:flex-[3]', className)}
+      className={cn('relative max-[360px]:-mx-[16px] max-[360px]:rounded-none', className)}
       title={title}
       titleSize="sm"
       right={
@@ -168,7 +168,7 @@ const LOAD = ['free day', 'light day', 'moderate day', 'busy day']
 function ApiDay({ date, isToday, past, bookings }: { date: Date; isToday: boolean; past: boolean; bookings: AppointmentSummary[] }) {
   const level = loadOf(bookings.length)
   return (
-    <div className="sh-scrollbar -mx-[6px] mt-[14px] min-h-0 flex-1 overflow-y-auto border-t border-sh-line px-[6px] pt-[14px]">
+    <div className="-mx-[6px] mt-[14px] border-t border-sh-line px-[6px] pt-[14px]">
       <div className="flex items-center gap-[12px]">
         <span className="flex size-[52px] shrink-0 flex-col items-center justify-center rounded-[16px] bg-sh-accent text-sh-accent-ink" aria-hidden="true">
           <span className="text-[20px]/[22px] font-semibold tabular-nums">{date.getDate()}</span>
@@ -186,7 +186,8 @@ function ApiDay({ date, isToday, past, bookings }: { date: Date; isToday: boolea
         </PillTag>
         <span className="text-[12px] font-medium text-sh-text-2">{LOAD[level]}</span>
       </div>
-      {bookings.length > 0 ? (
+      {/* Today's patients are Patients Today, beside this card: not listed a second time. */}
+      {isToday ? null : bookings.length > 0 ? (
         <div className="mt-[14px]">
           <p className="mb-[4px] text-[12px] text-sh-text-3">Booked with you</p>
           <ul className="flex flex-col" aria-label={`Booked with you on ${format(date, 'EEEE MMMM d')}`}>

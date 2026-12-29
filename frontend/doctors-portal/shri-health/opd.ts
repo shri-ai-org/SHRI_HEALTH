@@ -138,6 +138,8 @@ function toRow(i: StatusBoardItem): OpdRow | null {
     clinic,
     live,
     due: clinicDate(i.startAt),
+    providerId: i.provider?.id,
+    reason: i.reasonForVisit ?? i.appointmentType?.name,
   }
 }
 
@@ -213,7 +215,7 @@ export const useBoard = create<BoardState>()((set, get) => ({
     if (!facility) return
     const date = todayIn(facility.timeZone)
     // The clinical team's list (demo step 7): the facility's whole board, so the MA rooms for every
-    // provider. My Day's own day is the provider's (useProviderDay in myday.ts).
+    // provider. A provider's home shows their own visits from it (ownVisits below).
     const res = await getStatusBoard({ facilityId: facility.id, date, view: 'staff', limit: 100 })
     tick()
     set({ items: (res.data as { items: StatusBoardItem[] }).items, loadedAt: Date.now(), facilityId: facility.id, date })
@@ -251,6 +253,14 @@ export function useOpdLive(): OpdRow[] {
     .map(toRow)
     .filter((r): r is OpdRow => r !== null)
     .sort((a, b) => RANK[a.live] - RANK[b.live] || a.due.getTime() - b.due.getTime())
+}
+
+/**
+ * The visits a user's home counts and lists (#635 0.5b: one definition for both): a provider's own,
+ * and everyone's for a user not linked to a provider (MA, RN), who works for the whole clinic.
+ */
+export function ownVisits(rows: OpdRow[], providerId: string | undefined = signedIn?.practitionerId): OpdRow[] {
+  return providerId ? rows.filter((r) => r.providerId === providerId) : rows
 }
 
 /** The encounter of a patient's visit today, for the screen's "Start consultation". */

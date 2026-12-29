@@ -56,7 +56,7 @@ function Palette({ embedded = false }: { embedded?: boolean }) {
   })
 
   const typed = q.trim() !== ''
-  const { rows, failed, retry } = usePatientSearch(q)
+  const { rows, loading, failed, retry } = usePatientSearch(q)
   // Search by history (D125): any text that isn't a name, MRN, phone or date of birth is offered
   // first, and runs only when clicked. A 403 hides the offer for the rest of this search.
   const hs = useHistorySearch()
@@ -164,6 +164,10 @@ function Palette({ embedded = false }: { embedded?: boolean }) {
             <p role="alert" className="px-[12px] pb-[8px] pt-[10px] text-[13px] text-sh-warn-fg">
               {typed ? 'The search could not be run.' : "Today's patients could not be loaded."}{' '}
               <button type="button" className="font-semibold underline max-[1023px]:min-h-[44px]" onClick={retry}>Try again</button>
+            </p>
+          ) : rows.length === 0 && loading && !offer ? (
+            <p role="status" className="px-[12px] pb-[8px] pt-[10px] text-[13px] text-sh-text-2">
+              {typed ? 'Searching…' : "Loading today's patients…"}
             </p>
           ) : rows.length === 0 && !offer ? (
             <p className="px-[12px] pb-[8px] pt-[10px] text-[13px] text-sh-text-2">
