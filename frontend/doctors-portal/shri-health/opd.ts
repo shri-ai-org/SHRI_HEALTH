@@ -181,9 +181,20 @@ export function clinicName(): string | undefined {
   return [organization, facility && facility !== organization ? facility : undefined].filter(Boolean).join(' · ') || undefined
 }
 
-/** The user's facility (GET /me, or the session where /me isn't built yet) and its time zone. */
+/** The user's facility (GET /me, or the session where /me isn't built yet) and its time zone. The two
+ *  are asked for together: over the internet each one after the other is another wait. */
 export async function userFacility(): Promise<BookableFacility | undefined> {
-  const user = await getMe()
+  const [user, listed] = await Promise.all([signedInUserRead(), listBookableFacilities({ limit: 100 })])
+  signedIn = user
+  const facilities = (listed.data as { items: BookableFacility[] }).items
+  const facility = facilities.find((f) => user.facilityIds.includes(f.id)) ?? facilities[0]
+  if (facility) setFacilityTimeZone(facility.timeZone)
+  if (facility) clinicNames = { ...clinicNames, facility: facility.name }
+  return facility
+}
+
+function signedInUserRead(): Promise<SessionUser> {
+  return getMe()
     .then((res) => {
       permissions = (res.data as Me).permissions
       clinicNames = { organization: (res.data as Me).organization?.name }
@@ -194,12 +205,6 @@ export async function userFacility(): Promise<BookableFacility | undefined> {
       clinicNames = { organization: session.organization?.name }
       return session.user
     })
-  signedIn = user
-  const facilities = ((await listBookableFacilities({ limit: 100 })).data as { items: BookableFacility[] }).items
-  const facility = facilities.find((f) => user.facilityIds.includes(f.id)) ?? facilities[0]
-  if (facility) setFacilityTimeZone(facility.timeZone)
-  if (facility) clinicNames = { ...clinicNames, facility: facility.name }
-  return facility
 }
 
 /** The clinic's time zone, read once before the first screen with SHRI_API=real (main.tsx). */
