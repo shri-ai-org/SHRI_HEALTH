@@ -62,7 +62,7 @@ schema changes, never for serving a request.
 | `shri_migrator` | migrations only, and the development and test seed (`app.db.seed`; on staging only with `SEED_ALLOW_STAGING=1`, the synthetic-only test server, #187); never production onboarding, which needs its own design | owns all three schemas |
 | `shri_maintenance` | the scheduled purges only (D23) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005), the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014), the export purge's `admin.list_expired_exports(integer)` and `admin.delete_expired_exports(uuid[])` (0053), and the demo servers' `admin.purge_demo_pre_registrations()` (0054); no table privileges |
 | `shri_public` | the public pre-registration form (D96), the only write without a sign-in | `USAGE` on `admin` and `EXECUTE` on `admin.submit_pre_registration()`; no table privileges (0009) |
-| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply`; "My records" only through `EXECUTE` on `admin.portal_clinic()` and `admin.portal_record_export(...)` (0053), no privilege on `binary_object` or `portal_record_export` |
+| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply`; "My records" only through `EXECUTE` on `admin.portal_clinic()` and `admin.portal_record_export(...)` (0053), no privilege on `binary_object` or `portal_record_export`; its own sessions only through `EXECUTE` on `admin.portal_my_sessions(uuid)` and `admin.portal_end_my_sessions()` (0057), no privilege on `portal_session` or `portal_account` |
 
 `shri_app`, `shri_integration` and `shri_fhir_reader` also have `USAGE` (never `CREATE`) on
 schema `public`, where the rule functions that every trigger calls live (migration 0003). The
@@ -551,6 +551,17 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
     - `suspended` (a merged chart) needs `status_before_suspension` (pending-setup or active)
       and `suspended_by_merge_id`. The undo restores that status.
   - **Portal sessions** mirror `app_session`.
+  - **The patient's own sessions (contract #859, migration 0057):** as `shri_portal`, for the
+    session patient's own account only (never an argument); `P0002` with no session patient.
+    `SELECT * FROM admin.portal_my_sessions(:current_session_id)` gives `id, current,
+    created_at, last_active_at, idle_expires_at, expires_at` for each live session (not
+    revoked, before both expiries), the given one first (`current`), then the most recently
+    used, at most 100; never a token, hash or Keycloak sid, and it never extends a session.
+    `SELECT * FROM admin.portal_end_my_sessions()` revokes, in one statement, every session of
+    the account not yet revoked, this one included (an idle-expired one too: the patient
+    realm's SSO idle outlives the portal's), and returns `session_id, keycloak_sid` (NULL for
+    `demo-phone`), so core ends the realm sessions and writes the one audit row; none left
+    gives no rows. shri_portal has no privilege on `portal_session` or `portal_account`.
 - **The portal's database role (D93, migration 0011):** `portal_db` sets
   `app.current_tenant_id` and `app.current_patient_id` (no user) and runs as `shri_portal`.
   - **What it sees:** the session patient's chart only. It never sees drafts,
