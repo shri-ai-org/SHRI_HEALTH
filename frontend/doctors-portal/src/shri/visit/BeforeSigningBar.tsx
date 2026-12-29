@@ -46,7 +46,7 @@ export function BeforeSigningBar({ checklist, onSign, busy = false }: { checklis
         </ul>
       )}
       <span className="ml-auto text-[12px] text-sh-text-2">
-        {canSign ? 'Ready to sign and finish.' : `Fix the ${blocking === 1 ? 'marked item' : `${blocking} marked items`} to sign and finish.`}
+        {canSign ? (items.length ? `Ready to sign and finish. ${items.length === 1 ? 'The item listed is a reminder; it' : 'The items listed are reminders; they'} won't stop signing.` : 'Ready to sign and finish.') : `Fix the ${blocking === 1 ? 'marked item' : `${blocking} marked items`} to sign and finish.`}
       </span>
       {onSign && (
         <Pill variant="primary" size="lg" icon={ShieldCheck} className="h-[44px] w-full justify-center min-[1024px]:hidden" disabled={busy || !canSign} onClick={onSign}>
