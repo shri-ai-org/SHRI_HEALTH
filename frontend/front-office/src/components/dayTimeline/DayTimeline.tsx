@@ -576,7 +576,7 @@ export function DayTimelineLegend() {
       </span>
       <span role="listitem" className="dtl-key-item">
         <span className="dtl-swatch" data-kind="tele" />
-        Teleconsult
+        Video visit
       </span>
       <span role="listitem" className="dtl-key-item">
         <span className="dtl-swatch-free">

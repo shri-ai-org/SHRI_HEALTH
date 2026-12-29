@@ -232,7 +232,7 @@ export function CheckOutFlow({ params, onClose }: FlowProps) {
         <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-[1fr_1.6fr_0.8fr]">
           <SummaryItem label="Doctor" value={provider.name} />
           <SummaryItem label="When" value={`${dayWithDate(appointment.date, today)} · ${formatTime(appointment.slot)}`} />
-          <SummaryItem label="How" value={appointment.mode} />
+          <SummaryItem label="How" value={appointment.mode === 'Teleconsult' ? 'Video visit' : appointment.mode} />
         </dl>
       </Quadrant>
 

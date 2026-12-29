@@ -42,7 +42,7 @@ export type ItemKind = ActivityKind | 'blocked' | 'free' | 'break'
 export const KIND_LABEL: Record<ItemKind, string> = {
   brief: 'Morning brief',
   opd: 'OPD',
-  tele: 'Teleconsult',
+  tele: 'Video visit',
   ward: 'Ward round',
   paper: 'Paperwork',
   discharge: 'Discharge',
@@ -277,7 +277,7 @@ export function dayModel(day: DayInput): DayModel {
   const nextFree = open[0]?.start ?? null
   const booked = bookings.length
   const summary = [
-    `${calendarDate(dateKey).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}: busy ${durationSpoken(busyMin)}, available ${durationSpoken(freeMin)}`,
+    `${calendarDate(dateKey).toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })}: busy ${durationSpoken(busyMin)}, available ${durationSpoken(freeMin)}`,
     breakMin ? `break ${durationSpoken(breakMin)}` : '',
     blockedMin ? `blocked ${durationSpoken(blockedMin)}` : '',
     booked ? `${booked} patient${booked === 1 ? '' : 's'} booked` : '',

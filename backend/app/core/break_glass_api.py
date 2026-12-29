@@ -1,6 +1,12 @@
 """POST /patients/{patientId}/break-glass (contract operation breakGlass, x-owner thulasi):
 open a chart for 4 hours with a stated reason: a restricted chart (SECURITY_MODEL §5.2, D37,
-D53), or a patient who isn't at any of the user's facilities (D138 (1)).
+D53), a patient who isn't at any of the user's facilities (D138 (1)), or the labelled records
+of an ordinary chart, for a user who isn't on the patient's care team
+(`access.sees_labelled_records`).
+
+On an ordinary chart the grant is given whether or not the chart has labelled records, so the
+answer never says whether it has any; the audit row and the privacy officer's event are the
+same as for a restricted chart.
 
 The grant is for this user and this patient only and never widens permissions: it is the row
 `access.chart_access()` looks for, so `ensure_chart_access()` lets the user in until it expires.
@@ -21,7 +27,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import events
-from app.core.access import ChartAccess, chart_access
+from app.core.access import ChartAccess, chart_access, labelled_access
 from app.core.audit import audit_detail
 from app.core.config import Settings
 from app.core.deps import CurrentUser, require, tenant_db
@@ -46,7 +52,6 @@ RETURNING granted_at, expires_at
 """)
 
 _REFUSED = {
-    ChartAccess.OPEN: "This chart is not restricted",
     ChartAccess.CARE_TEAM: "You are on this patient's care team and don't need emergency access",
     ChartAccess.BREAK_GLASS: "You already have emergency access to this chart",
 }
@@ -83,6 +88,10 @@ async def break_glass(
         raise NotFound()
     if (await db.execute(_MERGED, {"p": patient_id})).scalar_one():
         raise Conflict(code="patient-merged")
+    if access is ChartAccess.OPEN:
+        # An ordinary chart: the grant opens its labelled records, unless the user already
+        # sees them (the care team, or a current grant).
+        access = await labelled_access(db, user, patient_id)
     if access is not ChartAccess.BLOCKED:
         raise Conflict(_REFUSED[access])
     grant_id = uuid4()

@@ -71,7 +71,7 @@ export function getDoctorDay(state: AppState, providerId: string, now: number, d
       start,
       end: start + slotMinutes,
       title: patient?.name ?? 'Booked patient',
-      detail: appointment.mode === 'Teleconsult' ? 'Teleconsult' : undefined,
+      detail: appointment.mode === 'Teleconsult' ? 'Video visit' : undefined,
     })
   }
 
@@ -120,7 +120,7 @@ function doctorActivities(work: Span[], tele: boolean): DayActivity[] {
     at += 60
   }
   if (tele) {
-    add('tele', at, 45, 'Teleconsult', 'Video consultations')
+    add('tele', at, 45, 'Video visits', 'Video visits')
     at += 45
   }
   add('discharge', at, 30, 'Discharge round', 'Discharge summaries and handover')
