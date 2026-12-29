@@ -496,12 +496,14 @@ def _appointment(row: repo.AppointmentRow, people: dict[UUID, repo.PersonRef],
         follow_up=_follow_up(row, clinical))
 
 
-def summary(a: schemas.Appointment) -> schemas.AppointmentSummary:
+def summary(a: schemas.Appointment, note_signed: bool | None) -> schemas.AppointmentSummary:
+    """One row of a list. Whether the note is signed is left out for a restricted patient."""
     return schemas.AppointmentSummary(
         id=a.id, patient=a.patient, provider=a.provider, facility_id=a.facility_id,
         appointment_type=a.appointment_type, status=a.status, visit_status=a.visit_status,
         start_at=a.start_at, end_at=a.end_at, reason_for_visit=a.reason_for_visit,
-        same_day_add_on=a.same_day_add_on, overbook=a.overbook)
+        same_day_add_on=a.same_day_add_on, overbook=a.overbook,
+        note_signed=None if a.patient.restricted else note_signed)
 
 
 async def one(db: AsyncSession, user: CurrentUser, appointment_id: UUID
@@ -561,7 +563,8 @@ async def list_view(db: AsyncSession, ref: PracticeSetupReads, user: CurrentUser
         provider_id=provider_id, patient_id=patient_id, statuses=statuses,
         limit=limit + 1, offset=offset, days=days)
     chunk, next_cursor = fetched(rows, limit, offset)
-    out = [summary(a) for a in await appointments_out(db, user, chunk)]
+    out = [summary(a, r.note_signed) for a, r in zip(
+        await appointments_out(db, user, chunk), chunk, strict=True)]
     return out, next_cursor, zones.pop() if len(zones) == 1 else None
 
 
@@ -585,7 +588,8 @@ async def patient_history(db: AsyncSession, ref: PracticeSetupReads, user: Curre
         patient_id=patient_id, statuses=None, limit=limit + 1, offset=offset, days=days,
         newest_first=True)
     chunk, next_cursor = fetched(rows, limit, offset)
-    out = [summary(a) for a in await appointments_out(db, user, chunk)]
+    out = [summary(a, r.note_signed) for a, r in zip(
+        await appointments_out(db, user, chunk), chunk, strict=True)]
     return out, next_cursor, zones.pop() if len(zones) == 1 else None
 
 
