@@ -72,7 +72,7 @@ export function DoctorChoiceList({
                   ) : null}
                   {marker?.(s)}
                   {modes.includes('Teleconsult') ? (
-                    modes.length === 1 ? <Badge tone="purple" size="xs">Teleconsult only</Badge> : <ModeBadge mode="Teleconsult" />
+                    modes.length === 1 ? <Badge tone="purple" size="xs">Video visits only</Badge> : <ModeBadge mode="Teleconsult" />
                   ) : null}
                 </span>
                 <span className="mt-0.5 block text-xs text-ink-muted">
