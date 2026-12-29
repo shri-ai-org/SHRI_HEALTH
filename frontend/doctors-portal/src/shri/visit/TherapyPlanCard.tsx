@@ -47,7 +47,7 @@ export interface TherapyPlanData {
 const REAL: TherapyPlanData = { load: loadPatientPlans, create: createPlan, change: changePlan }
 
 const TONE: Record<TherapyPlanStatus, Tone> = { draft: 'pend', active: 'norm', 'on-hold': 'warn', completed: 'neu', revoked: 'neu', 'entered-in-error': 'neu' }
-const ACTION_WORD: Record<PlanAction, string> = { start: 'Start plan', hold: 'Hold', resume: 'Resume', complete: 'Complete', stop: 'Stop plan' }
+const ACTION_WORD: Record<PlanAction, string> = { start: 'Start plan', hold: 'Hold', resume: 'Resume', complete: 'Done', stop: 'Stop plan' }
 const CONSEQUENCE: Record<PlanAction, string> = {
   start: 'The plan becomes active from its first day. Its medicines are not prescribed by this; write the prescriptions as usual.',
   hold: 'The plan pauses until someone resumes it. Your reason is kept on it.',
