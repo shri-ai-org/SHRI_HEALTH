@@ -391,6 +391,39 @@ async def test_a_labelled_result_shows_to_the_care_team_and_psy_sud_eth_to_no_on
     assert await seen() == (shown, shown)                   # never SUD, ETH or PSY
 
 
+async def test_a_break_glass_grant_opens_labelled_results_but_never_psy_sud_or_eth(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    """D141 through core's rule (#793): a current grant on an ordinary chart opens its
+    labelled records as the care team would; PSY, SUD and ETH stay closed."""
+    patient, enc = await _visit(database, clinic)
+    pid = patient.id
+
+    async def lab(minutes: int) -> uuid.UUID:
+        _, (obs,) = await _lab(database, clinic, admin_engine, pid, enc.id,
+                               NOW + dt.timedelta(minutes=minutes), _hba1c("4548-4", "6.1", "H"))
+        return obs
+
+    plain = await lab(1)
+    labelled = {}
+    for n, label in enumerate(("HIV", "SEX", "SUD", "ETH", "PSY"), start=2):
+        labelled[label] = await lab(n)
+        _label(admin_engine, "observation", labelled[label], [label])
+
+    async def seen() -> set[uuid.UUID]:
+        found = await _timeline(database, clinic, pid)
+        return {i.resource_id for i in found.items if i.kind == "result"}
+
+    assert await seen() == {plain}                          # no grant, not on the care team
+    now = dt.datetime.now(dt.UTC)
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO audit.break_glass_access (id, tenant_id, patient_id, "
+                       "user_id, reason_code, granted_at, expires_at) VALUES (:i, :t, :p, :u, "
+                       "'emergency-care', :g, :e)"),
+                  {"i": uuid.uuid4(), "t": clinic["tenant"], "p": pid, "u": clinic["user"],
+                   "g": now - dt.timedelta(minutes=1), "e": now + dt.timedelta(hours=4)})
+    assert await seen() == {plain, labelled["HIV"], labelled["SEX"]}
+
+
 async def _visit_of(database: Database, clinic: dict[str, Any], patient: uuid.UUID
                    ) -> tuple[uuid.UUID, fs.Written]:
     """A second visit for an existing patient, an hour after the first."""

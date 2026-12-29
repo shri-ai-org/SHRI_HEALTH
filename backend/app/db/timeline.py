@@ -19,7 +19,8 @@ Rules for both helpers:
 - Every kind reads the one sensitivity-label list (``app.core.sensitivity``): a visit (with its
   reasons), problem, medication, allergy, lab result (or its report), vital sign or vaccine
   that carries a label shows only to a user who may see that label on this chart
-  (``labelled_records.sees_label``: the care team, and never PSY, SUD or ETH).
+  (``labelled_records.sees_label``: the care team or a break-glass grant, D141, and never PSY,
+  SUD or ETH).
 - The whole chart, across all of the clinic's facilities (D138 (2)): whether the user may open
   the patient at all is the chart check's (D138 (1), core's ``ensure_chart_access``), never a
   filter here, and no record is left out because it was made at another facility. Only the

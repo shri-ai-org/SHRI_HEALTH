@@ -318,8 +318,9 @@ chart read. Every item carries `kind`, `resource_type`, `resource_id` and `date`
 search, the care-gap list given the asker, every kind on the timeline) use
 `app.core.sensitivity`'s one list, `SENSITIVE_LABELS` (R, V, PSY, SUD, ETH, HIV, SEX, SOC, CEL;
 the AI module re-exports it). `sees_label(db, user, patient_id, label)` is the one place that
-decides who may see a record carrying one: the patient's current care team (D37), never for
-PSY, SUD or ETH (`NEVER_OPENED`), the care team included. `hidden_labels(db, user, patient_id,
+decides who may see a record carrying one, through core's `access.sees_labelled_records`
+(#793): the patient's current care team (D37) or a current break-glass grant (D141), never for
+PSY, SUD or ETH (`NEVER_OPENED`), the care team and a grant included. `hidden_labels(db, user, patient_id,
 found)` asks it once per label a read found and returns the labels to leave out. A record the
 user may not see is left out as if it weren't there; a care gap resting on one is left out
 whole.
