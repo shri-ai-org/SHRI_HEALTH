@@ -1,6 +1,6 @@
 # Day timeline
 
-This folder is the clinicians' Dashboard **Today** chart from Shri Health (doctors-portal
+This folder is the clinicians' Dashboard **Today** chart from Shri-AI Health (doctors-portal
 `src/shri/myday/DayTimeline.tsx`), ported so Care Entry draws the same chart, bar for bar.
 It is one row of coloured bars from 7 AM to 7 PM, with the hours above, a red Now line, a
 hover card, and the key with the day's busy and free time underneath.

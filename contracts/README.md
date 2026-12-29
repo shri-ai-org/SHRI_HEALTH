@@ -1,6 +1,6 @@
-# Shri Health API contract
+# Shri-AI Health API contract
 
-This folder is the **single source of truth** for every endpoint of the Shri Health API (ADR-0002). Endpoints are written here first, then built. Owner: Vimal (`/contracts/` in CODEOWNERS); each module file also has its implementing owner.
+This folder is the **single source of truth** for every endpoint of the Shri-AI Health API (ADR-0002). Endpoints are written here first, then built. Owner: Vimal (`/contracts/` in CODEOWNERS); each module file also has its implementing owner.
 
 > **Stage 3 status:** shared components only, no endpoints yet. Endpoints arrive in Stage 4, module by module.
 
