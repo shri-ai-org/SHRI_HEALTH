@@ -187,14 +187,14 @@ export function DoctorSlotCard({
                 const open = d.state === 'open'
                 const active = d.date === shownDay
                 const date = calendarDate(d.date)
-                const label = d.date === today ? 'Today' : d.date === tomorrow ? 'Tmrw' : `${WEEKDAY[date.getDay()]} ${date.getDate()}`
+                const label = d.date === today ? 'Today' : d.date === tomorrow ? 'Tomorrow' : `${WEEKDAY[date.getDay()]} ${date.getDate()}`
                 const note = open ? String(d.open) : d.state === 'full' ? 'Full' : d.state === 'leave' ? 'Leave' : 'Off'
                 return (
                   <button
                     key={d.date}
                     type="button"
                     aria-pressed={active}
-                    aria-label={`${label === 'Tmrw' ? 'Tomorrow' : label}, ${open ? `${d.open} available` : d.state === 'full' ? 'fully booked' : d.state === 'leave' ? 'on leave' : 'not working'}`}
+                    aria-label={`${label}, ${open ? `${d.open} available` : d.state === 'full' ? 'fully booked' : d.state === 'leave' ? 'on leave' : 'not working'}`}
                     onClick={() => setOwnDay(d.date)}
                     className={cn(
                       'focus-ring tap-reach inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition-colors',

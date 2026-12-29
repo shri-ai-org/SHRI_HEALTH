@@ -73,7 +73,7 @@ export function CheckInToggle({
             () => {
               const result = checkInAppointment(appointment.appointmentId)
               checkInKey.current = null
-              return [`Token ${result.tokenNumber}`, patientName].filter(Boolean).join(' · ')
+              return [`Queue no. ${result.tokenNumber}`, patientName].filter(Boolean).join(' · ')
             },
             tele ? 'Joined' : 'Checked in',
             server ? () => checkInOnServer(appointment.appointmentId, (checkInKey.current ??= newIdempotencyKey())) : undefined,

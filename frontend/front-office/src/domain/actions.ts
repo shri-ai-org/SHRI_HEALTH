@@ -614,7 +614,7 @@ export function checkInAppointment(appointmentId: string): CheckInResult {
   setState((current) => {
     const { activityLog, activitySeq } = withActivity(current, [
       { text: 'Patient added to queue', meta: `${patientName(current, appointment.patientId)} · ${providerName(current, appointment.providerId)}` },
-      { text: 'Token generated', meta: `${tokenNumber} · ${patientName(current, appointment.patientId)}` },
+      { text: 'Queue number given', meta: `${tokenNumber} · ${patientName(current, appointment.patientId)}` },
     ])
     return {
       ...current,
