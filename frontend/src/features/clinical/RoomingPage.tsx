@@ -154,7 +154,7 @@ function RoomSection({ loaded, open, onChanged }: { loaded: Loaded; open: boolea
     try {
       const res = await recordVisitStatus(appointmentId, { status: 'roomed', roomLocationId: roomId })
       if (res.status === 200) {
-        toast.show(`Roomed in ${rooms.find((r) => r.id === roomId)?.name ?? 'the room'}`)
+        toast.show(`Ready for clinician in ${rooms.find((r) => r.id === roomId)?.name ?? 'the room'}`)
         setRoomId('')
         onChanged()
       }
@@ -167,7 +167,7 @@ function RoomSection({ loaded, open, onChanged }: { loaded: Loaded; open: boolea
 
   return (
     <Panel title="Exam room" id="room-title">
-      <p className="text-ink">{current ? `Current room: ${current.name}` : encounter.locationId ? 'Roomed' : 'Not roomed yet'}</p>
+      <p className="text-ink">{current ? `Current room: ${current.name}` : encounter.locationId ? 'Ready for clinician' : 'Not roomed yet'}</p>
       {problem ? <ProblemAlert problem={problem} /> : null}
       {open && appointmentId ? (
         <form onSubmit={(e) => void room(e)} className="flex flex-wrap items-end gap-3">
@@ -186,7 +186,7 @@ function RoomSection({ loaded, open, onChanged }: { loaded: Loaded; open: boolea
             </Field>
           </div>
           <Button type="submit" loading={busy} disabled={!roomId}>
-            {encounter.locationId ? 'Move to this room' : 'Mark as roomed'}
+            {encounter.locationId ? 'Move to this room' : 'Complete rooming'}
           </Button>
         </form>
       ) : null}

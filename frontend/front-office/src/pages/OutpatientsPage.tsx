@@ -198,7 +198,7 @@ export function OutpatientsPage() {
             return (
               <>
                 <Badge tone="teal" className="px-2">
-                  Roomed
+                  Ready for clinician
                 </Badge>
                 {flowsheetButton(appointmentId)}
                 {checkOutButton(appointmentId)}
