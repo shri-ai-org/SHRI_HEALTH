@@ -94,11 +94,12 @@ function AdmissionRedirect() {
 // No auth route — no authentication or backend infrastructure is built here
 // (none exists to integrate with). The app opens straight into the shared
 // Care Entry workspace.
-/** "/": the front-desk home, or the administration screens for an administrator (only with the API,
- *  where those screens exist). */
+/** "/": the front-desk home, or the administration screens for an administrator when the app first opens
+ *  (only with the API, where those screens exist). React Router numbers its history entries; 0 is the first. */
 function HomeRoute() {
   const { state } = useSession()
-  const to = REAL_API && state.status === 'signed-in' ? homeFor(state.session.user.roles) : null
+  const firstPage = ((window.history.state as { idx?: number } | null)?.idx ?? 0) === 0
+  const to = REAL_API && state.status === 'signed-in' ? homeFor(state.session.user.roles, firstPage) : null
   return to ? <Navigate to={to} replace /> : <FrontOfficeHomePage />
 }
 

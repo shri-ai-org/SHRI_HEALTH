@@ -14,4 +14,9 @@ describe('homeFor', () => {
     expect(homeFor(['ADM', 'FD'])).toBeNull()
     expect(homeFor([])).toBeNull()
   })
+
+  it('lets an administrator open the front-desk home from the Dashboard link after the app has opened', () => {
+    expect(homeFor(['ADM'], false)).toBeNull()
+    expect(homeFor(['ADM'], true)).toBe('/admin')
+  })
 })
