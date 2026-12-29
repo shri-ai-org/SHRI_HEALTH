@@ -17,7 +17,7 @@ describe('visit states and shortcuts', () => {
   it('has one main action per state, in order', () => {
     expect(mainAction('waiting', ALL)?.label).toBe('Start consultation')
     expect(mainAction('in-consultation', ALL)?.label).toBe('Wrap up')
-    expect(mainAction('wrapping-up', ALL)?.label).toBe('Sign & finish')
+    expect(mainAction('wrapping-up', ALL)?.label).toBe('Sign and finish')
     expect(mainAction('done', ALL)?.label).toBe('Next patient')
     expect(nextState('waiting')).toBe('in-consultation')
     expect(nextState('done')).toBe('done')
@@ -69,7 +69,7 @@ describe('the visit-state bar', () => {
   it('lists what blocks Sign & finish (another clinician’s open draft, #639) and won’t sign meanwhile', async () => {
     const onAction = vi.fn(async (_action: VisitAction) => true)
     await show(onAction, ALL, undefined, { initial: 'wrapping-up', blockers: ['Dr. Rivera has an unsigned draft note on this visit.'] })
-    const sign = screen.getByRole('button', { name: 'Sign & finish' }) as HTMLButtonElement
+    const sign = screen.getByRole('button', { name: 'Sign and finish' }) as HTMLButtonElement
     expect(sign.disabled).toBe(true)
     expect(screen.getByRole('list', { name: 'Before you can sign' }).textContent).toContain('unsigned draft note')
     await act(async () => fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true }))
@@ -83,7 +83,7 @@ describe('the visit-state bar', () => {
     for (const [label, next] of [
       ['Start consultation', 'In consultation'],
       ['Wrap up', 'Wrap up'],
-      ['Sign & finish', 'Done'],
+      ['Sign and finish', 'Done'],
     ]) {
       await act(async () => fireEvent.click(screen.getByRole('button', { name: label })))
       expect(screen.getByRole('list', { name: 'Visit progress' }).querySelector('[aria-current="step"]')!.textContent).toBe(next)

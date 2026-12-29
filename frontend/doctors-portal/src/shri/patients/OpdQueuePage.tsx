@@ -202,7 +202,7 @@ export function OpdQueuePage() {
   const cols: BoardColumn<OpdRow>[] = [
     { key: 'notarrived', label: NOT_ARRIVED, tone: 'neu', rows: rows.filter((r) => r.live === 'Not arrived') },
     { key: 'waiting', label: REAL_API ? 'Waiting or roomed' : 'Waiting', tone: 'warn', capacity: waiting.length > 0 ? `longest ${formatElapsed(longest)}` : undefined, rows: waiting },
-    { key: 'video', label: 'Teleconsult', tone: 'pend', rows: rows.filter((r) => r.live === 'Teleconsult') },
+    { key: 'video', label: 'Video visit', tone: 'pend', rows: rows.filter((r) => r.live === 'Teleconsult') },
     { key: 'inroom', label: IN_ROOM, tone: 'norm', rows: rows.filter((r) => r.live === 'In room') },
     ...(REAL_API ? [] : [{ key: 'seen', label: 'Seen', tone: 'neu' as const, rows: rows.filter((r) => r.live === 'Seen') }]),
   ]
@@ -278,7 +278,7 @@ export function OpdQueuePage() {
             columns={cols}
             rowKey={key}
             asOf={<span className="text-[12px] tabular-nums text-sh-text-3">Data as of {formatTime(NOW)}</span>}
-            legend={<span className="text-[13px] text-sh-text-2">Token order is the deterministic order. Nothing here reorders a patient without a reason on the card.</span>}
+            legend={<span className="text-[13px] text-sh-text-2">Grouped by visit status, then by appointment time.</span>}
             renderCard={(r) => {
               const p = patient(r.patientId)
               return (

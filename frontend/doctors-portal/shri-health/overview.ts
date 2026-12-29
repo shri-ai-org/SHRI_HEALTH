@@ -7,6 +7,7 @@ import { ApiError } from '../../src/api/client'
 import { getPatientOverview } from '../../src/api/generated/endpoints/patients/patients'
 import type { CodeableConcept, OverviewTrend, PatientOverview } from '../../src/api/generated/model'
 import { formatDate } from './format'
+import { unitText } from './results'
 import { read } from './resource'
 
 export type OverviewRead = { denied: true } | { denied: false; overview: PatientOverview }
@@ -65,7 +66,7 @@ export function summary(items: string[] | undefined, empty: string, max = 2): st
 export function latest(t: OverviewTrend): string {
   const p = t.points.at(-1)
   if (!p) return 'No readings'
-  return `${p.value}${p.secondValue ? `/${p.secondValue}` : ''} ${p.unit}`.trim()
+  return `${p.value}${p.secondValue ? `/${p.secondValue}` : ''} ${unitText(p.unit ?? '')}`.trim()
 }
 
 /** LOINC codes where a falling value is the worse direction (eGFR); for the rest a rise is worse. */
@@ -80,5 +81,5 @@ export function worsening(t: OverviewTrend): boolean {
 
 /** The hover text: each reading with its date, newest first. */
 export function trendTitle(t: OverviewTrend): string {
-  return [...t.points].reverse().map((p) => `${formatDate(p.effectiveAt)}: ${p.value}${p.secondValue ? `/${p.secondValue}` : ''} ${p.unit}`.trim()).join('\n')
+  return [...t.points].reverse().map((p) => `${formatDate(p.effectiveAt)}: ${p.value}${p.secondValue ? `/${p.secondValue}` : ''} ${unitText(p.unit ?? '')}`.trim()).join('\n')
 }

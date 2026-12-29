@@ -92,11 +92,11 @@ export function UserMenu() {
               <span className="mr-[6px] text-[10px] text-sh-ai" aria-hidden="true">
                 ◆
               </span>
-              AI fabric
+              AI features
             </span>
-            <span className="block text-[12px] text-sh-text-3">Off hides every ◆ and unmounts the assistant bubble. Deterministic safety checks keep running.</span>
+            <span className="block text-[12px] text-sh-text-3">Off hides AI suggestions and the assistant. Safety checks still run.</span>
           </span>
-          <Toggle checked={aiOn} onChange={setAiOn} label="AI fabric enabled" />
+          <Toggle checked={aiOn} onChange={setAiOn} label="AI features on" />
         </div>
       </div>
       <div className="mt-[4px] hidden border-t border-sh-line pt-[6px] max-[360px]:block">

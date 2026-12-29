@@ -10,7 +10,7 @@ export function NotFound() {
     <div className="mx-auto w-full max-w-[640px] py-[40px]">
       <Card title="No screen at this address">
         <p className="text-[14px]/[1.5] text-sh-text-2">
-          Addresses here are screens, not endpoints. Press <kbd className="rounded-[6px] bg-sh-hover px-[6px] py-[2px] text-[12px] text-sh-text">/</kbd> to
+          This page doesn't exist or has moved. Press <kbd className="rounded-[6px] bg-sh-hover px-[6px] py-[2px] text-[12px] text-sh-text">/</kbd> to
           search for a patient.
         </p>
         <Link
