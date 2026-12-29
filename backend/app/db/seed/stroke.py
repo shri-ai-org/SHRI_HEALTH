@@ -7,28 +7,32 @@ Whitaker (n 20), Leonard Haskins (n 21) and Lorraine Harrington (n 22).
 fits its codes, medicines, results and notes, written from public sources only (NINDS, CDC,
 VA/DoD, FDA labels; D127), never AHA/ASA, and not clinical advice or a clinician's review.
 
-- **Gerald Whitaker, 73:** hypertension and high cholesterol since 2015. A small left
-  corona radiata (lacunar) infarct in March 2019, worked up from the clinic (head CT the same
-  day, brain MRI two days later) and treated with aspirin and a higher atorvastatin dose. In
-  August 2022, a hypertensive left putaminal (deep) intracerebral hemorrhage: he came to the
-  clinic with sudden right-sided weakness, slurred speech and a blood pressure of 212/118;
-  the demo doctor called 911 and ordered a head CT and CT angiography for his arrival at the
-  emergency department of the outside hospital, which did both. Aspirin stopped for good;
-  amlodipine raised and lisinopril added; right-sided weakness and slurred speech after it,
-  with rehabilitation. A follow-up brain MRI in February 2024; stable since, with a cane.
+- **Gerald Whitaker, 73:** hypertension and high cholesterol since 2015. A small left corona radiata
+  (lacunar) infarct in March 2019, worked up from the clinic (head CT the same day, brain MRI two
+  days later: a 15 mm infarct in the left centrum semiovale, at the top of the corona radiata, as on
+  the MRI of his case ``gerald-mr-1``) and treated with aspirin and a higher atorvastatin dose. In
+  August 2022, a hypertensive left putaminal (deep) intracerebral hemorrhage: he came to the clinic
+  with sudden right-sided weakness, slurred speech and a blood pressure of 212/118; the demo doctor
+  called 911 and ordered a head CT and CT angiography for his arrival at the emergency department of
+  the outside hospital, which did both. Aspirin stopped for good; amlodipine raised and lisinopril
+  added; right-sided weakness and slurred speech after it, with rehabilitation. A follow-up brain
+  MRI in February 2024; stable since, with a cane.
 - **Visits** go through the history's own helpers (``cohort._patient``, as demo data pack 2),
   by the demo doctor at the main office; the hospital stays are outside records, summarized in
   the post-discharge note ("Outside records reviewed"). **Imaging** is text only unless the
   private image folder's manifest has an image for the report (D131, ``seed/images.py``): the
   August 2022 head CT is the one meant to carry an illustrative slice, named by its
-  ``studyDate`` so that the March 2019 head CT never shows it. **Labs** as pack 2's, drawn
+  ``studyDate`` so that the March 2019 head CT never shows it. Gerald's 14 March 2019 brain MRI
+  and Leonard's outside brain MRI of 15 May 2023 (the hospital's, the day after his stroke)
+  are the reports of their DICOM cases (``cases.py``). **Labs** as pack 2's, drawn
   after the visit that ordered them and never quoted by that visit's note.
 
 As shri_migrator, in the demo clinic, as the demo doctor, after ``cohort``. Fixed IDs: the demo
 layer's patient and past-visit kinds (n 20, its visits 201 to 209), pack 2's order, report,
 acknowledgement and future-booking kinds (orders and reports 2001 onward for the labs and 2101
-onward for the imaging), and a fourth result organization (the outside hospital). No new kind.
-A patient whose first past booking exists is skipped, so a second run changes nothing.
+onward for the imaging; a report added later takes the next number after all the others,
+``Scan.appended``, so none moves), and a fourth result organization (the outside hospital).
+No new kind. A patient whose first past booking exists is skipped, so a second run changes nothing.
 
 **Today** (Vimal's list on #85, 29 Dec): each has a follow-up visit with the demo doctor on the
 demo day (``TODAY``; ``demo.TODAYS_VISITS`` books it, Lorraine first, and ``load_demo`` registers
@@ -161,6 +165,9 @@ class Scan:
     findings: tuple[str, ...]
     impression: str
     performer: uuid.UUID = RADIOLOGY
+    #: Added after the first reports were numbered: it takes the next report number after
+    #: every patient's original scans (``scan_ids``), so no earlier report's ID moves.
+    appended: bool = False
 
     def performed(self) -> dt.datetime:
         return dt.datetime.combine(self.done[0], self.done[1], tzinfo=CLINIC_ZONE)
@@ -222,7 +229,7 @@ def patients(anchor: dt.date | None = None) -> tuple[StrokePatient, ...]:
               "Hand nearly back to normal; face symmetric when smiling. Started aspirin 81 mg "
               "on 12 March after the CT showed no bleeding.",
               "Blood pressure 146/88. Grip equal; no facial weakness. Head CT 12 March: no "
-              "bleeding. Brain MRI 14 March: a 9 mm acute infarct in the left corona radiata. "
+              "bleeding. Brain MRI 14 March: a 15 mm acute infarct in the left corona radiata. "
               "LDL 122 mg/dL, HbA1c 5.6% (12 March).",
               "Small-vessel (lacunar) infarct, left corona radiata, recovered. Hypertension. "
               "High cholesterol.",
@@ -372,8 +379,9 @@ def patients(anchor: dt.date | None = None) -> tuple[StrokePatient, ...]:
              "Suspected small stroke: right face and hand weakness",
              ("Technique: brain MRI without contrast, with diffusion-weighted and "
               "susceptibility-weighted images.",
-              "Findings: a 9 mm focus of restricted diffusion in the left corona radiata. No "
-              "hemorrhage. Scattered periventricular white-matter signal change."),
+              "Findings: a 15 mm focus of restricted diffusion in the left centrum "
+              "semiovale, at the top of the corona radiata. No hemorrhage. Scattered "
+              "periventricular white-matter signal change."),
              "Acute lacunar infarct, left corona radiata. Mild small-vessel disease."),
         Scan(3, CT_HEAD, (D(2022, 8, 9), T(10, 40)), dt.timedelta(minutes=25),
              "Sudden right-sided weakness and slurred speech, blood pressure 212/118",
@@ -407,8 +415,10 @@ def patients(anchor: dt.date | None = None) -> tuple[StrokePatient, ...]:
 
 def _leonard(a: dt.date) -> StrokePatient:
     """21 Leonard Haskins, 80: atrial fibrillation on warfarin; a right MCA embolic stroke in
-    May 2023 at an INR of 1.6 (missed doses); a traumatic left subdural hemorrhage after a
-    fall in February 2025 at a high INR; warfarin stopped and apixaban started 9 weeks later."""
+    May 2023 at an INR of 1.6 (missed doses), with the hospital's brain MRI of 15 May on his
+    chart (about 28 mL of the right MCA territory; case ``leonard-mr-1``); a traumatic left
+    subdural hemorrhage after a fall in February 2025 at a high INR; warfarin stopped and
+    apixaban started 9 weeks later."""
     visits = (
         Visit(D(2022, 11, 15), "Atrial fibrillation and warfarin check",
               "No palpitations or bleeding. Takes warfarin 5 mg every evening; misses a dose "
@@ -570,6 +580,18 @@ def _leonard(a: dt.date) -> StrokePatient:
                            "per the FDA label's criteria.")),
         booking=(49, "Atrial fibrillation and stroke follow-up"))
     scans = (
+        # The hospital's brain MRI the day after his stroke (Vimal's case leonard-mr-1, #85,
+        # 29 Dec), an outside report filed on his chart; appended to keep the report IDs. It is
+        # filed under his visit before the stroke, the last before the study, as every scan here
+        # is filed under a visit on or before its day.
+        Scan(0, MR_BRAIN, (D(2023, 5, 15), T(9, 0)), dt.timedelta(hours=3),
+             "Sudden left arm weakness and left-sided neglect: right MCA stroke after "
+             "thrombectomy",
+             ("Technique: brain MRI without contrast, with diffusion-weighted images.",
+              "Findings: Restricted diffusion in the right middle cerebral artery territory: "
+              "the frontal lobe, the insula and the basal ganglia, about 28 mL. The left "
+              "hemisphere is normal."),
+             "Acute right middle cerebral artery infarct.", HOSPITAL, appended=True),
         Scan(5, CT_HEAD, (D(2025, 2, 3), T(11, 20)), dt.timedelta(minutes=30),
              "Headache 3 days after a fall, on warfarin",
              ("Technique: axial images of the head without contrast.",
@@ -788,9 +810,13 @@ def lab_ids(anchor: dt.date | None = None) -> list[tuple[int, StrokePatient, Lab
 
 
 def scan_ids() -> list[tuple[int, StrokePatient, Scan]]:
-    """Each imaging report's number k, after the labs' range."""
-    return [(k, p, s) for k, (p, s) in enumerate(
-        ((p, s) for p in patients() for s in p.scans), start=SCAN_FIRST)]
+    """Each imaging report's number k, after the labs' range: every patient's original scans
+    in order (2101 to 2111), then the appended ones (``Scan.appended``: Leonard's outside brain
+    MRI, 2112), so adding one never renumbers an existing report."""
+    ps = patients()
+    ordered = [(p, s) for p in ps for s in p.scans if not s.appended]
+    ordered += [(p, s) for p in ps for s in p.scans if s.appended]
+    return [(k, p, s) for k, (p, s) in enumerate(ordered, start=SCAN_FIRST)]
 
 
 def has_report_for(image: SeedImage) -> bool:

@@ -23,7 +23,7 @@ export function AppLayout() {
 
   // `${pageTitle} · SHRI HEALTH` (§8.4).
   useEffect(() => {
-    document.title = `${pageTitleFor(pathname)} · SHRI HEALTH`
+    document.title = `${pageTitleFor(pathname)} · SHRI-AI HEALTH`
   }, [pathname])
 
   // The app bar wraps onto two rows below 1280px; menus that pin themselves

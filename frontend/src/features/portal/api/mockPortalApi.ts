@@ -206,7 +206,7 @@ function seed() {
     { id: uid(1405), folder: 'trash', subject: 'Office Visit', from: nurses, to: me, sentAt: facilityInstant(-70, 8, 30), read: true, body: 'Walk-in flu shots are available weekdays 8 AM to 4 PM.' },
   ]
 
-  const practice = { name: 'Shri Health Springfield Clinic', address: '200 Example Ave, Suite 300, Springfield, IL 62701' }
+  const practice = { name: 'Shri-AI Health Springfield Clinic', address: '200 Example Ave, Suite 300, Springfield, IL 62701' }
   const bills: Bill[] = [
     {
       id: uid(1501), practice, visitReason: 'Annual Physical', provider: ref(drH), serviceDate: dateOffset(-34),
@@ -233,7 +233,7 @@ function seed() {
       ],
     },
     {
-      id: uid(1503), practice: { name: 'Shri Health Chatham Clinic', address: '15 Sample Rd, Chatham, IL 62629' }, visitReason: 'Medical Problem Followup Visit', provider: ref(npR), serviceDate: dateOffset(-220),
+      id: uid(1503), practice: { name: 'Shri-AI Health Chatham Clinic', address: '15 Sample Rd, Chatham, IL 62629' }, visitReason: 'Medical Problem Followup Visit', provider: ref(npR), serviceDate: dateOffset(-220),
       charges: usd('180.00'), insurancePaid: usd('132.00'), patientPaid: usd('25.00'), amountDue: usd('0.00'),
       lines: [{ date: dateOffset(-220), description: 'Office visit, established patient (99213)', quantity: 1, unitPrice: usd('180.00'), total: usd('180.00') }],
       adjustments: [

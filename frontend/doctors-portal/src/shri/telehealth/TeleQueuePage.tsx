@@ -68,7 +68,7 @@ function AlertsPrompt() {
   return (
     <div className="flex flex-wrap items-center gap-[12px] rounded-[18px] bg-sh-card px-[16px] py-[12px]" data-alerts-prompt="">
       <Icon icon={BellRing} size={18} className="text-sh-text-2" />
-      <p className="min-w-[220px] flex-1 text-[14px] text-sh-text-2">Turn on alerts on this computer, so you are told when a patient is waiting in a video call, even when Shri Health is behind other windows.</p>
+      <p className="min-w-[220px] flex-1 text-[14px] text-sh-text-2">Turn on alerts on this computer, so you are told when a patient is waiting in a video call, even when Shri-AI Health is behind other windows.</p>
       <Pill variant="control" size="lg" icon={BellRing} onClick={() => void askForAlerts().then(() => setAsked(true))}>
         Turn on alerts
       </Pill>

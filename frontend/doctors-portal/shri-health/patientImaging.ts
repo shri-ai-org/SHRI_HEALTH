@@ -106,6 +106,23 @@ export async function loadPatientScans(patientId: string): Promise<PatientScan[]
   }
 }
 
+/** Scans asked for before the panel is on screen, for the panel's first read; dropped after half a minute. */
+const early = new Map<string, { at: number; scans: Promise<PatientScan[]> }>()
+const EARLY_MS = 30_000
+
+/** Start a chart's scans, so the panel doesn't ask only once the rest of the page is there. */
+export function warmPatientScans(patientId: string): void {
+  if (Date.now() - (early.get(patientId)?.at ?? 0) < EARLY_MS) return
+  const scans = loadPatientScans(patientId)
+  scans.catch(() => undefined) // the panel that takes it shows the failure
+  early.set(patientId, { at: Date.now(), scans })
+}
+
+function firstScans(patientId: string): Promise<PatientScan[]> {
+  const started = early.get(patientId)
+  return started && Date.now() - started.at < EARLY_MS ? started.scans : loadPatientScans(patientId)
+}
+
 export type PatientScansRead = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; scans: PatientScan[] }
 
 const POLL_MS = 15_000
@@ -125,7 +142,7 @@ export function usePatientScans(patientId: string): { read: PatientScansRead; re
   useEffect(() => {
     let live = true
     setRead({ state: 'loading' })
-    loadPatientScans(patientId).then(
+    firstScans(patientId).then(
       (scans) => live && setRead({ state: 'ready', scans }),
       () => live && setRead({ state: 'failed' }),
     )

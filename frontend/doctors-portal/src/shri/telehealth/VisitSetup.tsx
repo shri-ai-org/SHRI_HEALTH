@@ -36,7 +36,7 @@ export function VisitSetup({ firstName, consent, onStart }: { firstName: string;
     <Card className="p-[24px]">
       <h2 className="text-[20px] font-semibold">Video visit with {firstName}</h2>
       <p className="mt-[6px] max-w-[640px] text-[14px] text-sh-text-2">
-        The call opens here, inside Shri Health, in a private room for this visit. {firstName} is told to connect from the patient portal.
+        The call opens here, inside Shri-AI Health, in a private room for this visit. {firstName} is told to connect from the patient portal.
       </p>
 
       <div className="mt-[18px] rounded-[14px] bg-sh-inner px-[16px] py-[12px]">

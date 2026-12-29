@@ -18,8 +18,8 @@ from app.db.seed import demo, starter
 from app.db.seed.starter import sid
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
 from app.db.tests.test_seed import migrator_engine
+from app.db.tests.test_seed_bleeds import seeded
 from app.db.tests.test_seed_demo import RESET_AT
-from app.db.tests.test_seed_stroke import seeded
 
 __all__ = ["migrator_engine", "seeded"]      # fixtures, used by name
 SJ = demo.CLINIC_ZONE
