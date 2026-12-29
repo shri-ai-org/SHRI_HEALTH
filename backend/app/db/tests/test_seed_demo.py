@@ -91,7 +91,7 @@ def test_the_front_desk_sees_the_demo_day(migrator_engine: Engine,
                f"ON t.id = a.ext_appointment_type_id WHERE a.start::date = '{demo.DEMO_DAY}' "
                "ORDER BY a.start")
     # demo.doctor's eight, James Wilson's annual physical last (Vimal's list on #85, 29 Dec)
-    assert [r.code for r in day] == ["FU"] * 7 + ["ANNUAL"]
+    assert [r.code for r in day] == ["FU"] * 7 + ["ANNUAL"] + ["FU"] * 9    # the #870 patients last
     first = dt.datetime.combine(demo.DEMO_DAY, demo.DAY_OPENS, SJ)
     assert day[0].start == first                  # 06:12 + 10 minutes, up to the next :05
     assert len(rows("SELECT 1 FROM clinical.coverage WHERE status = 'active'")) >= 4
@@ -764,10 +764,13 @@ def test_no_background_patient_has_a_shown_persons_surname(
         "Foster", "Ortiz", "Hughes", "Wallace", "Russell", "Coleman", "Simmons"} | {
         "Miller", "Thompson", "Wilson", "Davis", "Nguyen", "Gonzalez", "Carter", "Brooks",
         "Ramirez", "Chen", "Johnson"} | {
-        "Whitaker", "Haskins", "Harrington"} == names.RESERVED_SURNAMES
-    from app.db.seed import cohort, stroke
+        "Whitaker", "Haskins", "Harrington"} | {
+        "Delaney", "Ashworth", "Lindqvist", "Kowalski", "Adeyemi", "Marchetti", "Hadley",
+        "Barrett", "Ferrante"} == names.RESERVED_SURNAMES
+    from app.db.seed import bleeds, cohort, stroke
 
-    named = {p.family for p in (*demo.PATIENTS, *cohort.PATIENTS, *stroke.PATIENTS)} | {
+    named = {p.family for p in (*demo.PATIENTS, *cohort.PATIENTS, *stroke.PATIENTS,
+                                *bleeds.PATIENTS)} | {
         family for _, family, *_ in starter.PROVIDERS} | {
         name.split()[-1] for _, _, _, name, _, _ in demo.DEMO_USERS}
     assert named <= names.RESERVED_SURNAMES
