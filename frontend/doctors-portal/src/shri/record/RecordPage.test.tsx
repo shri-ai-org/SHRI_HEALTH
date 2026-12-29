@@ -48,11 +48,10 @@ describe('Record Overview layout (the mock)', () => {
     expect(titles).toEqual(['Report viewer', 'Vitals', 'Test results', 'At a glance', 'AI insights', 'Notes', 'Trend', 'Patient report'])
   })
 
-  it('lays row one out in three columns from lg, two from sm, cards stretched to the row, with one 16px gap everywhere', () => {
+  it('lays row one out as the viewer beside vitals over test results from md, with one 16px gap everywhere', () => {
     renderPage()
     const row = screen.getByRole('heading', { name: 'Report viewer' }).closest('section')!.parentElement!
-    expect(row.className).toContain('lg:grid-cols-[5fr_4fr_4fr]')
-    expect(row.className).toContain('sm:grid-cols-2')
+    expect(row.className).toContain('md:grid-cols-[5fr_8fr]')
     // Cards in a row share its height, so no row leaves a gap under a short card (Minalini, 29 Dec).
     expect(row.className).not.toContain('items-start')
     const insightsRow = screen.getByRole('heading', { name: 'AI insights' }).closest('section')!.parentElement!

@@ -67,6 +67,9 @@ describe('GlanceCard calm layout', () => {
     await screen.findByText('Penicillin')
     expect(screen.getByRole('heading', { name: 'At a glance' }).className).toContain('sr-only')
     expect(container.querySelector('dl')!.className).not.toContain('items-start')
+    // The long medicines list takes two rows; the last visit runs full width under the tiles.
+    expect(container.querySelector('[data-glance="medications"]')!.className).toContain('md:row-span-2')
+    expect(container.querySelector('[data-glance="lastVisit"]')!.className).toContain('lg:col-span-3')
     expect(container.querySelector('[data-glance="allergies"]')!.className).not.toContain('border-l')
   })
 })

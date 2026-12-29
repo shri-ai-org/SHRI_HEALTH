@@ -108,19 +108,22 @@ function HubActions({ patient: p }: { patient: Patient }) {
   )
 }
 
+/** From md the test results fill the column under vitals without setting the row's height (the viewer
+ *  does), scrolling inside, never shorter than 240 px. */
+const RESULTS_FILL = 'min-h-0 flex-1 md:h-0 md:basis-0 md:min-h-[240px]'
+
 function Hub({ patient: p }: { patient: Patient }) {
   const series = useTrendSeries(p)
   return (
     <>
-      {/* Row one: the report viewer, vitals and test results side by side, all as tall as the row so no gap is
-          left under a short card. Two columns on a tablet (vitals over results beside the viewer, results filling
-          the column), one on a phone. */}
-      <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-[5fr_4fr_4fr]">
+      {/* Row one: the report viewer beside a column of vitals over test results, results filling the rest of the
+          column, so neither side leaves a gap or an empty block (Minalini, 29 Dec). One column on a phone. */}
+      <div className="grid grid-cols-1 gap-[16px] md:grid-cols-[5fr_8fr]">
         {/* SHRI_HEALTH: with the API, the latest imaging report with its illustrative image. */}
         {REAL_API ? <ImagingOverviewCard patient={p} /> : <ReportCard patient={p} />}
-        <div className="flex min-w-0 flex-col gap-[16px] lg:contents">
+        <div className="flex min-w-0 flex-col gap-[16px]">
           <VitalsCard patient={p} />
-          {REAL_API ? <ApiResultsCard patient={p} className="flex-1" /> : <ResultsCard patient={p} className="flex-1" />}
+          {REAL_API ? <ApiResultsCard patient={p} className={RESULTS_FILL} /> : <ResultsCard patient={p} className={RESULTS_FILL} />}
         </div>
       </div>
 
