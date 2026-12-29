@@ -1,5 +1,5 @@
 /**
- * SHRI_HEALTH: "At a glance" — the row under the scans on the record overview (S-06-11) with the API (item 4
+ * SHRI_HEALTH: "At a glance" — the tiles on the record overview (S-06-11) with the API (item 4
  * of the demo plan, #85). Four tiles, each from a read the record already uses (logic/glance.ts),
  * read together under one skeleton: the active problems, the current medications, the allergies and
  * the last visit; vitals and test results have their own cards above. A row whose read fails
@@ -9,7 +9,7 @@
  */
 
 import { CalendarCheck, Pill, Stethoscope, TriangleAlert, type LucideIcon } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import type { Patient } from '@/data/kit'
@@ -41,7 +41,9 @@ const LOOK: Record<GlanceKey, { icon: LucideIcon; tone: RecordTone; fill?: strin
   lastVisit: { icon: CalendarCheck, tone: 'accent' },
 }
 
-export function GlanceCard({ patient: p }: { patient: Patient }) {
+/** The four reads together under one skeleton, with a retry per row. A restricted chart throws to the
+ *  route's sealed card. Shared by every tile group on the Overview, so the chart is read once. */
+export function useGlance(patientId: string) {
   const [glance, setGlance] = useState<Glance | null>(null)
   const [restricted, setRestricted] = useState<unknown>(null)
   const [retrying, setRetrying] = useState<Partial<Record<GlanceKey, boolean>>>({})
@@ -49,33 +51,52 @@ export function GlanceCard({ patient: p }: { patient: Patient }) {
   useEffect(() => {
     let live = true
     setGlance(null)
-    loadGlance(p.id).then(
+    loadGlance(patientId).then(
       (g) => live && setGlance(g),
       (e: unknown) => live && setRestricted(e),
     )
     return () => {
       live = false
     }
-  }, [p.id])
+  }, [patientId])
 
   // A restricted chart: the route's sealed card, never part of the chart.
   if (restricted) throw restricted
 
   function retry(key: GlanceKey) {
     setRetrying((r) => ({ ...r, [key]: true }))
-    loadRow(key, p.id).then(
+    loadRow(key, patientId).then(
       (data) => setGlance((g) => g && { ...g, [key]: { status: 'ok', data } }),
       (e: unknown) => (isRestricted(e) ? setRestricted(e) : setGlance((g) => g && { ...g, [key]: { status: 'error' } })),
     ).finally(() => setRetrying((r) => ({ ...r, [key]: false })))
   }
 
+  return { glance, retrying, retry }
+}
+
+export type GlanceState = ReturnType<typeof useGlance>
+
+/** All four tiles in one row, or (Overview, Minalini 29 Dec) only `keys`, from a `state` read once by the page,
+ *  so each tile can sit in its own place on the page; `className` places the group. */
+export function GlanceCard({ patient: p, keys, state, className }: { patient: Patient; keys?: GlanceKey[]; state?: GlanceState; className?: string }) {
+  return state ? <GlanceTiles patient={p} keys={keys ?? GLANCE_KEYS} state={state} className={className} /> : <OwnGlance patient={p} keys={keys} className={className} />
+}
+
+function OwnGlance({ patient: p, keys, className }: { patient: Patient; keys?: GlanceKey[]; className?: string }) {
+  const state = useGlance(p.id)
+  return <GlanceTiles patient={p} keys={keys ?? GLANCE_KEYS} state={state} className={className} />
+}
+
+function GlanceTiles({ patient: p, keys, state, className }: { patient: Patient; keys: GlanceKey[]; state: GlanceState; className?: string }) {
+  const { glance, retrying, retry } = state
+  const titleId = useId()
   return (
-    <section aria-labelledby="glance-title" aria-busy={glance === null}>
-      <h2 id="glance-title" className="sr-only">
-        At a glance
+    <section aria-labelledby={titleId} aria-busy={glance === null} className={className}>
+      <h2 id={titleId} className="sr-only">
+        {keys.length === GLANCE_KEYS.length ? 'At a glance' : keys.map((k) => TITLE[k]).join(' and ')}
       </h2>
-      <dl className="grid grid-cols-1 gap-[16px] md:grid-cols-2 xl:grid-cols-4">
-        {GLANCE_KEYS.map((key) => {
+      <dl className={keys.length === GLANCE_KEYS.length ? 'grid grid-cols-1 gap-[16px] md:grid-cols-2 xl:grid-cols-4' : 'grid h-full auto-rows-fr gap-[16px]'}>
+        {keys.map((key) => {
           // Red only for an allergy on file, never for "No known allergies" or a list nobody filled in.
           const calm = key === 'allergies' && glance?.allergies.status === 'ok' && glance.allergies.data.kind !== 'listed'
           const tone = calm ? 'accent' : LOOK[key].tone
