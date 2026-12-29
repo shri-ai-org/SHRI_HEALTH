@@ -22,7 +22,7 @@ function Shell() {
     <div className="min-h-screen bg-surface-2">
       <header className="border-b border-border bg-surface-1">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-4 py-3">
-          <span className="font-semibold text-ink">Shri Health</span>
+          <span className="font-semibold text-ink">Shri-AI Health</span>
           <nav aria-label="Main" className="flex gap-1">
             <NavLink to="/today" className={navClass}>
               Today

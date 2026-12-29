@@ -65,7 +65,7 @@ export function DesignSystemPreview() {
     <main className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-ink">Shri Health design system</h1>
+          <h1 className="text-2xl font-bold text-ink">Shri-AI Health design system</h1>
           <p className="mt-1 text-sm text-ink-muted">U.S. ambulatory edition · synthetic data only</p>
         </div>
         <Button variant="outline" onClick={toggleTheme} aria-pressed={dark}>
