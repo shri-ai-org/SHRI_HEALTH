@@ -25,13 +25,13 @@ function marksFor(status: PatientCareStatus): Mark[] {
     marks.push({ icon, tone: admitted.critical ? 'critical' : 'info', label, detail: admitted.bed })
   }
   if (outpatient) {
-    const when = outpatient.token ? `Token ${outpatient.token}` : outpatient.time ? formatTime(outpatient.time) : null
+    const when = outpatient.token ? `Queue no. ${outpatient.token}` : outpatient.time ? formatTime(outpatient.time) : null
     const teleconsult = outpatient.mode === 'Teleconsult'
     marks.push({
       icon: teleconsult ? Video : Stethoscope,
       tone: teleconsult ? 'purple' : 'teal',
       // SHRI_HEALTH: U.S. wording with the API ("OPD" is India's term for the outpatient clinic).
-      label: [teleconsult ? 'Teleconsult' : REAL_API ? 'Visit today' : 'Outpatient (OPD)', outpatient.doctor, when].filter(Boolean).join(' · '),
+      label: [teleconsult ? 'Video visit' : REAL_API ? 'Visit today' : 'Outpatient (OPD)', outpatient.doctor, when].filter(Boolean).join(' · '),
       detail: outpatient.token ?? (outpatient.time ? formatTime(outpatient.time) : REAL_API ? 'Visit' : 'OPD'),
     })
   }

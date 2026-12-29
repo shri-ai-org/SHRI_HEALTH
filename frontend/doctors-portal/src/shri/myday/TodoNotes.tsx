@@ -61,7 +61,7 @@ function LocalTodoNotes({ className }: { className?: string }) {
   }
 
   return (
-    <Card className={cn('pb-[80px]', className)} aria-labelledby="sh-todo-title">
+    <Card className={className} aria-labelledby="sh-todo-title">
       <header className="mb-[14px] flex min-h-[34px] items-center gap-[10px]">
         <h2 id="sh-todo-title" className="text-[19px]/[1.2] font-medium tracking-[-0.012em] text-sh-text">
           To-do
@@ -88,7 +88,7 @@ function LocalTodoNotes({ className }: { className?: string }) {
       {ordered.length === 0 ? (
         <p className="text-[14px] text-sh-text-2">Nothing noted for today yet. Use the mic, or + to type.</p>
       ) : (
-        <ul aria-label="To-do notes" className="sh-scrollbar -mx-[4px] flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto px-[4px]">
+        <ul aria-label="To-do notes" className="-mx-[4px] flex flex-col gap-[6px] px-[4px]">
           {ordered.map((t) => (
             <TodoRow key={t.id} body={t.body} done={t.done === true} stamp={savedAt(t.at)} onToggle={() => toggleDone(UNATTACHED, t.id)} onDelete={() => deleteNote(t)} />
           ))}
@@ -152,7 +152,7 @@ function ServerTodoNotes({ className }: { className?: string }) {
   else
     body = (
       <>
-        <ul aria-label="To-do notes" className="sh-scrollbar -mx-[4px] flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto px-[4px]">
+        <ul aria-label="To-do notes" className="-mx-[4px] flex flex-col gap-[6px] px-[4px]">
           {notes.map((n) => (
             <TodoRow
               key={n.id}

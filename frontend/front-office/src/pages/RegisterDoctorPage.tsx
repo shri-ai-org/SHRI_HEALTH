@@ -23,6 +23,7 @@ import type { ConsultationType, DoctorRole, Gender, Provider, ProviderStatus } f
 import { inputClass } from '../utils/formClasses'
 import { formatTimeRange } from '../domain/time'
 import { CURRENCY_SYMBOL, formatMoney } from '../utils/billing'
+import { consultationTypeLabel } from '../utils/consultationType'
 
 const DAYS = [
   { value: 1, label: 'Mon' },
@@ -260,7 +261,7 @@ export function RegisterDoctorPage() {
                     ))}
                   </select>
                 </Field>
-                <Field label="Speciality" required>
+                <Field label="Specialty" required>
                   <input
                     value={form.specialty}
                     onChange={(e) => update('specialty', e.target.value)}
@@ -314,7 +315,9 @@ export function RegisterDoctorPage() {
                     className={inputClass}
                   >
                     {CONSULT_TYPES.map((option) => (
-                      <option key={option}>{option}</option>
+                      <option key={option} value={option}>
+                        {consultationTypeLabel(option)}
+                      </option>
                     ))}
                   </select>
                 </Field>
@@ -432,7 +435,7 @@ export function RegisterDoctorPage() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-ink">{form.name || 'New doctor'}</p>
                     <p className="truncate text-xs text-ink-muted">
-                      {form.department || 'Department'} · {form.specialty || 'Speciality'}
+                      {form.department || 'Department'} · {form.specialty || 'Specialty'}
                     </p>
                   </div>
                 </div>

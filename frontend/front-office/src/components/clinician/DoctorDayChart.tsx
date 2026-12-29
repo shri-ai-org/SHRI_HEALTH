@@ -26,7 +26,7 @@ interface Notice {
 
 /** "Wednesday 15 October". */
 function longDate(date: string): string {
-  return calendarDate(date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
+  return calendarDate(date).toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })
 }
 
 /** The free slot a tap at `at` books: the slot under it, or — where that one

@@ -14,9 +14,18 @@ describe('follow-up slots (#635 Stage 2)', () => {
     listFollowUpSlots.mockResolvedValue({ status: 200, data: { targetDate: '2027-01-04', timeZone: 'America/Los_Angeles', providerId: 'pr', facilityId: 'f',
       items: [slot('2027-01-04T16:00:00Z', true), slot('2027-01-04T17:30:00Z'), slot('2027-01-05T22:15:00Z')] } })
     const c = await followUpChoice('e1', INTERVALS[1]!)
-    expect(listFollowUpSlots).toHaveBeenCalledWith('e1', { intervalValue: 2, intervalUnit: 'week', limit: 3 })
+    expect(listFollowUpSlots).toHaveBeenCalledWith('e1', { intervalValue: 2, intervalUnit: 'week', limit: 100 })
     expect(c.picked?.startAt).toBe('2027-01-04T17:30:00Z')
     expect(c.slots).toHaveLength(3)
+  })
+
+  it('offers daytime first when the schedule is open round the clock, and the night when that is all there is', async () => {
+    const answer = (items: unknown[]) => ({ status: 200, data: { targetDate: 'd', timeZone: 'America/Los_Angeles', providerId: 'pr', facilityId: 'f', items } })
+    const night = [slot('2027-01-28T08:00:00Z'), slot('2027-01-28T08:20:00Z')] // midnight and 12:20 AM
+    listFollowUpSlots.mockResolvedValueOnce(answer([...night, slot('2027-01-28T15:59:00Z'), slot('2027-01-28T16:00:00Z'), slot('2027-01-29T02:00:00Z')]))
+    expect((await followUpChoice('e1', INTERVALS[2]!)).slots.map((s) => s.startAt)).toEqual(['2027-01-28T16:00:00Z'])
+    listFollowUpSlots.mockResolvedValueOnce(answer(night))
+    expect((await followUpChoice('e1', INTERVALS[2]!)).picked?.startAt).toBe('2027-01-28T08:00:00Z')
   })
 
   it('has no pick when every slot is an overbook', async () => {

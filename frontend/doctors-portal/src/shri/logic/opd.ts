@@ -40,6 +40,9 @@ export interface OpdRow extends PatientListRow {
   live: LiveStatus
   /** When they are due: the clinic booking, or the call's time. */
   due: Date
+  /** With the API: whose visit it is, and why the patient comes (absent on a restricted chart, D60). */
+  providerId?: string
+  reason?: string
 }
 
 const FOLLOW_UP: RowMark = { label: 'Follow-up', icon: 'History', tone: 'neutral', iconOnly: true }
