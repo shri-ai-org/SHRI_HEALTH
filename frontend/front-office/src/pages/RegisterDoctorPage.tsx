@@ -23,6 +23,7 @@ import type { ConsultationType, DoctorRole, Gender, Provider, ProviderStatus } f
 import { inputClass } from '../utils/formClasses'
 import { formatTimeRange } from '../domain/time'
 import { CURRENCY_SYMBOL, formatMoney } from '../utils/billing'
+import { consultationTypeLabel } from '../utils/consultationType'
 
 const DAYS = [
   { value: 1, label: 'Mon' },
@@ -314,7 +315,9 @@ export function RegisterDoctorPage() {
                     className={inputClass}
                   >
                     {CONSULT_TYPES.map((option) => (
-                      <option key={option}>{option}</option>
+                      <option key={option} value={option}>
+                        {consultationTypeLabel(option)}
+                      </option>
                     ))}
                   </select>
                 </Field>

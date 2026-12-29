@@ -313,7 +313,7 @@ export async function bookOnServer(input: BookOnServerInput, key: string = newId
   const startAt = startAtBySlot.get(`${input.providerId}|${input.date}|${input.slot}`)
   if (!startAt) throw new Error('That time is no longer offered — choose another time.')
   const type = (input.appointmentTypeId ? bookableTypes.find((t) => t.id === input.appointmentTypeId) : undefined) ?? typeFor(input.mode)
-  if (!type) throw new Error(`No appointment type allows ${input.mode === 'Teleconsult' ? 'a teleconsult' : 'an in-person visit'}.`)
+  if (!type) throw new Error(`No appointment type allows ${input.mode === 'Teleconsult' ? 'a video visit' : 'an in-person visit'}.`)
   const res = await apiBookAppointment(
     {
       patientId: input.patientId,
