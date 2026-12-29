@@ -14,6 +14,7 @@ import type { Patient } from '@/data/kit'
 import { useClinical } from '../../../shri-health/clinical'
 import { isTemplateLayout, radiologyReportOn, smartHpOn, templateNotesOn, type NoteLayoutSection } from '../../../shri-health/noteTemplates'
 import { NoteEditor } from '../notes/NoteAuthoring'
+import { inLiveCall } from '../telehealth/liveCall'
 import { NoteTemplatePicker } from './NoteTemplatePicker'
 import { RadiologyReportCard } from './RadiologyReportCard'
 
@@ -91,7 +92,7 @@ export function VisitNote({ encounter, patient, onePage, locked }: { encounter: 
       scribeModel="scribe v5.1.2"
       locked={locked}
       noteTop={picker}
-      onSigned={() => navigate('/')}
+      onSigned={() => { if (!inLiveCall()) navigate('/') }}
       showCoding={!onePage}
       frame={({ chips, actions, actionBar, body }) => (
         <section aria-label="Visit note" className="flex min-w-0 flex-col gap-[16px]">
