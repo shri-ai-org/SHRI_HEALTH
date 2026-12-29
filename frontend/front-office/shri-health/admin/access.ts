@@ -41,6 +41,12 @@ export function permissionsFor(userId: string): Promise<ReadonlySet<string>> {
   return mePermissions
 }
 
+/** Where "/" opens for a user: the administration screens for an administrator who isn't also front desk,
+ *  otherwise the front-desk home (null). Live test 28 Dec: admins landed on the check-in list. */
+export function homeFor(roles: readonly string[]): '/admin' | null {
+  return roles.includes('ADM') && !roles.includes('FD') ? '/admin' : null
+}
+
 /** The sections a set of permissions opens, in menu order. */
 export function sectionsFor(permissions: ReadonlySet<string>): AdminSection[] {
   return ADMIN_SECTIONS.filter((s) =>
