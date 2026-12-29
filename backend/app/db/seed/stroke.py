@@ -29,13 +29,20 @@ layer's patient and past-visit kinds (n 20, its visits 201 to 209), pack 2's ord
 acknowledgement and future-booking kinds (orders and reports 2001 onward for the labs and 2101
 onward for the imaging), and a fourth result organization (the outside hospital). No new kind.
 A patient whose first past booking exists is skipped, so a second run changes nothing.
+
+**Today** (Vimal's list on #85, 29 Dec): each has a follow-up visit with the demo doctor on the
+demo day (``TODAY``; ``demo.TODAYS_VISITS`` books it, Lorraine first, and ``load_demo`` registers
+these patients first through ``_register``), and each chart has a "no known allergies"
+statement (``NO_KNOWN_ALLERGY``), written once. Gerald's visit is a separate booking from his
+overnight stay (``stroke_stay``), which keeps no appointment and is still found as his only visit
+without one; the stay blocks no schedule time, so the booking clashes with nothing.
 """
 from __future__ import annotations
 
 import asyncio
 import datetime as dt
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from sqlalchemy import Engine, text
@@ -760,7 +767,18 @@ def _lorraine(a: dt.date) -> StrokePatient:
     return StrokePatient(chart, scans)
 
 
-PATIENTS = tuple(p.chart.person for p in patients())
+#: Their follow-up visits with the demo doctor today (Vimal's list on #85, 29 Dec;
+#: ``demo.TODAYS_VISITS`` books them, Lorraine first): (visit type, provider index, reason).
+TODAY = {22: ("FU", 3, "Blood pressure, mood and brain hemorrhage follow-up"),
+         20: ("FU", 3, "Stroke and blood pressure follow-up"),
+         21: ("FU", 3, "Atrial fibrillation and stroke follow-up")}
+PATIENTS = tuple(replace(p.chart.person, visit=(dt.time(9, 0), *TODAY[p.chart.person.n][:2]),
+                         reason=TODAY[p.chart.person.n][2]) for p in patients())
+#: SNOMED CT 716186003, the contract's "no known allergies" statement (``AllergyCreate.code``),
+#: exactly as rooming records it (RoomingPage's ``NO_KNOWN_ALLERGY``): none of the three has a
+#: known allergy, so the chart says so rather than "not recorded".
+NO_KNOWN_ALLERGY = fs.Coded(system=systems.SNOMED, code="716186003", display="No known allergy",
+                            text="No known allergies")
 
 
 def lab_ids(anchor: dt.date | None = None) -> list[tuple[int, StrokePatient, Lab]]:
@@ -880,6 +898,24 @@ async def _scans(store: fs.SqlFhirStore, db: AsyncSession, files: SeedFiles | No
     return written
 
 
+async def _no_known_allergies(store: fs.SqlFhirStore, db: AsyncSession, anchor: dt.date) -> int:
+    """Each patient's "no known allergies" statement, active and confirmed, recorded at the last
+    past visit (as rooming records it); skipped for a patient with any allergy entry already,
+    or whose last visit isn't written yet, so a second run writes nothing."""
+    written = 0
+    for p in patients(anchor):
+        n = p.chart.person.n
+        encounter = await _encounter(db, n, len(p.chart.visits) - 1)
+        if encounter is None or await _exists(
+                db, "SELECT 1 FROM clinical.allergy_intolerance WHERE patient_id = :p",
+                p=sid(PATIENT, n)):
+            continue
+        await store.create_allergy(db, fs.AllergyIn(
+            patient_id=sid(PATIENT, n), code=NO_KNOWN_ALLERGY, encounter_id=encounter))
+        written += 1
+    return written
+
+
 async def _acknowledge(db: AsyncSession, now: dt.datetime) -> int:
     """Every report reviewed by the demo doctor one business day after it was issued; once."""
     written = 0
@@ -935,6 +971,7 @@ async def load_stroke(engine: AsyncEngine, files: SeedFiles | None = None,
         written += await _labs(store, db, now, anchor)
         written += await _scans(store, db, files, listed, now, anchor)
         written += await _acknowledge(db, now)
+        written += await _no_known_allergies(store, db, anchor)
         written += await stroke_stay.load_stay(store, db, now)   # Gerald's stay (W8 flowsheet)
     return written
 
