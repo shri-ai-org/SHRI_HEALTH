@@ -11,6 +11,7 @@ import type { Allergy, OverviewInsurance, PatientSummary, Problem2 } from '../..
 import type { AmbientPhase } from '../../../shri-health/ambientDraft'
 import { conceptText } from '../../../shri-health/overview'
 import { mainAction, type VisitAction, type VisitAllowed, type VisitState } from '../../../shri-health/visitState'
+import { isNoKnownAllergy, saysNoKnownAllergies } from '../logic/glance'
 import { Chip, Pill } from '../ui/primitives'
 
 const SEX: Record<string, string> = { male: 'M', female: 'F', other: 'X', unknown: '' }
@@ -72,7 +73,8 @@ export interface PatientBarProps {
 export function PatientBar(p: PatientBarProps) {
   const age = p.patient.birthDate ? `${ageYears(p.patient.birthDate, p.now)}` : undefined
   const sex = SEX[p.patient.gender ?? 'unknown']
-  const allergies = (p.allergies ?? []).filter((a) => a.verificationStatus !== 'entered-in-error' && a.verificationStatus !== 'refuted')
+  // Red is for an allergy; "No known allergies" is plain text.
+  const allergies = (p.allergies ?? []).filter((a) => !isNoKnownAllergy(a) && a.verificationStatus !== 'entered-in-error' && a.verificationStatus !== 'refuted')
   const problems = (p.problems ?? []).filter((x) => x.verificationStatus !== 'entered-in-error' && x.clinicalStatus !== 'resolved' && x.clinicalStatus !== 'inactive')
   // In consultation the main action is Draft with AI when the user may use it (Vimal, 7884905916),
   // with Wrap up quiet beside it; otherwise the state's own action (Wrap up) is the main one.
@@ -89,7 +91,7 @@ export function PatientBar(p: PatientBarProps) {
           {p.allergies === undefined ? (
             <li className="text-sh-warn-fg">Allergies could not be loaded</li>
           ) : allergies.length === 0 ? (
-            <li>Allergies not recorded</li>
+            <li>{saysNoKnownAllergies(p.allergies) ? 'No known allergies' : 'Allergies not recorded'}</li>
           ) : (
             allergies.map((a) => (
               <li key={a.id} title={allergyTitle(a)} className="rounded-full bg-sh-crit-bg px-[8px] py-[1px] font-medium text-sh-crit-fg">

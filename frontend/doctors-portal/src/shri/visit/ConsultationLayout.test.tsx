@@ -104,6 +104,18 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     expect(document.activeElement).toBe(card)
   })
 
+  it('asks before Sign and finish, and Cancel signs nothing', async () => {
+    wrapUpVisit.mockResolvedValueOnce({ ok: true, value: { checklist: { visitState: 'wrapping-up', canSignAndFinish: true, items: [] } } })
+    await show(false)
+    fireEvent.click(screen.getByRole('button', { name: /^Wrap up/ }))
+    fireEvent.click((await screen.findAllByRole('button', { name: /Sign and finish/ }))[0]!)
+    const ask = await screen.findByRole('alertdialog', { name: 'Sign and finish this visit?' })
+    expect(within(ask).getByText(/signed and locked/)).toBeTruthy()
+    fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Sign and finish this visit?' })).toBeNull())
+    expect(signAndFinishVisit).not.toHaveBeenCalled()
+  })
+
   it('stays here after Sign and finish, with the after-visit summary and the next patient at the foot', async () => {
     wrapUpVisit.mockResolvedValueOnce({ ok: true, value: { checklist: { visitState: 'wrapping-up', canSignAndFinish: true, items: [] } } })
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
@@ -112,6 +124,10 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     const sign = await screen.findAllByRole('button', { name: /Sign and finish/ })
     expect(sign).toHaveLength(1)
     fireEvent.click(sign[0]!)
+    // It asks first (live test 28 Dec); nothing is signed until the doctor confirms.
+    const ask = await screen.findByRole('alertdialog', { name: 'Sign and finish this visit?' })
+    expect(signAndFinishVisit).not.toHaveBeenCalled()
+    fireEvent.click(within(ask).getByRole('button', { name: 'Sign and finish' }))
     const foot = await screen.findByRole('region', { name: 'Visit finished' })
     expect(signAndFinishVisit).toHaveBeenCalledTimes(1)
     expect(makeAfterVisitSummary).toHaveBeenCalledWith(E)

@@ -19,7 +19,7 @@ const PAGE = 100
 const MAX_PAGES = 5
 
 /** The flag words the record's ClinicalFlag knows (src/shri/record/bits.tsx). */
-const FLAG: Record<NonNullable<LabObservation['interpretation']>, string> = {
+export const FLAG: Record<NonNullable<LabObservation['interpretation']>, string> = {
   N: 'Normal',
   H: '↑ High',
   L: '↓ Low',
@@ -86,7 +86,7 @@ const UCUM_WORDS: Record<string, string> = { 'mm[Hg]': 'mmHg', '[lb_av]': 'lb', 
 export const unitText = (unit: string): string =>
   UCUM_WORDS[unit] ?? unit.replace(/\{([^}]*)\}/g, '$1').replace(/_m2\b/g, ' m²')
 
-function rangeText(r?: ReferenceRange): string {
+export function rangeText(r?: ReferenceRange): string {
   if (!r) return ''
   const unit = r.low?.unit || r.high?.unit
   const u = unit ? ` ${unitText(unit)}` : ''

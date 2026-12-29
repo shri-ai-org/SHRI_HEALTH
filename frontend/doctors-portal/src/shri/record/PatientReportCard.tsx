@@ -35,7 +35,7 @@ const STATUS_ICON: Record<ConditionStatus, LucideIcon> = {
   Recovered: Check,
 }
 
-const OPEN_WORD = { arrived: 'Checked in', triaged: 'Roomed', 'in-progress': 'In consultation' } as const
+const OPEN_WORD = { arrived: 'Checked in', triaged: 'Ready', 'in-progress': 'In consultation' } as const
 
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 

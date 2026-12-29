@@ -66,7 +66,8 @@ export default defineConfig({
         test: {
           name: 'doctors-portal',
           environment: 'jsdom',
-          include: ['shri-health/**/*.test.ts', 'src/shri/**/*.test.{ts,tsx}'],
+          // A pattern, not a list of files: a new test needs no change here.
+          include: ['shri-health/**/*.test.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
           css: false,
         },
       },
@@ -80,7 +81,8 @@ export default defineConfig({
           environment: 'jsdom',
           globals: true,
           setupFiles: ['../src/test/setup.ts'],
-          include: ['shri-health/**/*.test.ts', 'shri-health/checkInRights.test.tsx', 'shri-health/admin/**/*.test.tsx', 'src/pages/register/**/*.test.tsx', 'src/pages/password-help/**/*.test.tsx', 'src/components/ui/**/*.test.tsx', 'src/pages/PreRegistrationsPage.test.tsx'],
+          // A pattern, not a list of files: a new test needs no change here.
+          include: ['shri-health/**/*.test.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
           css: false,
         },
       },

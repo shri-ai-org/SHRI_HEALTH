@@ -24,6 +24,16 @@ export function read<T>(key: string, load: () => Promise<T>): T {
   throw promise
 }
 
+/** Start loading a value a screen will need, without waiting for it: the later `read` finds it on its way. */
+export function warm(key: string, load: () => Promise<unknown>): void {
+  if (cache.has(key)) return
+  try {
+    read(key, load)
+  } catch {
+    // Pending: `read` throws the promise it waits on. A failure stays in the cache for the reader to show.
+  }
+}
+
 /** Forget a loaded value (after a write changed it), so the next read loads it again. */
 export function forget(key: string): void {
   cache.delete(key)

@@ -141,7 +141,7 @@ export const STATUS_TONE: Record<NeuroCheckWorklistItem['status'], Tone> = {
 
 export const STEP_LABEL: Record<NeuroCheckWorklistItem['visitStep'], string> = {
   'checked-in': 'Checked in',
-  roomed: 'Roomed',
+  roomed: 'Ready for clinician',
   'with-provider': 'With provider',
   'under-observation': 'Under observation',
 }

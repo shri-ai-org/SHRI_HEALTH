@@ -11,7 +11,7 @@ import { appointmentsOf as mockAppointmentsOf, isActive, nextOf as mockNextOf, t
 import { useClinical } from './clinical'
 import { encounterOfToday } from './opd'
 import { clinicDate, clinicNow } from './format'
-import { read } from './resource'
+import { read, warm } from './resource'
 import { consultationPageOn, workspacePath } from './visitWorkspace'
 import { getNote, listEncounterNotes, listNoteVersions, listPatientEncounters } from '../../src/api/generated/endpoints/encounters/encounters'
 import { listAppointments } from '../../src/api/generated/endpoints/scheduling/scheduling'
@@ -57,11 +57,29 @@ const SOAP: Record<string, 'subjective' | 'objective' | 'assessment' | 'plan'> =
 }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+const NOTES_AT_ONCE = 6
+
+/** `work` over every item, at most `size` at a time; the results keep the items' order. */
+async function inParallel<T, R>(items: readonly T[], size: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = []
+  let next = 0
+  const run = async () => {
+    while (next < items.length) {
+      const i = next++
+      results[i] = await work(items[i]!)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, run))
+  return results
+}
+
 async function loadPastNotes(patientId: string): Promise<PastNote[]> {
   const encounters = await listPatientEncounters(patientId, { limit: 50 })
   const items = encounters.status === 200 ? encounters.data.items : []
-  const notes: PastNote[] = []
-  for (const enc of items) {
+  // Several visits at a time: one after another, a chart with nine visits took 14 seconds to open over
+  // the internet (dep, 29 Dec). Six is what a browser opens to one server anyway.
+  const byVisit = await inParallel(items, NOTES_AT_ONCE, async (enc) => {
+    const notes: PastNote[] = []
     const list = await listEncounterNotes(enc.id, { limit: 50 })
     const signed = list.status === 200 ? list.data.items.filter((n) => n.status === 'final' || n.status === 'amended') : []
     for (const summary of signed) {
@@ -80,14 +98,20 @@ async function loadPastNotes(patientId: string): Promise<PastNote[]> {
         ...text,
       })
     }
-  }
-  return notes.sort((a, b) => b.at.getTime() - a.at.getTime())
+    return notes
+  })
+  return byVisit.flat().sort((a, b) => b.at.getTime() - a.at.getTime())
 }
 
 /** A patient's signed notes, newest first: the API's for an API patient, the mock's otherwise. */
 export function pastNotesFor(patientId: string): PastNote[] {
   if (!UUID_RE.test(patientId)) return mockPastNotesFor(patientId)
   return read(`pastnotes:${patientId}`, () => loadPastNotes(patientId))
+}
+
+/** Start the notes of a chart that has just opened; its tabs count them, so the page waits for them. */
+export function warmPastNotes(patientId: string): void {
+  if (UUID_RE.test(patientId)) warm(`pastnotes:${patientId}`, () => loadPastNotes(patientId))
 }
 
 // ---- The patient's open visit ----------------------------------------------------------------
