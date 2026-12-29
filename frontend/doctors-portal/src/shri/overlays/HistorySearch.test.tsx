@@ -13,7 +13,7 @@ import { PatientSearchPanel } from './PatientSearch'
 // The name search finds Linda Thompson by name; a question finds nobody.
 vi.mock('../../../shri-health/search', async (actual) => ({
   ...(await actual<object>()),
-  usePatientMatches: (q: string) => (/linda|thompson/i.test(q) ? [{ id: 'p9', name: 'Linda Thompson', age: 57, sex: 'F', uhid: 'RFM-000003', scenario: '', payer: 'None yet', abha: null, abhaStatus: 'Not linked', allergies: [], bed: null, facilityCode: '' }] : []),
+  usePatientSearch: (q: string) => ({ rows: (/linda|thompson/i.test(q) ? [{ id: 'p9', name: 'Linda Thompson', age: 57, sex: 'F', uhid: 'RFM-000003', scenario: '', payer: 'None yet', abha: null, abhaStatus: 'Not linked', allergies: [], bed: null, facilityCode: '' }] : []), loading: false, failed: false, retry() {} }),
 }))
 vi.mock('../logic/spokenSearch', () => ({ useSpokenSearch: () => ({ available: false, listening: false, notice: null, stop() {}, toggle() {} }) }))
 

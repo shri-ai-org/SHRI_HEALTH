@@ -160,7 +160,7 @@ export function StepRail({ steps }: { steps: RailStep[] }) {
               section?.querySelector<HTMLElement>('input, button:not([disabled])')?.focus({ preventScroll: true })
             }}
             className={cn(
-              'focus-ring flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition-colors',
+              'focus-ring flex h-8 max-lg:h-11 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition-colors',
               step.current
                 ? 'border-primary-600/50 bg-primary-50 text-primary-text'
                 : step.done

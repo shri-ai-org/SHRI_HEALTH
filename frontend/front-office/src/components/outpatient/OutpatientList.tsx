@@ -101,7 +101,7 @@ export function OutpatientList({
               </p>
               <p className="truncate text-xs text-ink-muted">
                 {row.provider?.name ?? '—'} ·{' '}
-                {row.provider?.room ?? 'In person'}{' '}
+                {row.mode === 'Teleconsult' ? 'Video visit' : (row.provider?.room ?? 'In person')}{' '}
                 · {row.patient?.uhid}
               </p>
               </div>

@@ -42,7 +42,7 @@ describe('Patients Today rows (bugs 6 and 7)', () => {
     ['Roomed', 'DoorOpen', 'attention'],
     ['With doctor', 'DoorOpen', 'normal'],
     ['Seen', 'Check', 'neutral'],
-    ['Teleconsult', 'Video', 'neutral'],
+    ['Video visit', 'Video', 'neutral'],
     ['Admission in progress', 'Hourglass', 'attention'],
   ] as const)('shows the %s chip', (label, icon, tone) => {
     show(row({ label, icon, tone }))
@@ -69,5 +69,16 @@ describe('Patients Today rows (bugs 6 and 7)', () => {
     expect(rowStatus({ label: 'Roomed · A · B', icon: 'DoorOpen', tone: 'attention' })).toEqual({ word: 'Roomed', detail: 'A · B' })
     expect(rowStatus({ label: 'Booked', icon: 'CircleDashed', tone: 'neutral' })).toBeNull()
     expect(rowStatus(undefined)).toBeNull()
+  })
+})
+
+describe('Patients Today rows with the API', () => {
+  it('say when the visit is and why the patient comes', async () => {
+    const visit = { ...row({ label: 'Roomed · Exam 1', icon: 'DoorOpen', tone: 'attention' }), live: 'Waiting', due: new Date(2026, 11, 29, 9, 30), providerId: 'dr1', reason: 'Stroke follow-up' } as PatientListRow
+    const { container } = show(visit)
+    expect(screen.getAllByText(/9:30 AM/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Stroke follow-up').length).toBeGreaterThan(0)
+    for (const el of screen.getAllByText('Stroke follow-up')) expect(containmentProblems(el, 'Stroke follow-up')).toEqual([])
+    expect(await axeViolations(container)).toEqual([])
   })
 })

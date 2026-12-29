@@ -432,6 +432,33 @@ class RequestStatus(StrEnum):           # ServiceRequest.status
     UNKNOWN = "unknown"
 
 
+class CarePlanActivityKind(StrEnum):
+    """FHIR R4 CarePlan.activity.detail.kind, the two a therapy plan uses (D142, migration
+    0056): a medicine (``MedicationRequest``) or a course of sessions (``ServiceRequest``)."""
+    MEDICATION_REQUEST = "MedicationRequest"
+    SERVICE_REQUEST = "ServiceRequest"
+
+
+class CarePlanActivityStatus(StrEnum):
+    """FHIR R4 CarePlan.activity.detail.status (required there). A therapy plan's activities
+    are written ``not-started``; the plan's own status carries its progress (#827)."""
+    NOT_STARTED = "not-started"
+    SCHEDULED = "scheduled"
+    IN_PROGRESS = "in-progress"
+    ON_HOLD = "on-hold"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    STOPPED = "stopped"
+    UNKNOWN = "unknown"
+    ENTERED_IN_ERROR = "entered-in-error"
+
+
+class SessionRepeatUnit(StrEnum):
+    """UCUM units of time a therapy plan's sessions repeat by (FHIR Timing.repeat.periodUnit)."""
+    DAY = "d"
+    WEEK = "wk"
+
+
 class RequestIntent(StrEnum):
     PROPOSAL = "proposal"
     PLAN = "plan"

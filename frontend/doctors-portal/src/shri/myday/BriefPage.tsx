@@ -84,7 +84,7 @@ export function BriefPage() {
 
   const brief = d.blocks.find((b) => b.id === 'brief')
   const clinic = d.opd.filter((r) => r.place.label === 'OPD').length
-  const tele = d.opd.filter((r) => r.place.label === 'Teleconsult').length
+  const tele = d.opd.filter((r) => r.place.label === 'Video visit').length
   const first = critical[0]
   const summary = [
     first

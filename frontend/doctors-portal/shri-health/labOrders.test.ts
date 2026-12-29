@@ -177,7 +177,7 @@ describe('drafting', () => {
     expect(await draftOrder(input, 'k')).toEqual({ kind: 'problem', problem: { kind: 'visit-closed' } })
   })
   it("reads the visit's patient", async () => {
-    expect(await readVisit('enc1')).toEqual({ kind: 'ok', patientId: 'p1' })
+    expect(await readVisit('enc1')).toEqual({ kind: 'ok', patientId: 'p1', finished: false })
   })
 })
 

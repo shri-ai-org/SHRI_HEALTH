@@ -39,6 +39,7 @@ import { CheckInToggle } from '../components/appointment/CheckInToggle'
 import { todayKey } from '../domain/time'
 import { isServerAppointment, loadAppointments, markNoShowOnServer } from '../../shri-health/scheduling'
 import { problemMessage } from '../../shri-health/client'
+import { inpatientsOn } from '../../shri-health/indiaFeatures'
 import { useMayRoom } from '../../shri-health/rooming'
 import { strokeFlowsheetOn } from '../../shri-health/strokeFlowsheet'
 import { REAL_API } from '../../shri-health/client'
@@ -136,7 +137,7 @@ export function OutpatientsPage() {
           Stroke flowsheet
         </Button>
       ) : null
-    const admit = row.patient && !REAL_API ? (
+    const admit = row.patient && inpatientsOn() ? (
       <Button size="sm" variant="secondary" onClick={() => openFlow('admit', { uhid: row.patient!.patientId })}>
         <BedDouble className="h-3.5 w-3.5" strokeWidth={1.75} />
         Admit

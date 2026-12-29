@@ -1,6 +1,7 @@
 """POST /patients/{patientId}/break-glass against the real schema, as shri_app (D37, D53):
 the 4-hour grant, its audit row and event, the refusals, and that ensure_chart_access() opens
-the chart with it afterwards.
+the chart with it afterwards. On an ordinary chart, the grant opens its labelled records
+(sees_labelled_records()) for a user who isn't on the care team.
 
 A retry's replay needs the stored response, which core encrypts: the real OpenBao when
 OPENBAO_TRANSIT_ADDR is set (CI), otherwise a fake Transit, so the tests pass on a machine
@@ -27,7 +28,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.core.access import ensure_chart_access
+from app.core.access import ensure_chart_access, sees_labelled_records
 from app.core.config import Settings
 from app.core.crypto import FieldCrypto
 from app.core.deps import CurrentUser, current_user, require, tenant_db
@@ -60,8 +61,12 @@ def _chart_router() -> APIRouter:
     @router.get("/patients/{patientId}", operation_id="getPatient")
     async def get_patient(patientId: UUID,  # noqa: N803 (contract name)
                           user: CurrentUser = Depends(require("patients:read")),
-                          session: AsyncSession = Depends(tenant_db)) -> dict[str, Any]:
-        return {"access": (await ensure_chart_access(session, user, patientId)).value}
+                          session: AsyncSession = Depends(tenant_db),
+                          label: str = "HIV") -> dict[str, Any]:
+        access = (await ensure_chart_access(session, user, patientId)).value
+        if not await sees_labelled_records(session, user, patientId, label):
+            return {"access": access}
+        return {"access": access, "labelled": True}
 
     return router
 
@@ -164,7 +169,7 @@ def test_a_grant_opens_the_restricted_chart_for_four_hours(
         body["id"], chart["user_id"], "emergency-care", None)
     # ensure_chart_access now lets this user in, through the grant
     assert client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {
-        "access": "break-glass"}
+        "access": "break-glass", "labelled": True}
 
 
 def test_the_grant_is_audited_as_security_with_its_reason(
@@ -247,10 +252,130 @@ def test_an_invalid_body_is_422(client: TestClient, chart: dict[str, Any],
     assert _grants(admin_engine, chart["patient"]) == []
 
 
-def test_a_chart_that_is_not_restricted_is_409(client: TestClient,
-                                               chart: dict[str, Any]) -> None:
+def _care_team(admin: Engine, chart: dict[str, Any], user_id: UUID | None = None) -> None:
+    with admin.begin() as c:
+        c.execute(text(
+            "INSERT INTO admin.care_team_member (id, tenant_id, patient_id, user_id, role_code, "
+            "period_start) VALUES (:i, :t, :p, :u, 'PCP', current_date - 1)"),
+            {"i": uuid4(), "t": chart["tenant"], "p": chart["patient"],
+             "u": user_id or chart["user_id"]})
+
+
+def _purposes(admin: Engine, tenant_id: UUID) -> list[Any]:
+    with admin.connect() as c:
+        return [r.purpose_of_use for r in c.execute(text(
+            "SELECT purpose_of_use FROM audit.audit_event WHERE tenant_id = :t "
+            "AND action <> 'break-glass' ORDER BY id"), {"t": tenant_id})]
+
+
+def test_an_ordinary_chart_shows_no_labelled_records_without_a_grant(
+        client: TestClient, chart: dict[str, Any], admin_engine: Engine) -> None:  # noqa: F811
+    assert client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {"access": "open"}
+    assert _purposes(admin_engine, chart["tenant"]) == [None]
+
+
+def test_a_grant_on_an_ordinary_chart_opens_its_labelled_records(
+        client: TestClient, chart: dict[str, Any], admin_engine: Engine) -> None:  # noqa: F811
+    # Given whether or not the chart has labelled records (this one has none), so the answer
+    # never says whether it does.
+    r = client.post(_url(chart["patient"]), json={"reasonCode": "other",
+                                                   "reasonText": REASON_TEXT})
+
+    assert r.status_code == 200
+    body = r.json()
+    assert _when(body["expiresAt"]) - _when(body["grantedAt"]) == dt.timedelta(hours=4)
+    (grant,) = _grants(admin_engine, chart["patient"])
+    assert (str(grant.id), grant.user_id, grant.reason_text) == (
+        body["id"], chart["user_id"], REASON_TEXT)
+    (row,) = _audit(admin_engine, chart["tenant"])
+    assert (row.action, row.outcome, row.category, row.patient_id, row.reason) == (
+        "break-glass", "success", "security", chart["patient"], f"other: {REASON_TEXT}")
+    (event,) = _events(admin_engine, chart["tenant"])
+    assert (event.type, event.data) == (
+        "break-glass.granted", {"grantId": body["id"], "userId": str(chart["user_id"])})
+
+    # The chart itself was already open; the grant adds its labelled records, and the read
+    # through the grant is marked as emergency access.
+    assert client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {
+        "access": "open", "labelled": True}
+    assert _purposes(admin_engine, chart["tenant"]) == ["ETREAT"]
+
+
+def test_the_care_team_sees_labelled_records_and_needs_no_grant(
+        client: TestClient, chart: dict[str, Any], admin_engine: Engine) -> None:  # noqa: F811
+    _care_team(admin_engine, chart)
+
+    assert client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {
+        "access": "open", "labelled": True}
+    assert _purposes(admin_engine, chart["tenant"]) == [None]
     r = client.post(_url(chart["patient"]), json={"reasonCode": "emergency-care"})
     assert (r.status_code, r.json()["code"]) == (409, "invalid-state-transition")
+    assert _grants(admin_engine, chart["patient"]) == []
+
+
+@pytest.mark.parametrize("label", ["PSY", "SUD", "ETH"])
+def test_psychotherapy_and_part_2_records_stay_hidden_from_a_grant_and_the_care_team(
+        client: TestClient, chart: dict[str, Any], admin_engine: Engine,  # noqa: F811
+        label: str) -> None:
+    closed = f"{API_PREFIX}/patients/{chart['patient']}?label={label}"
+    assert client.post(_url(chart["patient"]),
+                       json={"reasonCode": "emergency-care"}).status_code == 200
+    assert client.get(closed).json() == {"access": "open"}
+    assert client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {
+        "access": "open", "labelled": True}  # the same grant opens HIV
+    _care_team(admin_engine, chart)
+    assert client.get(closed).json() == {"access": "open"}
+
+
+def test_someone_elses_grant_or_care_team_place_opens_nothing(
+        client: TestClient, chart: dict[str, Any], admin_engine: Engine,  # noqa: F811
+        db: Session) -> None:  # noqa: F811
+    colleague = b.practitioner(db, "Achterberg5", "Noor72")["user"].id
+    db.commit()
+    _care_team(admin_engine, chart, colleague)
+    with admin_engine.begin() as c:
+        c.execute(text(
+            "INSERT INTO audit.break_glass_access (id, tenant_id, patient_id, user_id, "
+            "reason_code, granted_at, expires_at) VALUES "
+            "(:i, :t, :p, :u, 'emergency-care', now(), now() + interval '4 hours'), "
+            "(:j, :t, :p, :me, 'emergency-care', now() - interval '5 hours', "
+            " now() - interval '1 hour')"),
+            {"i": uuid4(), "j": uuid4(), "t": chart["tenant"], "p": chart["patient"],
+             "u": colleague, "me": chart["user_id"]})
+
+    # A colleague's current grant and care-team place, and this user's expired grant
+    assert client.get(f"{API_PREFIX}/patients/{chart['patient']}").json() == {"access": "open"}
+
+
+def test_a_grant_on_one_ordinary_chart_opens_no_other(
+        client: TestClient, chart: dict[str, Any]) -> None:
+    assert client.post(_url(chart["patient"]),
+                       json={"reasonCode": "emergency-care"}).status_code == 200
+
+    assert client.get(f"{API_PREFIX}/patients/{chart['other']}").json() == {"access": "open"}
+
+
+def test_a_role_without_the_permission_gets_no_grant_on_an_ordinary_chart(
+        client: TestClient, chart: dict[str, Any], signed_in: dict[str, CurrentUser],
+        admin_engine: Engine) -> None:  # noqa: F811
+    signed_in["user"] = CurrentUser(id=chart["user_id"], organization_id=chart["tenant"],
+                                    roles=frozenset({"FD"}), facility_ids=frozenset({FACILITY}))
+
+    r = client.post(_url(chart["patient"]), json={"reasonCode": "emergency-care"})
+
+    assert (r.status_code, r.json()["code"]) == (403, "permission-denied")
+    assert _grants(admin_engine, chart["patient"]) == []
+
+
+def test_a_second_grant_on_an_ordinary_chart_is_409(
+        client: TestClient, chart: dict[str, Any], admin_engine: Engine) -> None:  # noqa: F811
+    assert client.post(_url(chart["patient"]),
+                       json={"reasonCode": "emergency-care"}).status_code == 200
+
+    r = client.post(_url(chart["patient"]), json={"reasonCode": "emergency-care"})
+
+    assert (r.status_code, r.json()["code"]) == (409, "invalid-state-transition")
+    assert len(_grants(admin_engine, chart["patient"])) == 1
 
 
 def test_a_second_grant_while_the_first_is_current_is_409(
@@ -268,11 +393,7 @@ def test_a_second_grant_while_the_first_is_current_is_409(
 def test_a_care_team_member_does_not_need_one(
         client: TestClient, chart: dict[str, Any], admin_engine: Engine) -> None:  # noqa: F811
     _restrict(admin_engine, chart["patient"])
-    with admin_engine.begin() as c:
-        c.execute(text(
-            "INSERT INTO admin.care_team_member (id, tenant_id, patient_id, user_id, role_code, "
-            "period_start) VALUES (:i, :t, :p, :u, 'PCP', current_date - 1)"),
-            {"i": uuid4(), "t": chart["tenant"], "p": chart["patient"], "u": chart["user_id"]})
+    _care_team(admin_engine, chart)
 
     r = client.post(_url(chart["patient"]), json={"reasonCode": "emergency-care"})
 

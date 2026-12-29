@@ -123,7 +123,9 @@ never ends the first. An `ambient-recording` consent may name the visit it cover
 (`ConsentIn.encounter_id`, `consent.ext_encounter_id`, a same-patient key, migration 0050; no
 other kind names one, `InvalidInput` at `encounterId`), and a recording
 (`admin.audio_recording`) is refused when its consent is a withdrawal (provision `deny`) or
-covers another visit (`shri_audio_consent_check`); a consent with no visit covers any.
+covers another visit (`shri_audio_consent_check`); a consent with no visit covers any. A
+recording, its consent and its visit always belong to one patient: the recording's same-patient
+keys to `consent` and `encounter` refuse anything else, so no migration adds a check for it.
 
 Every resource row a helper writes records `created_by_user_id` (a new row) and
 `updated_by_user_id` from `app.current_user_id`. Times the helpers set themselves (Provenance
@@ -666,6 +668,34 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   `409 duplicate-study`; `InvalidInput` naming the field) and
   `imaging_study_entered_in_error(db, id, reason, if_version=)` (NULLIFY Provenance). Neither
   reads Orthanc or the files' bytes: the imaging service does, before calling.
+- **Therapy plans (D142, #635 W10, contract #827, migration 0056):** `clinical.care_plan`, a
+  FHIR CarePlan (versioned, with its history), `intent` always `plan`: the patient, the optional
+  visit (a same-patient key), `title`, the contract's `note` as `description`, `start` and `end`
+  as `period_start` and `period_end` (dates; a start is required), `status` (`draft`, `active`,
+  `on-hold`, `completed`, `revoked`, `entered-in-error`; never `unknown`), the contract's
+  `statusReason` as `ext_status_reason` (required while on hold, revoked or entered in error),
+  and its own labels in `meta_security`. `clinical.care_plan_activity` holds its medicines and
+  sessions in `sequence` order (0 to 49, unique per plan): a medicine is `detail_kind`
+  `MedicationRequest` with `detail_product_code_*` and, as typed, `ext_dose`, `ext_route` and
+  `ext_frequency`, and the contract's `prescriptionId` as `medication_request_id`; a session is
+  `ServiceRequest` with `detail_description`, `sessionCount` as `detail_scheduled_count` and
+  `repeatEvery` as `detail_scheduled_period` with `detail_scheduled_period_unit` (`d` or `wk`
+  for the contract's `day` or `week`). A CHECK keeps each kind to its own fields.
+  `shri_care_plan_guard`: the patient, visit, intent and `created` never change; the title,
+  dates, note and author only while a draft; the status only by the contract's actions, and
+  entered-in-error is final. `shri_care_plan_activity_guard`: activities are written, changed
+  or deleted only while the plan is a draft, never move plans, and link only the plan's
+  patient's prescription (the same visit is the medications service's rule). shri_app: SELECT,
+  INSERT and UPDATE on the plan, never DELETE; on the activities also DELETE (an edit replaces
+  the list). shri_portal nothing (staff only); /fhir with 0006's restricted-chart policy. The
+  helpers are `app.db.care_plans`: `create_care_plan(db, CarePlanIn)` (a draft, CREATE
+  Provenance), `update_care_plan(db, id, title=, start=, end=, note=, activities=,
+  if_version=)` (a draft only; `activities` replaces the list; UPDATE Provenance),
+  `change_care_plan_status(db, id, status, reason, if_version=)` (activate, hold, complete,
+  revoke; UPDATE Provenance with the reason), `care_plan_entered_in_error(db, id, reason,
+  if_version=)` (NULLIFY Provenance), `care_plan_labels(db, ids)` (each plan's labels, its own
+  and its visit's, D142) and `list_care_plan_ids(db, patient_id)` (newest start first, entered
+  in error left out). Which labels a user may see is the service's call, with core's rules.
 - **Stroke CT analyses (D133, #647 W7, migration 0045, provisional number):**
   `admin.imaging_analysis`, one `bleed` or `perfusion` analysis of an imaging study (0042) and
   that study's patient (a same-patient key). The contract's `requestedAt` is `created_at` and

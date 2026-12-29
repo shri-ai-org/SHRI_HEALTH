@@ -161,6 +161,14 @@ export function RealNewOrderPage({
       </p>,
     )
   }
+  // A signed visit takes no new orders (live test, 28 Dec): no search and no Save as draft.
+  if (visit.finished)
+    return frame(
+      <Card title="Visit signed">
+        <p className="text-[13px] text-sh-text-2">This visit is signed, so no orders can be added to it.</p>
+        <Pill variant="control" size="sm" className="mt-[10px] max-[1023px]:min-h-[44px]" onClick={() => navigate(back)}>Back to orders</Pill>
+      </Card>,
+    )
   const patientId = visit.patientId
 
   const reasonError = textProblem(reason)

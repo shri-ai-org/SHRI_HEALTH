@@ -9,6 +9,7 @@ import { BrowserRouter } from 'react-router-dom'
 
 import { SessionProvider } from '../../../src/api/session'
 import { loadClinic } from '../../shri-health/opd'
+import { LiveCallGuard } from './app/LiveCallGuard'
 import ShriApp from './ShriApp'
 import './theme/index.css'
 
@@ -28,7 +29,9 @@ void ready.then(() => createRoot(root).render(
   <StrictMode>
     <SessionProvider>
       <BrowserRouter basename={import.meta.env.BASE_URL}>
-        <ShriApp />
+        <LiveCallGuard>
+          <ShriApp />
+        </LiveCallGuard>
       </BrowserRouter>
     </SessionProvider>
   </StrictMode>,

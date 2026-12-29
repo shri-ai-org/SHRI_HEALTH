@@ -41,6 +41,7 @@ import { cn } from '../lib/cn'
 import { encounterLabel, maybeEncounter } from '../../../shri-health/encounter'
 import { useProblemsFor } from '../../../shri-health/record'
 import { useFormulary } from '../../../shri-health/formulary'
+import { noDose } from '../../../shri-health/doseSafety'
 import { DURATIONS, ROUTE_FREQUENCIES, basketFor, hardStopFor, newLine, proposedBasket, type BasketLine } from '../../../shri-health/rx'
 import { useAiActive, useForcedState } from '../state/ai'
 import { devOpens } from '../state/store'
@@ -125,7 +126,9 @@ function Prescription({ enc }: { enc: Encounter }) {
   // D110 (Vimal on #271): with the API only MD and APP draft or edit a prescription; anyone else
   // sees it read-only, with no drug search, add or Remove (the server refuses their writes).
   const viewOnly = REAL_API && !mayPrescribe
-  const readOnly = locked || viewOnly
+  // A signed visit takes no new prescriptions (live test, 28 Dec): read only, labeled as signed.
+  const visitSigned = Boolean(enc.finished)
+  const readOnly = locked || viewOnly || visitSigned
 
   /** Recomputed from the rule on every render — never cached from the seed. */
   const basket = basketFor(proposedBasket(p.id), record, p.allergies)
@@ -136,6 +139,8 @@ function Prescription({ enc }: { enc: Encounter }) {
   const overridden = basket.filter((l) => l.stop && l.override)
   const outstandingStop = unresolved.length > 0
   const incomplete = basket.filter((l) => l.gaps.length > 0)
+  /** What the dose rules ask the prescriber to look at again, in the Sign question. */
+  const toCheck = basket.flatMap((l) => (l.doseWarnings ?? []).map((warning) => ({ drug: l.drug, warning })))
 
   // G2 — each renal suggestion needs a decision before Sign, while the AI is live to show it.
   // Subscribed, so deciding the last one enables Sign without an unrelated re-render.
@@ -268,8 +273,8 @@ function Prescription({ enc }: { enc: Encounter }) {
         sub={`${items}${incomplete.length > 0 ? ` · ${incomplete.length} incomplete` : ''}`}
         chips={
           <>
-            <PillTag tone={locked ? 'neu' : 'warn'} size="sm" icon={locked ? Lock : PillIcon}>
-              {locked ? 'Signed' : 'Draft'}
+            <PillTag tone={locked || visitSigned ? 'neu' : 'warn'} size="sm" icon={locked || visitSigned ? Lock : PillIcon}>
+              {locked ? 'Signed' : visitSigned ? 'Visit signed' : 'Draft'}
             </PillTag>
             {outstandingStop && (
               <PillTag tone="crit" size="sm" icon={OctagonAlert}>
@@ -356,6 +361,8 @@ function Prescription({ enc }: { enc: Encounter }) {
         }
       >
         {locked && <LockedBanner by={record.signedBy ?? (REAL_API ? 'the prescriber' : me.name)} at={record.signedAt ? formatClinicDateTime(record.signedAt) : REAL_API ? formatClinicDateTime(new Date().toISOString()) : formatTime(NOW)} reason="signed" />}
+
+        {!locked && visitSigned && <p className="text-[13px] text-sh-text-2">This visit is signed, so nothing can be added or changed here.</p>}
 
         {!locked && (showValidation || forced === 'VALIDATION') && problems.length > 0 && (
           <ValidationSummary problems={problems} onFocusFirst={() => document.getElementById(problems[0].target)?.scrollIntoView({ block: 'center' })} />
@@ -576,10 +583,19 @@ function Prescription({ enc }: { enc: Encounter }) {
             ? 'Signing is irreversible. The prescription is committed with your name and sent to the pharmacy.'
             : `Signing is irreversible. The prescription is committed with your name and ${me.identifierKind} ${me.identifier}, printed bilingually on A5, sent to the pharmacy dispensing queue, and queued to publish to ABDM.`
         }
-        confirmLabel="Sign prescription"
+        confirmLabel={toCheck.length > 0 ? 'Sign anyway' : 'Sign prescription'}
         onConfirm={doSign}
         onCancel={() => setConfirmSign(false)}
-      />
+      >
+        {toCheck.length > 0 && (
+          <div role="note" aria-label="Check the dose before signing" className="rounded-[12px] bg-sh-warn-bg px-[12px] py-[8px] text-[13px] text-sh-warn-fg">
+            <p className="font-semibold">Check the dose before signing</p>
+            <ul className="mt-[4px] flex list-disc flex-col gap-[4px] pl-[18px]">
+              {toCheck.map(({ drug, warning }) => <li key={`${drug}:${warning}`}>{drug}: {warning}</li>)}
+            </ul>
+          </div>
+        )}
+      </ConfirmDialog>
 
       <PrintPreview
         open={printOpen}
@@ -753,7 +769,7 @@ function RxLineCard({
             )
           }
         >
-          <TextInput id={`${base}:dose`} value={line.dose} disabled={locked} onChange={(e) => onEdit({ dose: e.target.value })} />
+          <TextInput id={`${base}:dose`} value={noDose(line.dose) ? '' : line.dose} placeholder="For example, 500 mg" disabled={locked} onChange={(e) => onEdit({ dose: e.target.value })} />
         </Field>}
 
         <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2">
@@ -812,6 +828,14 @@ function RxLineCard({
         <p key={g} className="mt-[12px] flex items-start gap-[8px] rounded-[12px] bg-sh-warn-bg px-[12px] py-[8px] text-[13px] font-medium text-sh-warn-fg">
           <Icon icon={CircleAlert} size={14} className="mt-[2px] shrink-0" />
           {g}
+        </p>
+      ))}
+
+      {/* The dose rules (shri-health/doseSafety.ts): said again before signing, never blocking it. */}
+      {line.doseWarnings?.map((w) => (
+        <p key={w} role="note" className="mt-[12px] flex items-start gap-[8px] rounded-[12px] bg-sh-warn-bg px-[12px] py-[8px] text-[13px] font-medium text-sh-warn-fg">
+          <Icon icon={CircleAlert} size={14} className="mt-[2px] shrink-0" />
+          <span><span className="font-semibold">Check the dose:</span> {w}</span>
         </p>
       ))}
 

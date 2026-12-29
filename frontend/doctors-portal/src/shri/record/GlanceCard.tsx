@@ -46,6 +46,10 @@ const LOOK: Record<GlanceKey, { icon: LucideIcon; tone: RecordTone; fill?: strin
   lastVisit: { icon: CalendarCheck, tone: 'accent' },
 }
 
+/** The medicines list runs long, so it takes two rows beside the short tiles, and the last visit runs full
+ *  width under them: tiles in a row share its height without large empty blocks (Minalini, 29 Dec). */
+const SPAN: Partial<Record<GlanceKey, string>> = { medications: 'md:row-span-2', lastVisit: 'md:col-span-2 lg:col-span-3' }
+
 export function GlanceCard({ patient: p }: { patient: Patient }) {
   const [glance, setGlance] = useState<Glance | null>(null)
   const [restricted, setRestricted] = useState<unknown>(null)
@@ -79,12 +83,12 @@ export function GlanceCard({ patient: p }: { patient: Patient }) {
       <h2 id="glance-title" className="sr-only">
         At a glance
       </h2>
-      <dl className="grid grid-cols-1 items-start gap-[16px] md:grid-cols-2 lg:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-[16px] md:grid-cols-2 lg:grid-cols-3">
         {GLANCE_KEYS.map((key) => (
           <div
             key={key}
             data-glance={key}
-            className={cn('min-w-0 rounded-[20px] py-[14px] pl-[20px] pr-[16px]', toneInsetBar(LOOK[key].tone), LOOK[key].fill ?? 'bg-sh-card')}
+            className={cn('min-w-0 rounded-[20px] py-[14px] pl-[20px] pr-[16px]', SPAN[key], toneInsetBar(LOOK[key].tone), LOOK[key].fill ?? 'bg-sh-card')}
           >
             <dt className="flex items-center gap-[10px] text-[15px]/[1.3] font-semibold text-sh-text">
               <IconTile icon={LOOK[key].icon} tone={key === 'allergies' ? 'crit' : LOOK[key].tone} size={32} />

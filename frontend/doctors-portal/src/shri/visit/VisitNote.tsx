@@ -14,6 +14,7 @@ import type { Patient } from '@/data/kit'
 import { useClinical } from '../../../shri-health/clinical'
 import { isTemplateLayout, radiologyReportOn, smartHpOn, templateNotesOn, type NoteLayoutSection } from '../../../shri-health/noteTemplates'
 import { NoteEditor } from '../notes/NoteAuthoring'
+import { inLiveCall } from '../telehealth/liveCall'
 import { NoteTemplatePicker } from './NoteTemplatePicker'
 import { RadiologyReportCard } from './RadiologyReportCard'
 
@@ -43,7 +44,7 @@ export function templateSeeds(layout: NoteLayoutSection[]): NoteSectionSeed[] {
  * bar's Sign & finish. The diagnoses card and that button are the only ones, so the editor's own
  * ICD-10 card, Draft badge and Save draft / Sign bar are left out while the note is a draft.
  */
-export function VisitNote({ encounter, patient, onePage }: { encounter: Encounter; patient: Patient; onePage?: boolean }) {
+export function VisitNote({ encounter, patient, onePage, locked }: { encounter: Encounter; patient: Patient; onePage?: boolean; locked?: boolean }) {
   const navigate = useNavigate()
   const saveDraft = useClinical((s) => s.saveDraft)
   const draftOnPage = useClinical((s) => Boolean(onePage) && (s.notes[encounter.id]?.status ?? 'draft') === 'draft')
@@ -89,8 +90,9 @@ export function VisitNote({ encounter, patient, onePage }: { encounter: Encounte
       patient={patient}
       seeds={seeds}
       scribeModel="scribe v5.1.2"
+      locked={locked}
       noteTop={picker}
-      onSigned={() => navigate('/')}
+      onSigned={() => { if (!inLiveCall()) navigate('/') }}
       showCoding={!onePage}
       frame={({ chips, actions, actionBar, body }) => (
         <section aria-label="Visit note" className="flex min-w-0 flex-col gap-[16px]">

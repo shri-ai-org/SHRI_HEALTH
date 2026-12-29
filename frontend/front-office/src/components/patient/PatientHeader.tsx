@@ -13,6 +13,7 @@ import type { Patient } from '../../types/patient'
 import type { Tone } from '../../utils/tone'
 import { CurrencyIcon } from '../../utils/billing'
 import { REAL_API } from '../../../shri-health/client'
+import { inpatientsOn } from '../../../shri-health/indiaFeatures'
 
 /** The record number's name: the practice's MRN with the SHRI_HEALTH API (D41), else India's UHID. */
 const RECORD_NO = REAL_API ? 'MRN' : 'UHID'
@@ -98,8 +99,8 @@ export function PatientHeader({
           <Action icon={CalendarPlus} label="Schedule Appointment" hue={HUES.blue} onClick={actions.schedule} />
           {inpatient ? (
             <Action icon={LogOut} label="Discharge" hue={HUES.red} onClick={actions.discharge} />
-          ) : REAL_API ? null : (
-            // Admit is India's inpatient flow: hidden with the SHRI_HEALTH API (US wording change, 2026-11-04).
+          ) : !inpatientsOn() ? null : (
+            // Admit is India's inpatient flow: behind VITE_FEATURE_INPATIENTS, off (Vimal 8146244042).
             <Action icon={BedDouble} label="Admit" hue={HUES.orange} onClick={actions.admit} />
           )}
           {/* With the API: the patient's insurance, in the green Payment History has without it (M9). */}

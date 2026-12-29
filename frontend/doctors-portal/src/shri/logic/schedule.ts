@@ -37,7 +37,7 @@ import { useSchedule, type AppointmentChange, type Block, type BlockReason, type
 
 /* ------------------------------------------------------------ the book */
 
-export type ShriStatus = Appointment['status'] | 'Cancelled' | 'Moved'
+export type ShriStatus = Appointment['status'] | 'Cancelled' | 'Moved' | 'Not checked in'
 
 export interface ShriAppointment extends Omit<Appointment, 'status'> {
   status: ShriStatus
