@@ -186,7 +186,7 @@ function UpcomingRow({
           {relativeDayLabel(appointment.date, today)} · {formatTime(appointment.slot)} · {appointment.provider?.name ?? 'Doctor'}
         </p>
         <p className="truncate text-xs text-ink-muted">
-          {tele ? 'Teleconsult' : 'Doctor visit'} · {appointment.department}
+          {tele ? 'Video visit' : 'Doctor visit'} · {appointment.department}
           {!tele && appointment.provider?.room ? ` · ${appointment.provider.room}` : ''}
         </p>
       </div>

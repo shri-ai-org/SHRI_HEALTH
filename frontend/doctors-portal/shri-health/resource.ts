@@ -29,6 +29,15 @@ export function forget(key: string): void {
   cache.delete(key)
 }
 
+/** Load a value again while the screen keeps the one it has; if that fails, the next read loads it. */
+export async function reload<T>(key: string, load: () => Promise<T>): Promise<void> {
+  try {
+    cache.set(key, { status: 'done', value: await load() })
+  } catch {
+    cache.delete(key)
+  }
+}
+
 /** Forget every loaded value (after break-glass opened a chart the server refused before). */
 export function forgetAll(): void {
   cache.clear()

@@ -129,11 +129,12 @@ export function basketFor(proposed: RxLine[], rec: RxRecord, allergies: string[]
     const [route, ...rest] = routeFrequency.split(' · ')
     const frequency = rest.join(' · ')
     const durationDays = e.durationDays ?? base.durationDays
-    const prn = /as required/i.test(frequency)
-    const maxDaily = e.maxDaily ?? ''
+    const prn = /as (required|needed)/i.test(frequency)
+    const maxDaily = e.maxDaily ?? base.maxDaily ?? ''
 
     const missing: string[] = []
     if (dose.trim() === '' || dose.trim() === '—') missing.push('dose')
+    if (route.trim() === '') missing.push('route')
     if (frequency.trim() === '' || frequency === 'as prescribed') missing.push('frequency')
     if (!(durationDays > 0)) missing.push('duration')
 

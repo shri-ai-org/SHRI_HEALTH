@@ -597,6 +597,10 @@ export interface RxLine {
   indication?: string
   substitutionAllowed: boolean
   instructions?: string
+  /** The most in 24 hours, for a medicine taken as needed. */
+  maxDaily?: string
+  /** The line's id before the server gave it one. The screen keys on it, so its boxes are not rebuilt (and the cursor lost) while the prescriber is typing. */
+  screenKey?: string
   /** AI-206 renal/hepatic adjustment proposal, awaiting a G2 disposition. */
   doseAdjustment?: {
     proposed: string

@@ -214,7 +214,7 @@ export function OpdQueuePage() {
       // "running 6 min behind" is the sample's fixed text: left out with the API, which has no such figure.
       sub={
         REAL_API
-          ? `${counts.booked} today · ${counts.waiting - roomedCount} waiting · ${roomedCount} roomed · ${counts.inRoom} with doctor`
+          ? `${counts.booked} in the clinic today · ${counts.waiting - roomedCount} waiting · ${roomedCount} roomed · ${counts.inRoom} with doctor`
           : `${counts.booked} booked · ${counts.seen} seen · ${counts.waiting} waiting · running 6 min behind`
       }
       actions={
@@ -227,7 +227,7 @@ export function OpdQueuePage() {
       }
     >
       {view === 'list' ? (
-        <div className="max-w-[896px]">
+        <div>
           <Worklist
             rows={rows}
             columns={columns}

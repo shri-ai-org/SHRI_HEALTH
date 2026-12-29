@@ -79,10 +79,12 @@ export function usePatientMatches(query: string): Patient[] {
  * The same, plus whether the last call failed and a way to try again. A failed call is shown as an
  * error, never as "No patients today" (live test 28 Dec: the empty box said so while 10 were booked).
  */
-export function usePatientSearch(query: string): { rows: Patient[]; failed: boolean; retry: () => void } {
+export function usePatientSearch(query: string): { rows: Patient[]; loading: boolean; failed: boolean; retry: () => void } {
   const boardIds = useBoard((s) => [...new Set(s.items.map((i) => i.patient?.id).filter((id): id is string => Boolean(id)))].join(','))
   const [rows, setRows] = useState<Patient[]>([])
   const [failed, setFailed] = useState(false)
+  // Which text the rows answer; null before the first answer, so nothing is ever "empty" while it loads.
+  const [answered, setAnswered] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -109,11 +111,13 @@ export function usePatientSearch(query: string): { rows: Patient[]; failed: bool
           if (!live) return
           setRows(found)
           setFailed(false)
+          setAnswered(query)
         })
         .catch(() => {
           if (!live) return
           setRows([])
           setFailed(true)
+          setAnswered(query)
         })
     }, query.trim() === '' ? 0 : DEBOUNCE_MS)
     return () => {
@@ -122,5 +126,10 @@ export function usePatientSearch(query: string): { rows: Patient[]; failed: bool
     }
   }, [query, boardIds, attempt])
 
-  return { rows, failed, retry: () => setAttempt((n) => n + 1) }
+  const retry = () => {
+    setAnswered(null)
+    setFailed(false)
+    setAttempt((n) => n + 1)
+  }
+  return { rows, loading: answered !== query, failed, retry }
 }
