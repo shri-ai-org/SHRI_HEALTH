@@ -40,6 +40,7 @@ import { TONE_VAR } from '../utils/tone'
 import { Alert } from '../components/ui/Alert'
 import { loadAppointments } from '../../shri-health/scheduling'
 import { problemMessage } from '../../shri-health/client'
+import { inpatientsOn } from '../../shri-health/indiaFeatures'
 import { REAL_API } from '../../shri-health/client'
 
 const ATTENTION_ICON: Record<NeedsAttentionItem['tone'], ElementType> = {
@@ -112,8 +113,8 @@ export function FrontOfficeHomePage() {
           </Button>
         )
       case 'admit':
-        // Admit (India's inpatient flow): hidden with the SHRI_HEALTH API (US display change, 2026-11-04).
-        if (REAL_API) return null
+        // Admit (India's inpatient flow): behind VITE_FEATURE_INPATIENTS, off (Vimal 8146244042).
+        if (!inpatientsOn()) return null
         return (
           <Button size="sm" onClick={() => openFlow('admit', { uhid: action.patientId })}>
             <BedDouble className="h-3.5 w-3.5" strokeWidth={1.75} />

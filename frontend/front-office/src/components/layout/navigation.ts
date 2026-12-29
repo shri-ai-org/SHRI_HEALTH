@@ -1,4 +1,5 @@
 import { REAL_API } from '../../../shri-health/client'
+import { indiaServicesOn } from '../../../shri-health/indiaFeatures'
 import type { LucideIcon } from 'lucide-react'
 import {
   ChartNoAxesCombined,
@@ -54,8 +55,8 @@ export const NAV_GROUPS: NavGroup[] = [
       ] as const)),
     ],
   },
-  // Guest Pass, Enquiry & Estimate and MLC are India's: hidden with the SHRI_HEALTH API (2026-11-05).
-  ...(REAL_API ? [] : ([{
+  // Guest Pass, Enquiry & Estimate and MLC are India's: behind VITE_FEATURE_INDIA_SERVICES, off (Vimal 8146244042).
+  ...(!indiaServicesOn() ? [] : ([{
     label: 'Services',
     items: [
       { label: 'Guest Pass', path: '/services/guest-pass', icon: IdCard, hue: 'pink', description: 'Passes for visitors and attendants' },

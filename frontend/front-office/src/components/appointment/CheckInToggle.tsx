@@ -2,10 +2,11 @@ import { useRef, useState } from 'react'
 import { Check, LogIn, Video } from 'lucide-react'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
+import { Modal } from '../ui/Modal'
 import { useStoreValue } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
 import { checkInAppointment, undoCheckIn } from '../../domain/actions'
-import { checkInOnServer, isServerAppointment, loadAppointments, serverQueueStatus, undoCheckInOnServer } from '../../../shri-health/scheduling'
+import { checkInOnServer, isServerAppointment, loadAppointments, needsSelfPayChoice, serverQueueStatus, undoCheckInOnServer } from '../../../shri-health/scheduling'
 import { ApiError, newIdempotencyKey, problemMessage } from '../../../shri-health/client'
 import { useCheckInRights } from '../../../shri-health/checkInRights'
 import { todayKey } from '../../domain/time'
@@ -44,6 +45,8 @@ export function CheckInToggle({
   const [busy, setBusy] = useState(false)
   // Kept while the same check-in is retried, so the server does it only once.
   const checkInKey = useRef<string | null>(null)
+  // No insurance on file: the server refused the check-in until the desk chooses self-pay.
+  const [askSelfPay, setAskSelfPay] = useState(false)
 
   async function run(action: () => string | undefined, done: string, before?: () => Promise<void>) {
     if (busy) return
@@ -53,6 +56,12 @@ export function CheckInToggle({
       const detail = action()
       notify(done, { detail })
     } catch (err) {
+      if (needsSelfPayChoice(err)) {
+        // The server replays a stored 422 for the same key, so a retry after adding insurance needs a new one.
+        checkInKey.current = null
+        setAskSelfPay(true)
+        return
+      }
       notify('Could not do that', { tone: 'error', detail: problemMessage(err) })
       // 409: another desk changed this visit first; read today's bookings again so the row shows it.
       if (err instanceof ApiError && err.status === 409) void loadAppointments(todayKey(), 1).catch(() => undefined)
@@ -64,25 +73,49 @@ export function CheckInToggle({
   if (appointment.status === 'Confirmed') {
     // Where the list shows status (pressedLabel), the button was the status too: say it in words.
     if (!rights.checkIn) return pressedLabel ? <Badge tone="neutral" size="sm">Not arrived</Badge> : null
+    const checkIn = (selfPay: boolean) =>
+      void run(
+        () => {
+          const result = checkInAppointment(appointment.appointmentId)
+          checkInKey.current = null
+          // With insurance the server queued the eligibility check (D15); say so with the queue number.
+          return [`Queue no. ${result.tokenNumber}`, patientName, server && !selfPay ? 'Insurance check started' : selfPay ? 'Self-pay' : null].filter(Boolean).join(' · ')
+        },
+        tele ? 'Joined' : 'Checked in',
+        // Self-pay is a different request, so it gets its own Idempotency-Key.
+        server ? () => checkInOnServer(appointment.appointmentId, selfPay ? newIdempotencyKey() : (checkInKey.current ??= newIdempotencyKey()), { selfPay }) : undefined,
+      )
     return (
-      <Button
-        size="sm"
-        disabled={busy}
-        onClick={() =>
-          void run(
-            () => {
-              const result = checkInAppointment(appointment.appointmentId)
-              checkInKey.current = null
-              return [`Token ${result.tokenNumber}`, patientName].filter(Boolean).join(' · ')
-            },
-            tele ? 'Joined' : 'Checked in',
-            server ? () => checkInOnServer(appointment.appointmentId, (checkInKey.current ??= newIdempotencyKey())) : undefined,
-          )
-        }
-      >
-        {tele ? <Video className="h-3.5 w-3.5" strokeWidth={1.75} /> : <LogIn className="h-3.5 w-3.5" strokeWidth={1.75} />}
-        {tele ? 'Mark joined' : 'Check in'}
-      </Button>
+      <>
+        <Button size="sm" disabled={busy} onClick={() => checkIn(false)}>
+          {tele ? <Video className="h-3.5 w-3.5" strokeWidth={1.75} /> : <LogIn className="h-3.5 w-3.5" strokeWidth={1.75} />}
+          {tele ? 'Mark joined' : 'Check in'}
+        </Button>
+        <Modal
+          open={askSelfPay}
+          onClose={() => setAskSelfPay(false)}
+          title="Check in as self-pay?"
+          footer={
+            <>
+              <Button size="sm" variant="secondary" onClick={() => setAskSelfPay(false)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setAskSelfPay(false)
+                  checkIn(true)
+                }}
+              >
+                Check in as self-pay
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-ink">{patientName ? `${patientName} has` : 'This patient has'} no active insurance on file. Check in as self-pay, or cancel and add the insurance first.</p>
+        </Modal>
+      </>
     )
   }
 
