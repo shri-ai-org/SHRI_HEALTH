@@ -105,7 +105,7 @@ export function visitStep(r: OpdRow): VisitStep | undefined {
 
 /** The row's mark in Vimal's wording (gap 77): roomed names its room; the provider is "With doctor". */
 function markOf(live: LiveStatus, i: StatusBoardItem): RowMark {
-  if (live === 'Waiting' && i.visitStatus === 'roomed') return { label: i.roomName ? `Roomed · ${i.roomName}` : 'Roomed', icon: 'DoorOpen', tone: 'attention' }
+  if (live === 'Waiting' && i.visitStatus === 'roomed') return { label: i.roomName ? `Ready · ${i.roomName}` : 'Ready', icon: 'DoorOpen', tone: 'attention' }
   if (live === 'In room') return { ...MARK['In room'], label: 'With doctor' }
   if (live === 'Not arrived') return { ...MARK['Not arrived'], label: 'Booked' }
   return MARK[live]

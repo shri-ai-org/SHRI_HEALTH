@@ -45,7 +45,7 @@ test('a roomed visit offers Check out on Outpatients, and the sheet opens', asyn
 
   await page.goto(`${DESK}/patients/outpatients`)
   const row = page.getByRole('listitem').filter({ hasText: family })
-  await expect(row.getByText('Roomed')).toBeVisible({ timeout: 30_000 })
+  await expect(row.getByText('Ready for clinician')).toBeVisible({ timeout: 30_000 })
   await row.getByRole('button', { name: 'Check out' }).click()
   await expect(page.getByRole('dialog').getByText('Check out').first()).toBeVisible()
 })
