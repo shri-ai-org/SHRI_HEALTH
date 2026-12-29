@@ -1,4 +1,4 @@
-# Shri Health API — module `practice-setup`
+# Shri-AI Health API — module `practice-setup`
 # x-owner: anand  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Facilities, locations, providers, appointment types, provider schedules, fee schedules, the payer directory and practice payers, lab accounts, note templates (`backend/app/modules/practice_setup/`)
 # Stage 4 batch 1. Shapes follow ENDPOINT_INVENTORY rows #151-186 and #230-231. x-owner Anand: he approves these operations.

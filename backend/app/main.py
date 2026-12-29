@@ -31,7 +31,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await shut_down(application)
 
     application = FastAPI(
-        title="Shri Health API",
+        title="Shri-AI Health API",
         version="0.1.0",
         lifespan=lifespan,
         docs_url=f"{API_PREFIX}/docs" if settings.show_docs else None,

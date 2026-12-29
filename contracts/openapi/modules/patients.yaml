@@ -1,4 +1,4 @@
-# Shri Health API — module `patients`
+# Shri-AI Health API — module `patients`
 # x-owner: vimal  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Patients, identifiers, related persons, coverage, card images, consents, preferred pharmacy, restricted charts, duplicates and merges (`backend/app/modules/patients/`)
 # Stage 4 batch 1. Shapes follow ENDPOINT_INVENTORY rows #28-49 (the timeline, #46, is batch B4).

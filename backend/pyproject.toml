@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "shri-health-api"
 version = "0.1.0"
-description = "Shri Health API (FastAPI)"
+description = "Shri-AI Health API (FastAPI)"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115,<1",

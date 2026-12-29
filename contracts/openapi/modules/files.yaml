@@ -1,4 +1,4 @@
-# Shri Health API — module `files`
+# Shri-AI Health API — module `files`
 # x-owner: anand  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Upload and download links through the file service (`backend/app/modules/files/`)
 # Batch 1 follow-up (2026-10-24, D52): the three file-service operations (#148-150), API_STANDARDS §15 (agreed by Anand, A24, D28), because

@@ -1,4 +1,4 @@
-# Shri Health API lint ruleset (CONTRACT_GOVERNANCE §5).
+# Shri-AI Health API lint ruleset (CONTRACT_GOVERNANCE §5).
 # Base: spectral:oas (recommended) + OWASP API security ruleset, plus our own rules (prefix "shri-").
 # Severity "error" fails CI; "warn" is shown in review. Every shri- rule has a failing fixture in
 # contracts/tests/lint-fixtures/<rule>.yaml, checked by `npm run lint:fixtures`.
@@ -75,7 +75,7 @@ rules:
     then:
       function: noCredentialsInUrl
 
-  # ---- Shri Health rules (CONTRACT_GOVERNANCE §5) ------------------------------------------
+  # ---- Shri-AI Health rules (CONTRACT_GOVERNANCE §5) ------------------------------------------
   shri-x-owner:
     description: Every operation has x-owner with an allowed value (API_STANDARDS §21).
     message: "{{error}}"

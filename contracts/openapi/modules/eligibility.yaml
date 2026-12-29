@@ -1,4 +1,4 @@
-# Shri Health API — module `eligibility`
+# Shri-AI Health API — module `eligibility`
 # x-owner: vimal  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Insurance eligibility checks, X12 270/271 through the clearinghouse (`backend/app/modules/eligibility/`)
 # Stage 4 batch 1. Shapes follow ENDPOINT_INVENTORY rows #59-61 and DATA_OWNERSHIP §5.8.

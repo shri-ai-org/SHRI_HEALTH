@@ -1,10 +1,10 @@
 openapi: 3.1.2
 info:
-  title: Shri Health API
+  title: Shri-AI Health API
   version: 1.0.0-draft.1
-  summary: REST API for the Shri Health ambulatory EMR and practice-management system.
+  summary: REST API for the Shri-AI Health ambulatory EMR and practice-management system.
   description: |
-    Contract for every endpoint the Shri Health screens and partners call. Written before the code and the
+    Contract for every endpoint the Shri-AI Health screens and partners call. Written before the code and the
     source of truth for it (ADR-0002). Stage 3 contains the shared components only; endpoints arrive in
     Stage 4, module by module.
 

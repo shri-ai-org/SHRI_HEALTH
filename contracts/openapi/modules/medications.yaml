@@ -1,4 +1,4 @@
-# Shri Health API — module `medications`
+# Shri-AI Health API — module `medications`
 # x-owner: thulasi  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Medications, prescriptions, safety checks, refill requests, pharmacies (`backend/app/modules/medications/`)
 #

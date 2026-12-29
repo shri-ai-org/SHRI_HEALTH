@@ -1,4 +1,4 @@
-# Shri Health API — module `history`
+# Shri-AI Health API — module `history`
 # x-owner: vimal  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Timeline, problems, allergies, family, social and surgical history (`backend/app/modules/history/`)
 # Contract batch 2 (inventory B4), 2026-10-24: rows #46, #90-106 and the single GETs for problems (#249) and allergies (#250), from the approved

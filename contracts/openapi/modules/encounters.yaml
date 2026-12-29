@@ -1,4 +1,4 @@
-# Shri Health API — module `encounters`
+# Shri-AI Health API — module `encounters`
 # x-owner: vimal  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Encounters, vitals, diagnoses, code search, notes, favorites, after-visit summary, co-signature rules (`backend/app/modules/encounters/`)
 # Contract batch 2 (inventory B4), 2026-10-24: rows #62-89 and the single GET for co-sign rules (#251), from the approved plan

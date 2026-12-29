@@ -1,4 +1,4 @@
-# Shri Health API — module `documents`
+# Shri-AI Health API — module `documents`
 # x-owner: anand  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Documents, faxes, fax inbox (`backend/app/modules/documents/`)
 #

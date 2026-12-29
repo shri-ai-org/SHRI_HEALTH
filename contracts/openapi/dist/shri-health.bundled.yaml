@@ -1,10 +1,10 @@
 openapi: 3.1.2
 info:
-  title: Shri Health API
+  title: Shri-AI Health API
   version: 1.0.0-draft.1
-  summary: REST API for the Shri Health ambulatory EMR and practice-management system.
+  summary: REST API for the Shri-AI Health ambulatory EMR and practice-management system.
   description: |
-    Contract for every endpoint the Shri Health screens and partners call. Written before the code and the
+    Contract for every endpoint the Shri-AI Health screens and partners call. Written before the code and the
     source of truth for it (ADR-0002). Stage 3 contains the shared components only; endpoints arrive in
     Stage 4, module by module.
 
@@ -32146,7 +32146,7 @@ paths:
     post:
       operationId: createMessage
       summary: Send a message or create a task
-      description: 'Creates a `message` or a `task` for one user or one role at a facility (inventory #217; Q1, Q2; Minalini''s item). Clinicians ask for appointment changes this way (D67): a task linked to the appointment, for the front-desk role. The sender must be able to open the patient and the linked record (D80); a recipient who cannot sees the link but not the record. Raises `inbox.item-assigned`; notifications outside the app say only "You have a new item in Shri Health" (D81).'
+      description: 'Creates a `message` or a `task` for one user or one role at a facility (inventory #217; Q1, Q2; Minalini''s item). Clinicians ask for appointment changes this way (D67): a task linked to the appointment, for the front-desk role. The sender must be able to open the patient and the linked record (D80); a recipient who cannot sees the link but not the record. Raises `inbox.item-assigned`; notifications outside the app say only "You have a new item in Shri-AI Health" (D81).'
       tags:
         - inbox
       x-owner: anand
@@ -35116,7 +35116,7 @@ paths:
     post:
       operationId: createPortalMessage
       summary: Send a message to the practice
-      description: 'Starts a thread with the practice: a `patient-message` inbox item (D77) with the subject as its title, the message as its body and the session''s patient, routed by the inbox service to the practice''s queue for patient messages (a role at the patient''s facility); staff reassign it like any item. Staff answer with `POST /inbox/{inboxItemId}/replies` and `toPatient: true`; only those replies reach the portal. Raises `inbox.item-assigned`. Notifications outside the app, to staff or to the patient, never carry the subject or the text: only "You have a new item in Shri Health" (D81).'
+      description: 'Starts a thread with the practice: a `patient-message` inbox item (D77) with the subject as its title, the message as its body and the session''s patient, routed by the inbox service to the practice''s queue for patient messages (a role at the patient''s facility); staff reassign it like any item. Staff answer with `POST /inbox/{inboxItemId}/replies` and `toPatient: true`; only those replies reach the portal. Raises `inbox.item-assigned`. Notifications outside the app, to staff or to the patient, never carry the subject or the text: only "You have a new item in Shri-AI Health" (D81).'
       tags:
         - portal
       x-owner: anand
@@ -54325,7 +54325,7 @@ components:
         toPatient:
           type: boolean
           default: false
-          description: 'For a `patient-message` item only: true sends this reply to the patient, who reads it on the portal thread (`GET /portal/me/messages/{threadId}`); false (the default) keeps it among staff. Only replies with `toPatient: true` ever reach the portal. True on any other kind is `422` (`/toPatient` `not-allowed-value`); on an item about a restricted chart the user may not open it is `403 break-glass-required` (D37). The reply never goes out by email, SMS or push: outside the app the patient gets only "You have a new item in Shri Health" (D81).'
+          description: 'For a `patient-message` item only: true sends this reply to the patient, who reads it on the portal thread (`GET /portal/me/messages/{threadId}`); false (the default) keeps it among staff. Only replies with `toPatient: true` ever reach the portal. True on any other kind is `422` (`/toPatient` `not-allowed-value`); on an item about a restricted chart the user may not open it is `403 break-glass-required` (D37). The reply never goes out by email, SMS or push: outside the app the patient gets only "You have a new item in Shri-AI Health" (D81).'
           x-phi: none
     MessageCreate:
       description: Body to send a message or create a task (#217; Q1; Minalini's item). The sender must work at `facilityId`, and must be able to open `patientId` and the linked `subject` (D80); a user assignee must work there too.

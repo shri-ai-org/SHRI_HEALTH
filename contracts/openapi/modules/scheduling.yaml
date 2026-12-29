@@ -1,4 +1,4 @@
-# Shri Health API — module `scheduling`
+# Shri-AI Health API — module `scheduling`
 # x-owner: vimal  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Slots, appointments, check-in, visit status, status board (`backend/app/modules/scheduling/`)
 # Stage 4 batch 1. Shapes follow ENDPOINT_INVENTORY rows #50-58 and DATA_OWNERSHIP §5.1 (appointment states).
