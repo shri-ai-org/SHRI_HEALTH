@@ -2201,7 +2201,8 @@ paths:
         the message as its body and the session''s patient, routed by the inbox service to the practice''s queue for patient
         messages (a role at the patient''s facility); staff reassign it like any item. Staff answer with `POST /inbox/{inboxItemId}/replies`
         and `toPatient: true`; only those replies reach the portal. Raises `inbox.item-assigned`. Notifications outside the
-        app, to staff or to the patient, never carry the subject or the text: only "You have a new item in Shri-AI Health" (D81).'
+        app, to staff or to the patient, never carry the subject or the text: only "You have a new item in Shri-AI Health"
+        (D81).'
       tags:
       - portal
       x-owner: anand
