@@ -1,11 +1,12 @@
 /**
  * The visit page's Summary (Vimal, 29 Dec): the patient on four equal cards, open from the start, from
  * one call (`GET /patients/{patientId}/overview`). A long list shows its first lines and "+N more" opens
- * the rest in place. Past notes, test results with their trends and the stroke flowsheet open under the
- * cards, so looking something up never leaves the visit.
+ * the rest in place. The test results show each test's latest value, its flag and its trend. Past notes,
+ * past visits, every result with its graph and the stroke flowsheet open under the cards, so looking
+ * something up never leaves the visit.
  */
 import { Component, Suspense, useId, useState, type ReactNode } from 'react'
-import { Brain, ChevronDown, ChevronRight, ClipboardList, FileText, FlaskConical, HeartPulse, History, Lock, Pill as PillIcon, RotateCcw, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { Brain, CalendarDays, ChevronDown, ChevronRight, ClipboardList, FileText, FlaskConical, HeartPulse, Lock, Pill as PillIcon, RotateCcw, TriangleAlert, type LucideIcon } from 'lucide-react'
 
 import type { Patient } from '@/data/kit'
 
@@ -18,6 +19,7 @@ import { unitText, usePatientLabResults } from '../../../shri-health/results'
 import { visitWorkspaceOn } from '../../../shri-health/visitWorkspace'
 import { cn } from '../lib/cn'
 import { isNoKnownAllergy, saysNoKnownAllergies } from '../logic/glance'
+import { FLAG_WORD, formatValue, labSeries, type LabSeries } from '../logic/labTrends'
 import { LabTrendCard } from '../record/LabTrendCard'
 import { EmptyState } from '../ui/EmptyState'
 import { Chip, Icon, Pill, Skeleton } from '../ui/primitives'
@@ -55,6 +57,8 @@ function Lines<T>({ items, empty, row, what }: { items: T[] | undefined; empty: 
   )
 }
 const text = (x: string) => x
+
+const LAB_TRENDS = new Set<OverviewTrend['kind']>(['a1c', 'ldl', 'egfr'])
 
 function SummaryCard({ icon, title, right, children }: { icon: LucideIcon; title: string; right?: ReactNode; children: ReactNode }) {
   return (
@@ -96,24 +100,62 @@ function TrendRow({ t }: { t: OverviewTrend }) {
   )
 }
 
-function Cards({ patientId, openEncounterId }: { patientId: string; openEncounterId: string }) {
+/** One test: its latest value with the flag in a word, the day it was taken, and the line of its values. */
+function ResultRow({ s }: { s: LabSeries }) {
+  const last = s.readings[s.readings.length - 1]!
+  return (
+    <div className="flex min-h-[28px] items-center gap-[8px]">
+      <span className="min-w-0 flex-1">
+        <span className="block text-[12px]/[1.25] text-sh-text-2">{s.name} · {formatDate(last.at)}</span>
+        <span className={cn('block tabular-nums', last.flag ? 'font-semibold text-sh-warn-fg' : 'font-medium')}>
+          {formatValue(last.value)}{s.unit && ` ${s.unit}`}{last.flag && ` · ${FLAG_WORD[last.flag]}`}
+        </span>
+      </span>
+      <Sparkline bare width={72} label={s.name} unit={s.unit ?? ''} points={s.readings.map((x) => ({ at: new Date(x.at), value: x.value }))} />
+    </div>
+  )
+}
+
+/** Each test's latest value, the ones outside their range first. */
+function LatestResults({ patientId }: { patientId: string }) {
+  const labs = usePatientLabResults(patientId)
+  if (labs.denied) return <p className="text-sh-text-2">Not available for your role.</p>
+  const series = labSeries(labs.items)
+  const flagged = (s: LabSeries) => Number(!!s.readings[s.readings.length - 1]!.flag)
+  const rows = [...series].sort((a, b) => flagged(b) - flagged(a))
+  return <Lines items={rows} empty={labs.items.length > 0 ? 'Only written results on file.' : 'No test results on file yet.'} what="test results" row={(s) => <ResultRow s={s} />} />
+}
+
+interface CardsProps {
+  patientId: string
+  /** "See all" of the test results: the reports and graphs under the cards. */
+  resultsOpen: boolean
+  lookUpId: string
+  onResults: () => void
+}
+
+function Cards({ patientId, resultsOpen, lookUpId, onResults }: CardsProps) {
   const r = readOverview(patientId)
   if (r.denied) return <EmptyState icon={Lock} why="You do not have access to this patient's overview." />
   const o = r.overview
-  // The visit on screen is not a past one (visual audit, item 12).
   const known = o.allergies?.filter((a) => !isNoKnownAllergy(a))
   const noneKnown = saysNoKnownAllergies(o.allergies)
-  const lines = overviewLines({ ...o, allergies: known, visits: o.visits?.filter((v) => v.id !== openEncounterId) })
+  const lines = overviewLines({ ...o, allergies: known })
   const past = o.medications?.past ?? []
   const medications = o.unavailable.includes('medications') ? undefined : (o.medications?.active ?? [])
-  // What was measured first; a value never measured says so after it.
-  const trends = [...o.trends].sort((a, b) => Number(b.points.length > 0) - Number(a.points.length > 0))
-  const trendsHidden = o.unavailable.includes('trends-vitals') && o.unavailable.includes('trends-labs')
+  // What was measured first; a value never measured says so after it. The lab trends are on the results card.
+  const trends = o.trends.filter((t) => !LAB_TRENDS.has(t.kind)).sort((a, b) => Number(b.points.length > 0) - Number(a.points.length > 0))
   return (
     <div className="@container">
       <div className="grid grid-cols-1 gap-[12px] @min-[560px]:grid-cols-2 @min-[940px]:grid-cols-4">
-        <SummaryCard icon={HeartPulse} title="Vitals and key labs">
-          <Lines items={trendsHidden ? undefined : trends} empty="No vitals or key labs on file yet." what="vitals and labs" row={(t) => <TrendRow t={t} />} />
+        <SummaryCard icon={HeartPulse} title="Vitals and care gaps">
+          <Part title="Vitals">
+            <Lines items={o.unavailable.includes('trends-vitals') ? undefined : trends} empty="No vitals on file yet." what="vitals" row={(t) => <TrendRow t={t} />} />
+          </Part>
+          <Part title="Care gaps" right={(o.careGaps ?? []).some((g) => g.status === 'overdue') ? <Chip tone="warn" word="Overdue" /> : undefined}>
+            <Lines items={lines.careGaps} empty="No open care gaps." what="care gaps" row={text} />
+            {o.careGapsPartial && <p className="mt-[4px] text-[12px] text-sh-text-2">Some checks were not run because your role can’t read what they need.</p>}
+          </Part>
         </SummaryCard>
         <SummaryCard icon={ClipboardList} title="Problems and allergies">
           <Part title="Problems">
@@ -136,14 +178,17 @@ function Cards({ patientId, openEncounterId }: { patientId: string; openEncounte
             </Part>
           )}
         </SummaryCard>
-        <SummaryCard icon={History} title="Past visits and care gaps">
-          <Part title="Past visits">
-            <Lines items={lines.visits} empty="No past visits." what="visits" row={text} />
-          </Part>
-          <Part title="Care gaps" right={(o.careGaps ?? []).some((g) => g.status === 'overdue') ? <Chip tone="warn" word="Overdue" /> : undefined}>
-            <Lines items={lines.careGaps} empty="No open care gaps." what="care gaps" row={text} />
-            {o.careGapsPartial && <p className="mt-[4px] text-[12px] text-sh-text-2">Some checks were not run because your role can’t read what they need.</p>}
-          </Part>
+        <SummaryCard icon={FlaskConical} title="Test results and trends" right={
+          <button type="button" aria-expanded={resultsOpen} aria-controls={lookUpId} aria-label={resultsOpen ? 'Hide all test results' : 'See all test results'} onClick={onResults}
+            className="min-h-[28px] shrink-0 rounded-[6px] text-[12.5px] font-semibold text-sh-text-2 underline underline-offset-[3px] hover:text-sh-text max-[1023px]:min-h-[44px]">
+            {resultsOpen ? 'Hide' : 'See all'}
+          </button>
+        }>
+          <SummaryBoundary what="The test results" onRetry={() => forget(`lab-results:${patientId}`)}>
+            <Suspense fallback={<Skeleton className="h-[120px] w-full rounded-[12px]" />}>
+              <LatestResults patientId={patientId} />
+            </Suspense>
+          </SummaryBoundary>
         </SummaryCard>
       </div>
     </div>
@@ -175,14 +220,43 @@ function Trends({ patientId }: { patientId: string }) {
   return labs.denied ? null : <LabTrendCard reports={labs.items} />
 }
 
-type Look = 'notes' | 'results' | 'flowsheet'
+/** The visits before this one, newest first, from the overview already read. */
+function PastVisits({ patientId, openEncounterId }: { patientId: string; openEncounterId: string }) {
+  const r = readOverview(patientId)
+  const o = r.denied ? undefined : r.overview
+  if (!o || o.unavailable.includes('visits')) return <p className="text-[13px] text-sh-text-2">Not available for your role.</p>
+  // The visit on screen is not a past one (visual audit, item 12).
+  const visits = (o.visits ?? []).filter((v) => v.id !== openEncounterId)
+  if (visits.length === 0) return <EmptyState compact icon={CalendarDays} why="No past visits." />
+  return (
+    <section aria-label="Past visits" className="flex flex-col gap-[8px] rounded-[20px] bg-sh-card p-[16px]">
+      <ul className="grid grid-cols-1 gap-[8px] min-[760px]:grid-cols-2">
+        {visits.map((v) => (
+          <li key={v.id} className="rounded-[14px] bg-sh-inner px-[12px] py-[8px]">
+            <span className="block text-[14px] font-semibold text-sh-text">{v.types?.[0] ? conceptText(v.types[0]) : v.class === 'VR' ? 'Video visit' : 'Office visit'}</span>
+            <span className="text-[12px] tabular-nums text-sh-text-2">{formatDate(v.startedAt)}{v.renderingProvider && ` · ${v.renderingProvider.displayName}`}</span>
+          </li>
+        ))}
+      </ul>
+      {o.visitsHasMore && <p className="text-[12px] text-sh-text-2">The most recent visits. Older ones are on the patient’s chart.</p>}
+    </section>
+  )
+}
 
-function LookUp({ patient, encounterId }: { patient: Patient; encounterId: string }) {
-  const [open, setOpen] = useState<Look | null>(null)
-  const body = useId()
+type Look = 'notes' | 'visits' | 'results' | 'flowsheet'
+
+interface LookUpProps {
+  patient: Patient
+  encounterId: string
+  open: Look | null
+  setOpen: (look: Look | null) => void
+  body: string
+}
+
+function LookUp({ patient, encounterId, open, setOpen, body }: LookUpProps) {
   const parts: { key: Look; label: string; icon: LucideIcon; on: boolean }[] = [
     { key: 'notes', label: 'Past notes', icon: FileText, on: previousNotesOn() },
-    { key: 'results', label: 'Test results and trends', icon: FlaskConical, on: true },
+    { key: 'visits', label: 'Past visits', icon: CalendarDays, on: true },
     { key: 'flowsheet', label: 'Stroke flowsheet', icon: Brain, on: visitWorkspaceOn() },
   ]
   return (
@@ -196,9 +270,10 @@ function LookUp({ patient, encounterId }: { patient: Patient; encounterId: strin
         ))}
       </div>
       <div id={body}>
-        <SummaryBoundary key={open} what="This part of the chart" onRetry={() => forget(`lab-results:${patient.id}`)}>
+        <SummaryBoundary key={open} what="This part of the chart" onRetry={() => forget(open === 'visits' ? `overview:${patient.id}` : `lab-results:${patient.id}`)}>
           <Suspense fallback={<p className="text-[13px] text-sh-text-2">Reading…</p>}>
             {open === 'notes' && <WithDetail><VisitPreviousNotes patientId={patient.id} encounterId={encounterId} /></WithDetail>}
+            {open === 'visits' && <PastVisits patientId={patient.id} openEncounterId={encounterId} />}
             {open === 'results' && (
               <div className="flex flex-col gap-[12px]">
                 <Trends patientId={patient.id} />
@@ -243,14 +318,16 @@ function Loading() {
 }
 
 export function VisitSummary({ patient, encounterId }: { patient: Patient; encounterId: string }) {
+  const [open, setOpen] = useState<Look | null>(null)
+  const body = useId()
   return (
     <div className="flex min-w-0 flex-col gap-[10px]">
       <SummaryBoundary what="The patient overview" onRetry={() => forget(`overview:${patient.id}`)}>
         <Suspense fallback={<Loading />}>
-          <Cards patientId={patient.id} openEncounterId={encounterId} />
+          <Cards patientId={patient.id} resultsOpen={open === 'results'} lookUpId={body} onResults={() => setOpen(open === 'results' ? null : 'results')} />
         </Suspense>
       </SummaryBoundary>
-      <LookUp patient={patient} encounterId={encounterId} />
+      <LookUp patient={patient} encounterId={encounterId} open={open} setOpen={setOpen} body={body} />
     </div>
   )
 }

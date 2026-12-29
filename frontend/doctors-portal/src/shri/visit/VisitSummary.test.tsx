@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../../../src/api/client'
 import type { PatientOverview } from '../../../../src/api/generated/model'
@@ -11,6 +11,13 @@ import { VisitSummary } from './VisitSummary'
 
 const getPatientOverview = vi.fn()
 vi.mock('../../../../src/api/generated/endpoints/patients/patients', () => ({ getPatientOverview: (...a: unknown[]) => getPatientOverview(...a) }))
+const listLabResults = vi.fn()
+vi.mock('../../../../src/api/generated/endpoints/orders/orders', () => ({ listLabResults: (...a: unknown[]) => listLabResults(...a), listImagingReports: vi.fn() }))
+const labs = (items: unknown[]) => listLabResults.mockResolvedValue({ status: 200, data: { items } })
+const ldl = (id: string, at: string, value: number, interpretation: string) => ({
+  id, patientId: 'p1', status: 'final', code: { text: 'Lipid panel' }, collectedAt: at,
+  observations: [{ id: `${id}-o`, code: { text: 'LDL' }, value: { value, unit: 'mg/dL' }, interpretation }],
+})
 
 vi.mock('./VisitPreviousNotes', () => ({ VisitPreviousNotes: () => <p>Signed notes</p> }))
 vi.mock('../../../shri-health/previousNotes', async (orig) => ({ ...(await orig<object>()), previousNotesOn: () => true }))
@@ -36,10 +43,15 @@ const OVERVIEW = {
 
 const denied = () => new ApiError({ type: 'about:blank', title: 'permission-denied', status: 403, code: 'permission-denied' } as never, new Headers())
 
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  labs([])
+})
 afterEach(() => {
   cleanup()
   forgetAll()
   getPatientOverview.mockReset()
+  listLabResults.mockReset()
 })
 
 describe('VisitSummary (Vimal, 29 Dec)', () => {
@@ -48,7 +60,7 @@ describe('VisitSummary (Vimal, 29 Dec)', () => {
     getPatientOverview.mockResolvedValue({ status: 200, data: { ...OVERVIEW, problems: many } })
     show()
     expect(await screen.findByText('142/88 mmHg')).toBeTruthy()
-    for (const name of ['Vitals and key labs', 'Problems and allergies', 'Current medications', 'Past visits and care gaps']) expect(screen.getByRole('region', { name })).toBeTruthy()
+    for (const name of ['Vitals and care gaps', 'Problems and allergies', 'Current medications', 'Test results and trends']) expect(screen.getByRole('region', { name })).toBeTruthy()
     expect(screen.getByText('Problem 5')).toBeTruthy()
     expect(screen.queryByText('Problem 6')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '2 more problems' }))
@@ -68,14 +80,51 @@ describe('VisitSummary (Vimal, 29 Dec)', () => {
     expect(await screen.findByText('Allergies not recorded.')).toBeTruthy()
   })
 
-  it('leaves the open visit out of past visits', async () => {
+  it('keeps past visits behind their button, beside Past notes, without the open visit', async () => {
     getPatientOverview.mockResolvedValue({ status: 200, data: { ...OVERVIEW, visits: [
       { id: 'open', startedAt: '2026-12-24T17:00:00Z', types: [{ text: 'Today check-up' }] },
-      { id: 'old', startedAt: '2026-10-01T17:00:00Z', types: [{ text: 'October review' }] },
+      { id: 'old', startedAt: '2026-10-01T17:00:00Z', types: [{ text: 'October review' }], renderingProvider: { id: 'd1', displayName: 'Dev MD' } },
+      { id: 'call', class: 'VR', startedAt: '2026-09-01T17:00:00Z' },
     ] } })
     show()
-    expect(await screen.findByText(/October review/)).toBeTruthy()
-    expect(screen.queryByText(/Today check-up/)).toBeNull()
+    const visits = await screen.findByRole('button', { name: 'Past visits' })
+    expect(await screen.findByText('142/88 mmHg')).toBeTruthy()
+    expect(screen.queryByText('October review')).toBeNull()
+    fireEvent.click(visits)
+    expect(await screen.findByText('October review')).toBeTruthy()
+    expect(screen.getByText(/Dev MD/)).toBeTruthy()
+    expect(screen.getByText('Video visit')).toBeTruthy()
+    expect(screen.queryByText('Today check-up')).toBeNull()
+    expect(await axeViolations()).toEqual([])
+    fireEvent.click(visits)
+    expect(screen.queryByText('October review')).toBeNull()
+  })
+
+  it('shows each test once with its latest value, flag and trend, the ones outside their range first', async () => {
+    getPatientOverview.mockResolvedValue({ status: 200, data: OVERVIEW })
+    const sodium = { ...ldl('s', '2026-12-20T17:00:00Z', 140, 'N'), observations: [{ id: 's-o', code: { text: 'Sodium' }, value: { value: 140, unit: 'mmol/L' }, interpretation: 'N' }] }
+    labs([sodium, ldl('b', '2026-12-10T17:00:00Z', 162, 'H'), ldl('a', '2026-06-10T17:00:00Z', 131, 'H')])
+    show()
+    const card = await screen.findByRole('region', { name: 'Test results and trends' })
+    expect(await within(card).findByText('162 mg/dL · High')).toBeTruthy()
+    expect(within(card).queryByText(/131/)).toBeNull()
+    expect(within(card).getByRole('img', { name: /LDL: 131, 162/ })).toBeTruthy()
+    expect(within(card).getAllByRole('listitem').map((x) => x.textContent!.slice(0, 3))).toEqual(['LDL', 'Sod'])
+    const all = within(card).getByRole('button', { name: 'See all test results' })
+    fireEvent.click(all)
+    expect(await screen.findByRole('region', { name: 'Trends' })).toBeTruthy()
+    expect(all.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('a results list that fails leaves the other cards, and Try again reads it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    getPatientOverview.mockResolvedValue({ status: 200, data: OVERVIEW })
+    listLabResults.mockRejectedValueOnce(new Error('network'))
+    show()
+    expect(await screen.findByText('The test results could not be loaded.')).toBeTruthy()
+    expect(screen.getByText('142/88 mmHg')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Try again/ }))
+    expect(await screen.findByText('No test results on file yet.')).toBeTruthy()
   })
 
   it('lists open care gaps with an overdue chip, and says when some checks were not run', async () => {
