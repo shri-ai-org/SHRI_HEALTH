@@ -98,7 +98,7 @@ function Appointments({ patient: p }: { patient: Patient }) {
               </p>
             </div>
             <span className="flex flex-col items-end gap-[8px]">
-              <StatusChip word={next.kind} tone={STATUS_TONE[next.status]} />
+              <StatusChip word={next.kind === 'Teleconsult' ? 'Video visit' : next.kind} tone={STATUS_TONE[next.status]} />
               <Changes a={next} />
             </span>
           </div>

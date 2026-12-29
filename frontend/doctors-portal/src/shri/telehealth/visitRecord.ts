@@ -29,7 +29,7 @@ export interface RecordHeader {
 
 export function headerText(h: RecordHeader) {
   return [
-    `Teleconsult — ${h.patient}${h.uhid ? ` (${h.uhid})` : ''}`,
+    `Video visit — ${h.patient}${h.uhid ? ` (${h.uhid})` : ''}`,
     `Date: ${new Date(h.startedAt).toLocaleString()}${h.endedAt ? ` – ${clockOf(h.endedAt)}` : ''}`,
     h.doctor ? `Doctor: ${h.doctor}` : '',
     h.meetUri ? `Video room: ${h.meetUri}` : '',

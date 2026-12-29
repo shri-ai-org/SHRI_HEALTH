@@ -42,7 +42,7 @@ describe('Patients Today rows (bugs 6 and 7)', () => {
     ['Roomed', 'DoorOpen', 'attention'],
     ['With doctor', 'DoorOpen', 'normal'],
     ['Seen', 'Check', 'neutral'],
-    ['Teleconsult', 'Video', 'neutral'],
+    ['Video visit', 'Video', 'neutral'],
     ['Admission in progress', 'Hourglass', 'attention'],
   ] as const)('shows the %s chip', (label, icon, tone) => {
     show(row({ label, icon, tone }))
