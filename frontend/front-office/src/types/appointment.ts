@@ -67,6 +67,8 @@ export interface Appointment {
   /** A SHRI_HEALTH booking: where the visit stands on the server (`visitStatus`: arrived,
    *  checked-in, roomed, with-provider, checked-out). Read where this desk has no token of its own. */
   serverVisitStatus?: string
+  /** SHRI_HEALTH: whether the visit's note is signed; only once the patient has been with the clinician. */
+  noteSigned?: boolean
   /** SHRI_HEALTH: the encounter created at check-in (from a full appointment read), for the revisit's followUpOfEncounterId. */
   serverEncounterId?: string
 }
