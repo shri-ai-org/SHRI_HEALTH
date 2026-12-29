@@ -82,6 +82,8 @@ INVITATION_HOURS = 72
 SETUP_LINK_SECONDS = 12 * 60 * 60  # the realm's set-up email link (§3)
 ENROLLMENT_WINDOW_SECONDS = 600
 REQUIRED_ACTIONS = ("VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP")
+# An emailed invitation link has proven the address (D124): no verify-email step.
+VERIFIED_ACTIONS = ("UPDATE_PASSWORD", "CONFIGURE_TOTP")
 
 # Crockford base32: no I, L, O or U. 12 characters = 60 bits (§3).
 CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -203,11 +205,13 @@ class PatientAccounts:
             log.error("Patient realm admin call answered HTTP %s", response.status_code)
             raise ServiceUnavailable("The patient realm is unavailable")
 
-    async def create_user(self, email: str) -> str:
-        """The new realm user's ID; EmailInUse if the address has an account already."""
+    async def create_user(self, email: str, *, email_verified: bool = False) -> str:
+        """The new realm user's ID; EmailInUse if the address has an account already.
+        `email_verified`: the address was proven by an emailed link (D124)."""
+        actions = VERIFIED_ACTIONS if email_verified else REQUIRED_ACTIONS
         response = await self._call("POST", self._users_url, json={
-            "username": email, "email": email, "enabled": True, "emailVerified": False,
-            "requiredActions": list(REQUIRED_ACTIONS)})
+            "username": email, "email": email, "enabled": True,
+            "emailVerified": email_verified, "requiredActions": list(actions)})
         if response.status_code == 409:
             raise EmailInUse()
         self._expect(response, 201)
@@ -216,12 +220,12 @@ class PatientAccounts:
             raise ServiceUnavailable("The patient realm is unavailable")
         return user_id
 
-    async def send_setup_email(self, user_id: str) -> None:
+    async def send_setup_email(self, user_id: str, *, email_verified: bool = False) -> None:
         response = await self._call(
             "PUT", f"{self._users_url}/{user_id}/execute-actions-email",
             params={"lifespan": SETUP_LINK_SECONDS, "client_id": self._portal_client,
                     "redirect_uri": self._redirect_uri},
-            json=list(REQUIRED_ACTIONS))
+            json=list(VERIFIED_ACTIONS if email_verified else REQUIRED_ACTIONS))
         self._expect(response, 204)
 
     async def delete_user(self, user_id: str) -> None:

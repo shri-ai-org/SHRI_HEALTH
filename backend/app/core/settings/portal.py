@@ -20,6 +20,9 @@ class PortalFields(BaseSettings):
     portal_client_secret: SecretStr | None = None
     portal_redirect_uri: str | None = None  # https://<portal host>/api/v1/portal/auth/callback
     portal_after_login_path: str = "/portal/"
+    # The patient portal's public address, for the invitation email's link (D124), as the
+    # worker sees it: https://<host>[/<base path>]/portal (the link adds /invite#t=<token>).
+    portal_invite_base_url: str = ""
     # The API's service account in the patient realm: manage-users and view-users only, for
     # enrolment, the factor reset and disabling an account (§1, §3).
     portal_admin_client_id: str = "shri-portal-admin"
