@@ -41,6 +41,7 @@ import { getPatient } from '../../src/api/generated/endpoints/patients/patients'
 import type { AiSuggestionDecision, Encounter, EncounterDiagnosis, Note, NoteList, NoteTemplateList, Operation, Prescription, PrescriptionList, PrescriptionTransmission, SafetyAlert, SafetyCheckResult, VisitSummary } from '../../src/api/generated/model'
 import { problemCopy } from '../../src/design-system/problem/problem'
 
+import { noDose } from './doseSafety'
 import { rxNormProduct } from './formulary'
 import { maybeEncounter } from './encounter'
 import { read } from './resource'
@@ -266,7 +267,7 @@ function dosageText(line: RxLine, edit: RxLineEdit = {}): string | undefined {
   const dose = (edit.dose ?? line.dose).trim()
   const [route, ...rest] = (edit.routeFrequency ?? `${line.route} · ${line.frequency}`).split(' · ')
   const frequency = rest.join(' · ').trim()
-  if (dose === '' || dose === '—' || frequency === '' || frequency === 'as prescribed') return undefined
+  if (noDose(dose) || frequency === '' || frequency === 'as prescribed') return undefined
   return [dose, route.trim().toLowerCase(), frequency].join(', ')
 }
 

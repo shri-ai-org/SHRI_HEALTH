@@ -14,12 +14,13 @@ import { useNavigate } from 'react-router-dom'
 import { newIdempotencyKey } from '../../../../src/api/client'
 import type { Order, Prescription } from '../../../../src/api/generated/model'
 import { cardId, type VisitCard } from '../../../shri-health/beforeSigning'
-import { useClinical } from '../../../shri-health/clinical'
+import { useClinical, type RxLineEdit } from '../../../shri-health/clinical'
 import { useFormulary } from '../../../shri-health/formulary'
 import { draftOrder, orderRights, PRIORITY_LABELS, problemText, searchLabTests, type LabTest } from '../../../shri-health/labOrders'
 import { signedInUser } from '../../../shri-health/opd'
 import { orderSetsOn } from '../../../shri-health/orderSets'
 import { conceptText } from '../../../shri-health/overview'
+import { doseWarnings, noDose, STRAY_DASH_GAP, strayDash } from '../../../shri-health/doseSafety'
 import { forget } from '../../../shri-health/resource'
 import { ordersKey, prescriptionsKey, readDraftOrders, readDraftPrescriptions, type Drafts } from '../../../shri-health/visitDrafts'
 import { inlineDraftsOn } from '../../../shri-health/visitSuggestions'
@@ -95,11 +96,14 @@ function InlinePrescriptions({ encounterId, readOnly }: { encounterId: string; r
       ) : (
         <ul className="flex flex-col">
           {lines.map((l) => {
-            const edit = rec.edits?.[l.id] ?? {}
-            const dose = edit.dose ?? (l.dose === '—' ? '' : l.dose)
+            const edit: RxLineEdit = rec.edits?.[l.id] ?? {}
+            const dose = edit.dose ?? (noDose(l.dose) ? '' : l.dose)
             const how = edit.routeFrequency ?? `${l.route} · ${l.frequency}`
             const pending = l.id.startsWith('pending:')
             const signed = server[l.id]?.signed === true
+            const warnings = signed || pending || l.instructions ? [] : strayDash(dose) ? [STRAY_DASH_GAP] : doseWarnings({
+              drug: l.drug, dose, frequency: how.split(' · ').slice(1).join(' · '), durationDays: edit.durationDays ?? l.durationDays, quantity: edit.quantity, quantityUnit: edit.quantityUnit,
+            })
             // A sig this card didn't write (another screen, a refill) is shown as the server sent it, never as empty boxes.
             const sig = l.instructions ?? [dose, how].filter(Boolean).join(' · ')
             return (
@@ -130,6 +134,7 @@ function InlinePrescriptions({ encounterId, readOnly }: { encounterId: string; r
                     </span>
                   )
                 )}
+                {warnings.map((w) => <p key={w} role="note" className="rounded-[12px] bg-sh-warn-bg px-[10px] py-[6px] text-[12px] text-sh-warn-fg"><span className="font-semibold">Check the dose:</span> {w}</p>)}
               </li>
             )
           })}

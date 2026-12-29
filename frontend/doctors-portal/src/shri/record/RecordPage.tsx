@@ -108,26 +108,30 @@ function HubActions({ patient: p }: { patient: Patient }) {
   )
 }
 
+/** From md the test results fill the column under vitals without setting the row's height (the viewer
+ *  does), scrolling inside, never shorter than 240 px. */
+const RESULTS_FILL = 'min-h-0 flex-1 md:h-0 md:basis-0 md:min-h-[240px]'
+
 function Hub({ patient: p }: { patient: Patient }) {
   const series = useTrendSeries(p)
   return (
     <>
-      {/* Row one, as in the mock: the report viewer, vitals and test results side by side, tops aligned and each
-          as tall as its content. Two columns on a tablet (vitals over results beside the viewer), one on a phone. */}
-      <div className="grid grid-cols-1 items-start gap-[16px] sm:grid-cols-2 lg:grid-cols-[5fr_4fr_4fr]">
+      {/* Row one: the report viewer beside a column of vitals over test results, results filling the rest of the
+          column, so neither side leaves a gap or an empty block (Minalini, 29 Dec). One column on a phone. */}
+      <div className="grid grid-cols-1 gap-[16px] md:grid-cols-[5fr_8fr]">
         {/* SHRI_HEALTH: with the API, the latest imaging report with its illustrative image. */}
         {REAL_API ? <ImagingOverviewCard patient={p} /> : <ReportCard patient={p} />}
-        <div className="flex min-w-0 flex-col gap-[16px] lg:contents">
+        <div className="flex min-w-0 flex-col gap-[16px]">
           <VitalsCard patient={p} />
-          {REAL_API ? <ApiResultsCard patient={p} className="lg:max-h-[340px]" /> : <ResultsCard patient={p} className="lg:max-h-[340px]" />}
+          {REAL_API ? <ApiResultsCard patient={p} className={RESULTS_FILL} /> : <ResultsCard patient={p} className={RESULTS_FILL} />}
         </div>
       </div>
 
       {/* SHRI_HEALTH: with the API, the chart at a glance second (item 4, #85). */}
       {REAL_API && <GlanceCard patient={p} />}
 
-      {/* The AI's readings and the patient's notes, as before, each as tall as its content. */}
-      <div className="grid grid-cols-1 items-start gap-[16px] lg:grid-cols-2">
+      {/* The AI's readings and the patient's notes, side by side and the same height (each at most 420 px). */}
+      <div className="grid grid-cols-1 gap-[16px] lg:grid-cols-2">
         <InsightsCard patient={p} className="lg:max-h-[420px]" />
         <NotesCard patient={p} className="lg:max-h-[420px]" />
       </div>
