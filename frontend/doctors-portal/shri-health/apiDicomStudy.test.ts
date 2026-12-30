@@ -54,6 +54,13 @@ describe('the image viewer page', () => {
     expect(await axeOutsideFrames()).toEqual([])
   })
 
+  it('opens at the top of the page, wherever the list was scrolled to', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    await show({ state: 'ready', study } as never)
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+    scrollTo.mockRestore()
+  })
+
   it('labels the AI outline "research use only" when the study has one', async () => {
     await show({ state: 'ready', study, outline } as never)
     expect(document.body.textContent).toContain('AI outline · research use only')
