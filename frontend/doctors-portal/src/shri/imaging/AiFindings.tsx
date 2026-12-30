@@ -52,7 +52,6 @@ export function AiFindings({ a, onChanged }: { a: ImagingAnalysis; onChanged: (a
       <AiNotice />
       {card ? (
         <>
-          <p className="text-[16px] font-semibold">{card.title}</p>
           <ul className="flex flex-col gap-[2px] text-[15px] tabular-nums">
             {card.lines.map((l) => (
               <li key={l.measure}>{l.text}</li>

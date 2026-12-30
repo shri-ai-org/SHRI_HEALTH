@@ -11,7 +11,7 @@
 // "This screen could not open" card: never sample data.
 import { ApiError } from '../../src/api/client'
 import { listImagingReports, listLabResults } from '../../src/api/generated/endpoints/orders/orders'
-import type { CodeableConcept, ImagingReport, ImagingReportImage, LabObservation, LabResult, Quantity, ReferenceRange } from '../../src/api/generated/model'
+import type { CodeableConcept, ImagingReport, ImagingReportImage, LabObservation, LabResult, Quantity, ReferenceRange, ReportFacility } from '../../src/api/generated/model'
 import { read } from './resource'
 
 const PAGE = 100
@@ -64,6 +64,11 @@ export interface ImagingReportRow {
   studiedAt?: string
   issuedAt?: string
   performer?: string
+  /** The report's letterhead, accession number and names, when it has them (#954). */
+  facility?: ReportFacility
+  accessionNumber?: string
+  orderingProvider?: string
+  signedBy?: string
   impression?: string
   text?: string
   /** Illustrative images on the report (#386, #393): read through createDownloadUrl, never diagnostic. */
@@ -132,6 +137,10 @@ function imagingReport(r: ImagingReport): ImagingReportRow {
     studiedAt: r.studiedAt,
     issuedAt: r.issuedAt,
     performer: r.performer,
+    facility: r.facility,
+    accessionNumber: r.accessionNumber,
+    orderingProvider: r.orderingProvider,
+    signedBy: r.signedBy,
     impression: r.impression,
     text: r.text,
     images: r.images ?? [],

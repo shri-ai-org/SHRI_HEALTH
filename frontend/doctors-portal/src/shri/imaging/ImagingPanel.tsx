@@ -1,6 +1,6 @@
 /**
  * SHRI_HEALTH: every scan and imaging report of a patient, looked at in place: a tab for each, newest
- * first, the pictures on the left and the report with the AI's result on the right. The same panel is
+ * first, the pictures on the left and, on the right, the radiology report with the AI's card under it. The same panel is
  * on the visit page and on the chart Overview, so a doctor never leaves either to see an image.
  *
  * It opens on the newest scan with an AI result, else the newest with pictures. Only the picked study
@@ -16,15 +16,17 @@ import { formatClinicDateTime, formatDate } from '../../../shri-health/format'
 import { hasPermission } from '../../../shri-health/opd'
 import { hasPictures, hasResult, imagingTabs, isHeadCt, openingTab, usePatientScans, useScanStudy, type ImagingTab } from '../../../shri-health/patientImaging'
 import { forget } from '../../../shri-health/resource'
+import type { OutlineSide } from '../../../shri-health/pathway'
 import { usePatientImagingReports, type ImagingReportRow } from '../../../shri-health/results'
-import { KIND_TITLE, imageRefusal, runBleedAnalysis, scanAiOn, shownAnalysis } from '../../../shri-health/scanAi'
+import { imageRefusal, runBleedAnalysis, scanAiOn, shownAnalysis } from '../../../shri-health/scanAi'
 import { cn } from '../lib/cn'
 import { loadImages, pictureCaption, type LoadedImage } from '../logic/imagingImages'
 import { RecordEmpty, SectionCard, StatusChip } from '../record/recordUi'
 import { Icon, Pill } from '../ui/primitives'
 import { AI_NOTICE } from '../ui/AiNotice'
-import { AiFindings } from './AiFindings'
 import { PictureFailed, PictureLoading } from './LoadState'
+import { PATHWAY_TITLE, PathwayCard, PathwayFrame } from './PathwayCard'
+import { RadiologyReport } from './RadiologyReport'
 import { ScanSlices } from './ScanSlices'
 import { Stage } from './Stage'
 
@@ -86,12 +88,12 @@ function Panel({ patientId }: { patientId: string }) {
           {tabs.length > 1 && <Tabs tabs={shown} on={tab.key} onPick={pick} more={tabs.length - shown.length} onMore={() => setAll(true)} />}
           <div role={tabs.length > 1 ? 'tabpanel' : undefined} aria-label={tabs.length > 1 ? tab.title : undefined} className={cn('grid grid-cols-1 gap-[18px]', hasPictures(tab) && '@min-[660px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]')}>
             {tab.scan ? (
-              <ScanView key={tab.key} tab={tab} onChanged={replace} onRun={again} />
+              <ScanView key={tab.key} patientId={patientId} tab={tab} onChanged={replace} onRun={again} />
             ) : (
               <>
                 {tab.report && tab.report.images.length > 0 && <Pictures key={tab.key} report={tab.report} />}
                 <div className="min-w-0">
-                  <Report tab={tab} />
+                  <Report patientId={patientId} tab={tab} />
                   {!hasPictures(tab) && <p className="mt-[10px] text-[13px] text-sh-text-2">No image is attached to this report.</p>}
                 </div>
               </>
@@ -153,11 +155,14 @@ function Tabs({ tabs, on, onPick, more, onMore }: { tabs: ImagingTab[]; on: stri
   )
 }
 
-function ScanView({ tab, onChanged, onRun }: { tab: ImagingTab; onChanged: (a: ImagingAnalysis) => void; onRun: () => Promise<void> }) {
+function ScanView({ patientId, tab, onChanged, onRun }: { patientId: string; tab: ImagingTab; onChanged: (a: ImagingAnalysis) => void; onRun: () => Promise<void> }) {
   const scan = tab.scan!
   const [read, retry] = useScanStudy(scan.study.id)
   const a = shownAnalysis(scan.analyses)
   const seen = a?.status === 'succeeded' && Boolean(a.acknowledgedAt)
+  const [side, setSide] = useState<OutlineSide>()
+  // No outline to read, or no pictures: the side is known to be unclear, never waited for.
+  const outlined = seen && a.overlaySeriesUid && read.state !== 'failed' ? side : 'unclear'
   // A restricted chart: the page shows its own sealed card (D37).
   if (read.state === 'failed' && imageRefusal(read.error) === 'restricted') throw read.error
   return (
@@ -172,21 +177,19 @@ function ScanView({ tab, onChanged, onRun }: { tab: ImagingTab; onChanged: (a: I
             <PictureFailed what="The scan" onRetry={retry} className={VIEWER} />
           )
         ) : (
-          <>
-            <ScanSlices study={read.study} about={tab.title} overlaySeriesUid={seen ? a.overlaySeriesUid : undefined} />
-          </>
+          <ScanSlices study={read.study} about={tab.title} overlaySeriesUid={seen ? a.overlaySeriesUid : undefined} onOutlineSide={setSide} />
         )}
       </div>
       <div className="flex min-w-0 flex-col gap-[16px]">
-        <AiPart tab={tab} a={a} onChanged={onChanged} onRun={onRun} />
-        <Report tab={tab} />
+        <Report patientId={patientId} tab={tab} />
+        <AiPart tab={tab} a={a} side={outlined} onChanged={onChanged} onRun={onRun} />
       </div>
     </>
   )
 }
 
 /** The AI's result, or for a head CT without one, the button that asks for it. Nothing otherwise. */
-function AiPart({ tab, a, onChanged, onRun }: { tab: ImagingTab; a?: ImagingAnalysis; onChanged: (a: ImagingAnalysis) => void; onRun: () => Promise<void> }) {
+function AiPart({ tab, a, side, onChanged, onRun }: { tab: ImagingTab; a?: ImagingAnalysis; side?: OutlineSide; onChanged: (a: ImagingAnalysis) => void; onRun: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const scan = tab.scan!
@@ -208,11 +211,14 @@ function AiPart({ tab, a, onChanged, onRun }: { tab: ImagingTab; a?: ImagingAnal
   }
 
   return (
-    <section aria-label="AI analysis" className="rounded-[16px] border border-sh-line px-[16px] py-[14px]">
-      <h3 className="mb-[10px] flex flex-wrap items-center gap-[8px] text-[14px] font-semibold text-sh-text">
-        {a ? KIND_TITLE[a.kind] : 'Stroke CT analysis'}
-      </h3>
-      {a ? <AiFindings key={a.id} a={a} onChanged={onChanged} /> : <p className="text-[13px]/[1.5] text-sh-text-2">No analysis has been run on this scan. {AI_NOTICE} Nothing is written to the chart.</p>}
+    <div className="min-w-0">
+      {a ? (
+        <PathwayCard a={a} report={tab.report} side={side} onChanged={onChanged} />
+      ) : (
+        <PathwayFrame title={PATHWAY_TITLE.bleed}>
+          <p className="text-[13px]/[1.5]">No analysis has been run on this scan. {AI_NOTICE} Nothing is written to the chart.</p>
+        </PathwayFrame>
+      )}
       {mayRun && (!a || a.status === 'failed') && (
         <Pill variant="control" size="lg" icon={Play} className="mt-[10px]" disabled={busy} onClick={() => void run()}>
           {busy ? 'Starting…' : 'Run stroke CT analysis'}
@@ -223,56 +229,28 @@ function AiPart({ tab, a, onChanged, onRun }: { tab: ImagingTab; a?: ImagingAnal
           The analysis was not started. {problem}
         </p>
       )}
-    </section>
+    </div>
   )
 }
 
-function Report({ tab }: { tab: ImagingTab }) {
-  const [full, setFull] = useState(true)
-  const r = tab.report
-  if (!r)
-    return (
-      <div>
-        <Heading tab={tab} />
-        <p className="mt-[8px] text-[13px] text-sh-text-2">No written report is linked to this scan.</p>
-      </div>
-    )
+function Report({ patientId, tab }: { patientId: string; tab: ImagingTab }) {
+  if (tab.report) return <RadiologyReport patientId={patientId} report={tab.report} />
   return (
-    <div className="min-w-0">
+    <div>
       <Heading tab={tab} />
-      {r.impression ? (
-        <div className="mt-[10px] rounded-[14px] bg-sh-inner px-[14px] py-[10px]">
-          <p className="text-[13px] font-semibold text-sh-text-2">Impression</p>
-          <p className="mt-[4px] text-[14px]/[1.5] text-sh-text">{r.impression}</p>
-        </div>
-      ) : (
-        <p className="mt-[10px] text-[14px] text-sh-text-2">No impression has been written yet.</p>
-      )}
-      {r.text && (
-        <>
-          <Pill variant="ghost" size="md" className="mt-[6px] -ml-[8px]" aria-expanded={full} onClick={() => setFull(!full)}>
-            {full ? 'Hide the full report' : 'Read the full report'}
-          </Pill>
-          {full && <p className="mt-[4px] whitespace-pre-line text-[14px]/[1.55] text-sh-text">{r.text}</p>}
-        </>
-      )}
+      <p className="mt-[8px] text-[13px] text-sh-text-2">No written report is linked to this scan.</p>
     </div>
   )
 }
 
 function Heading({ tab }: { tab: ImagingTab }) {
-  const status = tab.report?.status
   return (
     <>
       <p className="flex flex-wrap items-center gap-[8px]">
         <span className="text-[15px]/[1.3] font-semibold text-sh-text">{tab.title}</span>
         {tab.type && <StatusChip word={tab.type} tone="neu" />}
-        {status && status !== 'final' && <StatusChip word={status} tone={status === 'amended' || status === 'corrected' ? 'warn' : 'neu'} />}
       </p>
-      <p className="mt-[2px] text-[13px] tabular-nums text-sh-text-2">
-        {when(tab.at)}
-        {tab.report?.performer && ` · ${tab.report.performer}`}
-      </p>
+      <p className="mt-[2px] text-[13px] tabular-nums text-sh-text-2">{when(tab.at)}</p>
     </>
   )
 }

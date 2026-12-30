@@ -20,6 +20,8 @@ import {
   type ScanStudy,
   type Window,
 } from '../../../shri-health/scanAi'
+import { outlineSide } from '../../../shri-health/outlineSide'
+import type { OutlineSide } from '../../../shri-health/pathway'
 import { Segmented } from '../ui/Segmented'
 import { PictureFailed, PictureLoading, Retry, useStalled } from './LoadState'
 import { Stage } from './Stage'
@@ -57,6 +59,7 @@ export function ScanSlices({
   overlaySeriesUid,
   about = '',
   onSlice,
+  onOutlineSide,
   height,
 }: {
   study: ScanStudy
@@ -65,6 +68,8 @@ export function ScanSlices({
   /** What was scanned, in the report's words; it picks a CT's windows. */
   about?: string
   onSlice?: (dataUrl: string, number: number, of: number, axial: boolean) => void
+  /** Which side of the head the outline lies on, on the slice where it is largest. */
+  onOutlineSide?: (side: OutlineSide) => void
   height?: string
 }) {
   const [load, setLoad] = useState<Load>({ state: 'loading' })
@@ -118,9 +123,18 @@ export function ScanSlices({
         if (!live) return
         setIndex(open)
         setLoad({ state: 'ready', images })
+        const { image, outline } = images
+        const over = outline?.slices.find((s) => Math.abs(s.z - image.slices[open]!.z) < 0.5)
+        if (!outline || !over || !onOutlineSide) return
+        // Both are kept from finding the slice, or are the ones it draws next.
+        Promise.all([cachedFrame(image, image.slices[open]!), cachedFrame(outline, over)]).then(
+          ([pixels, mask]) => live && onOutlineSide(outlineSide(image, pixels, mask)),
+          () => live && onOutlineSide('unclear'),
+        )
       })
       .catch((e: unknown) => {
         if (!live) return
+        if (overlaySeriesUid) onOutlineSide?.('unclear')
         if (imageRefusal(e) === 'failed') setLoad({ state: 'failed' })
         else setRefused(e)
       })
@@ -128,6 +142,8 @@ export function ScanSlices({
       live = false
       mine.abort()
     }
+    // onOutlineSide only reports what was read; reading again for a new callback would loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [study, overlaySeriesUid, seriesUid, attempt])
 
   const images = load.state === 'ready' ? load.images : undefined

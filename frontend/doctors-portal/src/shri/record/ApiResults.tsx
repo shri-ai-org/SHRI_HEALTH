@@ -24,6 +24,7 @@ import { usePatientImagingReports, usePatientLabResults, type ImagingReportRow, 
 import { cn } from '../lib/cn'
 import { canView, viewerPath } from '../logic/imagingImages'
 import { recordPath } from '../logic/record'
+import { RadiologyReport } from '../imaging/RadiologyReport'
 import { Pill } from '../ui/primitives'
 import { RangeBar } from '../ui/RangeBar'
 import { StatTile } from '../ui/StatTile'
@@ -217,27 +218,7 @@ function ImagingLine({ patient: p, report: r, first, study }: { patient: Patient
     <li className={first ? 'pb-[16px]' : 'border-t border-sh-line py-[16px]'} aria-label={r.name}>
       <div className="flex items-start gap-[12px]">
         <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-center gap-x-[8px] gap-y-[4px]">
-            <span className="text-[15px] font-semibold text-sh-text">{r.name}</span>
-            {statusChip(r.status)}
-          </p>
-          <p className="mt-[4px] text-[13px] tabular-nums text-sh-text-2">
-            Studied {when(r.studiedAt)}
-            {r.performer && ` · ${r.performer}`}
-            {r.issuedAt && ` · reported ${when(r.issuedAt)}`}
-          </p>
-          {r.impression && (
-            <div className="mt-[10px] rounded-[14px] border-l-[3px] border-sh-primary bg-sh-inner px-[14px] py-[10px]">
-              <p className="text-[13px] font-semibold text-sh-text-2">Impression</p>
-              <p className="mt-[4px] text-[14px]/[1.5] font-medium text-sh-text">{r.impression}</p>
-            </div>
-          )}
-          {r.text && (
-            <div className="mt-[10px]">
-              <p className="text-[13px] font-semibold text-sh-text-2">Full report</p>
-              <p className="mt-[4px] whitespace-pre-line text-[13px]/[1.55] text-sh-text-2">{r.text}</p>
-            </div>
-          )}
+          <RadiologyReport patientId={p.id} report={r} />
           {/* SHRI_HEALTH: a report whose study is on the chart opens it in the image viewer (D132). */}
           {study && <OpenStudy patient={p} study={study} />}
           {/* SHRI_HEALTH: a report with images opens them in the study viewer (#386). */}

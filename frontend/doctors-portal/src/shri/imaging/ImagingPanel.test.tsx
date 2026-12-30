@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useEffect } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,7 +16,11 @@ vi.mock('../../../../src/api/generated/endpoints/ai/ai', async (o) => ({ ...(awa
 vi.mock('../../../shri-health/scanAi', async (o) => ({ ...(await o<object>()), scanAiOn: () => true, runBleedAnalysis: api.run }))
 let may = true
 vi.mock('../../../shri-health/opd', async (o) => ({ ...(await o<object>()), hasPermission: () => may }))
-vi.mock('./ScanSlices', async (o) => ({ ...(await o<object>()), ScanSlices: ({ overlaySeriesUid }: { overlaySeriesUid?: string }) => <div data-testid="slices">{overlaySeriesUid ?? 'no outline'}</div> }))
+vi.mock('./ScanSlices', async (o) => ({ ...(await o<object>()), ScanSlices: ({ overlaySeriesUid, onOutlineSide }: { overlaySeriesUid?: string; onOutlineSide?: (s: string) => void }) => {
+  useEffect(() => { if (overlaySeriesUid) onOutlineSide?.('right') }, [overlaySeriesUid, onOutlineSide])
+  return <div data-testid="slices">{overlaySeriesUid ?? 'no outline'}</div>
+} }))
+vi.mock('../../../shri-health/kit', async (o) => ({ ...(await o<object>()), patient: () => ({ name: 'Test Patient', uhid: 'T-1', sex: 'F', age: 66, birthDate: '1960-04-12' }) }))
 let list: ReadList<ImagingReportRow>
 vi.mock('../../../shri-health/results', async (o) => ({ ...(await o<object>()), usePatientImagingReports: () => list }))
 vi.mock('../logic/imagingImages', async (o) => ({ ...(await o<object>()), loadImages: (images: { id: string }[]) => Promise.resolve(images.map((image) => ({ image, src: 'blob:test' }))) }))
@@ -70,6 +75,23 @@ describe('ImagingPanel', () => {
     api.analyses.mockResolvedValue(listed([result({ acknowledgedAt: '2026-12-27T00:00:00Z', acknowledgedBy: { displayName: 'Test Clinician' } })]))
     show()
     expect((await screen.findByTestId('slices')).textContent).toBe('9.9')
+  })
+
+  it('lays the report out as a hospital report, with the AI card under it and what was compared', async () => {
+    const facility = { name: 'Test Imaging Center', address: { lines: ['1 Test Way'], city: 'San Jose', state: 'CA', postalCode: '95112', country: 'US' }, phone: '+14085550142' }
+    const text = 'Indication: Headache.\n\nFindings: A right temporal hematoma; measured volume 20 mL.\n\nCritical result: Called at 11:52 AM.\n\nImpression: 1. Right temporal hematoma.'
+    list = { items: [report('r2', 'CT head without contrast', '2021-06-21T18:30:00Z', { facility, text, impression: '1. Right temporal hematoma. 2. No fracture.', accessionNumber: 'T-21-1', orderingProvider: 'Test Orderer, MD', signedBy: 'Test Reader, MD', issuedAt: '2021-06-21T19:00:00Z' })], denied: false } as unknown as ReadList<ImagingReportRow>
+    api.studies.mockResolvedValue(listed([study('s2', 'r2', '2021-06-21T00:00:00Z')]))
+    api.analyses.mockResolvedValue(listed([result({ acknowledgedAt: '2026-12-27T00:00:00Z' })]))
+    show()
+    const paper = await screen.findByRole('article', { name: 'Radiology report' })
+    for (const words of ['Test Imaging Center', '1 Test Way, San Jose, CA 95112', '(408) 555-0142', 'Apr 12, 1960', 'Female', 'T-1', 'T-21-1', 'Test Orderer, MD', 'Called at 11:52 AM.', 'Electronically signed by Test Reader, MD']) expect(paper.textContent).toContain(words)
+    expect([...paper.querySelectorAll('ol li')].map((l) => l.textContent)).toEqual(['Right temporal hematoma.', 'No fracture.'])
+    const card = await screen.findByRole('region', { name: 'Shri-AI Stroke Pathway' })
+    expect(await screen.findByText('Bleed volume: 20 mL in the report, 37.5 mL by the AI.')).toBeTruthy()
+    expect(card.textContent).toContain('Compared: bleed side and volume only; thin bleeds can be missed.')
+    expect(paper.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(await axeViolations()).toEqual([])
   })
 
   it('offers the analysis on a head CT without one, to a role that may run it, and never makes a result up', async () => {
