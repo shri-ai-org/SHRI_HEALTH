@@ -175,7 +175,7 @@ def _bleed(n: int, patient: int, day: dt.date, seconds: int, volume: str) -> Cas
 def _mammogram(n: int, patient: int, day: dt.date, side: str) -> Case:
     """One of the three mammogram cases: the outside mammogram report of that patient and day
     (``breast_stroke.py``), one breast's two views, no precomputed result."""
-    return Case(n, patient, breast_stroke.MAMMOGRAM, day,
+    return Case(n, patient, breast_stroke.MAMMOGRAM_SIDE[side], day,
                 f"Mammogram, {side} breast, CC and MLO views", ())
 
 
