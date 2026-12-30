@@ -1,4 +1,4 @@
-"""The patient's email notifications (#635 Stage 5; D81, D25): "You have a new item in Shri
+"""The patient's email notifications (#635 Stage 5; D81, D25): "You have a new item in Shri-AI
 Health", nothing more.
 
 - **Queue** (`notify_patient`, in the caller's transaction): one outbox message (partner
@@ -47,8 +47,8 @@ log = logging.getLogger(__name__)
 PARTNER, MESSAGE_TYPE = "notification", "patient-new-item"
 Kind = Literal["result", "message", "appointment-reminder"]
 KINDS: frozenset[str] = frozenset(get_args(Kind))
-SUBJECT = "You have a new item in Shri Health"
-TEXT = ("You have a new item in Shri Health from {clinic}.\n\n"
+SUBJECT = "You have a new item in Shri-AI Health"
+TEXT = ("You have a new item in Shri-AI Health from {clinic}.\n\n"
         "Sign in to your patient portal to see it.\n\n"
         "This message has no details on purpose. If you did not expect it, you can ignore it.")
 

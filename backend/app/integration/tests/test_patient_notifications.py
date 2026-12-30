@@ -124,7 +124,7 @@ async def test_the_email_names_the_clinic_and_nothing_about_the_item() -> None:
                                     {"patientId": str(PATIENT), "kind": "result",
                                      "refId": str(ITEM)})
     assert built["to"] == "patient@example.test"
-    assert built["subject"] == "You have a new item in Shri Health"
+    assert built["subject"] == "You have a new item in Shri-AI Health"
     assert "Sunrise Clinic" in built["text"]
     for leak in ("result", str(ITEM), str(PATIENT)):
         assert leak not in built["text"].lower() and leak not in built["subject"].lower()
