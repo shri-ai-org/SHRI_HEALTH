@@ -69,7 +69,7 @@ const SWITCH_NAME: Record<string, string> = {
 export function refusalText(o: Exclude<CopilotOutcome, { kind: 'ok' }>): string {
   switch (o.kind) {
     case 'switched-off':
-      return 'The assistant isn’t turned on for your role.'
+      return 'Shri-AI isn’t turned on for your role.'
     case 'restricted':
       return 'Restricted chart. Open it through break-glass on the record to ask about it.'
     case 'not-found':
@@ -319,7 +319,7 @@ function Conversation({ onSourceOpened, ask: askApi = askCopilot, suggest = copi
       >
         <VoiceField
           id="assistant-question"
-          label="Ask the assistant"
+          label="Ask Shri-AI"
           rows={2}
           tidy={false}
           // D126: the mic follows the dictation flag (demo and development only, until Q37), stops when focus leaves, and types at the cursor.

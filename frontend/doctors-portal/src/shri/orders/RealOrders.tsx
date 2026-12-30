@@ -277,7 +277,7 @@ export function RealOrdersPage({
           </PillTag>
           {o.tracking === 'draft' && suggested.has(o.id) && (
             <PillTag tone="pend" size="xs" icon={Sparkles}>
-              Suggested by the assistant
+              Suggested by Shri-AI
             </PillTag>
           )}
         </span>

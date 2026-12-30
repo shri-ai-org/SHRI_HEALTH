@@ -202,11 +202,11 @@ test('the assistant answers from the chart with sources, or says it is not in th
   })
 
   await page.goto(`${DOCTORS_URL}/patient/${patientId}/record`)
-  await page.getByRole('button', { name: 'Assistant' }).click()
+  await page.getByRole('button', { name: 'Ask Shri-AI' }).click()
   await page.getByRole('button', { name: 'What medications is this patient on?' }).click()
   await expect(page.getByText('Lisinopril 10 mg once daily.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Source: Lisinopril 10 mg' })).toBeVisible()
-  await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('Has the patient ever had surgery?')
+  await page.getByRole('textbox', { name: 'Ask Shri-AI' }).fill('Has the patient ever had surgery?')
   await page.getByRole('button', { name: 'Ask' }).click()
   await expect(page.getByText('Not in the chart.')).toBeVisible()
   expect(asked).toEqual(['What medications is this patient on?', 'Has the patient ever had surgery?'])
@@ -222,7 +222,7 @@ test('a partial answer shows what the chart says, and that it does not say it al
     statements: [{ sequence: 1, text: 'The last finished visit was a diabetes follow-up.', sources: [{ resourceType: 'Encounter', resourceId: randomUUID(), label: 'Visit' }] }] }))
 
   await page.goto(`${DOCTORS_URL}/patient/${patientId}/record`)
-  await page.getByRole('button', { name: 'Assistant' }).click()
+  await page.getByRole('button', { name: 'Ask Shri-AI' }).click()
   await page.getByRole('button', { name: 'Summarize the recent visits.' }).click()
   await expect(page.getByText('The last finished visit was a diabetes follow-up.')).toBeVisible()
   await expect(page.getByText('The chart doesn’t fully answer this.')).toBeVisible()
@@ -241,22 +241,22 @@ test('when the AI refuses or fails, the assistant stays open and says so on the 
     generatedBy: { modelName: 'Claude (stub)', pipelineVersion: 'test' }, insufficientEvidence: true, statements: [] }))
 
   await page.goto(`${DOCTORS_URL}/patient/${patientId}/record`)
-  await page.getByRole('button', { name: 'Assistant' }).click()
+  await page.getByRole('button', { name: 'Ask Shri-AI' }).click()
   await page.getByRole('button', { name: 'What medications is this patient on?' }).click()
   // A switch the clinic turned off is said as such (#491: 409 feature-disabled), not as an outage.
   await expect(page.getByRole('alert').filter({ hasText: 'The practice has turned off the AI feature this question needs.' })).toBeVisible()
   // The drawer and the bubble stay; the next question can be asked.
-  await expect(page.getByRole('textbox', { name: 'Ask the assistant' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Assistant', exact: true }).first()).toBeVisible()
-  await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('Has the patient had surgery?')
+  await expect(page.getByRole('textbox', { name: 'Ask Shri-AI' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ask Shri-AI', exact: true }).first()).toBeVisible()
+  await page.getByRole('textbox', { name: 'Ask Shri-AI' }).fill('Has the patient had surgery?')
   await page.getByRole('button', { name: 'Ask' }).click()
   await expect(page.getByRole('alert').filter({ hasText: 'The practice has turned off the AI feature this question needs.' })).toHaveCount(2)
   // When the AI is back, the same drawer answers.
   refuse = false
-  await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('Any allergies?')
+  await page.getByRole('textbox', { name: 'Ask Shri-AI' }).fill('Any allergies?')
   await page.getByRole('button', { name: 'Ask' }).click()
   await expect(page.getByText('Not in the chart.')).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Ask the assistant' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Ask Shri-AI' })).toBeVisible()
 })
 
 test('with AI off for the clinic, the summary card leaves the record and the record still works', async ({ page, request }) => {
