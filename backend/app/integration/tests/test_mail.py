@@ -47,7 +47,7 @@ def builds_to(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     to: list[str] = []
 
     async def build(db: object, payload: dict[str, Any]) -> dict[str, Any]:
-        return {"to": to[0], "subject": "Your Shri Health invitation",
+        return {"to": to[0], "subject": "Your Shri-AI Health invitation",
                 "text": "Sunrise Clinic invites you: https://example.org/link"}
 
     monkeypatch.setitem(outbound._BUILDERS, ("notification", "test-email"), build)
@@ -121,8 +121,8 @@ async def test_a_team_address_is_sent_through_brevo_with_the_key_in_a_header(
     assert request.headers["api-key"] == PLACEHOLDER_KEY
     body = json.loads(request.content)
     assert body["to"] == [{"email": TEAM}]
-    assert body["sender"] == {"name": "Shri Health", "email": "demo@example.org"}
-    assert body["subject"] == "Your Shri Health invitation"
+    assert body["sender"] == {"name": "Shri-AI Health", "email": "demo@example.org"}
+    assert body["subject"] == "Your Shri-AI Health invitation"
     assert body["headers"] == {"X-Shri-Message-Id": str(message.id)}
     assert "htmlContent" not in body
 
@@ -137,8 +137,8 @@ async def test_a_patient_address_goes_to_mailpit_never_to_brevo(builds_to: list[
     assert seen == []
     ((host, port, mail),) = mailpit.sent
     assert (host, port) == ("mailpit", 1025)
-    assert (mail["To"], mail["Subject"]) == (PATIENT, "Your Shri Health invitation")
-    assert mail["From"] == "Shri Health <demo@example.org>"
+    assert (mail["To"], mail["Subject"]) == (PATIENT, "Your Shri-AI Health invitation")
+    assert mail["From"] == "Shri-AI Health <demo@example.org>"
     assert message.id.hex in mail["Message-ID"]
     assert delivered.control_id and message.id.hex in delivered.control_id
 

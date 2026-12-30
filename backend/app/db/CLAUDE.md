@@ -305,19 +305,22 @@ chart read. Every item carries `kind`, `resource_type`, `resource_id` and `date`
   17856-6, 4549-2). `Forbidden` without `results:read`.
 - **Never returned:** entered-in-error records; drafts (an unsigned prescription, a refill
   request); results not `final`, `amended`, `corrected` or `appended` (the portal's set,
-  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't; anything labelled `PSY`.
-  Lab results (the timeline's and `lab_series`) read the one sensitivity-label list
-  (`app.core.sensitivity`): a result carrying a label, or in a report that does, shows only to
-  a user who may see that label on the chart (`labelled_records.sees_label`, below). Visits
-  and vitals only at the user's facilities.
+  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't. Every kind reads the one
+  sensitivity-label list (`app.core.sensitivity`): a visit (with its reasons), problem,
+  medication, allergy, lab result (or its report), vital sign or vaccine carrying a label shows
+  only to a user who may see that label on the chart (`labelled_records.sees_label`, below);
+  PSY, SUD and ETH to no one. Nothing is left out because it was made at another facility of
+  the clinic (D138 (2)): whether the user may open the patient is core's chart check alone
+  (D138 (1)).
 - A merged chart reads as one (`chart_patient_ids()`, `Timeline.chart_patient_ids`).
 
 **Who sees a labelled record, `app.db.labelled_records`.** The chart reads here (history
-search, the care-gap list given the asker, the timeline's lab results) use
+search, the care-gap list given the asker, every kind on the timeline) use
 `app.core.sensitivity`'s one list, `SENSITIVE_LABELS` (R, V, PSY, SUD, ETH, HIV, SEX, SOC, CEL;
 the AI module re-exports it). `sees_label(db, user, patient_id, label)` is the one place that
-decides who may see a record carrying one: the patient's current care team (D37), never for
-PSY, SUD or ETH (`NEVER_OPENED`), the care team included. `hidden_labels(db, user, patient_id,
+decides who may see a record carrying one, through core's `access.sees_labelled_records`
+(#793): the patient's current care team (D37) or a current break-glass grant (D141), never for
+PSY, SUD or ETH (`NEVER_OPENED`), the care team and a grant included. `hidden_labels(db, user, patient_id,
 found)` asks it once per label a read found and returns the labels to leave out. A record the
 user may not see is left out as if it weren't there; a care gap resting on one is left out
 whole.
@@ -923,7 +926,7 @@ rerun, for a full-size table).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 522` runs, as the master user, read-only, the
+- `python -m app.db.tools.server_check --patients 531` runs, as the master user, read-only, the
   database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, only `shri_migrator` able to create in our four
@@ -1063,7 +1066,8 @@ stays, as the test's only allowed overlap.
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
 (orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
-the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind. Their visits today (Vimal's list on
+the same n; a report added later, `Scan.appended`, takes the next number after all the others, so
+Leonard's outside brain MRI of 15 May 2023 is 2112 and no earlier report's ID moved), and `RESULT_ORG` n 4 (the outside hospital); no new kind. Their visits today (Vimal's list on
 #85, 29 Dec: `demo.TODAYS_VISITS`) are the demo layer's `APPOINTMENT` (`n` = the patient), booked by
 `load_demo` after it registers them; their "no known allergies" statements (SNOMED CT 716186003) are
 FHIR rows without a fixed ID, written once. Lorraine's room today is the main office's second exam
@@ -1079,6 +1083,26 @@ minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one ack
 never before what they follow (the entry, the latest score, the warning) and never after the
 transaction's time. The visit is Gerald's only one without an appointment; no
 new kind.
+
+The nine brain-bleed patients (`seed/bleeds.py`, Vimal's chart spec in PR #870; n 23 to 31 in
+the spec's order, their visits 231 to 319) reuse the same kinds the same way: the demo layer's
+patient and past-visit kinds, pack 2's order, report, acknowledgement and future-booking kinds
+(orders, reports and acknowledgements 3001 onward for their labs and 3501 onward for their
+imaging; the booking's n is the patient's), and the stroke patients' outside hospital
+(`RESULT_ORG` n 4); no new kind. Their head CTs are the DICOM cases 2 to 10 (`seed/cases.py`,
+folders `bleed-087` to `bleed-090`), so `CASE_STUDY` n 2 to 10, `CASE_FILE` n 20001 to 109999
+and `CASE_PRECOMPUTED`, `CASE_ANALYSIS` and `CASE_OPERATION` n 21 to 101 (case * 10 + 1).
+The three mammogram folders the server's manifest also lists (`mammo-00039`, `mammo-00051`,
+`mammo-01671`, the breast patients' of #870 section 5) are `cases.PENDING_CASES`: their credit
+is checked, then they are skipped with one log line, no file read and no row or ID written,
+until those patients land and the folders move into `CASES` (with the next case numbers). Any
+other folder `CASES` doesn't know still stops the seed.
+Vimal's four studies of 29 Dec (#85) are the cases 11 to 14, with no AI result (no
+`CASE_PRECOMPUTED`, `CASE_ANALYSIS` or `CASE_OPERATION` row): `gerald-mr-1` (Gerald's brain MRI
+of 14 March 2019), `leonard-mr-1` (Leonard's outside brain MRI of 15 May 2023, report 2112),
+`linda-mr-1` (Linda Thompson's lumbar MRI) and `maria-ct-1` (Maria Gonzalez's low-dose chest CT),
+so `CASE_STUDY` n 11 to 14 and `CASE_FILE` n 110001 to 149999. Linda's and Maria's reports are
+`results.py`'s (`LAB_REPORT`), and their manifest pictures are skipped (`Study.pictures`).
 
 Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.

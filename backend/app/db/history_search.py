@@ -42,8 +42,8 @@ The filter (every item must match, AND):
   (``patient.gender``, administrative gender): ``unknown`` matches only ``unknown``. Both read
   the chart a merged record counts for.
 - ``visit_reasons``: literal text (no wildcards: ``%``, ``_`` and ``\\`` are escaped) found,
-  ignoring case, in a reason of one visit at the user's facilities that isn't cancelled or
-  entered-in-error. Each word may match a different visit. ``visit_reasons_from`` and
+  ignoring case, in a reason of one visit, at any facility of the clinic (D138 (2)), that isn't
+  cancelled or entered-in-error. Each word may match a different visit. ``visit_reasons_from`` and
   ``visit_reasons_to`` (inclusive) bound the visits by their start's date in the visit
   facility's time zone (D40).
 
@@ -59,10 +59,13 @@ Scope, always:
   out of the page and of the count (D125), whoever asks, care team included;
 - a record that carries a sensitivity label (``app.core.sensitivity``'s ``SENSITIVE_LABELS``;
   for a lab result, its own or its report's) matches only for a user who may see that label on
-  its chart (``labelled_records.sees_label``: the care team, and never PSY, SUD or ETH);
-  otherwise it is left out as if it weren't there. The labels found on the charts that could
-  match are read first, and the function is asked once per chart and label;
-- ``entered-in-error`` records never match.
+  its chart (``labelled_records.sees_label``: the care team or a break-glass grant, D141, and
+  never PSY, SUD or ETH); otherwise it is left out as if it weren't there. The labels found on
+  the charts that could match are read first, and the function is asked once per chart and
+  label;
+- ``entered-in-error`` records never match;
+- every criterion reads the chart's records at every facility of the clinic (D138 (2)): only
+  which patients are listed keeps to the user's facilities (D138 (4)).
 
 Output: ``HistoryPage``: the count, one page (at most 50) of patient IDs by family name then
 given name (the patient search's order), and for each patient the record IDs that met each
@@ -408,13 +411,13 @@ _COMPARE = {
     "eq": "(x.vc IS NULL AND x.v = {v})",
 }
 
-# A visit with no facility (an unscheduled telephone or documentation-only visit, D16) counts
-# too: its window is in the clinic's zone, and its chart is still scoped by the user's facilities.
+# A visit at any facility of the clinic counts (D138 (2)), and so does one with no facility (an
+# unscheduled telephone or documentation-only visit, D16), whose window is in the clinic's zone;
+# the chart is still scoped by the user's facilities (_SCOPED, D138 (4)).
 _VISIT = """
 SELECT {chart} AS chart_id, e.id AS record_id, e.meta_security AS labels
 FROM clinical.encounter e LEFT JOIN admin.facility vf ON vf.id = e.ext_facility_id
 WHERE e.status NOT IN ('entered-in-error', 'cancelled')
-  AND (e.ext_facility_id IS NULL OR e.ext_facility_id = ANY(CAST(:facilities AS uuid[])))
   AND (CAST(:visit_from AS date) IS NULL
        OR (coalesce(e.period_start, e.created_at)
            AT TIME ZONE coalesce(vf.timezone, (SELECT name FROM zone)))::date

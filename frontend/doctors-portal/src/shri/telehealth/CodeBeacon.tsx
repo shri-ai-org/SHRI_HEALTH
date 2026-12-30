@@ -27,7 +27,7 @@ export function CodeBeacon() {
     <div aria-hidden="true" className="pointer-events-none fixed -left-[10000px] top-0 h-[240px] w-[320px] opacity-0" data-code-beacon="">
       <JitsiRoom
         room={DIRECTORY_ROOM}
-        displayName="Shri Health portal"
+        displayName="Shri-AI Health portal"
         quiet
         onJoined={() => {
           say()

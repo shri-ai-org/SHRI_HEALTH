@@ -15,8 +15,7 @@ import type { ReactNode } from 'react'
 import { screen, type ScreenSpec } from '@/atlas/registry'
 import type { Patient } from '@/data/kit'
 import { patientByAnyId } from '../../../shri-health/kit'
-import { warmBoard } from '../../../shri-health/opd'
-import { warmPastNotes } from '../../../shri-health/record'
+import { warmChart } from '../../../shri-health/warmChart'
 
 import { SECTION_META, useDefaultSubheading, type RecordSection } from '../logic/record'
 import { useForcedState } from '../state/ai'
@@ -45,9 +44,7 @@ export function RecordFrame({
 }) {
   const p = patientByAnyId(id)
   // Only once the server has let the user open the patient: nothing is asked for a chart it refuses.
-  if (p) warmPastNotes(p.id)
-  // The Overview names today's visit from the board (PatientReportCard).
-  if (p && REAL_API && section === 'record') warmBoard()
+  if (p && REAL_API) warmChart(p.id, section === 'record')
   const spec = screen(SECTION_META[section].screenId)
   const forced = useForcedState()
 

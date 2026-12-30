@@ -15,6 +15,8 @@ import { formatTime } from '../../domain/time'
 /** What the row's status reads as, and the time beside it. */
 export function statusOf(row: OutpatientRow): { label: string; tone: Tone; note: string | null } {
   const token = row.token
+  // For information only: it never holds up check-out (D98).
+  const unsigned = row.appointment?.noteSigned === false ? 'Note not signed yet' : null
   switch (row.stage) {
     case 'upcoming':
       return { label: appointmentStatusLabel(row.appointment!.status), tone: 'info', note: null }
@@ -41,10 +43,10 @@ export function statusOf(row: OutpatientRow): { label: string; tone: Tone; note:
     case 'called':
       return { label: 'Called', tone: 'info', note: token?.calledMinutes != null ? `Called ${token.calledMinutes} min ago` : null }
     case 'in-room':
-      return { label: 'In room', tone: 'stable', note: token?.consultingMinutes != null ? `In the room for ${token.consultingMinutes} min` : null }
+      return { label: 'In room', tone: 'stable', note: [token?.consultingMinutes != null ? `In the room for ${token.consultingMinutes} min` : null, unsigned].filter(Boolean).join(' · ') || null }
     case 'done': {
       const word = token?.status === 'No-show' ? 'No-show' : token ? 'Completed' : row.appointment ? appointmentStatusLabel(row.appointment.status) : 'Completed'
-      return { label: word, tone: word === 'Completed' ? 'stable' : word === 'Cancelled' || word === 'No-show' ? 'neutral' : 'info', note: null }
+      return { label: word, tone: word === 'Completed' ? 'stable' : word === 'Cancelled' || word === 'No-show' ? 'neutral' : 'info', note: unsigned }
     }
   }
 }

@@ -170,7 +170,7 @@ export default ({ page, expect, toastSays, send, sleep, auditRows, stubSpeech })
         try {
           await page.open('/tele/session/ISH-0044240')
           let text = await page.text()
-          expect(text.includes('Video visit with Arjun') && text.includes('The call opens here, inside Shri Health'), 'one card, one button')
+          expect(text.includes('Video visit with Arjun') && text.includes('The call opens here, inside Shri-AI Health'), 'one card, one button')
           expect(text.includes('Arjun agreed to recording in the patient portal'), 'the consent is the patient portal’s')
           expect(!text.includes('Meeting link') && !text.includes('Permission to record') && !text.includes('Yes, agreed'), 'no link to paste, no consent to ask')
           expect(text.includes('About Arjun') && text.includes('Your notes'), 'the patient and the notes beside them')
@@ -316,7 +316,7 @@ export default ({ page, expect, toastSays, send, sleep, auditRows, stubSpeech })
       },
     },
     {
-      name: 'Telehealth: with Shri Health behind other windows, a patient arriving in their call is a notice on this computer — asked for once on Video visits — and clicking it joins the call',
+      name: 'Telehealth: with Shri-AI Health behind other windows, a patient arriving in their call is a notice on this computer — asked for once on Video visits — and clicking it joins the call',
       async run() {
         const notices = await send('Page.addScriptToEvaluateOnNewDocument', { source: NOTICE_STUB })
         const jitsi = await send('Page.addScriptToEvaluateOnNewDocument', { source: JITSI_STUB })

@@ -1,6 +1,6 @@
 {
   "realm": "shri-patients",
-  "displayName": "Shri Health patient portal",
+  "displayName": "Shri-AI Health patient portal",
   "enabled": true,
   "loginTheme": "shri",
   "sslRequired": "external",
@@ -201,7 +201,7 @@
   "clients": [
     {
       "clientId": "shri-portal-web",
-      "name": "Shri Health patient portal (server-side login)",
+      "name": "Shri-AI Health patient portal (server-side login)",
       "description": "Confidential client for /api/v1/portal/auth/login and /callback (ADR-0013 §1). Tokens never reach the browser.",
       "enabled": true,
       "protocol": "openid-connect",
@@ -236,7 +236,7 @@
     },
     {
       "clientId": "shri-portal-admin",
-      "name": "Shri Health API: patient accounts",
+      "name": "Shri-AI Health API: patient accounts",
       "description": "The API's service account in the patient realm (ADR-0013 §1): creates an enrolled patient's account, resets factors and disables accounts. manage-users and view-users in this realm only; no sign-in of its own.",
       "enabled": true,
       "protocol": "openid-connect",

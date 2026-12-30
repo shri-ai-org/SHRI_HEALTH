@@ -6,7 +6,7 @@ import type { Resource } from './api/useResource'
 import { accentFor } from './accent'
 import { Link, useRouter } from './router'
 
-export const PORTAL_NAME = 'Shri Health patient portal'
+export const PORTAL_NAME = 'Shri-AI Health patient portal'
 
 /**
  * Every page starts with this. On a new page, focus moves to the heading and the tab title changes,

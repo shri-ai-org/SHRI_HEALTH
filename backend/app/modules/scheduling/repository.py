@@ -67,6 +67,8 @@ class AppointmentRow:
     created_at: datetime
     updated_at: datetime
     follow_up: FollowUpRef | None = None
+    # The visit's note is signed and no draft is left; None before the patient is with the provider.
+    note_signed: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -109,6 +111,16 @@ SELECT a.id, a.meta_version_id, a.status, a.start, a."end", a.minutes_duration,
        (SELECT e.id FROM clinical.encounter e
          WHERE e.appointment_id = a.id AND e.status <> 'entered-in-error'
          LIMIT 1) AS encounter_id,
+       CASE WHEN EXISTS (SELECT 1 FROM admin.visit_flow_event v
+                          WHERE v.appointment_id = a.id AND v.step = 'with-provider')
+            THEN (SELECT coalesce(bool_or(c.status IN ('final', 'amended')), false)
+                     AND NOT coalesce(bool_or(c.status = 'preliminary'), false)
+                    FROM clinical.composition c
+                    JOIN clinical.encounter e ON e.id = c.encounter_id
+                   WHERE e.appointment_id = a.id AND e.status <> 'entered-in-error'
+                     AND NOT EXISTS (SELECT 1 FROM clinical.composition_relates_to x
+                                      WHERE x.composition_id = c.id AND x.code = 'appends'))
+       END AS note_signed,
        vs.step AS visit_status, vs.occurred_at AS visit_status_at, rm.name AS room_name,
        fu.encounter_id AS fu_encounter_id, fu.status AS fu_status,
        fu.interval_value AS fu_interval_value, fu.interval_unit AS fu_interval_unit,
@@ -249,7 +261,8 @@ def _row(r: Any) -> AppointmentRow:
         rescheduled_from_id=r["ext_rescheduled_from_appointment_id"],
         encounter_id=r["encounter_id"], visit_status=r["visit_status"],
         visit_status_at=r["visit_status_at"], room_name=r["room_name"],
-        created_at=r["created_at"], updated_at=r["meta_last_updated"], follow_up=_follow_up(r))
+        created_at=r["created_at"], updated_at=r["meta_last_updated"], follow_up=_follow_up(r),
+        note_signed=r["note_signed"])
 
 
 async def get(db: AsyncSession, appointment_id: UUID) -> AppointmentRow:
