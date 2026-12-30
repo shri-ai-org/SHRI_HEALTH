@@ -2,7 +2,7 @@
 each, pass or fail, after ``deploy.sh up`` or ``reset``.
 
     SERVER_CHECK_DATABASE_URL=postgresql+psycopg://postgres:…@host:5432/shri \\
-        python -m app.db.tools.server_check --patients 522
+        python -m app.db.tools.server_check --patients 531
 
 It connects as the master user, read-only: the patient count needs a role that row security
 doesn't hide rows from, and nothing here writes. The URL comes from the environment and is
@@ -23,10 +23,11 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0056"
+HEAD = "0057"
 #: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500, demo data pack 2's seven
-#: (app.db.seed.cohort) and the stroke patients (app.db.seed.stroke; a test checks it).
-PATIENTS = 522
+#: (app.db.seed.cohort), the stroke patients (app.db.seed.stroke) and the nine brain-bleed
+#: patients (app.db.seed.bleeds); a test checks it.
+PATIENTS = 531
 PGVECTOR = "0.8.2"   # RDS's version (D31); the server image pins it
 #: What a failed demo line needs. The seed's rows come back only with a reset: `deploy.sh up`
 #: adds missing rows and never changes existing ones (the zone, today's visits).
@@ -41,7 +42,9 @@ CARE_GAPS = ("SELECT to_regprocedure('admin.care_gaps(uuid,date)') IS NOT NULL",
 #: The real, de-identified images on the demo patients' reports (D131), by patient: Vimal's
 #: manifest on the demo server's image folder (#628), stored by a reset. The history patients'
 #: reports, and stroke patient 22's 2021 head CT (Vimal's case-1, from Friday 18 Dec's deploy).
-IMAGES = {2: 6, 3: 1, 4: 2, 5: 2, 6: 1, 7: 6, 22: 3}
+#: Linda's lumbar MRI picture and Maria's three chest CT pictures came off on 29 Dec (their
+#: reports show DICOM cases now, ``results.Study.pictures``): Linda 0, Maria 3, still checked.
+IMAGES = {2: 6, 3: 0, 4: 2, 5: 2, 6: 1, 7: 3, 22: 3}
 IMAGES_FIX = ("copy the image folder, set SHRI_SEED_IMAGES (#628), then reset (D131; Vimal's "
               "manifest, Anand's seed)")
 

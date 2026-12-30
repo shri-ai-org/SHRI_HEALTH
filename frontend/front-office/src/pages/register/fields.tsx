@@ -6,6 +6,8 @@ import { FieldError } from '../../components/patient/AgeConfirm'
 import { cn } from '../../utils/cn'
 import { errorClass, hintClass, inputClass, labelClass } from '../../utils/formClasses'
 import type { Option } from '../../../shri-health/registration'
+import { formatPhoneDigits, phoneDigits } from '../../../../src/lib/usInputFormat'
+import { MobileInput } from '../../components/ui/MobileInput'
 
 const checkboxClass = 'mt-0.5 h-5 w-5 shrink-0 accent-[var(--color-primary-600)]'
 
@@ -73,6 +75,37 @@ export function TextField({
         inputMode={inputMode}
         autoComplete="off"
         onChange={(event) => onChange(event.target.value)}
+        onBlur={onBlur}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
+        className={cn(inputClass, error && errorClass)}
+      />
+      <Message id={id} error={error} hint={hint} />
+    </div>
+  )
+}
+
+/** A U.S. phone number, shown as (617) 555-0188 while it is typed (MobileInput). The form keeps
+ *  that text; the screen sends it as E.164. */
+export function PhoneField({
+  id,
+  name,
+  label,
+  required,
+  error,
+  hint,
+  value,
+  onChange,
+  onBlur,
+}: Base & { value: string; onChange: (value: string) => void; onBlur?: () => void }) {
+  return (
+    <div>
+      <Label id={id} label={label} required={required} />
+      <MobileInput
+        id={id}
+        name={name}
+        value={phoneDigits(value)}
+        onValueChange={(digits) => onChange(formatPhoneDigits(digits))}
         onBlur={onBlur}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}

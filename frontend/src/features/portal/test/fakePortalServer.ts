@@ -47,7 +47,7 @@ export const SET_PASSWORD_URL = 'https://kc.example.invalid/kc/realms/shri-patie
 export const BIRTH_DATE = '1984-07-19'
 
 const address = { lines: ['200 Example Ave', 'Suite 300'], city: 'Springfield', state: 'IL', postalCode: '62701', country: 'US' as const }
-const facility = { id: IDS.facility, name: 'Shri Health Springfield Clinic', address }
+const facility = { id: IDS.facility, name: 'Shri-AI Health Springfield Clinic', address }
 const provider = { id: IDS.provider, displayName: 'Dr. Alvina56 Hettinger94, MD' }
 const officeVisit = { id: IDS.officeVisit, name: 'Office Visit' }
 

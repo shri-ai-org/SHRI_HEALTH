@@ -25,13 +25,13 @@ export const SHRI_HOME = 'https://shri-ai.org'
 export function Logo() {
   return (
     <>
-      <a href={SHRI_HOME} className="inline-flex size-[44px] shrink-0 items-center justify-center rounded-full sm:hidden" aria-label="Shri Health — shri-ai.org">
+      <a href={SHRI_HOME} className="inline-flex size-[44px] shrink-0 items-center justify-center rounded-full sm:hidden" aria-label="Shri-AI Health — shri-ai.org">
         <LogoMark size={32} />
       </a>
-      <a href={SHRI_HOME} className="flex min-h-[44px] items-center gap-[10px] rounded-full pr-2 text-sh-text max-sm:hidden" aria-label="Shri Health — shri-ai.org">
+      <a href={SHRI_HOME} className="flex min-h-[44px] items-center gap-[10px] rounded-full pr-2 text-sh-text max-sm:hidden" aria-label="Shri-AI Health — shri-ai.org">
         <LogoMark />
         <span className="whitespace-nowrap text-[24px]/none font-medium tracking-[-0.02em] shdark:font-sh-serif shdark:text-[30px] shdark:font-normal shdark:tracking-normal">
-          Shri Health
+          Shri-AI Health
         </span>
       </a>
     </>

@@ -19,6 +19,16 @@ const PAGE = 100
 export const MAX_LISTED = 5
 /** SNOMED CT "No known allergy" (the contract's no-known-allergies statement). */
 const NO_KNOWN_ALLERGY = '716186003'
+/** The recorded statement that the patient has no known allergies: good news, never shown as a warning. */
+export function isNoKnownAllergy(a: Pick<Allergy, 'code'>): boolean {
+  return a.code.codings?.some((c) => c.code === NO_KNOWN_ALLERGY) ?? false
+}
+/** On the chart and still true: not entered in error, refuted, inactive or resolved. */
+const isLive = (a: Allergy) => a.verificationStatus !== 'entered-in-error' && a.verificationStatus !== 'refuted' && a.clinicalStatus !== 'inactive' && a.clinicalStatus !== 'resolved'
+/** Whether the chart says today that the patient has no known allergies; a refuted or inactive statement doesn't count. */
+export function saysNoKnownAllergies(items: Allergy[] | undefined): boolean {
+  return (items ?? []).some((a) => isNoKnownAllergy(a) && isLive(a))
+}
 const ACTIVE_PROBLEM = new Set(['active', 'recurrence', 'relapse'])
 
 export type GlanceKey = 'problems' | 'medications' | 'allergies' | 'lastVisit'
@@ -68,8 +78,8 @@ export function medicationsRow(items: Medication[]): Listed<MedLine> {
 }
 
 export function allergiesRow(items: Allergy[]): AllergyRow {
-  const live = items.filter((a) => a.verificationStatus !== 'entered-in-error' && a.verificationStatus !== 'refuted' && a.clinicalStatus !== 'inactive' && a.clinicalStatus !== 'resolved')
-  const known = live.filter((a) => !a.code.codings?.some((c) => c.code === NO_KNOWN_ALLERGY))
+  const live = items.filter(isLive)
+  const known = live.filter((a) => !isNoKnownAllergy(a))
   if (known.length > 0) {
     return {
       kind: 'listed',

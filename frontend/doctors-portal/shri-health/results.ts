@@ -19,7 +19,7 @@ const PAGE = 100
 const MAX_PAGES = 5
 
 /** The flag words the record's ClinicalFlag knows (src/shri/record/bits.tsx). */
-const FLAG: Record<NonNullable<LabObservation['interpretation']>, string> = {
+export const FLAG: Record<NonNullable<LabObservation['interpretation']>, string> = {
   N: 'Normal',
   H: '↑ High',
   L: '↓ Low',
@@ -86,7 +86,7 @@ const UCUM_WORDS: Record<string, string> = { 'mm[Hg]': 'mmHg', '[lb_av]': 'lb', 
 export const unitText = (unit: string): string =>
   UCUM_WORDS[unit] ?? unit.replace(/\{([^}]*)\}/g, '$1').replace(/_m2\b/g, ' m²')
 
-function rangeText(r?: ReferenceRange): string {
+export function rangeText(r?: ReferenceRange): string {
   if (!r) return ''
   const unit = r.low?.unit || r.high?.unit
   const u = unit ? ` ${unitText(unit)}` : ''
@@ -159,14 +159,16 @@ export async function allPages<A, T>(fetchPage: (cursor?: string) => Promise<{ s
 }
 
 /** The patient's lab reports from the API, newest first (suspends until read). */
-export function usePatientLabResults(patientId: string): ReadList<LabReport> {
+export const usePatientLabResults = (patientId: string): ReadList<LabReport> => labResultsOf(patientId)
+export function labResultsOf(patientId: string): ReadList<LabReport> {
   return read(`lab-results:${patientId}`, () =>
     allPages((cursor) => listLabResults(patientId, { limit: PAGE, ...(cursor ? { cursor } : {}) }), labReport, 'lab results'),
   )
 }
 
 /** The patient's imaging reports from the API, newest first, text only (suspends until read). */
-export function usePatientImagingReports(patientId: string): ReadList<ImagingReportRow> {
+export const usePatientImagingReports = (patientId: string): ReadList<ImagingReportRow> => imagingReportsOf(patientId)
+export function imagingReportsOf(patientId: string): ReadList<ImagingReportRow> {
   return read(`imaging-reports:${patientId}`, () =>
     allPages((cursor) => listImagingReports(patientId, { limit: PAGE, ...(cursor ? { cursor } : {}) }), imagingReport, 'imaging reports'),
   )

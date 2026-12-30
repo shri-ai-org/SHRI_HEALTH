@@ -14,6 +14,7 @@ import type { Patient, Payer } from '@/data/kit'
 import { getPatientSummaries, searchPatients } from '../../src/api/generated/endpoints/patients/patients'
 import type { PatientSearchRequestCriteria, PatientSummary } from '../../src/api/generated/model'
 
+import { phoneE164 } from '../../src/lib/usInputFormat'
 import { useBoard, userFacility } from './opd'
 import { clinicNow } from './format'
 import { listAppointments } from '../../src/api/generated/endpoints/scheduling/scheduling'
@@ -65,9 +66,11 @@ export function fromSummary(s: PatientSummary): Patient {
 export function criteriaFor(query: string): PatientSearchRequestCriteria | null {
   const q = query.trim()
   if (!q) return null
+  // A whole U.S. number by the shared phone rules (src/lib/usInputFormat.ts); anything else, a
+  // date of birth included, goes as the typed text, which the server reads (D117).
   const digits = q.replace(/\D/g, '')
-  if (/^[+\d\s().-]+$/.test(q) && (digits.length === 10 || (digits.length === 11 && digits.startsWith('1')))) return { phone: `+1${digits.slice(-10)}` }
-  return { query: q }
+  const phone = /^[+\d\s().-]+$/.test(q) && (digits.length === 10 || (digits.length === 11 && digits.startsWith('1'))) ? phoneE164(q) : null
+  return phone ? { phone } : { query: q }
 }
 
 /** Today's patients (from the status board), or the search's matches once enough is typed. */
