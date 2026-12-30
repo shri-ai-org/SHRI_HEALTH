@@ -36,10 +36,12 @@ Two rules that never bend here (Anand, 29 Dec), as in ``bleeds.py``:
   oblique views of the side given; density B; an irregular, spiculated mass; BI-RADS 5). Nadia
   (right, February 2025, stage IIA, ER and PR positive, HER2 negative) and Carol (left, August
   2023, stage IA, ER positive) are survivors on an aromatase inhibitor; Beatriz (left, September
-  2026) is in chemotherapy before surgery, which the outside oncology practice leads, while the
-  demo doctor follows her blood pressure and mood. The mammogram's code is the table's one
-  verified mammogram LOINC (26346-7, a diagnostic mammogram); the report and the case name the
-  side.
+  2026, invasive ductal carcinoma, stage IIB, ER and PR positive, HER2 negative, one armpit
+  lymph node positive: Vimal's addition on #944, invented and provisional until a clinician has
+  looked at it) is in chemotherapy before surgery, which the outside oncology practice leads,
+  while the demo doctor follows her blood pressure and mood. The outside mammogram's code is one
+  breast's diagnostic mammogram (26348-3 right, 26347-5 left; Vimal on #944, from the LOINC 2.83
+  table on the demo stack); the yearly ones after treatment are both breasts' (26346-7).
 - **Visits** go through the history's own helpers (``cohort._patient``), by the demo doctor at
   the main office; the last one counts back from the demo day, more than 30 days before it, and
   the revisit booked after it is more than 30 days ahead, so the server check's "4 and 4"
@@ -164,8 +166,11 @@ D, T = dt.date, dt.time
 #: ``COHORT_REPORT``): after pack 2's (1 to about 60), the stroke patients' (2001 onward) and the
 #: bleed patients' (3001 onward); acknowledgements take the same numbers.
 LAB_FIRST, SCAN_FIRST = 4001, 4501
-#: The table's mammogram (``results.LOINC``: a diagnostic mammogram); the report names the side.
+#: The mammograms (``results.LOINC``): one breast's diagnostic mammogram for the outside one
+#: that found the cancer (Vimal on #944, from the LOINC 2.83 table on the demo stack), and both
+#: breasts' for the yearly one after treatment.
 MAMMOGRAM, DXA, CHEST_XR = "26346-7", "38268-9", "36643-5"
+MAMMOGRAM_SIDE = {"right": "26348-3", "left": "26347-5"}
 
 # --------------------------------------------------------------------------------------- codes
 I63_412 = icd("I63.412", "Cerebral infarction due to embolism of left middle cerebral artery")
@@ -267,7 +272,7 @@ def _vitamin_d(value: str) -> tuple[tuple[str, str], ...]:
 def _outside_mammogram(ordered: int, day: dt.date, side: str, reason: str) -> Scan:
     """The case's mammogram: the outside breast center's, in the collection's own words
     (PATIENTS.md section 5), read 3 hours after it was done; no size."""
-    return Scan(ordered, MAMMOGRAM, (day, T(9, 0)), dt.timedelta(hours=3), reason,
+    return Scan(ordered, MAMMOGRAM_SIDE[side], (day, T(9, 0)), dt.timedelta(hours=3), reason,
                 (f"Technique: outside films, digitized: diagnostic mammogram of the {side} "
                  "breast, craniocaudal (CC) and mediolateral oblique (MLO) views.",
                  "Findings: density B (scattered areas of fibroglandular density). An "
@@ -609,7 +614,8 @@ def _nadia(a: dt.date) -> ChartPatient:
               "sentinel lymph node biopsy on 11 March: margins clear; stage IIA. Genetic "
               "testing (a multigene panel): no harmful variant found. The oncology team plans "
               "chemotherapy (docetaxel and cyclophosphamide) from 8 April, then radiation, "
-              "then hormone therapy; ondansetron for nausea, from oncology. Anxious, sleeping.",
+              "then hormone therapy; ondansetron for nausea, from oncology. Anxious, but "
+              "sleeping well.",
               "Blood pressure 124/78. Healed right breast and armpit scars; full shoulder "
               "movement.",
               "Right breast cancer, stage IIA, ER and PR positive, HER2 negative, after "
@@ -622,7 +628,7 @@ def _nadia(a: dt.date) -> ChartPatient:
         Visit(D(2025, 8, 14), "After chemotherapy",
               "Chemotherapy finished on 22 July (six cycles, every 3 weeks). Numbness and "
               "tingling in the toes and soles of both feet since the fourth cycle; walking and "
-              "balance fine. Radiation to the right breast from 2 September.",
+              "balance fine. Radiation to the right breast from 24 September.",
               "Blood pressure 120/76. Reduced light touch and vibration sense in both feet up "
               "to the ankles; reflexes present; steady gait.",
               "Numbness in the feet after chemotherapy (drug-induced polyneuropathy), mild. "
@@ -841,7 +847,8 @@ def _carol(a: dt.date) -> ChartPatient:
               "Same medicines.",
               (M81_0, Z79_811, E11_9), ("126/78", 72, "168", "98.3", 16), revisit_months=6),
         Visit(-68, "Diabetes, blood pressure and breast cancer follow-up",
-              "Feels well. Walks after dinner. Joint aches mild.",
+              "Feels well. Walks after dinner. Joint aches mild. Yearly mammogram in May "
+              "(outside): unchanged, benign.",
               "Blood pressure 124/76. HbA1c 6.9% in December. Feet: normal sensation.",
               "Type 2 diabetes at goal. Hypertension controlled. Left breast cancer on "
               "anastrozole, no recurrence. Osteoporosis on alendronate.",
@@ -998,7 +1005,9 @@ def _beatriz(a: dt.date) -> ChartPatient:
               (N63_20, I10), ("134/84", 82, "156", "98.4", 14)),
         Visit(D(2026, 9, 23), "New breast cancer; mood and blood pressure",
               "Outside records reviewed: core biopsy of the left breast mass on 4 September "
-              f"2026 at the breast center of {HOSPITAL_NAME}: invasive breast cancer. The "
+              f"2026 at the breast center of {HOSPITAL_NAME}: invasive ductal carcinoma, ER "
+              "and PR positive, HER2 negative, stage IIB, with one lymph node in the left "
+              "armpit found on ultrasound and positive on biopsy. The "
               "oncology team plans chemotherapy before surgery, every 2 weeks from 6 October, "
               "through a port to be placed on 30 September. The progestin-only pill stopped on "
               "8 September on the oncology team's advice. Ondansetron and prochlorperazine "
@@ -1006,7 +1015,8 @@ def _beatriz(a: dt.date) -> ChartPatient:
               "teenagers and her job.",
               "Blood pressure 146/92. PHQ-9 score 12. Tearful but engaged; no thoughts of "
               "self-harm.",
-              "Left breast cancer, chemotherapy before surgery about to start. Adjustment "
+              "Left breast cancer, stage IIB, ER and PR positive, HER2 negative; "
+              "chemotherapy before surgery about to start. Adjustment "
               "disorder with anxiety and low mood. Hypertension above goal (stress).",
               "Oncology leads the cancer care; we follow her blood pressure and mood. "
               "Sertraline 50 mg daily, and a referral to the cancer center's counselor and "
@@ -1015,7 +1025,7 @@ def _beatriz(a: dt.date) -> ChartPatient:
               "Revisit in 6 weeks.",
               "Take sertraline 50 mg every morning. Call us or 988 if you feel hopeless or "
               "think of harming yourself.",
-              (C50_912, F43_23, I10), ("146/92", 88, "154", "98.3", 14)),
+              (C50_912, Z17_0, F43_23, I10), ("146/92", 88, "154", "98.3", 14)),
         Visit(-40, "Blood pressure and mood follow-up during chemotherapy",
               "Chemotherapy every 2 weeks since 6 October; oncology checks her blood counts "
               "before each cycle, and every cycle has been given on time. Nausea controlled "
@@ -1052,9 +1062,13 @@ def _beatriz(a: dt.date) -> ChartPatient:
              _cbc("4.2", "3.9", "11.4", "34", "92", "188"))),
         problems=(
             Problem(I10, "2024-10", "On amlodipine 5 mg since October 2024.", at=1),
-            Problem(C50_912, "2026-09", "Biopsy 4 September 2026; chemotherapy before surgery "
-                                        "every 2 weeks since 6 October 2026 (outside "
-                                        "oncology, which leads).", at=4),
+            Problem(C50_912, "2026-09", "Invasive ductal carcinoma, stage IIB, ER and PR "
+                                        "positive, HER2 negative, one left armpit lymph "
+                                        "node positive; biopsy 4 September 2026; "
+                                        "chemotherapy before surgery every 2 weeks since 6 "
+                                        "October 2026 (outside oncology, which leads).",
+                    at=4),
+            Problem(Z17_0, "2026-09", "Estrogen and progesterone receptor positive.", at=4),
             Problem(F43_23, "2026-09", "After the cancer diagnosis; sertraline and counseling "
                                        "since September 2026.", at=4),
             Problem(Z95_828, "2026-09", "Implanted venous port, right chest, placed 30 "

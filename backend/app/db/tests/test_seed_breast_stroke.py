@@ -326,7 +326,9 @@ def test_each_mammogram_is_an_outside_report_in_the_specs_words_and_its_case(
     B; an irregular, spiculated mass; BI-RADS 5. The case is its study, with no precomputed
     result (no AI is run on these images)."""
     p = _patient(n)
-    [report] = [s for s in p.scans if s.code == breast_stroke.MAMMOGRAM and s.done[0] == day]
+    code = breast_stroke.MAMMOGRAM_SIDE[side]       # one breast's, Vimal on #944
+    assert code == {"right": "26348-3", "left": "26347-5"}[side]
+    [report] = [s for s in p.scans if s.code == code and s.done[0] == day]
     technique, findings = report.findings
     assert technique.startswith("Technique: outside films, digitized")
     assert f"of the {side} breast" in technique and "(CC)" in technique and "(MLO)" in technique
@@ -337,13 +339,13 @@ def test_each_mammogram_is_an_outside_report_in_the_specs_words_and_its_case(
                                                               report.impression)))
     case = cases.CASES[folder]
     assert (case.n, case.patient, case.report_code, case.report_day, case.precomputed) == (
-        case_n, n, breast_stroke.MAMMOGRAM, day, ())
+        case_n, n, code, day, ())
     assert side in case.description
     [k] = [k for k, q, s in breast_stroke.scan_ids()
-           if (q.chart.person.n, s.code, s.done[0]) == (n, breast_stroke.MAMMOGRAM, day)]
+           if (q.chart.person.n, s.code, s.done[0]) == (n, code, day)]
     assert cases.report_id(case) == sid(cohort.COHORT_REPORT, k)
-    month, code = DIAGNOSED[n]
-    [cancer] = [pr for pr in p.chart.problems if pr.code.code == code]
+    month, cancer_code = DIAGNOSED[n]
+    [cancer] = [pr for pr in p.chart.problems if pr.code.code == cancer_code]
     assert cancer.onset == month and day.isoformat().startswith(month)
     ordered = p.chart.visits[report.ordered]
     assert f"lump in the {side} breast" in _note(ordered).lower()
@@ -366,9 +368,22 @@ def test_the_breast_stories_are_the_specs() -> None:
     last = _note(beatriz.chart.visits[-1])
     assert "blood counts before each cycle" in last and "port" in last
     assert "Nausea" in last and "Oncology leads" in _note(beatriz.chart.visits[-2])
-    assert {"C50.912", "I10", "F43.23", "Z95.828"} == {
+    assert {"C50.912", "Z17.0", "I10", "F43.23", "Z95.828"} == {
         pr.code.code for pr in beatriz.chart.problems}
     assert not beatriz.allergies
+    # Vimal on #944: stage and receptors, which decide chemotherapy before surgery.
+    cancer = next(pr.note for pr in beatriz.chart.problems if pr.code.code == "C50.912")
+    assert "stage IIB" in cancer and "ER and PR positive, HER2 negative" in cancer
+    diagnosed = _note(next(v for v in beatriz.chart.visits if v.when == dt.date(2026, 9, 23)))
+    assert "invasive ductal carcinoma" in diagnosed and "stage IIB" in diagnosed
+    assert "one lymph node in the left armpit found on ultrasound and positive on biopsy" in (
+        diagnosed)
+    # Nadia's radiation from 24 September 2025 (Vimal: about 6 weeks after a lumpectomy).
+    assert "Radiation to the right breast from 24 September." in _note(next(
+        v for v in nadia.chart.visits if v.when == dt.date(2025, 8, 14)))
+    # Carol's yearly mammogram of May 2026, in her last visit.
+    assert "Yearly mammogram in May (outside): unchanged, benign." in _note(
+        carol.chart.visits[-1])
 
 
 # ------------------------------------------------------------------------- on a seeded database
@@ -485,6 +500,6 @@ def test_each_mammogram_case_is_its_patients_study_with_no_analysis_once(
         assert (row.subject_patient_id, row.diagnostic_report_id, row.code_code, row.d,
                 row.number_of_instances) == (
             sid(demo.PATIENT, patient), cases.report_id(cases.CASES[folder]),
-            breast_stroke.MAMMOGRAM, day, 2)
+            breast_stroke.MAMMOGRAM_SIDE[side], day, 2)
         assert row.description == cases.CASES[folder].description and side in row.description
         assert "BI-RADS 5" in row.conclusion
