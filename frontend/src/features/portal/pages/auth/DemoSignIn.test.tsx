@@ -39,7 +39,7 @@ afterEach(() => {
 describe('the demo sign-in (D121)', () => {
   it('is not on the page in a build without the demo flag', () => {
     renderPage({})
-    expect(screen.queryByRole('heading', { name: 'Demo sign-in' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Sign in with your mobile number' })).toBeNull()
     expect(screen.queryByLabelText(/Mobile number/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
   })
@@ -64,7 +64,7 @@ describe('the demo sign-in (D121)', () => {
     vi.stubEnv('VITE_FEATURE_DEMO_SIGN_IN', 'on')
     const demoSignIn = vi.fn().mockResolvedValue(SESSION)
     const { user, onDemoSignIn } = renderPage({ demoSignIn })
-    expect(screen.getByRole('heading', { name: 'Demo sign-in' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Sign in with your mobile number' })).toBeInTheDocument()
     // The patient realm's sign-in stays for patients who already have an account.
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
     await fill(user, '(408) 555-0142', '07/19/1984')
@@ -103,7 +103,7 @@ describe('the demo sign-in (D121)', () => {
     expect(demoSignIn).toHaveBeenCalledTimes(2)
     expect((await screen.findAllByText(/We couldn't sign you in with those details/)).length).toBeGreaterThan(0)
     // A refusal is not an ended session: the patient stays on the form, nothing signs in or out.
-    expect(screen.getByRole('heading', { name: 'Demo sign-in' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Sign in with your mobile number' })).toBeInTheDocument()
     expect(onDemoSignIn).not.toHaveBeenCalled()
   })
 
