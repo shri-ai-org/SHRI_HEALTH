@@ -1,6 +1,6 @@
 # Third-party notices
 
-Software and fonts from other projects that are shipped to browsers in the Shri Health frontend build.
+Software and fonts from other projects that are shipped to browsers in the Shri-AI Health frontend build.
 Each licence text below is copied unchanged from the package in `node_modules`.
 Regenerate this file when these packages change.
 

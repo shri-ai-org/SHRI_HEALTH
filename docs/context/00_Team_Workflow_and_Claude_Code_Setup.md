@@ -1,4 +1,4 @@
-# Shri Health OpenEMR Edition — Team Workflow and Claude Code Setup
+# Shri-AI Health — Team Workflow and Claude Code Setup
 
 Read this first. It sets up one repository where Vimal, Thulasi, Anand and Minalini each work in their own folders, with Claude Code, without overwriting each other. Each person's own steps are in their guide (`01_` to `04_`).
 
@@ -150,7 +150,7 @@ Claude Code runs locally for each person on their own branch. It is not live co-
 Root `CLAUDE.md`, committed, read by every session:
 
 ```markdown
-# Shri Health — rules for every Claude Code session
+# Shri-AI Health — rules for every Claude Code session
 
 ## Ownership
 Edit only the folders owned by the person running this session (see .github/CODEOWNERS).
