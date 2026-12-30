@@ -11,6 +11,8 @@ import { useStoreValue } from '../../hooks/useStore'
 import { getAppointmentById, getPatientById, getProviderById } from '../../domain/selectors'
 import { formatTime, todayKey } from '../../domain/time'
 import { cn } from '../../utils/cn'
+import { Stepper } from '../../components/v2'
+import { AllergyRows, GroupedVitals, MedicationRows, RoomingWorkspace } from './RoomingWorkspace'
 import { errorClass, inputClass, labelClass } from '../../utils/formClasses'
 import type { FlowProps } from '../registry'
 import { EMPTY_VITALS, toVitalEntries, type VitalsErrors, type VitalsForm } from '../../../../src/features/clinical/vitals'
@@ -33,6 +35,9 @@ import {
 import { newIdempotencyKey, problemMessage } from '../../../shri-health/client'
 import { loadAppointments } from '../../../shri-health/scheduling'
 
+/** A medication as a name and its dose, for the workspace's lists. */
+const medicationParts = (m: RoomingVisit['medications'][number]) => ({ name: m.medication.text ?? m.medication.codings?.[0]?.display ?? 'Medication', dose: m.dosageText ?? '' })
+
 /** The vitals the medical assistant takes at rooming, in U.S. units (src/features/clinical/vitals.ts). */
 // No example numbers in the boxes: an example reading could be taken for a recorded one.
 const VITAL_FIELDS: Array<{ field: keyof VitalsForm; label: string; unit: string }> = [
@@ -48,7 +53,8 @@ const VITAL_FIELDS: Array<{ field: keyof VitalsForm; label: string; unit: string
  * checked-in Outpatients row by the medical assistant. The room, the vitals, the allergy review and
  * the medication review, then the visit is marked roomed. Data: `shri-health/rooming.ts`.
  */
-export function RoomingFlow({ params, onClose }: FlowProps) {
+export function RoomingFlow({ params, onClose, layout = 'sheet' }: FlowProps & { layout?: 'sheet' | 'workspace' }) {
+  const workspace = layout === 'workspace'
   const appointment = useStoreValue(getAppointmentById, params.appointment ?? '')
   const patient = useStoreValue(getPatientById, appointment?.patientId ?? '')
   const provider = useStoreValue(getProviderById, appointment?.providerId ?? '')
@@ -70,6 +76,9 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
   const [busy, setBusy] = useState<'vitals' | 'allergy' | 'nka' | 'med' | 'room' | null>(null)
   const [error, setError] = useState<{ where: 'vitals' | 'allergies' | 'meds' | 'room'; message: string } | null>(null)
   const [done, setDone] = useState(false)
+  // The workspace layout shows one step at a time: the one chosen on the stepper while the
+  // current step has not moved on, otherwise the current step.
+  const [chosen, setChosen] = useState<{ index: number; at: number } | null>(null)
   // One key per write, kept while that write is retried.
   const keys = useRef<Record<string, string>>({})
   const keyFor = (what: string) => (keys.current[what] ??= newIdempotencyKey())
@@ -92,11 +101,16 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
   }, [appointmentId, mayRoom])
 
   const subtitle = patient ? `${patient.name} · ${patient.uhid}` : 'Visit'
-  const sheet = (body: ReactNode, footer?: ReactNode) => (
-    <FlowSheet title="Room patient" subtitle={subtitle} icon={DoorOpen} iconTone="teal" onClose={onClose} footer={footer}>
-      {body}
-    </FlowSheet>
-  )
+  const sheet = (body: ReactNode, footer?: ReactNode) =>
+    workspace ? (
+      <RoomingWorkspace patient={patient ?? undefined} reason={visit?.reason || appointment?.reason || ''} allergies={visit?.allergies.map(allergyLabel) ?? null} medications={visit?.medications.map(medicationParts) ?? null} footer={footer}>
+        {body}
+      </RoomingWorkspace>
+    ) : (
+      <FlowSheet title="Room patient" subtitle={subtitle} icon={DoorOpen} iconTone="teal" onClose={onClose} footer={footer}>
+        {body}
+      </FlowSheet>
+    )
 
   if (!appointment || !patient) return sheet(<Alert tone="warning">That visit no longer exists.</Alert>)
   if (!mayRoom) return sheet(<Alert tone="warning">Only a medical assistant or a nurse can room a patient.</Alert>)
@@ -192,6 +206,9 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
   ]
   const currentIndex = steps.findIndex((s) => !s.done)
   const rail = steps.map((s, i) => ({ ...s, current: i === currentIndex }))
+  const focus = chosen && (chosen.at === currentIndex || currentIndex === -1) ? chosen.index : currentIndex === -1 ? steps.length - 1 : currentIndex
+  // Sheet: every step in one column. Workspace: only the step in focus (the others stay mounted).
+  const hiddenStep = (index: number) => workspace && index !== focus
   const errorIn = (where: NonNullable<typeof error>['where']) =>
     error?.where === where ? (
       <Alert tone="critical" live>
@@ -203,7 +220,8 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
     <div className="flex flex-col gap-2.5">
       {errorIn('room')}
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-ink-muted">{vitalsSaved && allergiesReviewed && medsReviewed ? 'Ready to room.' : 'Vitals, allergies and medications first, where the patient allows.'}</p>
+        {/* The workspace keeps only the button; the stepper already shows what is left. */}
+        {workspace ? <span /> : <p className="text-sm text-ink-muted">{vitalsSaved && allergiesReviewed && medsReviewed ? 'Ready to room.' : 'Vitals, allergies and medications first, where the patient allows.'}</p>}
         <Button size="lg" onClick={onRoom} disabled={busy !== null} className="shrink-0">
           <DoorOpen className="h-4 w-4" strokeWidth={1.75} />
           {busy === 'room' ? 'Rooming…' : 'Complete rooming'}
@@ -214,8 +232,13 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
 
   return sheet(
     <div className="flex flex-col gap-3 sm:gap-4">
-      <StepRail steps={rail} />
+      {workspace ? (
+        <Stepper label="Rooming" steps={steps.map((step, index) => ({ label: step.label, done: step.done, onSelect: () => setChosen({ index, at: currentIndex }) }))} />
+      ) : (
+        <StepRail steps={rail} />
+      )}
 
+      <div hidden={hiddenStep(0)}>
       <Quadrant id="rooming-room" step={1} title="Room" done={Boolean(room)} current={currentIndex === 0}>
         <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-[1fr_1fr]">
           <dl className="grid grid-cols-2 gap-3">
@@ -243,10 +266,15 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
           </div>
         </div>
       </Quadrant>
+      </div>
 
+      <div hidden={hiddenStep(1)}>
       <Quadrant id="rooming-vitals" step={2} title="Vitals" done={vitalsSaved} current={currentIndex === 1}>
         <div className="flex flex-col gap-3">
           {errorIn('vitals')}
+          {workspace ? (
+            <GroupedVitals vitals={vitals} errors={vitalErrors} disabled={vitalsSaved} onChange={(field, value) => setVitals({ ...vitals, [field]: value })} />
+          ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="col-span-2 flex flex-col gap-1.5 sm:col-span-1">
               <span className={labelClass}>Blood pressure (mmHg)</span>
@@ -267,6 +295,7 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
               </div>
             ))}
           </div>
+          )}
           <div className="flex justify-end">
             {vitalsSaved ? (
               <p className="text-sm font-medium text-success-fg">Vitals saved to the chart.</p>
@@ -278,13 +307,18 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
           </div>
         </div>
       </Quadrant>
+      </div>
 
+      <div hidden={hiddenStep(2)}>
       <Quadrant id="rooming-allergies" step={3} title="Allergies" done={allergiesReviewed} current={currentIndex === 2}>
         <div className="flex flex-col gap-3">
           {errorIn('allergies')}
           {current.allergies.length === 0 ? (
             <p className="text-sm text-ink-muted">No allergies on the chart yet. Ask the patient.</p>
           ) : (
+            workspace ? (
+              <AllergyRows labels={current.allergies.map(allergyLabel)} />
+            ) : (
             <ul className="flex flex-wrap gap-1.5">
               {current.allergies.map((a) => (
                 <li key={a.id} className="rounded-full border border-border-soft bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink">
@@ -292,6 +326,7 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
                 </li>
               ))}
             </ul>
+            )
           )}
           <div className="flex flex-wrap items-end gap-2">
             <CodedSearch
@@ -318,18 +353,24 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
           </div>
         </div>
       </Quadrant>
+      </div>
 
+      <div hidden={hiddenStep(3)}>
       <Quadrant id="rooming-medications" step={4} title="Medications" done={medsReviewed} current={currentIndex === 3}>
         <div className="flex flex-col gap-3">
           {errorIn('meds')}
           {current.medications.length === 0 ? (
             <p className="text-sm text-ink-muted">No medications on the chart yet. Ask what the patient takes.</p>
           ) : (
-            <ul className="flex flex-col gap-1 text-sm text-ink">
-              {current.medications.map((m) => (
-                <li key={m.id}>{medicationLabel(m)}</li>
-              ))}
-            </ul>
+            workspace ? (
+              <MedicationRows items={current.medications.map(medicationParts)} />
+            ) : (
+              <ul className="flex flex-col gap-1 text-sm text-ink">
+                {current.medications.map((m) => (
+                  <li key={m.id}>{medicationLabel(m)}</li>
+                ))}
+              </ul>
+            )
           )}
           <div className="flex flex-wrap items-end gap-2">
             <CodedSearch
@@ -359,6 +400,7 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
           </div>
         </div>
       </Quadrant>
+      </div>
     </div>,
     footer,
   )
