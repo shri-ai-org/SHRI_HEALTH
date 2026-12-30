@@ -26,7 +26,7 @@ export const noDose = (dose: string) => ['', '—'].includes(dose.trim())
 
 /** A dose saved with the screen's old placeholder still in it ("300—"): it must be written again before signing. */
 export const strayDash = (dose: string) => !noDose(dose) && /^\s*—|—\s*$/.test(dose)
-export const STRAY_DASH_GAP = 'The dose has a stray “—” in it. Write the dose again, for example 500 mg.'
+export const STRAY_DASH_GAP = 'The dose has a stray “—” in it. Write the dose again, such as 500 mg.'
 
 const MASS: Record<string, number> = { mcg: 0.001, ug: 0.001, mg: 1, g: 1000 }
 const COUNT = /^(tablet|tab|capsule|cap|ml)s?$/
