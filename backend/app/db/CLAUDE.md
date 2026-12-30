@@ -776,7 +776,7 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   kind (D133), loaded by the seed and read-only for shri_app; "Run" makes an ordinary analysis
   from it, marked `precomputed`. `imaging-analysis` is an AI feature (its switch, per
   role, D125).
-  **Brain MRI lesions and lung nodules (D137, D144, Vimal's #917, migration 0059, provisional
+  **Brain MRI lesions and lung nodules (D137, D144, Vimal's #917, migration 0060, provisional
   number):** both tables also take kind `ischemic` (DeepISLES) and `lung` (TotalSegmentator
   `lung_nodules`). The contract's `lesionVolumeMl` is `lesion_volume_ml` (ischemic, 0 to 5000),
   `noduleCount` is `nodule_count` (lung, 0 to 200, every nodule outlined) and `nodules` is

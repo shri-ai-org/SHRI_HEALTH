@@ -36,11 +36,11 @@ On admin.imaging_analysis only:
 The downgrade refuses while any analysis or precomputed result of the new kinds exists (in
 any clinic), so it never drops a result; otherwise it puts back exactly what 0045 left.
 
-Number: 0059 on 0058 (#864's functions), provisional: numbers follow merge order (Anand,
-5 Dec); renumbered at push.
+Number: 0060 on 0059 (#874's cover sheets), provisional: numbers follow merge order (Anand,
+5 Dec); renumbered at push if another migration lands first.
 
-Revision ID: 0059
-Revises: 0058
+Revision ID: 0060
+Revises: 0059
 Create Date: 2026-12-30
 """
 from __future__ import annotations
@@ -49,8 +49,8 @@ import pathlib
 
 from alembic import op
 
-revision = "0059"
-down_revision = "0058"
+revision = "0060"
+down_revision = "0059"
 branch_labels = None
 depends_on = None
 
@@ -201,7 +201,7 @@ ALTER TABLE admin.{table} NO FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM admin.{table} WHERE kind IN ('ischemic', 'lung')) THEN
     RAISE EXCEPTION 'admin.{table} has ischemic or lung results: remove them before '
-      'downgrading 0059' USING ERRCODE = 'P0001';
+      'downgrading 0060' USING ERRCODE = 'P0001';
   END IF;
 END $$;
 ALTER TABLE admin.{table} FORCE ROW LEVEL SECURITY;

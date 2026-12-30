@@ -1,4 +1,4 @@
-"""Brain MRI lesion and chest CT lung nodule results (D137, D144; Vimal's #917; migration 0059)
+"""Brain MRI lesion and chest CT lung nodule results (D137, D144; Vimal's #917; migration 0060)
 against a live database: `ischemic` and `lung` join the imaging analysis kinds on both tables;
 each kind has its own findings and none of the others' (ischemic the lesion volume, lung the
 nodule count and the nodules), and a not-succeeded analysis none; the nodules are the
@@ -41,7 +41,7 @@ from app.db.tools.server_check import PINNED_SEARCH_PATH
 pytestmark = [pytest.mark.db, SKIP_WITHOUT_DATABASE]
 __all__ = ["chart", "clinic", "database"]   # fixtures, used by name
 
-MIGRATION = Path(__file__).resolve().parents[1] / "alembic/versions/0059_lung_nodule_storage.py"
+MIGRATION = Path(__file__).resolve().parents[1] / "alembic/versions/0060_lung_nodule_storage.py"
 NEW_COLUMNS = ("lesion_volume_ml", "nodule_count", "nodules")
 MODEL = ("status = 'succeeded', completed_at = now(), model_name = 'Synthetic model', "
          "model_version = '1', model_license = 'Apache-2.0'")
@@ -333,7 +333,7 @@ def test_shri_app_writes_the_new_results_and_no_other_role_gains_anything(
 
 # ====================================================================== the migration
 def _migration() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("migration_0059", MIGRATION)
+    spec = importlib.util.spec_from_file_location("migration_0060", MIGRATION)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -370,7 +370,7 @@ async def test_the_downgrade_refuses_while_a_lung_result_exists(
             module.downgrade()
         tx.rollback()
     assert caught.value.orig.sqlstate == RAISED  # type: ignore[union-attr]
-    assert "downgrading 0059" in str(caught.value.orig)
+    assert "downgrading 0060" in str(caught.value.orig)
 
 
 def test_the_migration_round_trips(admin_engine: Engine) -> None:

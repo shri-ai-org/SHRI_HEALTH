@@ -99,7 +99,7 @@ class PromptTemplate(Base, UUIDPKMixin, OptionalTenantMixin, TimestampMixin):
 #: An imaging analysis's findings, one set per kind (the contract's ImagingAnalysisFindings):
 #: bleed_volume_ml (bleed); core_volume_ml and at_risk_volume_ml (perfusion); lesion_volume_ml
 #: (ischemic, D137); nodule_count and nodules (lung, D144). Each kind has its own and none of
-#: the others' (migration 0059 added ischemic and lung).
+#: the others' (migration 0060 added ischemic and lung).
 FINDINGS = ("bleed_volume_ml, core_volume_ml, at_risk_volume_ml, lesion_volume_ml, "
             "nodule_count, nodules")
 FINDINGS_BY_KIND = (
@@ -116,7 +116,7 @@ FINDINGS_BY_KIND = (
 
 def lung_and_ischemic_checks() -> tuple[CheckConstraint, ...]:
     """The lesion volume's and the nodule count's ranges, and the nodules' shape (the contract's
-    LungNodule; public.shri_lung_nodules_valid, migration 0059): a JSON array of at most 20
+    LungNodule; public.shri_lung_nodules_valid, migration 0060): a JSON array of at most 20
     objects, exactly min(count, 20) of them (empty at 0), numbered 1, 2, ... in order (1 the
     largest), each with exactly number (integer 1..20), diameterMm (0..500) and volumeMl
     (0..5000). A new set per table: a constraint belongs to one table."""

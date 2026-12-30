@@ -1029,8 +1029,8 @@ class AIFeature(StrEnum):
 class ImagingAnalysisKind(StrEnum):    # what an imaging analysis computes
     BLEED = "bleed"            # head CT (D133, #647 W7)
     PERFUSION = "perfusion"    # head CT (D133)
-    ISCHEMIC = "ischemic"      # brain MRI (D137, migration 0059)
-    LUNG = "lung"              # chest CT, always precomputed (D144, migration 0059)
+    ISCHEMIC = "ischemic"      # brain MRI (D137, migration 0060)
+    LUNG = "lung"              # chest CT, always precomputed (D144, migration 0060)
 
 
 class ImagingAnalysisStatus(StrEnum):  # where its job stands; the last two are final

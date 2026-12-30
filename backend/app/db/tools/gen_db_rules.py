@@ -125,7 +125,7 @@ APP_PRIVS = {
                     "status_reason, updated_at, updated_by_user_id)"],
     # Migration 0045 (D133, #647 W7): the API queues an analysis and records the clinician's
     # acknowledgement; the imaging job records the run and its result. What was asked for never
-    # changes (GUARDS), and nothing is deleted. Migration 0059 adds the ischemic and lung
+    # changes (GUARDS), and nothing is deleted. Migration 0060 adds the ischemic and lung
     # results (D137, D144) to the result columns.
     "imaging_analysis": ["SELECT", "INSERT", "UPDATE (status, precomputed, "
                          "completed_at, model_name, model_version, model_license, "
