@@ -1,154 +1,180 @@
 /* The front-office redesign (VITE_FEATURE_FO_REDESIGN, off by default).
    Everything here is scoped to `:root.fo-v2`, a class only foRedesign.ts adds,
-   so with the switch off none of it matches. It overrides the design-system
-   variables (so Button, Badge, Card and the fields re-skin without forking)
-   and adds its own `--fo-*` tokens for the new pieces in components/v2.
-   Contrast (measured, WCAG): ink 14.6:1 and ink-muted 5.7:1 on canvas;
-   border-strong 3.5:1; white on teal-700 8.0:1; every family's text on its
-   surface 6.3:1 or more; sidebar text 12.8:1, muted 7.5:1, champagne 9.5:1. */
+   so with the switch off none of it matches. White, minimal, typography-led:
+   it re-points the design-system variables (so Button, Badge, the fields and
+   tables re-skin without forking) and adds `--fo-*` tokens for the new pieces.
+   Contrast (measured, WCAG): ink 15.6:1 and muted 5.9:1 on white (5.7:1 on
+   the well); control outlines #87909E 3.22:1 (3.11:1 on the well); navy 15.3:1;
+   white on the primary blue 5.14:1 (6.75:1 on hover); links 6.9:1; every
+   category text on its soft surface 5.6:1 or more. Accents never carry text. */
 
 :root.fo-v2 {
-  /* Warm neutrals */
-  --fo-canvas: #f6f3ee;
-  --fo-raised: #fffdf9;
-  --fo-sunken: #efebe4;
-  --fo-stone: #e6e1d8;
-  --fo-border: #e2dcd2;
-  --fo-border-strong: #8a8173;
-  --fo-ink: #1d2127;
-  --fo-ink-muted: #566070;
+  /* Surfaces and text (the reference palette; measured on white unless named) */
+  --fo-white: #ffffff;
+  /* The page canvas: one token, so it can turn white in one line. Text on it measured: ink
+     13.8:1, muted 5.2:1, navy 13.5:1. Content sits on white cards. */
+  --fo-canvas: #eef1f6;
+  /* Cards: white, radius 14, a hairline and one soft shadow level. */
+  --fo-card-shadow: 0 1px 2px rgba(23, 38, 59, 0.05), 0 6px 16px rgba(23, 38, 59, 0.05);
+  /* Tinted cards (no outlined controls on them: outlines fall under 3:1 there). Text measured:
+     blue tint ink 13.3:1, muted 5.1:1; lavender tint ink 13.6:1, muted 5.2:1. */
+  --fo-tint-blue: #e6eefb;
+  --fo-tint-lavender: #f0eeff;
+  --fo-tint-amber: #fff3e3;
+  /* Quick actions: a neutral cool tint (ink 14.4:1, muted 5.5:1). */
+  --fo-tint-cool: #f3f6fa;
+  /* Initials by status: the family accent at 28% on white, the family's dark text on it (4.55:1 or
+     more: amber 5.9, lavender 6.3, teal 4.8, green 4.55, slate 6.5, coral 4.9, blue measured live). */
+  --fo-avatar-warn: #f4e3ca;
+  --fo-avatar-waiting: #e6e3fb;
+  --fo-avatar-clinical: #c2dfdb;
+  --fo-avatar-done: #c4decd;
+  --fo-avatar-neutral: #d5d8dd;
+  --fo-avatar-critical: #f4d6d8;
+  --fo-avatar-patients: #cbd6f1;
+  /* The header search: ink 14.0:1, placeholder 5.3:1, its blue border 4.6:1 on this fill. */
+  --fo-search-bg: #eef3fd;
+  /* White pills on the blue tint need a darker outline: 3.57:1 there. */
+  --fo-outline-on-tint: #737d8c;
+  /* The grey well: lightened from #F5F7F9 so muted text keeps 4.51:1 on it. */
+  --fo-well: #fafbfc;
+  /* Decorative hairlines only; controls use --fo-outline. */
+  --fo-hairline: #e8ebf0;
+  --fo-outline: #87909e;
+  --fo-ink: #182438;
+  /* Secondary text #5B6573: 5.9:1 on white, 5.7:1 on the well. */
+  --fo-muted: #5b6573;
+  --fo-navy: #17263b;
+  /* Text on the navy hero: labels 8.5:1, lavender 9.0:1, amber 9.4:1 (white 15.3:1). */
+  --fo-on-navy-label: #b8c2d3;
+  --fo-on-navy-lavender: #c9c1f5;
+  --fo-on-navy-amber: #f5c37a;
 
-  /* Brand and dark regions */
-  --fo-teal-800: #0b4744;
-  --fo-teal-700: #0f5a56;
-  --fo-teal-100: #dcefea;
-  --fo-graphite: #18212b;
-  --fo-graphite-raised: #26303b;
-  --fo-on-dark: #e9e4da;
-  --fo-on-dark-muted: #a9b1bc;
-  --fo-champagne: #d9c48f;
-  --fo-gold: #8a6420;
+  /* The one interactive colour: buttons #4269C8 (white 5.1:1), hover #3557AC (6.8:1), links #2F55AE (6.9:1) */
+  --fo-blue: #4269c8;
+  --fo-blue-hover: #3557ac;
+  --fo-link: #2f55ae;
 
-  /* Category families: a soft surface and its text (6.3:1 or more). */
-  --fo-indigo-bg: #e7e4f5;
-  --fo-indigo-fg: #3a3790;
-  --fo-sage-bg: #ddeee3;
-  --fo-sage-fg: #2f5e3a;
-  --fo-teal-bg: #dcefea;
-  --fo-teal-fg: #0b4744;
-  --fo-peach-bg: #f7e3d3;
-  --fo-peach-fg: #7a3f12;
-  --fo-rose-bg: #f6dee1;
-  --fo-rose-fg: #7e2434;
-  --fo-rose-solid: #8c2f3f;
-  --fo-powder-bg: #dde9f4;
-  --fo-powder-fg: #1b4a78;
-  --fo-slate-bg: #e6e1d8;
-  --fo-slate-fg: #3e4854;
+  /* Categories: a soft surface, dark text on it (6:1 or more), and an accent for dots, rails
+     and fills only (never for text). */
+  --fo-patients-bg: #eef2fc;
+  --fo-patients-fg: #2f55ae;
+  --fo-patients-accent: #4269c8;
+  --fo-waiting-bg: #f0eeff;
+  --fo-waiting-fg: #4b3fb5;
+  --fo-waiting-accent: #a69bef;
+  --fo-clinical-bg: #e6f5ef;
+  --fo-clinical-fg: #14665d;
+  --fo-clinical-accent: #258b80;
+  --fo-done-bg: #e2f3e7;
+  --fo-done-fg: #1f6b3a;
+  --fo-done-accent: #2e8a4e;
+  --fo-warn-bg: #fff3e3;
+  --fo-warn-fg: #7a4a0b;
+  --fo-warn-accent: #d99a43;
+  --fo-critical-bg: #fff1f1;
+  --fo-critical-fg: #a5343a;
+  --fo-critical-accent: #d96d72;
+  --fo-neutral-bg: #edf0f3;
+  --fo-neutral-fg: #3d4856;
+  --fo-neutral-accent: #697586;
 
-  --fo-shadow: 0 1px 2px rgba(24, 33, 43, 0.06), 0 4px 12px rgba(24, 33, 43, 0.06);
+  --fo-menu-shadow: 0 4px 16px rgba(20, 33, 61, 0.12);
+
+  /* The navigation rail: icons #E7EBF2 on #17263B 12.8:1; the current item a lavender circle
+     #C9C1F5 with the navy icon 9.0:1. */
+  --fo-rail: #17263b;
+  --fo-rail-ink: #e7ebf2;
+  --fo-rail-active: #c9c1f5;
 
   /* The design system's own variables, re-pointed */
   --color-bg: var(--fo-canvas);
-  --color-surface-1: var(--fo-raised);
-  --color-surface-2: var(--fo-sunken);
-  --color-surface-3: var(--fo-stone);
+  --color-surface-1: var(--fo-white);
+  --color-surface-2: var(--fo-well);
+  --color-surface-3: var(--fo-neutral-bg);
   --color-ink: var(--fo-ink);
-  --color-ink-muted: var(--fo-ink-muted);
-  /* Never lighter than ink-muted for text. */
-  --color-ink-subtle: var(--fo-ink-muted);
-  --color-border-soft: var(--fo-border);
-  /* A card's edge, a step darker than the rules inside it (non-text). */
-  --color-border: #d6cfc3;
-  /* Interactive edges (inputs, controls): 3.5:1 on canvas. */
-  --color-border-strong: var(--fo-border-strong);
+  --color-ink-muted: var(--fo-muted);
+  /* Never lighter than muted for text. */
+  --color-ink-subtle: var(--fo-muted);
+  --color-border-soft: var(--fo-hairline);
+  --color-border: var(--fo-hairline);
+  --color-border-strong: var(--fo-outline);
 
-  --color-primary-50: #dcefea;
-  --color-primary-100: #c6e4dd;
-  --color-primary-200: #a3d3c9;
-  --color-primary-300: #73b8ab;
-  --color-primary-400: #3f9488;
-  --color-primary-500: #1f7a73;
-  --color-primary-600: var(--fo-teal-700);
-  --color-primary-700: var(--fo-teal-800);
-  --color-primary-800: #093a38;
-  --color-primary-900: #062b29;
-  --color-primary-text: var(--fo-teal-800);
+  --color-primary-50: var(--fo-patients-bg);
+  --color-primary-100: #d3e0f7;
+  --color-primary-200: #b0c6f0;
+  --color-primary-300: #7f9fe2;
+  --color-primary-400: #4f78d2;
+  --color-primary-500: var(--fo-blue);
+  --color-primary-600: var(--fo-blue);
+  --color-primary-700: var(--fo-blue-hover);
+  --color-primary-800: #1c3a80;
+  --color-primary-900: var(--fo-navy);
+  --color-primary-text: var(--fo-link);
   --color-on-primary: #ffffff;
-  --color-focus: var(--fo-teal-700);
+  --color-focus: var(--fo-blue);
 
-  --color-success-bg: var(--fo-sage-bg);
-  --color-success-fg: var(--fo-sage-fg);
-  --color-warning-bg: var(--fo-peach-bg);
-  --color-warning-fg: var(--fo-peach-fg);
-  --color-critical-bg: var(--fo-rose-bg);
-  --color-critical-fg: var(--fo-rose-fg);
-  --color-info-bg: var(--fo-powder-bg);
-  --color-info-fg: var(--fo-powder-fg);
-  --color-danger: var(--fo-rose-solid);
+  --color-success-bg: var(--fo-done-bg);
+  --color-success-fg: var(--fo-done-fg);
+  --color-warning-bg: var(--fo-warn-bg);
+  --color-warning-fg: var(--fo-warn-fg);
+  --color-critical-bg: var(--fo-critical-bg);
+  --color-critical-fg: var(--fo-critical-fg);
+  --color-info-bg: var(--fo-patients-bg);
+  --color-info-fg: var(--fo-patients-fg);
+  --color-danger: var(--fo-critical-fg);
 
   /* No gradients: the primary "gradient" is one flat colour. */
-  --gradient-primary: linear-gradient(var(--fo-teal-700), var(--fo-teal-700));
+  --gradient-primary: linear-gradient(var(--fo-blue), var(--fo-blue));
 
-  /* One shadow level; radius 8 for controls, 12 for panels. */
-  --shadow-card-sm: var(--fo-shadow);
-  --shadow-card: var(--fo-shadow);
-  --shadow-card-md: var(--fo-shadow);
-  --shadow-card-lg: var(--fo-shadow);
-  --shadow-glow: 0 0 0 2px var(--fo-teal-700);
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.75rem;
-  --radius-2xl: 0.75rem;
-  --radius-3xl: 0.75rem;
+  /* No shadows on the page; menus and dialogs keep one. Radius 6 to 8. */
+  --shadow-card-sm: none;
+  --shadow-card: none;
+  --shadow-card-md: none;
+  --shadow-card-lg: none;
+  --shadow-glow: 0 0 0 2px var(--fo-blue);
+  --shadow-modal: var(--fo-menu-shadow);
+  --radius-md: 0.375rem;
+  --radius-lg: 0.375rem;
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.5rem;
+  --radius-3xl: 0.5rem;
 
   /* Inter where installed, as the doctors' portal names it; no font files added. */
   --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-display: var(--font-sans);
 }
 
-/* Dark: the same families on a warm graphite ground (measured: ink 13.9:1,
-   muted 8.1:1, border-strong 4.8:1, white on the action teal 5.1:1, every
-   family 8.5:1 or more). */
+/* Dark: the same meanings on a cool graphite ground. */
 :root.fo-v2[data-theme='dark'] {
-  --fo-canvas: #16191e;
-  --fo-raised: #1e232a;
-  --fo-sunken: #121519;
-  --fo-stone: #2a3038;
-  --fo-border: #2f3640;
-  --fo-border-strong: #7d8694;
-  --fo-ink: #e9e4da;
-  --fo-ink-muted: #a9b1bc;
-  --fo-teal-700: #1f7a73;
-  --fo-teal-800: #7fd1c6;
-  --fo-teal-100: #143533;
-  --fo-graphite: #101318;
-
-  --fo-indigo-bg: #272a47;
-  --fo-indigo-fg: #c9c6f2;
-  --fo-sage-bg: #1e3326;
-  --fo-sage-fg: #b9ddc3;
-  --fo-teal-bg: #143533;
-  --fo-teal-fg: #9fdcd2;
-  --fo-peach-bg: #3a2618;
-  --fo-peach-fg: #f2c6a3;
-  --fo-rose-bg: #3d1e25;
-  --fo-rose-fg: #f4bcc5;
-  --fo-rose-solid: #8c2f3f;
-  --fo-powder-bg: #1a2d42;
-  --fo-powder-fg: #b7d3f0;
-  --fo-slate-bg: #2a3038;
-  --fo-slate-fg: #d3d8df;
-
-  --fo-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.25);
-
-  --color-border: #3a414c;
-  --color-primary-50: #143533;
-  --color-primary-text: #7fd1c6;
-  --color-focus: #7fd1c6;
-  --shadow-glow: 0 0 0 2px #7fd1c6;
+  --fo-white: #151a22;
+  --fo-well: #1c222c;
+  --fo-hairline: #2c3440;
+  --fo-outline: #7b8594;
+  --fo-ink: #e8ecf2;
+  --fo-muted: #a7b0bd;
+  --fo-navy: #e8ecf2;
+  --fo-patients-bg: #1c2b4a;
+  --fo-patients-fg: #b9cdf5;
+  --fo-waiting-bg: #27264a;
+  --fo-waiting-fg: #cfccf7;
+  --fo-waiting-accent: #a9aef0;
+  --fo-clinical-bg: #12332f;
+  --fo-clinical-fg: #a6e1d7;
+  --fo-done-bg: #15301e;
+  --fo-done-fg: #ade0bd;
+  --fo-warn-bg: #3a2a10;
+  --fo-warn-fg: #f3cf96;
+  --fo-critical-bg: #3d1d17;
+  --fo-critical-fg: #f6b9ac;
+  --fo-neutral-bg: #262d37;
+  --fo-neutral-fg: #d2d8e0;
+  --color-primary-text: #a9c0f2;
+  --color-focus: #a9c0f2;
+  --shadow-glow: 0 0 0 2px #a9c0f2;
 }
 
-/* The page ground: flat canvas, no glow. */
+/* The page ground: the flat canvas, no glow; content sits on white cards. */
 :root.fo-v2 body {
   background-image: none;
   background-color: var(--fo-canvas);
@@ -160,62 +186,96 @@
   outline-offset: 2px;
 }
 
-/* Gradients off, only here. */
+/* Gradients, washes and accent bars off, only here. */
 :root.fo-v2 .card-accent::before {
   display: none;
 }
 :root.fo-v2 .card-accent-head {
   background-image: none !important;
 }
+:root.fo-v2 .card-accent {
+  border-color: var(--fo-hairline) !important;
+}
 :root.fo-v2 .chip-solid {
   background-image: none;
-  background-color: color-mix(in oklab, var(--tone, var(--fo-ink-muted)) 16%, var(--fo-raised));
+  background-color: color-mix(in oklab, var(--tone, var(--fo-muted)) 14%, var(--fo-white));
   color: color-mix(in oklab, var(--tone, var(--fo-ink)) var(--tone-ink-amount, 60%), var(--tone-ink-mix, #000));
 }
 :root.fo-v2 .accent-line {
   background-image: none;
 }
 :root.fo-v2 .skeleton {
-  background: var(--fo-sunken);
+  background: var(--fo-well);
   animation: none;
 }
-/* Primary actions: one flat teal, the single shadow level, darker on hover. */
+:root.fo-v2 .surface-raised {
+  box-shadow: none;
+}
+/* Primary actions: one flat blue, no glow, darker on hover. */
 :root.fo-v2 [class*='bg-[image:var(--gradient-primary)]'] {
   background-image: none;
-  background-color: var(--fo-teal-700);
-  box-shadow: var(--fo-shadow);
+  background-color: var(--fo-blue);
+  box-shadow: none;
 }
 :root.fo-v2 [class*='bg-[image:var(--gradient-primary)]']:hover {
-  background-color: var(--fo-teal-800);
+  background-color: var(--fo-blue-hover);
   filter: none;
-}
-:root.fo-v2[data-theme='dark'] [class*='bg-[image:var(--gradient-primary)]']:hover {
-  background-color: #17635d;
 }
 /* Tinted icon wells and avatars: a flat tint of their hue instead of a sweep. */
 :root.fo-v2 [class*='bg-[linear-gradient'],
 :root.fo-v2 [class*='bg-[radial-gradient'] {
   background-image: none;
-  background-color: color-mix(in oklab, var(--tone, var(--fo-ink-muted)) 14%, var(--fo-raised));
+  background-color: color-mix(in oklab, var(--tone, var(--fo-muted)) 12%, var(--fo-white));
 }
 /* Figure tiles (KPI and filter cards): the inline pastel sweep and hue edge go flat. */
 :root.fo-v2 .figure-tile {
   background-image: none !important;
-  border-color: var(--fo-border) !important;
+  border-color: var(--fo-hairline) !important;
+  --tw-ring-color: var(--fo-blue);
 }
-/* Table headers: the sunken tone with muted ink (5.4:1), not a blue tint. */
+/* Table headers: thin, muted uppercase on white, a hairline under. */
 :root.fo-v2 [data-layout='table'] thead {
-  background-color: var(--fo-sunken);
+  background-color: var(--fo-white);
   backdrop-filter: none;
 }
 :root.fo-v2 [data-layout='table'] thead th {
-  color: var(--fo-ink-muted);
-  border-color: var(--fo-border);
+  color: var(--fo-muted);
+  border-color: var(--fo-hairline);
 }
-/* One accent for selection (teal), and plain edges on accented cards. */
-:root.fo-v2 .figure-tile {
-  --tw-ring-color: var(--fo-teal-700);
+:root.fo-v2 [data-layout='table'] tbody tr:hover {
+  background-color: var(--fo-well);
 }
-:root.fo-v2 .card-accent {
-  border-color: var(--fo-border) !important;
+/* Flow panels (rooming steps and the like): one hairline, no glow on the current one. */
+:root.fo-v2 .flow-quadrant {
+  border-color: var(--fo-hairline) !important;
+  box-shadow: none !important;
+}
+/* Rows: a cool tint on hover, slate once a row has keyboard focus or its menu open; a late
+   arrival on soft coral with a 3 px coral rail (navy time on it 13.9:1). */
+:root.fo-v2 .outpatient-row:hover {
+  background-color: #f5f8fc;
+}
+:root.fo-v2 .outpatient-row:focus-within {
+  background-color: var(--fo-neutral-bg);
+}
+:root.fo-v2 .outpatient-row-late {
+  background-color: var(--fo-critical-bg);
+}
+:root.fo-v2 .outpatient-row-late::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 3px;
+  background-color: var(--fo-critical-accent);
+}
+/* In the medical assistant's workspace the stepper already numbers the steps: no badge again. */
+:root.fo-v2 .rooming-workspace .quadrant-step-badge {
+  display: none;
+}
+/* In the medical assistant's workspace card the step panel is part of the card: no box in a box. */
+:root.fo-v2 .rooming-workspace .flow-quadrant {
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent;
 }

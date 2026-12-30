@@ -14,6 +14,8 @@ vi.mock('../../src/api/session', () => ({
   useSession: () => ({ state: { status: 'signed-in', session: { user: { id: 'u1', displayName: 'Test User', roles: session.roles, facilityIds: ['f1'] } } } }),
 }))
 vi.mock('../src/hooks/useToast', () => ({ useToast: () => ({ notify: () => undefined }) }))
+// Main's look of the toggle (the redesign's is tested with the dashboard).
+vi.mock('./foRedesign', () => ({ foRedesignOn: () => false }))
 vi.mock('../src/hooks/useStore', () => ({ useStoreValue: () => null }))
 vi.mock('../src/domain/actions', () => ({ checkInAppointment: () => ({ tokenNumber: 'MED-001' }), undoCheckIn: vi.fn() }))
 const server = vi.hoisted(() => ({ checkInOnServer: vi.fn(async (..._args: unknown[]) => undefined) }))
