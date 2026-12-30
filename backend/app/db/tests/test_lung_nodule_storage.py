@@ -182,15 +182,15 @@ def _with(i: int, **change: Any) -> list[dict[str, Any]]:
 
 #: (name, nodule_count, nodules as JSON text): each is refused by ck_*_nodules_valid.
 BAD_NODULES = [
-    ("a wrong key", 3, json.dumps([{"number": 1, "diameter": 3, "volumeMl": 1}])),
+    ("a wrong key", 1, json.dumps([{"number": 1, "diameter": 3, "volumeMl": 1}])),
     ("an extra key", 3, json.dumps(_with(0, malignancy="none"))),
-    ("a missing key", 3, json.dumps([{"number": 1, "diameterMm": 3}])),
+    ("a missing key", 1, json.dumps([{"number": 1, "diameterMm": 3}])),
     ("number 0", 3, json.dumps(_with(0, number=0))),
     ("number 21", 25, json.dumps(_nodules(20)[:19] + [{"number": 21, "diameterMm": 1,
                                                         "volumeMl": 0.1}])),
     ("a number that isn't its place", 3, json.dumps(_with(1, number=3))),
     ("a fractional number", 3, json.dumps(_with(0, number=1.5))),
-    ("1.0 as the number", 3, '[{"number": 1.0, "diameterMm": 3, "volumeMl": 1}]'),
+    ("1.0 as the number", 1, '[{"number": 1.0, "diameterMm": 3, "volumeMl": 1}]'),
     ("a number as text", 3, json.dumps(_with(0, number="1"))),
     ("a diameter as text", 3, json.dumps(_with(0, diameterMm="3"))),
     ("a null volume", 3, json.dumps(_with(0, volumeMl=None))),
@@ -201,6 +201,8 @@ BAD_NODULES = [
     ("21 nodules", 30, json.dumps(_nodules(20) + [{"number": 21, "diameterMm": 1,
                                                    "volumeMl": 0.1}])),
     ("more nodules than the count", 2, json.dumps(_nodules(3))),
+    ("fewer nodules than the count, under 20", 3, json.dumps(_nodules(2))),
+    ("fewer than 20 nodules for a count over 20", 25, json.dumps(_nodules(19))),
     ("an object, not an array", 1, json.dumps(_nodules(1)[0])),
     ("a string, not an array", 1, json.dumps("1 nodule")),
     ("a number in the array", 1, "[1]"),

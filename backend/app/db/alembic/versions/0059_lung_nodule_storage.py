@@ -8,7 +8,8 @@ ImagingAnalysisKind, ImagingAnalysisFindings and LungNodule (#917's ai.yaml):
   lesion_volume_ml     numeric(7,2), 0 to 5000: the contract's lesionVolumeMl (ischemic)
   nodule_count         integer, 0 to 200: noduleCount, every nodule the model outlined (lung)
   nodules              jsonb (lung): the contract's nodules, a JSON array of at most 20
-                       LungNodule objects, largest first, never longer than nodule_count, and
+                       LungNodule objects, largest first, exactly min(nodule_count, 20) of
+                       them (Vimal on #917), and
                        empty when the count is 0. Each object has exactly `number` (an integer
                        1 to 20, its place in the array: 1 is the largest, the viewer's label),
                        `diameterMm` (a number, 0 to 500) and `volumeMl` (a number, 0 to 5000).
@@ -71,7 +72,7 @@ BEGIN
   IF jsonb_typeof(p_nodules) <> 'array' THEN
     RETURN false;
   END IF;
-  IF jsonb_array_length(p_nodules) > least(p_count, 20) THEN
+  IF jsonb_array_length(p_nodules) <> least(p_count, 20) THEN
     RETURN false;
   END IF;
   FOR i IN 0 .. jsonb_array_length(p_nodules) - 1 LOOP

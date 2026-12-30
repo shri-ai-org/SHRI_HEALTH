@@ -117,7 +117,7 @@ FINDINGS_BY_KIND = (
 def lung_and_ischemic_checks() -> tuple[CheckConstraint, ...]:
     """The lesion volume's and the nodule count's ranges, and the nodules' shape (the contract's
     LungNodule; public.shri_lung_nodules_valid, migration 0059): a JSON array of at most 20
-    objects and never longer than the count (empty at 0), numbered 1, 2, ... in order (1 the
+    objects, exactly min(count, 20) of them (empty at 0), numbered 1, 2, ... in order (1 the
     largest), each with exactly number (integer 1..20), diameterMm (0..500) and volumeMl
     (0..5000). A new set per table: a constraint belongs to one table."""
     return (
