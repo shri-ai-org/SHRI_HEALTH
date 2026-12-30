@@ -98,6 +98,7 @@ describe('ImagingPanel', () => {
     show()
     expect(await screen.findByText(/Lumbar spine MRI, sagittal T2/)).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/Illustrative|not diagnostic|Image:/)
+    expect(document.querySelector('[aria-label*="picture 1 of 1"]')?.getAttribute('aria-label')).toBe('MR lumbar spine without contrast: picture 1 of 1')
     expect(screen.getByText('Findings of r5')).toBeTruthy()
     expect(screen.queryByRole('tab')).toBeNull()
   })
