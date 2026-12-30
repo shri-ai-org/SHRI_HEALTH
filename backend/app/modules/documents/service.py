@@ -1,5 +1,5 @@
 """The Media tab and scan cover sheets (documents.yaml, #635 W11; the storage is
-``app.db.cover_sheets``, migration 0057).
+``app.db.cover_sheets``, migration 0059).
 
 - ``list_documents``: the patient's chart check first (404, or 403 ``break-glass-required``,
   audited by core), then the chart's current documents (a merged chart reads as one, D103),

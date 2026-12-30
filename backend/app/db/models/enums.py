@@ -975,7 +975,7 @@ class FilePurpose(StrEnum):
     IMAGING = "imaging"
     # One uploaded DICOM file an imaging study's import reads (D132, migration 0045).
     DICOM_IMPORT = "dicom-import"
-    # A scan cover sheet's printable PDF, made by the server (#635 W11, migration 0057).
+    # A scan cover sheet's printable PDF, made by the server (#635 W11, migration 0059).
     COVER_SHEET = "cover-sheet"
 
 

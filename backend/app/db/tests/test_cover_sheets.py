@@ -1,4 +1,4 @@
-"""Scan cover sheets and the Media tab's list (#635 W11, migration 0057) against a live database:
+"""Scan cover sheets and the Media tab's list (#635 W11, migration 0059) against a live database:
 the helpers in ``app.db.cover_sheets`` and the table's own rules, as shri_app through the core's
 tenant session.
 

@@ -733,7 +733,7 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   if_version=)` (NULLIFY Provenance), `care_plan_labels(db, ids)` (each plan's labels, its own
   and its visit's, D142) and `list_care_plan_ids(db, patient_id)` (newest start first, entered
   in error left out). Which labels a user may see is the service's call, with core's rules.
-- **Scan cover sheets and the Media tab (#635 W11, contract #839, migration 0057):**
+- **Scan cover sheets and the Media tab (#635 W11, contract #839, migration 0059):**
   `admin.cover_sheet`, one printed sheet: the patient, and optionally one visit, one order
   (`service_request_id`, the contract's `orderId`) and one `category` (never
   `after-visit-summary`), each the patient's (same-patient keys); its `code`, eight characters

@@ -96,7 +96,7 @@ class DocumentReference(Base, ClinicalResourceMixin):
         server_default=IndexingStatus.NOT_REQUIRED.value)
     ext_composition_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("clinical.composition.id"))       # rendered note / after-visit summary
-    #: The order a document answers, when it does (a paper lab result; #635 W11, 0057): the
+    #: The order a document answers, when it does (a paper lab result; #635 W11, 0059): the
     #: same patient's.
     ext_service_request_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("clinical.service_request.id", use_alter=True))   # a cycle via lab_requisition

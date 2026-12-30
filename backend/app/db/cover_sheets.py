@@ -1,4 +1,4 @@
-"""Scan cover sheets and the Media tab's list (#635 W11; contract #839; migration 0057).
+"""Scan cover sheets and the Media tab's list (#635 W11; contract #839; migration 0059).
 
 The storage the documents service's repository calls, on the same rules as
 ``app.db.fhir_store``: the request's session (``tenant_db``, as shri_app), never commits.

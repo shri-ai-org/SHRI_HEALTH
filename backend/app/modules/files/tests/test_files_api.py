@@ -127,7 +127,7 @@ def test_upload_needs_files_create(as_user: Client, world: World, name: str) -> 
 
 def test_the_upload_rules_refuse_every_server_made_purpose() -> None:
     """Receipt, after-visit-summary, imaging, export and cover-sheet are never uploaded, so a
-    file the server makes (never scanned, 0023, 0053, 0057) can't arrive through an upload."""
+    file the server makes (never scanned, 0023, 0053, 0059) can't arrive through an upload."""
     for purpose in ("receipt", "after-visit-summary", "imaging", "export", "cover-sheet"):
         body = schemas.UploadUrlRequest(
             purpose=purpose, content_type="image/jpeg", size_bytes=10, sha256="0" * 64)
@@ -162,7 +162,7 @@ def test_a_scanned_document_is_a_pdf_or_a_photo_up_to_20_mib() -> None:
     ({"purpose": "after-visit-summary"}, [("/purpose", "not-allowed-value")]),
     ({"purpose": "imaging"}, [("/purpose", "not-allowed-value")]),   # never scanned (0023)
     ({"purpose": "export"}, [("/purpose", "not-allowed-value")]),    # never scanned (0053)
-    ({"purpose": "cover-sheet"}, [("/purpose", "not-allowed-value")]),   # server-made (0057)
+    ({"purpose": "cover-sheet"}, [("/purpose", "not-allowed-value")]),   # server-made (0059)
     ({"purpose": "encounter-audio"}, [("/purpose", "not-allowed-value")]),
 ])
 def test_type_size_and_purpose_rules(as_user: Client, world: World, overrides: dict[str, Any],

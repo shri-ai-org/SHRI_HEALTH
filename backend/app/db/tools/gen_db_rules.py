@@ -131,7 +131,7 @@ APP_PRIVS = {
                          "runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml, "
                          "overlay_series_uid, failure_reason, acknowledged_at, "
                          "acknowledged_by_user_id, updated_at, updated_by_user_id)"],
-    # Migration 0057 (#635 W11): the API makes a cover sheet, and filing its scan records the
+    # Migration 0059 (#635 W11): the API makes a cover sheet, and filing its scan records the
     # time and the document, once (GUARDS). Nothing is deleted.
     "cover_sheet": ["SELECT", "INSERT", "UPDATE (used_at, document_reference_id, updated_at, "
                     "updated_by_user_id)"],
@@ -310,7 +310,7 @@ GUARDS = {
                           "'patient_id', 'kind', 'requested_by_user_id', 'operation_id', "
                           "'created_at')"),
                          ("guard", "BEFORE UPDATE", "shri_imaging_analysis_guard()")],
-    # Migration 0057 (#635 W11): what a cover sheet was made for never changes, and it files
+    # Migration 0059 (#635 W11): what a cover sheet was made for never changes, and it files
     # one scan, once, before it expires.
     "cover_sheet": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('patient_id', "
                      "'encounter_id', 'service_request_id', 'category', 'code', "
@@ -334,7 +334,7 @@ DEFERRED = {
 #: PATCH /practice-settings (A49, migration 0007); consent_requirement (D59, migration 0008);
 #: todo_note for PATCH /me/todo-notes/{id} (D128, migration 0037); order_batch for
 #: signAndSendOrderBatch's If-Match (D135, migration 0044); cover_sheet, the ETag of a cover
-#: sheet (#635 W11, migration 0057).
+#: sheet (#635 W11, migration 0059).
 VERSIONED_TABLES = {"facility", "appointment_type", "note_template", "lab_provider",
                     "lab_account", "patient_pharmacy", "payer", "fee_schedule",
                     "practice_payer", "tenant_setting", "consent_requirement",

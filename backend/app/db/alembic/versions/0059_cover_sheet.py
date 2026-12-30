@@ -26,7 +26,7 @@ Rules:
   privileges             shri_app SELECT, INSERT, and UPDATE of the filing columns only; never
                          DELETE. No other role has any: the portal and /fhir never see a sheet.
 
-Frozen SQL in sql_0057/:
+Frozen SQL in sql_0059/:
   01_tables.sql       generated from the models: the table, its keys and indexes, and the
                       document's new column and keys
   02_rls_grants.sql   generated (rls_sql)
@@ -34,10 +34,11 @@ Frozen SQL in sql_0057/:
   04_triggers.sql     generated (GUARDS)
   05_seed.sql         generated: the code system
 
-Number: 0057 on 0056 (the therapy plans, #635 W10); numbers follow merge order (Anand, 5 Dec).
+Number: 0059 on 0058 (the patient notification functions, #937); numbers follow merge order
+(Anand, 5 Dec). Was 0057 on 0056; renumbered after #909 (0057) and #937 (0058) merged.
 
-Revision ID: 0057
-Revises: 0056
+Revision ID: 0059
+Revises: 0058
 Create Date: 2026-12-28
 """
 from __future__ import annotations
@@ -46,16 +47,16 @@ import pathlib
 
 from alembic import op
 
-revision = "0057"
-down_revision = "0056"
+revision = "0059"
+down_revision = "0058"
 branch_labels = None
 depends_on = None
 
-SQL_DIR = pathlib.Path(__file__).with_name("sql_0057")
+SQL_DIR = pathlib.Path(__file__).with_name("sql_0059")
 FILES = ["01_tables.sql", "02_rls_grants.sql", "03_functions.sql", "04_triggers.sql",
          "05_seed.sql"]
 
-#: The file purposes before 0057 (0045's), and the files the server makes (0053's).
+#: The file purposes before 0059 (0045's), and the files the server makes (0053's).
 PURPOSES = ("'insurance-card', 'identity', 'receipt', 'encounter-audio', 'after-visit-summary', "
             "'document', 'fax', 'ccda', 'export', 'onboarding-import', 'imaging', "
             "'dicom-import'")
@@ -92,7 +93,7 @@ DO $$ BEGIN
      OR EXISTS (SELECT 1 FROM clinical.document_reference
                  WHERE ext_service_request_id IS NOT NULL) THEN
     RAISE EXCEPTION 'cover sheets or documents linked to orders exist: remove them before '
-      'downgrading 0057' USING ERRCODE = 'P0001';
+      'downgrading 0059' USING ERRCODE = 'P0001';
   END IF;
 END $$;
 ALTER TABLE admin.binary_object FORCE ROW LEVEL SECURITY;

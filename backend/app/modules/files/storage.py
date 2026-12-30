@@ -56,7 +56,7 @@ BUCKETS = frozenset({CLEAN_BUCKET, QUARANTINE_BUCKET})
 #: Purposes the server makes itself, clean from the start (``ck_binary_object_generated_clean``).
 #: An ``export`` (0053) is the portal's "My records" file, recorded only by
 #: ``admin.portal_record_export()`` (portal_records.records_repository), never by
-#: ``store_generated()``, which writes as ``shri_app``. A ``cover-sheet`` (0057) is a scan cover
+#: ``store_generated()``, which writes as ``shri_app``. A ``cover-sheet`` (0059) is a scan cover
 #: sheet's printable PDF (#635 W11).
 GENERATED_PURPOSES = frozenset({"receipt", "after-visit-summary", "imaging", "export",
                                 "cover-sheet"})

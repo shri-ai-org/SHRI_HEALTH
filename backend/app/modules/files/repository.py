@@ -21,7 +21,7 @@ Where a file is attached, which says whose chart it is part of (``attachment_pat
   document with category ``identity`` that the identifier's ``supporting_document_id`` points at,
   D56; an after-visit summary is a generated document);
 - ``document``: a filed scan (#635 W11), the same as ``identity``;
-- ``cover-sheet``: ``admin.cover_sheet.binary_object_id``, the sheet's ``patient_id`` (0057);
+- ``cover-sheet``: ``admin.cover_sheet.binary_object_id``, the sheet's ``patient_id`` (0059);
 - ``receipt``: ``admin.patient_payment.receipt_file_id``, the payment's ``patient_id``;
 - ``imaging``: ``clinical.diagnostic_report_presented_form.binary_object_id``, the report's
   ``subject_patient_id``, only on a report the staff results list shows (final, amended,

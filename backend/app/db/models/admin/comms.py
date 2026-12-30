@@ -46,7 +46,7 @@ class BinaryObject(Base, AdminMixin):
     → ``clean`` or ``rejected``. Only a clean file is attached or downloaded. A file the server
     makes itself (a receipt, an after-visit summary, an imaging report's illustrative image from
     the demo seed, a patient's "My records" export, a scan cover sheet) is never uploaded, so it
-    is clean from the start (0023, 0053, 0057). ``wrapped_data_key``
+    is clean from the start (0023, 0053, 0059). ``wrapped_data_key``
     is the file's data key, encrypted by core (envelope encryption); it is set once the file is
     clean, never before. A file that is not clean 24 hours after its
     last change (an upload never completed, a stuck scan, a rejected file) goes, row and stored
@@ -239,7 +239,7 @@ COVER_SHEET_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
 class CoverSheet(Base, AdminMixin, VersionedMixin):
-    """A scan cover sheet (#635 W11, contract #839; migration 0057): a short code that files
+    """A scan cover sheet (#635 W11, contract #839; migration 0059): a short code that files
     one scan to one patient, and optionally to one visit, one order and one category. Staff
     type the code from the paper; the server never decodes a barcode. ``expires_at`` is 30
     days after it was made; a sheet is ``active`` until it files its scan (``used_at`` and

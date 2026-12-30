@@ -1160,7 +1160,7 @@ Composite foreign keys: `fk_cosign_rule_supervisee_practitioner_id_tenant`, `fk_
 
 ## `admin.cover_sheet`
 
-Admin (normalized). A scan cover sheet (#635 W11, contract #839; migration 0057): a short code that files one scan to one patient, and optionally to one visit, one order and one category. Staff type the code from the paper; the server never decodes a barcode. ``expires_at`` is 30 days after it was made; a sheet is ``active`` until it files its scan (``used_at`` and ``document_reference_id``, set together and never again) or expires, which is read, not stored. The visit, order and document are the patient's (same-patient keys). What it was made for never changes (``shri_cover_sheet_guard``). ``version`` is the ETag, bumped by the database (A41).
+Admin (normalized). A scan cover sheet (#635 W11, contract #839; migration 0059): a short code that files one scan to one patient, and optionally to one visit, one order and one category. Staff type the code from the paper; the server never decodes a barcode. ``expires_at`` is 30 days after it was made; a sheet is ``active`` until it files its scan (``used_at`` and ``document_reference_id``, set together and never again) or expires, which is read, not stored. The visit, order and document are the patient's (same-patient keys). What it was made for never changes (``shri_cover_sheet_guard``). ``version`` is the ETag, bumped by the database (A41).
 
 Release: **P1**.
 
@@ -4396,7 +4396,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_by_user_id` | uuid | yes |  | admin.app_user.id | no same-named property |
 | `updated_by_user_id` | uuid | yes |  | admin.app_user.id | no same-named property |
 
-Contract properties with no column of the same name: `appointmentType`, `appointmentTypeId`, `cancellation`, `durationMinutes`, `encounterId`, `endAt`, `facilityId`, `followUp`, `followUpOfEncounterId`, `locationId`, `overbook`, `patient`, `patientId`, `provider`, `providerId`, `reasonForVisit`, `rescheduledFromId`, `sameDayAddOn`, `startAt`, `timeZone`, `visitStatus`
+Contract properties with no column of the same name: `appointmentType`, `appointmentTypeId`, `cancellation`, `durationMinutes`, `encounterId`, `endAt`, `facilityId`, `followUp`, `followUpOfEncounterId`, `locationId`, `noteSigned`, `overbook`, `patient`, `patientId`, `provider`, `providerId`, `reasonForVisit`, `rescheduledFromId`, `sameDayAddOn`, `startAt`, `timeZone`, `visitStatus`
 
 Checks: `ck_appointment_cancelled_has_time`, `ck_appointment_duration_positive`, `ck_appointment_end_after_start`, `ck_appointment_extension_is_array`, `ck_appointment_fhir_app_2`, `ck_appointment_fhir_app_3`, `ck_appointment_fhir_app_4`, `ck_appointment_fhir_appointment_type_coding`, `ck_appointment_fhir_appointment_type_display`, `ck_appointment_fhir_cancelation_reason_coding`, `ck_appointment_fhir_cancelation_reason_display`, `ck_appointment_fhir_service_category_coding`, `ck_appointment_fhir_service_category_display`, `ck_appointment_fhir_service_type_coding`, `ck_appointment_fhir_service_type_display`, `ck_appointment_meta_security_codes`, `ck_appointment_not_rescheduled_from_self`, `ck_appointment_status_codes`
 
@@ -4435,7 +4435,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `appointmentType`, `appointmentTypeId`, `cancellation`, `comment`, `durationMinutes`, `encounterId`, `endAt`, `facilityId`, `followUp`, `followUpOfEncounterId`, `locationId`, `overbook`, `patient`, `patientId`, `patientInstruction`, `provider`, `providerId`, `reasonForVisit`, `rescheduledFromId`, `sameDayAddOn`, `startAt`, `timeZone`, `visitStatus`
+Contract properties with no column of the same name: `appointmentType`, `appointmentTypeId`, `cancellation`, `comment`, `durationMinutes`, `encounterId`, `endAt`, `facilityId`, `followUp`, `followUpOfEncounterId`, `locationId`, `noteSigned`, `overbook`, `patient`, `patientId`, `patientInstruction`, `provider`, `providerId`, `reasonForVisit`, `rescheduledFromId`, `sameDayAddOn`, `startAt`, `timeZone`, `visitStatus`
 
 Checks: `ck_appointment_participant_blocking_needs_period`, `ck_appointment_participant_fhir_actor_arc`, `ck_appointment_participant_fhir_period_per_1`, `ck_appointment_participant_fhir_type_coding`, `ck_appointment_participant_fhir_type_display`, `ck_appointment_participant_period_order`, `ck_appointment_participant_required_codes`, `ck_appointment_participant_status_codes`
 
@@ -4465,7 +4465,7 @@ Contract (from DATA_OWNERSHIP.md):
 | `created_at` | datetime | no |  |  | `createdAt` |
 | `updated_at` | datetime | no |  |  | `updatedAt` |
 
-Contract properties with no column of the same name: `appointmentType`, `appointmentTypeId`, `cancellation`, `comment`, `durationMinutes`, `encounterId`, `endAt`, `facilityId`, `followUp`, `followUpOfEncounterId`, `locationId`, `overbook`, `patient`, `patientId`, `patientInstruction`, `provider`, `providerId`, `reasonForVisit`, `rescheduledFromId`, `sameDayAddOn`, `startAt`, `status`, `timeZone`, `visitStatus`
+Contract properties with no column of the same name: `appointmentType`, `appointmentTypeId`, `cancellation`, `comment`, `durationMinutes`, `encounterId`, `endAt`, `facilityId`, `followUp`, `followUpOfEncounterId`, `locationId`, `noteSigned`, `overbook`, `patient`, `patientId`, `patientInstruction`, `provider`, `providerId`, `reasonForVisit`, `rescheduledFromId`, `sameDayAddOn`, `startAt`, `status`, `timeZone`, `visitStatus`
 
 Checks: `ck_appointment_reason_fhir_reason_code_coding`, `ck_appointment_reason_fhir_reason_code_display`, `ck_appointment_reason_fhir_reason_reference_arc`, `ck_appointment_reason_fhir_reason_x`
 
@@ -8594,6 +8594,7 @@ Paths: `/appointments`, `/appointments/{appointmentId}`
 | `followUpOfEncounterId` | — | not mapped yet |
 | `id` | `appointment.id` | same name |
 | `locationId` | — | not mapped yet |
+| `noteSigned` | — | not mapped yet |
 | `overbook` | — | not mapped yet |
 | `patient` | — | not mapped yet |
 | `patientId` | — | not mapped yet |
