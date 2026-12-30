@@ -926,7 +926,7 @@ rerun, for a full-size table).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 531` runs, as the master user, read-only, the
+- `python -m app.db.tools.server_check --patients 535` runs, as the master user, read-only, the
   database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, only `shri_migrator` able to create in our four
@@ -1092,17 +1092,27 @@ imaging; the booking's n is the patient's), and the stroke patients' outside hos
 (`RESULT_ORG` n 4); no new kind. Their head CTs are the DICOM cases 2 to 10 (`seed/cases.py`,
 folders `bleed-087` to `bleed-090`), so `CASE_STUDY` n 2 to 10, `CASE_FILE` n 20001 to 109999
 and `CASE_PRECOMPUTED`, `CASE_ANALYSIS` and `CASE_OPERATION` n 21 to 101 (case * 10 + 1).
-The three mammogram folders the server's manifest also lists (`mammo-00039`, `mammo-00051`,
-`mammo-01671`, the breast patients' of #870 section 5) are `cases.PENDING_CASES`: their credit
-is checked, then they are skipped with one log line, no file read and no row or ID written,
-until those patients land and the folders move into `CASES` (with the next case numbers). Any
-other folder `CASES` doesn't know still stops the seed.
 Vimal's four studies of 29 Dec (#85) are the cases 11 to 14, with no AI result (no
 `CASE_PRECOMPUTED`, `CASE_ANALYSIS` or `CASE_OPERATION` row): `gerald-mr-1` (Gerald's brain MRI
 of 14 March 2019), `leonard-mr-1` (Leonard's outside brain MRI of 15 May 2023, report 2112),
 `linda-mr-1` (Linda Thompson's lumbar MRI) and `maria-ct-1` (Maria Gonzalez's low-dose chest CT),
 so `CASE_STUDY` n 11 to 14 and `CASE_FILE` n 110001 to 149999. Linda's and Maria's reports are
 `results.py`'s (`LAB_REPORT`), and their manifest pictures are skipped (`Study.pictures`).
+
+The ischemic stroke and breast cancer patients (`seed/breast_stroke.py`, the same spec's sections
+4 and 5; n 32 to 35: Theresa Vandermeer, Nadia Rosenthal, Carol Hendricks and Beatriz Salcedo,
+their visits 321 to 359) reuse the same kinds the same way: the demo layer's patient and
+past-visit kinds, pack 2's order, report, acknowledgement and future-booking kinds (orders,
+reports and acknowledgements 4001 onward for their labs and 4501 onward for their imaging; the
+booking's n is the patient's), and the outside hospital (`RESULT_ORG` n 4); no new kind. None of
+them is on today's list (`demo.TODAYS_VISITS`) and none is booked in the next 30 days; Beatriz's
+"no known allergies" statement (SNOMED CT 716186003) is a FHIR row without a fixed ID, written
+once. Theresa's three reports are text only. The three breast patients' outside mammograms are
+the DICOM cases 15 to 17 (folders `mammo-00039`, `mammo-00051` and `mammo-01671`), with no AI
+result, as cases 11 to 14: `CASE_STUDY` n 15 to 17 and `CASE_FILE` n 150001 to 179999.
+`cases.PENDING_CASES` (a folder the manifest may list before its chart exists: its credit is
+checked, then it is skipped with one log line, no file read and no row or ID written) is empty
+since they moved into `CASES`; any folder `CASES` doesn't know still stops the seed.
 
 Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.
