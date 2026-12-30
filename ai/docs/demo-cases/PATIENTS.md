@@ -91,9 +91,13 @@ Mammograms from CBIS-DDSM (TCIA, CC BY 3.0), each with both views (CC and MLO). 
 
 | # | Patient | Image | What the mammogram shows (from the collection's own labels) | Course | Now |
 |---|---|---|---|---|---|
-| 1 | **Nadia Rosenthal**, 54, female | P_00039, right | Irregular, spiculated mass; density B; BI-RADS 5 | Diagnosed Feb 2025 (C50.911), stage IIA, ER and PR positive, HER2 negative. Lumpectomy, chemotherapy, radiation to Nov 2025 | On letrozole. Mild numbness in the feet after chemotherapy. Genetic test negative |
+| 1 | **Nadia Rosenthal**, 54, female | P_00039, right | Irregular, spiculated mass; density B; BI-RADS 5 | Diagnosed Feb 2025 (C50.911), stage IIA, ER and PR positive, HER2 negative. Lumpectomy, chemotherapy (Apr to Jul 2025), radiation 24 Sep to 7 Nov 2025 | On letrozole. Mild numbness in the feet after chemotherapy. Genetic test negative |
 | 2 | **Carol Hendricks**, 63, female | P_00051, left | Irregular, spiculated mass; density B; BI-RADS 5 | Diagnosed Aug 2023 (C50.912), stage IA, ER positive. Lumpectomy and radiation | On anastrozole, osteoporosis treated with alendronate. Type 2 diabetes, high blood pressure |
-| 3 | **Beatriz Salcedo**, 49, female | P_01671, left | Irregular, spiculated mass; density B; BI-RADS 5 | Diagnosed Sep 2026 (C50.912). Biopsy done; chemotherapy before surgery has started | In treatment: blood counts before each cycle, nausea plan, port in place. Oncology leads; we follow blood pressure and mood |
+| 3 | **Beatriz Salcedo**, 49, female | P_01671, left | Irregular, spiculated mass; density B; BI-RADS 5 | Diagnosed Sep 2026 (C50.912). Invasive ductal carcinoma, ER and PR positive, HER2 negative (Z17.0), stage IIB: one left armpit lymph node, found on ultrasound, positive on biopsy. Chemotherapy before surgery has started | In treatment: blood counts before each cycle, nausea plan, port in place. Oncology leads; we follow blood pressure and mood |
+
+**Report codes** (LOINC 2.83): `26348-3` for a right diagnostic mammogram, `26347-5` for a left one, `26346-7` for both breasts.
+
+**To check with a clinician before the demo:** Beatriz's stage and receptors (added 30 Dec) and Nadia's treatment dates.
 
 Beatriz is the one patient in active treatment, so the demo has a current cancer case and not only survivors.
 
