@@ -9,6 +9,7 @@ import { BillingCounterNotices } from '../components/payment/BillingCounterNotic
 import { PaymentHoldSweeper } from '../components/payment/PaymentHoldSweeper'
 import { AutoDischargeWatcher } from '../components/payment/AutoDischargeWatcher'
 import { AbhaScannerListener } from '../components/patient/AbhaScannerListener'
+import { applyFoRedesign, foRedesignOn } from '../../shri-health/foRedesign'
 
 /**
  * The app shell (DESIGN_SYSTEM §8, with this portal's sidebar):
@@ -25,6 +26,9 @@ export function AppLayout() {
   useEffect(() => {
     document.title = `${pageTitleFor(pathname)} · SHRI-AI HEALTH`
   }, [pathname])
+
+  // The redesign's tokens (VITE_FEATURE_FO_REDESIGN): a class on <html>, off by default.
+  useEffect(() => applyFoRedesign(foRedesignOn()), [])
 
   // The app bar wraps onto two rows below 1280px; menus that pin themselves
   // under it on phones read its real height from --app-header-h.
