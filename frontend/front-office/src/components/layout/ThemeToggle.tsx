@@ -1,5 +1,8 @@
 import { Moon, Sun } from 'lucide-react'
 import { useTheme } from '../../hooks/useTheme'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+
+const V2 = foRedesignOn()
 
 // Two-state light/dark switch (design system §6.3). The portal's existing
 // theme provider still owns the state; this is only the control's look.
@@ -24,7 +27,8 @@ export function ThemeToggle() {
       aria-label="Dark mode"
       title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       onClick={toggleTheme}
-      className="focus-ring tap-target group relative hidden items-center sm:inline-flex rounded-full border border-border bg-surface-2 transition-colors hover:border-border-strong"
+      // The redesign leaves the switch unfilled, so the search is the one fill in the header.
+      className={`focus-ring tap-target group relative hidden items-center sm:inline-flex rounded-full border transition-colors hover:border-border-strong ${V2 ? 'border-[var(--fo-outline)] bg-transparent' : 'border-border bg-surface-2'}`}
     >
       <span aria-hidden="true" className="relative m-1 flex h-8 w-14 items-center rounded-full">
         <span
