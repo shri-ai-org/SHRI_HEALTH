@@ -29,8 +29,9 @@ import { ScreenFrame } from '../app/ScreenFrame'
 import { recordPath } from '../logic/record'
 import { EmptyState } from '../ui/EmptyState'
 import { Card, Pill, PillTag, Skeleton } from '../ui/primitives'
-import { AiFindings, NOTICE } from './AiFindings'
-import { outlineCaution, ScanSlices } from './ScanSlices'
+import { AI_NOTICE } from '../ui/AiNotice'
+import { AiFindings } from './AiFindings'
+import { ScanSlices } from './ScanSlices'
 
 const APART = "The title comes from the analysis stored for this scan: each model only looks for what it was trained on, and doesn't decide between stroke and tumor."
 
@@ -105,11 +106,6 @@ function Analysis({
           <PillTag tone="warn" size="sm" icon={TriangleAlert}>
             Research use only
           </PillTag>
-          {a.precomputed && (
-            <PillTag tone="neu" size="sm">
-              Precomputed
-            </PillTag>
-          )}
         </>
       }
       actions={
@@ -136,15 +132,8 @@ function Analysis({
             study={study}
             about={report?.name}
             overlaySeriesUid={seen ? a.overlaySeriesUid : undefined}
-            caution={outlineCaution(study.studyInstanceUid, a)}
             onSlice={(url, number, of, axial) => setSlice({ url, number, of, axial })}
           />
-          {study.attribution && (
-            <p className="mt-[10px] text-[12px]/[1.5] text-sh-text-2">
-              <span className="font-semibold text-sh-text">Images:</span> {study.attribution.text} ({study.attribution.license})
-              {study.attribution.changes && ` · ${study.attribution.changes}`}
-            </p>
-          )}
         </div>
         <div className="flex min-w-0 flex-col gap-[16px]">
           <Card title="AI findings" titleSize="sm">
@@ -174,8 +163,6 @@ function Analysis({
         a={a}
         slice={slice}
         report={report ? [report.impression, report.text].filter(Boolean).join('\n\n') || undefined : undefined}
-        credit={study.attribution ? `${study.attribution.text} (${study.attribution.license})` : undefined}
-        caution={outlineCaution(study.studyInstanceUid, a)}
       />
     </ScreenFrame>
   )
@@ -190,8 +177,6 @@ function Printed({
   a,
   slice,
   report,
-  credit,
-  caution,
 }: {
   patientName: string
   patientDetail: string
@@ -200,8 +185,6 @@ function Printed({
   a: ImagingAnalysis
   slice?: { url: string; number: number; of: number; axial: boolean }
   report?: string
-  credit?: string
-  caution: string
 }) {
   const card = a.status === 'succeeded' && a.acknowledgedAt ? a.findingsCard : undefined
   // Outside the app's own tree, so that nothing else is on the printed page.
@@ -211,7 +194,7 @@ function Printed({
       <p>
         {patientName} · {patientDetail} · scan of {scanDate}
       </p>
-      <p className="font-semibold">{a.researchUseNotice ?? NOTICE}</p>
+      <p className="font-semibold">{AI_NOTICE}</p>
       {slice && (
         <figure className="my-[8px]">
           <img src={slice.url} alt="" className="max-h-[90mm] bg-black" />
@@ -228,14 +211,6 @@ function Printed({
             <p key={l.measure}>{l.text}</p>
           ))}
           {card.largeVesselOcclusion === 'not-assessed' && <p>Large vessel occlusion: not assessed</p>}
-          {card.limits.map((t) => (
-            <p key={t}>May miss: {t}</p>
-          ))}
-          {a.overlaySeriesUid && <p>{caution}</p>}
-          <p>
-            {a.model ? `${a.model.name} ${a.model.version}` : 'Model not recorded'}
-            {a.precomputed && ' · Precomputed'}
-          </p>
         </>
       ) : (
         <p>Result unavailable.</p>
@@ -246,7 +221,6 @@ function Printed({
           <p className="whitespace-pre-line">{report}</p>
         </>
       )}
-      {credit && <p className="mt-[8px]">Images: {credit}</p>}
     </div>,
     document.body,
   )

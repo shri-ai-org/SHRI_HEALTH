@@ -19,6 +19,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ROUTED_SCREENS, isBare, screen, type ScreenSpec } from '@/atlas/registry'
 import { useSession } from '@/store/session'
 
+import { CreditsPage } from './app/CreditsPage'
 import { AppShell } from './app/AppShell'
 import { PatientDemoPage } from './telehealth/PatientDemoPage'
 import { landingFor, mayOpen } from './app/landing'
@@ -187,6 +188,7 @@ export default function ShriApp() {
                 {/* SHRI_HEALTH: orders and referrals come after the demo (Thulasi): with the API their
                     menu items and old addresses open "Work in progress", never Not found or sample data. */}
                 {REAL_API ? WORK_IN_PROGRESS_ROUTES.filter(([path]) => !(LAB_ORDER_SCREENS.length > 0 && path.startsWith('/encounter/')) && !(REFERRAL_SCREENS.length > 0 && path.startsWith('/referrals'))).map(([path, feature]) => <Route key={path} path={path} element={<WorkInProgressPage feature={feature} />} />) : null}
+                <Route path="/credits" element={<CreditsPage />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Route>

@@ -4,8 +4,7 @@
  * on the visit page and on the chart Overview, so a doctor never leaves either to see an image.
  *
  * It opens on the newest scan with an AI result, else the newest with pictures. Only the picked study
- * is opened (the API records each viewing). A report's own pictures are illustrative and say so; a
- * stored scan carries its credit (D131). AI results are for research only, stay hidden until a
+ * is opened (the API records each viewing). Image credits are on the Credits page. AI results are for research only, stay hidden until a
  * clinician acknowledges that (D133), and are never made up: no result says there is none.
  */
 
@@ -20,12 +19,13 @@ import { forget } from '../../../shri-health/resource'
 import { usePatientImagingReports, type ImagingReportRow } from '../../../shri-health/results'
 import { KIND_TITLE, imageRefusal, runBleedAnalysis, scanAiOn, shownAnalysis } from '../../../shri-health/scanAi'
 import { cn } from '../lib/cn'
-import { ILLUSTRATIVE, loadImages, type LoadedImage } from '../logic/imagingImages'
+import { loadImages, pictureCaption, type LoadedImage } from '../logic/imagingImages'
 import { RecordEmpty, SectionCard, StatusChip } from '../record/recordUi'
-import { Icon, Pill, PillTag } from '../ui/primitives'
-import { AiFindings, NOTICE } from './AiFindings'
+import { Icon, Pill } from '../ui/primitives'
+import { AI_NOTICE } from '../ui/AiNotice'
+import { AiFindings } from './AiFindings'
 import { PictureFailed, PictureLoading } from './LoadState'
-import { outlineCaution, ScanSlices } from './ScanSlices'
+import { ScanSlices } from './ScanSlices'
 import { Stage } from './Stage'
 
 const when = (at?: string) => (at ? formatClinicDateTime(at) : 'date not recorded')
@@ -173,13 +173,7 @@ function ScanView({ tab, onChanged, onRun }: { tab: ImagingTab; onChanged: (a: I
           )
         ) : (
           <>
-            <ScanSlices study={read.study} about={tab.title} overlaySeriesUid={seen ? a.overlaySeriesUid : undefined} caution={outlineCaution(read.study.studyInstanceUid, a)} />
-            {read.study.attribution && (
-              <p className="mt-[8px] text-[12px]/[1.5] text-sh-text-2">
-                Images: {read.study.attribution.text} ({read.study.attribution.license})
-                {read.study.attribution.changes && ` · ${read.study.attribution.changes}`}
-              </p>
-            )}
+            <ScanSlices study={read.study} about={tab.title} overlaySeriesUid={seen ? a.overlaySeriesUid : undefined} />
           </>
         )}
       </div>
@@ -217,13 +211,8 @@ function AiPart({ tab, a, onChanged, onRun }: { tab: ImagingTab; a?: ImagingAnal
     <section aria-label="AI analysis" className="rounded-[16px] border border-sh-line px-[16px] py-[14px]">
       <h3 className="mb-[10px] flex flex-wrap items-center gap-[8px] text-[14px] font-semibold text-sh-text">
         {a ? KIND_TITLE[a.kind] : 'Stroke CT analysis'}
-        {a?.precomputed && (
-          <PillTag tone="neu" size="sm">
-            Precomputed
-          </PillTag>
-        )}
       </h3>
-      {a ? <AiFindings key={a.id} a={a} onChanged={onChanged} /> : <p className="text-[13px]/[1.5] text-sh-text-2">No analysis has been run on this scan. {NOTICE} Nothing is written to the chart.</p>}
+      {a ? <AiFindings key={a.id} a={a} onChanged={onChanged} /> : <p className="text-[13px]/[1.5] text-sh-text-2">No analysis has been run on this scan. {AI_NOTICE} Nothing is written to the chart.</p>}
       {mayRun && (!a || a.status === 'failed') && (
         <Pill variant="control" size="lg" icon={Play} className="mt-[10px]" disabled={busy} onClick={() => void run()}>
           {busy ? 'Starting…' : 'Run stroke CT analysis'}
@@ -288,7 +277,7 @@ function Heading({ tab }: { tab: ImagingTab }) {
   )
 }
 
-/** A report's own pictures (illustrative, never diagnostic): one, or a few to step through. */
+/** A report's own pictures (its attached images): one, or a few to step through. */
 function Pictures({ report }: { report: ImagingReportRow }) {
   const [load, setLoad] = useState<{ state: 'loading' } | { state: 'failed' } | { state: 'ready'; loaded: LoadedImage[] }>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -312,22 +301,17 @@ function Pictures({ report }: { report: ImagingReportRow }) {
   return (
     <div className="min-w-0">
       <Stage
-        label={`${report.name}: ${ILLUSTRATIVE.toLowerCase()} ${index + 1} of ${load.loaded.length}`}
+        label={`${report.name}: $picture ${index + 1} of ${load.loaded.length}`}
         count={load.loaded.length}
         index={index}
         onIndex={move}
         unit="Picture"
-        note={
-          <p className="text-[13px] text-sh-text-2">
-            <span className="font-semibold text-sh-text">{ILLUSTRATIVE}</span>, not diagnostic
-            {at.image.caption && ` · ${at.image.caption}`}
-          </p>
-        }
+        note={pictureCaption(at.image) && <p className="text-[13px] text-sh-text-2">{pictureCaption(at.image)}</p>}
       >
         {/* Never recoloured; a small picture is enlarged with crisp pixels. A one-time link works once: a failure asks for a fresh one, once, then says so. */}
         <img
           src={at.src}
-          alt={at.image.caption ?? report.name}
+          alt={pictureCaption(at.image) ?? report.name}
           draggable={false}
           onError={() => (attempt === 0 ? setAttempt(1) : setLoad({ state: 'failed' }))}
           className="size-full object-contain [image-rendering:pixelated]"

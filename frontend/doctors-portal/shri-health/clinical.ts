@@ -138,7 +138,7 @@ function publishAi(encounterId: string, n: Note): string[] {
         patientId: n.patientId,
         sections: Object.fromEntries(pending.map(([k, a]) => [k, a.text])),
         transcript: '',
-        model: 'Claude (AI-01, AI-generated)',
+        model: 'Shri-AI',
         band: BAND[first?.confidence ?? 'medium'] ?? 'MED',
         confidence: 0,
         scored: false,

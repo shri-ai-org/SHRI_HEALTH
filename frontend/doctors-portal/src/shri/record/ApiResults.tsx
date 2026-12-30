@@ -8,7 +8,7 @@
  *                     collected, the lab, and its analytes in a table (value with unit or the
  *                     lab's text, reference range, the flag in a word), then the lab's conclusion.
  *   Imaging reports — each report, newest first: the study, when it was done, the radiology group,
- *                     the impression, and the full report; a report with illustrative images
+ *                     the impression, and the full report; a report with images
  *                     (#386) has "View image", which opens them in the study viewer (S-15-04).
  */
 
@@ -240,15 +240,12 @@ function ImagingLine({ patient: p, report: r, first, study }: { patient: Patient
           )}
           {/* SHRI_HEALTH: a report whose study is on the chart opens it in the image viewer (D132). */}
           {study && <OpenStudy patient={p} study={study} />}
-          {/* SHRI_HEALTH: a report with illustrative images opens them in the study viewer (#386). */}
+          {/* SHRI_HEALTH: a report with images opens them in the study viewer (#386). */}
           {canView(r) && (
             <div className="mt-[12px] flex flex-wrap items-center gap-[10px]">
               <Pill variant="primary" size="md" icon={ImageIcon} onClick={() => navigate(viewerPath(p.id, r.id))}>
                 View image
               </Pill>
-              <span className="text-[13px] text-sh-text-2">
-                {r.images.length === 1 ? 'Illustrative image' : `${r.images.length} illustrative images`}, not diagnostic
-              </span>
             </div>
           )}
         </div>

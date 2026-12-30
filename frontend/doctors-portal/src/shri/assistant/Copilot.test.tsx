@@ -105,7 +105,7 @@ describe('Copilot answers', () => {
     expect(await screen.findByText('HbA1c rose from 6.8% to 7.9%, then fell to 7.1%.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Source: HbA1c, Jan 10' })).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Hemoglobin A1c' })).toBeTruthy()
-    await waitFor(() => expect((document.activeElement as HTMLElement).textContent).toContain('AI-generated'))
+    await waitFor(() => expect((document.activeElement as HTMLElement).textContent).toContain('Research use only, not for diagnosis.'))
     expect(await axeViolations()).toEqual([])
   })
 

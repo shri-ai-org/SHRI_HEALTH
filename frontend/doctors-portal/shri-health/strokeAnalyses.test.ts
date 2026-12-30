@@ -123,10 +123,9 @@ describe('StrokeAnalyses', () => {
     expect(screen.getByText('Shri AI Stroke Pathway: CT bleed')).toBeTruthy()
     expect(screen.getByText('Bleed volume: 37.6 mL')).toBeTruthy()
     expect(screen.getByText('Large vessel occlusion: not assessed')).toBeTruthy()
-    expect(screen.getByText('Thin or spread-out bleeds may be missed.')).toBeTruthy()
-    expect(screen.getByText('Bleed outline by TotalSegmentator, open source')).toBeTruthy()
-    expect(screen.getByText(/TotalSegmentator cerebral_bleed 2\.18\.0 \(Apache-2\.0\) · ran 8 min 21 s · acknowledged .* by Dr Test Doctor/)).toBeTruthy()
-    expect(screen.getByText(NOTICE)).toBeTruthy() // the notice stays with the result
+    // No model, version, license, run time, "may miss" list or "acknowledged by" (Vimal, 30 Dec).
+    expect(document.body.textContent).not.toMatch(/TotalSegmentator|Apache|open source|2\.18|ran 8 min|acknowledged|may be missed/i)
+    expect(screen.getAllByText(NOTICE).length).toBeGreaterThan(0) // the notice stays with the result
   })
 
   it('lets a nurse read results but never run or acknowledge them', async () => {
@@ -147,11 +146,12 @@ describe('StrokeAnalyses', () => {
     expect(container.textContent).toBe('')
   })
 
-  it('labels a result computed ahead of time "Precomputed"', async () => {
+  it('says nothing technical about a result computed ahead of time', async () => {
     listAnswer = list(done({ precomputed: true, acknowledgedAt: '2026-12-21T10:12:00Z' }))
     show()
     await settle()
-    expect(screen.getByText('Precomputed')).toBeTruthy()
+    expect(screen.getByText('Bleed volume: 37.6 mL')).toBeTruthy()
+    expect(screen.queryByText('Precomputed')).toBeNull()
   })
 
   it('runs an analysis, then reads the list again every 15 seconds while it is pending', async () => {

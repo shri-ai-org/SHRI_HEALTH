@@ -8,7 +8,7 @@
  * Orders and referrals have no screen yet, so they are text only.
  */
 
-import { CalendarClock, CircleHelp, ClipboardList, Sparkles } from 'lucide-react'
+import { CalendarClock, CircleHelp, ClipboardList } from 'lucide-react'
 import { createContext, useContext, useRef, useState, type Ref } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -18,7 +18,8 @@ import { aiSourceLabel } from '../../../shri-health/aiSources'
 import { draftOrder, labOrdersOn, problemText, rememberSuggestedDraft, suggestedDraft, type OrderProblem } from '../../../shri-health/labOrders'
 import { TrendPanel } from '../record/LabTrendCard'
 import { formatValue } from '../logic/labTrends'
-import { Icon, Pill, PillTag } from '../ui/primitives'
+import { AiNotice } from '../ui/AiNotice'
+import { Icon, Pill } from '../ui/primitives'
 
 /**
  * Each source's label; labels that repeat are numbered ("Visit 1", "Visit 2"), so two links never
@@ -155,9 +156,7 @@ export function CopilotAnswer({
 
   return (
     <div ref={focusRef} tabIndex={-1} className="flex flex-col gap-[8px] rounded-[18px] rounded-bl-[6px] bg-sh-inner px-[14px] py-[10px] outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-sh-accent">
-      <PillTag tone="neu" size="xs" icon={Sparkles} className="self-start font-medium">
-        AI-generated · {answer.generatedBy.modelName}
-      </PillTag>
+      <AiNotice />
       {nothing ? (
         <p className="flex items-start gap-[8px] text-[14px] text-sh-text">
           <Icon icon={CircleHelp} size={14} className="mt-[3px] shrink-0 text-sh-muted" />

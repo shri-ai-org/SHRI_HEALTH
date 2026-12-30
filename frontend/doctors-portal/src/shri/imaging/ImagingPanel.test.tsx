@@ -49,7 +49,7 @@ describe('ImagingPanel', () => {
     expect(tabs.map((t) => t.textContent)).toEqual([expect.stringContaining('MR brain'), expect.stringContaining('CT chest'), expect.stringContaining('CT head without contrast')])
     expect(tabs[2]!.getAttribute('aria-selected')).toBe('true')
     expect(await screen.findByTestId('slices')).toBeTruthy()
-    expect(screen.getByText(/Images: Test Collection \(2023\) \(CC BY 4\.0\) · converted to DICOM/)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/Test Collection|CC BY/)
     // Only the picked study is opened: the API records each viewing.
     expect(api.study.mock.calls.map((c) => c[0])).toEqual(['s2'])
     fireEvent.keyDown(screen.getByRole('tablist'), { key: 'Home' })
@@ -65,7 +65,7 @@ describe('ImagingPanel', () => {
     show()
     expect((await screen.findByTestId('slices')).textContent).toBe('no outline')
     expect(screen.getByText(/Research use only, not for diagnosis/)).toBeTruthy()
-    expect(screen.getByText('Precomputed')).toBeTruthy()
+    expect(screen.queryByText('Precomputed')).toBeNull()
     cleanup()
     api.analyses.mockResolvedValue(listed([result({ acknowledgedAt: '2026-12-27T00:00:00Z', acknowledgedBy: { displayName: 'Test Clinician' } })]))
     show()
@@ -93,11 +93,11 @@ describe('ImagingPanel', () => {
     expect(screen.queryByRole('button', { name: 'Run stroke CT analysis' })).toBeNull()
   })
 
-  it('shows a report’s own picture as illustrative, with its caption', async () => {
+  it('shows a report’s own picture with its caption, and no label or credit', async () => {
     list = { items: [report('r5', 'MR lumbar spine without contrast', '2026-03-10T00:00:00Z', { images: [IMAGE] })], denied: false } as unknown as ReadList<ImagingReportRow>
     show()
-    expect(await screen.findByText('Illustrative image')).toBeTruthy()
-    expect(screen.getByText(/Lumbar spine MRI, sagittal T2/)).toBeTruthy()
+    expect(await screen.findByText(/Lumbar spine MRI, sagittal T2/)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/Illustrative|not diagnostic|Image:/)
     expect(screen.getByText('Findings of r5')).toBeTruthy()
     expect(screen.queryByRole('tab')).toBeNull()
   })
