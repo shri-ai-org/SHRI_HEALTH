@@ -59,7 +59,7 @@ export function UserMenu() {
   return (
     <Menu open={open} onClose={() => setMenu(null)} width={330} label="Account">
       <div className="px-[10px] pb-[8px] pt-[6px]">
-        <div className="text-[15px] font-semibold text-sh-text">{me.name}</div>
+        <div className="text-[15px] font-semibold text-sh-text">{me.titledName}</div>
         <div className="text-[12px] text-sh-text-3">{me.personaLabel}</div>
         {/* SHRI_HEALTH: the HPR number and the sample personas are India's sample data; hidden with the API. */}
         {REAL_API ? null : (
@@ -94,7 +94,7 @@ export function UserMenu() {
               </span>
               AI features
             </span>
-            <span className="block text-[12px] text-sh-text-3">Off hides AI suggestions and the assistant. Safety checks still run.</span>
+            <span className="block text-[12px] text-sh-text-3">Off hides AI suggestions and Ask Shri-AI. Safety checks still run.</span>
           </span>
           <Toggle checked={aiOn} onChange={setAiOn} label="AI features on" />
         </div>
