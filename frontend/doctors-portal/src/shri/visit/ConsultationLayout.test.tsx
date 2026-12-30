@@ -105,6 +105,8 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     fireEvent.keyDown(window, { key: 'w', code: 'KeyW', altKey: true })
     expect(await screen.findByRole('region', { name: 'Before signing' })).toBeTruthy()
     expect(screen.queryByRole('alertdialog')).toBeNull()
+    // A shortcut does nothing while the last one is still being checked, as the button is disabled then.
+    await waitFor(() => expect((signButtons()[0] as HTMLButtonElement).disabled).toBe(false))
     fireEvent.keyDown(window, { key: 'Enter', code: 'Enter', ctrlKey: true })
     expect(await screen.findByRole('alertdialog', { name: 'Sign and finish this visit?' })).toBeTruthy()
     wrapUpVisit.mockResolvedValue({ ok: true, value: undefined })

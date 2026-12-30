@@ -381,7 +381,7 @@ Used for:
 | 9 | Integration message payloads are never shown to `SUP`; metadata only. |
 | 10 | AI requests send only fields declared for the task; AI logs hold metadata, never patient text (VG Step 7). |
 | 11 | Shared screens (status board on a waiting-room or hallway display) show **initials plus appointment time** only (agreed by Minalini and Vimal, M11). Displays sign in with the `DSP` role, which the server always limits to that view (D47). |
-| 12 | Notifications outside the app (email, SMS, push) never contain patient data or an inbox item's title or body: only "You have a new item in Shri Health" (D81). |
+| 12 | Notifications outside the app (email, SMS, push) never contain patient data or an inbox item's title or body: only "You have a new item in Shri-AI Health" (D81). |
 
 ## 9. STRIDE threat model by endpoint group
 

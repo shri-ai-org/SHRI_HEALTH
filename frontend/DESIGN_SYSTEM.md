@@ -1,8 +1,8 @@
-# SHRI HEALTH Portal Design System
+# SHRI-AI HEALTH Portal Design System
 
-**Look, feel and behaviour of the SHRI HEALTH portal.** Written so a team can build a new portal from this file alone (procurement, inventory, admin or any other kind) and have it look, move and respond exactly like ours.
+**Look, feel and behaviour of the SHRI-AI HEALTH portal.** Written so a team can build a new portal from this file alone (procurement, inventory, admin or any other kind) and have it look, move and respond exactly like ours.
 
-> **Reference implementation:** `client/` in the SHRI HEALTH repository (React 19 + Tailwind CSS v4 + framer-motion 11 + lucide-react).
+> **Reference implementation:** `client/` in the SHRI-AI HEALTH repository (React 19 + Tailwind CSS v4 + framer-motion 11 + lucide-react).
 > **Examples in this guide use our healthcare screens** (patients, doctors, medicines, appointments). Swap in your own domain: *Medicines* can become *Stock items*, *Appointments* can become *Purchase orders*, *My doctors* can become *Suppliers*, and so on. The patterns stay the same.
 > Every value here is copied from the working code. **Appendix A is the complete stylesheet, verbatim.** If a table and the appendix ever disagree, the appendix wins.
 
@@ -148,7 +148,7 @@ h1, h2, h3, h4, h5, h6 { font-weight: 600; letter-spacing: -0.02em; line-height:
 - **Weights in use:** `font-semibold` (the workhorse: headings, buttons, labels), `font-medium` (nav items, secondary UI), `font-bold` (wordmark, admin page titles, initials) and `font-normal`. Don't use `font-black` or arbitrary weights.
 - **Numbers** in tables, KPIs and counters use `tabular-nums`.
 - **Eyebrows / section labels:** `text-xs font-semibold uppercase tracking-wider text-ink-subtle`.
-- **Wordmark:** `text-[15px] font-bold tracking-[0.06em]`, uppercase text (e.g. "SHRI HEALTH").
+- **Wordmark:** `text-[15px] font-bold tracking-[0.06em]`, uppercase text (e.g. "SHRI-AI HEALTH").
 
 ### 3.3 Type scale
 
@@ -538,7 +538,7 @@ The AI chat can dock beside the page (§13). While it is docked, the content col
 
 ```
 ┌─────────────────────────── <header> sticky top-0 z-30, bg-surface-1/95 + backdrop-blur, border-b ─────────────────────────┐
-│ [☰ lg:hidden] [Mark] SHRI HEALTH / Patient Portal                 [🚨 lg:hidden] [☀︎◯ theme] [🔔 badge] [Avatar Name ▾] │  ← h-16
+│ [☰ lg:hidden] [Mark] SHRI-AI HEALTH / Patient Portal                 [🚨 lg:hidden] [☀︎◯ theme] [🔔 badge] [Avatar Name ▾] │  ← h-16
 │ [🏠 Home] [📅 Appointments] [💊 Medicines] [📁 My Health] …                                      (lg+ only, scrolls-x)    │  ← nav strip, pb-2
 │ (optional sticky strips: Offline · warnings · context banner)                                                           │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -561,7 +561,7 @@ Landmarks are semantic (`<header>`, `<nav aria-label="Main navigation">`, `<main
         <Menu size={21} aria-hidden="true" />
       </button>
       <BrandMark size={16} />
-      <span className="hidden whitespace-nowrap text-[15px] font-bold tracking-[0.06em] text-ink sm:inline">SHRI HEALTH</span>
+      <span className="hidden whitespace-nowrap text-[15px] font-bold tracking-[0.06em] text-ink sm:inline">SHRI-AI HEALTH</span>
       <span aria-hidden="true" className="hidden text-ink-subtle sm:inline">/</span>
       <span className="hidden whitespace-nowrap text-sm font-medium text-ink-subtle sm:inline">{portal.label}</span>
 
@@ -618,7 +618,7 @@ interface PortalDescriptor { label: string; home: string; items: NavItem[]; acco
 ```
 
 - `portalForRole(role)` returns the descriptor.
-- The document title is `${pageTitle} · SHRI HEALTH`, using a longest-prefix route → title map.
+- The document title is `${pageTitle} · SHRI-AI HEALTH`, using a longest-prefix route → title map.
 - A module the user can't enter is **absent, not disabled**.
 
 ### 8.5 Mobile nav drawer (slide-over)
@@ -2328,7 +2328,7 @@ html {
 ```svg
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" color="#2563EB" fill="none" role="img" aria-label="AI assistant">
   <!--
-    SHRI HEALTH assistant mark — minimal, one colour (currentColor; primary-600 when used as an image).
+    SHRI-AI HEALTH assistant mark — minimal, one colour (currentColor; primary-600 when used as an image).
     The eyes, smile and dots are cut out, and a gap separates the bubble from the head,
     so it stays crisp on any background. The same drawing, themed, lives in
     src/components/aiChat/AssistantMark.tsx — change both together.

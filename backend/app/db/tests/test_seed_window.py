@@ -6,8 +6,10 @@ tests never see the copies. Synthetic data only."""
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from collections import defaultdict
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 from sqlalchemy import Engine, text
@@ -154,6 +156,33 @@ def test_a_copy_that_would_overlap_is_left_out_and_a_rerun_books_nothing(db: Ses
     assert db.get(demo.M["appointment"], sid(demo.APPOINTMENT, demo.window_n(
         after, FIRST))) is not None
     assert demo.book_window(db, RESET_AT) == 0
+
+
+@pytest.mark.db
+@SKIP_WITHOUT_DATABASE
+def test_an_up_after_the_list_changes_leaves_out_a_visit_whose_time_is_taken(
+        db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """Vimal on #85 (8189300965): a release that adds a patient to today's list, without a
+    reset, over a visit already at that time, stopped the seed on the double-booking constraint.
+    Now that visit is left out with one line naming no patient, the visit already there stays
+    where it is, and the rest of the list is still booked."""
+    today = demo.todays_patients()
+    first = db.get_one(demo.M["appointment"], sid(demo.APPOINTMENT, FIRST))
+    at = first.start
+    clash, free = (replace(p, visit=today[FIRST].visit) for p in demo.population()[:2])
+    later = at + dt.timedelta(days=400)
+    monkeypatch.setattr(demo, "VISIT_ORDER", (*demo.VISIT_ORDER, clash.n, free.n))
+    monkeypatch.setattr(demo, "todays_patients", lambda: {**today, clash.n: clash, free.n: free})
+    monkeypatch.setattr(demo, "_todays_starts", lambda now: {clash.n: at, free.n: later})
+    with caplog.at_level(logging.WARNING, logger="app.db.seed.demo"):
+        demo.load_demo(db, RESET_AT)
+    assert db.get(demo.M["appointment"], sid(demo.APPOINTMENT, clash.n)) is None
+    assert db.get_one(demo.M["appointment"], sid(demo.APPOINTMENT, free.n)).start == later
+    db.refresh(first)
+    assert first.start == at and first.status == "booked"
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.db.seed.demo"]
+    assert lines == [f"Today's visit {clash.n} left out: its time is taken. A reset is needed."]
+    assert clash.given not in lines[0] and clash.family not in lines[0]
 
 
 @pytest.mark.db
