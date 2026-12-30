@@ -1,5 +1,6 @@
+import type { ElementType } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { Check, Mic, Plus, Trash2 } from 'lucide-react'
+import { Check, Mic, Plus, Trash2, ListTodo } from 'lucide-react'
 import { Card } from '../ui/Card'
 import { useToast } from '../../hooks/useToast'
 import { useTodos } from '../../hooks/useTodos'
@@ -7,9 +8,13 @@ import type { Todo } from '../../hooks/useTodos'
 import { cn } from '../../utils/cn'
 import { formatTimestampTime } from '../../domain/time'
 import { foRedesignOn } from '../../../shri-health/foRedesign'
+import { Card as FoCard, IconChip } from '../v2'
 
 /** The redesign keeps whole 44 px taps (VITE_FEATURE_FO_REDESIGN). */
 const V2 = foRedesignOn()
+
+/** The redesign's to-do is one of its cards (white, title row inside). */
+const Frame: ElementType = V2 ? FoCard : Card
 
 // The browser's own speech recognition (Chrome, Edge, Safari) — no library.
 interface Recognition {
@@ -125,9 +130,12 @@ export function TodoCard() {
   // Empty: just the heading row with its buttons — no empty box under it.
   const empty = todos.length === 0 && draft === null
   return (
-    <Card className="flex flex-col">
-      <div className={cn('flex items-center gap-2 px-4 pt-4 sm:px-5', empty ? 'pb-4' : 'pb-2')}>
-        <h2 className="text-lg font-semibold tracking-tight text-ink">To-do</h2>
+    <Frame className="flex flex-col" {...(V2 ? { 'aria-label': 'To-do' } : {})}>
+      <div className={cn('flex items-center gap-2', V2 ? 'pb-1' : cn('px-4 pt-4 sm:px-5', empty ? 'pb-4' : 'pb-2'))}>
+        <h2 className={V2 ? 'flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.06em] text-[var(--fo-muted)]' : 'text-lg font-semibold tracking-tight text-ink'}>
+          {V2 ? <IconChip icon={ListTodo} family="clinical" /> : null}
+          To-do
+        </h2>
         {pending > 0 ? (
         <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-surface-2 px-1.5 text-xs font-bold tabular-nums text-ink" aria-label={`${pending} to do`}>
           {pending}
@@ -141,11 +149,12 @@ export function TodoCard() {
             aria-label={listening ? 'Stop listening' : 'Add a to-do by voice'}
             title={listening ? 'Listening… tap to stop' : 'Add by voice'}
             className={cn(
-              'focus-ring flex items-center justify-center rounded-full transition-colors',
-              V2 ? 'h-11 w-11' : 'h-10 w-10',
-              listening
+              'focus-ring flex items-center justify-center transition-colors',
+              V2
+                ? cn('h-11 w-11 rounded-md border', listening ? 'border-[var(--fo-blue)] bg-[var(--fo-patients-bg)] text-[var(--fo-blue)]' : 'border-[var(--fo-outline)] bg-[var(--fo-white)] text-[var(--fo-ink)] hover:bg-[var(--fo-well)]')
+                : cn('h-10 w-10 rounded-full', listening
                 ? 'animate-pulse bg-[var(--color-hue-violet)] text-white'
-                : 'bg-[color-mix(in_oklab,var(--color-hue-violet)_55%,var(--color-surface-1))] text-ink hover:bg-[color-mix(in_oklab,var(--color-hue-violet)_70%,var(--color-surface-1))]',
+                : 'bg-[color-mix(in_oklab,var(--color-hue-violet)_55%,var(--color-surface-1))] text-ink hover:bg-[color-mix(in_oklab,var(--color-hue-violet)_70%,var(--color-surface-1))]'),
             )}
           >
             <Mic className="h-4.5 w-4.5" strokeWidth={2} aria-hidden="true" />
@@ -155,7 +164,7 @@ export function TodoCard() {
             onClick={() => setDraft((d) => (d === null ? '' : d))}
             aria-label="Add a to-do"
             title="Add a to-do"
-            className={cn('focus-ring flex items-center justify-center rounded-full bg-ink text-surface-1 transition-opacity hover:opacity-85', V2 ? 'h-11 w-11' : 'h-10 w-10')}
+            className={cn('focus-ring flex items-center justify-center', V2 ? 'h-11 w-11 rounded-md bg-[var(--fo-blue)] text-white hover:bg-[var(--fo-blue-hover)]' : 'h-10 w-10 rounded-full bg-ink text-surface-1 transition-opacity hover:opacity-85')}
           >
             <Plus className="h-5 w-5" strokeWidth={2.25} aria-hidden="true" />
           </button>
@@ -188,7 +197,9 @@ export function TodoCard() {
         ))}
       </ul>
       )}
-    </Card>
+      {/* The redesign says what to do when the list is empty (VITE_FEATURE_FO_REDESIGN). */}
+      {V2 && empty ? <p className="py-3 text-sm text-[var(--fo-muted)]">No to-dos yet. Add one with +.</p> : null}
+    </Frame>
   )
 }
 

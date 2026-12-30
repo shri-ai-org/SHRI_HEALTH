@@ -5,10 +5,11 @@ import {
   BedDouble,
   CalendarClock,
   CircleAlert,
-  CircleCheck,
   CircleDot,
   Info,
-  Search,
+  Zap,
+  Clock,
+  LogIn,
   Undo2,
   UserCheck,
   UserPlus,
@@ -33,23 +34,25 @@ import { getAppointmentsForDate, getBillingOverview, getNeedsAttention, getQueue
 import { getOutpatients } from '../domain/outpatientSelectors'
 import type { NeedsAttentionItem } from '../domain/selectors'
 import { getInpatientRows } from '../domain/admissionSelectors'
-import { returnGuestPass } from '../domain/actions'
+import { markNoShow, returnGuestPass } from '../domain/actions'
 import { CheckInToggle } from '../components/appointment/CheckInToggle'
 import { CurrencyIcon, formatMoney } from '../utils/billing'
 import { appointmentStatusLabel } from '../utils/appointment'
 import { TONE_VAR } from '../utils/tone'
 import { Alert } from '../components/ui/Alert'
-import { loadAppointments } from '../../shri-health/scheduling'
+import { isServerAppointment, loadAppointments, markNoShowOnServer } from '../../shri-health/scheduling'
 import { problemMessage } from '../../shri-health/client'
 import { inpatientsOn } from '../../shri-health/indiaFeatures'
 import { REAL_API } from '../../shri-health/client'
 import { foRedesignOn } from '../../shri-health/foRedesign'
-import { Eyebrow, KeyNumber, Lane, Panel, StatusChip } from '../components/v2'
-import { LANES, lanesFor } from '../components/frontoffice/queueLanes'
-import { statusOf } from '../components/outpatient/OutpatientList'
-import { formatDateKey } from '../utils/dates'
-import { formatTime, todayKey } from '../domain/time'
+import { AttentionItem, Card as FoCard, CardTitle, MoreMenu, SegmentedFilter } from '../components/v2'
+import type { Family } from '../components/v2/families'
+import { useCurrentUser } from '../../shri-health/user'
 import { cn } from '../utils/cn'
+import { LANES, lanesFor, type LaneKey } from '../components/frontoffice/queueLanes'
+import { OutpatientList, statusOf } from '../components/outpatient/OutpatientList'
+import type { OutpatientRow } from '../domain/outpatientSelectors'
+import { getClinicTimeZone, minutesOfDay, todayKey } from '../domain/time'
 
 const ATTENTION_ICON: Record<NeedsAttentionItem['tone'], ElementType> = {
   critical: CircleAlert,
@@ -60,43 +63,76 @@ const ATTENTION_ICON: Record<NeedsAttentionItem['tone'], ElementType> = {
 
 const ATTENTION_ROWS = 6
 
-/** The redesign shows the 3 most urgent attention items, so the summary row stays one height. */
-const ATTENTION_ROWS_V2 = 3
-
-/** The redesign's board: rows shown per lane before "+ N more". */
-const LANE_ROWS = 6
+/** The redesign shows the 4 most urgent attention items in its rail. */
+const ATTENTION_ROWS_V2 = 4
 
 /** The redesign (VITE_FEATURE_FO_REDESIGN, off by default). */
 const V2 = foRedesignOn()
 
-/** A quick action on the dark summary panel: 44 px, ivory on a light wash. */
-function HeroAction({ onClick, icon: Icon, label }: { onClick: () => void; icon: ElementType; label: string }) {
+/** Needs attention by kind: a failed payment coral, a patient waiting for the doctor lavender,
+ *  anything else amber (a possible duplicate). */
+function attentionFamily(item: NeedsAttentionItem): Family {
+  if (item.tone === 'critical') return 'critical'
+  if (item.action?.kind === 'open' && item.action.to.includes('filter=waiting')) return 'waiting'
+  return item.tone === 'warning' ? 'warn' : 'neutral'
+}
+
+/** A quick action: a blue pill (white text 5.1:1) with its icon in a light circle. */
+function QuickAction({ onClick, icon: Icon, label }: { onClick: () => void; icon: ElementType; label: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-white/10 px-4 text-sm font-semibold max-[419px]:w-full hover:bg-white/15 focus-visible:outline-[var(--fo-on-dark)]"
+      className="flex min-h-11 items-center gap-3 rounded-full bg-[var(--fo-blue)] py-1 pl-1.5 pr-4 text-left text-sm font-semibold text-white hover:bg-[var(--fo-blue-hover)]"
     >
-      <Icon className="h-4 w-4 text-[var(--fo-champagne)]" strokeWidth={1.75} aria-hidden="true" />
+      <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/20">
+        <Icon className="h-4 w-4" strokeWidth={2} />
+      </span>
       {label}
     </button>
   )
 }
 
-/** One of the summary panel's figures: a 36/700 number that opens the place that holds it. */
-function GlanceLink({ to, title, icon: Icon, value, label }: { to: string; title: string; icon: ElementType; value: number; label: string }) {
+/** The welcome's greeting by the facility's hour ("Welcome" until its time zone is known). */
+function greeting(now: number): string {
+  // Only in the facility's own time zone; without it, a plain welcome.
+  if (!getClinicTimeZone()) return 'Welcome'
+  const hour = Math.floor(minutesOfDay(now) / 60)
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+}
+
+/** The metric cards' three looks: navy (white 15.3:1, label 8.5:1), lavender and amber (number
+ *  6.9:1 and 6.8:1, label 5.2:1 and 5.4:1). No borders, no gradients. */
+const METRIC: Record<'navy' | 'lavender' | 'amber', { card: string; chip: string; label: string; value: string }> = {
+  navy: { card: 'bg-[var(--fo-navy)]', chip: 'bg-white/10 text-white', label: 'text-[var(--fo-on-navy-label)]', value: 'text-white' },
+  lavender: { card: 'bg-[var(--fo-tint-lavender)]', chip: 'bg-[var(--fo-white)] text-[var(--fo-waiting-fg)]', label: 'text-[var(--fo-muted)]', value: 'text-[var(--fo-waiting-fg)]' },
+  amber: { card: 'bg-[var(--fo-tint-amber)]', chip: 'bg-[var(--fo-white)] text-[var(--fo-warn-fg)]', label: 'text-[var(--fo-muted)]', value: 'text-[var(--fo-warn-fg)]' },
+}
+
+/** One of today's figures as a card: its icon chip, the label, the number (36/700) and a short
+ *  caption from the same counts; opens its place. */
+function MetricCard({ tone, to, title, icon: Icon, label, value, caption }: { tone: keyof typeof METRIC; to: string; title: string; icon: ElementType; label: string; value: number; caption: string }) {
+  const look = METRIC[tone]
   return (
-    <Link
-      to={to}
-      title={title}
-      className="group -m-2 flex min-h-11 items-center gap-4 rounded-lg p-2 hover:bg-white/5 focus-visible:outline-[var(--fo-on-dark)]"
-    >
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/10">
-        <Icon className="h-5 w-5 text-[var(--fo-champagne)]" strokeWidth={1.75} aria-hidden="true" />
+    <Link to={to} title={title} className={cn('group flex min-h-[104px] flex-col justify-between gap-2 rounded-[14px] p-5 shadow-[var(--fo-card-shadow)] transition-transform motion-reduce:transition-none hover:-translate-y-px', look.card)}>
+      <span className="flex items-center gap-2.5">
+        <span aria-hidden="true" className={cn('flex h-7 w-7 items-center justify-center rounded-lg', look.chip)}>
+          <Icon className="h-4 w-4" strokeWidth={2} />
+        </span>
+        <span className={cn('text-[13px] font-medium', look.label)}>{label}</span>
       </span>
-      <KeyNumber value={value} label={<span className="group-hover:underline">{label}</span>} />
+      <span className="flex items-baseline gap-2">
+        <span className={cn('text-4xl font-bold leading-none tabular-nums', look.value)}>{value}</span>
+        <span className={cn('text-[13px]', look.label)}>{caption}</span>
+      </span>
     </Link>
   )
+}
+
+/** "Wednesday, Dec 30, 2026" for the welcome, from a yyyy-mm-dd day. */
+function titleDate(dateKey: string): string {
+  const [year, month, day] = dateKey.split('-').map(Number)
+  return new Date(year, month - 1, day).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 /**
@@ -122,6 +158,9 @@ export function FrontOfficeHomePage() {
   const today = todayKey(new Date(now))
 
   const [loadError, setLoadError] = useState<string | null>(null)
+  // The redesign's status filter on today's table.
+  const [lane, setLane] = useState<LaneKey>('check-in')
+  const user = useCurrentUser()
   // Today's SHRI_HEALTH bookings, read again on each tick of the clock (15 s), as the outpatient list does.
   useEffect(() => {
     let live = true
@@ -199,158 +238,159 @@ export function FrontOfficeHomePage() {
       </Badge>
     )
 
-  // The redesign (VITE_FEATURE_FO_REDESIGN, off by default): the same data, handlers and actions as
-  // below, composed as a summary panel, an attention panel, a queue board and today's list.
+  // Marking a no-show from a row, as the Outpatients page does (the server first, then this desk).
+  async function markRowNoShow(action: () => void, detail: string, before?: () => Promise<void>) {
+    try {
+      if (before) await before()
+      action()
+      notify('Marked as no-show', { detail })
+    } catch (err) {
+      notify('Could not do that', { tone: 'error', detail: problemMessage(err) })
+    }
+  }
+
+  // The redesign (VITE_FEATURE_FO_REDESIGN, off by default): the same data and the same controls
+  // as below, as a welcome band, the figures, today's rows filtered by status, and a rail.
   function renderV2() {
     const lanes = lanesFor(outpatients.rows)
-    const attentionOpen = needsAttention.length > 0
-    return (
-      <div>
-        <PageHeader
-          title="Front desk"
-          pinActions
-          actions={
-            <Button onClick={() => navigate('/register/new')}>
-              <UserPlus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              <span className="sm:hidden">Register</span>
-              <span className="hidden sm:inline">Register Patient</span>
-            </Button>
-          }
-        />
-
-        <div className="mt-6 flex flex-col gap-6">
-          {loadError ? <Alert tone="warning">{`Today's bookings could not be read from the server: ${loadError}`}</Alert> : null}
-
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            {/* The one dark region: the two figures the real API has (D65: no "Registered today"). */}
-            <Panel variant="dark" flush aria-label="Today at a glance" className="flex flex-col justify-between gap-6 p-4 sm:p-6">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <Eyebrow>Today at a glance</Eyebrow>
-                <p className="text-[13px] font-medium opacity-90">{formatDateKey(today)}</p>
-              </div>
-              <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 sm:gap-6">
-                <GlanceLink to="/patients/outpatients" title="Show everyone booked for today" icon={CalendarClock} value={outpatients.counts.today} label="Outpatients today" />
-                <GlanceLink
-                  to="/patients/outpatients?filter=waiting"
-                  title="Show who is waiting for consultation"
-                  icon={UserCheck}
-                  value={REAL_API ? outpatients.counts.waiting : queue.waiting.length}
-                  label="Waiting for consultation"
-                />
-              </div>
-              {/* Quick actions: existing places only. Bills at the counter are sample-only, so no Collect payment on the real API. */}
-              <div role="group" aria-label="Quick actions" className="flex flex-wrap gap-2 border-t border-white/15 pt-4">
-                <HeroAction onClick={() => navigate('/register/new')} icon={UserPlus} label="Register patient" />
-                <HeroAction onClick={() => navigate('/patients')} icon={Search} label="Find patient" />
-                {REAL_API ? null : <HeroAction onClick={() => navigate('/billing?filter=due')} icon={CurrencyIcon} label="Collect payment" />}
-              </div>
-            </Panel>
-
-            <Panel variant={attentionOpen ? 'attention' : 'sunken'} aria-label="Needs attention" className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="flex items-center gap-2 text-base font-semibold">
-                  <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" />
-                  Needs attention
-                </h2>
-                <span className="text-sm font-bold tabular-nums">{needsAttention.length}<span className="sr-only"> open</span></span>
-              </div>
-              {attentionOpen ? (
-                <ul className="flex flex-col gap-2">
-                  {needsAttention.slice(0, ATTENTION_ROWS_V2).map((item) => {
-                    const Icon = ATTENTION_ICON[item.tone]
-                    return (
-                      <li key={item.id} className="flex items-center gap-3 rounded-lg bg-[var(--fo-raised)] px-3 py-2.5 text-[var(--fo-ink)]">
-                        <Icon className={cn('h-4 w-4 shrink-0', item.tone === 'critical' ? 'text-[var(--fo-rose-fg)]' : 'text-[var(--fo-peach-fg)]')} strokeWidth={2} aria-hidden="true" />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold">{item.title}</p>
-                          <p className="truncate text-[13px] text-[var(--fo-ink-muted)]" title={item.detail}>
-                            {item.detail}
-                          </p>
-                        </div>
-                        <div className="shrink-0">{attentionAction(item)}</div>
-                      </li>
-                    )
-                  })}
-                  {needsAttention.length > ATTENTION_ROWS_V2 ? (
-                    <li className="px-1 text-[13px] font-medium">+ {needsAttention.length - ATTENTION_ROWS_V2} more, less urgent</li>
-                  ) : null}
-                </ul>
-              ) : (
-                <div className="flex flex-1 items-center gap-3 py-2">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--fo-sage-bg)] text-[var(--fo-sage-fg)]">
-                    <CircleCheck className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
-                  </span>
-                  <p className="text-sm text-[var(--fo-ink-muted)]">Nothing needs attention right now.</p>
-                </div>
-              )}
-            </Panel>
-          </div>
-
-          <section aria-labelledby="queue-board-title" className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <h2 id="queue-board-title" className="text-base font-semibold text-[var(--fo-ink)]">
-                Today&apos;s queue
-              </h2>
-              <Button size="sm" variant="ghost" onClick={() => navigate('/patients/outpatients')}>
-                View all
-              </Button>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              {LANES.map((lane) => {
-                const rows = lanes[lane.key]
-                return (
-                  <Lane key={lane.key} title={lane.title} count={rows.length} family={lane.family} empty={lane.empty}>
-                    {rows.slice(0, LANE_ROWS).map((row) => {
-                      const status = statusOf(row)
-                      return (
-                        <li key={row.id}>
-                          <button
-                            type="button"
-                            disabled={!row.patient}
-                            onClick={() => row.patient && navigate(`/patients/${row.patient.patientId}`)}
-                            className="flex min-h-11 w-full flex-col items-start gap-1 rounded-lg bg-[var(--fo-raised)] px-3 py-2 text-left hover:shadow-[var(--fo-shadow)]"
-                          >
-                            {/* The name gets the row's whole width; time, lateness and a differing status sit under it. */}
-                            <span className="block w-full truncate text-sm font-semibold text-[var(--fo-ink)]">{row.patient?.name ?? '—'}</span>
-                            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                              <span className="font-medium tabular-nums text-[var(--fo-ink-muted)]">{formatTime(row.time)}</span>
-                              {row.lateMinutes ? <span className="font-semibold text-[var(--fo-rose-fg)]">{row.lateMinutes} min late</span> : null}
-                              {status.label !== lane.title ? <StatusChip label={status.label} /> : null}
-                            </span>
-                          </button>
-                        </li>
-                      )
-                    })}
-                    {rows.length > LANE_ROWS ? (
-                      <li className="px-3 py-1 text-[13px] font-medium text-[var(--fo-ink-muted)]">+ {rows.length - LANE_ROWS} more</li>
-                    ) : null}
-                  </Lane>
+    const laneInfo = LANES.find((l) => l.key === lane) ?? LANES[0]
+    const waiting = REAL_API ? outpatients.counts.waiting : queue.waiting.length
+    // The day's figures differ on purpose: "Outpatients today" counts every row of the day, the list
+    // (and its tabs) only the active ones, so the card names what the list leaves out.
+    const onList = LANES.reduce((sum, l) => sum + lanes[l.key].length, 0)
+    const ended = outpatients.rows.filter((r) => r.stage !== 'upcoming').map((r) => statusOf(r).label)
+    const noShows = ended.filter((l) => l === 'No-show').length
+    const cancelled = ended.filter((l) => l === 'Cancelled').length
+    const totalCaption = [noShows ? `${noShows} no-show` : null, cancelled ? `${cancelled} cancelled` : null].filter(Boolean).join(' · ') || 'booked for today'
+    // One solid Check in: the first late row, else the next row; the others a quiet text action.
+    const toCheck = lanes['check-in'].filter((r) => r.appointment?.status === 'Confirmed')
+    const nextId = (toCheck.find((r) => r.lateMinutes) ?? toCheck[0])?.id
+    // The dashboard's one control per booking, as on main (Check in, or its undo while waiting),
+    // and the row's other places behind More.
+    const dashboardAction = (row: OutpatientRow) => {
+      const appointment = row.appointment
+      const name = row.patient?.name ?? 'this patient'
+      const checkIn = appointment && (appointment.status === 'Confirmed' || (appointment.status === 'Checked-in' && row.token?.status === 'Waiting'))
+      return (
+        <>
+          {/* No-show in one click, with the Outpatients row's handler and its condition. */}
+          {appointment && row.canMarkNoShow ? (
+            <button
+              type="button"
+              onClick={() =>
+                void markRowNoShow(
+                  () => markNoShow(appointment.appointmentId),
+                  `${name} · fee kept`,
+                  isServerAppointment(appointment.appointmentId) ? () => markNoShowOnServer(appointment.appointmentId) : undefined,
                 )
-              })}
-            </div>
-          </section>
+              }
+              className="min-h-9 rounded-full px-3 text-[13px] font-semibold text-[var(--fo-critical-fg)] hover:bg-[var(--fo-critical-bg)] max-sm:min-h-11"
+            >
+              No-show
+            </button>
+          ) : null}
+          {checkIn && row.id === nextId ? <span className="text-xs font-medium text-[var(--fo-muted)]">Next</span> : null}
+          {checkIn ? <CheckInToggle appointment={appointment} patientName={row.patient?.name} pressedLabel="Waiting for consultation" variant={row.id === nextId ? 'primary' : 'ghost'} /> : null}
+          <MoreMenu
+            label={`More for ${name}`}
+            actions={[
+              ...(row.patient ? [{ label: 'Open patient', onSelect: () => navigate(`/patients/${row.patient!.patientId}`) }] : []),
+              { label: 'Show in Outpatients', onSelect: () => navigate('/patients/outpatients') },
+            ]}
+          />
+        </>
+      )
+    }
+    return (
+      <div className="flex flex-col gap-4 sm:gap-6">
+        {/* A plain welcome row, then today's three figures as separate cards. Only figures the
+            real API has (D65: no "Registered today"); each card opens its place. */}
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium text-[var(--fo-muted)]">
+              {titleDate(today)} · {user.role}
+            </p>
+            <h1 className="mt-0.5 text-2xl font-bold leading-tight text-[var(--fo-navy)]">
+              {greeting(now)}, {user.name.split(' ')[0]}
+            </h1>
+            {/* Below 1440 px Needs attention sits under the list: a line here leads to it. */}
+            {needsAttention.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const card = document.getElementById('needs-attention')
+                  card?.scrollIntoView({ block: 'start' })
+                  card?.closest('section')?.focus()
+                }}
+                className="mt-1 min-h-11 text-[13px] font-semibold text-[var(--fo-neutral-fg)] underline underline-offset-2 min-[1440px]:hidden"
+              >
+                {needsAttention.length} need attention · View
+              </button>
+            ) : null}
+          </div>
+          <Button onClick={() => navigate('/register/new')} className="self-start sm:self-auto">
+            <UserPlus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            Register Patient
+          </Button>
+        </header>
 
-          <div className="grid grid-cols-1 items-start gap-6 min-[1400px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <Panel flush aria-labelledby="todays-outpatients-title" className="overflow-hidden">
-              <div className="flex items-center justify-between gap-3 border-b border-[var(--fo-border)] px-4 py-3 sm:px-5">
-                <div className="min-w-0">
-                  <h2 id="todays-outpatients-title" className="text-base font-semibold">
-                    Today&apos;s outpatients
-                  </h2>
-                  <p className="text-[13px] text-[var(--fo-ink-muted)]">{`${booked.length} booked · ${toCheckIn.length} to check in`}</p>
-                </div>
+        <section aria-label="Today at a glance" className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6">
+          <MetricCard tone="navy" to="/patients/outpatients" title="Show everyone booked for today" icon={CalendarClock} label="Outpatients today" value={outpatients.counts.today} caption={totalCaption} />
+          <MetricCard tone="lavender" to="/patients/outpatients?filter=waiting" title="Show who is waiting for consultation" icon={Clock} label="Waiting for consultation" value={waiting} caption={`of ${outpatients.counts.today} today`} />
+          <MetricCard tone="amber" to="/patients/outpatients?filter=check-in" title="Show who is still to check in" icon={LogIn} label="To check in" value={toCheckIn.length} caption={`of ${outpatients.counts.today} today`} />
+        </section>
+
+        {loadError ? <Alert tone="warning">{`Today's bookings could not be read from the server: ${loadError}`}</Alert> : null}
+
+        <div className="grid grid-cols-1 gap-4 sm:gap-6 min-[1440px]:grid-cols-[minmax(0,1fr)_20rem]">
+          {/* Today's appointments: the filter in the card's header, the rows under it on hairlines. */}
+          <FoCard flush aria-labelledby="todays-appointments" className="overflow-hidden">
+            <div className="flex flex-col gap-3 border-b border-[var(--fo-hairline)] px-5 pb-3 pt-5 sm:px-6 sm:pt-6">
+              <CardTitle id="todays-appointments" label="Today's appointments" count={onList} icon={CalendarClock} family="neutral">
                 <Button size="sm" variant="ghost" onClick={() => navigate('/patients/outpatients')}>
                   View all
                 </Button>
-              </div>
-              <AppointmentsTable appointments={todaysList} compact maxRows={8} renderStatus={renderStatus} />
-            </Panel>
-
-            <div className="flex min-w-0 flex-col gap-6">
-              <section className="min-w-0" aria-label="To-do">
-                <TodoCard />
-              </section>
+              </CardTitle>
+              <SegmentedFilter
+                label="Show by status"
+                value={lane}
+                onChange={setLane}
+                segments={LANES.map((l) => ({ key: l.key, label: l.title, count: lanes[l.key].length, family: l.family }))}
+              />
             </div>
+            <div className="px-5 sm:px-6">
+              <OutpatientList rows={lanes[lane]} today={today} now={now} onOpenPatient={(id) => navigate(`/patients/${id}`)} renderActions={dashboardAction} emptyTitle={laneInfo.empty} groupLabel={laneInfo.title} />
+            </div>
+          </FoCard>
+
+          <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
+            <FoCard aria-labelledby="needs-attention" tabIndex={-1} className="scroll-mt-4 focus:outline-none">
+              <CardTitle id="needs-attention" label="Needs attention" count={needsAttention.length} icon={AlertTriangle} family="critical" />
+              {needsAttention.length === 0 ? (
+                <p className="pt-3 text-sm text-[var(--fo-muted)]">Nothing needs attention right now.</p>
+              ) : (
+                <ul className="mt-4 flex flex-col gap-4">
+                  {needsAttention.slice(0, ATTENTION_ROWS_V2).map((item) => (
+                    <AttentionItem key={item.id} family={attentionFamily(item)} title={item.title} detail={item.detail} action={attentionAction(item)} />
+                  ))}
+                </ul>
+              )}
+              {needsAttention.length > ATTENTION_ROWS_V2 ? (
+                <p className="pt-3 text-[13px] font-medium text-[var(--fo-muted)]">+ {needsAttention.length - ATTENTION_ROWS_V2} more, less urgent</p>
+              ) : null}
+            </FoCard>
+
+            {/* Quick actions: only what the page does not already offer (Register Patient is above,
+                the search is in the header). Collect payment is sample-only, so with the real API
+                the card is not shown. */}
+            {REAL_API ? null : (
+              <FoCard tone="cool" flush aria-labelledby="quick-actions" className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
+                <CardTitle id="quick-actions" label="Quick actions" icon={Zap} family="patients" />
+                <QuickAction onClick={() => navigate('/billing?filter=due')} icon={CurrencyIcon} label="Collect payment" />
+              </FoCard>
+            )}
+
+            <TodoCard />
           </div>
         </div>
       </div>

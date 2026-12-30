@@ -11,11 +11,11 @@ import type { Family } from '../v2/families'
 export type LaneKey = 'check-in' | 'waiting' | 'ready' | 'in-room' | 'done'
 
 export const LANES: readonly { key: LaneKey; title: string; family: Family; empty: string }[] = [
-  { key: 'check-in', title: 'To check in', family: 'slate', empty: 'No one to check in.' },
-  { key: 'waiting', title: 'Waiting for consultation', family: 'indigo', empty: 'No one is waiting.' },
-  { key: 'ready', title: 'Ready for clinician', family: 'teal', empty: 'No one is ready yet.' },
-  { key: 'in-room', title: 'In room', family: 'teal', empty: 'No one is in a room.' },
-  { key: 'done', title: 'Completed', family: 'sage', empty: 'No visits completed yet.' },
+  { key: 'check-in', title: 'To check in', family: 'warn', empty: 'No one to check in.' },
+  { key: 'waiting', title: 'Waiting for consultation', family: 'waiting', empty: 'No one is waiting.' },
+  { key: 'ready', title: 'Ready for clinician', family: 'clinical', empty: 'No one is ready yet.' },
+  { key: 'in-room', title: 'In room', family: 'clinical', empty: 'No one is in a room.' },
+  { key: 'done', title: 'Completed', family: 'done', empty: 'No visits completed yet.' },
 ]
 
 export function laneOf(row: OutpatientRow): LaneKey | null {

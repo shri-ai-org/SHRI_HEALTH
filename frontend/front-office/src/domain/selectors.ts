@@ -20,7 +20,7 @@ import { abhaError, abhaKind, normalizeAbha } from '../utils/validation'
 // appointments still occupy the slot they were booked into.
 const RELEASED_APPOINTMENT_STATUSES = ['Cancelled']
 const LATE_THRESHOLD_MINUTES = 10
-const LONG_WAIT_MINUTES = 15
+export const LONG_WAIT_MINUTES = 15
 
 /** The operational day (YYYY-MM-DD) the store is running on. */
 export function getToday(state: AppState): string {
