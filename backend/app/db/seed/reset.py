@@ -14,12 +14,14 @@ The reset has two halves. Dropping and recreating the database, with its databas
    summaries and refill-ready prescription (``linda.py``) in a fourth, and demo data pack 2
    (``cohort.py``: the history-search patients, the demo doctor's consultations and pending
    items, Robert Miller's prescription), the stroke patients and the nine brain-bleed
-   patients (``bleeds.py``), Linda's secure-message threads (``messages.py``), Robert Miller's
+   patients (``bleeds.py``), the ischemic stroke and breast cancer patients
+   (``breast_stroke.py``), Linda's secure-message threads (``messages.py``), Robert Miller's
    visit today, checked in and roomed with his recording consent and a new HbA1c
    (``visit_today.py``), two telehealth visits with demo.doctor (``telehealth.py``), the
    clinic's pre-registration link and two requests waiting in its queue
    (``pre_registration.py``), the DICOM cases (``cases.py``, Lorraine Harrington's CT, the
-   nine bleed patients' CTs and Vimal's four MRI and CT studies of 29 Dec, only when
+   nine bleed patients' CTs, Vimal's four MRI and CT studies of 29 Dec and the three breast
+   cancer patients' mammograms, only when
    ``SEED_CASES_DIR`` lists one), and last the demo patients' visits on the 13 working days
    after the demo day (``demo.book_window``); the images, the summaries and the requests'
    details are stored encrypted, so the file store and the key service must be reachable, and
@@ -48,6 +50,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import CLINIC_A, FACILITY_A
 from app.db.seed import (
     bleeds,
+    breast_stroke,
     cases,
     cohort,
     history,
@@ -125,6 +128,7 @@ def reset(engine: Engine) -> ResetSummary:
     cohort.run(engine)
     stroke.run(engine)
     bleeds.run(engine)
+    breast_stroke.run(engine)
     messages.run(engine)
     visit_today.run(engine)
     telehealth.run(engine)
@@ -150,7 +154,7 @@ def verify(db: Session, found: ResetSummary) -> list[str]:
     Runs in the summary's transaction, with the demo clinic set."""
     problems = []
     expected = (len(PATIENTS) + len(population()) + len(cohort.PATIENTS) + len(stroke.PATIENTS)
-                + len(bleeds.PATIENTS))
+                + len(bleeds.PATIENTS) + len(breast_stroke.PATIENTS))
     if found.patients < expected:
         problems.append(f"{found.patients} patients, expected at least {expected}")
     zone = db.execute(text("SELECT t.timezone, f.timezone FROM admin.tenant t, admin.facility f "
