@@ -1,10 +1,14 @@
 import { useCallback, useRef, useState } from 'react'
-import { LogOut } from 'lucide-react'
+import { FileCode2, Info, LogOut } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Avatar } from '../ui/Avatar'
 import { useDismiss } from '../../hooks/useDismiss'
 import { useCurrentUser } from '../../../shri-health/user'
 import { useSession } from '../../../../src/api/session'
 import { AiSettingsSwitch } from '../../../shri-health/AiSettingsSwitch'
+import { creditsOn, SOURCE_CODE_URL } from '../../../shri-health/credits'
+
+const ITEM = 'focus-ring flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-medium text-ink transition-colors hover:bg-surface-2'
 
 /** Who is signed in at this desk (DESIGN_SYSTEM §8.6 identity), and **Sign out**: it ends our
  *  session and the Keycloak session, then goes straight to the sign-in form, so the next person
@@ -52,6 +56,19 @@ export function UserMenu() {
           <div className="border-t border-border-soft" />
           <AiSettingsSwitch />
           <div className="border-t border-border-soft" />
+          {creditsOn() ? (
+            <>
+              <Link to="/credits" role="menuitem" onClick={close} className={ITEM}>
+                <Info size={16} aria-hidden="true" />
+                Credits
+              </Link>
+              <a href={SOURCE_CODE_URL} role="menuitem" className={ITEM}>
+                <FileCode2 size={16} aria-hidden="true" />
+                Source code
+              </a>
+              <div className="border-t border-border-soft" />
+            </>
+          ) : null}
           <button
             type="button"
             role="menuitem"
