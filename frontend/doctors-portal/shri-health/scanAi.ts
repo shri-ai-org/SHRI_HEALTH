@@ -156,6 +156,8 @@ export interface Slice {
   frame: number
   /** Position along the body, in mm; the outline is matched to the scan by it. */
   z: number
+  /** Its own size, where it isn't the series' (the two views of a mammogram). */
+  shape?: Pick<Series, 'rows' | 'columns' | 'spacing'>
 }
 
 export interface Series {
@@ -188,18 +190,29 @@ const num = (d: Dataset, tag: string, fallback: number) => {
 }
 const item = (d: Dataset | undefined, tag: string) => values(d, tag)[0] as Dataset | undefined
 
+const shapeOf = (d: Dataset): NonNullable<Slice['shape']> => {
+  const spacing = values(d, '00280030').map(Number)
+  return { rows: num(d, '00280010', 0), columns: num(d, '00280011', 0), spacing: spacing.length === 2 ? [spacing[0]!, spacing[1]!] : [1, 1] }
+}
+
+/** The series as this slice needs it read and drawn: with the slice's own size. */
+export const forSlice = (series: Series, slice: Slice): Series => (slice.shape ? { ...series, ...slice.shape } : series)
+
 /** The series as the viewer needs it, from its DICOMweb metadata, slices ordered by position. */
 export function readSeries(seriesUid: string, instances: Dataset[]): Series {
   const first = instances[0]
   if (!first) throw new Error('The series has no images')
   const slices: Slice[] = []
+  const shape = shapeOf(first)
   for (const d of instances) {
     const sop = text(d, '00080018')
+    const mine = shapeOf(d)
+    const own = mine.rows !== shape.rows || mine.columns !== shape.columns || mine.spacing.join() !== shape.spacing.join() ? { shape: mine } : {}
     const perFrame = values(d, '52009230') as Dataset[]
     if (perFrame.length > 0) {
-      perFrame.forEach((f, i) => slices.push({ sop, frame: i + 1, z: Number(values(item(f, '00209113'), '00200032')[2] ?? i) }))
+      perFrame.forEach((f, i) => slices.push({ sop, frame: i + 1, z: Number(values(item(f, '00209113'), '00200032')[2] ?? i), ...own }))
     } else {
-      slices.push({ sop, frame: 1, z: Number(values(d, '00200032')[2] ?? num(d, '00200013', slices.length)) })
+      slices.push({ sop, frame: 1, z: Number(values(d, '00200032')[2] ?? num(d, '00200013', slices.length)), ...own })
     }
   }
   const positions = slices.map((s) => s.z)
@@ -209,15 +222,12 @@ export function readSeries(seriesUid: string, instances: Dataset[]): Series {
     const taken = new Map(instances.map((d) => [text(d, '00080018'), num(d, '00200013', 0)]))
     slices.sort((a, b) => taken.get(a.sop)! - taken.get(b.sop)! || a.frame - b.frame)
   }
-  const spacing = values(first, '00280030').map(Number)
   const orientation = values(first, '00200037').map((v) => Math.round(Number(v)))
   const center = num(first, '00281050', NaN)
   const width = num(first, '00281051', NaN)
   return {
     seriesUid,
-    rows: num(first, '00280010', 0),
-    columns: num(first, '00280011', 0),
-    spacing: spacing.length === 2 ? [spacing[0]!, spacing[1]!] : [1, 1],
+    ...shape,
     bits: num(first, '00280100', 16) === 8 ? 8 : 16,
     signed: num(first, '00280103', 0) === 1,
     slope: num(first, '00281053', 1),
@@ -293,7 +303,8 @@ export async function loadFrame(study: ScanStudy, series: Series, slice: Slice, 
   })
   const body: unknown = res.data
   if (!(body instanceof ArrayBuffer)) throw new Error('The image could not be read')
-  return framePixels(new Uint8Array(body), series.rows * series.columns * (series.bits / 8) * (series.rgb ? 3 : 1))
+  const { rows, columns } = forSlice(series, slice)
+  return framePixels(new Uint8Array(body), rows * columns * (series.bits / 8) * (series.rgb ? 3 : 1))
 }
 
 /** Outline images read at once while looking for its largest slice. */

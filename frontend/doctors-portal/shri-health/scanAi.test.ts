@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, onUnauthenticated, resetFirstCallForTests } from '../../src/api/client'
 import type { ImagingAnalysis } from '../../src/api/generated/model'
-import { framePixels, imageRefusal, largestOutlineSlice, loadFrame, paint, readSeries, scanAiOn, shownAnalysis, type ScanStudy, type Series } from './scanAi'
+import { forSlice, framePixels, imageRefusal, largestOutlineSlice, loadFrame, paint, readSeries, scanAiOn, shownAnalysis, type ScanStudy, type Series } from './scanAi'
 
 const tag = (...Value: unknown[]) => ({ Value })
 const instance = (sop: string, z: number) => ({
@@ -109,6 +109,19 @@ describe('one image of a scan', () => {
     const head = new TextEncoder().encode('--b\r\nContent-Type: application/octet-stream\r\n\r\n')
     answer(new Response(Uint8Array.of(...head, 1, 2, 3, 4, 5, 6, 7, 8), { headers: { 'Content-Type': 'multipart/related; boundary=b' } }))
     expect([...(await read())]).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+  })
+
+  // Carol Hendricks's mammogram (31 Dec): two views of different widths in one series.
+  it.each([['narrower', 1], ['wider', 3]])('reads a view %s than the first at its own size', async (_, columns) => {
+    const view = { ...instance('1.2.1.2', 1), '00280011': tag(columns), '00280030': tag(0.1, 0.2), '00200013': tag(2) }
+    const two = readSeries('1.2.1', [{ ...instance('1.2.1.1', 1), '00200013': tag(1) }, view])
+    expect(two.slices.map((s) => s.shape)).toEqual([undefined, { rows: 2, columns, spacing: [0.1, 0.2] }])
+    expect(forSlice(two, two.slices[0]!)).toMatchObject({ columns: 2, spacing: [0.5, 0.5] })
+    expect(forSlice(two, two.slices[1]!)).toMatchObject({ rows: 2, columns, spacing: [0.1, 0.2] })
+    const head = new TextEncoder().encode('--b\r\nContent-Type: application/octet-stream\r\n\r\n')
+    const bytes = Array.from({ length: 2 * columns * 2 }, (_x, i) => i + 1)
+    answer(new Response(Uint8Array.of(...head, ...bytes), { headers: { 'Content-Type': 'multipart/related; boundary=b' } }))
+    expect([...(await loadFrame(study, two, two.slices[1]!))]).toEqual(bytes)
   })
 
   it('tells the session layer when the session has ended (401)', async () => {
