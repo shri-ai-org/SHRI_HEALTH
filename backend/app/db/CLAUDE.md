@@ -733,6 +733,31 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   if_version=)` (NULLIFY Provenance), `care_plan_labels(db, ids)` (each plan's labels, its own
   and its visit's, D142) and `list_care_plan_ids(db, patient_id)` (newest start first, entered
   in error left out). Which labels a user may see is the service's call, with core's rules.
+- **Scan cover sheets and the Media tab (#635 W11, contract #839, migration 0059):**
+  `admin.cover_sheet`, one printed sheet: the patient, and optionally one visit, one order
+  (`service_request_id`, the contract's `orderId`) and one `category` (never
+  `after-visit-summary`), each the patient's (same-patient keys); its `code`, eight characters
+  of `COVER_SHEET_ALPHABET` with a Luhn mod 30 check character (unique per clinic; the
+  contract shows it as `K7PM-4XR7`); `binary_object_id`, the printable PDF (purpose
+  `cover-sheet`, made by the server, clean from the start); `expires_at`, 30 days after it was
+  made; and once it files its scan, `used_at` and `document_reference_id` together (unique).
+  The contract's `status` is read, never stored: `used`, else `expired` after `expires_at`,
+  else `active`. What a sheet was made for never changes, and it files one scan, once
+  (`shri_fixed_columns`, `shri_cover_sheet_guard`). shri_app: SELECT, INSERT and UPDATE of
+  the filing columns; never DELETE; no other role. A document's order is
+  `document_reference.ext_service_request_id` (the same patient's); its Media category is a
+  `document_reference_category` coding in `SHRI_DOCUMENT_CATEGORY`. The helpers are
+  `app.db.cover_sheets`: `new_code()`, `canonical_code(typed)` (`InvalidInput` at `code` for
+  a malformed code or a wrong check character, before any lookup), `create_cover_sheet(db,
+  CoverSheetIn, code)` (`CodeTaken`: draw again), `look_up_cover_sheet(db, code)`,
+  `cover_sheet(db, id)`, `file_cover_sheet_scan(db, id, FilingIn)` (under the sheet's lock;
+  `InvalidTransition('used' | 'expired')`; the scan a clean `document` file this user uploaded,
+  not yet filed, `InvalidInput` at `fileId`; a DocumentReference with origin `scan`, LOINC
+  `11503-0`, its category, visit and order, and its CREATE Provenance) and
+  `patient_documents(db, patient_ids, hidden_labels=, categories=, encounter_id=, date_from=,
+  date_to=)` (current documents, newest `documentDate` first). A document's day, the "not in
+  the future" check and the list's date filters are in the clinic's zone (`clinic_zone(db)`,
+  `admin.tenant.timezone`; D40). Chart access and audit are the documents service's.
 - **Stroke CT analyses (D133, #647 W7, migration 0045, provisional number):**
   `admin.imaging_analysis`, one `bleed` or `perfusion` analysis of an imaging study (0042) and
   that study's patient (a same-patient key). The contract's `requestedAt` is `created_at` and
@@ -751,6 +776,20 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   kind (D133), loaded by the seed and read-only for shri_app; "Run" makes an ordinary analysis
   from it, marked `precomputed`. `imaging-analysis` is an AI feature (its switch, per
   role, D125).
+  **Brain MRI lesions and lung nodules (D137, D144, Vimal's #917, migration 0060, provisional
+  number):** both tables also take kind `ischemic` (DeepISLES) and `lung` (TotalSegmentator
+  `lung_nodules`). The contract's `lesionVolumeMl` is `lesion_volume_ml` (ischemic, 0 to 5000),
+  `noduleCount` is `nodule_count` (lung, 0 to 200, every nodule outlined) and `nodules` is
+  `nodules` (lung, JSONB): the contract's `LungNodule` array as stored, at most 20, largest first
+  and numbered by place (`number` 1 is the largest, 1 to 20), each exactly `number` (a whole
+  number), `diameterMm` (0 to 500) and `volumeMl` (0 to 5000); exactly min(count, 20) of them (Vimal on #917), and
+  `[]` at 0. `public.shri_lung_nodules_valid(nodules, nodule_count)` (IMMUTABLE, pinned,
+  EXECUTE for shri_app and the owner only) checks the shape in `ck_*_nodules_valid`.
+  `ck_*_findings_by_kind`: each kind has its own findings and none of the others' (on
+  `imaging_analysis`, only once succeeded). A `lung` analysis is always `precomputed`
+  (`ck_imaging_analysis_lung_precomputed`, D144: no live run). shri_app's UPDATE also covers the
+  three new columns, the guard keeps them once finished, and the precomputed table stays
+  read-only. The downgrade refuses while any result of the new kinds exists.
 - **Video visits (D134, #635 W1, migration 0048):** `admin.video_visit`, one per telehealth
   appointment (unique), with its visit (`encounter_id`) and patient by same-patient keys, the
   Jitsi `room_name` (random: exactly 32 lowercase hex characters, a CHECK, so it can never hold
