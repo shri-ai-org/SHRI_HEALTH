@@ -47,29 +47,29 @@ NOT_YET_VALIDATED = "Not yet checked against expert outlines on our own validati
 #: Provisional wording (Vimal to confirm, #717); any change to a template is a new version.
 TEMPLATES: dict[CardKind, Template] = {
     "bleed": Template(
-        "ct-bleed-1", "Shri AI Stroke Pathway: CT bleed",
+        "ct-bleed-1", "Shri-AI Stroke Pathway: CT bleed",
         (("bleed-volume", "bleed_volume_ml", "Bleed volume"),),
         # W12: good on solid bleeds, poor on thin, spread-out ones.
         ("Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or "
          "under-measured.",)),
     "perfusion": Template(
-        "ct-perfusion-1", "Shri AI Stroke Pathway: CT perfusion",
+        "ct-perfusion-1", "Shri-AI Stroke Pathway: CT perfusion",
         (("core-volume", "core_volume_ml", "Core volume"),
          ("at-risk-volume", "at_risk_volume_ml", "At-risk volume")),
         (NOT_YET_VALIDATED,)),
     "ischemic": Template(
-        "mri-ischemic-1", "Shri AI Stroke Pathway: MRI ischemic lesion",
+        "mri-ischemic-1", "Shri-AI Stroke Pathway: MRI ischemic lesion",
         (("lesion-volume", "lesion_volume_ml", "Lesion volume"),),
         (NOT_YET_VALIDATED,)),
 }
 
 #: The credit line shown with each model's output (``model.name``, as MODEL_NAMES gives it).
 CREDITS = {
-    "TotalSegmentator cerebral_bleed": "Bleed segmentation: TotalSegmentator, open source",
-    "BLAST-CT": "Bleed segmentation: BLAST-CT, open source",
-    "PyPeT": "Perfusion maps: PyPeT, open source",
-    "Shri AI perfusion (oSVD)": "Perfusion maps: Shri AI's own deconvolution (oSVD), open source",
-    "DeepISLES": "Lesion segmentation powered by DeepISLES, open source",
+    "TotalSegmentator cerebral_bleed": "Bleed segmentation: TotalSegmentator",
+    "BLAST-CT": "Bleed segmentation: BLAST-CT",
+    "PyPeT": "Perfusion maps: PyPeT",
+    "Shri AI perfusion (oSVD)": "Perfusion maps: Shri-AI deconvolution (oSVD)",
+    "DeepISLES": "Lesion segmentation powered by DeepISLES",
 }
 
 
