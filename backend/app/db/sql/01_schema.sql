@@ -379,14 +379,14 @@ CREATE TABLE admin.binary_object (
 	CONSTRAINT ck_binary_object_sha256_format CHECK (sha256 ~ '^[0-9a-f]{64}$'), 
 	CONSTRAINT ck_binary_object_size CHECK (size_bytes >= 0), 
 	CONSTRAINT ck_binary_object_scanned_at CHECK ((scan_status = 'pending') = (scanned_at IS NULL)), 
-	CONSTRAINT ck_binary_object_generated_clean CHECK (purpose NOT IN ('receipt', 'after-visit-summary', 'imaging', 'export') OR state = 'clean'), 
+	CONSTRAINT ck_binary_object_generated_clean CHECK (purpose NOT IN ('receipt', 'after-visit-summary', 'imaging', 'export', 'cover-sheet') OR state = 'clean'), 
 	CONSTRAINT ck_binary_object_key_when_clean CHECK (state = 'clean' OR wrapped_data_key IS NULL), 
-	CONSTRAINT ck_binary_object_clean_when_scanned CHECK (state <> 'clean' OR scan_status = 'clean' OR purpose IN ('receipt', 'after-visit-summary', 'imaging', 'export')), 
+	CONSTRAINT ck_binary_object_clean_when_scanned CHECK (state <> 'clean' OR scan_status = 'clean' OR purpose IN ('receipt', 'after-visit-summary', 'imaging', 'export', 'cover-sheet')), 
 	CONSTRAINT fk_binary_object_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_binary_object_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_binary_object_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT ck_binary_object_scan_status_codes CHECK (scan_status IN ('pending', 'clean', 'infected', 'error')), 
-	CONSTRAINT ck_binary_object_purpose_codes CHECK (purpose IN ('insurance-card', 'identity', 'receipt', 'encounter-audio', 'after-visit-summary', 'document', 'fax', 'ccda', 'export', 'onboarding-import', 'imaging', 'dicom-import')), 
+	CONSTRAINT ck_binary_object_purpose_codes CHECK (purpose IN ('insurance-card', 'identity', 'receipt', 'encounter-audio', 'after-visit-summary', 'document', 'fax', 'ccda', 'export', 'onboarding-import', 'imaging', 'dicom-import', 'cover-sheet')), 
 	CONSTRAINT ck_binary_object_state_codes CHECK (state IN ('pending-upload', 'quarantined', 'clean', 'rejected')), 
 	CONSTRAINT uq_binary_object_tenant_id_id UNIQUE (tenant_id, id)
 );
@@ -5325,6 +5325,7 @@ CREATE TABLE clinical.document_reference (
 	ext_origin VARCHAR(40) NOT NULL, 
 	ext_indexing_status VARCHAR(40) DEFAULT 'not-required' NOT NULL, 
 	ext_composition_id UUID, 
+	ext_service_request_id UUID, 
 	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
 	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	meta_txid BIGINT, 
@@ -6986,6 +6987,46 @@ CREATE TABLE admin.transcript (
 );
 
 CREATE INDEX ix_transcript_tenant_id ON admin.transcript (tenant_id);
+
+CREATE TABLE admin.cover_sheet (
+	patient_id UUID NOT NULL, 
+	encounter_id UUID, 
+	service_request_id UUID, 
+	category VARCHAR(40), 
+	code VARCHAR(8) NOT NULL, 
+	binary_object_id UUID NOT NULL, 
+	expires_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	used_at TIMESTAMP WITH TIME ZONE, 
+	document_reference_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	version INTEGER DEFAULT 1 NOT NULL, 
+	CONSTRAINT pk_cover_sheet PRIMARY KEY (id), 
+	CONSTRAINT uq_cover_sheet_tenant_id_code UNIQUE (tenant_id, code), 
+	CONSTRAINT uq_cover_sheet_document_reference_id UNIQUE (document_reference_id), 
+	CONSTRAINT ck_cover_sheet_code_format CHECK (code ~ '^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{8}$'), 
+	CONSTRAINT ck_cover_sheet_not_generated_category CHECK (category IS DISTINCT FROM 'after-visit-summary'), 
+	CONSTRAINT ck_cover_sheet_expires_after_made CHECK (expires_at > created_at), 
+	CONSTRAINT ck_cover_sheet_used_with_document CHECK ((used_at IS NULL) = (document_reference_id IS NULL)), 
+	CONSTRAINT ck_cover_sheet_used_before_expiry CHECK (used_at IS NULL OR used_at <= expires_at), 
+	CONSTRAINT fk_cover_sheet_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_cover_sheet_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
+	CONSTRAINT fk_cover_sheet_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
+	CONSTRAINT fk_cover_sheet_binary_object_id_binary_object FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id), 
+	CONSTRAINT fk_cover_sheet_document_reference_id_document_reference FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id), 
+	CONSTRAINT fk_cover_sheet_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_cover_sheet_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_cover_sheet_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_cover_sheet_category_codes CHECK (category IN ('consent', 'outside-record', 'lab-report', 'imaging-report', 'referral', 'identity', 'insurance', 'correspondence', 'clinical-photo', 'after-visit-summary', 'other'))
+);
+
+CREATE INDEX ix_cover_sheet_patient_id ON admin.cover_sheet (patient_id);
+
+CREATE INDEX ix_cover_sheet_tenant_id ON admin.cover_sheet (tenant_id);
 
 CREATE TABLE admin.service_request_aoe_answer (
 	service_request_id UUID NOT NULL, 
@@ -8780,6 +8821,22 @@ ALTER TABLE admin.cosign_rule ADD CONSTRAINT fk_cosign_rule_supervisee_practitio
 
 ALTER TABLE admin.cosign_rule ADD CONSTRAINT fk_cosign_rule_supervising_practitioner_id_tenant FOREIGN KEY(tenant_id, supervising_practitioner_id) REFERENCES clinical.practitioner (tenant_id, id);
 
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_binary_object_id_tenant FOREIGN KEY(tenant_id, binary_object_id) REFERENCES admin.binary_object (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_document_reference_id_same_patient FOREIGN KEY(patient_id, document_reference_id) REFERENCES clinical.document_reference (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_document_reference_id_tenant FOREIGN KEY(tenant_id, document_reference_id) REFERENCES clinical.document_reference (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_encounter_id_same_patient FOREIGN KEY(patient_id, encounter_id) REFERENCES clinical.encounter (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_encounter_id_tenant FOREIGN KEY(tenant_id, encounter_id) REFERENCES clinical.encounter (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_service_request_id_same_patient FOREIGN KEY(patient_id, service_request_id) REFERENCES clinical.service_request (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_service_request_id_tenant FOREIGN KEY(tenant_id, service_request_id) REFERENCES clinical.service_request (tenant_id, id);
+
 ALTER TABLE admin.duplicate_candidate ADD CONSTRAINT fk_duplicate_candidate_patient_a_id_tenant FOREIGN KEY(tenant_id, patient_a_id) REFERENCES clinical.patient (tenant_id, id);
 
 ALTER TABLE admin.duplicate_candidate ADD CONSTRAINT fk_duplicate_candidate_patient_b_id_tenant FOREIGN KEY(tenant_id, patient_b_id) REFERENCES clinical.patient (tenant_id, id);
@@ -9557,6 +9614,12 @@ ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_cus
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_composition_id_same_patient FOREIGN KEY(subject_patient_id, ext_composition_id) REFERENCES clinical.composition (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_composition_id_tenant FOREIGN KEY(tenant_id, ext_composition_id) REFERENCES clinical.composition (tenant_id, id);
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_service_request_id_same_patient FOREIGN KEY(subject_patient_id, ext_service_request_id) REFERENCES clinical.service_request (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_service_request_id_service_request FOREIGN KEY(ext_service_request_id) REFERENCES clinical.service_request (id);
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_service_request_id_tenant FOREIGN KEY(tenant_id, ext_service_request_id) REFERENCES clinical.service_request (tenant_id, id);
 
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_subject_patient_id_tenant FOREIGN KEY(tenant_id, subject_patient_id) REFERENCES clinical.patient (tenant_id, id);
 
