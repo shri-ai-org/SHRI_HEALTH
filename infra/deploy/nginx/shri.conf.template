@@ -224,6 +224,25 @@ server {
         return 301 clinician/;
     }
 
+    # The image viewer (D132): OHIF, built into this image from frontend/viewer/ (nginx/Dockerfile),
+    # under /clinician/viewer/. It reads images only from /api/v1 on this origin, with the doctors'
+    # portal's session. Its own policy: run-time compiled code ('unsafe-eval': ndarray in the
+    # segmentation loader and the Emscripten bindings of the image decoders build functions from
+    # strings) and WebAssembly, web workers from this origin or blob:, no inline scripts (moved to
+    # files at build time), and framing by the doctors' portal only. Files are revalidated on each
+    # load (ETag), never stored stale. 'unsafe-eval' is for this location only; the doctors' portal
+    # keeps its own policy below. Behind a host's Nginx, deploy.sh host-nginx passes this policy on.
+    location ^~ /clinician/viewer/ {
+        alias /srv/shri-web/clinician/viewer/;
+        add_header Cache-Control "no-cache" always;
+        add_header Strict-Transport-Security "${SHRI_HSTS}" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'" always;
+        try_files $uri /clinician/viewer/index.html;
+    }
+
     location ^~ /clinician/ {
         alias /srv/shri-web/clinician/;
         add_header Cache-Control "no-store" always;

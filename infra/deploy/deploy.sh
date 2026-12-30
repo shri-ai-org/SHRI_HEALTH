@@ -308,7 +308,8 @@ load_env() {
     # search bar, the server's to-do notes, Administration > AI features, "Prepare today's note"
     # on the consultation, the visit workspace with the stroke flowsheet panel, #635 W17, and the
     # MA's stroke flowsheet at rooming, #682; the new portal design, #635 Stage 5, with its short
-    # menu always off and SHRI_WEB_PORTAL_THEME kept off until the portal reads the new switches): built
+    # menu always off and SHRI_WEB_PORTAL_THEME kept off until the portal reads the new switches; the
+    # image viewer's screens and the stroke result card, D132, D133): built
     # "on" only with SHRI_DEMO=true (D130), "off" everywhere else.
     # Set here, never in the settings file.
     if [ "${SHRI_DEMO:-false}" = true ]; then
@@ -324,7 +325,8 @@ load_env() {
                SHRI_WEB_INLINE_DRAFTS=on \
                SHRI_WEB_PRE_REGISTRATION=on \
                SHRI_WEB_PORTAL_THEME=off \
-               SHRI_WEB_PORTAL_DESIGN=on SHRI_WEB_PORTAL_SHORT_MENU=off
+               SHRI_WEB_PORTAL_DESIGN=on SHRI_WEB_PORTAL_SHORT_MENU=off \
+               SHRI_WEB_IMAGE_VIEWER=on SHRI_WEB_STROKE_ANALYSES=on
     else
         export SHRI_WEB_LAB_ORDERS=off SHRI_WEB_REFILL_REQUESTS=off SHRI_WEB_HISTORY_SEARCH=off \
                SHRI_WEB_TODO_NOTES=off SHRI_WEB_ADMIN_AI_SETTINGS=off SHRI_WEB_PREPARE_NOTE=off \
@@ -338,7 +340,8 @@ load_env() {
                SHRI_WEB_INLINE_DRAFTS=off \
                SHRI_WEB_PRE_REGISTRATION=off \
                SHRI_WEB_PORTAL_THEME=off \
-               SHRI_WEB_PORTAL_DESIGN=off SHRI_WEB_PORTAL_SHORT_MENU=off
+               SHRI_WEB_PORTAL_DESIGN=off SHRI_WEB_PORTAL_SHORT_MENU=off \
+               SHRI_WEB_IMAGE_VIEWER=off SHRI_WEB_STROKE_ANALYSES=off
     fi
     # The patient's video visit page (#635 Stage 4): built "on" only with SHRI_VIDEO=true (the
     # Jitsi and TURN stack, W1, D134), "off" everywhere else.
@@ -1120,10 +1123,21 @@ EOF
     printf '%s' "$kc_proxy" | grep -q "proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT/kc/;" \
         && printf '%s' "$kc_proxy" | grep -q "script-src 'self' 'unsafe-inline'" \
         || die "host-nginx: could not build the /kc/ block"
+    # The image viewer (D132) keeps our edge's own policy and framing (nginx/shri.conf.template:
+    # 'unsafe-eval' and WebAssembly for this path only, framed by the doctors' portal only), not this
+    # host's stricter one, which would stop it. Its path goes to our edge's /clinician/viewer/.
+    local viewer_proxy
+    viewer_proxy="$(printf '%s\n' "$proxy" \
+        | sed "s|proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT/;|proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT/clinician/viewer/;|; \
+               /proxy_hide_header Content-Security-Policy;/d; /add_header Content-Security-Policy /d; \
+               /proxy_hide_header X-Frame-Options;/d; /add_header X-Frame-Options /d")"
+    if ! grep -q "proxy_pass https://127.0.0.1:$SHRI_HTTPS_PORT/clinician/viewer/;" <<<"$viewer_proxy" \
+            || grep -q "Content-Security-Policy\|X-Frame-Options" <<<"$viewer_proxy"; then
+        die "host-nginx: could not build the image viewer's block"
+    fi
     # With video visits (D134, a host of its own only), the screens that open them, /clinician/ and
     # /portal/, keep our edge's policy, which allows Jitsi's script and frame from the video origin
-    # only; the image viewer (/clinician/viewer) keeps this host's policy. The path goes through
-    # unchanged (proxy_pass without a path).
+    # only. The path goes through unchanged (proxy_pass without a path).
     local video_pages=""
     if [ "${SHRI_VIDEO:-false}" = true ]; then
         local as_is edge_csp
@@ -1134,10 +1148,6 @@ EOF
             die "host-nginx: could not build the video screens' blocks"
         fi
         video_pages="$(cat <<EOF
-    location ^~ /clinician/viewer {
-$as_is
-    }
-
     location ^~ /clinician/ {
 $edge_csp
     }
@@ -1219,6 +1229,10 @@ server {
     $log
 
 $mail
+    location ^~ /clinician/viewer/ {
+$viewer_proxy
+    }
+
 $video_pages
     location ^~ /kc/ {
 $kc_proxy
@@ -1241,6 +1255,10 @@ location = $SHRI_BASE_PATH {
 }
 
 $mail
+location ^~ $SHRI_BASE_PATH/clinician/viewer/ {
+$viewer_proxy
+}
+
 location ^~ $SHRI_BASE_PATH/kc/ {
 $kc_proxy
 }
