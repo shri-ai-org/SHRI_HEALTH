@@ -120,14 +120,13 @@ export function AppBar() {
           onClick={() => toggleMenu('user')}
           aria-haspopup="menu"
           aria-expanded={menu === 'user'}
-          aria-label={`${me.name} — user menu`}
-          className="flex h-[48px] items-center gap-[10px] rounded-full bg-sh-card pl-[4px] pr-[12px] text-sh-text transition-colors duration-150 hover:bg-sh-hover max-sm:h-[44px] max-sm:pr-[4px]"
+          aria-label={`${me.titledName}, open the menu`}
+          className="flex h-[48px] items-center gap-[10px] rounded-full bg-sh-card pl-[4px] pr-[16px] text-sh-text transition-colors duration-150 hover:bg-sh-hover max-sm:h-[44px] max-sm:pr-[4px]"
         >
           <span className="inline-flex size-[40px] items-center justify-center rounded-full bg-sh-primary text-sh-on-primary">
             <Icon icon={UserRound} size={20} />
           </span>
-          <span className="whitespace-nowrap text-[14px] font-semibold max-md:hidden">{me.name}</span>
-          <Icon icon={ChevronDown} size={16} className="text-sh-chev max-sm:hidden" />
+          <span className="whitespace-nowrap text-[14px] font-semibold max-md:hidden">{me.titledName}</span>
         </button>
         <UserMenu />
       </div>

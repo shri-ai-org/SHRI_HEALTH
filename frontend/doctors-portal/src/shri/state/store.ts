@@ -22,6 +22,8 @@ import type { PatientFilter, PatientTab, ThemeId } from '../mocks/types'
 
 import { setAiFabric } from './ai'
 
+const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
+
 export type NoteModalState =
   | { kind: 'patient'; patientId: string; listening: boolean; /** Reopens this unsigned draft to edit it. */ noteId?: string }
   | { kind: 'todo'; listening: boolean }
@@ -217,7 +219,8 @@ export const useShri = create<ShriState>()(
       assistantNudge: true,
 
       patientTab: 'opd',
-      patientFilter: null,
+      // The home opens on who is waiting (Vimal, 30 Dec); the sample build on its whole list.
+      patientFilter: REAL_API ? 'waiting' : null,
       quickPanel: null,
       noteModal: null,
       peekDay: null,
@@ -252,7 +255,8 @@ export const useShri = create<ShriState>()(
       setPatientFilter: (patientFilter) => set({ patientFilter }),
       applyKpiFilter: (patientTab, patientFilter) => {
         // A second click on the active filter card clears it — the ✓ then reads as a toggle.
-        const same = get().patientFilter === patientFilter && get().patientTab === patientTab && patientFilter !== null
+        // With the API the cards are a choice of three, so a second click changes nothing.
+        const same = !REAL_API && get().patientFilter === patientFilter && get().patientTab === patientTab && patientFilter !== null
         set({ patientTab, patientFilter: same ? null : patientFilter })
       },
       clearFilter: () => set({ patientFilter: null }),
