@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib
+import logging
 import os
 import random
 import re
@@ -47,6 +48,7 @@ from app.db.seed.starter import PAYER, PRACTICE_PAYER, SCHEDULE, SITE, VISIT, _e
 from app.modules.orders.order_repository import IMAGING_CATEGORY
 
 M = MAPPERS
+logger = logging.getLogger(__name__)
 
 # Kinds of fixed ID, after the starter layer's.
 PHARMACY, CONSENT_REQUIREMENT, PATIENT, P_NAME, P_TELECOM, P_ADDRESS, P_MRN, P_LANGUAGE, \
@@ -692,10 +694,17 @@ def _todays_starts(now: dt.datetime | None) -> dict[int, dt.datetime]:
 
 def _appointment(db: Session, p: DemoPatient, visits: dict[str, uuid.UUID],
                  starts: dict[int, dt.datetime]) -> None:
-    """Today's visit, once: a rerun never moves an appointment already booked."""
+    """Today's visit, once: a rerun never moves an appointment already booked. A visit whose
+    time its provider or patient already has (a release that changed today's list without a
+    reset, over an earlier seed's or a rehearsal's visits; Vimal on #85, 8189300965) is left
+    out with one log line, so the rest of the seed goes on; server_check reports the reset."""
     if p.visit is None or db.get(M["appointment"], sid(APPOINTMENT, p.n)) is not None:
         return
-    _book(db, p, visits, p.n, starts[p.n])
+    start = starts[p.n]
+    if _taken(db, p, start):
+        logger.warning("Today's visit %d left out: its time is taken. A reset is needed.", p.n)
+        return
+    _book(db, p, visits, p.n, start)
 
 
 def _book(db: Session, p: DemoPatient, visits: dict[str, uuid.UUID], n: int,
@@ -740,6 +749,21 @@ WINDOW_WORKING_DAYS = 13
 #: The clinic's closed days besides weekends, as (month, day) in San Jose, every year.
 CLOSED_DAYS = ((12, 25), (1, 1))
 _ACTIVE = ("booked", "arrived", "checked-in", "pending")
+_TAKEN = text(
+    "SELECT EXISTS (SELECT 1 FROM clinical.appointment a JOIN "
+    "clinical.appointment_participant x ON x.appointment_id = a.id WHERE a.status = ANY(:s) "
+    "AND a.start < :end AND a.\"end\" > :start AND (x.actor_practitioner_id = :provider "
+    "OR x.actor_patient_id = :patient))")
+
+
+def _taken(db: Session, p: DemoPatient, start: dt.datetime) -> bool:
+    """Whether ``p``'s provider or ``p`` has an active visit overlapping one starting then."""
+    if p.visit is None:
+        raise ValueError(f"demo patient {p.n} has no visit to book")
+    end = start + dt.timedelta(minutes=_visit_minutes(p))
+    return bool(db.execute(_TAKEN, {"s": list(_ACTIVE), "start": start, "end": end,
+                                    "provider": starter.sid(starter.PRACTITIONER, p.visit[2]),
+                                    "patient": sid(PATIENT, p.n)}).scalar_one())
 
 
 def is_working_day(day: dt.date) -> bool:
@@ -778,11 +802,6 @@ def book_window(db: Session, now: dt.datetime | None = None) -> int:
     starter._set_clinic(db, CLINIC_A)
     visits = {code: sid(VISIT, i) for i, (code, *_) in enumerate(starter.VISIT_TYPES, start=1)}
     booked = todays_patients()
-    taken = text(
-        "SELECT EXISTS (SELECT 1 FROM clinical.appointment a JOIN "
-        "clinical.appointment_participant x ON x.appointment_id = a.id WHERE a.status = ANY(:s) "
-        "AND a.start < :end AND a.\"end\" > :start AND (x.actor_practitioner_id = :provider "
-        "OR x.actor_patient_id = :patient))")
     written = 0
     for n in VISIT_ORDER:
         first = db.get(M["appointment"], sid(APPOINTMENT, n))
@@ -792,12 +811,9 @@ def book_window(db: Session, now: dt.datetime | None = None) -> int:
         local = first.start.astimezone(CLINIC_ZONE)
         for day in window_days(local.date()):
             start = dt.datetime.combine(day, local.time(), tzinfo=CLINIC_ZONE)
-            end = start + dt.timedelta(minutes=_visit_minutes(p))
             if start <= now or db.get(M["appointment"], sid(APPOINTMENT, window_n(day, n))):
                 continue
-            if db.execute(taken, {"s": list(_ACTIVE), "start": start, "end": end,
-                                  "provider": starter.sid(starter.PRACTITIONER, p.visit[2]),
-                                  "patient": sid(PATIENT, n)}).scalar_one():
+            if _taken(db, p, start):
                 continue
             _book(db, p, visits, window_n(day, n), start)
             written += 1

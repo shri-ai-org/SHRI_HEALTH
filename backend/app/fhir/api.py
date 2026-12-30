@@ -353,7 +353,7 @@ async def capability_statement() -> JSONResponse:
         "resourceType": "CapabilityStatement", "status": "active", "kind": "instance",
         "date": dt.date.today().isoformat(), "fhirVersion": "4.0.1",
         "format": ["application/fhir+json"],
-        "implementation": {"description": "Shri Health FHIR facade", "url": FHIR_BASE_URL},
+        "implementation": {"description": "Shri-AI Health FHIR facade", "url": FHIR_BASE_URL},
         "rest": [{"mode": "server", "resource": resources,
                   "security": {"service": [{"coding": [{
                       "system": "http://terminology.hl7.org/CodeSystem/restful-security-service",
