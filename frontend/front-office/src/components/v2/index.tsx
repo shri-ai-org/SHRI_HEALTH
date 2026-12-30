@@ -219,7 +219,7 @@ export function SegmentedFilter<K extends string>({
           >
             {segment.label}
             {segment.count === undefined ? null : segment.family ? (
-              <span className={cn('rounded-full px-1.5 text-xs tabular-nums', on ? 'bg-[var(--fo-white)]' : segment.count === 0 ? 'text-[var(--fo-muted)]' : FAMILY_CLASS[segment.family])}>{segment.count}</span>
+              <span className={cn('rounded-full px-1.5 text-xs tabular-nums', on ? 'bg-[var(--fo-white)]' : 'bg-[var(--fo-white)] text-[var(--fo-muted)] shadow-[0_0_0_1px_var(--fo-hairline)]')}>{segment.count}</span>
             ) : (
               <span className="tabular-nums text-[var(--fo-muted)]">{segment.count}</span>
             )}
@@ -249,7 +249,7 @@ export function StatusChip({ label, family, icon, className }: { label: string; 
  * One attention item. Only the most urgent kind (coral) is tinted with a rail; the others are plain
  * with an 8 px dot in their accent. One quiet link colour (#3D4856: 8.1:1 or more), full text wrapping.
  */
-export function AttentionItem({ family, title, detail, action }: { family: Family; title: string; detail: string; action?: ReactNode }) {
+export function AttentionItem({ family, title, detail, action }: { family: Family; title: string; detail: ReactNode; action?: ReactNode }) {
   const urgent = family === 'critical'
   return (
     <li
@@ -273,7 +273,7 @@ export function AttentionItem({ family, title, detail, action }: { family: Famil
 }
 
 /** An 8 px dot in a family's accent (decorative; the words carry the meaning). */
-const FAMILY_DOT: Record<Family, string> = {
+export const FAMILY_DOT: Record<Family, string> = {
   patients: 'bg-[var(--fo-patients-accent)]',
   waiting: 'bg-[var(--fo-waiting-accent)]',
   clinical: 'bg-[var(--fo-clinical-accent)]',

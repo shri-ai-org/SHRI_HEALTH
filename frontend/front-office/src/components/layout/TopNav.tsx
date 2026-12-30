@@ -35,7 +35,7 @@ export function TopNav({ ref }: { ref?: Ref<HTMLElement> }) {
   return (
     <header ref={ref} className="sticky top-0 z-30 shrink-0 border-b border-[var(--fo-hairline)] bg-[var(--fo-white)] print:hidden">
       {/* 72 px: 16 px of top space, then a 56 px row whose centre meets the rail's first item. */}
-      <div className="flex h-[72px] items-center gap-3 px-4 pt-4 sm:px-6 xl:gap-6 xl:px-8">
+      <div className="mx-auto flex h-[72px] w-full max-w-[120rem] items-center gap-3 px-4 pt-4 sm:px-6 xl:gap-6 xl:px-8">
         {/* The brand lockup: the mark and the name together, the portal under it. */}
         <a href="https://shri-ai.org" aria-label={`Shri-AI Health ${appName} — shri-ai.org`} className="flex min-h-11 shrink-0 items-center gap-2.5 rounded-md">
           <BrandMark className="h-9" />

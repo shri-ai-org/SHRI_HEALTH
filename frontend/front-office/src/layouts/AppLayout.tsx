@@ -61,7 +61,7 @@ export function AppLayout() {
           <div
             className={
               V2
-                ? 'app-content mx-auto w-full max-w-[96rem] px-4 pt-2 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:px-6 xl:px-8'
+                ? 'app-content mx-auto w-full max-w-[120rem] px-4 pt-2 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:px-6 xl:px-8'
                 : 'app-content mx-auto w-full max-w-[112rem] px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:px-5 sm:pt-5 md:pb-6 xl:px-6'
             }
           >

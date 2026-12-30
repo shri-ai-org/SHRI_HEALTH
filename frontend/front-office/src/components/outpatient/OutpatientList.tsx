@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { cn } from '../../utils/cn'
 import { initialsOf } from '../../utils/format'
 import { Avatar } from '../ui/Avatar'
@@ -11,10 +11,10 @@ import { appointmentStatusLabel } from '../../utils/appointment'
 import { relativeDayLabel } from '../../utils/dates'
 import type { OutpatientRow } from '../../domain/outpatientSelectors'
 import type { Tone } from '../../utils/tone'
-import { formatTime } from '../../domain/time'
+import { formatTime, formatTimestampTime } from '../../domain/time'
 import { foRedesignOn } from '../../../shri-health/foRedesign'
-import { StatusChip } from '../v2'
-import { FAMILY_AVATAR, statusStyle } from '../v2/families'
+import { FAMILY_DOT, StatusChip } from '../v2'
+import { statusStyle } from '../v2/families'
 // A wait this long reads in the dark amber, as Needs attention's "Patient awaiting doctor".
 import { LONG_WAIT_MINUTES } from '../../domain/selectors'
 
@@ -67,6 +67,21 @@ function dueText(at: number, now: number): string {
   return minutes < 60 ? `in ${minutes} min` : `in ${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`
 }
 
+/** A doctor's avatar tint: one of six, the same for the same doctor on every row and every day. */
+const DOCTOR_TINTS = ['bg-[var(--fo-doc-1)]', 'bg-[var(--fo-doc-2)]', 'bg-[var(--fo-doc-3)]', 'bg-[var(--fo-doc-4)]', 'bg-[var(--fo-doc-5)]', 'bg-[var(--fo-doc-6)]']
+export function doctorTint(key: string | undefined): string {
+  if (!key) return DOCTOR_TINTS[5]
+  let hash = 0
+  for (const ch of key) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
+  return DOCTOR_TINTS[hash % DOCTOR_TINTS.length]
+}
+
+/** How late reads: up to 5 min only the words, 5 to 15 min an amber tint, past main's 15-minute mark coral. */
+export function lateSeverity(minutes: number | null): 'none' | 'mild' | 'amber' | 'coral' {
+  if (!minutes) return 'none'
+  return minutes < 5 ? 'mild' : minutes <= LONG_WAIT_MINUTES ? 'amber' : 'coral'
+}
+
 function ordinal(n: number): string {
   const suffix = n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'
   return `${n}${suffix}`
@@ -86,6 +101,7 @@ export function OutpatientList({
   emptyDescription,
   groupLabel,
   now,
+  nextId,
 }: {
   rows: OutpatientRow[]
   today: string
@@ -97,11 +113,16 @@ export function OutpatientList({
   groupLabel?: string
   /** The facility clock, for a booking's "in N min" (the redesign's timing column). */
   now?: number
+  /** The redesign: the row the Next patient card names; its timing column says "Next". */
+  nextId?: string
 }) {
   const care = usePatientCareStatus()
   if (rows.length === 0) {
     return <EmptyState illustration={<AppointmentIllustration className="h-11 w-11" />} title={emptyTitle} description={emptyDescription} />
   }
+  // The redesign's "Now" line: between the bookings already due and those still to come, when both are on the list.
+  const nowAt = V2 && now !== undefined ? rows.findIndex((r) => r.at > now) : -1
+  const showNow = nowAt > 0
   return (
     // One grid for the whole list (each row is a subgrid), so the time, patient, status and actions start
     // at the same place on every row. The patient column is as wide as the longest patient line, up to 45%
@@ -118,20 +139,29 @@ export function OutpatientList({
     <ul
       className={
         V2
-          ? 'grid grid-cols-[0_4.5rem_minmax(0,1fr)_0] gap-x-4 divide-y divide-border-soft @2xl:grid-cols-[0_4.75rem_minmax(0,1fr)_minmax(0,1fr)_11rem_0] @4xl:grid-cols-[0_4.75rem_minmax(0,1.15fr)_minmax(0,1fr)_11rem_minmax(15rem,auto)_0]'
+          ? 'grid grid-cols-[0_4.5rem_minmax(0,1fr)_0] gap-x-4 divide-y divide-border-soft @2xl:grid-cols-[0_4.75rem_minmax(0,1fr)_minmax(0,1fr)_11rem_0] @4xl:grid-cols-[0_4.75rem_minmax(0,1.15fr)_minmax(0,1fr)_11rem_auto_0] @[80rem]:grid-cols-[0_4.75rem_minmax(0,22rem)_minmax(0,18rem)_11rem_minmax(0,1fr)_0]'
           : 'grid grid-cols-[0_4.5rem_minmax(0,1fr)_0] gap-x-4 divide-y divide-border-soft @2xl:grid-cols-[0_4.75rem_fit-content(45%)_fit-content(14rem)_minmax(0,1fr)_0] @4xl:grid-cols-[0_4.75rem_fit-content(45%)_fit-content(14rem)_minmax(18rem,1fr)_0]'
       }
     >
-      {rows.map((row) => {
+      {rows.map((row, index) => {
         const status = statusOf(row)
+        const late = V2 ? lateSeverity(row.lateMinutes) : 'none'
+        const isNext = V2 && row.id === nextId
         return (
+          <Fragment key={row.id}>
+          {showNow && index === nowAt ? (
+            <li className="col-span-full flex items-center gap-3 py-1.5 pl-4 pr-4" data-testid="now-line">
+              <span className="sr-only">Now, {formatTimestampTime(now!)}. Bookings below are still to come.</span>
+              <span aria-hidden="true" className="text-xs font-semibold tabular-nums text-[var(--fo-navy)]">Now · {formatTimestampTime(now!)}</span>
+              <span aria-hidden="true" className="h-px flex-1 bg-[var(--fo-navy)] opacity-40" />
+            </li>
+          ) : null}
           <li
-            key={row.id}
             data-testid="outpatient-row"
             className={cn(
               'outpatient-row col-span-full grid min-h-16 grid-cols-subgrid items-center gap-y-2 py-3 transition-colors hover:bg-surface-2',
-              // The redesign: a late arrival on a soft coral tint with a 3 px coral rail.
-              V2 && row.lateMinutes ? 'outpatient-row-late relative' : null,
+              // The redesign: lateness by how late (see lateSeverity).
+              late === 'amber' ? 'outpatient-row-late-amber' : late === 'coral' ? 'outpatient-row-late-coral' : null,
             )}
           >
             <div data-col="time" className="col-start-2 self-start pt-1.5 @2xl:self-center @2xl:pt-0">
@@ -141,9 +171,11 @@ export function OutpatientList({
             <div data-col="patient" className="flex min-w-0 items-center gap-2.5">
               {row.patient ? (
                 V2 ? (
-                  // The redesign's initials: the status family's stronger tint, its dark text.
-                  <span aria-hidden="true" className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold', FAMILY_AVATAR[statusStyle(status.label).family])}>
+                  // The redesign's initials: the doctor's tint (the same doctor, the same colour), with the
+                  // status as a dot in its family's accent (the words in the status column carry the meaning).
+                  <span aria-hidden="true" className={cn('relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-[var(--fo-doc-ink)]', doctorTint(row.provider?.name))}>
                     {initialsOf(row.patient.name)}
+                    <span className={cn('absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[var(--fo-white)]', FAMILY_DOT[statusStyle(status.label).family])} />
                   </span>
                 ) : (
                   <Avatar name={row.patient.name} initials={initialsOf(row.patient.name)} size="sm" />
@@ -159,7 +191,7 @@ export function OutpatientList({
                   >
                     {row.patient?.name ?? '—'}
                   </button>
-                  <PatientStatusIcons status={row.patient ? care[row.patient.patientId] : undefined} />
+                  <PatientStatusIcons status={row.patient ? care[row.patient.patientId] : undefined} hideVisitToday={V2} />
                 </p>
                 {V2 ? (
                   <p className="truncate text-[13px] tabular-nums text-ink-muted">{row.patient?.uhid}</p>
@@ -196,10 +228,17 @@ export function OutpatientList({
                     {status.label === groupLabel ? null : <StatusChip label={status.label} />}
                     {/* Without a pill, a booking still to arrive says when: "in N min" (or "due now"). */}
                     {status.label === groupLabel && row.stage === 'to-check-in' && !row.lateMinutes && now !== undefined ? (
-                      <span className="max-w-full truncate text-[13px] font-medium text-ink-muted">{dueText(row.at, now)}</span>
+                      <span className="max-w-full truncate text-[13px] font-medium text-ink-muted">{isNext ? 'Next · ' : ''}{dueText(row.at, now)}</span>
                     ) : null}
                     {status.note ? (
-                      <span title={status.note} className={cn('max-w-full truncate', row.lateMinutes ? 'text-[13px] font-semibold text-[var(--fo-critical-fg)]' : 'text-xs tabular-nums text-ink-muted')}>
+                      <span
+                        title={status.note}
+                        className={cn(
+                          'max-w-full truncate',
+                          late === 'coral' ? 'text-[13px] font-semibold text-[var(--fo-critical-fg)]' : late !== 'none' ? 'text-[13px] font-semibold text-[var(--fo-warn-fg)]' : 'text-xs tabular-nums text-ink-muted',
+                        )}
+                      >
+                        {isNext && row.lateMinutes ? 'Next · ' : ''}
                         {status.note}
                       </span>
                     ) : null}
@@ -218,6 +257,7 @@ export function OutpatientList({
               {renderActions(row)}
             </div>
           </li>
+          </Fragment>
         )
       })}
     </ul>

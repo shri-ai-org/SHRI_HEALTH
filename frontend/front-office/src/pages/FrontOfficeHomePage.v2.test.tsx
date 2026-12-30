@@ -104,7 +104,7 @@ function show() {
   )
 }
 const tab = (name: RegExp) => within(screen.getByRole('group', { name: 'Show by status' })).getByRole('button', { name })
-const rowOf = (name: string) => screen.getByRole('button', { name }).closest('[data-testid=outpatient-row]') as HTMLElement
+const rowOf = (name: string) => within(screen.getByRole('region', { name: /Today's appointments/ })).getByRole('button', { name }).closest('[data-testid=outpatient-row]') as HTMLElement
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -120,30 +120,74 @@ describe('queue lanes', () => {
 })
 
 describe('the redesigned front desk dashboard', () => {
-  it('shows three figure cards from the real counts, each opening its place, and explains the totals', () => {
+  it('shows three figure cards in one pattern from the real counts, each opening its place, and the day under the welcome', () => {
     show()
     const glance = screen.getByRole('region', { name: 'Today at a glance' })
     const links = within(glance).getAllByRole('link')
     expect(links.map((l) => l.getAttribute('href'))).toEqual(['/patients/outpatients', '/patients/outpatients?filter=waiting', '/patients/outpatients?filter=check-in'])
-    expect(within(glance).getByText('1 no-show · 1 cancelled')).toBeTruthy()
+    // Checked in (waiting, ready, called, seen), waiting, to check in: each "of N today".
+    expect(links.map((l) => l.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      expect.stringMatching(/^Checked in\s?4\s?of 10 today$/),
+      expect.stringMatching(/^Waiting for consultation\s?\d+\s?of 10 today$/),
+      expect.stringMatching(/^To check in\s?\d+\s?of 10 today$/),
+    ])
+    expect(screen.getByText(/booked for today · 1 no-show · 1 cancelled/)).toBeTruthy()
     // The list's count is the sum of its tabs (the active rows), not the day's total.
     expect(within(screen.getByRole('region', { name: /Today's appointments/ })).getAllByRole('heading')[0].textContent).toContain('7')
   })
 
-  it('times every row still to arrive, marks the next one, and keeps No-show one click away', () => {
+  it('names the next patient in its own card with the one large Check in', () => {
     show()
-    expect(within(rowOf('Alex Late')).getByText('12 min late')).toBeTruthy()
+    const card = screen.getByRole('region', { name: 'Next patient' })
+    expect(within(card).getByRole('button', { name: 'Alex Late' })).toBeTruthy()
+    expect(within(card).getByText(/12 min late/)).toBeTruthy()
+    expect(within(card).getByText(/Dr\. Test Provider · Room 2/)).toBeTruthy()
+    const checkIn = within(card).getByRole('button', { name: 'Check in Alex Late' })
+    expect(checkIn.getAttribute('data-variant')).toBe('primary')
+    fireEvent.click(checkIn)
+    expect(h.checkIn).toHaveBeenCalledWith('Alex Late')
+  })
+
+  it('times every row still to arrive, says Next in the timing column, and keeps No-show one click away', () => {
+    show()
+    expect(within(rowOf('Alex Late')).getByText('Next · 12 min late')).toBeTruthy()
     expect(within(rowOf('Blair Soon')).getByText('in 15 min')).toBeTruthy()
     // A row with a real status keeps its pill instead of a time.
     expect(within(rowOf('Cory Unpaid')).getByText('Payment pending')).toBeTruthy()
     const late = rowOf('Alex Late')
-    expect(within(late).getByText('Next')).toBeTruthy()
-    expect(within(late).getByRole('button', { name: 'Check in Alex Late' }).getAttribute('data-variant')).toBe('primary')
-    expect(within(rowOf('Blair Soon')).getByRole('button', { name: 'Check in Blair Soon' }).getAttribute('data-variant')).toBe('ghost')
+    // Every row's Check in is the quiet one; the Next patient card holds the solid button.
+    expect(within(late).getByRole('button', { name: 'Check in Alex Late' }).getAttribute('data-variant')).toBe('ghost')
     fireEvent.click(within(late).getByRole('button', { name: 'No-show' }))
     expect(h.markNoShow).toHaveBeenCalledWith('a-1')
     fireEvent.click(within(rowOf('Blair Soon')).getByRole('button', { name: 'Check in Blair Soon' }))
     expect(h.checkIn).toHaveBeenCalledWith('Blair Soon')
+  })
+
+  it('draws a Now line between the bookings already due and those still to come', () => {
+    show()
+    const items = within(screen.getByRole('region', { name: /Today's appointments/ })).getAllByRole('listitem')
+    const nowAt = items.findIndex((li) => li.getAttribute('data-testid') === 'now-line')
+    expect(items[nowAt].textContent).toMatch(/^Now, .*(AM|PM)/)
+    expect(items[nowAt - 1].textContent).toContain('Alex Late')
+    expect(items[nowAt + 1].textContent).toContain('Blair Soon')
+  })
+
+  it('tints a late row by how late: words only under 5 min, amber to 15, coral with a rail past 15', () => {
+    h.rows = [row('a', 'Ann Three', { lateMinutes: 3, at: NOW - 3 * 60000 }), row('b', 'Ben Ten', { lateMinutes: 10, at: NOW - 10 * 60000 }), row('c', 'Cal Twenty', { lateMinutes: 20, at: NOW - 20 * 60000 })]
+    show()
+    expect(rowOf('Ann Three').className).not.toMatch(/outpatient-row-late/)
+    expect(rowOf('Ben Ten').className).toContain('outpatient-row-late-amber')
+    expect(rowOf('Cal Twenty').className).toContain('outpatient-row-late-coral')
+  })
+
+  it('bolds the minutes a patient has waited, in coral past an hour', () => {
+    h.attention = [{ ...ATTENTION[1], id: 'n3', detail: 'Pat Long has waited 75 minutes' }, ATTENTION[1]]
+    show()
+    const card = screen.getByRole('region', { name: /Needs attention/ })
+    const long = within(card).getByText('75 minutes')
+    expect(long.tagName).toBe('STRONG')
+    expect(long.className).toContain('--fo-critical-fg')
+    expect(within(card).getByText('24 minutes').className).not.toContain('--fo-critical-fg')
   })
 
   it('shows how long and the place in the queue on the Waiting tab, without a repeated pill', () => {

@@ -16,6 +16,15 @@
   --fo-canvas: #eef1f6;
   /* Cards: white, radius 14, a hairline and one soft shadow level. */
   --fo-card-shadow: 0 1px 2px rgba(23, 38, 59, 0.05), 0 6px 16px rgba(23, 38, 59, 0.05);
+  --fo-row-lift: 0 2px 10px rgba(23, 38, 59, 0.08);
+  /* Doctors' avatar tints (dark ink #17263b on each: 11:1 or more). */
+  --fo-doc-ink: #17263b;
+  --fo-doc-1: #d6e0f7;
+  --fo-doc-2: #e4e0fa;
+  --fo-doc-3: #cfe8e4;
+  --fo-doc-4: #f3e2cc;
+  --fo-doc-5: #f3dbe8;
+  --fo-doc-6: #dde3ea;
   /* Tinted cards (no outlined controls on them: outlines fall under 3:1 there). Text measured:
      blue tint ink 13.3:1, muted 5.1:1; lavender tint ink 13.6:1, muted 5.2:1. */
   --fo-tint-blue: #e6eefb;
@@ -147,6 +156,14 @@
 
 /* Dark: the same meanings on a cool graphite ground. */
 :root.fo-v2[data-theme='dark'] {
+  --fo-row-lift: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --fo-doc-ink: #e8edf4;
+  --fo-doc-1: #26365a;
+  --fo-doc-2: #352f5c;
+  --fo-doc-3: #1f4842;
+  --fo-doc-4: #4a3519;
+  --fo-doc-5: #4a2a3c;
+  --fo-doc-6: #2e3642;
   --fo-white: #151a22;
   --fo-well: #1c222c;
   --fo-hairline: #2c3440;
@@ -252,16 +269,31 @@
 }
 /* Rows: a cool tint on hover, slate once a row has keyboard focus or its menu open; a late
    arrival on soft coral with a 3 px coral rail (navy time on it 13.9:1). */
-:root.fo-v2 .outpatient-row:hover {
-  background-color: #f5f8fc;
+:root.fo-v2 .outpatient-row {
+  position: relative;
+  transition: background-color 120ms, box-shadow 120ms;
 }
+/* Hover and the row in focus: a soft lift, one subtle shadow, no colour of their own. */
+:root.fo-v2 .outpatient-row:hover,
 :root.fo-v2 .outpatient-row:focus-within {
-  background-color: var(--fo-neutral-bg);
+  z-index: 1;
+  background-color: var(--fo-white);
+  box-shadow: var(--fo-row-lift);
 }
-:root.fo-v2 .outpatient-row-late {
+@media (prefers-reduced-motion: reduce) {
+  :root.fo-v2 .outpatient-row {
+    transition: none;
+  }
+}
+/* Late, by how late: up to 5 min only the words (dark amber), 5 to 15 min an amber tint, past main's
+   15-minute mark a coral tint with a 3 px rail. */
+:root.fo-v2 .outpatient-row-late-amber {
+  background-color: var(--fo-warn-bg);
+}
+:root.fo-v2 .outpatient-row-late-coral {
   background-color: var(--fo-critical-bg);
 }
-:root.fo-v2 .outpatient-row-late::before {
+:root.fo-v2 .outpatient-row-late-coral::before {
   content: '';
   position: absolute;
   inset-block: 0;

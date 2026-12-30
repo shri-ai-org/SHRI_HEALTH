@@ -148,3 +148,24 @@ describe('Stepper', () => {
     expect(await axeViolations(container)).toEqual([])
   })
 })
+
+describe('the status filter counts', () => {
+  it('keeps every count grey and tints only the active tab', () => {
+    render(
+      <SegmentedFilter
+        label="Show by status"
+        value="a"
+        onChange={() => {}}
+        segments={[
+          { key: 'a', label: 'To check in', count: 3, family: 'warn' },
+          { key: 'b', label: 'Waiting', count: 2, family: 'waiting' },
+        ]}
+      />,
+    )
+    const active = screen.getByRole('button', { name: /To check in/ })
+    const other = screen.getByRole('button', { name: /Waiting/ })
+    expect(active.getAttribute('data-family') ?? active.className).toMatch(/warn/)
+    expect(other.querySelector('span')?.className).toContain('text-[var(--fo-muted)]')
+    expect(other.querySelector('span')?.className).not.toMatch(/waiting/)
+  })
+})

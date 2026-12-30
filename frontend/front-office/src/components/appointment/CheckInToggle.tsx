@@ -33,6 +33,7 @@ export function CheckInToggle({
   patientName,
   pressedLabel,
   variant,
+  size = 'sm',
 }: {
   appointment: Appointment
   patientName?: string
@@ -40,6 +41,8 @@ export function CheckInToggle({
   pressedLabel?: string
   /** The Check in button's look (the redesign marks only the next row's as primary). */
   variant?: ButtonVariant
+  /** The Check in button's size (the redesign's Next patient card uses a large one). */
+  size?: 'sm' | 'lg'
 }) {
   const { notify } = useToast()
   const tokenStatus = useStoreValue(tokenStatusOf, appointment.visitId ?? '')
@@ -94,7 +97,7 @@ export function CheckInToggle({
       )
     return (
       <>
-        <Button size="sm" variant={variant} disabled={busy} onClick={() => checkIn(false)} className={V2 && variant === 'ghost' ? 'min-h-11! text-sm! font-semibold' : undefined}>
+        <Button size={size} variant={variant} disabled={busy} onClick={() => checkIn(false)} className={V2 && variant === 'ghost' ? 'min-h-11! text-sm! font-semibold' : undefined}>
           {tele ? <Video className="h-3.5 w-3.5" strokeWidth={1.75} /> : <LogIn className="h-3.5 w-3.5" strokeWidth={1.75} />}
           {tele ? 'Mark joined' : 'Check in'}
         </Button>
