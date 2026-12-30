@@ -1,20 +1,20 @@
 /**
- * SHRI_HEALTH: "At a glance" — the first card on the record overview (S-06-11) with the API (item 4
- * of the demo plan, #85). Six rows, each from a read the record already uses (logic/glance.ts),
- * read together under one skeleton: the active problems, the current medications, the allergies,
- * the latest vitals, the latest abnormal lab results and the last visit. A row whose read fails
+ * SHRI_HEALTH: "At a glance" — the tiles on the record overview (S-06-11) with the API (item 4
+ * of the demo plan, #85). Four tiles, each from a read the record already uses (logic/glance.ts),
+ * read together under one skeleton: the active problems, the current medications, the allergies and
+ * the last visit; vitals and test results have their own cards above. A row whose read fails
  * says so and retries alone; the others stay. A restricted chart goes to the route's sealed card.
- * Each row's title opens its tab, where the record has one (Condition, Prescriptions, Test results,
- * Appointments); allergies and vitals have no tab of their own. Every time is the clinic's (D40).
+ * Each row's title opens its tab, where the record has one (Condition, Prescriptions,
+ * Appointments); allergies have no tab of their own. Every time is the clinic's (D40).
  */
 
-import { Activity, CalendarCheck, FlaskConical, Pill, Stethoscope, TriangleAlert, type LucideIcon } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { CalendarCheck, Pill, Stethoscope, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import type { Patient } from '@/data/kit'
 
-import { formatClinicDateTime, formatDate } from '../../../shri-health/format'
+import { formatDate } from '../../../shri-health/format'
 import { cn } from '../lib/cn'
 import { GLANCE_KEYS, isRestricted, loadGlance, loadRow, type Glance, type GlanceKey, type Listed } from '../logic/glance'
 import { recordPath, type RecordSection } from '../logic/record'
@@ -25,28 +25,25 @@ const TITLE: Record<GlanceKey, string> = {
   problems: 'Active problems',
   medications: 'Current medications',
   allergies: 'Allergies',
-  vitals: 'Latest vitals',
-  labs: 'Latest abnormal results',
   lastVisit: 'Last visit',
 }
-/** The tab each row opens; allergies and vitals have none. */
-const TAB: Partial<Record<GlanceKey, RecordSection>> = { problems: 'condition', medications: 'prescriptions', labs: 'results', lastVisit: 'appointments' }
+/** The tab each row opens; allergies have none. */
+const TAB: Partial<Record<GlanceKey, RecordSection>> = { problems: 'condition', medications: 'prescriptions', lastVisit: 'appointments' }
 
 const NONE = 'None recorded'
 
 /** Each tile's look: a 4px bar and a tinted icon tile (recordUi). Colour means something: crit for
- *  allergies (on the critical fill, the block the eye finds first), warn for abnormal labs, the
- *  accent for the rest. */
+ *  allergies (on the critical fill, the block the eye finds first), the accent for the rest. */
 const LOOK: Record<GlanceKey, { icon: LucideIcon; tone: RecordTone; fill?: string }> = {
   problems: { icon: Stethoscope, tone: 'accent' },
   medications: { icon: Pill, tone: 'accent' },
   allergies: { icon: TriangleAlert, tone: 'crit', fill: 'bg-sh-crit-bg' },
-  vitals: { icon: Activity, tone: 'accent' },
-  labs: { icon: FlaskConical, tone: 'warn' },
   lastVisit: { icon: CalendarCheck, tone: 'accent' },
 }
 
-export function GlanceCard({ patient: p }: { patient: Patient }) {
+/** The four reads together under one skeleton, with a retry per row. A restricted chart throws to the
+ *  route's sealed card. Shared by every tile group on the Overview, so the chart is read once. */
+export function useGlance(patientId: string) {
   const [glance, setGlance] = useState<Glance | null>(null)
   const [restricted, setRestricted] = useState<unknown>(null)
   const [retrying, setRetrying] = useState<Partial<Record<GlanceKey, boolean>>>({})
@@ -54,42 +51,65 @@ export function GlanceCard({ patient: p }: { patient: Patient }) {
   useEffect(() => {
     let live = true
     setGlance(null)
-    loadGlance(p.id).then(
+    loadGlance(patientId).then(
       (g) => live && setGlance(g),
       (e: unknown) => live && setRestricted(e),
     )
     return () => {
       live = false
     }
-  }, [p.id])
+  }, [patientId])
 
   // A restricted chart: the route's sealed card, never part of the chart.
   if (restricted) throw restricted
 
   function retry(key: GlanceKey) {
     setRetrying((r) => ({ ...r, [key]: true }))
-    loadRow(key, p.id).then(
+    loadRow(key, patientId).then(
       (data) => setGlance((g) => g && { ...g, [key]: { status: 'ok', data } }),
       (e: unknown) => (isRestricted(e) ? setRestricted(e) : setGlance((g) => g && { ...g, [key]: { status: 'error' } })),
     ).finally(() => setRetrying((r) => ({ ...r, [key]: false })))
   }
 
+  return { glance, retrying, retry }
+}
+
+export type GlanceState = ReturnType<typeof useGlance>
+
+/** All four tiles in one row, or (Overview, Minalini 29 Dec) only `keys`, from a `state` read once by the page,
+ *  so each tile can sit in its own place on the page; `className` places the group. */
+export function GlanceCard({ patient: p, keys, state, className }: { patient: Patient; keys?: GlanceKey[]; state?: GlanceState; className?: string }) {
+  return state ? <GlanceTiles patient={p} keys={keys ?? GLANCE_KEYS} state={state} className={className} /> : <OwnGlance patient={p} keys={keys} className={className} />
+}
+
+function OwnGlance({ patient: p, keys, className }: { patient: Patient; keys?: GlanceKey[]; className?: string }) {
+  const state = useGlance(p.id)
+  return <GlanceTiles patient={p} keys={keys ?? GLANCE_KEYS} state={state} className={className} />
+}
+
+function GlanceTiles({ patient: p, keys, state, className }: { patient: Patient; keys: GlanceKey[]; state: GlanceState; className?: string }) {
+  const { glance, retrying, retry } = state
+  const titleId = useId()
   return (
-    <section aria-labelledby="glance-title" aria-busy={glance === null}>
-      <h2 id="glance-title" className="sr-only">
-        At a glance
+    <section aria-labelledby={titleId} aria-busy={glance === null} className={className}>
+      <h2 id={titleId} className="sr-only">
+        {keys.length === GLANCE_KEYS.length ? 'At a glance' : keys.map((k) => TITLE[k]).join(' and ')}
       </h2>
-      <dl className="grid grid-cols-1 items-start gap-[16px] md:grid-cols-2 lg:grid-cols-3">
-        {GLANCE_KEYS.map((key) => (
+      <dl className={keys.length === GLANCE_KEYS.length ? 'grid grid-cols-1 gap-[16px] md:grid-cols-2 xl:grid-cols-4' : 'grid h-full auto-rows-fr gap-[16px]'}>
+        {keys.map((key) => {
+          // Red only for an allergy on file, never for "No known allergies" or a list nobody filled in.
+          const calm = key === 'allergies' && glance?.allergies.status === 'ok' && glance.allergies.data.kind !== 'listed'
+          const tone = calm ? 'accent' : LOOK[key].tone
+          return (
           <div
             key={key}
             data-glance={key}
-            className={cn('min-w-0 rounded-[20px] py-[14px] pl-[20px] pr-[16px]', toneInsetBar(LOOK[key].tone), LOOK[key].fill ?? 'bg-sh-card')}
+            className={cn('min-w-0 rounded-[20px] py-[14px] pl-[20px] pr-[16px]', toneInsetBar(tone), (calm ? undefined : LOOK[key].fill) ?? 'bg-sh-card')}
           >
             <dt className="flex items-center gap-[10px] text-[15px]/[1.3] font-semibold text-sh-text">
-              <IconTile icon={LOOK[key].icon} tone={key === 'allergies' ? 'crit' : LOOK[key].tone} size={32} />
+              <IconTile icon={LOOK[key].icon} tone={key === 'allergies' && !calm ? 'crit' : tone} size={32} />
               {TAB[key] ? (
-                <Link to={recordPath(p, TAB[key]!)} className="rounded-[4px] underline decoration-sh-line-strong underline-offset-[3px] hover:decoration-current">
+                <Link to={recordPath(p, TAB[key]!)} className="rounded-[4px] underline decoration-sh-line-strong underline-offset-[3px] hover:decoration-current max-[1023px]:inline-flex max-[1023px]:min-h-[44px] max-[1023px]:items-center">
                   {TITLE[key]}
                 </Link>
               ) : (
@@ -119,7 +139,8 @@ export function GlanceCard({ patient: p }: { patient: Patient }) {
               )}
             </dd>
           </div>
-        ))}
+          )
+        })}
       </dl>
     </section>
   )
@@ -137,12 +158,6 @@ function ListedLines<T>({ list, line, gap = 'gap-[6px]' }: { list: Listed<T>; li
       {list.more > 0 && <li className="text-sh-text-2">and {list.more} more</li>}
     </ul>
   )
-}
-
-/** "120/80 mmHg" → the number bold, the unit muted; display only. */
-function splitUnit(value: string): [string, string] {
-  const i = value.indexOf(' ')
-  return i < 0 ? [value, ''] : [value.slice(0, i), value.slice(i + 1).trim()]
 }
 
 function RowValue({ glance, k }: { glance: Glance; k: GlanceKey }) {
@@ -189,50 +204,6 @@ function RowValue({ glance, k }: { glance: Glance; k: GlanceKey }) {
       if (d.kind === 'not-recorded') return <RecordEmpty>Not recorded</RecordEmpty>
       return (
         <AllergyBlock items={d.items} />
-      )
-    }
-    case 'vitals': {
-      const d = glance.vitals.status === 'ok' ? glance.vitals.data : null
-      if (!d) return <RecordEmpty>{NONE}</RecordEmpty>
-      return (
-        <>
-          <p className="flex flex-wrap gap-x-[16px] gap-y-[6px] tabular-nums">
-            {d.readings.map((r) => {
-              const [n, unit] = splitUnit(r.value)
-              return (
-                <span key={r.label} className="flex flex-col">
-                  <span className="text-[13px] text-sh-text-2">{r.label}</span>
-                  <span>
-                    <span className="text-[18px]/[1.2] font-bold text-sh-text">{n}</span>
-                    {unit && <span className="text-[13px] text-sh-text-2"> {unit}</span>}
-                  </span>
-                </span>
-              )
-            })}
-          </p>
-          <p className="mt-[8px] text-[13px] text-sh-text-2">{formatClinicDateTime(d.at)}</p>
-        </>
-      )
-    }
-    case 'labs': {
-      const d = glance.labs.status === 'ok' ? glance.labs.data : null
-      if (!d) return null
-      if (d.length === 0) return <RecordEmpty>{NONE}</RecordEmpty>
-      return (
-        <ul className="flex flex-col gap-[8px]">
-          {d.map((l, i) => (
-            <li key={i} className="min-w-0 tabular-nums">
-              <span className="block truncate">
-                <span className="font-semibold">{l.test}</span> <span className="text-[14px] font-bold">{l.value}</span>
-                {l.unit && <span className="text-sh-text-2"> {l.unit}</span>}
-              </span>
-              <span className="block text-[13px] text-sh-text-2">
-                <span className={cn('font-semibold', l.flag.startsWith('Critical') ? 'text-sh-crit-fg' : 'text-sh-warn-fg')}>{l.flag}</span>
-                <span className="text-sh-text-2"> · {formatDate(l.at)}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
       )
     }
     case 'lastVisit': {

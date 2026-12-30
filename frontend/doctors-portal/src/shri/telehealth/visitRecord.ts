@@ -29,7 +29,7 @@ export interface RecordHeader {
 
 export function headerText(h: RecordHeader) {
   return [
-    `Teleconsult — ${h.patient}${h.uhid ? ` (${h.uhid})` : ''}`,
+    `Video visit — ${h.patient}${h.uhid ? ` (${h.uhid})` : ''}`,
     `Date: ${new Date(h.startedAt).toLocaleString()}${h.endedAt ? ` – ${clockOf(h.endedAt)}` : ''}`,
     h.doctor ? `Doctor: ${h.doctor}` : '',
     h.meetUri ? `Video room: ${h.meetUri}` : '',
@@ -43,8 +43,8 @@ export function headerText(h: RecordHeader) {
 function writtenBy(segs: TeleSegment[]) {
   const service = segs.some((s) => s.source === 'shri-asr')
   const browser = segs.some((s) => s.source === 'browser')
-  if (service && browser) return ' (written down by the Shri Health speech service until it stopped, then by the browser: the doctor’s words only)'
-  if (service) return ' (Shri Health speech service: Tamil and English heard, English written)'
+  if (service && browser) return ' (written down by the Shri-AI Health speech service until it stopped, then by the browser: the doctor’s words only)'
+  if (service) return ' (Shri-AI Health speech service: Tamil and English heard, English written)'
   if (browser) return ' (written down by the browser: the doctor’s words only, in English)'
   return ''
 }

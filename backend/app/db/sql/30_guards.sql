@@ -7,6 +7,8 @@ CREATE TRIGGER trg_appointment_participant_sync BEFORE INSERT OR UPDATE ON clini
 CREATE TRIGGER trg_audio_recording_consent BEFORE INSERT ON admin.audio_recording FOR EACH ROW EXECUTE FUNCTION shri_audio_consent_check();
 CREATE TRIGGER trg_audit_event_chain BEFORE INSERT ON audit.audit_event FOR EACH ROW EXECUTE FUNCTION shri_audit_chain();
 CREATE TRIGGER trg_break_glass_access_guard BEFORE UPDATE ON audit.break_glass_access FOR EACH ROW EXECUTE FUNCTION shri_freeze_except('reviewed_by_user_id', 'reviewed_at');
+CREATE TRIGGER trg_care_plan_guard BEFORE UPDATE ON clinical.care_plan FOR EACH ROW EXECUTE FUNCTION shri_care_plan_guard();
+CREATE TRIGGER trg_care_plan_activity_guard BEFORE INSERT OR UPDATE OR DELETE ON clinical.care_plan_activity FOR EACH ROW EXECUTE FUNCTION shri_care_plan_activity_guard();
 CREATE TRIGGER trg_claim_self_pay BEFORE INSERT OR UPDATE OF superbill_id, frequency_code ON admin.claim FOR EACH ROW EXECUTE FUNCTION shri_claim_not_self_pay();
 CREATE TRIGGER trg_composition_guard BEFORE UPDATE ON clinical.composition FOR EACH ROW EXECUTE FUNCTION shri_composition_guard();
 CREATE TRIGGER trg_composition_attester_guard BEFORE INSERT ON clinical.composition_attester FOR EACH ROW EXECUTE FUNCTION shri_composition_attester_guard();
@@ -109,6 +111,7 @@ CREATE TRIGGER trg_tenant_setting_version BEFORE UPDATE ON admin.tenant_setting 
 CREATE TRIGGER trg_todo_note_version BEFORE UPDATE ON admin.todo_note FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_video_visit_version BEFORE UPDATE ON admin.video_visit FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_allergy_intolerance_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.allergy_intolerance FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
+CREATE TRIGGER trg_care_plan_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.care_plan FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_charge_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON admin.charge FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_composition_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.composition FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();
 CREATE TRIGGER trg_composition_section_ai_provenance BEFORE INSERT OR UPDATE OF entry_source, ai_suggestion_id ON clinical.composition_section FOR EACH ROW EXECUTE FUNCTION shri_ai_provenance_guard();

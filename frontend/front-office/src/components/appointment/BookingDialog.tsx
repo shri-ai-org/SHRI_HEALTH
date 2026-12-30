@@ -81,7 +81,7 @@ export function BookingDialog({
       open
       onClose={onClose}
       title={view === 'cancel' ? 'Cancel booking' : 'Change booking'}
-      description={`${patient?.name ?? 'Patient'} · ${provider?.name ?? 'Doctor'} · ${when}${appointment.mode === 'Teleconsult' ? ' · Teleconsult' : ''}`}
+      description={`${patient?.name ?? 'Patient'} · ${provider?.name ?? 'Doctor'} · ${when}${appointment.mode === 'Teleconsult' ? ' · Video visit' : ''}`}
     >
       {view === 'choose' ? (
         <div className="flex flex-col gap-2">

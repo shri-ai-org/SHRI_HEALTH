@@ -57,12 +57,12 @@ schema changes, never for serving a request.
 |---|---|---|
 | `shri_app` | the API | `clinical` + `admin` read/write per table (see `tools/gen_db_rules.py`'s classification); `audit.audit_event` select+insert, never update or delete (0004), `audit.break_glass_access` select+insert; inbox replies only through `EXECUTE` on `admin.inbox_reply` and `admin.inbox_replies`, with no privilege on `work_item_reply` (`gen_db_rules.DEFINER_ONLY`, 0039) |
 | `shri_fhir_reader` | `/fhir` (read-only, machine-token access) | `clinical` schema, `SELECT` only; `audit.audit_event` `INSERT` only (migration 0003); `USAGE` on `admin` and `EXECUTE` on `admin.lookup_fhir_client(token_hash)` only, no admin table (0041, #554) |
-| `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Since #498 (migration 0036), also `SELECT` on `admin.compendium_test`, `admin.lab_provider` and `clinical.annotation`, for the LabOrder it builds at send time; on `clinical.annotation` the RESTRICTIVE policy `integration_order_notes_only` limits it to the notes on orders (`service_request_id IS NOT NULL`), and every table keeps its clinic's `tenant_isolation`. Since 0055, `EXECUTE` on `admin.prepare_portal_invitation_email(uuid, text)` (D124), with no privilege on the invitation itself. Replies are filed as `shri_app`, by the inbound handlers |
+| `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Since #498 (migration 0036), also `SELECT` on `admin.compendium_test`, `admin.lab_provider` and `clinical.annotation`, for the LabOrder it builds at send time; on `clinical.annotation` the RESTRICTIVE policy `integration_order_notes_only` limits it to the notes on orders (`service_request_id IS NOT NULL`), and every table keeps its clinic's `tenant_isolation`. Since 0055, `EXECUTE` on `admin.prepare_portal_invitation_email(uuid, text)` (D124), with no privilege on the invitation itself. Since 0058, `EXECUTE` on `admin.patient_notification_email(uuid)` and `admin.appointments_to_remind(timestamptz, timestamptz)` (#635 Stage 5, D81), with no privilege on `portal_account` or `contact_point`. Replies are filed as `shri_app`, by the inbound handlers |
 | `shri_reporting` | approved reports | nothing yet — no reporting views exist; grants come when they do |
 | `shri_migrator` | migrations only, and the development and test seed (`app.db.seed`; on staging only with `SEED_ALLOW_STAGING=1`, the synthetic-only test server, #187); never production onboarding, which needs its own design | owns all three schemas |
 | `shri_maintenance` | the scheduled purges only (D23) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005), the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014), the export purge's `admin.list_expired_exports(integer)` and `admin.delete_expired_exports(uuid[])` (0053), and the demo servers' `admin.purge_demo_pre_registrations()` (0054); no table privileges |
 | `shri_public` | the public pre-registration form (D96), the only write without a sign-in | `USAGE` on `admin` and `EXECUTE` on `admin.submit_pre_registration()`; no table privileges (0009) |
-| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply`; "My records" only through `EXECUTE` on `admin.portal_clinic()` and `admin.portal_record_export(...)` (0053), no privilege on `binary_object` or `portal_record_export` |
+| `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply`; "My records" only through `EXECUTE` on `admin.portal_clinic()` and `admin.portal_record_export(...)` (0053), no privilege on `binary_object` or `portal_record_export`; its own sessions only through `EXECUTE` on `admin.portal_my_sessions(uuid)` and `admin.portal_end_my_sessions()` (0057), no privilege on `portal_session` or `portal_account` |
 
 `shri_app`, `shri_integration` and `shri_fhir_reader` also have `USAGE` (never `CREATE`) on
 schema `public`, where the rule functions that every trigger calls live (migration 0003). The
@@ -123,7 +123,9 @@ never ends the first. An `ambient-recording` consent may name the visit it cover
 (`ConsentIn.encounter_id`, `consent.ext_encounter_id`, a same-patient key, migration 0050; no
 other kind names one, `InvalidInput` at `encounterId`), and a recording
 (`admin.audio_recording`) is refused when its consent is a withdrawal (provision `deny`) or
-covers another visit (`shri_audio_consent_check`); a consent with no visit covers any.
+covers another visit (`shri_audio_consent_check`); a consent with no visit covers any. A
+recording, its consent and its visit always belong to one patient: the recording's same-patient
+keys to `consent` and `encounter` refuse anything else, so no migration adds a check for it.
 
 Every resource row a helper writes records `created_by_user_id` (a new row) and
 `updated_by_user_id` from `app.current_user_id`. Times the helpers set themselves (Provenance
@@ -303,9 +305,25 @@ chart read. Every item carries `kind`, `resource_type`, `resource_id` and `date`
   17856-6, 4549-2). `Forbidden` without `results:read`.
 - **Never returned:** entered-in-error records; drafts (an unsigned prescription, a refill
   request); results not `final`, `amended`, `corrected` or `appended` (the portal's set,
-  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't; anything labelled `PSY`,
-  and the results of a `PSY` report. Visits and vitals only at the user's facilities.
+  `gen_db_rules.PORTAL_RESULT_STATUSES`), or in a report that isn't. Every kind reads the one
+  sensitivity-label list (`app.core.sensitivity`): a visit (with its reasons), problem,
+  medication, allergy, lab result (or its report), vital sign or vaccine carrying a label shows
+  only to a user who may see that label on the chart (`labelled_records.sees_label`, below);
+  PSY, SUD and ETH to no one. Nothing is left out because it was made at another facility of
+  the clinic (D138 (2)): whether the user may open the patient is core's chart check alone
+  (D138 (1)).
 - A merged chart reads as one (`chart_patient_ids()`, `Timeline.chart_patient_ids`).
+
+**Who sees a labelled record, `app.db.labelled_records`.** The chart reads here (history
+search, the care-gap list given the asker, every kind on the timeline) use
+`app.core.sensitivity`'s one list, `SENSITIVE_LABELS` (R, V, PSY, SUD, ETH, HIV, SEX, SOC, CEL;
+the AI module re-exports it). `sees_label(db, user, patient_id, label)` is the one place that
+decides who may see a record carrying one, through core's `access.sees_labelled_records`
+(#793): the patient's current care team (D37) or a current break-glass grant (D141), never for
+PSY, SUD or ETH (`NEVER_OPENED`), the care team and a grant included. `hidden_labels(db, user, patient_id,
+found)` asks it once per label a read found and returns the labels to leave out. A record the
+user may not see is left out as if it weren't there; a care gap resting on one is left out
+whole.
 
 **The to-do notes, `app.db.todo_notes`** (D128; #508's `listTodoNotes`, `createTodoNote`,
 `updateTodoNote`; migration 0037), on the same rules (the request's session, never commits):
@@ -519,6 +537,16 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
     those two, which change only while the invitation is unused, the time only forward (P0001
     `portal_invitation_email_unused`, `portal_invitation_email_prepared_forward`).
     `redeem_portal_invitation` takes the code's HMAC or the link's, with the same five tries.
+  - **Patient notifications (#635 Stage 5, D81, migration 0058, provisional number):** both as
+    `shri_integration` only, reading only IDs, writing nothing (core audits what it sends).
+    `SELECT * FROM admin.patient_notification_email(:patient_id)` gives `address, clinic_name`
+    for a chart with an `active` portal account and a current email (`patient_contact_email`'s
+    rank); a pending-setup, disabled or suspended account, no email or another clinic's chart
+    (when a clinic is set) gives no row. `SELECT * FROM admin.appointments_to_remind(:from, :to)`,
+    callable with no clinic set, gives `tenant_id, appointment_id, patient_id` for `booked`
+    appointments starting in `[from, to)` whose patient has an `active` account in that clinic,
+    clinic by clinic in start order; an empty window gives nothing, one over 48 hours is
+    `22023`. Both put the caller's clinic setting back.
   - **The demo server's sign-in (migration 0027, `SHRI_DEMO` only; real sign-in after the
     demo):** `SELECT * FROM admin.demo_portal_patient(:phone_digits, :birth_date)` as
     `shri_app`, with no clinic set, gives `(tenant_id, patient_id)` only in the demo seed's
@@ -536,6 +564,17 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
     - `suspended` (a merged chart) needs `status_before_suspension` (pending-setup or active)
       and `suspended_by_merge_id`. The undo restores that status.
   - **Portal sessions** mirror `app_session`.
+  - **The patient's own sessions (contract #859, migration 0057):** as `shri_portal`, for the
+    session patient's own account only (never an argument); `P0002` with no session patient.
+    `SELECT * FROM admin.portal_my_sessions(:current_session_id)` gives `id, current,
+    created_at, last_active_at, idle_expires_at, expires_at` for each live session (not
+    revoked, before both expiries), the given one first (`current`), then the most recently
+    used, at most 100; never a token, hash or Keycloak sid, and it never extends a session.
+    `SELECT * FROM admin.portal_end_my_sessions()` revokes, in one statement, every session of
+    the account not yet revoked, this one included (an idle-expired one too: the patient
+    realm's SSO idle outlives the portal's), and returns `session_id, keycloak_sid` (NULL for
+    `demo-phone`), so core ends the realm sessions and writes the one audit row; none left
+    gives no rows. shri_portal has no privilege on `portal_session` or `portal_account`.
 - **The portal's database role (D93, migration 0011):** `portal_db` sets
   `app.current_tenant_id` and `app.current_patient_id` (no user) and runs as `shri_portal`.
   - **What it sees:** the session patient's chart only. It never sees drafts,
@@ -666,6 +705,34 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   `409 duplicate-study`; `InvalidInput` naming the field) and
   `imaging_study_entered_in_error(db, id, reason, if_version=)` (NULLIFY Provenance). Neither
   reads Orthanc or the files' bytes: the imaging service does, before calling.
+- **Therapy plans (D142, #635 W10, contract #827, migration 0056):** `clinical.care_plan`, a
+  FHIR CarePlan (versioned, with its history), `intent` always `plan`: the patient, the optional
+  visit (a same-patient key), `title`, the contract's `note` as `description`, `start` and `end`
+  as `period_start` and `period_end` (dates; a start is required), `status` (`draft`, `active`,
+  `on-hold`, `completed`, `revoked`, `entered-in-error`; never `unknown`), the contract's
+  `statusReason` as `ext_status_reason` (required while on hold, revoked or entered in error),
+  and its own labels in `meta_security`. `clinical.care_plan_activity` holds its medicines and
+  sessions in `sequence` order (0 to 49, unique per plan): a medicine is `detail_kind`
+  `MedicationRequest` with `detail_product_code_*` and, as typed, `ext_dose`, `ext_route` and
+  `ext_frequency`, and the contract's `prescriptionId` as `medication_request_id`; a session is
+  `ServiceRequest` with `detail_description`, `sessionCount` as `detail_scheduled_count` and
+  `repeatEvery` as `detail_scheduled_period` with `detail_scheduled_period_unit` (`d` or `wk`
+  for the contract's `day` or `week`). A CHECK keeps each kind to its own fields.
+  `shri_care_plan_guard`: the patient, visit, intent and `created` never change; the title,
+  dates, note and author only while a draft; the status only by the contract's actions, and
+  entered-in-error is final. `shri_care_plan_activity_guard`: activities are written, changed
+  or deleted only while the plan is a draft, never move plans, and link only the plan's
+  patient's prescription (the same visit is the medications service's rule). shri_app: SELECT,
+  INSERT and UPDATE on the plan, never DELETE; on the activities also DELETE (an edit replaces
+  the list). shri_portal nothing (staff only); /fhir with 0006's restricted-chart policy. The
+  helpers are `app.db.care_plans`: `create_care_plan(db, CarePlanIn)` (a draft, CREATE
+  Provenance), `update_care_plan(db, id, title=, start=, end=, note=, activities=,
+  if_version=)` (a draft only; `activities` replaces the list; UPDATE Provenance),
+  `change_care_plan_status(db, id, status, reason, if_version=)` (activate, hold, complete,
+  revoke; UPDATE Provenance with the reason), `care_plan_entered_in_error(db, id, reason,
+  if_version=)` (NULLIFY Provenance), `care_plan_labels(db, ids)` (each plan's labels, its own
+  and its visit's, D142) and `list_care_plan_ids(db, patient_id)` (newest start first, entered
+  in error left out). Which labels a user may see is the service's call, with core's rules.
 - **Stroke CT analyses (D133, #647 W7, migration 0045, provisional number):**
   `admin.imaging_analysis`, one `bleed` or `perfusion` analysis of an imaging study (0042) and
   that study's patient (a same-patient key). The contract's `requestedAt` is `created_at` and
@@ -764,7 +831,8 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   influenza rule still names only the ACIP schedule's title and year). `code` is
   contract #493's `ruleId` (`^[a-z0-9][a-z0-9-]{1,63}$`, a CHECK). Every rule is
   `to-be-reviewed-by-a-clinician` until a reviewed migration says otherwise.
-  `app.db.care_gaps.care_gaps(db, patient_id, as_of)` (dataclasses) calls
+  `app.db.care_gaps.care_gaps(db, patient_id, as_of, *, user=None)` (dataclasses; given the
+  asker, without the gaps resting on a record they may not see, `labelled_records`) calls
   `admin.care_gaps(:patient, :as_of)`, SECURITY INVOKER, `EXECUTE` for
   `shri_app` only: the caller's row security applies (another clinic's patient: no rows), and
   break-glass for a restricted chart stays the caller's check (D37). One row per active rule
@@ -868,7 +936,7 @@ rerun, for a full-size table).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 522` runs, as the master user, read-only, the
+- `python -m app.db.tools.server_check --patients 531` runs, as the master user, read-only, the
   database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, only `shri_migrator` able to create in our four
@@ -988,8 +1056,8 @@ stays, as the test's only allowed overlap.
 | 88 | `CASE_STUDY` (cases) | a DICOM case's imaging study (`n` = the case) | Lorraine's CT |
 | 89 | `CASE_FILE` (cases) | its source files (`n` = case * 10000 + the file's place) | Lorraine's CT |
 | 90 | `CASE_PRECOMPUTED` (cases) | its precomputed results (`n` = case * 10 + the result) | Lorraine's CT |
-| 91 | `TODAY_STEP` (visit_today) | Robert Miller's visit step today (`n` 1 checked in, 2 roomed) | #635 Stage 2 |
-| 92 | `TODAY_ROOM` (visit_today) | his exam room today (the encounter's active location) | #635 Stage 2 |
+| 91 | `TODAY_STEP` (visit_today) | a visit step today: Robert Miller's (`n` 1 checked in, 2 roomed), Lorraine Harrington's (3 checked in, 4 roomed) | #635 Stage 2; Lorraine, Vimal's list of 29 Dec |
+| 92 | `TODAY_ROOM` (visit_today) | that visit's exam room today (the encounter's active location; `n` 1 Robert's, 2 Lorraine's) | #635 Stage 2; Lorraine, Vimal's list of 29 Dec |
 | 93 | `TODAY_ORDER` (visit_today) | the new HbA1c's order (ServiceRequest) | #635 Stage 2 |
 | 94 | `TODAY_REPORT` (visit_today) | its report (DiagnosticReport), waiting for review | #635 Stage 2 |
 | 95 | `TELE_APPOINTMENT` (telehealth) | a telehealth visit on the demo day (`n` = the patient) | #635 Stage 4 |
@@ -1008,7 +1076,12 @@ stays, as the test's only allowed overlap.
 The stroke patients (`seed/stroke.py`, #635; n 20 to 22, their visits 201 to 229) reuse the demo layer's
 patient and past-visit kinds and pack 2's order, report, acknowledgement and future-booking kinds
 (orders and reports 2001 onward for their labs, 2101 onward for their imaging; acknowledgements
-the same n), and `RESULT_ORG` n 4 (the outside hospital); no new kind.
+the same n; a report added later, `Scan.appended`, takes the next number after all the others, so
+Leonard's outside brain MRI of 15 May 2023 is 2112 and no earlier report's ID moved), and `RESULT_ORG` n 4 (the outside hospital); no new kind. Their visits today (Vimal's list on
+#85, 29 Dec: `demo.TODAYS_VISITS`) are the demo layer's `APPOINTMENT` (`n` = the patient), booked by
+`load_demo` after it registers them; their "no known allergies" statements (SNOMED CT 716186003) are
+FHIR rows without a fixed ID, written once. Lorraine's room today is the main office's second exam
+room, the starter's `ROOM` kind with `n` 111 (`visit_today.EXAM_ROOM_2`); no new kind.
 Gerald (n 20) also gets an overnight observation stay (class `AMB`, as the encounters contract
 allows; its reason and a text-only type say "observation stay, overnight"), admitted at 19:40 the
 evening before the reset's day in San Jose and in progress on the demo day
@@ -1020,6 +1093,26 @@ minutes, NIHSS and GCS checks over the 4 hours before the seed runs, and one ack
 never before what they follow (the entry, the latest score, the warning) and never after the
 transaction's time. The visit is Gerald's only one without an appointment; no
 new kind.
+
+The nine brain-bleed patients (`seed/bleeds.py`, Vimal's chart spec in PR #870; n 23 to 31 in
+the spec's order, their visits 231 to 319) reuse the same kinds the same way: the demo layer's
+patient and past-visit kinds, pack 2's order, report, acknowledgement and future-booking kinds
+(orders, reports and acknowledgements 3001 onward for their labs and 3501 onward for their
+imaging; the booking's n is the patient's), and the stroke patients' outside hospital
+(`RESULT_ORG` n 4); no new kind. Their head CTs are the DICOM cases 2 to 10 (`seed/cases.py`,
+folders `bleed-087` to `bleed-090`), so `CASE_STUDY` n 2 to 10, `CASE_FILE` n 20001 to 109999
+and `CASE_PRECOMPUTED`, `CASE_ANALYSIS` and `CASE_OPERATION` n 21 to 101 (case * 10 + 1).
+The three mammogram folders the server's manifest also lists (`mammo-00039`, `mammo-00051`,
+`mammo-01671`, the breast patients' of #870 section 5) are `cases.PENDING_CASES`: their credit
+is checked, then they are skipped with one log line, no file read and no row or ID written,
+until those patients land and the folders move into `CASES` (with the next case numbers). Any
+other folder `CASES` doesn't know still stops the seed.
+Vimal's four studies of 29 Dec (#85) are the cases 11 to 14, with no AI result (no
+`CASE_PRECOMPUTED`, `CASE_ANALYSIS` or `CASE_OPERATION` row): `gerald-mr-1` (Gerald's brain MRI
+of 14 March 2019), `leonard-mr-1` (Leonard's outside brain MRI of 15 May 2023, report 2112),
+`linda-mr-1` (Linda Thompson's lumbar MRI) and `maria-ct-1` (Maria Gonzalez's low-dose chest CT),
+so `CASE_STUDY` n 11 to 14 and `CASE_FILE` n 110001 to 149999. Linda's and Maria's reports are
+`results.py`'s (`LAB_REPORT`), and their manifest pictures are skipped (`Study.pictures`).
 
 Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.

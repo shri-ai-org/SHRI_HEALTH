@@ -41,6 +41,14 @@ export function permissionsFor(userId: string): Promise<ReadonlySet<string>> {
   return mePermissions
 }
 
+/** Where "/" opens for a user: the administration screens for an administrator who isn't also front desk,
+ *  otherwise the front-desk home (null). Live test 28 Dec: admins landed on the check-in list. Only when the
+ *  app first opens (`firstPage`), so the sidebar's Dashboard link still opens the front-desk home (Vimal's
+ *  review of #912). */
+export function homeFor(roles: readonly string[], firstPage = true): '/admin' | null {
+  return firstPage && roles.includes('ADM') && !roles.includes('FD') ? '/admin' : null
+}
+
 /** The sections a set of permissions opens, in menu order. */
 export function sectionsFor(permissions: ReadonlySet<string>): AdminSection[] {
   return ADMIN_SECTIONS.filter((s) =>

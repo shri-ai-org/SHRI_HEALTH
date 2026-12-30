@@ -65,6 +65,6 @@ for (const role of ['FD', 'MA', 'ADM']) {
 test('a patient lands in the patient portal', async ({ page }) => {
   test.skip(!process.env.SHRI_E2E_PORTAL_PATIENT, 'needs SHRI_E2E_PORTAL_PATIENT: the portal dev server runs only for a patient')
   await page.goto(`http://localhost:${portalPort}/portal/`)
-  await expect(page.getByRole('link', { name: 'Shri Health patient portal, home' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Shri-AI Health patient portal, home' })).toBeVisible()
   await expect(page).toHaveURL(`http://localhost:${portalPort}/portal/`)
 })

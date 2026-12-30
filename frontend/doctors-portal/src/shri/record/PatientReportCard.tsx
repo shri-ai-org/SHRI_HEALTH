@@ -20,11 +20,11 @@ import { activeMedicines, conditionFor, pastNotesFor, type ConditionStatus } fro
 import { STATUS_TONE, useProblemsFor } from '../logic/record'
 import { useAppointments } from '../logic/schedule'
 import { medicationsFor } from '../../../shri-health/medications'
-import { nextOf, pastNotesFor as notesOnServer } from '../../../shri-health/record'
+import { nextOf, openVisitOf, pastNotesFor as notesOnServer } from '../../../shri-health/record'
 import { PillTag, StatusPill } from '../ui/primitives'
 import { SectionCard } from './recordUi'
 
-const VISIT_WORD = { IP: 'Inpatient', OP: 'Clinic', ED: 'ED', TELE: 'Teleconsult' } as const
+const VISIT_WORD = { IP: 'Inpatient', OP: 'Clinic', ED: 'ED', TELE: 'Video visit' } as const
 
 /** The status's icon, so the word never rides on colour alone. */
 const STATUS_ICON: Record<ConditionStatus, LucideIcon> = {
@@ -34,6 +34,8 @@ const STATUS_ICON: Record<ConditionStatus, LucideIcon> = {
   Improving: TrendingUp,
   Recovered: Check,
 }
+
+const OPEN_WORD = { arrived: 'Checked in', triaged: 'Ready', 'in-progress': 'In consultation' } as const
 
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 
@@ -58,12 +60,18 @@ export function PatientReportCard({ patient: p, className }: { patient: Patient;
   // V2: today's visit for this patient on the clinic's board (the same list as My patients).
   // REAL_API is a build constant, so the hook order never changes.
   const today = REAL_API ? useOpdLive().find((r) => r.patientId === p.id) : undefined
+  // Not on today's board (an unscheduled visit, or one opened another day): the patient's own encounters.
+  const other = REAL_API && !today ? openVisitOf(p.id) : null
 
   const visit = enc
     ? [VISIT_WORD[enc.type], enc.department, p.bed ?? enc.encounterNo, p.losDays !== undefined && `day ${p.losDays}`].filter(Boolean).join(' · ')
     : today
       ? ['Clinic today', clinicTime(today.due), today.live].join(' · ')
-      : 'No open visit'
+      : other === 'unknown'
+        ? "Couldn't check for an open visit"
+        : other
+          ? ['Visit open', OPEN_WORD[other.status], `since ${sinceDay(other.startedAt)}, ${clinicTime(other.startedAt)}`].join(' · ')
+          : 'No open visit'
 
   return (
     <SectionCard

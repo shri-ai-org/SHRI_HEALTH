@@ -16,7 +16,7 @@ import { BedDouble, Check, Clock, HeartPulse, OctagonAlert, Stethoscope, Users, 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { summaryPatient } from '../../../shri-health/kit'
-import { ownPatientsToday, useProviderDay, type Loaded, type ProviderDay } from '../../../shri-health/myday'
+import { ownVisits, type OpdRow } from '../../../shri-health/opd'
 
 import { cn } from '../lib/cn'
 import { EASE } from '../lib/motion'
@@ -33,6 +33,9 @@ const ACTION: Record<Exclude<KpiId, 'critical'>, { tab: PatientTab; filter: Pati
   admissions: { tab: 'ip', filter: 'admissions' },
   icu: { tab: 'ip', filter: 'icu' },
 }
+
+/** The cards with the API, in their order. */
+const CLINIC_CARDS: KpiId[] = ['waiting', 'inroom', 'today']
 
 const HINT: Record<KpiId, string> = {
   today: 'Show everyone booked today',
@@ -55,38 +58,31 @@ const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 
 const surname = (id: string) => summaryPatient(id).name.split(' ').slice(-1)[0]
 
-// With the API, a provider's own day (the same read as "Today's schedule", shared through its cache);
-// the sample data has no provider day. Chosen once per build, so the hook order never changes.
-const useOwnDay: () => Loaded<ProviderDay> | null = REAL_API ? () => useProviderDay() : () => null
-
 /**
- * "Patients Today" (#635 0.5b): for a signed-in provider, their own patients today, counted exactly
- * as "Today's schedule" lists them, with the clinic's whole day beside it when it differs (the list
- * the card opens is the clinic's, so the medical assistant rooms for every provider). Anyone not
- * linked to a provider (MA, RN) sees the clinic's count, as before.
+ * "Patients Today" (#635 0.5b): the list the card opens, counted. For a provider that is their own
+ * patients, with the clinic's whole day beside it when it differs. One read gives both, so the
+ * number never changes once it shows (Vimal's recording, 29 Dec: it said 14, then 11).
  */
-function today(d: MyDay, own: Loaded<ProviderDay> | null): KpiValue {
-  const clinicNew = d.opd.filter((r) => r.kind?.label === 'New patient').length
-  if (own?.status !== 'done') {
-    return { id: 'today', label: 'Patients Today', icon: Users, value: d.opd.length, sub: `${clinicNew} new` }
-  }
-  return { id: 'today', label: 'Patients Today', icon: Users, ...ownPatientsToday(own.value, d.opd.length) }
+function today(rows: OpdRow[], clinic: number): KpiValue {
+  const fresh = rows.filter((r) => r.kind?.label === 'New patient').length
+  return { id: 'today', label: 'Patients Today', icon: Users, value: rows.length, sub: `${fresh} new${clinic !== rows.length ? ` · ${clinic} in the clinic` : ''}` }
 }
 
-function kpis(d: MyDay, own: Loaded<ProviderDay> | null = null): KpiValue[] {
+function kpis(d: MyDay): KpiValue[] {
+  const opd = REAL_API ? ownVisits(d.opd) : d.opd
   const status = (r: { status?: { label: string } }) => r.status?.label
   // SHRI_HEALTH (gap 77): with the API a row's label names its step ("Roomed · Exam 2", "With
   // doctor"), so the cards count by the step; roomed still waits for the doctor.
-  const waiting = REAL_API ? d.opd.filter((r) => r.live === 'Waiting') : d.opd.filter((r) => status(r) === 'Waiting')
-  const inroom = REAL_API ? d.opd.filter((r) => r.live === 'In room') : d.opd.filter((r) => status(r) === 'In room')
+  const waiting = REAL_API ? opd.filter((r) => r.live === 'Waiting') : opd.filter((r) => status(r) === 'Waiting')
+  const inroom = REAL_API ? opd.filter((r) => r.live === 'In room') : opd.filter((r) => status(r) === 'In room')
   const admitting = d.opd.filter((r) => status(r) === 'Admission in progress')
   const admittedToday = d.inpatients.filter((r) => status(r) === 'Admitted today')
   const icu = d.inpatients.filter((r) => r.place.label === 'ICU')
   // The count Today's morning brief gives as "N critical": results no one has acknowledged yet.
   const top = d.criticalResults[0]
   return [
-    today(d, own),
-    { id: 'waiting', label: REAL_API ? 'Waiting or roomed' : 'Waiting', icon: Clock, value: waiting.length, sub: waiting[0] ? `${surname(waiting[0].patientId)} next` : 'No one waiting' },
+    today(opd, d.opd.length),
+    { id: 'waiting', label: 'Waiting', icon: Clock, value: waiting.length, sub: waiting[0] ? `${surname(waiting[0].patientId)} next` : 'No one waiting' },
     { id: 'inroom', label: REAL_API ? 'With doctor' : 'In Room', icon: Stethoscope, value: inroom.length, sub: inroom[0] ? surname(inroom[0].patientId) : 'Room free' },
     { id: 'admissions', label: 'Admissions', icon: BedDouble, value: admitting.length + admittedToday.length, sub: `${admitting.length} in progress` },
     { id: 'icu', label: 'ICU', icon: HeartPulse, value: icu.length, sub: icu.length > 0 ? icu.map((r) => r.detail).filter(Boolean).join(' · ') : 'No ICU patients' },
@@ -102,13 +98,14 @@ function kpis(d: MyDay, own: Loaded<ProviderDay> | null = null): KpiValue[] {
 
 export function KpiStrip() {
   const d = useMyDay()
-  const own = useOwnDay()
   const patientTab = useShri((st) => st.patientTab)
   const patientFilter = useShri((st) => st.patientFilter)
   const applyKpiFilter = useShri((st) => st.applyKpiFilter)
   const openQuickPanel = useShri((st) => st.openQuickPanel)
   // With the API only the clinic's own counts: admissions, ICU and critical results are hospital-only (gap 63).
-  const cards = REAL_API ? kpis(d, own).filter((k) => k.id === 'today' || k.id === 'waiting' || k.id === 'inroom') : kpis(d)
+  // They follow the visit: waiting, with the doctor, then the whole day.
+  const all = kpis(d)
+  const cards = REAL_API ? CLINIC_CARDS.flatMap((id) => all.filter((k) => k.id === id)) : all
   const row = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ left: false, right: false })
 
@@ -149,7 +146,9 @@ export function KpiStrip() {
       ref={row}
       onScroll={measure}
       className={cn(
-        'mb-[2px] mt-[14px] grid h-[74px] grid-cols-6 gap-[12px] max-lg:h-auto max-lg:grid-cols-3',
+        'mb-[2px] mt-[14px] grid h-[74px] gap-[12px] max-lg:h-auto max-lg:grid-cols-3',
+        // Three cards with the API, six in the sample: either way they fill the row.
+        REAL_API ? 'grid-cols-3' : 'grid-cols-6',
         'sh-scroll-none max-sm:flex max-sm:snap-x max-sm:snap-mandatory max-sm:overflow-x-auto max-sm:py-[2px]',
         'max-sm:-ml-[max(16px,var(--sa-l))] max-sm:-mr-[max(16px,var(--sa-r))] max-sm:px-[max(16px,var(--sa-l))] max-sm:scroll-px-[max(16px,var(--sa-l))]',
         // Only a scrolling row has hidden edges, so these only ever apply under 768px.
@@ -160,7 +159,8 @@ export function KpiStrip() {
     >
       {cards.map((k) => {
         const a = k.id === 'critical' ? null : ACTION[k.id]
-        const isFilter = Boolean(a?.filter)
+        // With the API one card is always the list's: Patients Today is the whole day, so it reads as chosen too.
+        const isFilter = Boolean(a?.filter) || (REAL_API && k.id === 'today')
         const active = isFilter && a !== null && patientTab === a.tab && patientFilter === a.filter
         const zero = k.value === 0
         const pulse = k.id === 'critical' && k.value > 0
@@ -192,9 +192,9 @@ export function KpiStrip() {
               <Icon icon={k.icon} size={22} strokeWidth={2} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className={cn('block text-[26px]/[26px] font-semibold tabular-nums', zero ? 'text-sh-muted' : 'text-(--k-num)')}>{k.value}</span>
-              <span className="mt-[1px] block truncate text-[13px]/[14px] font-medium text-(--kpi-label)">{k.label}</span>
-              <span className="block truncate text-[11px]/[12px] text-(--kpi-sub)">{k.sub}</span>
+              <span className={cn('block text-[24px]/[24px] font-semibold tabular-nums', zero ? 'text-sh-muted' : 'text-(--k-num)')}>{k.value}</span>
+              <span className="block truncate text-[13px]/[17px] font-medium text-(--kpi-label)">{k.label}</span>
+              <span className="block truncate text-[11px]/[14px] text-(--kpi-sub)">{k.sub}</span>
             </span>
             {active && (
               <span aria-hidden="true" className="absolute right-[8px] top-[8px] inline-flex size-[18px] items-center justify-center rounded-full bg-(--k-badge) text-(--k-icon)">

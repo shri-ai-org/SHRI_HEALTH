@@ -7,6 +7,7 @@ import { ENCOUNTERS, noteSeedsFor } from '@/data/clinical'
 import { patient } from '@/data/kit'
 
 import { axeViolations } from '../../../../src/test/axe'
+import { useClinical } from '../../../shri-health/clinical'
 import { NoteAuthoring, NoteEditor } from './NoteAuthoring'
 
 // Today's note screen (S-06-03), as it is before the note editor is shared with the visit page:
@@ -207,5 +208,40 @@ describe('the note screen (NoteAuthoring)', () => {
     expect(screen.getByRole('toolbar', { name: 'Note actions' }).textContent).toContain(`0 of ${seeds.length} sections written`)
     expect(signButton().getAttribute('aria-disabled')).toBe('true')
     expect(await axeViolations()).toEqual([])
+  })
+
+  it('on a finished visit keeps saying Co-sign pending while the note waits for a co-signature, and stays locked', async () => {
+    const enc = nextVisit()
+    const note = useClinical.getState().note
+    useClinical.setState({ note: (id: string) => ({ ...note(id), status: 'cosign-pending' as const }) })
+    try {
+      await act(async () => {
+        render(
+          <MemoryRouter>
+            <Suspense fallback={null}>
+              <NoteEditor encounter={enc} patient={p} seeds={seeds} scribeModel="scribe test" locked frame={({ chips, body }) => <section aria-label="Note tab">{chips}{body}</section>} />
+            </Suspense>
+          </MemoryRouter>,
+        )
+      })
+      expect(screen.getByText('Co-sign pending')).toBeTruthy()
+      expect(screen.queryByText('Signed')).toBeNull()
+      expect(screen.queryByText('Draft')).toBeNull()
+    } finally {
+      useClinical.setState({ note })
+    }
+  })
+
+  it('on a finished visit reads Signed when the note is a draft in the store', async () => {
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <Suspense fallback={null}>
+            <NoteEditor encounter={nextVisit()} patient={p} seeds={seeds} scribeModel="scribe test" locked frame={({ chips, body }) => <section aria-label="Note tab">{chips}{body}</section>} />
+          </Suspense>
+        </MemoryRouter>,
+      )
+    })
+    expect(screen.getByText('Signed')).toBeTruthy()
   })
 })

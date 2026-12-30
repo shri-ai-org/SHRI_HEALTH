@@ -16,7 +16,7 @@ export function LiveClock({ className }: { className?: string }) {
   const time = formatTimestampTime(now)
   // The clinic's day and time (domain/time.ts), not the browser's.
   const c = calendarDate(todayKey(d))
-  const day = `${WEEKDAY[c.getDay()]} ${c.getDate()} ${MONTH[c.getMonth()]}`
+  const day = `${WEEKDAY[c.getDay()]} ${MONTH[c.getMonth()]} ${c.getDate()}`
   return (
     <time
       dateTime={d.toISOString()}

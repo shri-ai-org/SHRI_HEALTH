@@ -161,7 +161,7 @@ export async function addMedicationEntry(visit: RoomingVisit, entry: string | Co
 
 export async function markRoomed(appointmentId: string, roomLocationId: string | undefined, key: string = newIdempotencyKey()): Promise<void> {
   const res = await recordVisitStatus(appointmentId, { status: 'roomed', ...(roomLocationId ? { roomLocationId } : {}) }, { 'Idempotency-Key': key })
-  if (res.status >= 300) throw new Error('The patient was not marked roomed')
+  if (res.status >= 300) throw new Error('Rooming was not completed')
 }
 
 export function allergyLabel(a: Allergy): string {

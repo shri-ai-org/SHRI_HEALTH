@@ -60,7 +60,7 @@ export function GuestPassPrintPage() {
           <CardBody className="flex flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-2xs font-semibold uppercase tracking-wider text-ink-subtle">SHRI Health · Guest Pass</p>
+                <p className="text-2xs font-semibold uppercase tracking-wider text-ink-subtle">SHRI-AI Health · Guest Pass</p>
                 <p className="mt-1 text-2xl font-bold tracking-wide tabular-nums text-primary-text">{pass.passId}</p>
                 <p className="text-sm font-semibold text-ink">{pass.type}</p>
               </div>

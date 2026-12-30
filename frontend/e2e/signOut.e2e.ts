@@ -66,7 +66,7 @@ test("doctors' portal: the doctor signs out, and the front desk signs in next", 
   const logouts = await signOutRoutes(page)
   await sessionFor(page, 'MD')
   await page.goto(`${DOCTORS}/`)
-  await page.locator('button[aria-label$="user menu"]').click()
+  await page.locator('button[aria-label$="user menu"], button[aria-label$="open the menu"]').click()
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Keycloak sign-in stand-in' })).toBeVisible()
   await expect(page).toHaveURL(`${DOCTORS}/api/v1/auth/login`)

@@ -99,6 +99,10 @@ describe('units as people write them (audit issue 4)', () => {
   it('turns UCUM annotations into plain text', () => {
     expect(unitText('mL/min/{1.73_m2}')).toBe('mL/min/1.73 m²')
     expect(unitText('mg/dL')).toBe('mg/dL')
+    expect(unitText('mm[Hg]')).toBe('mmHg')
+    expect(unitText('[lb_av]')).toBe('lb')
+    expect(unitText('[degF]')).toBe('°F')
+    expect(unitText('[in_i]')).toBe('in')
   })
 })
 

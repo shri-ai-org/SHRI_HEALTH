@@ -241,7 +241,7 @@ export default function CopilotPreview() {
             </div>
             {drafted && (
               <p role="status" className="mt-[16px] text-[13px] text-sh-text">
-                Draft created (preview only). In the app, the visit’s Orders page opens now, with the draft marked “Suggested by the assistant”.
+                Draft created (preview only). In the app, the visit’s Orders page opens now, with the draft marked “Suggested by Shri-AI”.
               </p>
             )}
             <p className="mt-auto border-t border-sh-line pt-[16px] text-[12px] text-sh-text-3">Switch the options to see each state; nothing here calls the real API. For a history answer, choose dashboard mode and ask, for example, “diabetics with an A1c over 9”.</p>

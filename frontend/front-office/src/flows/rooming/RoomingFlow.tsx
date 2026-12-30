@@ -108,9 +108,9 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
     return sheet(
       <div className="flex min-h-full items-center justify-center py-6">
         <div className="w-full max-w-xl rounded-2xl border border-border bg-surface-1 px-6 shadow-card">
-          <AckCard title="Roomed" icon={DoorOpen} onDone={onClose}>
+          <AckCard title="Ready for clinician" icon={DoorOpen} onDone={onClose}>
             <p className="text-base font-semibold text-ink">{patient.name}</p>
-            <p>{visit.rooms.find((r) => r.id === room)?.name ?? 'Roomed'} · ready for {provider?.name ?? 'the provider'}</p>
+            <p>{visit.rooms.find((r) => r.id === room)?.name ?? 'No room chosen'} · ready for {provider?.name ?? 'the provider'}</p>
           </AckCard>
         </div>
       </div>,
@@ -204,9 +204,9 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
       {errorIn('room')}
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-ink-muted">{vitalsSaved && allergiesReviewed && medsReviewed ? 'Ready to room.' : 'Vitals, allergies and medications first, where the patient allows.'}</p>
-        <Button size="lg" onClick={onRoom} disabled={busy !== null}>
+        <Button size="lg" onClick={onRoom} disabled={busy !== null} className="shrink-0">
           <DoorOpen className="h-4 w-4" strokeWidth={1.75} />
-          {busy === 'room' ? 'Rooming…' : 'Mark roomed'}
+          {busy === 'room' ? 'Rooming…' : 'Complete rooming'}
         </Button>
       </div>
     </div>

@@ -141,7 +141,7 @@ export const STATUS_TONE: Record<NeuroCheckWorklistItem['status'], Tone> = {
 
 export const STEP_LABEL: Record<NeuroCheckWorklistItem['visitStep'], string> = {
   'checked-in': 'Checked in',
-  roomed: 'Roomed',
+  roomed: 'Ready for clinician',
   'with-provider': 'With provider',
   'under-observation': 'Under observation',
 }
@@ -156,13 +156,23 @@ export function dueCount(list: NeuroCheckWorklist | undefined): number {
   return list ? list.items.filter((i) => i.status === 'overdue' || i.status === 'late').length : 0
 }
 
-/** "in 8 min", "due now" or "12 min late", against the server's clock. */
+/** A span of minutes as people say it: "12 min", "2 hr 5 min", "3 days 19 hr". */
+function span(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`
+  const days = Math.floor(minutes / 1440)
+  const hours = Math.floor((minutes % 1440) / 60)
+  if (days > 0) return `${days} ${days === 1 ? 'day' : 'days'}${hours ? ` ${hours} hr` : ''}`
+  const rest = minutes % 60
+  return `${hours} hr${rest ? ` ${rest} min` : ''}`
+}
+
+/** "in 8 min", "due now", "12 min late" or "3 days 19 hr late", against the server's clock. */
 export function dueText(nextDueAt: string | undefined, serverNow: number): string | undefined {
   if (!nextDueAt) return undefined
   const minutes = Math.round((Date.parse(nextDueAt) - serverNow) / 60000)
-  if (minutes > 0) return `in ${minutes} min`
+  if (minutes > 0) return `in ${span(minutes)}`
   if (minutes === 0) return 'due now'
-  return `${-minutes} min late`
+  return `${span(-minutes)} late`
 }
 
 /** The server's time now, from the time it gave with the list and when the list was read. */

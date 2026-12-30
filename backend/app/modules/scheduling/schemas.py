@@ -190,6 +190,7 @@ class AppointmentSummary(Out):
     reason_for_visit: str | None = None
     same_day_add_on: bool | None = None
     overbook: bool | None = None
+    note_signed: bool | None = None
 
 
 class AppointmentList(Out):

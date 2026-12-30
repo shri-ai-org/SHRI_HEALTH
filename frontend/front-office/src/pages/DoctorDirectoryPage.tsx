@@ -125,7 +125,7 @@ export function DoctorDirectoryPage() {
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search doctor, speciality or department"
+              placeholder="Search doctor, specialty or department"
               aria-label="Search doctors"
               className="min-h-11 w-full min-w-0 bg-transparent text-sm text-ink outline-none placeholder:text-ink-subtle"
             />
@@ -152,7 +152,7 @@ export function DoctorDirectoryPage() {
 
         {/* Classified by speciality. */}
         <div className="flex flex-col gap-1.5 border-t border-border-soft pt-3">
-          <p className="text-2xs font-semibold uppercase tracking-[0.08em] text-ink-subtle">By speciality</p>
+          <p className="text-2xs font-semibold uppercase tracking-[0.08em] text-ink-subtle">By specialty</p>
           <div className="scrollbar-hide scroll-fade-x -mx-1 -my-1 flex gap-1.5 overflow-x-auto overflow-y-hidden px-1 py-1 sm:flex-wrap sm:overflow-visible" role="group" aria-label="Speciality">
             <SpecialityChip label="All" count={matching.length} icon={LayoutGrid} hue="blue" active={speciality === ALL} onClick={() => setSpeciality(ALL)} />
             {departments.map((department) => (
@@ -181,13 +181,13 @@ export function DoctorDirectoryPage() {
             {days.map((d) => {
               const active = d.date === day
               const dt = calendarDate(d.date)
-              const label = d.date === today ? 'Today' : d.date === addDaysToKey(today, 1) ? 'Tmrw' : `${WEEKDAY_SHORT[dt.getDay()]} ${dt.getDate()}`
+              const label = d.date === today ? 'Today' : d.date === addDaysToKey(today, 1) ? 'Tomorrow' : `${WEEKDAY_SHORT[dt.getDay()]} ${dt.getDate()}`
               return (
                 <button
                   key={d.date}
                   type="button"
                   aria-pressed={active}
-                  aria-label={`${label === 'Tmrw' ? 'Tomorrow' : label}, ${d.open} open times`}
+                  aria-label={`${label}, ${d.open} open times`}
                   onClick={() => setDayChoice(d.date)}
                   className={cn(
                     'focus-ring tap-reach inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition-colors',

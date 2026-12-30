@@ -628,7 +628,7 @@ maintenance_timer() {
     mkdir -p "$dir"
     cat >"$dir/$unit.service" <<EOF
 [Unit]
-Description=Shri Health scheduled purges ($PROJECT, as shri_maintenance)
+Description=Shri-AI Health scheduled purges ($PROJECT, as shri_maintenance)
 After=docker.service
 
 [Service]
@@ -637,7 +637,7 @@ ExecStart=/bin/bash $DEPLOY/deploy.sh maintain $ENV_FILE
 EOF
     cat >"$dir/$unit.timer" <<EOF
 [Unit]
-Description=Shri Health scheduled purges, hourly ($PROJECT)
+Description=Shri-AI Health scheduled purges, hourly ($PROJECT)
 
 [Timer]
 OnCalendar=hourly
@@ -1159,7 +1159,7 @@ EOF
 location ^~ $SHRI_MAILPIT_WEBROOT {
     # Mailpit, the demo mail catcher ($PROJECT, demo host only): written by deploy.sh host-nginx.
     $log
-    auth_basic "Shri Health demo mail";
+    auth_basic "Shri-AI Health demo mail";
     auth_basic_user_file /etc/nginx/shri/$PROJECT-mail.htpasswd;
     proxy_pass http://127.0.0.1:$SHRI_MAILPIT_UI_PORT;   # no URI: Mailpit's webroot is $SHRI_MAILPIT_WEBROOT
     proxy_redirect off;

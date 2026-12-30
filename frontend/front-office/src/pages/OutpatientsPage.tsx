@@ -17,7 +17,6 @@ import {
 } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { AppointmentIllustration } from '../components/ui/illustrations/AppointmentIllustration'
-import { Badge } from '../components/ui/Badge'
 import { Card } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
 import { Alert } from '../components/ui/Alert'
@@ -39,6 +38,7 @@ import { CheckInToggle } from '../components/appointment/CheckInToggle'
 import { todayKey } from '../domain/time'
 import { isServerAppointment, loadAppointments, markNoShowOnServer } from '../../shri-health/scheduling'
 import { problemMessage } from '../../shri-health/client'
+import { inpatientsOn } from '../../shri-health/indiaFeatures'
 import { useMayRoom } from '../../shri-health/rooming'
 import { strokeFlowsheetOn } from '../../shri-health/strokeFlowsheet'
 import { REAL_API } from '../../shri-health/client'
@@ -136,7 +136,7 @@ export function OutpatientsPage() {
           Stroke flowsheet
         </Button>
       ) : null
-    const admit = row.patient && !REAL_API ? (
+    const admit = row.patient && inpatientsOn() ? (
       <Button size="sm" variant="secondary" onClick={() => openFlow('admit', { uhid: row.patient!.patientId })}>
         <BedDouble className="h-3.5 w-3.5" strokeWidth={1.75} />
         Admit
@@ -193,12 +193,10 @@ export function OutpatientsPage() {
           // Check-out opens from here too: no screen records "with provider" (the doctor goes
           // straight to the visit), and the API checks out any checked-in visit (D98), so the desk
           // must not wait for a step nobody records (demo run check, 13 Nov).
+          // The row's status column says "Ready for clinician"; one status per row (live test 28 Dec).
           if (row.appointment.serverVisitStatus === 'roomed') {
             return (
               <>
-                <Badge tone="teal" className="px-2">
-                  Roomed
-                </Badge>
                 {flowsheetButton(appointmentId)}
                 {checkOutButton(appointmentId)}
               </>

@@ -1,18 +1,9 @@
 /**
- * §5 — My Day (`/`). Greeting, the KPI strip and Today (`TodayPanel` — the
- * day's timeline and its events) run the full width; under them Patients
- * Today, To-do and the Calendar side by side, Needs Action under the first two:
- *
- *   ≥ 1280   Patients Today (3 parts) · To-do (2) · Calendar (372px); Needs Action under
- *            Patients Today and To-do; one viewport high (never under 760px),
- *            each card scrolling inside
- *   768–1279 Patients Today, To-do and Needs Action stacked, the Calendar
- *            (362px) beside them
- *   < 768    one column
- *
- * The order never changes, so on a phone it reads Greeting → KPI → Today →
- * Patients Today → To-do → Needs Action → Calendar. Today follows the
- * calendar's chosen day, so the two always show the same one.
+ * §5 — My Day (`/`). Greeting and the KPI strip run the full width; under them one patient list,
+ * Patients Today, with the Calendar and To-do beside it from 768px (stacked under it on a phone).
+ * Every card is as tall as what it holds and only the page scrolls. The day's timeline and its
+ * schedule cards repeated the list, so with the API they are gone (Vimal, 29 Dec); the sample
+ * build keeps its own (`TodayPanel`) and Needs Action.
  *
  * The screen states are the old S-06-01's (`src/screens/m06/S0601.tsx`):
  * LOADING, EMPTY with its copy, OFFLINE and STALE above the KPIs, AI-OFF's one
@@ -47,8 +38,8 @@ import { TodayPanel } from './TodayPanel'
 import { TodoNotes } from './TodoNotes'
 import { useMyDay } from './useMyDay'
 
-/** The viewport less the app bar, its margin and the surface padding (`--myday-h` in tokens.css). */
-const LOWER_H = 'xl:h-(--myday-h)'
+/** Patients Today, and the Calendar and To-do beside it. */
+const LOWER = 'mt-[14px] grid grid-cols-1 items-start gap-[16px] md:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_400px]'
 
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 
@@ -109,20 +100,16 @@ export function MyDayPage() {
           </p>
         </Card>
       ) : (
-        // Every section, with the API too: each one shows its own data, or says what it is still
-        // waiting for (gap 63; Minalini's option A of 2026-11-05).
         <>
-          <TodayPanel className="mt-[14px]" />
-          <div className={cn('mt-[20px] grid min-h-0 grid-cols-1 gap-[20px] md:grid-cols-[minmax(0,1fr)_362px] xl:grid-cols-[minmax(0,2fr)_372px]', LOWER_H)}>
-            <div className="grid min-h-0 gap-[16px] xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:grid-rows-[minmax(0,1fr)_auto]">
-              <PatientsToday className="min-h-0" />
-              <TodoNotes className="min-h-0" />
-              <NeedsAction className="xl:col-span-2" />
-            </div>
-            <aside className="flex min-h-0 flex-col gap-[16px]">
+          {!REAL_API && <TodayPanel className="mt-[14px]" />}
+          <div className={LOWER}>
+            <PatientsToday />
+            <aside className="flex flex-col gap-[16px]" aria-label="Calendar and to-do">
               <Calendar />
+              <TodoNotes />
             </aside>
           </div>
+          <NeedsAction className="mt-[16px]" />
         </>
       )}
     </div>
@@ -166,15 +153,11 @@ function PageSkeleton() {
           <Skeleton key={i} className="h-[74px] rounded-sh-kpi max-sm:w-[min(52vw,212px)] max-sm:shrink-0" />
         ))}
       </div>
-      <SkeletonCard rows={5} className="mt-[14px]" />
-      <div className={cn('mt-[20px] grid min-h-0 grid-cols-1 gap-[20px] md:grid-cols-[minmax(0,1fr)_362px] xl:grid-cols-[minmax(0,2fr)_372px]', LOWER_H)}>
-        <div className="grid min-h-0 gap-[16px] xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:grid-rows-[minmax(0,1fr)_auto]">
-          <SkeletonCard rows={7} />
+      <div className={LOWER}>
+        <SkeletonCard rows={9} />
+        <aside className="flex flex-col gap-[16px]">
           <SkeletonCard rows={5} />
-          <SkeletonCard rows={4} className="xl:col-span-2" />
-        </div>
-        <aside className="flex min-h-0 flex-col gap-[16px]">
-          <SkeletonCard rows={8} className="flex-1" />
+          <SkeletonCard rows={2} />
         </aside>
       </div>
     </div>

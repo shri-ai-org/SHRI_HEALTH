@@ -26,7 +26,7 @@ test('MOCKED: a starter gets a cited answer, the trend chart and drafts; Confirm
 
 test('MOCKED: keyboard only, Enter asks and focus moves to the answer; nothing in the chart says so', async ({ page }) => {
   await page.goto(PREVIEW)
-  const box = page.getByRole('textbox', { name: 'Ask the assistant' })
+  const box = page.getByRole('textbox', { name: 'Ask Shri-AI' })
   await box.focus()
   await box.fill('Has this patient had surgery?')
   await box.press('Enter')
@@ -57,7 +57,7 @@ test('MOCKED: a role whose AI is switched off loses the AI part; loading says so
   await page.getByRole('radio', { name: '403 role switched off' }).check()
   await page.getByRole('button', { name: 'How is the HbA1c trending?' }).click()
   await expect(page.getByText('The assistant isn’t turned on for your role.', { exact: false })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Ask the assistant' })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Ask Shri-AI' })).toHaveCount(0)
 })
 
 test('MOCKED: dashboard mode draws a table, a prioritized list and patient cards that open the chart', async ({ page }) => {
@@ -76,8 +76,8 @@ test('MOCKED: dashboard mode draws a table, a prioritized list and patient cards
 test('MOCKED: dashboard mode says "Not in the chart" and each refusal, as patient mode does', async ({ page }) => {
   await page.goto(PREVIEW)
   await page.getByRole('radio', { name: 'Dashboard mode (no chart open)' }).check()
-  await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('Anything about the weather?')
-  await page.getByRole('textbox', { name: 'Ask the assistant' }).press('Enter')
+  await page.getByRole('textbox', { name: 'Ask Shri-AI' }).fill('Anything about the weather?')
+  await page.getByRole('textbox', { name: 'Ask Shri-AI' }).press('Enter')
   await expect(page.getByText('Not in the chart.')).toBeVisible()
   await page.getByRole('radio', { name: '403 Restricted chart' }).check()
   await page.getByRole('button', { name: 'Summarize my day' }).click()
@@ -99,10 +99,10 @@ test('MOCKED: with the dictation flag on, the question box has the mic, and leav
   })
   await page.goto(PREVIEW)
   const panel = page.getByRole('region', { name: 'Assistant' })
-  await panel.getByRole('button', { name: 'Dictate into ask the assistant' }).click()
+  await panel.getByRole('button', { name: 'Dictate into ask Shri-AI' }).click()
   await expect(panel.getByRole('button', { name: 'Stop dictating into ask the assistant' })).toBeVisible()
   await page.getByRole('radio', { name: 'Loading' }).focus()
-  await expect(panel.getByRole('button', { name: 'Dictate into ask the assistant' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Dictate into ask Shri-AI' })).toBeVisible()
 })
 
 test('MOCKED: a suggested test becomes a draft for MD on a visit; RN gets no button', async ({ page }) => {

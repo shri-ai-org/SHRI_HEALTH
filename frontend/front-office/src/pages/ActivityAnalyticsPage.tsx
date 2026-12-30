@@ -46,7 +46,7 @@ const RECENT_ROWS = 50
 
 function shortDate(key: string): string {
   const [year, month, day] = key.split('-').map(Number)
-  return `${day} ${MONTH[month - 1]} ${year}`
+  return `${MONTH[month - 1]} ${day}, ${year}`
 }
 
 function rangeLabel(range: ReportRange): string {

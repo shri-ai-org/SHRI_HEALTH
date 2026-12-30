@@ -26,7 +26,7 @@ class EmailFields(BaseSettings):
     brevo_api_key: SecretStr | None = None
     email_team_allowlist: str = ""
     email_from_address: str = ""
-    email_from_name: str = "Shri Health"
+    email_from_name: str = "Shri-AI Health"
     mailpit_smtp_host: str = ""
     mailpit_smtp_port: int = 1025
     patient_notifications: bool = False

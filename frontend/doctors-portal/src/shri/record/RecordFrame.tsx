@@ -15,6 +15,7 @@ import type { ReactNode } from 'react'
 import { screen, type ScreenSpec } from '@/atlas/registry'
 import type { Patient } from '@/data/kit'
 import { patientByAnyId } from '../../../shri-health/kit'
+import { warmChart } from '../../../shri-health/warmChart'
 
 import { SECTION_META, useDefaultSubheading, type RecordSection } from '../logic/record'
 import { useForcedState } from '../state/ai'
@@ -25,6 +26,8 @@ import { ScreenHeader } from '../app/ScreenHeader'
 
 import { PatientBanner } from './PatientBanner'
 import { RecordTabs } from './RecordTabs'
+
+const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 
 export function RecordFrame({
   id,
@@ -40,6 +43,8 @@ export function RecordFrame({
   children: (p: Patient) => ReactNode
 }) {
   const p = patientByAnyId(id)
+  // Only once the server has let the user open the patient: nothing is asked for a chart it refuses.
+  if (p && REAL_API) warmChart(p.id, section === 'record')
   const spec = screen(SECTION_META[section].screenId)
   const forced = useForcedState()
 

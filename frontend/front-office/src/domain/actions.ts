@@ -304,7 +304,7 @@ export function bookAppointment({
   const provider = state.providers.find((p) => p.providerId === providerId)
   if (!provider || provider.status !== 'Active') throw new DomainError('VALIDATION', 'That doctor is not taking bookings.')
   if (mode && !modesFor(provider).includes(mode)) {
-    throw new DomainError('VALIDATION', `${provider.name} does not offer ${mode === 'Teleconsult' ? 'teleconsults' : 'in-person visits'}.`)
+    throw new DomainError('VALIDATION', `${provider.name} does not offer ${mode === 'Teleconsult' ? 'video visits' : 'in-person visits'}.`)
   }
 
   const booked = applyBooking(
@@ -348,7 +348,7 @@ export function rebookUnpaidAppointment({
   const provider = state.providers.find((p) => p.providerId === providerId)
   if (!provider || provider.status !== 'Active') throw new DomainError('VALIDATION', 'That doctor is not taking bookings.')
   if (mode && !modesFor(provider).includes(mode)) {
-    throw new DomainError('VALIDATION', `${provider.name} does not offer ${mode === 'Teleconsult' ? 'teleconsults' : 'in-person visits'}.`)
+    throw new DomainError('VALIDATION', `${provider.name} does not offer ${mode === 'Teleconsult' ? 'video visits' : 'in-person visits'}.`)
   }
   const gone = new Set(oldBills.map((bill) => bill.paymentId))
   const cleared: AppState = {
@@ -504,7 +504,7 @@ export function rescheduleAppointment({ appointmentId, providerId, date, slot, m
   const provider = state.providers.find((p) => p.providerId === providerId)
   if (!provider || provider.status !== 'Active') throw new DomainError('VALIDATION', 'That doctor is not taking bookings.')
   if (!modesFor(provider).includes(mode)) {
-    throw new DomainError('VALIDATION', `${provider.name} does not offer ${mode === 'Teleconsult' ? 'teleconsults' : 'in-person visits'}.`)
+    throw new DomainError('VALIDATION', `${provider.name} does not offer ${mode === 'Teleconsult' ? 'video visits' : 'in-person visits'}.`)
   }
   if (providerId === appointment.providerId && date === appointment.date && slot === appointment.slot) {
     throw new DomainError('VALIDATION', 'That is the time it is already booked for — choose another.')
@@ -614,7 +614,7 @@ export function checkInAppointment(appointmentId: string): CheckInResult {
   setState((current) => {
     const { activityLog, activitySeq } = withActivity(current, [
       { text: 'Patient added to queue', meta: `${patientName(current, appointment.patientId)} · ${providerName(current, appointment.providerId)}` },
-      { text: 'Token generated', meta: `${tokenNumber} · ${patientName(current, appointment.patientId)}` },
+      { text: 'Queue number given', meta: `${tokenNumber} · ${patientName(current, appointment.patientId)}` },
     ])
     return {
       ...current,
