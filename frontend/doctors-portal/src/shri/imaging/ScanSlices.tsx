@@ -22,7 +22,7 @@ import {
   type Window,
 } from '../../../shri-health/scanAi'
 import { Segmented } from '../ui/Segmented'
-import { Skeleton } from '../ui/primitives'
+import { PictureFailed, PictureLoading, Retry, useStalled } from './LoadState'
 import { Stage } from './Stage'
 
 interface Preset {
@@ -105,6 +105,11 @@ export function ScanSlices({
   const [outlineOn, setOutlineOn] = useState(true)
   const [failedSlice, setFailedSlice] = useState(false)
   const [refused, setRefused] = useState<unknown>()
+  /** One more for each Retry: the whole scan, or only the slice on screen. */
+  const [attempt, setAttempt] = useState(0)
+  const [sliceAttempt, setSliceAttempt] = useState(0)
+  /** Ends every read still under way when the page is left or the scan changes, so they never slow the next one. */
+  const reads = useRef(new AbortController())
   const canvas = useRef<HTMLCanvasElement>(null)
   const frames = useRef(new Map<string, Promise<Uint8Array>>())
   const own = useRef<{ series: string; window: Window } | undefined>(undefined)
@@ -114,8 +119,9 @@ export function ScanSlices({
     let found = frames.current.get(key)
     if (found) frames.current.delete(key)
     else {
-      found = loadFrame(study, series, s)
-      found.catch(() => frames.current.delete(key))
+      const mine = frames.current
+      found = loadFrame(study, series, s, reads.current.signal)
+      found.catch(() => mine.delete(key))
     }
     // Last used goes last, so the oldest leaves first.
     frames.current.set(key, found)
@@ -126,10 +132,13 @@ export function ScanSlices({
   useEffect(() => {
     let live = true
     frames.current = new Map()
+    const mine = new AbortController()
+    reads.current = mine
     setLoad({ state: 'loading' })
     setDrawn(undefined)
     setRefused(undefined)
-    loadScanImages(study, overlaySeriesUid, seriesUid)
+    setFailedSlice(false)
+    loadScanImages(study, overlaySeriesUid, seriesUid, mine.signal)
       .then(async (images) => {
         // With the outline shown, open on the slice where it is largest; without it, in the middle.
         const open = await largestOutlineSlice(images.image, images.outline, (series, slice) => cachedFrame(series, slice))
@@ -144,8 +153,9 @@ export function ScanSlices({
       })
     return () => {
       live = false
+      mine.abort()
     }
-  }, [study, overlaySeriesUid, seriesUid])
+  }, [study, overlaySeriesUid, seriesUid, attempt])
 
   const images = load.state === 'ready' ? load.images : undefined
 
@@ -190,15 +200,27 @@ export function ScanSlices({
     }
     // onSlice only reports what was drawn; drawing again for a new callback would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [images, index, preset, outlineOn, ct, study])
+  }, [images, index, preset, outlineOn, ct, study, sliceAttempt])
+
+  const sliceStalled = useStalled(images !== undefined && drawn !== index && !failedSlice, `${index}/${sliceAttempt}`)
+  function retrySlice() {
+    // The read that hangs is ended and forgotten, so Retry asks again.
+    reads.current.abort()
+    reads.current = new AbortController()
+    frames.current = new Map()
+    setFailedSlice(false)
+    setSliceAttempt((n) => n + 1)
+  }
 
   if (refused !== undefined) {
     // A restricted chart: the route shows its own sealed card, as for every other read (D37).
     if (imageRefusal(refused) === 'restricted') throw refused
     return <p className="text-[13px] text-sh-text-2">Result unavailable. There are no images you can open for this scan.</p>
   }
-  if (load.state === 'failed') return <p className="text-[13px] text-sh-text-2">The scan couldn't be loaded.</p>
-  if (!images) return <Skeleton className={`w-full rounded-[16px] ${height ?? 'h-[min(70vh,640px)] min-h-[320px]'}`} />
+  const box = height ?? 'h-[min(70vh,640px)] min-h-[320px]'
+  const retry = () => setAttempt((n) => n + 1)
+  if (load.state === 'failed') return <PictureFailed what="The scan" onRetry={retry} className={box} />
+  if (!images) return <PictureLoading key={attempt} what="The scan" onRetry={retry} className={box} />
 
   const { image, outline, choices } = images
   const width = image.columns * image.spacing[1]
@@ -246,7 +268,12 @@ export function ScanSlices({
       }
       note={
         <>
-          {failedSlice && <p role="alert" className="text-[13px] text-sh-text">This slice couldn't be loaded.</p>}
+          {(failedSlice || sliceStalled) && (
+            <p role="alert" className="flex flex-wrap items-center gap-[10px] text-[14px] text-sh-text">
+              {failedSlice ? `Slice ${index + 1} couldn’t be loaded.` : `Slice ${index + 1} is taking longer than usual.`}
+              <Retry onRetry={retrySlice} />
+            </p>
+          )}
           {outline && outlineOn && <p className="text-[13px] text-sh-text-2">{caution}</p>}
         </>
       }

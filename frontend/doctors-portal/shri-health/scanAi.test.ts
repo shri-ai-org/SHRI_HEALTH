@@ -67,7 +67,25 @@ describe('the scan AI page', () => {
     const load = async (_: Series, s: { sop: string }) => masks[s.sop]!
     expect(await largestOutlineSlice(image, outline, load)).toBe(3) // head first: z 5,4,3,2,1
     expect(await largestOutlineSlice(image, undefined, load)).toBe(2)
-    expect(await largestOutlineSlice(image, outline, () => Promise.reject(new Error('no')))).toBe(2)
+    expect(await largestOutlineSlice(image, outline, () => Promise.reject(new Error('no')))).toBe(3) // the outline's own middle
+  })
+})
+
+describe('the slice a scan with an outline opens on', () => {
+  const frames = (n: number) => Array.from({ length: n }, (_, i) => ({ sop: String(i), frame: 1, z: n - i }))
+  const series = (n: number) => ({ slices: frames(n) }) as unknown as Series
+  /** An outline of `n` slices, largest at `peak`. */
+  const mask = (peak: number) => vi.fn((_: Series, s: { sop: string }) => Promise.resolve(new Uint8Array(200).fill(1, 0, Math.max(1, 150 - 2 * Math.abs(Number(s.sop) - peak)))))
+
+  it.each([[80, 57], [80, 3], [80, 79], [166, 90], [9, 4], [1, 0]])('of %i outline images, finds the largest near %i without reading them all', async (n, peak) => {
+    const load = mask(peak)
+    const found = await largestOutlineSlice(series(n), series(n), load)
+    expect(Math.abs(found - peak)).toBeLessThanOrEqual(3)
+    expect(load.mock.calls.length).toBeLessThanOrEqual(16)
+  })
+
+  it('does not wait for images that never come', async () => {
+    expect(await largestOutlineSlice(series(80), series(80), () => new Promise(() => {}), 5)).toBe(40)
   })
 })
 
