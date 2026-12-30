@@ -53,6 +53,9 @@ export interface LabReport {
   collectedAt?: string
   issuedAt?: string
   performer?: string
+  facility?: ReportFacility
+  accessionNumber?: string
+  orderingProvider?: string
   conclusion?: string
   analytes: LabAnalyte[]
 }
@@ -124,6 +127,9 @@ function labReport(r: LabResult): LabReport {
     collectedAt: r.collectedAt,
     issuedAt: r.issuedAt,
     performer: r.performer,
+    facility: r.facility,
+    accessionNumber: r.accessionNumber,
+    orderingProvider: r.orderingProvider,
     conclusion: r.conclusion,
     analytes: r.observations.map(analyte),
   }

@@ -31,6 +31,7 @@ import { StatTile } from '../ui/StatTile'
 
 import { TextLink } from './bits'
 import { LabTrendCard } from './LabTrendCard'
+import { Letterhead, ReportFacts } from './ReportHeading'
 import { FlagChip, RECORD_TABLE, RecordEmpty, SectionCard, StatusChip } from './recordUi'
 
 const when = (at?: string) => (at ? formatClinicDateTime(at) : 'date not recorded')
@@ -72,22 +73,31 @@ export function ApiResults({ patient: p }: { patient: Patient }) {
           <RecordEmpty>{`No test results are on ${p.name}’s record yet.`}</RecordEmpty>
         </SectionCard>
       ) : (
-        reports.map((r) => <LabReportCard key={r.id} report={r} />)
+        reports.map((r) => <LabReportCard key={r.id} patientId={p.id} report={r} />)
       )}
     </>
   )
 }
 
-export function LabReportCard({ report: r }: { report: LabReport }) {
+/** One lab report, laid out as a U.S. lab prints it: letterhead, patient and specimen, results, comment. */
+export function LabReportCard({ patientId, report: r }: { patientId: string; report: LabReport }) {
   // A one-test report whose test has the report's name: the title says it, so the row doesn't repeat it.
   const single = r.analytes.length === 1 && r.analytes[0]!.name.trim().toLowerCase() === r.name.trim().toLowerCase()
   return (
     <SectionCard aria-label={r.name} title={r.name} icon={FlaskConical} tone="warn" right={statusChip(r.status)}>
-      <p className="-mt-[4px] mb-[12px] text-[13px] tabular-nums text-sh-text-2">
-        Collected {when(r.collectedAt)}
-        {r.performer && ` · ${r.performer}`}
-        {r.issuedAt && ` · reported ${when(r.issuedAt)}`}
-      </p>
+      <Letterhead facility={r.facility} performer={r.performer}>
+        <h3 className="mt-[8px] text-[14px] font-semibold">Laboratory report</h3>
+      </Letterhead>
+      <ReportFacts
+        patientId={patientId}
+        className="mb-[12px] grid-cols-2 text-[14px]/[1.55] min-[900px]:grid-cols-4"
+        rows={[
+          ['Accession number', r.accessionNumber],
+          ['Ordered by', r.orderingProvider],
+          ['Collected', when(r.collectedAt)],
+          ['Reported', r.issuedAt && when(r.issuedAt)],
+        ]}
+      />
       <div className="-mx-[4px] overflow-x-auto px-[4px]">
         <table className={cn(RECORD_TABLE.table, 'min-w-[560px] table-fixed text-left')}>
           {/* The same columns on every report, so the tables line up down the page. */}
@@ -112,7 +122,12 @@ export function LabReportCard({ report: r }: { report: LabReport }) {
           </tbody>
         </table>
       </div>
-      {r.conclusion && <p className="mt-[12px] rounded-[14px] bg-sh-inner px-[14px] py-[10px] text-[13px]/[1.5] text-sh-text-2">{r.conclusion}</p>}
+      {r.conclusion && (
+        <div className="mt-[12px] rounded-[14px] bg-sh-inner px-[14px] py-[10px] text-[13px]/[1.5]">
+          <h4 className="text-[12px] font-semibold uppercase tracking-[0.04em] text-sh-text-2">Comment</h4>
+          <p className="mt-[2px]">{r.conclusion}</p>
+        </div>
+      )}
     </SectionCard>
   )
 }

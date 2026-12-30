@@ -6,58 +6,33 @@
 
 import type { ReactNode } from 'react'
 
-import { formatClinicDateTime, formatDate } from '../../../shri-health/format'
-import { patient } from '../../../shri-health/kit'
+import { formatClinicDateTime } from '../../../shri-health/format'
 import { impressionPoints, reportParts } from '../../../shri-health/reportText'
 import type { ImagingReportRow } from '../../../shri-health/results'
 import { StatusChip } from '../record/recordUi'
-
-const SEX = { M: 'Male', F: 'Female', O: 'Other' }
-
-/** `+14085550142` as people write it: (408) 555-0142. */
-export const phoneText = (phone: string) => phone.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3')
+import { Letterhead, ReportFacts } from '../record/ReportHeading'
 
 export function RadiologyReport({ patientId, report: r }: { patientId: string; report: ImagingReportRow }) {
-  const p = patient(patientId)
   const parts = reportParts(r.text)
   const impression = impressionPoints(r.impression ?? parts.Impression)
-  const f = r.facility
-  const name = f?.name ?? r.performer
-  const exam: [string, string | undefined][] = [
-    ['Patient', p.name],
-    ['MRN', p.uhid],
-    ['Date of birth', p.birthDate && formatDate(p.birthDate)],
-    ['Sex', SEX[p.sex]],
-    ['Accession number', r.accessionNumber],
-    ['Ordered by', r.orderingProvider],
-    ['Exam', r.name],
-    ['Exam date', r.studiedAt && formatClinicDateTime(r.studiedAt)],
-  ]
   return (
     <article aria-label="Radiology report" className="min-w-0 rounded-[16px] border border-sh-line bg-sh-card px-[18px] py-[16px] text-[14px]/[1.55] text-sh-text">
-      <header className="border-b-2 border-sh-line-strong pb-[10px] text-center">
-        {name && <p className="text-[16px]/[1.3] font-semibold">{name}</p>}
-        {f?.address && (
-          <p className="text-[12px] text-sh-text-2">
-            {f.address.lines.join(', ')}, {f.address.city}, {f.address.state} {f.address.postalCode}
-          </p>
-        )}
-        {f?.phone && <p className="text-[12px] tabular-nums text-sh-text-2">{phoneText(f.phone)}</p>}
+      <Letterhead facility={r.facility} performer={r.performer}>
         <h3 className="mt-[8px] flex flex-wrap items-center justify-center gap-[8px] text-[14px] font-semibold">
           Radiology report
           {r.status !== 'final' && <StatusChip word={r.status} tone={r.status === 'amended' || r.status === 'corrected' ? 'warn' : 'neu'} />}
         </h3>
-      </header>
-      <dl className="@container grid grid-cols-2 gap-x-[16px] gap-y-[8px] border-b border-sh-line py-[12px]">
-        {exam.map(([k, v]) =>
-          v ? (
-            <div key={k} className="min-w-0">
-              <dt className="text-[12px]/[1.3] text-sh-text-2">{k}</dt>
-              <dd className="font-medium [overflow-wrap:anywhere]">{v}</dd>
-            </div>
-          ) : null,
-        )}
-      </dl>
+      </Letterhead>
+      <ReportFacts
+        patientId={patientId}
+        className="grid-cols-2"
+        rows={[
+          ['Accession number', r.accessionNumber],
+          ['Ordered by', r.orderingProvider],
+          ['Exam', r.name],
+          ['Exam date', r.studiedAt && formatClinicDateTime(r.studiedAt)],
+        ]}
+      />
       <div className="flex flex-col gap-[12px] pt-[12px]">
         {(['Indication', 'Technique', 'Comparison', 'Findings'] as const).map((k) => parts[k] && <Part key={k} title={k}>{parts[k]}</Part>)}
         {parts['Critical result'] && (
