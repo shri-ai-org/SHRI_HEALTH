@@ -2776,6 +2776,20 @@ components:
           maxLength: 200
           description: The lab that performed it.
           x-phi: none
+        facility:
+          $ref: '#/components/schemas/ReportFacility'
+          description: The lab the report is from, as its letterhead shows it. Absent when only the lab's name is known.
+          x-phi: none
+        accessionNumber:
+          type: string
+          maxLength: 60
+          description: The specimen's accession number at the lab.
+          x-phi: identifier
+        orderingProvider:
+          type: string
+          maxLength: 200
+          description: The clinician who ordered the test, as the report names them.
+          x-phi: none
         conclusion:
           type: string
           maxLength: 4000
