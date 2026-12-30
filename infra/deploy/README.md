@@ -156,6 +156,9 @@ Under `shri-ai.org/dep` we share an **origin** with the company website and ever
 | `/clinician/` | The doctors' portal (`frontend/doctors-portal`, `PORTAL_BASE`) |
 | `/portal/` | The patient portal (the root app's `npm run build:portal`, `vite.portal.config.ts`; base fixed at `/portal/`, so on a host of its own only) |
 | `/api/v1/`, `/kc/`, `/health`, `/hooks/` | The API, Keycloak, health and partner callbacks, as before |
+| `/source.tar.gz` | The running release's source (AGPL-3.0 §13; D76, D87), linked from every app's Source code entry |
+
+**The source offer.** `up` writes `shri-state/source/source.tar.gz` from the commit it deploys, with only the committed files, under `shri-health/`. It's archived from the commit's tree, so the archive doesn't name the commit (Q31). The edge serves it read-only at `/source.tar.gz` with its usual security headers, rate-limited per address (6 a minute, burst 3). It adds about 14 MB to the state directory. The screens link to it at the host's root, so with a base path (`shri-ai.org/dep`) the link reaches the company's host, not ours. That is one more reason for the subdomain.
 
 ## Deploy
 
@@ -165,7 +168,7 @@ infra/deploy/deploy.sh up /etc/shri/deploy.env
 ```
 
 In order:
-1. Pulls the third-party images (pinned by digest) and builds ours from the commit.
+1. Writes the commit's source for `/source.tar.gz`, pulls the third-party images (pinned by digest) and builds ours from the commit.
 2. Starts PostgreSQL and OpenBao. On the first run it initialises OpenBao and stores its key; then it unseals it and sets up Transit with the API's narrow token.
 3. Starts the rest.
 4. Runs the migrations as `shri_migrator` (the extensions first, as the master user).
@@ -180,6 +183,7 @@ In order:
 
 Run by `up` and `check`. It passes only if all of these hold:
 - `/health` answers `{"status":"ok"}`;
+- `/source.tar.gz` is this release's archive, on our edge and, with no base path, at the public address;
 - the API's internal `/ready` passes (database, OpenBao, the operations map);
 - both realms publish their issuer at the public URL;
 - staff sign-in starts at Keycloak;

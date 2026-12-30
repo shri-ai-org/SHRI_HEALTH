@@ -323,6 +323,8 @@ services:
       - ../deploy/nginx:/etc/nginx/templates:ro
       - ${TLS_CERT_FILE:?}:/etc/nginx/certs/server.crt:ro
       - ${TLS_KEY_FILE:?}:/etc/nginx/certs/server.key:ro
+      # The running release's source, /source.tar.gz (deploy.sh source_archive; D76, D87).
+      - ${SHRI_SOURCE_DIR:?run through deploy.sh}:/srv/shri-source:ro
     restart: unless-stopped
 
   egress:
