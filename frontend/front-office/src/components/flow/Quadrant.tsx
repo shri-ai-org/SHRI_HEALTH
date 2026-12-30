@@ -54,7 +54,7 @@ export function Quadrant({
       style={toned ? ({ '--tone': TONE_HEX[hue!] } as CSSProperties) : undefined}
       className={cn(
         toned && 'overflow-hidden rounded-2xl border-t-[3px] !border-t-[var(--tone)] shadow-card-md',
-        'surface-raised flex min-w-0 scroll-mt-3 flex-col rounded-xl border bg-surface-1 transition-[border-color,box-shadow] duration-300',
+        'flow-quadrant surface-raised flex min-w-0 scroll-mt-3 flex-col rounded-xl border bg-surface-1 transition-[border-color,box-shadow] duration-300',
         scrollFrom === 'lg' ? 'lg:min-h-0' : 'xl:min-h-0',
         current
           ? 'border-primary-600/60 shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-primary-500)_14%,transparent)]'
@@ -83,7 +83,7 @@ export function Quadrant({
           <span
             aria-hidden="true"
             className={cn(
-              'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-2xs font-bold',
+              'quadrant-step-badge flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-2xs font-bold',
               done
                 ? 'bg-success-bg text-success-fg'
                 : current

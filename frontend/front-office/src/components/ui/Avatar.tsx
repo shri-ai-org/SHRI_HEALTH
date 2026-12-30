@@ -1,5 +1,9 @@
 import type { CSSProperties } from 'react'
 import { cn } from '../../utils/cn'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+
+/** The redesign's initials: one neutral tint with dark text, no hues (VITE_FEATURE_FO_REDESIGN). */
+const V2 = foRedesignOn()
 
 type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl'
 
@@ -67,9 +71,13 @@ export function Avatar({
       aria-hidden="true"
       style={{ '--tone': hue } as CSSProperties}
       className={cn(
-        'ink-tone inline-flex shrink-0 select-none items-center justify-center rounded-full font-bold',
-        'bg-[linear-gradient(145deg,color-mix(in_oklab,var(--tone)_26%,var(--color-surface-1)),color-mix(in_oklab,var(--tone)_12%,var(--color-surface-1)))]',
-        'shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--tone)_28%,transparent)]',
+        'inline-flex shrink-0 select-none items-center justify-center rounded-full font-bold',
+        V2
+          ? 'bg-[var(--fo-neutral-bg)] text-[var(--fo-neutral-fg)]'
+          : cn(
+              'ink-tone bg-[linear-gradient(145deg,color-mix(in_oklab,var(--tone)_26%,var(--color-surface-1)),color-mix(in_oklab,var(--tone)_12%,var(--color-surface-1)))]',
+              'shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--tone)_28%,transparent)]',
+            ),
         SIZES[size],
         className,
       )}

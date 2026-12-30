@@ -72,21 +72,27 @@ export function MobileNavRow() {
               <NavLink
                 to={path}
                 end={end}
-                className={cn(
-                  // The redesign keeps a whole 44 px tap (VITE_FEATURE_FO_REDESIGN).
-                  V2 ? 'h-11' : 'h-9',
-                  'focus-ring tap-reach flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-all duration-200 active:scale-[0.97]',
-                  active
-                    ? 'border-transparent bg-[image:var(--gradient-primary)] text-on-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_12px_-4px_rgba(37,99,235,0.5)]'
-                    : 'border-border-soft bg-surface-1 text-ink-muted shadow-card-sm hover:text-ink',
-                )}
+                className={
+                  V2
+                    ? // The redesign: flat tabs, 44 px, the current one navy with a blue underline (VITE_FEATURE_FO_REDESIGN).
+                      cn(
+                        'flex h-11 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm',
+                        active ? 'font-semibold text-[var(--fo-navy)] shadow-[inset_0_-2px_0_var(--fo-blue)]' : 'font-medium text-[var(--fo-muted)]',
+                      )
+                    : cn(
+                        'focus-ring tap-reach flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-all duration-200 active:scale-[0.97]',
+                        active
+                          ? 'border-transparent bg-[image:var(--gradient-primary)] text-on-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_12px_-4px_rgba(37,99,235,0.5)]'
+                          : 'border-border-soft bg-surface-1 text-ink-muted shadow-card-sm hover:text-ink',
+                      )
+                }
               >
-                <Icon size={15} strokeWidth={active ? 2.2 : 1.9} aria-hidden="true" style={active ? undefined : { color: TONE_HEX[hue] }} />
+                {V2 ? null : <Icon size={15} strokeWidth={active ? 2.2 : 1.9} aria-hidden="true" style={active ? undefined : { color: TONE_HEX[hue] }} />}
                 {label}
                 {badge ? (
                   <>
                     {active ? (
-                      <span className={cn('inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-2xs font-bold tabular-nums', V2 ? 'bg-black/25' : 'bg-white/25')}>{badge.count}</span>
+                      <span className={cn('inline-flex h-5 min-w-5 items-center justify-center px-1.5 text-2xs font-bold tabular-nums', V2 ? 'rounded-md bg-[var(--fo-well)] text-[var(--fo-ink)]' : 'rounded-full bg-white/25')}>{badge.count}</span>
                     ) : (
                       <NavCount badge={badge} />
                     )}

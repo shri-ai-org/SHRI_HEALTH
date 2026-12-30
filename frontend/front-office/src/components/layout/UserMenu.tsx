@@ -5,6 +5,10 @@ import { useDismiss } from '../../hooks/useDismiss'
 import { useCurrentUser } from '../../../shri-health/user'
 import { useSession } from '../../../../src/api/session'
 import { AiSettingsSwitch } from '../../../shri-health/AiSettingsSwitch'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+import { cn } from '../../utils/cn'
+
+const V2 = foRedesignOn()
 
 /** Who is signed in at this desk (DESIGN_SYSTEM §8.6 identity), and **Sign out**: it ends our
  *  session and the Keycloak session, then goes straight to the sign-in form, so the next person
@@ -31,7 +35,8 @@ export function UserMenu() {
         className="focus-ring flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-1 transition-colors hover:bg-surface-2"
       >
         <Avatar name={user.name} initials={user.initials} size="sm" />
-        <span className="hidden min-w-0 max-w-[160px] text-left 2xl:block">
+        {/* The redesign shows the name and role from 1280 px (VITE_FEATURE_FO_REDESIGN). */}
+        <span className={cn('hidden min-w-0 max-w-[160px] text-left', V2 ? 'xl:block' : '2xl:block')}>
           <span className="block truncate text-sm font-medium leading-tight text-ink">{user.name}</span>
           <span className="block truncate text-xs leading-tight text-ink-subtle">{user.role}</span>
         </span>

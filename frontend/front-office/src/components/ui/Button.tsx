@@ -2,8 +2,24 @@ import { forwardRef } from 'react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { cn } from '../../utils/cn'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline' | 'success'
+/**
+ * The redesign's buttons (VITE_FEATURE_FO_REDESIGN): refined pills; primary solid blue (one per area),
+ * secondary and outline white with a 3:1 outline, ghost as text-only blue (tertiary); no glow.
+ */
+const V2_VARIANTS: Record<ButtonVariant, string> | null = foRedesignOn()
+  ? {
+      primary: 'rounded-full! bg-[var(--fo-blue)] text-white border-transparent hover:bg-[var(--fo-blue-hover)]',
+      secondary: 'rounded-full! bg-[var(--fo-white)] text-[var(--fo-ink)] border-[var(--fo-outline)] hover:bg-[var(--fo-well)]',
+      ghost: 'rounded-full! bg-transparent text-[var(--fo-link)] border-transparent hover:bg-[var(--fo-well)]',
+      danger: 'rounded-full! bg-[var(--fo-critical-fg)] text-white border-transparent hover:bg-[color-mix(in_oklab,var(--fo-critical-fg)_85%,black)]',
+      outline: 'rounded-full! bg-[var(--fo-white)] text-[var(--fo-ink)] border-[var(--fo-outline)] hover:bg-[var(--fo-well)]',
+      success: 'rounded-full! bg-[var(--fo-done-fg)] text-white border-transparent hover:bg-[color-mix(in_oklab,var(--fo-done-fg)_85%,black)]',
+    }
+  : null
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline' | 'success'
 type ButtonSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 
 // DESIGN_SYSTEM §10.1. `danger` fills with the emergency red — keep it for
@@ -58,7 +74,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         'inline-flex select-none items-center justify-center border text-center font-semibold transition-all duration-200 active:scale-[0.97]',
         'focus:outline-none focus-visible:ring-4 focus-visible:ring-primary-600/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
         'disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100',
-        VARIANTS[variant],
+        (V2_VARIANTS ?? VARIANTS)[variant],
         SIZES[size],
         fullWidth && 'w-full',
         className,
