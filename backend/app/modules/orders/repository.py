@@ -10,9 +10,18 @@ impression is `conclusion`; the full text is the linked narrative Observations' 
 example LOINC 18782-3 findings), in order, then the impression. Its illustrative images (#386)
 are the report's presented forms whose file is a clean `imaging` file within the contract's
 512 KiB, at most three, in the order they were written; `images` is left out when it has none.
+
+The letterhead (#954, #957): `facility` is the performer organization's name with its address and
+phone, left out when neither is on file or valid for the contract (a U.S. address with every part;
+an E.164 phone, or a U.S. number in another layout made E.164); `orderingProvider` is the
+clinician on the order the report answers (diagnostic_report_based_on, the order's requester), as
+"Given Family, Suffix". These are staff
+and organization details, never patient data. `accessionNumber` and `signedBy` wait for the
+migration that stores them (Anand on #85, 30 Dec) and are left out until then.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 from uuid import UUID
@@ -30,7 +39,18 @@ SELECT r.id, r.subject_patient_id, r.encounter_id, r.status, r.code_system, r.co
        r.code_display, r.code_text, r.effective_date_time, r.issued, r.conclusion,
        (SELECT o.name FROM clinical.diagnostic_report_performer p
           JOIN clinical.organization o ON o.id = p.organization_id
-         WHERE p.diagnostic_report_id = r.id ORDER BY p.id LIMIT 1) AS performer
+         WHERE p.diagnostic_report_id = r.id ORDER BY p.id LIMIT 1) AS performer,
+       (SELECT p.organization_id FROM clinical.diagnostic_report_performer p
+          JOIN clinical.organization o ON o.id = p.organization_id
+         WHERE p.diagnostic_report_id = r.id ORDER BY p.id LIMIT 1) AS performer_id,
+       (SELECT nullif(concat_ws(', ', nullif(concat_ws(' ', array_to_string(n.given, ' '),
+                                                       n.family), ''),
+                                nullif(array_to_string(n.suffix, ', '), '')), '')
+          FROM clinical.diagnostic_report_based_on b
+          JOIN clinical.service_request s ON s.id = b.service_request_id
+          JOIN clinical.human_name n ON n.practitioner_id = s.requester_practitioner_id
+         WHERE b.diagnostic_report_id = r.id
+         ORDER BY b.id, (n.use = 'official') DESC, n.created_at, n.id LIMIT 1) AS ordering_provider
 FROM clinical.diagnostic_report r
 WHERE r.subject_patient_id = :patient AND r.status IN ('final', 'amended', 'corrected', 'appended')
   AND EXISTS (SELECT 1 FROM clinical.diagnostic_report_category c
@@ -55,6 +75,55 @@ ORDER BY l.diagnostic_report_id, l.sequence, o.id
 """)
 
 INTERPRETATIONS = {"H", "L", "N", "A", "HH", "LL"}
+
+_FACILITIES = text("""
+SELECT o.id, o.name, a.line, a.city, a.state, a.postal_code, a.country, t.value AS phone
+FROM clinical.organization o
+LEFT JOIN LATERAL (SELECT x.line, x.city, x.state, x.postal_code, x.country
+                     FROM clinical.address x WHERE x.organization_id = o.id
+                    ORDER BY (x.use = 'work') DESC NULLS LAST, x.created_at, x.id LIMIT 1) a ON true
+LEFT JOIN LATERAL (SELECT x.value FROM clinical.contact_point x
+                    WHERE x.organization_id = o.id AND x.system = 'phone'
+                      AND (x.period_end IS NULL OR x.period_end > now())
+                    ORDER BY x.rank NULLS LAST, x.created_at, x.id LIMIT 1) t ON true
+WHERE o.id = ANY(:organizations)
+""")
+_STATE = re.compile(r"^[A-Z]{2}$")
+_ZIP = re.compile(r"^\d{5}(-\d{4})?$")
+_PHONE = re.compile(r"^\+[1-9]\d{6,14}$")
+
+
+def _address(row: Mapping[str, Any]) -> schemas.ReportAddress | None:
+    """The contract's U.S. address, or None when a part is missing or doesn't fit it."""
+    lines = [line for line in (row["line"] or []) if line][:3]
+    if (not lines or any(len(line) > 100 for line in lines) or not row["city"]
+            or len(row["city"]) > 60 or not _STATE.fullmatch(row["state"] or "")
+            or not _ZIP.fullmatch(row["postal_code"] or "") or (row["country"] or "US") != "US"):
+        return None
+    return schemas.ReportAddress(lines=lines, city=row["city"], state=row["state"],
+                                 postal_code=row["postal_code"], country="US")
+
+
+def _phone(value: str | None) -> str | None:
+    """E.164 for the contract: as stored when it already is, a U.S. number written with spaces,
+    dots, dashes or brackets made +1…, anything else left out."""
+    if not value:
+        return None
+    if _PHONE.fullmatch(value):
+        return value
+    digits = re.sub(r"[ ().-]", "", value)
+    if digits.isdigit() and len(digits) == 10:
+        digits = "1" + digits
+    return f"+{digits}" if digits.isdigit() and len(digits) == 11 and digits[0] == "1" else None
+
+
+def _facility(row: Mapping[str, Any]) -> schemas.ReportFacility | None:
+    """The letterhead, or None when only the name is known (the contract leaves it out)."""
+    address = _address(row)
+    phone = _phone(row["phone"])
+    if address is None and phone is None:
+        return None
+    return schemas.ReportFacility(name=row["name"][:200], address=address, phone=phone)
 
 
 def _code(row: Mapping[str, Any]) -> CodeableConcept:
@@ -100,9 +169,19 @@ class SqlResultsRepository:
                 observations.setdefault(row["diagnostic_report_id"], []).append(dict(row))
         return reports, observations
 
+    async def _facilities(self, db: AsyncSession, reports: Sequence[Mapping[str, Any]]
+                          ) -> dict[UUID, schemas.ReportFacility]:
+        ids = list({r["performer_id"] for r in reports if r["performer_id"]})
+        if not ids:
+            return {}
+        rows = (await db.execute(_FACILITIES, {"organizations": ids})).mappings().all()
+        return {row["id"]: found for row in rows
+                if (found := _facility(dict(row))) is not None}
+
     async def lab_results(self, db: AsyncSession, patient_id: UUID, *, limit: int,
                           offset: int) -> list[schemas.LabResult]:
         reports, observations = await self._reports(db, patient_id, "LAB", limit, offset)
+        facilities = await self._facilities(db, reports)
         out = []
         for r in reports:
             items = []
@@ -121,12 +200,15 @@ class SqlResultsRepository:
                 id=r["id"], patient_id=r["subject_patient_id"], encounter_id=r["encounter_id"],
                 code=_code(r), status=r["status"], collected_at=r["effective_date_time"],
                 issued_at=r["issued"], performer=r["performer"], conclusion=r["conclusion"],
+                facility=facilities.get(r["performer_id"]),
+                ordering_provider=(r["ordering_provider"] or "")[:200] or None,
                 observations=items))
         return out
 
     async def imaging_reports(self, db: AsyncSession, patient_id: UUID, *, limit: int,
                               offset: int) -> list[schemas.ImagingReport]:
         reports, observations = await self._reports(db, patient_id, "RAD", limit, offset)
+        facilities = await self._facilities(db, reports)
         images: dict[UUID, list[schemas.ImagingReportImage]] = {}
         if reports:
             for row in (await db.execute(_IMAGES, {"reports": [r["id"] for r in reports]})
@@ -145,5 +227,7 @@ class SqlResultsRepository:
                 id=r["id"], patient_id=r["subject_patient_id"], encounter_id=r["encounter_id"],
                 code=_code(r), status=r["status"], studied_at=r["effective_date_time"],
                 issued_at=r["issued"], performer=r["performer"], impression=r["conclusion"],
+                facility=facilities.get(r["performer_id"]),
+                ordering_provider=(r["ordering_provider"] or "")[:200] or None,
                 text="\n\n".join(parts) or None, images=images.get(r["id"], [])[:3] or None))
         return out
