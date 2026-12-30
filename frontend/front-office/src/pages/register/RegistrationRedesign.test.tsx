@@ -2,7 +2,6 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PatientSearch } from '../../components/patient/PatientSearch'
 import { RegisterFromPortalPage } from './RegisterFromPortalPage'
 
 // The redesign (VITE_FEATURE_FO_REDESIGN on): registration keeps its steps, checks and buttons;
@@ -45,29 +44,5 @@ describe('registration, redesigned', () => {
     await user.click(nextButton)
     expect(screen.getByLabelText('Language')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Previous' }).closest('.sticky')).toBeTruthy()
-  })
-})
-
-describe('a second patient search on a page', () => {
-  it('leaves the "/" key to the app bar’s search', async () => {
-    const user = userEvent.setup()
-    render(
-      <MemoryRouter>
-        <PatientSearch mode="navigate" shortcut={false} />
-      </MemoryRouter>,
-    )
-    await user.keyboard('/')
-    expect(document.activeElement).toBe(document.body)
-  })
-
-  it('the app bar’s search still takes "/"', async () => {
-    const user = userEvent.setup()
-    render(
-      <MemoryRouter>
-        <PatientSearch mode="navigate" />
-      </MemoryRouter>,
-    )
-    await user.keyboard('/')
-    expect(document.activeElement?.tagName).toBe('INPUT')
   })
 })

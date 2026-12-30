@@ -1,5 +1,6 @@
+import type { ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { AlertCircle, HandCoins, ReceiptText } from 'lucide-react'
+import { AlertCircle, HandCoins, ReceiptText, Wallet } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Card } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
@@ -14,6 +15,11 @@ import { CurrencyIcon, formatMoney, isBillDue } from '../utils/billing'
 import { printBill } from '../utils/printBill'
 import { REAL_API } from '../../shri-health/client'
 import { WorkInProgress } from '../../../src/design-system'
+import { foRedesignOn } from '../../shri-health/foRedesign'
+import { Card as FoCard, CardTitle, SegmentedFilter, StatStrip } from '../components/v2'
+
+/** The redesign (VITE_FEATURE_FO_REDESIGN, off by default). */
+const V2 = foRedesignOn()
 
 const FILTERS: BillFilter[] = ['due', 'failed', 'collected-today', 'all']
 
@@ -43,10 +49,10 @@ function BillingWorkInProgress() {
         illustration={<PaymentIllustration className="h-8 w-8" />}
         illustrationTone="stable"
       />
-      <div className="mt-4 sm:mt-5">
-        <Card accentTone="stable">
+      <div className={V2 ? 'mt-6' : 'mt-4 sm:mt-5'}>
+        <Frame accentTone="stable">
           <WorkInProgress description="Billing will show charges, payments and balances for each visit." />
-        </Card>
+        </Frame>
       </div>
     </div>
   )
@@ -91,10 +97,41 @@ function BillingCounterPage() {
         illustrationTone="stable"
       />
 
-      <div className="flex flex-col gap-4 sm:gap-5 mt-4 sm:mt-5">
-        <StatFilter label="Show payments" items={items} selected={filter} onSelect={selectFilter} />
+      <div className={V2 ? 'mt-4 flex flex-col gap-4 sm:mt-6 sm:gap-6' : 'flex flex-col gap-4 sm:gap-5 mt-4 sm:mt-5'}>
+        {/* The redesign: the two amounts in a card (each still filters), then the table card with
+            the four filters as segments in its header. */}
+        {V2 ? (
+          <>
+            <FoCard flush aria-label="Payments today" className="px-5 py-2 sm:px-6">
+              <StatStrip
+                label="Payments today"
+                stats={[
+                  { label: 'Payment pending', value: formatMoney(overview.dueAmount), family: 'warn', onSelect: () => selectFilter('due'), selected: filter === 'due' },
+                  { label: 'Payment received today', value: formatMoney(overview.collectedToday), family: 'done', onSelect: () => selectFilter('collected-today'), selected: filter === 'collected-today' },
+                ]}
+              />
+            </FoCard>
+          </>
+        ) : (
+          <StatFilter label="Show payments" items={items} selected={filter} onSelect={selectFilter} />
+        )}
 
-        <Card accentTone="stable">
+        <Frame accentTone="stable" header={V2 ? (
+          <div className="flex flex-col gap-3">
+          <CardTitle label="Payments" count={overview.allCount} icon={Wallet} family="done" />
+          <SegmentedFilter
+              label="Show payments"
+              value={filter}
+              onChange={selectFilter}
+              segments={[
+                { key: 'due', label: 'Payment pending' },
+                { key: 'failed', label: 'Payment failed', count: overview.failedCount },
+                { key: 'collected-today', label: 'Received today' },
+                { key: 'all', label: 'All payments', count: overview.allCount },
+              ]}
+            />
+          </div>
+        ) : null}>
           <PaymentsTable
             payments={bills}
             showBalance
@@ -112,8 +149,20 @@ function BillingCounterPage() {
               </>
             )}
           />
-        </Card>
+        </Frame>
       </div>
     </div>
+  )
+}
+
+/** The table's frame: main's card, or (redesign) a card with the filter in its header. */
+function Frame({ header, children }: { accentTone: 'stable'; header?: ReactNode; children: ReactNode }) {
+  return V2 ? (
+    <FoCard flush aria-label="Payments" className="overflow-hidden">
+      {header ? <div className="border-b border-[var(--fo-hairline)] px-5 py-4 sm:px-6">{header}</div> : null}
+      {children}
+    </FoCard>
+  ) : (
+    <Card accentTone="stable">{children}</Card>
   )
 }

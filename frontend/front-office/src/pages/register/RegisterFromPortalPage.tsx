@@ -6,7 +6,7 @@
 import { useEffect, useState, useId } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Pencil, Plus, UserPlus } from 'lucide-react'
+import { Pencil, Plus, UserPlus, ClipboardList } from 'lucide-react'
 import { PageHeader } from '../../components/layout/PageHeader'
 import { Card, CardBody, CardHeader } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
@@ -60,6 +60,7 @@ import { useOptionalSession } from '../../../../src/api/session'
 import type { Patient } from '../../types/patient'
 import { foRedesignOn } from '../../../shri-health/foRedesign'
 import { cn } from '../../utils/cn'
+import { Card as FoCard, CardTitle } from '../../components/v2'
 
 /** The redesign (VITE_FEATURE_FO_REDESIGN, off by default). */
 const V2 = foRedesignOn()
@@ -755,21 +756,15 @@ export function RegisterFromPortalPage() {
 
 function Section({ title, icon, action, children }: { title: string; icon?: typeof UserPlus; action?: ReactNode; children: ReactNode }) {
   const headingId = useId()
-  // The redesign: a grouped form, the section's label on the left and its fields on the right,
-  // groups divided by a rule instead of each in its own card (VITE_FEATURE_FO_REDESIGN).
+  // The redesign: one card per group, its title row inside (VITE_FEATURE_FO_REDESIGN).
   if (V2) {
-    const Icon = icon
     return (
-      <section aria-labelledby={headingId} className="grid min-w-0 grid-cols-1 gap-3 border-t border-border-soft pt-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
-        <div className="flex items-start justify-between gap-3 lg:flex-col lg:justify-start">
-          <h2 id={headingId} className="flex items-center gap-2 text-base font-semibold text-ink">
-            {Icon ? <Icon className="h-4 w-4 shrink-0 text-primary-text" strokeWidth={1.75} aria-hidden="true" /> : null}
-            {title}
-          </h2>
+      <FoCard aria-labelledby={headingId} className="flex flex-col gap-4">
+        <CardTitle id={headingId} label={title} icon={icon ?? ClipboardList} family="waiting">
           {action}
-        </div>
-        <div className="min-w-0 rounded-xl border border-border-soft bg-surface-1 p-4 shadow-[var(--fo-shadow)] sm:p-5">{children}</div>
-      </section>
+        </CardTitle>
+        <div className="min-w-0">{children}</div>
+      </FoCard>
     )
   }
   return (
