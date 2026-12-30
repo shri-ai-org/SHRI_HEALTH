@@ -213,7 +213,7 @@ function Consultation({ encounterId }: { encounterId: string }) {
                   toast({
                     tone: 'info',
                     title: done.length === 0 ? 'The AI drafted nothing to review' : `${done.length === 4 ? 'Four' : done.length} ${done.length === 1 ? 'section' : 'sections'} drafted by AI`,
-                    detail: 'Each AI-generated section needs Accept, Edit or Reject before Sign will enable. Nothing is signed for you.',
+                    detail: 'Each drafted section needs Accept, Edit or Reject before Sign will enable. Nothing is signed for you.',
                   }),
                 )
                 .catch((error: unknown) => {

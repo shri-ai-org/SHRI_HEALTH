@@ -126,6 +126,7 @@ function toPatient(p: ApiPatient, coverages: Coverage[], allergies: Allergy[]): 
     id: p.id,
     name: [...(p.name.given ?? []), p.name.family].join(' '),
     age: p.birthDate ? ageOn(p.birthDate, new Date()) : 0,
+    birthDate: p.birthDate,
     sex: p.gender === 'male' ? 'M' : p.gender === 'female' ? 'F' : 'O',
     // The banner's record number: the practice's MRN (D41).
     uhid: p.mrn,

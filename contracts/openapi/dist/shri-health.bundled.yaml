@@ -16067,9 +16067,31 @@ paths:
                         status: final
                         studiedAt: '2026-09-15T17:20:00Z'
                         issuedAt: '2026-09-15T19:05:00Z'
-                        performer: Example Radiology Group (synthetic)
+                        performer: Lakeside Radiology Group
+                        facility:
+                          name: Lakeside Radiology Group
+                          address:
+                            lines:
+                              - 400 Alder Street
+                            city: San Jose
+                            state: CA
+                            postalCode: '95112'
+                            country: US
+                          phone: '+14085550142'
+                        accessionNumber: LR-26-004182
+                        orderingProvider: Rachel Bennett, MD
+                        signedBy: Alan Whitcombe, MD
                         impression: No acute cardiopulmonary abnormality.
-                        text: 'Technique: PA and lateral views of the chest. Findings: The lungs are clear. The heart is normal in size. Impression: No acute cardiopulmonary abnormality.'
+                        text: |-
+                          Indication: Cough for two weeks.
+
+                          Technique: PA and lateral views of the chest.
+
+                          Comparison: None.
+
+                          Findings: The lungs are clear. The heart is normal in size.
+
+                          Impression: No acute cardiopulmonary abnormality.
         '400':
           $ref: '#/components/responses/BadRequest'
           description: 400. `invalid-cursor` (the cursor is expired or tampered with).
@@ -45805,6 +45827,26 @@ components:
         - corrected
         - appended
       x-phi: clinical
+    ReportFacility:
+      description: The facility a report is from, for the report's heading.
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          description: The facility's name.
+          x-phi: none
+        address:
+          $ref: '#/components/schemas/Address'
+          description: The facility's address.
+          x-phi: none
+        phone:
+          $ref: '#/components/schemas/PhoneNumber'
+          description: The facility's phone number.
+          x-phi: none
     ObservationStatus:
       description: The analyte's status (FHIR Observation.status). Only final, amended and corrected analytes are shown.
       type: string
@@ -45920,6 +45962,20 @@ components:
           maxLength: 200
           description: The lab that performed it.
           x-phi: none
+        facility:
+          $ref: '#/components/schemas/ReportFacility'
+          description: The lab the report is from, as its letterhead shows it. Absent when only the lab's name is known.
+          x-phi: none
+        accessionNumber:
+          type: string
+          maxLength: 60
+          description: The specimen's accession number at the lab.
+          x-phi: identifier
+        orderingProvider:
+          type: string
+          maxLength: 200
+          description: The clinician who ordered the test, as the report names them.
+          x-phi: none
         conclusion:
           type: string
           maxLength: 4000
@@ -46032,6 +46088,25 @@ components:
           maxLength: 200
           description: The radiology group that read it.
           x-phi: none
+        facility:
+          $ref: '#/components/schemas/ReportFacility'
+          description: The facility the report is from, as its letterhead shows it. Absent when only the group's name is known.
+          x-phi: none
+        accessionNumber:
+          type: string
+          maxLength: 60
+          description: The study's accession number.
+          x-phi: identifier
+        orderingProvider:
+          type: string
+          maxLength: 200
+          description: The clinician who ordered the study, as the report names them.
+          x-phi: none
+        signedBy:
+          type: string
+          maxLength: 200
+          description: The radiologist who signed the report electronically. `issuedAt` is when.
+          x-phi: none
         impression:
           type: string
           maxLength: 4000
@@ -46040,7 +46115,7 @@ components:
         text:
           type: string
           maxLength: 20000
-          description: The full report as plain text (technique, findings, impression).
+          description: 'The full report as plain text. Each part starts on a new line with its heading and a colon: `Indication`, `Technique`, `Comparison`, `Findings`, `Critical result` (who was told, and when) and `Impression`, numbered when it has several points. A part the report doesn''t have is left out.'
           x-phi: clinical
         images:
           type: array

@@ -68,7 +68,7 @@ test('the AI visit summary and ICD-10 chips: asked for, labelled, nothing applie
   test.skip(await failed.isVisible(), 'The AI service could not prepare a summary on this stack')
 
   await expect(page.getByRole('region', { name: 'AI visit summary' })).toBeVisible()
-  await expect(page.getByText(/^AI-generated · /).first()).toBeVisible()
+  await expect(page.getByText('Research use only, not for diagnosis.').first()).toBeVisible()
   // Nothing is in the note until the doctor accepts: then the summary is at the top of the first section.
   const subjective = page.getByRole('textbox', { name: /Subjective/ })
   const before = await subjective.inputValue()

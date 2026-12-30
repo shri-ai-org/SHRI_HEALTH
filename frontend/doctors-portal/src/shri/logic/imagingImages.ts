@@ -1,4 +1,4 @@
-// SHRI_HEALTH: the illustrative images on an imaging report (#386, #393), for the record's Imaging
+// SHRI_HEALTH: the images on an imaging report (#386, #393), for the record's Imaging
 // reports tab ("View image") and the study viewer (S-15-04, src/shri/imaging/viewer/ApiImageStudy.tsx).
 // Each image is read the D105 way: createDownloadUrl gives a one-time link (about a minute) to our
 // own API's /files/{fileId}/content, and the viewer shows the image from that link, as the front
@@ -10,8 +10,10 @@ import type { ImagingReportImage } from '../../../../src/api/generated/model'
 
 import type { SeriesView } from './series'
 
-/** The label every image carries on screen (#386): illustrative, never diagnostic. */
-export const ILLUSTRATIVE = 'Illustrative image'
+/** What the picture shows, without the credit the stored caption ends with: credits are on the Credits page (Vimal, 30 Dec). */
+export function pictureCaption(image: Pick<ImagingReportImage, 'caption'>): string | undefined {
+  return image.caption?.replace(/\s*Image: .*$/s, '').trim() || undefined
+}
 
 /** A report row offers "View image" only when it has images; a text-only report keeps no button. */
 export function canView(report: { images: readonly unknown[] }): boolean {
@@ -42,19 +44,18 @@ export function loadImages(images: ImagingReportImage[]): Promise<LoadedImage[]>
 }
 
 /** The report's images as one series for the existing Workstation: one frame per image. */
-export function illustrativeSeries(reportId: string, studyName: string, loaded: LoadedImage[]): SeriesView {
+export function reportSeries(reportId: string, studyName: string, loaded: LoadedImage[]): SeriesView {
   const at = (n: number) => loaded[Math.min(Math.max(n, 1), loaded.length) - 1]
   return {
-    key: `illustrative:${reportId}`,
+    key: `report:${reportId}`,
     kind: loaded.length > 1 ? 'stack' : 'single',
     frames: loaded.length,
     path: (n) => at(n).src,
-    label: (n) => `${studyName}, ${ILLUSTRATIVE.toLowerCase()} ${n} of ${loaded.length}`,
-    alt: (n) => `${ILLUSTRATIVE}: ${at(n).image.caption}`,
+    label: (n) => `${studyName}, picture ${n} of ${loaded.length}`,
+    alt: (n) => pictureCaption(at(n).image) ?? studyName,
     topLeft: [studyName],
-    topRight: [ILLUSTRATIVE],
-    credit: `${ILLUSTRATIVE}, not for diagnosis`,
-    frameNote: (n) => at(n).image.caption,
+    topRight: [],
+    frameNote: (n) => pictureCaption(at(n).image),
     frameWord: 'image',
   }
 }

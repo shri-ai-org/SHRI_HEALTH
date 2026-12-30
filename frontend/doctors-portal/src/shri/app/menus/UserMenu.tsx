@@ -1,4 +1,4 @@
-import { Check, LogOut, Moon, Sun } from 'lucide-react'
+import { Check, Info, LogOut, Moon, Sun } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -107,6 +107,15 @@ export function UserMenu() {
       </div>
       {REAL_API ? (
         <div className="mt-[4px] border-t border-sh-line pt-[6px]">
+          <MenuRow
+            onClick={() => {
+              setMenu(null)
+              navigate('/credits')
+            }}
+          >
+            <Icon icon={Info} size={16} />
+            <span className="text-[14px] font-medium">Credits</span>
+          </MenuRow>
           <MenuRow
             disabled={leaving}
             onClick={() => {
