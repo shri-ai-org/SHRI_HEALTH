@@ -1642,7 +1642,7 @@ Composite foreign keys: `fk_idempotency_record_patient_id_tenant`
 
 ## `admin.imaging_analysis`
 
-Admin (normalized). A stroke CT analysis of one imaging study (D133, #647 W7): research use only, never written to the chart. Queued by the API, run in the separate imaging container, which records the result: the model's provenance, its runtime, the volumes for its kind and the overlay's DICOM series, or why it failed. ``precomputed`` marks a demo result computed ahead of time. The clinician acknowledges the research-use notice once, on a result.
+Admin (normalized). An imaging analysis of one study (D133 head CT, D137 brain MRI, D144 chest CT): research use only, never written to the chart. Queued by the API, run in the separate imaging container, which records the result: the model's provenance, its runtime, the findings for its kind and the overlay's DICOM series, or why it failed. ``precomputed`` marks a demo result computed ahead of time; a ``lung`` analysis is always one (D144: no live run). The clinician acknowledges the research-use notice once, on a result.
 
 Release: **P1**.
 
@@ -1667,6 +1667,9 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `bleed_volume_ml` | numeric(7, 2) | yes |  |  | — |
 | `core_volume_ml` | numeric(7, 2) | yes |  |  | — |
 | `at_risk_volume_ml` | numeric(7, 2) | yes |  |  | — |
+| `lesion_volume_ml` | numeric(7, 2) | yes |  |  | — |
+| `nodule_count` | integer | yes |  |  | — |
+| `nodules` | jsonb | yes |  |  | — |
 | `overlay_series_uid` | varchar(64) | yes |  |  | — |
 | `failure_reason` | varchar(200) | yes |  |  | — |
 | `acknowledged_at` | datetime | yes |  |  | — |
@@ -1678,13 +1681,13 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `created_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 | `updated_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 
-Checks: `ck_imaging_analysis_acknowledged_result_only`, `ck_imaging_analysis_acknowledged_with_who`, `ck_imaging_analysis_completed_when_final`, `ck_imaging_analysis_failed_has_reason`, `ck_imaging_analysis_failure_reason_given`, `ck_imaging_analysis_findings_by_kind`, `ck_imaging_analysis_kind_codes`, `ck_imaging_analysis_runtime`, `ck_imaging_analysis_status_codes`, `ck_imaging_analysis_succeeded_has_model`, `ck_imaging_analysis_volumes`
+Checks: `ck_imaging_analysis_acknowledged_result_only`, `ck_imaging_analysis_acknowledged_with_who`, `ck_imaging_analysis_completed_when_final`, `ck_imaging_analysis_failed_has_reason`, `ck_imaging_analysis_failure_reason_given`, `ck_imaging_analysis_findings_by_kind`, `ck_imaging_analysis_kind_codes`, `ck_imaging_analysis_lesion_volume`, `ck_imaging_analysis_lung_precomputed`, `ck_imaging_analysis_nodule_count`, `ck_imaging_analysis_nodules_valid`, `ck_imaging_analysis_runtime`, `ck_imaging_analysis_status_codes`, `ck_imaging_analysis_succeeded_has_model`, `ck_imaging_analysis_volumes`
 
 Composite foreign keys: `fk_imaging_analysis_imaging_study_id_same_patient`, `fk_imaging_analysis_imaging_study_id_tenant`, `fk_imaging_analysis_patient_id_tenant`
 
 ## `admin.imaging_analysis_precomputed`
 
-Admin (normalized). A stroke CT result computed ahead of time for one study and kind (D133: a case over 10 minutes on the demo host), loaded by the seed. Pressing "Run" then makes an ordinary `imaging_analysis` from it, marked `precomputed`. Read-only for the API.
+Admin (normalized). An imaging result computed ahead of time for one study and kind (D133: a case over 10 minutes on the demo host; every lung result, D144), loaded by the seed. Pressing "Run" then makes an ordinary `imaging_analysis` from it, marked `precomputed`. Read-only for the API.
 
 Release: **P1**.
 
@@ -1704,6 +1707,9 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `bleed_volume_ml` | numeric(7, 2) | yes |  |  | — |
 | `core_volume_ml` | numeric(7, 2) | yes |  |  | — |
 | `at_risk_volume_ml` | numeric(7, 2) | yes |  |  | — |
+| `lesion_volume_ml` | numeric(7, 2) | yes |  |  | — |
+| `nodule_count` | integer | yes |  |  | — |
+| `nodules` | jsonb | yes |  |  | — |
 | `overlay_series_uid` | varchar(64) | yes |  |  | — |
 | `id` | uuid | no |  |  | — |
 | `tenant_id` | uuid | no |  | admin.tenant.id, clinical.imaging_study.tenant_id, clinical.patient.tenant_id | — |
@@ -1712,7 +1718,7 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `created_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 | `updated_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 
-Checks: `ck_imaging_analysis_precomputed_findings_by_kind`, `ck_imaging_analysis_precomputed_kind_codes`, `ck_imaging_analysis_precomputed_runtime`, `ck_imaging_analysis_precomputed_volumes`
+Checks: `ck_imaging_analysis_precomputed_findings_by_kind`, `ck_imaging_analysis_precomputed_kind_codes`, `ck_imaging_analysis_precomputed_lesion_volume`, `ck_imaging_analysis_precomputed_nodule_count`, `ck_imaging_analysis_precomputed_nodules_valid`, `ck_imaging_analysis_precomputed_runtime`, `ck_imaging_analysis_precomputed_volumes`
 
 Unique: `uq_imaging_analysis_precomputed_tenant_id_imaging_study_id_kind`
 

@@ -776,6 +776,20 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
   kind (D133), loaded by the seed and read-only for shri_app; "Run" makes an ordinary analysis
   from it, marked `precomputed`. `imaging-analysis` is an AI feature (its switch, per
   role, D125).
+  **Brain MRI lesions and lung nodules (D137, D144, Vimal's #917, migration 0059, provisional
+  number):** both tables also take kind `ischemic` (DeepISLES) and `lung` (TotalSegmentator
+  `lung_nodules`). The contract's `lesionVolumeMl` is `lesion_volume_ml` (ischemic, 0 to 5000),
+  `noduleCount` is `nodule_count` (lung, 0 to 200, every nodule outlined) and `nodules` is
+  `nodules` (lung, JSONB): the contract's `LungNodule` array as stored, at most 20, largest first
+  and numbered by place (`number` 1 is the largest, 1 to 20), each exactly `number` (a whole
+  number), `diameterMm` (0 to 500) and `volumeMl` (0 to 5000); never longer than the count, and
+  `[]` at 0. `public.shri_lung_nodules_valid(nodules, nodule_count)` (IMMUTABLE, pinned,
+  EXECUTE for shri_app and the owner only) checks the shape in `ck_*_nodules_valid`.
+  `ck_*_findings_by_kind`: each kind has its own findings and none of the others' (on
+  `imaging_analysis`, only once succeeded). A `lung` analysis is always `precomputed`
+  (`ck_imaging_analysis_lung_precomputed`, D144: no live run). shri_app's UPDATE also covers the
+  three new columns, the guard keeps them once finished, and the precomputed table stays
+  read-only. The downgrade refuses while any result of the new kinds exists.
 - **Video visits (D134, #635 W1, migration 0048):** `admin.video_visit`, one per telehealth
   appointment (unique), with its visit (`encounter_id`) and patient by same-patient keys, the
   Jitsi `room_name` (random: exactly 32 lowercase hex characters, a CHECK, so it can never hold
