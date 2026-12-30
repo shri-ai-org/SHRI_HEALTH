@@ -162,7 +162,7 @@ describe('home and menus', () => {
     expect(within(menu).getAllByRole('link').map((l) => l.textContent)).toEqual(['Health Issues', 'Health Trends', 'Allergies', 'Patient Documents', 'Reports', 'Document Template'])
   })
 
-  it.each(['/billing', '/video-consult', '/immunizations', '/credits'])('has no page at %s while it is switched off', async (path) => {
+  it.each(['/billing', '/video-consult', '/immunizations'])('has no page at %s while it is switched off', async (path) => {
     setup(`/portal${path}`)
     expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
   })
@@ -173,8 +173,8 @@ describe('home and menus', () => {
     await user.click(screen.getByRole('button', { name: /account menu/ }))
     const account = document.getElementById('account-menu')
     if (!account) throw new Error('no account menu')
-    // Credits stays hidden while its switch is off; Source code is always offered (Vimal's list, 30 Dec).
-    expect(within(account).getAllByRole('link').map((l) => l.textContent)).toEqual(['Demographics', 'E-Signature', 'Password and security', 'Source code'])
+    // Credits and Source code are always offered (Vimal, 30 Dec, #85 8220534068).
+    expect(within(account).getAllByRole('link').map((l) => l.textContent)).toEqual(['Demographics', 'E-Signature', 'Password and security', 'Credits', 'Source code'])
     expect(within(account).getByRole('link', { name: 'Source code' })).toHaveAttribute('href', '/source.tar.gz')
     // Password, multi-factor and recovery are the patient realm's own pages (D85).
     expect(within(account).getByRole('link', { name: 'Password and security' })).toHaveAttribute('href', '/kc/realms/shri-patients/account')

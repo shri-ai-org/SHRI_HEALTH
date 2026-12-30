@@ -40,8 +40,8 @@ export const PORTAL_FEATURES = {
   video: import.meta.env.VITE_FEATURE_PATIENT_VIDEO === 'on',
   /** Immunizations. */
   immunizations: false,
-  /** The Credits page (Vimal's list, 30 Dec): on in a build with `VITE_FEATURE_CREDITS=on`, off until its notices are agreed. */
-  credits: import.meta.env.VITE_FEATURE_CREDITS === 'on',
+  /** The Credits page (Vimal, 30 Dec, #85 8220534068): always on, so no required notice can disappear. */
+  credits: true,
 }
 
 export type PortalFeature = keyof typeof PORTAL_FEATURES
@@ -93,7 +93,7 @@ const under = (path: string, prefix: string) => path === prefix || path.startsWi
  * from the menu, the home cards and the routes (a hidden address shows "Page not found"). The video
  * visit page belongs to Appointments, so it stays in the cut; its own switch
  * (VITE_FEATURE_PATIENT_VIDEO) still decides whether it shows. Credits holds the required notices,
- * so it stays too; its own switch (VITE_FEATURE_CREDITS) decides whether it shows.
+ * so it stays too, always on.
  */
 export const CUT_PATHS = ['/', '/appointments', '/visit-summaries', '/test-results', '/messages', '/video-visit', '/credits']
 
