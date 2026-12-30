@@ -37,7 +37,6 @@ import { AdminArea } from '../shri-health/admin/AdminArea'
 import { REAL_API } from '../shri-health/client'
 import { useSession } from '../../src/api/session'
 import { indiaServicesOn, inpatientsOn } from '../shri-health/indiaFeatures'
-import { creditsOn } from '../shri-health/credits'
 
 /**
  * Starts the page afresh when its query changes — Register opened from the
@@ -165,7 +164,7 @@ function App() {
             {REAL_API ? <Route path="/admin/*" element={<AdminArea />} /> : null}
             <Route path="/activity-analytics" element={<ActivityAnalyticsPage />} />
             {/* Credits (required notices), from the profile menu: behind VITE_FEATURE_CREDITS, off (Vimal's list, 30 Dec). */}
-            {creditsOn() ? <Route path="/credits" element={<CreditsPage />} /> : null}
+            <Route path="/credits" element={<CreditsPage />} />
             <Route path="/reports" element={<Navigate to="/activity-analytics" replace />} />
             <Route path="/billing/bills" element={<Navigate to="/billing?filter=all" replace />} />
 

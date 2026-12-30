@@ -6,7 +6,7 @@ import { useDismiss } from '../../hooks/useDismiss'
 import { useCurrentUser } from '../../../shri-health/user'
 import { useSession } from '../../../../src/api/session'
 import { AiSettingsSwitch } from '../../../shri-health/AiSettingsSwitch'
-import { creditsOn, SOURCE_CODE_URL } from '../../../shri-health/credits'
+import { SOURCE_CODE_URL } from '../../../../src/lib/credits'
 
 const ITEM = 'focus-ring flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-medium text-ink transition-colors hover:bg-surface-2'
 
@@ -56,19 +56,15 @@ export function UserMenu() {
           <div className="border-t border-border-soft" />
           <AiSettingsSwitch />
           <div className="border-t border-border-soft" />
-          {creditsOn() ? (
-            <>
-              <Link to="/credits" role="menuitem" onClick={close} className={ITEM}>
-                <Info size={16} aria-hidden="true" />
-                Credits
-              </Link>
-              <a href={SOURCE_CODE_URL} role="menuitem" className={ITEM}>
-                <FileCode2 size={16} aria-hidden="true" />
-                Source code
-              </a>
-              <div className="border-t border-border-soft" />
-            </>
-          ) : null}
+          <Link to="/credits" role="menuitem" onClick={close} className={ITEM}>
+            <Info size={16} aria-hidden="true" />
+            Credits
+          </Link>
+          <a href={SOURCE_CODE_URL} role="menuitem" className={ITEM}>
+            <FileCode2 size={16} aria-hidden="true" />
+            Source code
+          </a>
+          <div className="border-t border-border-soft" />
           <button
             type="button"
             role="menuitem"

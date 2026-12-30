@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { axeViolations } from '../../../../src/test/axe'
 import { UserMenu } from './UserMenu'
 import { CreditsPage } from '../../pages/CreditsPage'
-import { creditsOn } from '../../../shri-health/credits'
 
 vi.mock('../../../shri-health/user', () => ({ useCurrentUser: () => ({ name: 'Jordan Reyes', initials: 'JR', role: 'Front desk' }) }))
 vi.mock('../../../../src/api/session', () => ({ useSession: () => ({ signOut: vi.fn() }) }))
@@ -23,20 +22,12 @@ function openMenu() {
 afterEach(() => vi.unstubAllEnvs())
 
 describe('profile menu: Credits and Source code (Vimal, 30 Dec)', () => {
-  it('stays without them while VITE_FEATURE_CREDITS is off', async () => {
+  it('always offers Credits and Source code (on by default, Vimal 8220534068)', async () => {
     vi.stubEnv('VITE_FEATURE_CREDITS', '')
-    expect(creditsOn()).toBe(false)
-    await openMenu()
-    expect(screen.queryByRole('menuitem', { name: 'Credits' })).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: 'Source code' })).toBeNull()
-    expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeTruthy()
-  })
-
-  it('offers Credits and Source code when the switch is on', async () => {
-    vi.stubEnv('VITE_FEATURE_CREDITS', 'on')
     await openMenu()
     expect(screen.getByRole('menuitem', { name: 'Credits' }).getAttribute('href')).toBe('/credits')
     expect(screen.getByRole('menuitem', { name: 'Source code' }).getAttribute('href')).toBe('/source.tar.gz')
+    expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeTruthy()
     expect(await axeViolations()).toEqual([])
   })
 
@@ -48,6 +39,10 @@ describe('profile menu: Credits and Source code (Vimal, 30 Dec)', () => {
     )
     expect(screen.getByRole('heading', { level: 1, name: 'Credits' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Source code' }).getAttribute('href')).toBe('/source.tar.gz')
+    for (const h of ['Images', 'AI software', 'Medical codes']) expect(screen.getByRole('heading', { name: h })).toBeTruthy()
+    expect(screen.getByText('Chest CT')).toBeTruthy()
+    expect(screen.getByText(/LOINC® is a registered United States trademark/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'http://loinc.org/license' })).toBeTruthy()
     expect(await axeViolations()).toEqual([])
   })
 })
