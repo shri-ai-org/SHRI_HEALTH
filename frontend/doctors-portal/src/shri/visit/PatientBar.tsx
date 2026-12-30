@@ -1,9 +1,10 @@
 /**
  * The consultation page's sticky patient bar (#635 Stage 2; Vimal's mock decisions 7884905916):
  * who the patient is, allergies as red chips (reaction on hover), key problems, insurance, room,
- * and one main action per visit state: waiting shows the wait and Start consultation; in
- * consultation a timer chip and Draft with AI; wrapping up Sign & finish. Behind
- * VITE_FEATURE_CONSULTATION_V2 (the page that mounts it).
+ * and one main action per visit state: waiting shows the wait and Start consultation; from then on
+ * a solid Sign and finish, with a timer chip and Draft with AI beside it during the consultation
+ * (Vimal, 29 Dec: "Wrap up" read as plain text, and signing showed only after pressing it). A role
+ * that may not sign keeps Wrap up. Behind VITE_FEATURE_CONSULTATION_V2 (the page that mounts it).
  */
 import { Pause, Play, ShieldCheck, Sparkles, Square, type LucideIcon } from 'lucide-react'
 
@@ -11,6 +12,7 @@ import type { Allergy, OverviewInsurance, PatientSummary, Problem2 } from '../..
 import type { AmbientPhase } from '../../../shri-health/ambientDraft'
 import { conceptText } from '../../../shri-health/overview'
 import { mainAction, type VisitAction, type VisitAllowed, type VisitState } from '../../../shri-health/visitState'
+import { isNoKnownAllergy, saysNoKnownAllergies } from '../logic/glance'
 import { Chip, Pill } from '../ui/primitives'
 
 const SEX: Record<string, string> = { male: 'M', female: 'F', other: 'X', unknown: '' }
@@ -72,14 +74,14 @@ export interface PatientBarProps {
 export function PatientBar(p: PatientBarProps) {
   const age = p.patient.birthDate ? `${ageYears(p.patient.birthDate, p.now)}` : undefined
   const sex = SEX[p.patient.gender ?? 'unknown']
-  const allergies = (p.allergies ?? []).filter((a) => a.verificationStatus !== 'entered-in-error' && a.verificationStatus !== 'refuted')
+  // Red is for an allergy; "No known allergies" is plain text.
+  const allergies = (p.allergies ?? []).filter((a) => !isNoKnownAllergy(a) && a.verificationStatus !== 'entered-in-error' && a.verificationStatus !== 'refuted')
   const problems = (p.problems ?? []).filter((x) => x.verificationStatus !== 'entered-in-error' && x.clinicalStatus !== 'resolved' && x.clinicalStatus !== 'inactive')
-  // In consultation the main action is Draft with AI when the user may use it (Vimal, 7884905916),
-  // with Wrap up quiet beside it; otherwise the state's own action (Wrap up) is the main one.
-  const drafting = p.state === 'in-consultation' && p.canDraft
-  const main = drafting ? null : mainAction(p.state, p.allowed)
+  // Wrapping up is only a check, so Draft with AI and the timer stay until the visit is signed.
+  const consulting = p.state === 'in-consultation' || p.state === 'wrapping-up'
+  const main = consulting && p.allowed.finish ? mainAction('wrapping-up', p.allowed) : mainAction(p.state, p.allowed)
   return (
-    <header aria-label="Patient" className="z-10 flex flex-wrap min-[1024px]:sticky min-[1024px]:top-0 items-center gap-x-[14px] gap-y-[6px] rounded-[20px] bg-sh-card px-[18px] py-[10px] text-sh-text">
+    <header aria-label="Patient" className="flex flex-wrap items-center gap-x-[14px] gap-y-[6px] rounded-[20px] bg-sh-card px-[18px] py-[10px] text-sh-text">
       <div className="min-w-0">
         <h1 className="text-[19px] font-medium leading-tight">
           {patientName(p.patient)}{' '}
@@ -89,7 +91,7 @@ export function PatientBar(p: PatientBarProps) {
           {p.allergies === undefined ? (
             <li className="text-sh-warn-fg">Allergies could not be loaded</li>
           ) : allergies.length === 0 ? (
-            <li>Allergies not recorded</li>
+            <li>{saysNoKnownAllergies(p.allergies) ? 'No known allergies' : 'Allergies not recorded'}</li>
           ) : (
             allergies.map((a) => (
               <li key={a.id} title={allergyTitle(a)} className="rounded-full bg-sh-crit-bg px-[8px] py-[1px] font-medium text-sh-crit-fg">
@@ -104,10 +106,10 @@ export function PatientBar(p: PatientBarProps) {
         {p.insurance && <Chip tone={INSURANCE[p.insurance.status].tone} word={INSURANCE[p.insurance.status].word} />}
         {p.roomName && <Chip tone="neu" word={p.roomName} />}
         {p.state === 'waiting' && p.waitingSince && <Chip tone="warn" word={`Waiting ${minutesSince(p.waitingSince, p.now)}`} />}
-        {p.state === 'in-consultation' && p.consultationStartedAt && <Chip tone="pend" word={`In consultation ${minutesSince(p.consultationStartedAt, p.now)}`} />}
+        {consulting && p.consultationStartedAt && <Chip tone="pend" word={`In consultation ${minutesSince(p.consultationStartedAt, p.now)}`} />}
       </div>
       <div className="ml-auto flex items-center gap-[8px]">
-        {p.state === 'in-consultation' && p.canDraft && (p.ambient === 'listening' || p.ambient === 'paused') ? (
+        {consulting && p.canDraft && (p.ambient === 'listening' || p.ambient === 'paused') ? (
           <>
             <span role="status" className={p.ambient === 'listening' ? 'inline-flex items-center gap-[6px] rounded-full bg-sh-crit-bg px-[10px] py-[4px] text-[12.5px] font-semibold text-sh-crit-fg' : 'inline-flex items-center gap-[6px] rounded-full bg-sh-inner px-[10px] py-[4px] text-[12.5px] font-semibold text-sh-text-2'}>
               {p.ambient === 'listening' && <span aria-hidden="true" className="size-[8px] rounded-full bg-sh-crit-fg" />}
@@ -120,12 +122,9 @@ export function PatientBar(p: PatientBarProps) {
             )}
             <Pill variant="control" size="lg" className="max-[1023px]:h-[44px]" icon={Square} onClick={p.onStop}>Stop</Pill>
           </>
-        ) : p.state === 'in-consultation' && p.canDraft ? (
+        ) : consulting && p.canDraft ? (
           <Pill variant="accent" size="lg" className="max-[1023px]:h-[44px]" icon={Sparkles} title="Alt+D" aria-keyshortcuts="Alt+D" disabled={p.busy} onClick={p.onDraft}>Draft with AI</Pill>
         ) : null}
-        {drafting && p.allowed.document && (
-          <Pill variant="ghost" size="lg" className="max-[1023px]:h-[44px]" title="Alt+W" aria-keyshortcuts="Alt+W" disabled={p.busy} onClick={() => p.onAction('wrap-up')}>Wrap up</Pill>
-        )}
         {main && (
           <Pill variant="primary" size="lg" className="max-[1023px]:h-[44px]" icon={ICON[main.action]} title={main.keys || undefined} aria-keyshortcuts={main.keys || undefined} disabled={p.busy} onClick={() => p.onAction(main.action)}>
             {main.label}

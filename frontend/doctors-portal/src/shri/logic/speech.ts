@@ -39,6 +39,7 @@ export const UNSCORED_CONFIDENCE = 0.7
 export const NOTICE = {
   insecure: 'The microphone needs a secure page — open this site over https or on localhost.',
   unsupported: 'This browser can’t turn speech into text. Use Chrome, Edge or Safari — or type instead.',
+  noService: 'Shri-AI Health’s speech service isn’t set up here, so nothing was heard. Type instead.',
   blocked: 'Microphone access was blocked. Allow it from the padlock / site settings in the address bar, then press the mic again.',
   noMic: 'No microphone was found on this device.',
   network:

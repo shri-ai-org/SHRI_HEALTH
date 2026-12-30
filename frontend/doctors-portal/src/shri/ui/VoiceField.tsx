@@ -378,7 +378,7 @@ function VoiceFieldBody({
   // A D126 field gains a mic and nothing else: no tidy-up.
   const canTidy = !note && !d126 && tidy && aiActive && !disabled && !listening && hasText && tidied.text !== value
   const notice = note ? (d.notice ?? d.supportNotice) : d.notice
-  const micLabel = note ? (dictatedMeta ? 'Dictate more' : 'Dictate') : `Dictate into ${label.toLowerCase()}`
+  const micLabel = note ? (dictatedMeta ? 'Dictate more' : 'Dictate') : `Dictate into ${/^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label}`
   /** D126: where the cursor is, so the next take's words go there. */
   const track = (el: HTMLInputElement | HTMLTextAreaElement) => {
     if (d126) caret.current = el.selectionStart

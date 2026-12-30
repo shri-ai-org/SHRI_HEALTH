@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.seed import demo, visit_today
+from app.db.seed import demo, stroke, visit_today
 from app.db.seed.cohort import WORK_ITEM
 from app.db.seed.history import DOCTOR, DOCTOR_USER, EXAM_ROOM, FRONT_DESK_USER, MA_USER
 from app.db.seed.starter import SCHEDULE, sid
@@ -55,10 +55,30 @@ def test_a_visit_on_another_day_is_left_booked() -> None:
     assert visit_today.step_times(_at(day, 9), _at(day + dt.timedelta(days=1), 9, 40)) is None
 
 
+def test_a_suite_running_across_midnight_keeps_the_reset_on_the_demo_day(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The seed fixed the demo day at import; a test reached after midnight in San Jose still
+    writes today's visit on that day, not the next."""
+    yesterday = dt.datetime.now(dt.UTC).astimezone(ZONE).date() - dt.timedelta(days=1)
+    monkeypatch.setattr(demo, "DEMO_DAY", yesterday)
+    assert _reset_time().astimezone(ZONE).date() == yesterday
+    assert visit_today.step_times(_reset_time(), _at(yesterday, 9, 40)) is not None
+
+
 @pytest.fixture
 def seeded(migrator_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     seed_all(migrator_engine, monkeypatch)
     yield
+
+
+def _reset_time() -> dt.datetime:
+    """The clock, kept on the demo day: the seed fixed ``demo.DEMO_DAY`` when it was imported,
+    so a suite that runs across midnight in San Jose (13:30 IST) would otherwise ask for
+    today's visit on the next day, and find none. The last minute of the demo day stands in."""
+    now = dt.datetime.now(dt.UTC)
+    if now.astimezone(ZONE).date() == demo.DEMO_DAY:
+        return now
+    return _at(demo.DEMO_DAY, 23, 59)
 
 
 def _rolled_back[T](body: Callable[[AsyncSession], Awaitable[T]]) -> T:
@@ -68,7 +88,7 @@ def _rolled_back[T](body: Callable[[AsyncSession], Awaitable[T]]) -> T:
         try:
             async with AsyncSession(engine, expire_on_commit=False) as db:
                 async with db.begin() as tx:
-                    await visit_today.write(db, dt.datetime.now(dt.UTC))
+                    await visit_today.write(db, _reset_time())
                     found = await body(db)
                     await tx.rollback()
                     return found
@@ -117,6 +137,45 @@ def test_he_is_checked_in_and_roomed_and_waits_for_the_clinician(seeded: None) -
     assert visit.reason == demo.DEMO_DAY_REASONS[2]
     assert visit.performers == [DOCTOR] and visit.rooms == [EXAM_ROOM]
     assert visit.notes == 0                              # "Draft with AI" starts live
+
+
+@pytest.mark.db
+@SKIP_WITHOUT_DATABASE
+def test_lorraine_is_checked_in_and_roomed_first_in_the_second_exam_room(seeded: None) -> None:
+    """The first of today's visits (Vimal's list on #85, 29 Dec), the same way as Robert's: her
+    own steps and room rows, exam 2, her reason, vitals and recording consent, before his."""
+    lorraine = sid(demo.APPOINTMENT, visit_today.LORRAINE)
+
+    async def body(db: AsyncSession) -> dict[str, Any]:
+        return {
+            "status": (await _rows(db, "SELECT status FROM clinical.appointment WHERE id = :a",
+                                   a=lorraine))[0][0],
+            "steps": await _rows(db, "SELECT id, step, location_id, occurred_at FROM "
+                                 "admin.visit_flow_event WHERE appointment_id = :a "
+                                 "ORDER BY occurred_at", a=lorraine),
+            "robert": await _rows(db, "SELECT occurred_at FROM admin.visit_flow_event WHERE "
+                                  "appointment_id = :a ORDER BY occurred_at", a=APPOINTMENT),
+            "visit": await _rows(db, "SELECT e.status, (SELECT r.reason_code_text FROM "
+                                 "clinical.encounter_reason r WHERE r.encounter_id = e.id) AS "
+                                 "reason, (SELECT count(*) FROM clinical.observation o WHERE "
+                                 "o.encounter_id = e.id) AS vitals, (SELECT count(*) FROM "
+                                 "clinical.consent c WHERE c.ext_encounter_id = e.id AND "
+                                 "c.ext_kind = 'ambient-recording') AS consents, (SELECT "
+                                 "l.name FROM clinical.location l WHERE l.id = :room) AS room "
+                                 "FROM clinical.encounter e WHERE e.appointment_id = :a "
+                                 "AND e.status <> 'entered-in-error'",
+                                 a=lorraine, room=visit_today.EXAM_ROOM_2)}
+
+    found = _rolled_back(body)
+    assert found["status"] == "checked-in"
+    assert [(s.id, s.step, s.location_id) for s in found["steps"]] == [
+        (sid(visit_today.TODAY_STEP, 3), "checked-in", None),
+        (sid(visit_today.TODAY_STEP, 4), "roomed", visit_today.EXAM_ROOM_2)]
+    assert found["steps"][0].occurred_at < found["robert"][0].occurred_at   # seen first
+    [visit] = found["visit"]
+    assert (visit.status, visit.reason) == ("triaged", stroke.TODAY[visit_today.LORRAINE][2])
+    assert visit.vitals == len(visit_today.lorraine_vitals()) and visit.consents == 1
+    assert visit.room.endswith(", exam 2") and EXAM_ROOM != visit_today.EXAM_ROOM_2
 
 
 @pytest.mark.db
@@ -201,7 +260,7 @@ def test_a_new_hba1c_waits_for_review(seeded: None) -> None:
 @SKIP_WITHOUT_DATABASE
 def test_a_second_run_writes_nothing(seeded: None) -> None:
     async def body(db: AsyncSession) -> int:
-        return await visit_today.write(db, dt.datetime.now(dt.UTC))
+        return await visit_today.write(db, _reset_time())
 
     assert _rolled_back(body) == 0
 

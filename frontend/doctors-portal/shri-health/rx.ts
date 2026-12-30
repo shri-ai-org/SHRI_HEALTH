@@ -11,6 +11,7 @@ import { basketFor as screenBasketFor, type BasketLine as ScreenBasketLine } fro
 import type { SafetyAlert } from '../../src/api/generated/model'
 
 import { useClinical, type RxLineEdit } from './clinical'
+import { doseWarnings, STRAY_DASH_GAP, strayDash } from './doseSafety'
 
 export { DURATIONS, ROUTE_FREQUENCIES, newLine, proposedBasket } from '../src/shri/logic/rx'
 
@@ -22,8 +23,8 @@ export interface LineNote {
   message: string
 }
 
-/** The screen's line, with the contract's quantity, unit and refills (SCREEN_PORT.md), and its notes. */
-export type BasketLine = ScreenBasketLine & { quantity: string; quantityUnit: string; refills: number; notes: LineNote[] }
+/** The screen's line, with the contract's quantity, unit and refills (SCREEN_PORT.md), its notes, and what the dose rules ask to check before signing. */
+export type BasketLine = ScreenBasketLine & { quantity: string; quantityUnit: string; refills: number; notes: LineNote[]; doseWarnings: string[] }
 
 /** Signing needs a quantity (value and unit); like the screen's other gaps, it holds Sign back. */
 const QUANTITY_GAP = 'Quantity and its unit are not stated yet.'
@@ -35,20 +36,19 @@ const KIND: Record<string, string> = {
   interaction: 'Drug interaction',
 }
 
-const RULE: Record<string, string> = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [k, `${v} — fixed rule`]))
-
-/** A high alert as the screen's hard stop. */
-function toHardStop(alert: SafetyAlert, checkedAt?: string): HardStop {
+/** The line's high alerts as the screen's one hard stop: every one is named, so an override never covers an alert that wasn't shown. */
+function toHardStop(alerts: SafetyAlert[], checkedAt?: string): HardStop {
+  const kinds = [...new Set(alerts.map((a) => KIND[a.kind] ?? a.kind))]
   return {
-    rule: RULE[alert.kind] ?? alert.kind,
-    finding: alert.message,
+    rule: `${kinds.join(' and ')} — fixed rule`,
+    finding: alerts.map((a) => a.message).join(' '),
     severity: 'contraindicated',
     deterministic: true,
     documentedAt: checkedAt ?? '',
     documentedBy: '',
     // The server proposes no alternatives.
     alternatives: [],
-    auditEvent: `RX.ALERT.${alert.kind.toUpperCase()}`,
+    auditEvent: `RX.ALERT.${alerts[0].kind.toUpperCase()}`,
   }
 }
 
@@ -60,36 +60,41 @@ function serverNotes(lineId: string): LineNote[] {
     .map((a) => ({ id: a.id, severity: a.severity as LineNote['severity'], title: KIND[a.kind] ?? a.kind, message: a.message }))
 }
 
-function serverStop(lineId: string): { stop?: HardStop; override?: RxOverride } {
+function serverStop(lineId: string, given: RxOverride[] = []): { stop?: HardStop; override?: RxOverride } {
   const server = useClinical.getState().rxServer[lineId]
   const high = server?.alerts.filter((a) => a.overrideRequired) ?? []
   if (high.length === 0) return {}
-  const stop = toHardStop(high[0], server?.checkedAt)
-  const done = high.every((a) => a.override)
+  // The reason this screen just recorded answers only the alerts it was given for: a new one after an edit still stops.
+  const answer = (a: SafetyAlert) => given.find((g) => g.lineId === lineId && g.alertIds?.includes(a.id))
+  const open = high.filter((a) => !a.override && !answer(a))
+  if (open.length > 0) return { stop: toHardStop(open, server?.checkedAt) }
+  const stop = toHardStop(high, server?.checkedAt)
+  const local = high.map(answer).find(Boolean)
   const o = high[0].override
-  return { stop, override: done && o ? { lineId, reason: o.reason, prescriber: '', coSigner: '', at: o.overriddenAt, auditEvent: stop.auditEvent } : undefined }
+  return { stop, override: local ? local : o ? { lineId, reason: o.reason, prescriber: '', coSigner: '', at: o.overriddenAt, auditEvent: stop.auditEvent } : undefined }
 }
 
 /** The basket as the screen draws it, with each line's stop from the server's latest check. */
 export function basketFor(proposed: Parameters<typeof screenBasketFor>[0], rec: RxRecord, allergies: string[]): BasketLine[] {
   return screenBasketFor(proposed, rec, allergies).map((line) => {
-    const { stop, override } = serverStop(line.id)
-    const local = (rec.overrides ?? []).find((o) => o.lineId === line.id)
+    const { stop, override } = serverStop(line.id, rec.overrides)
     const edit: RxLineEdit = rec.edits?.[line.id] ?? {}
     const quantity = edit.quantity ?? ''
     const quantityUnit = edit.quantityUnit ?? ''
     const stated = Number(quantity) > 0 && quantityUnit.trim() !== ''
+    const signed = Boolean(useClinical.getState().rxServer[line.id]?.signed)
     return {
       ...line,
+      doseWarnings: signed ? [] : doseWarnings({ drug: line.drug, dose: line.dose, frequency: line.frequency, durationDays: line.durationDays, quantity, quantityUnit }),
       quantity,
       quantityUnit,
       refills: edit.refills ?? 0,
       // A line the server has signed is final: nothing on it is still to state (Vimal's audit, 8017699378).
-      gaps: useClinical.getState().rxServer[line.id]?.signed ? [] : stated ? line.gaps : [...line.gaps, QUANTITY_GAP],
+      gaps: signed ? [] : [...line.gaps, ...(strayDash(line.dose) ? [STRAY_DASH_GAP] : []), ...(stated ? [] : [QUANTITY_GAP])],
       notes: serverNotes(line.id),
       stop,
       // The override this screen recorded (the prescriber's reason), else the server's (gap 18).
-      override: stop ? (local ?? override) : undefined,
+      override,
     }
   })
 }

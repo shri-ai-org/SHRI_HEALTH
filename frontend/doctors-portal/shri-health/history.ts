@@ -68,7 +68,8 @@ async function load(patientId: string): Promise<PatientProblems> {
 }
 
 /** The patient's problem list from the API (suspends until it is read). */
-export function usePatientProblems(patientId: string): PatientProblems {
+export const usePatientProblems = (patientId: string): PatientProblems => problemsOf(patientId)
+export function problemsOf(patientId: string): PatientProblems {
   return read(`problems:${patientId}`, () => load(patientId))
 }
 

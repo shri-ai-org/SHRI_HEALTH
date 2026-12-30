@@ -13,8 +13,10 @@ import type { Tone } from '../../utils/tone'
 import { formatTime } from '../../domain/time'
 
 /** What the row's status reads as, and the time beside it. */
-function statusOf(row: OutpatientRow): { label: string; tone: Tone; note: string | null } {
+export function statusOf(row: OutpatientRow): { label: string; tone: Tone; note: string | null } {
   const token = row.token
+  // For information only: it never holds up check-out (D98).
+  const unsigned = row.appointment?.noteSigned === false ? 'Note not signed yet' : null
   switch (row.stage) {
     case 'upcoming':
       return { label: appointmentStatusLabel(row.appointment!.status), tone: 'info', note: null }
@@ -26,6 +28,9 @@ function statusOf(row: OutpatientRow): { label: string; tone: Tone; note: string
         note: row.lateMinutes ? `${row.lateMinutes} min late` : null,
       }
     case 'waiting':
+      // A roomed visit waits in its room for the clinician: the row's one status says so (live test 28 Dec:
+      // the row showed "Waiting for consultation" and a second "Roomed" badge).
+      if (row.appointment?.serverVisitStatus === 'roomed') return { label: 'Ready for clinician', tone: 'stable', note: null }
       return {
         label: 'Waiting for consultation',
         tone: 'info',
@@ -38,10 +43,10 @@ function statusOf(row: OutpatientRow): { label: string; tone: Tone; note: string
     case 'called':
       return { label: 'Called', tone: 'info', note: token?.calledMinutes != null ? `Called ${token.calledMinutes} min ago` : null }
     case 'in-room':
-      return { label: 'In room', tone: 'stable', note: token?.consultingMinutes != null ? `In the room for ${token.consultingMinutes} min` : null }
+      return { label: 'In room', tone: 'stable', note: [token?.consultingMinutes != null ? `In the room for ${token.consultingMinutes} min` : null, unsigned].filter(Boolean).join(' · ') || null }
     case 'done': {
       const word = token?.status === 'No-show' ? 'No-show' : token ? 'Completed' : row.appointment ? appointmentStatusLabel(row.appointment.status) : 'Completed'
-      return { label: word, tone: word === 'Completed' ? 'stable' : word === 'Cancelled' || word === 'No-show' ? 'neutral' : 'info', note: null }
+      return { label: word, tone: word === 'Completed' ? 'stable' : word === 'Cancelled' || word === 'No-show' ? 'neutral' : 'info', note: unsigned }
     }
   }
 }
@@ -101,7 +106,7 @@ export function OutpatientList({
               </p>
               <p className="truncate text-xs text-ink-muted">
                 {row.provider?.name ?? '—'} ·{' '}
-                {row.provider?.room ?? 'In person'}{' '}
+                {row.mode === 'Teleconsult' ? 'Video visit' : (row.provider?.room ?? 'In person')}{' '}
                 · {row.patient?.uhid}
               </p>
               </div>

@@ -1,4 +1,4 @@
-# Shri Health OpenEMR Edition — Technical Architecture v1.1
+# Shri-AI Health — Technical Architecture v1.1
 
 ## Document control
 
@@ -9,7 +9,7 @@
 | **Status** | Proposed architecture baseline — product and engineering approval required |
 | **Target** | U.S. ambulatory practices replacing or modernising OpenEMR (initial market); other markets through market profiles |
 | **Design principle** | Modular monolith for core EMR; separate AI workers/services; standards-based integration; market-specific hosting, compliance, code sets and integrations kept as configuration and adapters <br> **[v1.1] **Application-owned PostgreSQL is the clinical system of record; a Python integration service replaces Mirth Connect. |
-| **Related documents** | Shri Health OpenEMR Edition — MVP Functional Requirements Specification (FRS) **[v1.1] **v1.2; Detailed Implementation Plan v1.1; shri_health_db schema repository |
+| **Related documents** | Shri-AI Health — MVP Functional Requirements Specification (FRS) **[v1.1] **v1.2; Detailed Implementation Plan v1.1; shri_health_db schema repository |
 | **How to read changes** | Text marked **[v1.1]** is new or changed in this version. Everything else is carried over from v1.0 unchanged. |
 
 ### Changes in version 1.1

@@ -1,4 +1,4 @@
-# Shri Health API — contract documents
+# Shri-AI Health API — contract documents
 
 Status: **PROPOSED** (Stage 2, 2026-10-22). Approved by Vimal as a proposal for team review; nothing here is agreed until each document's sign-off line is complete.
 Owner of this folder: Vimal (`/contracts/` in CODEOWNERS, TW §3).

@@ -41,17 +41,21 @@ describe('PatientBar (#635 Stage 2)', () => {
     expect(await axeViolations()).toEqual([])
   })
 
-  it('in consultation: a timer chip and Draft with AI, no Sign & finish', () => {
+  it('in consultation: a timer chip, Draft with AI and a solid Sign and finish, no Wrap up', () => {
     const p = bar({ state: 'in-consultation', consultationStartedAt: new Date(NOW.getTime() - 7 * 60_000).toISOString() })
     expect(screen.getByText('In consultation 7 min')).toBeTruthy()
     expect(screen.queryByText(/Waiting/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }))
     expect(p.onDraft).toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Sign & finish' })).toBeNull()
+    const sign = screen.getByRole('button', { name: 'Sign and finish' })
+    expect(sign.className).toContain('bg-sh-primary')
+    fireEvent.click(sign)
+    expect(p.onAction).toHaveBeenCalledWith('sign')
+    expect(screen.queryByRole('button', { name: 'Wrap up' })).toBeNull()
   })
 
-  it('in consultation without Draft with AI: Wrap up is the main action', () => {
-    const p = bar({ state: 'in-consultation', canDraft: false, consultationStartedAt: NOW.toISOString() })
+  it('in consultation for a role that may not sign: Wrap up is the main action', () => {
+    const p = bar({ state: 'in-consultation', canDraft: false, allowed: { start: true, document: true, finish: false }, consultationStartedAt: NOW.toISOString() })
     expect(screen.getAllByRole('button')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Wrap up' }))
     expect(p.onAction).toHaveBeenCalledWith('wrap-up')
@@ -59,11 +63,11 @@ describe('PatientBar (#635 Stage 2)', () => {
 
   it('wrapping up: Sign & finish, and nothing for a role that may not finish', () => {
     const p = bar({ state: 'wrapping-up' })
-    fireEvent.click(screen.getByRole('button', { name: 'Sign & finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign and finish' }))
     expect(p.onAction).toHaveBeenCalledWith('sign')
     cleanup()
     bar({ state: 'wrapping-up', allowed: { start: false, document: true, finish: false } })
-    expect(screen.queryByRole('button', { name: 'Sign & finish' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign and finish' })).toBeNull()
   })
 
   it('says when allergies could not be loaded, and when none are recorded', () => {
@@ -72,5 +76,22 @@ describe('PatientBar (#635 Stage 2)', () => {
     cleanup()
     bar({ allergies: [] })
     expect(screen.getByText('Allergies not recorded')).toBeTruthy()
+  })
+
+  it('says no known allergies in plain text, and shows only the real allergy beside an old statement', () => {
+    const none = { ...allergy, id: 'a0', code: { text: 'No known allergies', codings: [{ system: 'http://snomed.info/sct', code: '716186003' }] } } as unknown as Allergy
+    bar({ allergies: [none] })
+    expect(screen.getByText('No known allergies').className).not.toContain('crit')
+    cleanup()
+    bar({ allergies: [none, allergy] })
+    expect(screen.queryByText('No known allergies')).toBeNull()
+    expect(screen.getByText('Penicillin').className).toContain('crit')
+    cleanup()
+    // A statement that was refuted, or is no longer active, says nothing about allergies.
+    for (const gone of [{ verificationStatus: 'refuted' }, { clinicalStatus: 'inactive' }]) {
+      bar({ allergies: [{ ...none, ...gone } as unknown as Allergy] })
+      expect(screen.getByText('Allergies not recorded')).toBeTruthy()
+      cleanup()
+    }
   })
 })

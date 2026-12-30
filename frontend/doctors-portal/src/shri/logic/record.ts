@@ -10,6 +10,7 @@ import { formatDate, formatTime } from '@/data/format'
 import type { Patient } from '@/data/kit'
 import { activeMedicines, conditionFor, reportsFor, type ConditionStatus } from '@/data/record'
 import { pastNotesFor } from '../../../shri-health/record'
+import { useWhenRead } from '../../../shri-health/resource'
 import { useClinical, type AddedProblem, type VoiceNote } from '@/store/clinical'
 
 import type { Tone } from '../mocks/types'
@@ -93,13 +94,15 @@ export function useSectionCounts(p: Patient): Record<Exclude<RecordSection, 'rec
   const imaging = REAL_API ? usePatientImagingReports(p.id) : null
   // With the API, the count is the server's (no count until it's read, or if it can't be): never the sample's.
   const medicines = useActiveMedicationCount(REAL_API ? p.id : '')
+  // Every visit's notes are read to count them: the page shows without waiting, the number follows.
+  const past = useWhenRead(() => pastNotesFor(p.id))
   return {
     condition: problems.length,
     // No count on the History tab: it would read four lists on every record page.
     history: undefined,
     results: labs ? (labs.denied ? undefined : labs.items.length) : resultsFor(p.id).length,
     reports: imaging ? (imaging.denied ? undefined : imaging.items.length) : reportsFor(p.id).length,
-    notes: pastNotesFor(p.id).length + voice.length + session.length,
+    notes: past && past.length + voice.length + session.length,
     prescriptions: REAL_API ? medicines : activeMedicines(p.id).length,
     appointments: appointmentsOf(book, p.id).length,
   }

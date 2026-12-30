@@ -28,7 +28,7 @@ export function AuthLayout({ title, intro, children }: { title: string; intro?: 
               SH
             </span>
             <span className="flex flex-col leading-tight">
-              <span className="font-bold text-ink">Shri Health</span>
+              <span className="font-bold text-ink">Shri-AI Health</span>
               <span className="text-xs text-ink-subtle">Patient portal</span>
             </span>
           </div>

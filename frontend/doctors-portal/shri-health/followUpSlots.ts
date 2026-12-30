@@ -28,11 +28,25 @@ export interface FollowUpChoice {
   picked?: Slot
 }
 
-export async function followUpChoice(encounterId: string, interval: Interval, limit = 3): Promise<FollowUpChoice> {
-  const res = await listFollowUpSlots(encounterId, { intervalValue: interval.value, intervalUnit: interval.unit, limit })
+/** Times shown to choose from. */
+const SHOWN = 3
+/** Read far enough to get past the night of a clinic whose schedule is open round the clock. */
+const READ = 100
+
+/** Between 8 AM and 6 PM in the facility's time. */
+function daytime(slot: Slot, timeZone: string): boolean {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' }).format(new Date(slot.startAt)))
+  return hour >= 8 && hour < 18
+}
+
+/** The first few free times: daytime ones when there are any, else whatever the clinician works. */
+export async function followUpChoice(encounterId: string, interval: Interval): Promise<FollowUpChoice> {
+  const res = await listFollowUpSlots(encounterId, { intervalValue: interval.value, intervalUnit: interval.unit, limit: READ })
   if (res.status !== 200) throw new Error('The follow-up times could not be read')
   const { targetDate, timeZone, items } = res.data
-  return { targetDate, timeZone, slots: items, picked: items.find((s) => !s.overbook) }
+  const day = items.filter((s) => daytime(s, timeZone))
+  const slots = (day.length > 0 ? day : items).slice(0, SHOWN)
+  return { targetDate, timeZone, slots, picked: slots.find((s) => !s.overbook) }
 }
 
 /** "Mon 01/04/2027 9:00 AM" in the facility's time zone. */

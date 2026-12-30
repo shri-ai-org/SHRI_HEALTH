@@ -85,7 +85,7 @@ test("2. Check-in from today's outpatients", async ({ page }) => {
   if (visit!.status !== 'booked') {
     // Already checked in (an earlier run on the same day). The desk can't read encounters, so the
     // clinician steps read her open visit themselves (asLinda).
-    await expect.soft(row.getByText(/Checked in|Waiting for consultation|With doctor|Roomed/i).first(), `Linda's row shows her ${visit!.status} visit`).toBeVisible()
+    await expect.soft(row.getByText(/Checked in|Waiting for consultation|With doctor|Ready for clinician/i).first(), `Linda's row shows her ${visit!.status} visit`).toBeVisible()
     return
   }
   // The audit checks the screen, then checks in through the API so the later steps have a visit.
@@ -171,7 +171,7 @@ test('10. A follow-up request', async ({ page }) => {
 test('11. Check-out at the desk', async ({ page }) => {
   await as(page, 'frontdesk', '/patients/outpatients')
   const row = page.getByRole('listitem').filter({ hasText: /Thompson/ }).first()
-  await expect.soft(row.getByRole('button', { name: /Check out/i }).or(row.getByText(/Checked in|Roomed/i)).first(),
+  await expect.soft(row.getByRole('button', { name: /Check out/i }).or(row.getByText(/Checked in|Ready for clinician/i)).first(),
     'Linda is checked in, with check-out ahead').toBeVisible({ timeout: 15_000 })
   await screenOk(page, '11-check-out')
 })

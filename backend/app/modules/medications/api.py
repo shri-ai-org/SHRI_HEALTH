@@ -329,3 +329,8 @@ async def respond_to_refill_request(
 from .portal_api import router as _portal_router  # noqa: E402 (after this module's routes)
 
 router.include_router(_portal_router)
+
+# Therapy plans (#635 W10, therapy_plan_api.py), on this module's router.
+from .therapy_plan_api import router as _therapy_plan_router  # noqa: E402
+
+router.include_router(_therapy_plan_router)

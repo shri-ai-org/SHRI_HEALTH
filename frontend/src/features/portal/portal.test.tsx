@@ -268,7 +268,7 @@ describe('prescriptions', () => {
 
 describe('appointments (B8a)', () => {
   async function fillBooking(user: ReturnType<typeof userEvent.setup>) {
-    await user.selectOptions(await screen.findByLabelText(/Select a location/), 'Shri Health Springfield Clinic')
+    await user.selectOptions(await screen.findByLabelText(/Select a location/), 'Shri-AI Health Springfield Clinic')
     await waitFor(() => expect(screen.getByLabelText(/Select appointment type/)).toBeEnabled())
     await user.selectOptions(screen.getByLabelText(/Select appointment type/), 'Office Visit (20 min)')
     await user.selectOptions(screen.getByLabelText(/Select reason for visit/), 'Follow-up visit')

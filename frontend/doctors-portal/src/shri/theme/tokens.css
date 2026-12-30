@@ -22,8 +22,10 @@ html.shri-active {
     radial-gradient(900px 700px at 0% 100%, #aeb4f7 0%, rgba(174, 180, 247, 0) 70%),
     #d9d3ee;
 }
+/* Dark: the backdrop is the dark --surface (below), so the page behind the cards is dark too
+   (live test 28 Dec: it stayed light grey). */
 html.shri-active[data-theme='dark'] {
-  --page-bg: #cbd0db;
+  --page-bg: #0a0a0b;
 }
 html.shri-active body {
   background: var(--page-bg);
@@ -44,9 +46,6 @@ html.shri-active body::before {
   --shell-pb: max(22px, var(--sa-b));
   /* The < 768px bottom tab bar and the room it takes above the inset. */
   --tabbar-h: 64px;
-  /* My Day's cards under Today pin to the viewport at ≥ 1280px: the app bar (56)
-     and its margin (18) and the surface padding are not the page. Never shorter than 760px. */
-  --myday-h: max(calc(100dvh - 74px - var(--shell-pt) - var(--shell-pb)), 760px);
   /* A screen's frame fills at least the same room, so its action bar rests at
      the foot of the viewport even when the screen is short — where the toast
      stack and the assistant bubble expect it, clear above it. Below 768px the

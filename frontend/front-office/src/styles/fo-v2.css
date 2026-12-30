@@ -1,0 +1,221 @@
+/* The front-office redesign (VITE_FEATURE_FO_REDESIGN, off by default).
+   Everything here is scoped to `:root.fo-v2`, a class only foRedesign.ts adds,
+   so with the switch off none of it matches. It overrides the design-system
+   variables (so Button, Badge, Card and the fields re-skin without forking)
+   and adds its own `--fo-*` tokens for the new pieces in components/v2.
+   Contrast (measured, WCAG): ink 14.6:1 and ink-muted 5.7:1 on canvas;
+   border-strong 3.5:1; white on teal-700 8.0:1; every family's text on its
+   surface 6.3:1 or more; sidebar text 12.8:1, muted 7.5:1, champagne 9.5:1. */
+
+:root.fo-v2 {
+  /* Warm neutrals */
+  --fo-canvas: #f6f3ee;
+  --fo-raised: #fffdf9;
+  --fo-sunken: #efebe4;
+  --fo-stone: #e6e1d8;
+  --fo-border: #e2dcd2;
+  --fo-border-strong: #8a8173;
+  --fo-ink: #1d2127;
+  --fo-ink-muted: #566070;
+
+  /* Brand and dark regions */
+  --fo-teal-800: #0b4744;
+  --fo-teal-700: #0f5a56;
+  --fo-teal-100: #dcefea;
+  --fo-graphite: #18212b;
+  --fo-graphite-raised: #26303b;
+  --fo-on-dark: #e9e4da;
+  --fo-on-dark-muted: #a9b1bc;
+  --fo-champagne: #d9c48f;
+  --fo-gold: #8a6420;
+
+  /* Category families: a soft surface and its text (6.3:1 or more). */
+  --fo-indigo-bg: #e7e4f5;
+  --fo-indigo-fg: #3a3790;
+  --fo-sage-bg: #ddeee3;
+  --fo-sage-fg: #2f5e3a;
+  --fo-teal-bg: #dcefea;
+  --fo-teal-fg: #0b4744;
+  --fo-peach-bg: #f7e3d3;
+  --fo-peach-fg: #7a3f12;
+  --fo-rose-bg: #f6dee1;
+  --fo-rose-fg: #7e2434;
+  --fo-rose-solid: #8c2f3f;
+  --fo-powder-bg: #dde9f4;
+  --fo-powder-fg: #1b4a78;
+  --fo-slate-bg: #e6e1d8;
+  --fo-slate-fg: #3e4854;
+
+  --fo-shadow: 0 1px 2px rgba(24, 33, 43, 0.06), 0 4px 12px rgba(24, 33, 43, 0.06);
+
+  /* The design system's own variables, re-pointed */
+  --color-bg: var(--fo-canvas);
+  --color-surface-1: var(--fo-raised);
+  --color-surface-2: var(--fo-sunken);
+  --color-surface-3: var(--fo-stone);
+  --color-ink: var(--fo-ink);
+  --color-ink-muted: var(--fo-ink-muted);
+  /* Never lighter than ink-muted for text. */
+  --color-ink-subtle: var(--fo-ink-muted);
+  --color-border-soft: var(--fo-border);
+  /* A card's edge, a step darker than the rules inside it (non-text). */
+  --color-border: #d6cfc3;
+  /* Interactive edges (inputs, controls): 3.5:1 on canvas. */
+  --color-border-strong: var(--fo-border-strong);
+
+  --color-primary-50: #dcefea;
+  --color-primary-100: #c6e4dd;
+  --color-primary-200: #a3d3c9;
+  --color-primary-300: #73b8ab;
+  --color-primary-400: #3f9488;
+  --color-primary-500: #1f7a73;
+  --color-primary-600: var(--fo-teal-700);
+  --color-primary-700: var(--fo-teal-800);
+  --color-primary-800: #093a38;
+  --color-primary-900: #062b29;
+  --color-primary-text: var(--fo-teal-800);
+  --color-on-primary: #ffffff;
+  --color-focus: var(--fo-teal-700);
+
+  --color-success-bg: var(--fo-sage-bg);
+  --color-success-fg: var(--fo-sage-fg);
+  --color-warning-bg: var(--fo-peach-bg);
+  --color-warning-fg: var(--fo-peach-fg);
+  --color-critical-bg: var(--fo-rose-bg);
+  --color-critical-fg: var(--fo-rose-fg);
+  --color-info-bg: var(--fo-powder-bg);
+  --color-info-fg: var(--fo-powder-fg);
+  --color-danger: var(--fo-rose-solid);
+
+  /* No gradients: the primary "gradient" is one flat colour. */
+  --gradient-primary: linear-gradient(var(--fo-teal-700), var(--fo-teal-700));
+
+  /* One shadow level; radius 8 for controls, 12 for panels. */
+  --shadow-card-sm: var(--fo-shadow);
+  --shadow-card: var(--fo-shadow);
+  --shadow-card-md: var(--fo-shadow);
+  --shadow-card-lg: var(--fo-shadow);
+  --shadow-glow: 0 0 0 2px var(--fo-teal-700);
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 0.75rem;
+  --radius-3xl: 0.75rem;
+
+  /* Inter where installed, as the doctors' portal names it; no font files added. */
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: var(--font-sans);
+}
+
+/* Dark: the same families on a warm graphite ground (measured: ink 13.9:1,
+   muted 8.1:1, border-strong 4.8:1, white on the action teal 5.1:1, every
+   family 8.5:1 or more). */
+:root.fo-v2[data-theme='dark'] {
+  --fo-canvas: #16191e;
+  --fo-raised: #1e232a;
+  --fo-sunken: #121519;
+  --fo-stone: #2a3038;
+  --fo-border: #2f3640;
+  --fo-border-strong: #7d8694;
+  --fo-ink: #e9e4da;
+  --fo-ink-muted: #a9b1bc;
+  --fo-teal-700: #1f7a73;
+  --fo-teal-800: #7fd1c6;
+  --fo-teal-100: #143533;
+  --fo-graphite: #101318;
+
+  --fo-indigo-bg: #272a47;
+  --fo-indigo-fg: #c9c6f2;
+  --fo-sage-bg: #1e3326;
+  --fo-sage-fg: #b9ddc3;
+  --fo-teal-bg: #143533;
+  --fo-teal-fg: #9fdcd2;
+  --fo-peach-bg: #3a2618;
+  --fo-peach-fg: #f2c6a3;
+  --fo-rose-bg: #3d1e25;
+  --fo-rose-fg: #f4bcc5;
+  --fo-rose-solid: #8c2f3f;
+  --fo-powder-bg: #1a2d42;
+  --fo-powder-fg: #b7d3f0;
+  --fo-slate-bg: #2a3038;
+  --fo-slate-fg: #d3d8df;
+
+  --fo-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.25);
+
+  --color-border: #3a414c;
+  --color-primary-50: #143533;
+  --color-primary-text: #7fd1c6;
+  --color-focus: #7fd1c6;
+  --shadow-glow: 0 0 0 2px #7fd1c6;
+}
+
+/* The page ground: flat canvas, no glow. */
+:root.fo-v2 body {
+  background-image: none;
+  background-color: var(--fo-canvas);
+}
+
+/* A visible 2px focus ring, offset 2. */
+:root.fo-v2 :focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Gradients off, only here. */
+:root.fo-v2 .card-accent::before {
+  display: none;
+}
+:root.fo-v2 .card-accent-head {
+  background-image: none !important;
+}
+:root.fo-v2 .chip-solid {
+  background-image: none;
+  background-color: color-mix(in oklab, var(--tone, var(--fo-ink-muted)) 16%, var(--fo-raised));
+  color: color-mix(in oklab, var(--tone, var(--fo-ink)) var(--tone-ink-amount, 60%), var(--tone-ink-mix, #000));
+}
+:root.fo-v2 .accent-line {
+  background-image: none;
+}
+:root.fo-v2 .skeleton {
+  background: var(--fo-sunken);
+  animation: none;
+}
+/* Primary actions: one flat teal, the single shadow level, darker on hover. */
+:root.fo-v2 [class*='bg-[image:var(--gradient-primary)]'] {
+  background-image: none;
+  background-color: var(--fo-teal-700);
+  box-shadow: var(--fo-shadow);
+}
+:root.fo-v2 [class*='bg-[image:var(--gradient-primary)]']:hover {
+  background-color: var(--fo-teal-800);
+  filter: none;
+}
+:root.fo-v2[data-theme='dark'] [class*='bg-[image:var(--gradient-primary)]']:hover {
+  background-color: #17635d;
+}
+/* Tinted icon wells and avatars: a flat tint of their hue instead of a sweep. */
+:root.fo-v2 [class*='bg-[linear-gradient'],
+:root.fo-v2 [class*='bg-[radial-gradient'] {
+  background-image: none;
+  background-color: color-mix(in oklab, var(--tone, var(--fo-ink-muted)) 14%, var(--fo-raised));
+}
+/* Figure tiles (KPI and filter cards): the inline pastel sweep and hue edge go flat. */
+:root.fo-v2 .figure-tile {
+  background-image: none !important;
+  border-color: var(--fo-border) !important;
+}
+/* Table headers: the sunken tone with muted ink (5.4:1), not a blue tint. */
+:root.fo-v2 [data-layout='table'] thead {
+  background-color: var(--fo-sunken);
+  backdrop-filter: none;
+}
+:root.fo-v2 [data-layout='table'] thead th {
+  color: var(--fo-ink-muted);
+  border-color: var(--fo-border);
+}
+/* One accent for selection (teal), and plain edges on accented cards. */
+:root.fo-v2 .figure-tile {
+  --tw-ring-color: var(--fo-teal-700);
+}
+:root.fo-v2 .card-accent {
+  border-color: var(--fo-border) !important;
+}

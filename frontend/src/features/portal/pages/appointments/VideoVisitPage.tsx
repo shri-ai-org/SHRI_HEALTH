@@ -10,7 +10,7 @@ import { AsyncPanel, Card, formatLongDay, PageHeader } from '../../ui'
 import { cameraChanged, FALLBACK_START, POOR_GRACE_MS, qualityChanged, shouldSwitchOff, switchedOff } from '../../audioOnly'
 import { QUALITY_HINT, QUALITY_LABEL, useConnectionQuality, type ConnectionQuality } from '../../connectionQuality'
 import { useVideoJoin } from '../../useVideoJoin'
-import { isJoinableVideoVisit, REFUSAL_TEXT, videoJoinWindow } from '../../videoVisit'
+import { isJoinableVideoVisit, joinClosed, REFUSAL_TEXT, videoJoinWindow } from '../../videoVisit'
 import { loadPortalJitsi, patientRoomOptions, type PortalJitsiApi } from '../../videoRoom'
 
 /*
@@ -36,7 +36,8 @@ function VideoVisit({ appointment: a }: { appointment: PortalAppointment }) {
   const api = usePortalApi()
   const [now, setNow] = useState(() => new Date())
   const win = videoJoinWindow(a, now)
-  const usable = isJoinableVideoVisit(a)
+  // `now` only moves before the window opens, so a call in progress is never cut off mid-call.
+  const usable = isJoinableVideoVisit(a, now)
   // Before the window opens, look again each 30 s so Join appears on time without a reload.
   useEffect(() => {
     if (win.open || !usable) return
@@ -47,6 +48,8 @@ function VideoVisit({ appointment: a }: { appointment: PortalAppointment }) {
   const { state, retry } = useVideoJoin(a.id, (id) => api.joinMyVideoVisit(id), usable && win.open && !left)
   const when = `${formatLongDay(a.startAt, a.timeZone)} at ${formatTime(a.startAt, a.timeZone)}`
 
+  if (a.telehealth && joinClosed(a, now))
+    return <Alert tone="info" title="This video visit has ended.">Joining closes 60 minutes after the visit's end time. If you still need to talk with your care team, call the clinic or book a new visit.</Alert>
   if (!usable) return <Alert tone="info" title="This appointment is not an upcoming video visit." />
   if (left)
     return (

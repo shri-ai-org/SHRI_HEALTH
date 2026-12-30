@@ -1,4 +1,4 @@
-# Shri Health OpenEMR Edition — MVP Functional Requirements Specification (FRS) v1.2
+# Shri-AI Health — MVP Functional Requirements Specification (FRS) v1.2
 
 ## Document control
 
@@ -37,17 +37,17 @@ Version 1.2 adds the decisions and requirements agreed in the October 2026 kicko
 
 ## 1. Product vision
 
-Shri Health OpenEMR Edition is an AI-first ambulatory Electronic Medical Record (EMR) and practice-management platform designed to replace existing OpenEMR installations while preserving the essential workflows of an outpatient medical practice.
+Shri-AI Health is an AI-first ambulatory Electronic Medical Record (EMR) and practice-management platform designed to replace existing OpenEMR installations while preserving the essential workflows of an outpatient medical practice.
 
-**Positioning: [v1.2] **External materials should not describe the product as “replacing” OpenEMR, and use of the OpenEMR name is under legal review (Technical Architecture ADR-21). Internal documents keep the current name until counsel advises.
+**Positioning: [v1.2] **External materials should not describe the product as “replacing” OpenEMR, and use of the OpenEMR name is under legal review (Technical Architecture ADR-21). The product name is **Shri-AI Health** (D145).
 
-Unlike the Shri Health edition designed for Indian hospitals, this edition focuses on ambulatory practices, clinics, physician groups and outpatient specialty practices, initially targeting organisations that currently use OpenEMR.
+Unlike the edition designed for Indian hospitals, this edition of Shri-AI Health focuses on ambulatory practices, clinics, physician groups and outpatient specialty practices, initially targeting organisations that currently use OpenEMR.
 
-The initial target market is the United States. Support for India and other markets will be added later through market-specific configuration of the Shri Health platform, such as hosting region, regulatory compliance, coding systems, interoperability profiles and language support, without changing the core product.
+The initial target market is the United States. Support for India and other markets will be added later through market-specific configuration of the Shri-AI Health platform, such as hosting region, regulatory compliance, coding systems, interoperability profiles and language support, without changing the core product.
 
 The product combines a modern clinical user experience, standards-based interoperability and embedded AI assistance without making AI a prerequisite for routine clinical operations.
 
-**[v1.2] **The first pilot is a U.S. ambulatory practice opening on Shri Health without an existing OpenEMR to migrate. A neurology practice was discussed; the pilot practice, state and specialty are to be confirmed (§10).
+**[v1.2] **The first pilot is a U.S. ambulatory practice opening on Shri-AI Health without an existing OpenEMR to migrate. A neurology practice was discussed; the pilot practice, state and specialty are to be confirmed (§10).
 
 #### Product principles
 
@@ -56,7 +56,7 @@ The product combines a modern clinical user experience, standards-based interope
 - **Practical OpenEMR replacement:** Deliver the core workflows needed to migrate and operate an existing practice, not merely an AI dashboard layered over an EMR.
 - **Human approval:** AI-generated clinical content must be reviewed before entering the legal medical record.
 - **Graceful AI failure:** All essential workflows must function when AI is unavailable or disabled.
-- **Modular architecture:** Shared platform services can be reused with the broader Shri Health product family, while this edition maintains its own ambulatory scope.
+- **Modular architecture:** Shared platform services can be reused with the broader Shri-AI Health product family, while this edition maintains its own ambulatory scope.
 - **[v1.2] Doctor first:** clinician workflows take priority, followed by front-office workflows.
 - **[v1.2] Cloud-hosted:** U.S. deployments are cloud-only. There is no offline or on-premise hybrid mode.
 - **[v1.2] Common workflow first:** build the workflows most practices share, refine the remainder with practising clinicians, and add customer-specific features only for a signed customer request.
@@ -178,7 +178,7 @@ The requirements are divided into three releases so the team can build a usable 
 
 ### 3.4 AI-first clinical documentation
 
-This is one of the principal differentiators of Shri Health OpenEMR Edition.
+This is one of the principal differentiators of Shri-AI Health.
 
 | ID | Capability | What it does |
 |---|---|---|
@@ -290,7 +290,7 @@ The MVP supports essential ambulatory practice-management functions without atte
 
 #### [v1.2] FR-RCM-03 — Payments and remittance
 
-- Record copays and patient payments. Card payments go through a payment processor so card numbers never reach Shri Health.
+- Record copays and patient payments. Card payments go through a payment processor so card numbers never reach Shri-AI Health.
 - Post ERA (835) remittances automatically: P0 stretch, P1 if it slips.
 - Patient statements and a full patient ledger are P1; denial work queues and prior authorisation are P2.
 - Billing reports: charges, payments and accounts-receivable ageing.
@@ -332,7 +332,7 @@ The MVP supports essential ambulatory practice-management functions without atte
 
 ## 4. FHIR API and interoperability requirements
 
-Shri Health OpenEMR Edition uses FHIR as its principal interoperability contract, consistent with the earlier architecture decision.
+Shri-AI Health uses FHIR as its principal interoperability contract, consistent with the earlier architecture decision.
 
 | Capability | FHIR resource candidates |
 |---|---|
@@ -365,7 +365,7 @@ Migration is essential to a replacement product. The MVP must include a controll
 
 #### [v1.2] FR-MIG-00 — Migration readiness (P0)
 
-- Map every OpenEMR 8.x data element to the Shri Health data model as keep, merge or drop, at column level, so later migration can be estimated.
+- Map every OpenEMR 8.x data element to the Shri-AI Health data model as keep, merge or drop, at column level, so later migration can be estimated.
 - Keep source identifiers and provenance fields in the data model for every clinical table (already present in the schema).
 - Import individual patient records from other systems using C-CDA (§3.9).
 
@@ -373,7 +373,7 @@ Migration is essential to a replacement product. The MVP must include a controll
 
 - Extract data from an authorised OpenEMR installation or supported export.
 - Profile and validate the source data.
-- Map patients, providers, encounters, diagnoses, medications, allergies, orders, results and documents to the Shri Health data model.
+- Map patients, providers, encounters, diagnoses, medications, allergies, orders, results and documents to the Shri-AI Health data model.
 - Preserve original identifiers, dates, authorship and source references wherever available.
 - Identify duplicates, unmapped fields and inconsistent records for review.
 - Import into a test environment and reconcile record counts and sample records.
@@ -382,7 +382,7 @@ Migration is essential to a replacement product. The MVP must include a controll
 
 #### [v1.2] FR-MIG-02 — Coexistence with a live OpenEMR (P2)
 
-- Let a practice use Shri Health screens while its OpenEMR keeps running, synchronising data through OpenEMR’s APIs so either system shows the same record.
+- Let a practice use Shri-AI Health screens while its OpenEMR keeps running, synchronising data through OpenEMR’s APIs so either system shows the same record.
 - Design starts only for a signed customer who needs a gradual switch.
 
 The initial release supports a defined set of source versions and data types, rather than claiming universal, one-click migration.
@@ -416,7 +416,7 @@ The AI gateway enforces model access, input restrictions, output validation, ver
 
 **[v1.2] **Mirth Connect is not used. A Python integration service handles HL7 v2 lab messages, clearinghouse and e-prescribing APIs, notifications and eFax (Technical Architecture ADR-20). The system layers are shown in Technical Architecture v1.1, Figure 1.
 
-The detailed technology stack, layers, deployment design, AI pipeline and FHIR mappings are specified in the Shri Health OpenEMR Edition Technical Architecture **[v1.2] **v1.1, which follows the release scope defined in Section 2 and traces each requirement in this document to its architecture components.
+The detailed technology stack, layers, deployment design, AI pipeline and FHIR mappings are specified in the Shri-AI Health Technical Architecture **[v1.2] **v1.1, which follows the release scope defined in Section 2 and traces each requirement in this document to its architecture components.
 
 ## 8. MVP acceptance criteria
 
@@ -428,7 +428,7 @@ The MVP is ready for a controlled pilot when all of the following are demonstrat
 - No AI-generated clinical content enters a signed record without the required human approval.
 - Core workflows continue when AI services are unavailable.
 - Users can be restricted by role, organisation and patient access scope.
-- **[v1.2] **Every OpenEMR 8.x data element is mapped to the Shri Health data model. (Migrating a full OpenEMR dataset is tested in the separate migration project.)
+- **[v1.2] **Every OpenEMR 8.x data element is mapped to the Shri-AI Health data model. (Migrating a full OpenEMR dataset is tested in the separate migration project.)
 - FHIR APIs can exchange the agreed MVP resources with a test integration partner.
 - Audit, backup, recovery and security tests pass the agreed release criteria.
 - **[v1.2] **Front desk can scan a licence, capture insurance and receive an eligibility response at check-in.
@@ -452,9 +452,9 @@ To keep the product distinct from the Indian hospital edition, the initial OpenE
 - **[v1.2] **In-house pharmacy, dispensing and vaccine inventory.
 - **[v1.2] **Full OpenEMR migration and live coexistence (separate project, §5).
 
-These functions may be supported through integrations or separate Shri Health products rather than built into the ambulatory MVP.
+These functions may be supported through integrations or separate Shri-AI Health products rather than built into the ambulatory MVP.
 
-**Recommendation:** Make AI-assisted clinical documentation, longitudinal patient summarisation, FHIR interoperability and reliable OpenEMR migration the four defining MVP capabilities. The rest of the release should deliver a complete, dependable ambulatory workflow so a practice can operate on Shri Health rather than maintaining OpenEMR alongside it.
+**Recommendation:** Make AI-assisted clinical documentation, longitudinal patient summarisation, FHIR interoperability and reliable OpenEMR migration the four defining MVP capabilities. The rest of the release should deliver a complete, dependable ambulatory workflow so a practice can operate on Shri-AI Health rather than maintaining OpenEMR alongside it.
 
 **[v1.2] Updated recommendation:** Add rule-based clinical decision support and dependable lab, e-prescribing and clearinghouse integration to the defining capabilities. The meeting identified decision support as the main differentiator and revenue cycle as a deployment prerequisite, and moved full migration to a separate project.
 
