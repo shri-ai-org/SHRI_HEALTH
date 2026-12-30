@@ -37,6 +37,8 @@ const MESSAGES = pathEnabled('/messages')
 /** With the messages switch, Messages are threads on the real API, with no folders and no unread flag. */
 const THREADS = portalMessagesOn()
 const TEST_RESULTS = pathEnabled('/test-results')
+/** Credits (required notices) opens from the account menu, beside Source code (Vimal's list, 30 Dec). */
+const CREDITS = pathEnabled('/credits')
 
 const TOP = [
   { to: '/test-results', label: 'Test Results', icon: FlaskConical },
@@ -165,6 +167,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
                   <MenuLink key={a.to} to={a.to} label={a.label} current={under(path, a.to)} />
                 ))}
                 <SecurityLink href={api.accountSecurityUrl} />
+                <AboutLinks path={path} />
                 <button type="button" onClick={() => signOut('signed-out')} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm text-ink hover:bg-surface-2">
                   <LogOut aria-hidden="true" size={16} /> Sign out
                 </button>
@@ -221,6 +224,16 @@ function SecurityLink({ href }: { href: string }) {
     <a href={href} className="flex min-h-11 items-center rounded-lg px-3 text-sm text-ink hover:bg-surface-2">
       Password and security
     </a>
+  )
+}
+
+/** Credits and the source of the running build, in the account menu as in the front office. */
+function AboutLinks({ path }: { path: string }) {
+  return (
+    <>
+      {CREDITS ? <MenuLink to="/credits" label="Credits" current={under(path, '/credits')} /> : null}
+      <SourceCodeLink className="flex min-h-11 items-center rounded-lg px-3 text-sm text-ink hover:bg-surface-2" />
+    </>
   )
 }
 
@@ -335,6 +348,7 @@ function MobileNav({ path, unread, onClose, onSignOut }: { path: string; unread:
               <MenuLink key={a.to} to={a.to} label={a.label} current={under(path, a.to)} />
             ))}
             <SecurityLink href={api.accountSecurityUrl} />
+            <AboutLinks path={path} />
             <button type="button" onClick={onSignOut} className={cn(row, 'text-ink hover:bg-surface-2')}>
               <LogOut aria-hidden="true" size={20} /> Sign out
             </button>

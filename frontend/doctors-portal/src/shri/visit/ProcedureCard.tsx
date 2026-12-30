@@ -135,7 +135,7 @@ export function ProcedureCard({ encounterId, patientId, data = REAL, canAdd = tr
       <Card titleSize="sm" title="Procedure note">
         <div className="flex flex-col gap-[12px]">
           <p className="text-[13px] text-sh-text-2">First the patient signs the consent. The note starts once it is signed.</p>
-          <VoiceField id="procedure-name" label="Procedure" mic="flag" singleLine value={procedure} onChange={(v) => setProcedure(v)} maxLength={200} placeholder="For example: lumbar puncture" disabled={busy || consent !== null} />
+          <VoiceField id="procedure-name" label="Procedure" mic="flag" singleLine value={procedure} onChange={(v) => setProcedure(v)} maxLength={200} placeholder="e.g. lumbar puncture" disabled={busy || consent !== null} />
           {procedureOk && <p className="rounded-[14px] bg-sh-inner p-[12px] text-[14px]/[1.5] text-sh-text">{consentStatement(procedure)}</p>}
           <SignaturePad
             label="Patient's signature"
@@ -211,7 +211,7 @@ export function ProcedureCard({ encounterId, patientId, data = REAL, canAdd = tr
               <TextInput
                 className="min-w-0 flex-1 basis-[180px]"
                 aria-label={`Dose and route of medicine ${i + 1}`}
-                placeholder="Dose and route, for example 5 mL 1% lidocaine SC"
+                placeholder="Dose and route, e.g. 5 mL 1% lidocaine SC"
                 value={m.doseText}
                 maxLength={200}
                 onChange={(e) => setMedicines((list) => list.map((x, j) => (j === i ? { ...x, doseText: e.target.value } : x)))}

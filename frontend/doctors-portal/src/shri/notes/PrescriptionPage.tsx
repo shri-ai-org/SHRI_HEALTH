@@ -770,7 +770,7 @@ function RxLineCard({
             )
           }
         >
-          <TextInput id={`${base}:dose`} value={noDose(line.dose) ? '' : line.dose} placeholder="For example, 500 mg" disabled={locked} onChange={(e) => onEdit({ dose: e.target.value })} />
+          <TextInput id={`${base}:dose`} value={noDose(line.dose) ? '' : line.dose} placeholder="e.g. 500 mg" disabled={locked} onChange={(e) => onEdit({ dose: e.target.value })} />
         </Field>}
 
         <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2">

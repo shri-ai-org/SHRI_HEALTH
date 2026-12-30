@@ -30,7 +30,7 @@ export const IMAGE_CREDITS: Credit[] = [
   { what: 'Brain MRI, diffusion', who: 'Hernandez Petzsche MR, et al. ISLES 2022: A multi-center magnetic resonance imaging stroke lesion segmentation dataset. Scientific Data 9, 762 (2022).', source: 'https://doi.org/10.5281/zenodo.7960856', changes: 'Skull removed by the source; empty slices left out, values rounded, converted to a DICOM series with a new header.', ...BY4 },
   { what: 'Lumbar spine MRI', who: 'van der Graaf JW, et al. Lumbar spine segmentation in MR images: a dataset and a public benchmark. Scientific Data 11, 264 (2024).', source: 'https://doi.org/10.5281/zenodo.10159290', changes: 'One series; converted to a DICOM series with a new header.', ...BY4 },
   { what: 'Chest CT', who: 'Armato SG III, McLennan G, Bidaut L, et al. Data From LIDC-IDRI. The Cancer Imaging Archive, 2015.', source: 'https://doi.org/10.7937/K9/TCIA.2015.LO9QL9SX', changes: 'Values limited to the CT range; a new DICOM header; some pictures converted to PNG and resized.', ...BY3 },
-  { what: 'Mammograms', who: 'CBIS-DDSM. The Cancer Imaging Archive, 2016.', source: 'https://doi.org/10.7937/K9/TCIA.2016.7O02S9CY', changes: 'Converted to PNG and resized.', ...BY3 },
+  { what: 'Mammograms', who: 'Sawyer-Lee R, Gimenez F, Hoogi A, Rubin D. Curated Breast Imaging Subset of DDSM (CBIS-DDSM). The Cancer Imaging Archive, 2016.', source: 'https://doi.org/10.7937/K9/TCIA.2016.7O02S9CY', changes: 'Converted to PNG and resized, or converted to a DICOM series with a new header.', ...BY3 },
   { what: 'Brain MRI, axial T2', who: 'Novaksean, via Wikimedia Commons.', changes: 'None.', ...BYSA4 },
   { what: 'Knee X-ray', who: 'Ptrump16, via Wikimedia Commons.', changes: 'Resized.', ...BYSA4 },
   { what: 'Other X-rays, ultrasound and eye photographs', who: 'Mikael Häggström and Stillwaterising, via Wikimedia Commons.', ...CC0 },
@@ -41,11 +41,9 @@ export const SOFTWARE_CREDITS: Credit[] = [
   { what: 'Stroke lesion outlines on MRI', who: 'DeepISLES.', ...APACHE },
 ]
 
-/** The source of exactly this build (D76: AGPL-3.0 §13), in the public repository. */
-export function sourceUrl(commit: string): string {
-  const repo = 'https://github.com/shri-ai-org/SHRI_HEALTH'
-  return /^[0-9a-f]{7,40}$/.test(commit) ? `${repo}/tree/${commit}` : repo
-}
+/** The source of the running build (D76: AGPL-3.0 §13), the same path on this host as in the other two apps; the
+ *  deploy kit writes it from the commit it deploys (#961). */
+export const SOURCE_CODE_URL = '/source.tar.gz'
 
 const link = 'inline-flex min-h-[44px] items-center font-medium text-sh-text underline underline-offset-2'
 
@@ -109,7 +107,8 @@ export function CreditsPage() {
       </Section>
       <Section title="Shri-AI Health">
         <p>Copyright the Shri-AI Health authors. Licensed under the GNU Affero General Public License v3.0.</p>
-        <a href={sourceUrl(__BUILD_COMMIT__)} target="_blank" rel="noopener noreferrer" className={link}>
+        <p>You can download the source code of the version you are using.</p>
+        <a href={SOURCE_CODE_URL} className={link}>
           Source code
         </a>
       </Section>
