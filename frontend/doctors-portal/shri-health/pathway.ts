@@ -38,6 +38,8 @@ interface Rules {
   misses: string
   side: boolean
   volumes: (a: ImagingAnalysis) => Volume[]
+  /** For a result that counts things instead of measuring a volume: how many it found. */
+  count?: (a: ImagingAnalysis) => number | undefined
 }
 
 const RULES: Record<ImagingAnalysis['kind'], Rules> = {
@@ -64,6 +66,15 @@ const RULES: Record<ImagingAnalysis['kind'], Rules> = {
       { name: 'core volume', ai: a.findings?.coreVolumeMl, near: /\bcore\b/i },
       { name: 'at-risk volume', ai: a.findings?.atRiskVolumeMl, near: /\b(at[- ]risk|penumbra)\b/i },
     ],
+  },
+  lung: {
+    thing: 'lung nodule',
+    // A nodule elsewhere on the scan is not a lung nodule.
+    word: /(?<!\b(thyroid|adrenal|breast|liver|hepatic|renal|splenic)\s)\bnodul\w*/i,
+    misses: 'number and sizes are not compared, and small nodules can be missed',
+    side: false,
+    volumes: () => [],
+    count: (a) => a.findings?.noduleCount,
   },
 }
 
@@ -120,23 +131,29 @@ export function compareWithReport(a: ImagingAnalysis, report: Pick<ImagingReport
   const { said: more } = described(parts.Findings ?? '', rules.word)
   const out: Comparison = { differences: [], compared: [], notCompared: [], misses: rules.misses }
   const volumes = rules.volumes(a).filter((v): v is Volume & { ai: number } => v.ai !== undefined)
-  const marked = volumes.some((v) => v.ai > 0)
+  const count = rules.count?.(a)
+  const marked = volumes.some((v) => v.ai > 0) || (count ?? 0) > 0
+  if (rules.count && count === undefined) {
+    out.notCompared.push(`the AI gives no number of ${rules.thing}s`)
+    return out
+  }
 
   if (ruledOut && more.length === 0) {
     out.compared.push(`whether there is a ${rules.thing}`)
-    if (marked) out.differences.push(`The report describes no ${rules.thing}; the AI outlined ${volumes.filter((v) => v.ai > 0).map((v) => ml(v.ai)).join(' and ')}.`)
+    if (marked) out.differences.push(`The report describes no ${rules.thing}; the AI outlined ${count === undefined ? volumes.filter((v) => v.ai > 0).map((v) => ml(v.ai)).join(' and ') : count}.`)
     return out
   }
   if (first.length + more.length === 0) {
     out.notCompared.push(`the report doesn't mention a ${rules.thing}`)
     return out
   }
-  if (volumes.length > 0 && !marked) {
+  if ((volumes.length > 0 || count !== undefined) && !marked) {
     out.compared.push(`whether there is a ${rules.thing}`)
     out.differences.push(`The report describes a ${rules.thing}; the AI outlined none.`)
     return out
   }
 
+  if (count !== undefined) out.compared.push(`whether there is a ${rules.thing}`)
   if (rules.side) {
     const theirs = sideIn(first) ?? sideIn([...first, ...more])
     if (!theirs) out.notCompared.push(`the report doesn't give one side`)

@@ -20,6 +20,7 @@ export const PATHWAY_TITLE: Record<ImagingAnalysis['kind'], string> = {
   bleed: 'Shri-AI Stroke Pathway',
   perfusion: 'Shri-AI Stroke Pathway',
   ischemic: 'Shri-AI Stroke Pathway',
+  lung: 'Shri-AI Lung Pathway',
 }
 
 export function PathwayFrame({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {

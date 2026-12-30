@@ -2560,18 +2560,21 @@ paths:
       x-storage: clinical
       x-release: P1
       operationId: createImagingAnalysis
-      summary: Run a stroke imaging analysis
+      summary: Run an imaging analysis
       description: '"Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and
         gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. On a
         brain MRI, `ischemic` outlines an ischemic stroke lesion from its diffusion series and gives its volume in mL (DeepISLES,
-        D137; #635 Stage 3). **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges
-        it (`acknowledgeImagingAnalysis`); nothing is written to the chart, a note or an order. The CT models run only in
-        the separate `shri-imaging-ai` container and the MRI model only in `shri-deepisles` (CPU, one imaging job at a time
-        on a host); the job is queued and `Location` points to its operation. On the demo host a case that takes over 10 minutes
-        uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is in place, and the
-        screen then labels it "Precomputed", never as a live run. Every run is audited (`ai`). Governed by the `imaging-analysis`
-        switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the screens hide the action and
-        the results from it. Without the container, or without its model for the `kind` asked for, `503`.'
+        D137; #635 Stage 3). On a chest CT, `lung` outlines nodules and gives their number and each one''s size and volume
+        (TotalSegmentator `lung_nodules`, D144); it never says whether a nodule is cancer, how likely that is, or what to
+        do next. **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`);
+        nothing is written to the chart, a note or an order. The CT models run only in the separate `shri-imaging-ai` container
+        and the MRI model only in `shri-deepisles` (CPU, one imaging job at a time on a host); the job is queued and `Location`
+        points to its operation. On the demo host a case that takes over 10 minutes uses a result computed ahead of time (`precomputed`):
+        the job shows "queued" until that result is in place. The result carries `precomputed`; the screens do not show it
+        (D146). A `lung` result is always computed ahead of time and no live run is offered (D144): on a study without one,
+        `409`. Every run is audited (`ai`). Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched
+        off gets `403 permission-denied` and the screens hide the action and the results from it. Without the container, or
+        without its model for the `kind` asked for, `503`.'
       x-permission: imaging-analyses:create
       x-audit:
         action: C
@@ -2643,9 +2646,10 @@ paths:
         "409":
           $ref: ../components/responses/Conflict.yaml
           description: 409. `invalid-state-transition` (`bleed` or `perfusion` on a study that isn't a head CT, `perfusion`
-            on a study without a perfusion series, or `ischemic` on a study without a brain MRI's diffusion series, DWI and
-            ADC); `feature-disabled` (the research imaging feature is off for the clinic); `idempotency-request-in-progress`
-            (a request with this Idempotency-Key is still running).
+            on a study without a perfusion series, `ischemic` on a study without a brain MRI's diffusion series, DWI and ADC;
+            or `lung` on a study that isn't a chest CT, or that has no result computed ahead of time, D144); `feature-disabled`
+            (the research imaging feature is off for the clinic); `idempotency-request-in-progress` (a request with this Idempotency-Key
+            is still running).
         "422":
           $ref: ../components/responses/UnprocessableContent.yaml
           description: 422. `validation-failed` (a body field is invalid); `idempotency-key-reused` (the Idempotency-Key was
@@ -2667,7 +2671,7 @@ paths:
       x-release: P1
       operationId: listImagingAnalyses
       summary: List a study's analyses
-      description: The stroke CT analyses of one imaging study, newest first (D133). Not shown to a role `imaging-analysis`
+      description: The analyses of one imaging study, newest first (D133, D137, D144). Not shown to a role `imaging-analysis`
         is switched off for (D125). Each carries the research-use notice.
       x-permission: imaging-analyses:read
       x-audit:
@@ -5623,14 +5627,15 @@ components:
           description: Why it was rejected. Required for `rejected`; not allowed otherwise.
           x-phi: clinical
     ImagingAnalysisKind:
-      description: What a stroke imaging analysis computes (D133 for CT, D137 for MRI).
+      description: What an imaging analysis computes (D133 for head CT, D137 for brain MRI, D144 for chest CT).
       type: string
       enum:
       - bleed
       - perfusion
       - ischemic
+      - lung
     ImagingAnalysisCreate:
-      description: A stroke CT analysis request (D133).
+      description: An imaging analysis request (D133, D137, D144).
       type: object
       additionalProperties: false
       required:
@@ -5639,13 +5644,13 @@ components:
       properties:
         imagingStudyId:
           $ref: ../components/schemas/Id.yaml
-          description: "The study: a head CT for `bleed` and `perfusion`, a brain MRI for `ischemic` (D132)."
+          description: "The study: a head CT for `bleed` and `perfusion`, a brain MRI for `ischemic`, a chest CT for `lung` (D132)."
           x-phi: internal-id
         kind:
           $ref: "#/components/schemas/ImagingAnalysisKind"
           x-phi: none
     ImagingAnalysis:
-      description: "A stroke imaging analysis (D133, D137): research use only, not for diagnosis."
+      description: "An imaging analysis (D133, D137, D144): research use only, not for diagnosis."
       type: object
       required:
       - id
@@ -5684,8 +5689,8 @@ components:
           x-phi: none
         precomputed:
           type: boolean
-          description: True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). The screen
-            labels it "Precomputed".
+          description: True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). It is
+            stored with the result, and the screens do not show it (D146).
           x-phi: none
         requestedAt:
           $ref: ../components/schemas/Timestamp.yaml
@@ -5734,7 +5739,7 @@ components:
         findings:
           type: object
           additionalProperties: false
-          description: Volumes, by kind; absent until it succeeds.
+          description: What the model measured, by kind; absent until it succeeds.
           x-phi: clinical
           properties:
             bleedVolumeMl:
@@ -5765,6 +5770,22 @@ components:
               maximum: 5000
               description: Ischemic lesion volume (ischemic).
               x-phi: clinical
+            noduleCount:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 200
+              description: How many nodules the model outlined (lung). At 0 there is no findings card, and the screen says
+                "The model outlined nothing. This does not mean there are no nodules.", never "no nodules found" (D144).
+              x-phi: clinical
+            nodules:
+              type: array
+              maxItems: 20
+              items:
+                $ref: "#/components/schemas/LungNodule"
+              description: The nodules the model outlined, largest first (lung); at most 20, while `noduleCount` counts them
+                all.
+              x-phi: clinical
         findingsCard:
           $ref: "#/components/schemas/ImagingFindingsCard"
           description: The findings card; absent until it succeeds.
@@ -5794,7 +5815,7 @@ components:
           description: Who acknowledged it.
           x-phi: none
     ImagingFindingsCard:
-      description: "The findings card (#635 Stage 3): one fixed template per model, filled only with the values the model measured. Nothing is inferred, ranked or summarized, and no AI text is added; the screen shows the lines as they are, under the research-use notice (D133, D137)."
+      description: "The findings card (#635 Stage 3): one fixed template per model, filled only with the values the model measured. Nothing is inferred, ranked or summarized, and no AI text is added; the screen shows the lines as they are, under the research-use notice (D133, D137, D144)."
       type: object
       additionalProperties: false
       required:
@@ -5811,6 +5832,7 @@ components:
           - ct-bleed-1
           - ct-perfusion-1
           - mri-ischemic-1
+          - ct-lung-1
           description: The fixed template and its version; any change to a template's wording is a new version.
           x-phi: none
         title:
@@ -5824,14 +5846,15 @@ components:
           maxItems: 6
           items:
             $ref: "#/components/schemas/ImagingFindingsLine"
-          description: One line per measured value, in the template's order.
+          description: One line per measured value, in the template's order; for `ct-lung-1`, one line per nodule, largest
+            first, at most six.
           x-phi: clinical
         largeVesselOcclusion:
           type: string
           enum:
           - not-assessed
           description: 'Always `not-assessed`: no angiography model exists (D133 keeps CT angiography a feasibility note).
-            The screen shows "Large vessel occlusion: not assessed".'
+            The screen shows "Large vessel occlusion: not assessed" on the stroke cards only, never on `ct-lung-1`.'
           x-phi: none
         limits:
           type: array
@@ -5840,7 +5863,9 @@ components:
             type: string
             maxLength: 300
           description: The template's fixed statements of what the model may miss (for the bleed models, the limits the W12
-            validation found).
+            validation found; for `ct-lung-1`, that it may miss small nodules, may measure a nodule too small, and says nothing
+            about cancer, and that the scan comes from a collection the model was partly trained on, D144). Stored with the
+            result; the screens do not show them (D146).
           x-phi: none
         credits:
           type: array
@@ -5867,6 +5892,7 @@ components:
           - core-volume
           - at-risk-volume
           - lesion-volume
+          - nodule-volume
           description: What was measured; the same value as in `findings`.
           x-phi: none
         label:
@@ -5884,7 +5910,8 @@ components:
         text:
           type: string
           maxLength: 120
-          description: The line as shown, from the template, the volume to one decimal place.
+          description: 'The line as shown, from the template, the volume to one decimal place (a nodule also with its diameter,
+            "Nodule 1: 15 mm, 1.2 mL").'
           x-phi: clinical
     ImagingAnalysisList:
       description: One page of a study's analyses, newest first.
@@ -6242,3 +6269,33 @@ components:
           $ref: ../components/schemas/Cursor.yaml
           description: Cursor for the next page. Absent on the last page.
           x-phi: none
+    LungNodule:
+      description: "One nodule the model outlined on a chest CT (D144): its size only, never whether it is cancer or how likely that is."
+      type: object
+      additionalProperties: false
+      required:
+      - number
+      - diameterMm
+      - volumeMl
+      properties:
+        number:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 20
+          description: Its number in this result, 1 for the largest; the same number as its label in the viewer.
+          x-phi: none
+        diameterMm:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 500
+          description: Its longest diameter in mm, measured on the model's outline.
+          x-phi: clinical
+        volumeMl:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5000
+          description: The outline's volume in mL.
+          x-phi: clinical
