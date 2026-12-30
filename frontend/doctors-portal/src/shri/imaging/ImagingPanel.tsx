@@ -301,7 +301,7 @@ function Pictures({ report }: { report: ImagingReportRow }) {
   return (
     <div className="min-w-0">
       <Stage
-        label={`${report.name}: $picture ${index + 1} of ${load.loaded.length}`}
+        label={`${report.name}: picture ${index + 1} of ${load.loaded.length}`}
         count={load.loaded.length}
         index={index}
         onIndex={move}
