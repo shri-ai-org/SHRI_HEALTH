@@ -15,6 +15,10 @@ import { PatientStatusIcons } from '../patient/PatientStatusIcons'
 import { ResponsiveTable } from '../ui/ResponsiveTable'
 import type { Column } from '../ui/ResponsiveTable'
 import { usePatientCareStatus } from '../../hooks/useCareStatus'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+
+/** The redesign gives the bill link a whole 44 px tap on phones (VITE_FEATURE_FO_REDESIGN). */
+const V2 = foRedesignOn()
 
 /** The bill list — the Billing page passes in whichever bills its filter
  *  selects, plus the row action. */
@@ -47,7 +51,7 @@ export function PaymentsTable({
         <Link
           to={`/payments/${payment.paymentId}`}
           onClick={(event) => event.stopPropagation()}
-          className="focus-ring tap-reach rounded font-medium text-primary-text hover:underline"
+          className={cn('focus-ring tap-reach rounded font-medium text-primary-text hover:underline', V2 && 'max-sm:inline-flex max-sm:min-h-11 max-sm:items-center')}
         >
           {billNumberFor(payment)}
         </Link>

@@ -1,5 +1,6 @@
+import type { ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Copy, UserPlus, Users } from 'lucide-react'
+import { Copy, UserPlus, Users, Search } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { PatientIllustration } from '../components/ui/illustrations/PatientIllustration'
 import { Card } from '../components/ui/Card'
@@ -22,6 +23,13 @@ import { REAL_API } from '../../shri-health/client'
 import { PatientsTabs } from '../components/patient/PatientsTabs'
 import { PatientStatusIcons } from '../components/patient/PatientStatusIcons'
 import { usePatientCareStatus } from '../hooks/useCareStatus'
+import { foRedesignOn } from '../../shri-health/foRedesign'
+import { Card as FoCard, CardTitle, SegmentedFilter } from '../components/v2'
+import { PatientSearch } from '../components/patient/PatientSearch'
+import { cn } from '../utils/cn'
+
+/** The redesign (VITE_FEATURE_FO_REDESIGN, off by default). */
+const V2 = foRedesignOn()
 
 type PatientFilter = 'all' | 'duplicates'
 
@@ -87,7 +95,7 @@ export function PatientsPage() {
           </span>
           <div className="min-w-0">
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate font-medium text-ink tbl:whitespace-nowrap">{patient.name}</span>
+              <span className={cn('truncate text-ink tbl:whitespace-nowrap', V2 ? 'text-[15px] font-semibold' : 'font-medium')}>{patient.name}</span>
               <PatientStatusIcons status={care[patient.patientId]} showDetail />
             </span>
           </div>
@@ -149,10 +157,28 @@ export function PatientsPage() {
         tabs={<PatientsTabs />}
       />
 
-      <div className="flex flex-col gap-4 sm:gap-5 mt-4 sm:mt-5">
-        <StatFilter label="Show patients" items={items} selected={filter} onSelect={selectFilter} columns="sm:grid-cols-3" />
+      <div className={V2 ? 'mt-4 flex flex-col gap-4 sm:mt-6 sm:gap-6' : 'flex flex-col gap-4 sm:gap-5 mt-4 sm:mt-5'}>
+        {/* The redesign: search first (the top bar's search steps aside on this page, so "/" comes
+            here), then the counts as an inline filter, then the table on the page. */}
+        {V2 ? (
+          <>
+            <FoCard aria-labelledby="find-patient" className="flex flex-col gap-3">
+              <CardTitle id="find-patient" label="Find a patient" icon={Search} family="clinical" />
+              <PatientSearch mode="navigate" />
+            </FoCard>
+          </>
+        ) : (
+          <StatFilter label="Show patients" items={items} selected={filter} onSelect={selectFilter} columns="sm:grid-cols-3" />
+        )}
 
-        <Card accentTone="teal">
+        <ListFrame
+          header={
+            <div className="flex flex-col gap-3">
+              <CardTitle label={REAL_API ? 'Recent patients' : 'All patients'} count={rows.length} icon={Users} family="clinical" />
+              <SegmentedFilter label="Show patients" value={filter} onChange={selectFilter} segments={items.map((item) => ({ key: item.key, label: item.label, count: typeof item.value === 'number' ? item.value : undefined }))} />
+            </div>
+          }
+        >
           {shown.length === 0 ? (
             <EmptyState illustration={<PatientIllustration className="h-12 w-12" />} title={EMPTY_TITLE[filter]} />
           ) : (
@@ -165,8 +191,20 @@ export function PatientsPage() {
               caption="Patients"
             />
           )}
-        </Card>
+        </ListFrame>
       </div>
     </div>
+  )
+}
+
+/** The list's frame: main's teal-accented card, or (redesign) a card with the filter in its header. */
+function ListFrame({ header, children }: { header: ReactNode; children: ReactNode }) {
+  return V2 ? (
+    <FoCard flush aria-label="Patients" className="overflow-hidden">
+      <div className="border-b border-[var(--fo-hairline)] px-5 py-4 sm:px-6">{header}</div>
+      {children}
+    </FoCard>
+  ) : (
+    <Card accentTone="teal">{children}</Card>
   )
 }

@@ -3,10 +3,10 @@
 // Same pages, sections, fields and wording, in the same order, drawn with care-entry's own
 // components and tokens. Stage 1 is on the API (shri-health/registration.ts); the rest keeps
 // its fields with a TODO (frontend/docs/SCREEN_PORT.md, "Registration from the patient portal").
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useId } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Pencil, Plus, UserPlus } from 'lucide-react'
+import { Pencil, Plus, UserPlus, ClipboardList } from 'lucide-react'
 import { PageHeader } from '../../components/layout/PageHeader'
 import { Card, CardBody, CardHeader } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
@@ -58,6 +58,12 @@ import { loadCandidates } from '../../../shri-health/patients'
 import { problemMessage } from '../../../shri-health/client'
 import { useOptionalSession } from '../../../../src/api/session'
 import type { Patient } from '../../types/patient'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+import { cn } from '../../utils/cn'
+import { Card as FoCard, CardTitle } from '../../components/v2'
+
+/** The redesign (VITE_FEATURE_FO_REDESIGN, off by default). */
+const V2 = foRedesignOn()
 
 /** The wizard's pages, as titled in Angular. */
 const PAGES = [
@@ -685,7 +691,13 @@ export function RegisterFromPortalPage() {
           </Alert>
         ) : null}
 
-        <div className="flex flex-col-reverse gap-2 border-t border-border-soft pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          className={cn(
+            'flex flex-col-reverse gap-2 border-t border-border-soft pt-4 sm:flex-row sm:items-center sm:justify-between',
+            // The redesign keeps the actions in reach: a bar stuck to the bottom of the page.
+            V2 && 'sticky bottom-0 z-10 -mx-4 bg-bg px-4 pb-3 sm:-mx-5 sm:px-5 xl:-mx-6 xl:px-6',
+          )}
+        >
           <Button type="button" variant="ghost" onClick={() => navigate('/patients')}>
             Cancel
           </Button>
@@ -743,6 +755,18 @@ export function RegisterFromPortalPage() {
 }
 
 function Section({ title, icon, action, children }: { title: string; icon?: typeof UserPlus; action?: ReactNode; children: ReactNode }) {
+  const headingId = useId()
+  // The redesign: one card per group, its title row inside (VITE_FEATURE_FO_REDESIGN).
+  if (V2) {
+    return (
+      <FoCard aria-labelledby={headingId} className="flex flex-col gap-4">
+        <CardTitle id={headingId} label={title} icon={icon ?? ClipboardList} family="waiting">
+          {action}
+        </CardTitle>
+        <div className="min-w-0">{children}</div>
+      </FoCard>
+    )
+  }
   return (
     <Card accentTone="teal" className="min-w-0">
       <CardHeader icon={icon} iconTone="teal" title={title} action={action} />
