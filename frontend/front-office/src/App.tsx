@@ -36,6 +36,11 @@ import { AdminArea } from '../shri-health/admin/AdminArea'
 import { REAL_API } from '../shri-health/client'
 import { useSession } from '../../src/api/session'
 import { indiaServicesOn, inpatientsOn } from '../shri-health/indiaFeatures'
+import { foRedesignOn } from '../shri-health/foRedesign'
+import { useMayRoom } from '../shri-health/rooming'
+import { MaWorkspacePage } from './pages/MaWorkspacePage'
+
+const FO_V2 = foRedesignOn()
 
 /**
  * Starts the page afresh when its query changes — Register opened from the
@@ -98,8 +103,11 @@ function AdmissionRedirect() {
  *  (only with the API, where those screens exist). React Router numbers its history entries; 0 is the first. */
 function HomeRoute() {
   const { state } = useSession()
+  const mayRoom = useMayRoom()
   const firstPage = ((window.history.state as { idx?: number } | null)?.idx ?? 0) === 0
   const to = REAL_API && state.status === 'signed-in' ? homeFor(state.session.user.roles, firstPage) : null
+  // The redesign gives the roles that room (MA, RN) their own workspace here (VITE_FEATURE_FO_REDESIGN).
+  if (!to && FO_V2 && mayRoom) return <MaWorkspacePage />
   return to ? <Navigate to={to} replace /> : <FrontOfficeHomePage />
 }
 
