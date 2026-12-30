@@ -1,10 +1,13 @@
 import { useCallback, useSyncExternalStore } from 'react'
+import { foRedesignOn } from '../../shri-health/foRedesign'
 
 // The desktop sidebar's collapsed/expanded choice, remembered in this
 // browser. Below 1024px the sidebar is always the icon rail (and below 768px
 // the bottom bar), so the choice only applies on a desktop-sized window.
 const STORAGE_KEY = 'care-entry.sidebar'
-const DESKTOP = '(min-width: 64rem)'
+// The redesign (VITE_FEATURE_FO_REDESIGN) keeps the icon rail up to 1279 px, so a tablet at 1024
+// gets the page its width.
+const DESKTOP = foRedesignOn() ? '(min-width: 80rem)' : '(min-width: 64rem)'
 
 function readStored(): boolean {
   try {
