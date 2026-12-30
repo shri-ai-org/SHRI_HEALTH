@@ -11,4 +11,7 @@ const hints = Object.entries(sources).filter(([f]) => !f.includes('.test.') && !
 describe('field hints (D146)', () => {
   it('are found in the source', () => { expect(hints.length).toBeGreaterThan(30) })
   it('use none of the words the screens leave out', () => { expect(hints.filter((h) => BANNED.test(h.hint))).toEqual([]) })
+  it('mark a hinted amount with "e.g.", so it never looks like a dose already entered', () => {
+    expect(hints.filter((h) => /\d ?(mg|mcg|g|mL|units?|tablets?)\b/i.test(h.hint) && !h.hint.includes('e.g.'))).toEqual([])
+  })
 })

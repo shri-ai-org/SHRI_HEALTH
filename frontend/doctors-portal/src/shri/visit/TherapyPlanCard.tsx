@@ -92,13 +92,13 @@ function ActivityRow({ a, index, onChange, onRemove }: { a: ActivityDraft; index
             <TextInput id={`${id}-name`} className={ROW_INPUT} value={a.name} onChange={set('name')} maxLength={200} placeholder="e.g. methotrexate 2.5 mg tablet" />
           </Field>
           <Field label="Dose" htmlFor={`${id}-dose`}>
-            <TextInput id={`${id}-dose`} className={ROW_INPUT} value={a.dose} onChange={set('dose')} maxLength={100} placeholder="15 mg" />
+            <TextInput id={`${id}-dose`} className={ROW_INPUT} value={a.dose} onChange={set('dose')} maxLength={100} placeholder="e.g. 15 mg" />
           </Field>
           <Field label="Route" htmlFor={`${id}-route`}>
-            <TextInput id={`${id}-route`} className={ROW_INPUT} value={a.route} onChange={set('route')} maxLength={100} placeholder="By mouth" />
+            <TextInput id={`${id}-route`} className={ROW_INPUT} value={a.route} onChange={set('route')} maxLength={100} placeholder="e.g. by mouth" />
           </Field>
           <Field label="How often" htmlFor={`${id}-freq`} className="min-[640px]:col-span-2">
-            <TextInput id={`${id}-freq`} className={ROW_INPUT} value={a.frequency} onChange={set('frequency')} maxLength={100} placeholder="Once a week" />
+            <TextInput id={`${id}-freq`} className={ROW_INPUT} value={a.frequency} onChange={set('frequency')} maxLength={100} placeholder="e.g. once a week" />
           </Field>
         </div>
       ) : (
