@@ -6,7 +6,7 @@ own hash, and ``shri_audit_verify(clinic)`` finds a gap, a broken link or an edi
 job runs that check for every clinic and exits 1 if any clinic's chain is broken.
 
 - **Role:** ``shri_maintenance`` (MAINTENANCE_DATABASE_URL), through
-  ``audit.verify_audit_chains()`` (Anand; **STAND-IN SIGNATURE** until his migration lands):
+  ``audit.verify_audit_chains()`` (Anand, migration 0061):
   SECURITY DEFINER, pinned search_path, EXECUTE for shri_maintenance only, one row per clinic
   with its head (``problem`` NULL) and one row per problem. It returns sequence numbers, row
   IDs, hashes and problem codes only, never an event's content.
