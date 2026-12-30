@@ -32,6 +32,7 @@ import {
   strokeAnalysesOn,
   type AnalysesRead,
 } from '../../../shri-health/imagingAnalyses'
+import { resultLines } from '../../../shri-health/scanAi'
 import { AI_NOTICE, AiNotice } from '../ui/AiNotice'
 import { Pill, PillTag } from '../ui/primitives'
 
@@ -244,20 +245,19 @@ function Notice({ a, onChanged }: { a: ImagingAnalysis; onChanged: (a: ImagingAn
 
 /** The findings card exactly as the server's template wrote it, with its provenance. */
 function Result({ a }: { a: ImagingAnalysis }) {
-  const card = a.findingsCard
+  const lines = resultLines(a)
   return (
     <div className="flex flex-col gap-[8px]">
       <AiNotice />
-      {card ? (
+      {lines ? (
         <>
-          <p className="text-[14px] font-semibold">{card.title}</p>
+          {a.findingsCard && <p className="text-[14px] font-semibold">{a.findingsCard.title}</p>}
           <ul className="flex flex-col gap-[2px]">
-            {card.lines.map((l) => (
-              <li key={l.measure} className="tabular-nums">
-                {l.text}
+            {lines.map((l) => (
+              <li key={l} className="tabular-nums">
+                {l}
               </li>
             ))}
-            {card.largeVesselOcclusion === 'not-assessed' && <li>Large vessel occlusion: not assessed</li>}
           </ul>
         </>
       ) : (

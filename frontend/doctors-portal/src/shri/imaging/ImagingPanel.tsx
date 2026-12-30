@@ -14,11 +14,11 @@ import { Component, Suspense, useCallback, useEffect, useState, type KeyboardEve
 import type { ImagingAnalysis } from '../../../../src/api/generated/model'
 import { formatClinicDateTime, formatDate } from '../../../shri-health/format'
 import { hasPermission } from '../../../shri-health/opd'
-import { hasPictures, hasResult, imagingTabs, isHeadCt, openingTab, usePatientScans, useScanStudy, type ImagingTab } from '../../../shri-health/patientImaging'
+import { analysisFor, hasPictures, hasResult, imagingTabs, openingTab, usePatientScans, useScanStudy, type ImagingTab } from '../../../shri-health/patientImaging'
 import { forget } from '../../../shri-health/resource'
 import type { OutlineSide } from '../../../shri-health/pathway'
 import { usePatientImagingReports, type ImagingReportRow } from '../../../shri-health/results'
-import { imageRefusal, runBleedAnalysis, scanAiOn, shownAnalysis } from '../../../shri-health/scanAi'
+import { imageRefusal, runScanAnalysis, scanAiOn, shownAnalysis } from '../../../shri-health/scanAi'
 import { cn } from '../lib/cn'
 import { loadImages, pictureCaption, type LoadedImage } from '../logic/imagingImages'
 import { RecordEmpty, SectionCard, StatusChip } from '../record/recordUi'
@@ -188,20 +188,22 @@ function ScanView({ patientId, tab, onChanged, onRun }: { patientId: string; tab
   )
 }
 
-/** The AI's result, or for a head CT without one, the button that asks for it. Nothing otherwise. */
+const RUN = { bleed: 'Run stroke CT analysis', lung: 'Run lung nodule analysis' }
+
+/** The AI's result, or for a head or chest CT without one, the button that asks for it. Nothing otherwise. */
 function AiPart({ tab, a, side, onChanged, onRun }: { tab: ImagingTab; a?: ImagingAnalysis; side?: OutlineSide; onChanged: (a: ImagingAnalysis) => void; onRun: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const scan = tab.scan!
   if (scan.analysesFailed) return <p role="alert" className="text-[13px] text-sh-text">AI analysis: Result unavailable. It couldn't be loaded; open the chart again to retry.</p>
-  const mayRun = scanAiOn() && isHeadCt(tab) && hasPermission('imaging-analyses:create')
-  if (!a && !mayRun) return null
+  const kind = scanAiOn() && hasPermission('imaging-analyses:create') ? analysisFor(tab) : undefined
+  if (!a && !kind) return null
 
-  async function run() {
+  async function run(kind: 'bleed' | 'lung') {
     setBusy(true)
     setProblem('')
     try {
-      await runBleedAnalysis(scan.study.id)
+      await runScanAnalysis(scan.study.id, kind)
       await onRun()
     } catch (e) {
       setProblem(e instanceof Error && e.message ? e.message : 'The analysis could not be started.')
@@ -215,13 +217,13 @@ function AiPart({ tab, a, side, onChanged, onRun }: { tab: ImagingTab; a?: Imagi
       {a ? (
         <PathwayCard a={a} report={tab.report} side={side} onChanged={onChanged} />
       ) : (
-        <PathwayFrame title={PATHWAY_TITLE.bleed}>
+        <PathwayFrame title={PATHWAY_TITLE[kind!]}>
           <p className="text-[13px]/[1.5]">No analysis has been run on this scan. {AI_NOTICE} Nothing is written to the chart.</p>
         </PathwayFrame>
       )}
-      {mayRun && (!a || a.status === 'failed') && (
-        <Pill variant="control" size="lg" icon={Play} className="mt-[10px]" disabled={busy} onClick={() => void run()}>
-          {busy ? 'Starting…' : 'Run stroke CT analysis'}
+      {kind && (!a || a.status === 'failed') && (
+        <Pill variant="control" size="lg" icon={Play} className="mt-[10px]" disabled={busy} onClick={() => void run(kind)}>
+          {busy ? 'Starting…' : RUN[kind]}
         </Pill>
       )}
       {problem && (

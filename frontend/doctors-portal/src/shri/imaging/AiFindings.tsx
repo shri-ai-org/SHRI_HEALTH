@@ -1,6 +1,6 @@
 /**
- * SHRI_HEALTH: one AI imaging result exactly as the API sends it (D133, D137): the research notice,
- * the acknowledgement that comes before anything is shown, then the finding and its volume. Models and
+ * SHRI_HEALTH: one AI imaging result exactly as the API sends it (D133, D137, D144): the research notice,
+ * the acknowledgement that comes before anything is shown, then the findings and their sizes. Models and
  * credits are on the Credits page. Used by the imaging viewer and the AI analysis page.
  */
 
@@ -8,7 +8,7 @@ import { useState } from 'react'
 
 import type { ImagingAnalysis } from '../../../../src/api/generated/model'
 import { hasPermission } from '../../../shri-health/opd'
-import { acknowledgeScanAnalysis } from '../../../shri-health/scanAi'
+import { acknowledgeScanAnalysis, resultLines } from '../../../shri-health/scanAi'
 import { AI_NOTICE, AiNotice } from '../ui/AiNotice'
 import { Pill } from '../ui/primitives'
 
@@ -46,19 +46,16 @@ export function AiFindings({ a, onChanged }: { a: ImagingAnalysis; onChanged: (a
       </div>
     )
   }
-  const card = a.findingsCard
+  const lines = resultLines(a)
   return (
     <div className="flex flex-col gap-[8px] text-[13px]/[1.5] text-sh-text">
       <AiNotice />
-      {card ? (
-        <>
-          <ul className="flex flex-col gap-[2px] text-[15px] tabular-nums">
-            {card.lines.map((l) => (
-              <li key={l.measure}>{l.text}</li>
-            ))}
-            {card.largeVesselOcclusion === 'not-assessed' && <li>Large vessel occlusion: not assessed</li>}
-          </ul>
-        </>
+      {lines ? (
+        <ul className="flex flex-col gap-[2px] text-[15px] tabular-nums">
+          {lines.map((l) => (
+            <li key={l}>{l}</li>
+          ))}
+        </ul>
       ) : (
         <p>Result unavailable: this analysis has no findings card.</p>
       )}

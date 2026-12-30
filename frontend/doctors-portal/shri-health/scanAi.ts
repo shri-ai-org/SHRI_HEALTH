@@ -53,6 +53,23 @@ export function shownAnalysis(analyses: readonly ImagingAnalysis[]): ImagingAnal
   return analyses.find((a) => a.status === 'succeeded') ?? analyses[0]
 }
 
+/** Nothing outlined on a chest CT: never "no nodules found", which the model can't say (D144). */
+export const NOTHING_OUTLINED = 'The model outlined nothing. This does not mean there are no nodules.'
+
+/**
+ * A finished result's lines as every screen shows them: the server's fixed card as sent, then for a
+ * stroke scan that the large vessels were not assessed, and for a chest CT with more nodules than the
+ * card lists, how many there are. Undefined: the result has nothing that can be shown.
+ */
+export function resultLines(a: Pick<ImagingAnalysis, 'kind' | 'findings' | 'findingsCard'>): string[] | undefined {
+  const card = a.findingsCard
+  const count = a.findings?.noduleCount
+  if (!card) return a.kind === 'lung' && count === 0 ? [NOTHING_OUTLINED] : undefined
+  const lines = card.lines.map((l) => l.text)
+  if (a.kind === 'lung') return count !== undefined && count > lines.length ? [...lines, `${count} nodules outlined; the largest ${lines.length} are listed.`] : lines
+  return card.largeVesselOcclusion === 'not-assessed' ? [...lines, 'Large vessel occlusion: not assessed'] : lines
+}
+
 /** No AI here: the switch is off, the role may not read it, or the server has no model. */
 function unavailableHere(e: unknown): boolean {
   if (!(e instanceof ApiError)) return false
@@ -123,11 +140,11 @@ export async function acknowledgeScanAnalysis(imagingAnalysisId: string): Promis
 }
 
 /**
- * "Run stroke CT analysis" (D133): queues one bleed analysis of a head CT. The server decides whether
- * it can run; its refusal is what the screen says. Nothing is ever made up here.
+ * "Run stroke CT analysis" (D133) queues one bleed analysis of a head CT; "Run lung nodule analysis"
+ * (D144) shows a chest CT's result, which is computed ahead of time. The server decides whether it can; its refusal is what the screen says. Nothing is ever made up here.
  */
-export async function runBleedAnalysis(imagingStudyId: string): Promise<void> {
-  const res = await createImagingAnalysis({ imagingStudyId, kind: 'bleed' }, { 'Idempotency-Key': newIdempotencyKey() })
+export async function runScanAnalysis(imagingStudyId: string, kind: ImagingAnalysisKind): Promise<void> {
+  const res = await createImagingAnalysis({ imagingStudyId, kind }, { 'Idempotency-Key': newIdempotencyKey() })
   if (res.status !== 202) throw new Error('The analysis could not be started')
 }
 

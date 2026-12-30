@@ -13,7 +13,7 @@ import { ImagingPanel } from './ImagingPanel'
 const api = vi.hoisted(() => ({ studies: vi.fn(), study: vi.fn(), analyses: vi.fn(), run: vi.fn() }))
 vi.mock('../../../../src/api/generated/endpoints/imaging/imaging', async (o) => ({ ...(await o<object>()), listPatientImagingStudies: api.studies, getImagingStudy: api.study }))
 vi.mock('../../../../src/api/generated/endpoints/ai/ai', async (o) => ({ ...(await o<object>()), listImagingAnalyses: api.analyses }))
-vi.mock('../../../shri-health/scanAi', async (o) => ({ ...(await o<object>()), scanAiOn: () => true, runBleedAnalysis: api.run }))
+vi.mock('../../../shri-health/scanAi', async (o) => ({ ...(await o<object>()), scanAiOn: () => true, runScanAnalysis: api.run }))
 let may = true
 vi.mock('../../../shri-health/opd', async (o) => ({ ...(await o<object>()), hasPermission: () => may }))
 vi.mock('./ScanSlices', async (o) => ({ ...(await o<object>()), ScanSlices: ({ overlaySeriesUid, onOutlineSide }: { overlaySeriesUid?: string; onOutlineSide?: (s: string) => void }) => {
@@ -113,6 +113,29 @@ describe('ImagingPanel', () => {
     show()
     await screen.findByTestId('slices')
     expect(screen.queryByRole('button', { name: 'Run stroke CT analysis' })).toBeNull()
+  })
+
+  it('offers a chest CT the lung analysis, and shows its nodules without the stroke line (D144)', async () => {
+    api.studies.mockResolvedValue(listed([study('s4', 'none', '2026-02-10T00:00:00Z', { description: 'CT chest without contrast' })]))
+    api.run.mockRejectedValue(new Error('This study has no lung nodule result'))
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Run lung nodule analysis' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('no lung nodule result')
+    expect(api.run).toHaveBeenCalledWith('s4', 'lung')
+    expect(screen.getByRole('region', { name: 'Shri-AI Lung Pathway' })).toBeTruthy()
+    cleanup()
+    const lines = [1, 2].map((n) => ({ measure: 'nodule-volume', label: `Nodule ${n}`, valueMl: 1.24, text: `Nodule ${n}: 15 mm, 1.2 mL` }))
+    const lung = { id: 'a4', kind: 'lung', acknowledgedAt: '2026-12-27T00:00:00Z' }
+    api.analyses.mockResolvedValue(listed([result({ ...lung, findings: { noduleCount: 3, nodules: [] }, findingsCard: { template: 'ct-lung-1', title: 'x', lines, largeVesselOcclusion: 'not-assessed', limits: [], credits: [] } })]))
+    show()
+    expect(await screen.findByText('Nodule 2: 15 mm, 1.2 mL')).toBeTruthy()
+    expect(screen.getByText('3 nodules outlined; the largest 2 are listed.')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Large vessel')
+    expect(screen.queryByRole('button', { name: /^Run/ })).toBeNull()
+    cleanup()
+    api.analyses.mockResolvedValue(listed([result({ ...lung, findings: { noduleCount: 0, nodules: [] } })]))
+    show()
+    expect(await screen.findByText('The model outlined nothing. This does not mean there are no nodules.')).toBeTruthy()
   })
 
   it('shows a report’s own picture with its caption, and no label or credit', async () => {
