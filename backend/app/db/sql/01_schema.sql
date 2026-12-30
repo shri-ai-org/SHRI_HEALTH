@@ -5865,6 +5865,9 @@ CREATE TABLE admin.imaging_analysis (
 	bleed_volume_ml NUMERIC(7, 2), 
 	core_volume_ml NUMERIC(7, 2), 
 	at_risk_volume_ml NUMERIC(7, 2), 
+	lesion_volume_ml NUMERIC(7, 2), 
+	nodule_count INTEGER, 
+	nodules JSONB, 
 	overlay_series_uid VARCHAR(64), 
 	failure_reason VARCHAR(200), 
 	acknowledged_at TIMESTAMP WITH TIME ZONE, 
@@ -5879,8 +5882,12 @@ CREATE TABLE admin.imaging_analysis (
 	CONSTRAINT ck_imaging_analysis_succeeded_has_model CHECK ((status = 'succeeded') = (model_name IS NOT NULL AND model_version IS NOT NULL AND model_license IS NOT NULL)), 
 	CONSTRAINT ck_imaging_analysis_completed_when_final CHECK ((status IN ('succeeded', 'failed')) = (completed_at IS NOT NULL)), 
 	CONSTRAINT ck_imaging_analysis_failed_has_reason CHECK ((status = 'failed') = (failure_reason IS NOT NULL)), 
-	CONSTRAINT ck_imaging_analysis_findings_by_kind CHECK (CASE WHEN status <> 'succeeded' THEN num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, overlay_series_uid) = 0 WHEN kind = 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND bleed_volume_ml IS NULL END), 
+	CONSTRAINT ck_imaging_analysis_findings_by_kind CHECK (CASE WHEN status <> 'succeeded' THEN num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, lesion_volume_ml, nodule_count, nodules, overlay_series_uid) = 0 ELSE CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml, lesion_volume_ml, nodule_count, nodules) = 0 WHEN 'perfusion' THEN core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND num_nonnulls(bleed_volume_ml, lesion_volume_ml, nodule_count, nodules) = 0 WHEN 'ischemic' THEN lesion_volume_ml IS NOT NULL AND num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, nodule_count, nodules) = 0 WHEN 'lung' THEN nodule_count IS NOT NULL AND nodules IS NOT NULL AND num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, lesion_volume_ml) = 0 ELSE false END END), 
 	CONSTRAINT ck_imaging_analysis_volumes CHECK (bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 AND at_risk_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_lesion_volume CHECK (lesion_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_nodule_count CHECK (nodule_count BETWEEN 0 AND 200), 
+	CONSTRAINT ck_imaging_analysis_nodules_valid CHECK (nodules IS NULL OR public.shri_lung_nodules_valid(nodules, nodule_count)), 
+	CONSTRAINT ck_imaging_analysis_lung_precomputed CHECK (kind <> 'lung' OR precomputed), 
 	CONSTRAINT ck_imaging_analysis_runtime CHECK (runtime_seconds BETWEEN 0 AND 86400), 
 	CONSTRAINT ck_imaging_analysis_acknowledged_with_who CHECK ((acknowledged_at IS NULL) = (acknowledged_by_user_id IS NULL)), 
 	CONSTRAINT ck_imaging_analysis_acknowledged_result_only CHECK (acknowledged_at IS NULL OR status = 'succeeded'), 
@@ -5892,7 +5899,7 @@ CREATE TABLE admin.imaging_analysis (
 	CONSTRAINT fk_imaging_analysis_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_imaging_analysis_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_imaging_analysis_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_imaging_analysis_kind_codes CHECK (kind IN ('bleed', 'perfusion')), 
+	CONSTRAINT ck_imaging_analysis_kind_codes CHECK (kind IN ('bleed', 'perfusion', 'ischemic', 'lung')), 
 	CONSTRAINT ck_imaging_analysis_status_codes CHECK (status IN ('queued', 'running', 'succeeded', 'failed'))
 );
 
@@ -5911,6 +5918,9 @@ CREATE TABLE admin.imaging_analysis_precomputed (
 	bleed_volume_ml NUMERIC(7, 2), 
 	core_volume_ml NUMERIC(7, 2), 
 	at_risk_volume_ml NUMERIC(7, 2), 
+	lesion_volume_ml NUMERIC(7, 2), 
+	nodule_count INTEGER, 
+	nodules JSONB, 
 	overlay_series_uid VARCHAR(64), 
 	id UUID NOT NULL, 
 	tenant_id UUID NOT NULL, 
@@ -5920,15 +5930,18 @@ CREATE TABLE admin.imaging_analysis_precomputed (
 	updated_by_user_id UUID, 
 	CONSTRAINT pk_imaging_analysis_precomputed PRIMARY KEY (id), 
 	CONSTRAINT uq_imaging_analysis_precomputed_tenant_id_imaging_study_id_kind UNIQUE (tenant_id, imaging_study_id, kind), 
-	CONSTRAINT ck_imaging_analysis_precomputed_findings_by_kind CHECK (CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND bleed_volume_ml IS NULL END), 
+	CONSTRAINT ck_imaging_analysis_precomputed_findings_by_kind CHECK (CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml, lesion_volume_ml, nodule_count, nodules) = 0 WHEN 'perfusion' THEN core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND num_nonnulls(bleed_volume_ml, lesion_volume_ml, nodule_count, nodules) = 0 WHEN 'ischemic' THEN lesion_volume_ml IS NOT NULL AND num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, nodule_count, nodules) = 0 WHEN 'lung' THEN nodule_count IS NOT NULL AND nodules IS NOT NULL AND num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, lesion_volume_ml) = 0 ELSE false END), 
 	CONSTRAINT ck_imaging_analysis_precomputed_volumes CHECK (bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 AND at_risk_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_precomputed_lesion_volume CHECK (lesion_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_precomputed_nodule_count CHECK (nodule_count BETWEEN 0 AND 200), 
+	CONSTRAINT ck_imaging_analysis_precomputed_nodules_valid CHECK (nodules IS NULL OR public.shri_lung_nodules_valid(nodules, nodule_count)), 
 	CONSTRAINT ck_imaging_analysis_precomputed_runtime CHECK (runtime_seconds BETWEEN 0 AND 86400), 
 	CONSTRAINT fk_imaging_analysis_precomputed_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id), 
 	CONSTRAINT fk_imaging_analysis_precomputed_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
 	CONSTRAINT fk_imaging_analysis_precomputed_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_imaging_analysis_precomputed_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_imaging_analysis_precomputed_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_imaging_analysis_precomputed_kind_codes CHECK (kind IN ('bleed', 'perfusion'))
+	CONSTRAINT ck_imaging_analysis_precomputed_kind_codes CHECK (kind IN ('bleed', 'perfusion', 'ischemic', 'lung'))
 );
 
 CREATE INDEX ix_imaging_analysis_precomputed_tenant_id ON admin.imaging_analysis_precomputed (tenant_id);
