@@ -12,6 +12,7 @@
  */
 
 import { ExternalLink, ScanLine, TriangleAlert } from 'lucide-react'
+import { useEffect } from 'react'
 
 import { formatClinicDateTime } from '../../../../shri-health/format'
 import { useImagingStudy, viewerSrc } from '../../../../shri-health/imagingStudies'
@@ -28,6 +29,8 @@ export const RESEARCH_USE = 'Research use only, not for diagnosis.'
 export function ApiDicomStudy({ patientId, imagingStudyId }: { patientId: string; imagingStudyId: string }) {
   const p = patient(patientId)
   const read = useImagingStudy(imagingStudyId)
+  // Opened from far down the Imaging reports list, the page starts at its top, with the patient's name in view.
+  useEffect(() => window.scrollTo(0, 0), [imagingStudyId])
   if (read.state !== 'ready' || read.study.patientId !== patientId) {
     return (
       <ScreenFrame screenId="S-15-04" patient={p} sub="No study at this address.">

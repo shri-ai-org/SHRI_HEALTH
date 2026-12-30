@@ -118,9 +118,29 @@
     add(displaySets.getActiveDisplaySets && displaySets.getActiveDisplaySets());
   }
 
+  // A scan opens on its middle slice, not its first, which is often nearly blank (the top of a head
+  // CT). Set on OHIF's default layout before it's used; an image asked for by its UID still wins.
+  function openOnMiddleSlice(servicesManager, tries) {
+    var layouts = ((servicesManager && servicesManager.services) || {}).hangingProtocolService;
+    // The map itself: getProtocolById throws until OHIF has registered the layout.
+    var layout = layouts && layouts.protocols && layouts.protocols.get('default');
+    if (!layout || !layout.stages) {
+      if (tries < 200) setTimeout(function () { openOnMiddleSlice(servicesManager, tries + 1); }, 50);
+      return;
+    }
+    var middle = { preset: 'middle' };
+    if (layout.defaultViewport && layout.defaultViewport.viewportOptions) layout.defaultViewport.viewportOptions.initialImageOptions = middle;
+    layout.stages.forEach(function (stage) {
+      (stage.viewports || []).forEach(function (viewport) {
+        viewport.viewportOptions.initialImageOptions = { custom: 'sopInstanceLocation', defaultValue: middle };
+      });
+    });
+  }
+
   // OHIF reads a configuration function once, with its services manager.
   window.config = function (app) {
     addLungForChest(app && app.servicesManager, 0);
+    openOnMiddleSlice(app && app.servicesManager, 0);
     return config;
   };
 })();
