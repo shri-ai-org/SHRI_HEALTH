@@ -47,11 +47,11 @@ def test_the_wire_shape_matches_the_contract() -> None:
     card = findings_card("bleed", ImagingFindings(bleed_volume_ml=2.0), "BLAST-CT")
     assert card is not None
     assert card.model_dump(by_alias=True) == {
-        "template": "ct-bleed-1", "title": "Shri AI Stroke Pathway: CT bleed",
+        "template": "ct-bleed-1", "title": "Shri-AI Stroke Pathway: CT bleed",
         "lines": [{"measure": "bleed-volume", "label": "Bleed volume", "valueMl": 2.0,
                    "text": "Bleed volume: 2.0 mL"}],
         "largeVesselOcclusion": "not-assessed", "limits": list(TEMPLATES["bleed"].limits),
-        "credits": ["Bleed segmentation: BLAST-CT, open source"]}
+        "credits": ["Bleed segmentation: BLAST-CT"]}
 
 
 def test_every_name_a_result_can_carry_has_a_credit_line() -> None:
