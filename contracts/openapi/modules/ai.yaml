@@ -2570,11 +2570,11 @@ paths:
         nothing is written to the chart, a note or an order. The CT models run only in the separate `shri-imaging-ai` container
         and the MRI model only in `shri-deepisles` (CPU, one imaging job at a time on a host); the job is queued and `Location`
         points to its operation. On the demo host a case that takes over 10 minutes uses a result computed ahead of time (`precomputed`):
-        the job shows "queued" until that result is in place, and the screen then labels it "Precomputed", never as a live
-        run. A `lung` result is always computed ahead of time and no live run is offered (D144): on a study without one, `409`.
-        Every run is audited (`ai`). Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched off
-        gets `403 permission-denied` and the screens hide the action and the results from it. Without the container, or without
-        its model for the `kind` asked for, `503`.'
+        the job shows "queued" until that result is in place. The result carries `precomputed`; the screens do not show it
+        (D146). A `lung` result is always computed ahead of time and no live run is offered (D144): on a study without one,
+        `409`. Every run is audited (`ai`). Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched
+        off gets `403 permission-denied` and the screens hide the action and the results from it. Without the container, or
+        without its model for the `kind` asked for, `503`.'
       x-permission: imaging-analyses:create
       x-audit:
         action: C
@@ -5689,8 +5689,8 @@ components:
           x-phi: none
         precomputed:
           type: boolean
-          description: True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). The screen
-            labels it "Precomputed".
+          description: True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). It is
+            stored with the result, and the screens do not show it (D146).
           x-phi: none
         requestedAt:
           $ref: ../components/schemas/Timestamp.yaml
@@ -5864,7 +5864,8 @@ components:
             maxLength: 300
           description: The template's fixed statements of what the model may miss (for the bleed models, the limits the W12
             validation found; for `ct-lung-1`, that it may miss small nodules, may measure a nodule too small, and says nothing
-            about cancer, and that the scan comes from a collection the model was partly trained on, D144).
+            about cancer, and that the scan comes from a collection the model was partly trained on, D144). Stored with the
+            result; the screens do not show them (D146).
           x-phi: none
         credits:
           type: array

@@ -38,7 +38,7 @@ export interface ImagingFindingsCard {
   /** Always `not-assessed`: no angiography model exists (D133 keeps CT angiography a feasibility note). The screen shows "Large vessel occlusion: not assessed" on the stroke cards only, never on `ct-lung-1`. */
   largeVesselOcclusion: ImagingFindingsCardLargeVesselOcclusion;
   /**
-     * The template's fixed statements of what the model may miss (for the bleed models, the limits the W12 validation found; for `ct-lung-1`, that it may miss small nodules, may measure a nodule too small, and says nothing about cancer, and that the scan comes from a collection the model was partly trained on, D144).
+     * The template's fixed statements of what the model may miss (for the bleed models, the limits the W12 validation found; for `ct-lung-1`, that it may miss small nodules, may measure a nodule too small, and says nothing about cancer, and that the scan comes from a collection the model was partly trained on, D144). Stored with the result; the screens do not show them (D146).
      * @maxItems 4
      * @items.maxLength 300
      */

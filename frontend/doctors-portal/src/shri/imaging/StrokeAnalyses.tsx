@@ -42,6 +42,7 @@ const WRONG_STUDY: Record<ImagingAnalysisKind, string> = {
   bleed: 'A bleed analysis needs a head CT.',
   perfusion: 'A perfusion analysis needs a head CT with a perfusion series.',
   ischemic: 'An ischemic lesion analysis needs a brain MRI with its diffusion series (DWI and ADC).',
+  lung: 'A lung nodule analysis needs a chest CT.',
 }
 
 type Load = { state: 'loading' } | { state: 'failed' } | AnalysesRead

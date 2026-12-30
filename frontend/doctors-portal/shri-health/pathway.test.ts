@@ -47,6 +47,18 @@ describe('compareWithReport', () => {
     expect(comparedLine(c)).toBe('Compared: core volume and at-risk volume only; small areas can be missed.')
   })
 
+  it('compares a lung result by whether there is a nodule, never by number or size', () => {
+    const lung = (impression: string, noduleCount?: number) => compareWithReport({ kind: 'lung', findings: { noduleCount } } as unknown as ImagingAnalysis, { impression, text: `Impression: ${impression}` }, 'unclear')
+    const both = lung('Solid nodule in the right upper lobe, 8 mm.', 3)
+    expect(both.differences).toEqual([])
+    expect(comparedLine(both)).toBe('Compared: whether there is a lung nodule only; number and sizes are not compared, and small nodules can be missed.')
+    expect(lung('No pulmonary nodules.', 2).differences).toEqual(['The report describes no lung nodule; the AI outlined 2.'])
+    expect(lung('No pulmonary nodules. Right thyroid nodule.', 0)).toMatchObject({ differences: [], compared: ['whether there is a lung nodule'] })
+    expect(lung('Solid nodule in the right upper lobe, 8 mm.', 0).differences).toEqual(['The report describes a lung nodule; the AI outlined none.'])
+    expect(lung('Clear lungs.', 2).compared).toEqual([])
+    expect(lung('Solid nodule in the right upper lobe.').compared).toEqual([])
+  })
+
   it('reads one side and one volume, or none', () => {
     expect(['more on the right', 'both side fissures, more on the right', 'midline clot into the left ventricle', 'right and left', 'right clot, no midline shift'].map((t) => sideIn([t]))).toEqual(['right', 'both', undefined, undefined, 'right'])
     expect([volumeIn(['clot of 38 mL']), volumeIn(['38 mL and later 20 mL']), volumeIn(['glucose 5 mL/min'])]).toEqual([38, undefined, undefined])
