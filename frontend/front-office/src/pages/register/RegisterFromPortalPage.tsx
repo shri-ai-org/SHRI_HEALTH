@@ -3,7 +3,7 @@
 // Same pages, sections, fields and wording, in the same order, drawn with care-entry's own
 // components and tokens. Stage 1 is on the API (shri-health/registration.ts); the rest keeps
 // its fields with a TODO (frontend/docs/SCREEN_PORT.md, "Registration from the patient portal").
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useId } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Pencil, Plus, UserPlus } from 'lucide-react'
@@ -58,6 +58,11 @@ import { loadCandidates } from '../../../shri-health/patients'
 import { problemMessage } from '../../../shri-health/client'
 import { useOptionalSession } from '../../../../src/api/session'
 import type { Patient } from '../../types/patient'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+import { cn } from '../../utils/cn'
+
+/** The redesign (VITE_FEATURE_FO_REDESIGN, off by default). */
+const V2 = foRedesignOn()
 
 /** The wizard's pages, as titled in Angular. */
 const PAGES = [
@@ -685,7 +690,13 @@ export function RegisterFromPortalPage() {
           </Alert>
         ) : null}
 
-        <div className="flex flex-col-reverse gap-2 border-t border-border-soft pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          className={cn(
+            'flex flex-col-reverse gap-2 border-t border-border-soft pt-4 sm:flex-row sm:items-center sm:justify-between',
+            // The redesign keeps the actions in reach: a bar stuck to the bottom of the page.
+            V2 && 'sticky bottom-0 z-10 -mx-4 bg-bg px-4 pb-3 sm:-mx-5 sm:px-5 xl:-mx-6 xl:px-6',
+          )}
+        >
           <Button type="button" variant="ghost" onClick={() => navigate('/patients')}>
             Cancel
           </Button>
@@ -743,6 +754,24 @@ export function RegisterFromPortalPage() {
 }
 
 function Section({ title, icon, action, children }: { title: string; icon?: typeof UserPlus; action?: ReactNode; children: ReactNode }) {
+  const headingId = useId()
+  // The redesign: a grouped form, the section's label on the left and its fields on the right,
+  // groups divided by a rule instead of each in its own card (VITE_FEATURE_FO_REDESIGN).
+  if (V2) {
+    const Icon = icon
+    return (
+      <section aria-labelledby={headingId} className="grid min-w-0 grid-cols-1 gap-3 border-t border-border-soft pt-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
+        <div className="flex items-start justify-between gap-3 lg:flex-col lg:justify-start">
+          <h2 id={headingId} className="flex items-center gap-2 text-base font-semibold text-ink">
+            {Icon ? <Icon className="h-4 w-4 shrink-0 text-primary-text" strokeWidth={1.75} aria-hidden="true" /> : null}
+            {title}
+          </h2>
+          {action}
+        </div>
+        <div className="min-w-0 rounded-xl border border-border-soft bg-surface-1 p-4 shadow-[var(--fo-shadow)] sm:p-5">{children}</div>
+      </section>
+    )
+  }
   return (
     <Card accentTone="teal" className="min-w-0">
       <CardHeader icon={icon} iconTone="teal" title={title} action={action} />

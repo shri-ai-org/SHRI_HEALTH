@@ -26,7 +26,8 @@ type Option =
   | { kind: 'bill'; bill: Payment; section: string }
 
 type PatientSearchProps =
-  | { mode: 'navigate' }
+  /** `shortcut: false`: a second search on the page leaves the "/" key to the app bar's. */
+  | { mode: 'navigate'; shortcut?: boolean }
   | {
       mode: 'pick'
       onPick: (patient: Patient) => void
@@ -108,8 +109,9 @@ export function PatientSearch(props: PatientSearchProps) {
 
   const navigateMode = props.mode === 'navigate'
   const inline = props.mode === 'pick' && Boolean(props.inline)
+  const shortcut = props.mode === 'navigate' && props.shortcut !== false
   useEffect(() => {
-    if (!navigateMode) return undefined
+    if (!shortcut) return undefined
     function handleKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
       if (isTypingTarget(event.target) || hasOpenLayer()) return
@@ -119,7 +121,7 @@ export function PatientSearch(props: PatientSearchProps) {
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [navigateMode])
+  }, [shortcut])
 
   function choose(option: Option) {
     setOpen(false)
@@ -241,7 +243,7 @@ export function PatientSearch(props: PatientSearchProps) {
           data-autofocus={props.mode === 'pick' && props.autoFocus ? true : undefined}
           className="h-full w-full min-w-0 bg-transparent text-sm text-ink outline-none placeholder:text-ink-subtle"
         />
-        {navigateMode ? (
+        {shortcut ? (
           <kbd className="hidden shrink-0 rounded border border-border-soft px-1.5 text-2xs text-ink-subtle md:inline">/</kbd>
         ) : null}
       </div>

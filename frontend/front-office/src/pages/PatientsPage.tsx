@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Copy, UserPlus, Users } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
@@ -22,6 +23,12 @@ import { REAL_API } from '../../shri-health/client'
 import { PatientsTabs } from '../components/patient/PatientsTabs'
 import { PatientStatusIcons } from '../components/patient/PatientStatusIcons'
 import { usePatientCareStatus } from '../hooks/useCareStatus'
+import { foRedesignOn } from '../../shri-health/foRedesign'
+import { Panel } from '../components/v2'
+import { PatientSearch } from '../components/patient/PatientSearch'
+
+/** The redesign (VITE_FEATURE_FO_REDESIGN, off by default). */
+const V2 = foRedesignOn()
 
 type PatientFilter = 'all' | 'duplicates'
 
@@ -149,10 +156,21 @@ export function PatientsPage() {
         tabs={<PatientsTabs />}
       />
 
-      <div className="flex flex-col gap-4 sm:gap-5 mt-4 sm:mt-5">
-        <StatFilter label="Show patients" items={items} selected={filter} onSelect={selectFilter} columns="sm:grid-cols-3" />
+      <div className={V2 ? 'mt-6 flex flex-col gap-6' : 'flex flex-col gap-4 sm:gap-5 mt-4 sm:mt-5'}>
+        {/* The redesign puts the search first: the same search as the app bar's, in the page (the
+            "/" key stays with the app bar's). */}
+        {V2 ? (
+          <Panel variant="sunken" aria-labelledby="find-patient-title" className="flex flex-col gap-3">
+            <h2 id="find-patient-title" className="text-base font-semibold text-[var(--fo-ink)]">
+              Find a patient
+            </h2>
+            <PatientSearch mode="navigate" shortcut={false} />
+          </Panel>
+        ) : null}
 
-        <Card accentTone="teal">
+        <StatFilter label="Show patients" items={items} selected={filter} onSelect={selectFilter} columns={V2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} />
+
+        <ListFrame>
           {shown.length === 0 ? (
             <EmptyState illustration={<PatientIllustration className="h-12 w-12" />} title={EMPTY_TITLE[filter]} />
           ) : (
@@ -165,8 +183,19 @@ export function PatientsPage() {
               caption="Patients"
             />
           )}
-        </Card>
+        </ListFrame>
       </div>
     </div>
+  )
+}
+
+/** The list's frame: main's teal-accented card, or the redesign's flush panel. */
+function ListFrame({ children }: { children: ReactNode }) {
+  return V2 ? (
+    <Panel flush aria-label="Patients list" className="overflow-hidden">
+      {children}
+    </Panel>
+  ) : (
+    <Card accentTone="teal">{children}</Card>
   )
 }
