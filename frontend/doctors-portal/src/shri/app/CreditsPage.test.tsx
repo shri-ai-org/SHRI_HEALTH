@@ -2,9 +2,10 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import * as shared from '../../../../src/lib/credits'
 import { axeViolations } from '../../../../src/test/axe'
 
-import { CreditsPage, IMAGE_CREDITS } from './CreditsPage'
+import { CreditsPage, IMAGE_CREDITS, SOFTWARE_CREDITS, SOURCE_CODE_URL } from './CreditsPage'
 
 afterEach(() => { cleanup() })
 
@@ -19,5 +20,10 @@ describe('Credits page (Vimal, 30 Dec)', () => {
     expect(screen.getByRole('link', { name: 'Source code' }).getAttribute('href')).toBe('/source.tar.gz')
     expect(document.body.textContent).toContain('This material contains content from LOINC®')
     expect(await axeViolations()).toEqual([])
+  })
+  it('lists the same credits and source link as the other two apps', () => {
+    expect(IMAGE_CREDITS).toEqual(shared.IMAGE_CREDITS)
+    expect(SOFTWARE_CREDITS).toEqual(shared.SOFTWARE_CREDITS)
+    expect(SOURCE_CODE_URL).toBe(shared.SOURCE_CODE_URL)
   })
 })
