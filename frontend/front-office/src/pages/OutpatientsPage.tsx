@@ -175,6 +175,7 @@ export function OutpatientsPage() {
             <Button
               size="sm"
               variant="ghost"
+              data-row-menu=""
               aria-label={`Reschedule or cancel ${name ?? 'this booking'}`}
               title="Reschedule or cancel"
               onClick={() => setDialog({ appointmentId: appointment.appointmentId, startWith: 'choose' })}
