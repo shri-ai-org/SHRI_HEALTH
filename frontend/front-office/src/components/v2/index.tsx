@@ -23,19 +23,23 @@ const PANEL: Record<PanelVariant, string> = {
   attention: 'bg-[var(--fo-rose-bg)] text-[var(--fo-rose-fg)]',
 }
 
-/** A section's container: radius 12, padding 16 (20 from 640 px). Not every section is a white card. */
+/**
+ * A section's container: radius 12, padding 16 (20 from 640 px), or none when `flush` (the caller
+ * pads its own parts). Not every section is a white card.
+ */
 export function Panel({
   variant = 'raised',
   as: Tag = 'section',
+  flush = false,
   className,
   ...props
-}: ComponentPropsWithoutRef<'section'> & { variant?: PanelVariant; as?: 'section' | 'div' | 'aside' }) {
-  return <Tag data-panel={variant} className={cn('min-w-0 rounded-xl p-4 sm:p-5', PANEL[variant], className)} {...props} />
+}: ComponentPropsWithoutRef<'section'> & { variant?: PanelVariant; as?: 'section' | 'div' | 'aside'; flush?: boolean }) {
+  return <Tag data-panel={variant} className={cn('min-w-0 rounded-xl', !flush && 'p-4 sm:p-5', PANEL[variant], className)} {...props} />
 }
 
 /** A section label: 12/500 uppercase, letter-spaced. */
 export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cn('text-xs font-medium uppercase tracking-[0.04em] opacity-90', className)}>{children}</p>
+  return <p className={cn('text-xs font-medium uppercase tracking-[0.04em]', className)}>{children}</p>
 }
 
 /** A key number: 36/700, tabular, with its label under it. */

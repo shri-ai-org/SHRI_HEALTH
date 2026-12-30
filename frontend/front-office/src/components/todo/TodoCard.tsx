@@ -6,6 +6,10 @@ import { useTodos } from '../../hooks/useTodos'
 import type { Todo } from '../../hooks/useTodos'
 import { cn } from '../../utils/cn'
 import { formatTimestampTime } from '../../domain/time'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+
+/** The redesign keeps whole 44 px taps (VITE_FEATURE_FO_REDESIGN). */
+const V2 = foRedesignOn()
 
 // The browser's own speech recognition (Chrome, Edge, Safari) — no library.
 interface Recognition {
@@ -137,7 +141,8 @@ export function TodoCard() {
             aria-label={listening ? 'Stop listening' : 'Add a to-do by voice'}
             title={listening ? 'Listening… tap to stop' : 'Add by voice'}
             className={cn(
-              'focus-ring flex h-10 w-10 items-center justify-center rounded-full transition-colors',
+              'focus-ring flex items-center justify-center rounded-full transition-colors',
+              V2 ? 'h-11 w-11' : 'h-10 w-10',
               listening
                 ? 'animate-pulse bg-[var(--color-hue-violet)] text-white'
                 : 'bg-[color-mix(in_oklab,var(--color-hue-violet)_55%,var(--color-surface-1))] text-ink hover:bg-[color-mix(in_oklab,var(--color-hue-violet)_70%,var(--color-surface-1))]',
@@ -150,7 +155,7 @@ export function TodoCard() {
             onClick={() => setDraft((d) => (d === null ? '' : d))}
             aria-label="Add a to-do"
             title="Add a to-do"
-            className="focus-ring flex h-10 w-10 items-center justify-center rounded-full bg-ink text-surface-1 transition-opacity hover:opacity-85"
+            className={cn('focus-ring flex items-center justify-center rounded-full bg-ink text-surface-1 transition-opacity hover:opacity-85', V2 ? 'h-11 w-11' : 'h-10 w-10')}
           >
             <Plus className="h-5 w-5" strokeWidth={2.25} aria-hidden="true" />
           </button>
