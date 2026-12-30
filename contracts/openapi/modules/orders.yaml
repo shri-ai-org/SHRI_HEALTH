@@ -174,7 +174,7 @@ paths:
                         name: Lakeside Radiology Group
                         address:
                           lines:
-                          - 400 Test Lane
+                          - 400 Alder Street
                           city: San Jose
                           state: CA
                           postalCode: '95112'
