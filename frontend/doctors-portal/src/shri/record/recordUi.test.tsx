@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { axeViolations } from '../../../../src/test/axe'
 import type { LabReport } from '../../../shri-health/results'
 import { ApiResultsCard, LabReportCard } from './ApiResults'
+vi.mock('../../../shri-health/kit', async (actual) => ({ ...(await actual<object>()), patient: () => ({ id: 'p1', name: 'Linda Thompson', uhid: 'MRN-1', birthDate: '1961-04-12', sex: 'F' }) }))
 const reads = vi.hoisted(() => ({ labs: { denied: false, items: [] as LabReport[] } }))
 vi.mock('../../../shri-health/results', async (actual) => ({
   ...(await actual<object>()),
@@ -101,7 +102,7 @@ describe('test result report', () => {
   const report = { id: 'r1', name: 'Hemoglobin A1c', status: 'final', collectedAt: '2026-11-02T16:00:00Z', analytes: [analyte] } as unknown as LabReport
 
   it('says a one-test name once, keeps it for screen readers, and shows the flag as a chip', async () => {
-    render(<LabReportCard report={report} />)
+    render(<LabReportCard patientId="p1" report={report} />)
     const header = screen.getByRole('rowheader', { name: 'Hemoglobin A1c' })
     expect(header.className).toContain('sr-only')
     expect(screen.getByText('High').className).toContain('sh-tone-warn')
@@ -109,8 +110,30 @@ describe('test result report', () => {
   })
 
   it('keeps each test name visible when a report has several', () => {
-    render(<LabReportCard report={{ ...report, name: 'Lipid panel', analytes: [analyte, { ...analyte, id: 'a2', name: 'LDL cholesterol', flag: undefined }] } as LabReport} />)
+    render(<LabReportCard patientId="p1" report={{ ...report, name: 'Lipid panel', analytes: [analyte, { ...analyte, id: 'a2', name: 'LDL cholesterol', flag: undefined }] } as LabReport} />)
     expect(screen.getByRole('rowheader', { name: 'LDL cholesterol' }).className).toContain('font-semibold')
+  })
+})
+
+describe('lab report, laid out as a lab prints it', () => {
+  const analyte = { id: 'a1', name: 'Hemoglobin A1c', value: '8.1', unit: '%', range: '4.0–5.6', flag: '↑ High', outside: true }
+  const bare = { id: 'r1', name: 'Hemoglobin A1c', status: 'final', collectedAt: '2026-11-02T16:00:00Z', performer: 'Lakeside Laboratory', analytes: [analyte] } as unknown as LabReport
+
+  it("shows the lab's letterhead, the patient, the order and the comment", async () => {
+    const full = {
+      ...bare,
+      facility: { name: 'Lakeside Laboratory', address: { lines: ['400 Alder Street'], city: 'San Jose', state: 'CA', postalCode: '95112' }, phone: '+14085550142' },
+      accessionNumber: 'LK-26-0417', orderingProvider: 'Rachel Bennett, MD', conclusion: 'Repeat in 3 months.',
+    } as unknown as LabReport
+    render(<LabReportCard patientId="p1" report={full} />)
+    for (const words of ['Lakeside Laboratory', '400 Alder Street, San Jose, CA 95112', '(408) 555-0142', 'Laboratory report', 'Linda Thompson', 'MRN-1', 'Female', 'LK-26-0417', 'Rachel Bennett, MD', 'Repeat in 3 months.']) expect(screen.getByText(words)).toBeTruthy()
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('leaves out what the report does not hold', () => {
+    render(<LabReportCard patientId="p1" report={bare} />)
+    expect(screen.getByText('Lakeside Laboratory')).toBeTruthy()
+    for (const label of ['Accession number', 'Ordered by', 'Reported', 'Comment']) expect(screen.queryByText(label)).toBeNull()
   })
 })
 

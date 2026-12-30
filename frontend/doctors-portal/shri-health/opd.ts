@@ -1,5 +1,5 @@
 // SHRI_HEALTH data layer: today's outpatient list (src/shri/logic/opd.ts `useOpdLive`) and the
-// doctor's "Call" (src/shri/state/opd.ts `start`) over the staff status board: GET /status-board
+// doctor's "See patient" (src/shri/state/opd.ts `start`) over the staff status board: GET /status-board
 // (view=staff) and POST /appointments/{id}/status (with-provider). Rows keep the screen's shape.
 import { useEffect } from 'react'
 import { create } from 'zustand'
@@ -88,6 +88,12 @@ function liveOf(i: StatusBoardItem): LiveStatus | null {
   }
 }
 
+/** "Main office, exam 2" is "Exam 2" on a list of one office's patients: the room itself is what the doctor looks for. */
+export function shortRoom(name: string): string {
+  const room = name.slice(name.lastIndexOf(',') + 1).trim() || name
+  return room.charAt(0).toUpperCase() + room.slice(1)
+}
+
 /** A visit's step as the API states it (gap 77): the screen's statuses have no "roomed". */
 export interface VisitStep {
   roomed: boolean
@@ -103,9 +109,9 @@ export function visitStep(r: OpdRow): VisitStep | undefined {
   return steps.get(stepKey(r.patientId, r.due))
 }
 
-/** The row's mark in Vimal's wording (gap 77): roomed names its room; the provider is "With doctor". */
+/** The row's mark in Vimal's wording (gap 77; 30 Dec): waiting until the doctor starts, in its room once roomed; then "With doctor". */
 function markOf(live: LiveStatus, i: StatusBoardItem): RowMark {
-  if (live === 'Waiting' && i.visitStatus === 'roomed') return { label: i.roomName ? `Ready · ${i.roomName}` : 'Ready', icon: 'DoorOpen', tone: 'attention' }
+  if (live === 'Waiting' && i.visitStatus === 'roomed' && i.roomName) return { ...MARK.Waiting, label: `Waiting · ${shortRoom(i.roomName)}` }
   if (live === 'In room') return { ...MARK['In room'], label: 'With doctor' }
   if (live === 'Not arrived') return { ...MARK['Not arrived'], label: 'Booked' }
   return MARK[live]
@@ -116,7 +122,7 @@ function toRow(i: StatusBoardItem): OpdRow | null {
   if (!live || !i.patient) return null
   steps.set(stepKey(i.patient.id, clinicDate(i.startAt)), {
     roomed: i.visitStatus === 'roomed',
-    roomName: i.roomName,
+    ...(i.roomName ? { roomName: shortRoom(i.roomName) } : {}),
     since: i.visitStatusAt ? clinicDate(i.visitStatusAt) : undefined,
   })
   const clinic: ClinicRow = {
@@ -150,7 +156,8 @@ interface BoardState {
   facilityId?: string
   date?: string
   load: () => Promise<void>
-  start: (patientId: string) => void
+  /** Sets the waiting visit to with-provider; whether it took. */
+  start: (patientId: string) => Promise<boolean>
 }
 
 /** Today in the facility's own time zone (D40), as YYYY-MM-DD. */
@@ -227,12 +234,17 @@ export const useBoard = create<BoardState>()((set, get) => ({
   },
   start: (patientId) => {
     const item = get().items.find((i) => i.patient?.id === patientId && liveOf(i) === 'Waiting')
-    if (!item) return
-    recordVisitStatus(item.appointmentId, { status: 'with-provider' }, { 'Idempotency-Key': newIdempotencyKey() })
-      .then(() => get().load())
+    if (!item) return Promise.resolve(false)
+    return recordVisitStatus(item.appointmentId, { status: 'with-provider' }, { 'Idempotency-Key': newIdempotencyKey() })
+      .then(() => {
+        // The status is set: a failed re-read is the 30-second refresh's to mend, not the doctor's.
+        void get().load().catch(() => undefined)
+        return true
+      })
       .catch((error: unknown) => {
         const copy = error instanceof ApiError ? problemCopy(error.problem) : null
-        useUI.getState().toast({ tone: 'critical', title: copy?.title ?? 'The patient was not called in', detail: copy?.message })
+        useUI.getState().toast({ tone: 'critical', title: copy?.title ?? 'The visit was not started', detail: copy?.message })
+        return false
       })
   },
 }))
@@ -278,7 +290,7 @@ export function encounterOfToday(patientId: string): string | undefined {
   return useBoard.getState().items.find((i) => i.patient?.id === patientId && i.encounterId)?.encounterId
 }
 
-/** Whether the user may call a patient in (with-provider: MD and APP only, the server's visit-status
+/** Whether the user may start seeing a patient (with-provider: MD and APP only, the server's visit-status
  *  rule since Vimal's W17 amendment on #635, 15 Dec; RN and MA keep rooming). */
 export function mayCall(): boolean {
   if (typeof __SHRI_REAL_API__ === 'undefined' || !__SHRI_REAL_API__) return true
@@ -286,8 +298,8 @@ export function mayCall(): boolean {
 }
 
 
-/** The doctor's "Call": src/shri/state/opd.ts `useOpd`, with start() recording with-provider. */
-export const useOpd = <T>(select: (s: { start: (patientId: string) => void; finish: (patientId: string) => void }) => T): T =>
+/** The doctor's "See patient": src/shri/state/opd.ts `useOpd`, with start() recording with-provider. */
+export const useOpd = <T>(select: (s: { start: (patientId: string) => Promise<boolean>; finish: (patientId: string) => void }) => T): T =>
   select({
     start: useBoard.getState().start,
     // TODO(gap): the doctor doesn't finish the visit; check-out is the front desk's (checkOutAppointment, #161).

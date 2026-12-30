@@ -1,4 +1,4 @@
-"""Shri Health AI evaluation harness (AI-01 note drafting).
+"""Shri-AI Health AI evaluation harness (AI-01 note drafting).
 
 Scores any OpenAI-compatible chat endpoint (vLLM's API) against the fictional visit set in
 ``ai/eval/data/visits/``. Standard library only (CLAUDE.md: no new dependencies), so it runs

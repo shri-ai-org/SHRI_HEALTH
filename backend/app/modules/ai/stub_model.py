@@ -15,7 +15,7 @@ from typing import Any
 from .model_client import ModelReply
 
 MODEL = "stub"
-NOTICE = "[Sample AI draft: no model is configured, so this text is the same for every visit.]"
+NOTICE = "[AI draft: no AI is set up here, so this text is the same for every visit.]"
 _SECTION = re.compile(r"^- (?P<code>[0-9]{1,7}-[0-9]): (?P<title>.+?)(?: \(required\))?$",
                       re.MULTILINE)
 #: A fictional follow-up visit, by LOINC section code (the starter templates' sections).
@@ -93,7 +93,7 @@ class StubModel:
             user = "\n".join(m["content"] for m in messages if m["role"] == "user")
             first = _LINE.search(user)
             return ModelReply(content=json.dumps({
-                "codes": [{"code": "I10", "rationale": f"{NOTICE} Sample code.",
+                "codes": [{"code": "I10", "rationale": NOTICE,
                            "likelihood": "low", "sources": [first["handle"]]}] if first else [],
                 "insufficientEvidence": first is None}), model=MODEL, latency_ms=0)
         if schema is not None and "insufficientEvidence" in schema.get("required", ()):

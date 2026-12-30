@@ -1,4 +1,4 @@
-# Shri Health API (FastAPI)
+# Shri-AI Health API (FastAPI)
 
 ## Adding endpoints to your module
 

@@ -2,12 +2,12 @@
  * SHRI_HEALTH: the morning brief on the API (D116; createMorningBrief, getMorningBrief) at `/brief`
  * (S-06-18): for each of the signed-in clinician's appointments today, a few lines about the
  * patient's chart, each linked to the record it comes from. A restricted chart the clinician may
- * not open is never read and says so. AI-generated and labelled so; it never changes the chart.
+ * not open is never read and says so. marked with the research-use notice; it never changes the chart.
  * With the AI off, unavailable or over budget the page says the brief is unavailable and points
  * back to My Day; nothing else depends on it.
  */
 
-import { Lock, RotateCcw, Sparkles, Sunrise } from 'lucide-react'
+import { Lock, RotateCcw, Sunrise } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -19,7 +19,8 @@ import { aiSourceLabel, routeForAiSource } from '../../../shri-health/aiSources'
 import { aiDownReason, useAiStatus } from '../../../shri-health/aiStatus'
 import { clinicNow, formatTime } from '../../../shri-health/format'
 import { ScreenFrame } from '../app/ScreenFrame'
-import { Card, Pill, PillTag } from '../ui/primitives'
+import { AiNotice } from '../ui/AiNotice'
+import { Card, Pill } from '../ui/primitives'
 
 type Phase = { kind: 'loading' } | { kind: 'done'; brief: MorningBrief; names: Record<string, string> } | { kind: 'error'; message: string; down: boolean }
 
@@ -59,7 +60,7 @@ export function RealBriefPage() {
   }, [run])
 
   return (
-    <ScreenFrame screenId="S-06-18" sub="Your appointments today, with what each chart says to know first. AI-generated; check the linked records before acting.">
+    <ScreenFrame screenId="S-06-18" sub="Your appointments today, with what each chart says to know first.">
       <div className="flex max-w-[960px] flex-col gap-[16px]">
         {phase.kind === 'loading' && (
           <Card>
@@ -93,9 +94,7 @@ export function RealBriefPage() {
         )}
         {phase.kind === 'done' && phase.brief.appointments.length > 0 && (
           <>
-            <PillTag tone="neu" size="xs" icon={Sparkles} className="self-start font-medium">
-              AI-generated · {phase.brief.generatedBy.modelName}
-            </PillTag>
+            <AiNotice />
             {phase.brief.appointments.map((a) => (
               <Card key={a.appointmentId} titleSize="sm" title={`${formatTime(a.startAt)} · ${phase.names[a.patientId] ?? 'Patient'}`}>
                 {a.chartStatus === 'restricted' && (

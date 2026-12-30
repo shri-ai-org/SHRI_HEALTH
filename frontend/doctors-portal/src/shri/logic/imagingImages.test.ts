@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createDownloadUrl } from '../../../../src/api/generated/endpoints/files/files'
 import type { ImagingReportImage } from '../../../../src/api/generated/model'
-import { canView, ILLUSTRATIVE, illustrativeSeries, imageProblem, loadImages, viewerPath } from './imagingImages'
+import { canView, imageProblem, loadImages, pictureCaption, reportSeries, viewerPath } from './imagingImages'
 
 vi.mock('../../../../src/api/generated/endpoints/files/files', () => ({ createDownloadUrl: vi.fn() }))
 
@@ -59,15 +59,16 @@ describe('reading the images (D105)', () => {
 })
 
 describe('the viewer series', () => {
-  it('is one frame per image, labelled illustrative, with each caption', () => {
-    const s = illustrativeSeries('r1', 'MRI lumbar spine', [
+  it('is one frame per image, with each caption and no credit', () => {
+    const s = reportSeries('r1', 'MRI lumbar spine', [
       { image: image(1), src: '/link/1' },
       { image: image(2), src: '/link/2' },
     ])
     expect(s.frames).toBe(2)
     expect(s.path(2)).toBe('/link/2')
-    expect(s.alt(1)).toBe(`${ILLUSTRATIVE}: Synthetic test image 1`)
-    expect(s.topRight).toEqual([ILLUSTRATIVE])
+    expect(s.alt(1)).toBe('Synthetic test image 1')
+    expect(s.credit).toBeUndefined()
+    expect(pictureCaption({ caption: 'Right foot, side view. Image: A. Author, CC0, via a library' })).toBe('Right foot, side view.')
     expect(s.frameNote?.(2)).toBe('Synthetic test image 2')
   })
 })

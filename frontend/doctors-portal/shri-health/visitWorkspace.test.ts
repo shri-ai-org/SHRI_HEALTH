@@ -16,6 +16,8 @@ const access = vi.hoisted(() => ({ value: null as WorkspaceAccess | null }))
 // B2a: the chart's results and the Assist column's flowsheet, without the network (their own tests cover them).
 // B2b: the Note tab's editor has its own tests (visitWorkspaceB2b.test.ts).
 vi.mock('../src/shri/visit/VisitNote', () => ({ VisitNote: () => null }))
+// The visit page's scans (D132): none here; their own tests are in imagingStudies.test.ts.
+vi.mock('./imagingStudies', async (actual) => ({ ...(await actual<object>()), usePatientImagingStudies: () => ({ items: [], denied: false }) }))
 vi.mock('./results', async (actual) => ({ ...(await actual<object>()), usePatientLabResults: () => ({ items: [], denied: false }) }))
 vi.mock('../src/shri/visit/StrokeFlowsheet', () => ({ StrokeFlowsheet: () => null }))
 vi.mock('./visitWorkspace', async (actual) => ({ ...(await actual<object>()), currentWorkspaceAccess: () => access.value }))

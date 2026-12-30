@@ -37,8 +37,8 @@ export function AssistantBubble() {
   return (
     <motion.button
       type="button"
-      aria-label="Assistant"
-      title="Assistant  ?"
+      aria-label="Ask Shri-AI"
+      title="Ask Shri-AI  ?"
       aria-expanded={open}
       aria-haspopup="dialog"
       onClick={toggle}

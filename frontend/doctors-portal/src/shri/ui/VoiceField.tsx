@@ -378,7 +378,7 @@ function VoiceFieldBody({
   // A D126 field gains a mic and nothing else: no tidy-up.
   const canTidy = !note && !d126 && tidy && aiActive && !disabled && !listening && hasText && tidied.text !== value
   const notice = note ? (d.notice ?? d.supportNotice) : d.notice
-  const micLabel = note ? (dictatedMeta ? 'Dictate more' : 'Dictate') : `Dictate into ${label.toLowerCase()}`
+  const micLabel = note ? (dictatedMeta ? 'Dictate more' : 'Dictate') : `Dictate into ${/^[A-Z][a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label}`
   /** D126: where the cursor is, so the next take's words go there. */
   const track = (el: HTMLInputElement | HTMLTextAreaElement) => {
     if (d126) caret.current = el.selectionStart
@@ -567,7 +567,7 @@ function VoiceFieldBody({
       {processing && !note && <Processing className="mt-[8px]" />}
       {recording && note && !streaming && (
         <p className="mt-[8px] truncate text-[12px] text-sh-text-3">
-          {d.model} · {langLabel}
+          {langLabel}
         </p>
       )}
       {d.engineNotice && !listening && <p className="mt-[8px] text-[12px] text-sh-text-3">{d.engineNotice}</p>}
@@ -593,7 +593,7 @@ function VoiceFieldBody({
         <div className="mt-[8px] flex flex-wrap items-center gap-x-[10px] gap-y-[4px] text-[12px] text-sh-text-2">
           <span className="inline-flex min-w-0 items-center gap-[5px]">
             <Diamond />
-            <span className="truncate">{note ? `Dictated · live · ${dictatedMeta.model}` : 'Dictated · live'}</span>
+            <span className="truncate">Dictated · live</span>
           </span>
           <ConfidenceMark band={dictatedMeta.band} />
           <button

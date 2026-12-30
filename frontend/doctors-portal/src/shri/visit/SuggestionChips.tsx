@@ -10,6 +10,7 @@ import { Component, Suspense, useState, type ReactNode } from 'react'
 import type { AmbientSuggestion, AmbientSuggestionKind } from '../../../../src/api/generated/model'
 import { forget } from '../../../shri-health/resource'
 import { chipText, decide, maySeeSuggestions, ofKind, readSuggestions, suggestionsKey } from '../../../shri-health/visitSuggestions'
+import { AI_NOTICE } from '../ui/AiNotice'
 import { RejectDialog } from '../ui/ai'
 import { Diamond, Icon } from '../ui/primitives'
 
@@ -36,7 +37,7 @@ function Chip({ s, encounterId, onDecided }: { s: AmbientSuggestion; encounterId
   return (
     <li className="flex flex-col gap-[6px] rounded-[14px] border-l-[3px] border-sh-ai bg-sh-accent-soft px-[12px] py-[8px] text-[13px] text-sh-text">
       <span className="inline-flex items-center gap-[6px] text-[12px] font-semibold text-sh-accent-ink">
-        <Diamond title="AI suggestion" className="text-[12px]/none text-sh-accent-ink" />AI suggestion · {s.confidence} confidence · Accept adds it as a draft
+        <Diamond title="AI suggestion" className="text-[12px]/none text-sh-accent-ink" />{AI_NOTICE} Accept adds it as a draft.
       </span>
       <span className="break-words">{text}</span>
       <span className="flex flex-wrap gap-[6px]">

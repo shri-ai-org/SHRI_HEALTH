@@ -227,8 +227,8 @@ export interface SeriesChoice {
   count: number
 }
 
-async function metadata(studyId: string, studyUid: string, seriesUid: string): Promise<Series> {
-  const res = await retrieveDicomwebSeriesMetadata(studyId, studyUid, seriesUid)
+async function metadata(studyId: string, studyUid: string, seriesUid: string, signal?: AbortSignal): Promise<Series> {
+  const res = await retrieveDicomwebSeriesMetadata(studyId, studyUid, seriesUid, { signal })
   if (res.status !== 200) throw new Error('The scan could not be read')
   return readSeries(seriesUid, res.data as unknown as Dataset[])
 }
@@ -237,10 +237,10 @@ async function metadata(studyId: string, studyUid: string, seriesUid: string): P
  * One series of the scan (the one with most images unless another is picked) and, when asked for, the
  * outline's. The outline was drawn on the main series, so it is never put on another.
  */
-export async function loadScanImages(study: ScanStudy, overlaySeriesUid?: string, seriesUid?: string): Promise<ScanImages> {
+export async function loadScanImages(study: ScanStudy, overlaySeriesUid?: string, seriesUid?: string, signal?: AbortSignal): Promise<ScanImages> {
   // Opening the study first: the API records the viewing before any image is sent (D132).
-  await searchDicomwebStudies(study.id)
-  const res = await searchDicomwebSeries(study.id, study.studyInstanceUid)
+  await searchDicomwebStudies(study.id, { signal })
+  const res = await searchDicomwebSeries(study.id, study.studyInstanceUid, { signal })
   if (res.status !== 200) throw new Error('The scan could not be read')
   const choices = (res.data as unknown as Dataset[])
     .map((d) => ({ uid: text(d, '0020000E'), name: text(d, '0008103E'), count: num(d, '00201209', 0), modality: text(d, '00080060') }))
@@ -249,8 +249,11 @@ export async function loadScanImages(study: ScanStudy, overlaySeriesUid?: string
     .map(({ uid, name, count }, i) => ({ uid, name: name || `Series ${i + 1}`, count }))
   const series = choices.find((c) => c.uid === seriesUid) ?? choices[0]
   if (!series) throw new Error('The scan has no images')
-  const image = await metadata(study.id, study.studyInstanceUid, series.uid)
-  const outline = overlaySeriesUid && series === choices[0] ? await metadata(study.id, study.studyInstanceUid, overlaySeriesUid) : undefined
+  // Asked for together: over the internet each one after the other is another wait.
+  const [image, outline] = await Promise.all([
+    metadata(study.id, study.studyInstanceUid, series.uid, signal),
+    overlaySeriesUid && series === choices[0] ? metadata(study.id, study.studyInstanceUid, overlaySeriesUid, signal) : undefined,
+  ])
   return { image, choices, ...(outline ? { outline } : {}) }
 }
 
@@ -265,9 +268,10 @@ export function framePixels(body: Uint8Array, length: number): Uint8Array {
   throw new Error('The image could not be read')
 }
 
-export async function loadFrame(study: ScanStudy, series: Series, slice: Slice): Promise<Uint8Array> {
+export async function loadFrame(study: ScanStudy, series: Series, slice: Slice, signal?: AbortSignal): Promise<Uint8Array> {
   const res = await retrieveDicomwebFrames(study.id, study.studyInstanceUid, series.seriesUid, slice.sop, String(slice.frame), {
     bytes: true,
+    signal,
     headers: { Accept: 'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.1' },
   })
   const body: unknown = res.data
@@ -275,31 +279,54 @@ export async function loadFrame(study: ScanStudy, series: Series, slice: Slice):
   return framePixels(new Uint8Array(body), series.rows * series.columns * (series.bits / 8) * (series.rgb ? 3 : 1))
 }
 
+/** Outline images read at once while looking for its largest slice. */
+const LOOK = 8
+
 /**
- * The image slice to open on: where the outline covers most. The middle of the scan when there is no
- * outline, it marks nothing, or it can't be read.
+ * The image slice to open on: where the outline covers most. A look at a few images spread over the
+ * outline, then a few around the best of them: never all of it, which kept the doctor in front of an
+ * empty box for 20 seconds and more (Lorraine's scan, 30 Dec). When they can't be read, or not within
+ * `patience`, the outline's middle; the middle of the scan when there is no outline or it marks nothing.
  */
 export async function largestOutlineSlice(
   image: Series,
   outline: Series | undefined,
   load: (series: Series, slice: Slice) => Promise<Uint8Array>,
+  patience = 4000,
 ): Promise<number> {
   const middle = Math.floor(image.slices.length / 2)
-  if (!outline) return middle
-  const areas: number[] = []
-  try {
-    // A few at a time: an outline has a frame for every slice it touches.
-    for (let i = 0; i < outline.slices.length; i += 8) {
-      const frames = await Promise.all(outline.slices.slice(i, i + 8).map((s) => load(outline, s)))
-      areas.push(...frames.map((f) => f.reduce((n, v) => n + (v > 0 ? 1 : 0), 0)))
-    }
-  } catch {
-    return middle
+  if (!outline || outline.slices.length === 0) return middle
+  const areas = new Map<number, number>()
+  const look = (at: number[]) =>
+    Promise.all(
+      at.filter((i) => !areas.has(i)).map(async (i) => areas.set(i, (await load(outline, outline.slices[i]!)).reduce((n, v) => n + (v > 0 ? 1 : 0), 0))),
+    )
+  const best = () => [...areas].reduce((a, b) => (b[1] > a[1] || (b[1] === a[1] && b[0] < a[0]) ? b : a))[0]
+  const at = (i: number) => {
+    const found = image.slices.findIndex((s) => Math.abs(s.z - outline.slices[i]!.z) < 0.5)
+    return found < 0 ? middle : found
   }
-  const most = areas.reduce((best, area, i) => (area > areas[best]! ? i : best), 0)
-  if (!areas[most]) return middle
-  const found = image.slices.findIndex((s) => Math.abs(s.z - outline.slices[most]!.z) < 0.5)
-  return found < 0 ? middle : found
+  const search = async () => {
+    const last = outline.slices.length - 1
+    const step = Math.max(1, Math.ceil(last / (LOOK - 1)))
+    await look(Array.from({ length: LOOK }, (_, i) => Math.min(last, i * step)).filter((v, i, all) => all.indexOf(v) === i))
+    const around = best()
+    const by = Math.max(1, Math.ceil(step / (LOOK / 2 + 1)))
+    await look(Array.from({ length: LOOK + 1 }, (_, i) => around + (i - LOOK / 2) * by).filter((i) => i >= 0 && i <= last && Math.abs(i - around) < step))
+    const most = best()
+    return areas.get(most) ? at(most) : middle
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const enough = new Promise<number>((done) => {
+    timer = setTimeout(() => done(at(Math.floor(outline.slices.length / 2))), patience)
+  })
+  try {
+    return await Promise.race([search(), enough])
+  } catch {
+    return at(Math.floor(outline.slices.length / 2))
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export interface Window {
