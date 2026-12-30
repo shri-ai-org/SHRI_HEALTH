@@ -7,6 +7,7 @@ to); no worker runs here. Synthetic data only."""
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -15,6 +16,7 @@ from fastapi import FastAPI
 
 from app.core.partner_hooks import sign
 from app.db.tests.conftest import TEST_DATABASE_URL
+from app.integration import patient_notifications
 from app.modules.scheduling.tests.conftest import (  # noqa: F401 (fixtures)
     Practice,
     client,
@@ -121,6 +123,35 @@ async def test_a_result_is_filed_against_its_order_and_shown(
     [analyte] = shown["observations"]
     assert (analyte["value"], analyte["interpretation"]) == ({"value": 6.1, "unit": "%"}, "H")
     assert analyte["referenceRange"]["high"] == {"value": 5.6, "unit": "%"}
+
+
+async def test_with_the_setting_on_the_patients_email_is_queued_with_the_result(
+        client: Any, practice: Practice, lab: Lab, hooks: FastAPI,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Vimal on #864: the result and its "new item" email commit together (D81)."""
+    monkeypatch.setattr(patient_notifications, "get_settings", lambda: SimpleNamespace(
+        patient_notifications=True))
+    patient = practice.patients["kaia"]
+    account = uuid4()
+    _sql(practice, "INSERT INTO admin.integration_endpoint (id, tenant_id, kind, adapter, name, "
+         "environment, baa_on_file, is_active) VALUES (:i, :t, 'notification', 'email', "
+         "'Clinic email', 'test', false, true)", i=uuid4(), t=practice.clinic)
+    _sql(practice, "INSERT INTO admin.portal_account (id, tenant_id, keycloak_user_id, "
+         "patient_id, status, enrolled_at) VALUES (:i, :t, :k, :p, 'active', now())",
+         i=account, t=practice.clinic, k=f"kc-{account}", p=patient)
+    order = _signed(client, practice, lab)
+    filler = await _acknowledged(hooks, practice, order["id"])
+
+    answered = await send(hooks, practice.clinic, example(
+        "lab-result-a1c.json", order["id"], fillerOrderNumber=filler))
+
+    assert answered.status_code == 200, answered.text
+    [report] = _reports(practice, order["id"])
+    queued = _sql(practice, "SELECT idempotency_key, payload FROM admin.integration_message "
+                  "WHERE tenant_id = :t AND message_type = 'patient-new-item'", t=practice.clinic)
+    assert [(q.idempotency_key, q.payload) for q in queued] == [(
+        f"notify:result:{report.id}",
+        {"patientId": str(patient), "kind": "result", "refId": str(report.id)})]
 
 
 async def test_the_same_result_again_changes_nothing(
