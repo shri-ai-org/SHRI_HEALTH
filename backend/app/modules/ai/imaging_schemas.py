@@ -1,6 +1,6 @@
-"""Stroke imaging analysis bodies (#635 W7 and Stage 3; contracts/openapi/modules/ai.yaml:
+"""Imaging analysis bodies (#635 W7 and Stage 3; contracts/openapi/modules/ai.yaml:
 ImagingAnalysis, its findings card and its request). Research use only, not for diagnosis
-(D133, D137)."""
+(D133, D137, D144)."""
 
 from __future__ import annotations
 
@@ -28,11 +28,19 @@ class ImagingModel(Out):
     license: str
 
 
+class LungNodule(Out):
+    number: int
+    diameter_mm: float
+    volume_ml: float
+
+
 class ImagingFindings(Out):
     bleed_volume_ml: float | None = None
     core_volume_ml: float | None = None
     at_risk_volume_ml: float | None = None
     lesion_volume_ml: float | None = None
+    nodule_count: int | None = None
+    nodules: list[LungNodule] | None = None
 
 
 class ImagingAnalysis(Out):
@@ -70,7 +78,13 @@ def as_contract(a: Analysis) -> ImagingAnalysis:
     if result is not None and result.model_name and result.model_version and result.license:
         model = ImagingModel(name=result.model_name, version=result.model_version,
                              license=result.license)
-    findings = ImagingFindings(**result.volumes) if done and result is not None else None
+    findings = None
+    if done and result is not None:
+        nodules = None if result.nodules is None else [
+            LungNodule(number=n.number, diameter_mm=n.diameter_mm, volume_ml=n.volume_ml)
+            for n in result.nodules]
+        findings = ImagingFindings(**result.volumes, nodule_count=result.nodule_count,
+                                   nodules=nodules)
     card = (findings_card(a.kind, findings, model.name if model else None)
             if findings is not None else None)
     acknowledged_by = (StaffRef(id=a.acknowledged_by_id, display_name=a.acknowledged_by_name)

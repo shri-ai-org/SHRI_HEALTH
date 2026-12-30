@@ -25,6 +25,7 @@ import {
   shownAnalysis,
   useAnalysedScans,
   type ScanStudy,
+  resultLines,
 } from '../../../shri-health/scanAi'
 import { ScreenFrame } from '../app/ScreenFrame'
 import { recordPath } from '../logic/record'
@@ -181,7 +182,7 @@ function Printed({
   slice?: { url: string; number: number; of: number; axial: boolean }
   report?: string
 }) {
-  const card = a.status === 'succeeded' && a.acknowledgedAt ? a.findingsCard : undefined
+  const lines = a.status === 'succeeded' && a.acknowledgedAt ? resultLines(a) : undefined
   // Outside the app's own tree, so that nothing else is on the printed page.
   return createPortal(
     <div className="scan-print hidden text-[11px]/[1.45]">
@@ -199,13 +200,12 @@ function Printed({
           </figcaption>
         </figure>
       )}
-      {card ? (
+      {lines ? (
         <>
           <p className="font-semibold">{PATHWAY_TITLE[a.kind]}</p>
-          {card.lines.map((l) => (
-            <p key={l.measure}>{l.text}</p>
+          {lines.map((l) => (
+            <p key={l}>{l}</p>
           ))}
-          {card.largeVesselOcclusion === 'not-assessed' && <p>Large vessel occlusion: not assessed</p>}
         </>
       ) : (
         <p>Result unavailable.</p>
