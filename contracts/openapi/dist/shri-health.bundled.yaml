@@ -45827,6 +45827,26 @@ components:
         - corrected
         - appended
       x-phi: clinical
+    ReportFacility:
+      description: The facility a report is from, for the report's heading.
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          description: The facility's name.
+          x-phi: none
+        address:
+          $ref: '#/components/schemas/Address'
+          description: The facility's address.
+          x-phi: none
+        phone:
+          $ref: '#/components/schemas/PhoneNumber'
+          description: The facility's phone number.
+          x-phi: none
     ObservationStatus:
       description: The analyte's status (FHIR Observation.status). Only final, amended and corrected analytes are shown.
       type: string
@@ -45942,6 +45962,20 @@ components:
           maxLength: 200
           description: The lab that performed it.
           x-phi: none
+        facility:
+          $ref: '#/components/schemas/ReportFacility'
+          description: The lab the report is from, as its letterhead shows it. Absent when only the lab's name is known.
+          x-phi: none
+        accessionNumber:
+          type: string
+          maxLength: 60
+          description: The specimen's accession number at the lab.
+          x-phi: identifier
+        orderingProvider:
+          type: string
+          maxLength: 200
+          description: The clinician who ordered the test, as the report names them.
+          x-phi: none
         conclusion:
           type: string
           maxLength: 4000
@@ -45970,26 +46004,6 @@ components:
         nextCursor:
           $ref: '#/components/schemas/Cursor'
           description: Cursor for the next page. Absent on the last page.
-          x-phi: none
-    ReportFacility:
-      description: The facility a report is from, for the report's heading.
-      type: object
-      additionalProperties: false
-      required:
-        - name
-      properties:
-        name:
-          type: string
-          maxLength: 200
-          description: The facility's name.
-          x-phi: none
-        address:
-          $ref: '#/components/schemas/Address'
-          description: The facility's address.
-          x-phi: none
-        phone:
-          $ref: '#/components/schemas/PhoneNumber'
-          description: The facility's phone number.
           x-phi: none
     ImagingReportImage:
       description: An illustrative image on an imaging report, read through `createDownloadUrl` with its file ID (purpose `imaging`).
