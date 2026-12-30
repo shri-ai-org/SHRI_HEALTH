@@ -11,6 +11,9 @@ import type { LanguageCode } from '../../hooks/useLanguage'
 import { isActivePath, navGroupsFor } from './navigation'
 import { useAdminAccess } from '../../../shri-health/admin/access'
 import { REAL_API } from '../../../shri-health/client'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+
+const V2 = foRedesignOn()
 
 /**
  * Phones (< 768px): every place in one compact row under the app bar that
@@ -70,7 +73,9 @@ export function MobileNavRow() {
                 to={path}
                 end={end}
                 className={cn(
-                  'focus-ring tap-reach flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-all duration-200 active:scale-[0.97]',
+                  // The redesign keeps a whole 44 px tap (VITE_FEATURE_FO_REDESIGN).
+                  V2 ? 'h-11' : 'h-9',
+                  'focus-ring tap-reach flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-all duration-200 active:scale-[0.97]',
                   active
                     ? 'border-transparent bg-[image:var(--gradient-primary)] text-on-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_12px_-4px_rgba(37,99,235,0.5)]'
                     : 'border-border-soft bg-surface-1 text-ink-muted shadow-card-sm hover:text-ink',
@@ -81,7 +86,7 @@ export function MobileNavRow() {
                 {badge ? (
                   <>
                     {active ? (
-                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white/25 px-1.5 text-2xs font-bold tabular-nums">{badge.count}</span>
+                      <span className={cn('inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-2xs font-bold tabular-nums', V2 ? 'bg-black/25' : 'bg-white/25')}>{badge.count}</span>
                     ) : (
                       <NavCount badge={badge} />
                     )}

@@ -8,7 +8,7 @@ export function figureClasses({ interactive, selected }: { interactive: boolean;
   return cn(
     // The icon sits over the figure (§9.4 KPI tile), so a figure in a six-up
     // row or on a phone keeps whole words.
-    'surface-raised relative flex min-w-0 flex-col items-start justify-start gap-2 overflow-hidden rounded-xl border bg-surface-1 p-3 text-left sm:gap-2.5 sm:p-3.5',
+    'figure-tile surface-raised relative flex min-w-0 flex-col items-start justify-start gap-2 overflow-hidden rounded-xl border bg-surface-1 p-3 text-left sm:gap-2.5 sm:p-3.5',
     interactive && 'focus-ring surface-raised-hover',
     // The chosen figure is ringed in its own hue (--fig-tone, set by figureStyle).
     selected && 'ring-2 ring-[var(--fig-tone)] ring-offset-2 ring-offset-bg',
