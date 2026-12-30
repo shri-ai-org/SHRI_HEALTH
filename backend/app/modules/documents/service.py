@@ -33,13 +33,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit
-from app.core.access import ChartAccess, sees_labelled_records
+from app.core.access import ChartAccess
 from app.core.deps import CurrentUser
 from app.core.errors import Conflict, InvalidCursor, NotFound, ValidationFailed, field_error
 from app.db import cover_sheets as cs
 from app.db import fhir_store as fs
+from app.db import labelled_records
 from app.db.fhir_store import chart_patient_ids
-from app.db.models.enums import SecurityLabel
 
 from ..files.crypto import FileCrypto
 from ..files.storage import FileStore, store_generated
@@ -49,12 +49,6 @@ ChartCheck = Callable[[AsyncSession, CurrentUser, UUID], Awaitable[ChartAccess]]
 PURPOSE = "cover-sheet"
 #: Tries for a free code before giving up; a clash among 30^7 codes is already rare.
 CODE_TRIES = 5
-#: The record-level sensitivity labels (D86). A document carrying one is listed only for
-#: whom core opens it (D141: the care team or a break-glass grant; never PSY, SUD or ETH).
-SENSITIVITY_LABELS = tuple(label.value for label in (
-    SecurityLabel.PSYCHOTHERAPY, SecurityLabel.SUBSTANCE_USE, SecurityLabel.ETHANOL,
-    SecurityLabel.HIV, SecurityLabel.SEXUAL_ABUSE, SecurityLabel.SOCIAL_SERVICES,
-    SecurityLabel.CELEBRITY))
 
 
 def etag(version: int) -> str:
@@ -84,11 +78,14 @@ def _invalid(where: str, code: str, *, problem: str = "validation-failed",
 
 
 # ------------------------------------------------------------------------------- the list
-async def hidden_labels(db: AsyncSession, user: CurrentUser, patient_id: UUID
-                        ) -> tuple[str, ...]:
-    """The labels whose documents this user may not see on this chart (core's answer)."""
-    return tuple([label for label in SENSITIVITY_LABELS
-                  if not await sees_labelled_records(db, user, patient_id, label)])
+async def hidden_labels(db: AsyncSession, user: CurrentUser, patient_id: UUID,
+                        patients: list[UUID], encounter_id: UUID | None) -> tuple[str, ...]:
+    """The labels whose documents this user may not see on this chart: a document carrying a
+    sensitivity label is listed only for whom core opens it (D141: the care team or a
+    break-glass grant; never PSY, SUD or ETH). Core is asked only about the labels the chart's
+    documents carry, so a grant marks the read ETREAT only when a labelled document is shown."""
+    found = await cs.document_labels(db, patients, encounter_id=encounter_id)
+    return await labelled_records.hidden_labels(db, user, patient_id, found)
 
 
 async def list_documents(db: AsyncSession, check: ChartCheck, user: CurrentUser,
@@ -100,9 +97,11 @@ async def list_documents(db: AsyncSession, check: ChartCheck, user: CurrentUser,
         raise _invalid("dateFrom", "out-of-range", location="query")
     offset = decode_cursor(cursor)
     await check(db, user, patient_id)
+    patients = await chart_patient_ids(db, patient_id)
     rows = await cs.patient_documents(
-        db, await chart_patient_ids(db, patient_id),
-        hidden_labels=await hidden_labels(db, user, patient_id), categories=categories,
+        db, patients, hidden_labels=await hidden_labels(db, user, patient_id, patients,
+                                                        encounter_id),
+        categories=categories,
         encounter_id=encounter_id, date_from=date_from, date_to=date_to)
     items = [document(r) for r in rows[offset:offset + limit]]
     more = len(rows) > offset + limit
