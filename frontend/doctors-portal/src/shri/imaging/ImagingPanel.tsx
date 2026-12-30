@@ -22,8 +22,9 @@ import { KIND_TITLE, imageRefusal, runBleedAnalysis, scanAiOn, shownAnalysis } f
 import { cn } from '../lib/cn'
 import { ILLUSTRATIVE, loadImages, type LoadedImage } from '../logic/imagingImages'
 import { RecordEmpty, SectionCard, StatusChip } from '../record/recordUi'
-import { Icon, Pill, PillTag, Skeleton } from '../ui/primitives'
+import { Icon, Pill, PillTag } from '../ui/primitives'
 import { AiFindings, NOTICE } from './AiFindings'
+import { PictureFailed, PictureLoading } from './LoadState'
 import { outlineCaution, ScanSlices } from './ScanSlices'
 import { Stage } from './Stage'
 
@@ -41,7 +42,7 @@ export function ImagingPanel(props: { patientId: string; title?: string; right?:
   )
   return card(
     <PanelBoundary key={patientId} patientId={patientId}>
-      <Suspense fallback={<Skeleton className={`w-full rounded-[16px] ${VIEWER}`} />}>
+      <Suspense fallback={<PictureLoading what="The imaging" className={VIEWER} />}>
         <Panel patientId={patientId} />
       </Suspense>
     </PanelBoundary>,
@@ -57,7 +58,7 @@ function Panel({ patientId }: { patientId: string }) {
   const [choice, setChoice] = useState(() => picked.get(patientId))
   const [all, setAll] = useState(false)
   // Which tab opens depends on the scans and their results, so nothing opens before both are read.
-  if (read.state === 'loading') return <Skeleton className={`w-full rounded-[16px] ${VIEWER}`} />
+  if (read.state === 'loading') return <PictureLoading what="The imaging" onRetry={() => void again()} className={VIEWER} />
 
   const tabs = imagingTabs(reports.items, read.state === 'ready' ? read.scans : [])
   const tab = tabs.find((t) => t.key === choice) ?? openingTab(tabs)
@@ -154,7 +155,7 @@ function Tabs({ tabs, on, onPick, more, onMore }: { tabs: ImagingTab[]; on: stri
 
 function ScanView({ tab, onChanged, onRun }: { tab: ImagingTab; onChanged: (a: ImagingAnalysis) => void; onRun: () => Promise<void> }) {
   const scan = tab.scan!
-  const read = useScanStudy(scan.study.id)
+  const [read, retry] = useScanStudy(scan.study.id)
   const a = shownAnalysis(scan.analyses)
   const seen = a?.status === 'succeeded' && Boolean(a.acknowledgedAt)
   // A restricted chart: the page shows its own sealed card (D37).
@@ -163,9 +164,13 @@ function ScanView({ tab, onChanged, onRun }: { tab: ImagingTab; onChanged: (a: I
     <>
       <div className="min-w-0">
         {read.state === 'loading' ? (
-          <Skeleton className={`w-full rounded-[16px] ${VIEWER}`} />
+          <PictureLoading what="The scan" onRetry={retry} className={VIEWER} />
         ) : read.state === 'failed' ? (
-          <p className="text-[13px] text-sh-text-2">{imageRefusal(read.error) === 'hidden' ? "Your role can't open this scan's images." : "The scan couldn't be loaded."}</p>
+          imageRefusal(read.error) === 'hidden' ? (
+            <p className="text-[13px] text-sh-text-2">Your role can't open this scan's images.</p>
+          ) : (
+            <PictureFailed what="The scan" onRetry={retry} className={VIEWER} />
+          )
         ) : (
           <>
             <ScanSlices study={read.study} about={tab.title} overlaySeriesUid={seen ? a.overlaySeriesUid : undefined} caution={outlineCaution(read.study.studyInstanceUid, a)} />
@@ -301,16 +306,8 @@ function Pictures({ report }: { report: ImagingReportRow }) {
       live = false
     }
   }, [images, attempt])
-  if (load.state === 'loading') return <Skeleton className={`w-full rounded-[16px] ${VIEWER}`} />
-  if (load.state === 'failed')
-    return (
-      <p className="flex flex-wrap items-center gap-[8px] self-start text-[13px] text-sh-text-2">
-        The image couldn't be loaded.
-        <Pill variant="control" size="sm" onClick={() => setAttempt((n) => n + 1)}>
-          Try again
-        </Pill>
-      </p>
-    )
+  if (load.state === 'loading') return <PictureLoading key={attempt} what="The image" onRetry={() => setAttempt((n) => n + 1)} className={VIEWER} />
+  if (load.state === 'failed') return <PictureFailed what="The image" onRetry={() => setAttempt((n) => n + 1)} className={VIEWER} />
   const at = load.loaded[Math.min(index, load.loaded.length - 1)]!
   return (
     <div className="min-w-0">

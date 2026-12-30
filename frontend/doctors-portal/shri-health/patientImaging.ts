@@ -164,8 +164,9 @@ export function usePatientScans(patientId: string): { read: PatientScansRead; re
 export type StudyRead = { state: 'loading' } | { state: 'failed'; error: unknown } | { state: 'ready'; study: ScanStudy }
 
 /** The picked study in full (its image address and its credit, D131). */
-export function useScanStudy(imagingStudyId: string): StudyRead {
+export function useScanStudy(imagingStudyId: string): [StudyRead, () => void] {
   const [read, setRead] = useState<StudyRead>({ state: 'loading' })
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let live = true
     setRead({ state: 'loading' })
@@ -176,6 +177,6 @@ export function useScanStudy(imagingStudyId: string): StudyRead {
     return () => {
       live = false
     }
-  }, [imagingStudyId])
-  return read
+  }, [imagingStudyId, attempt])
+  return [read, () => setAttempt((n) => n + 1)]
 }

@@ -2726,7 +2726,7 @@ paths:
                         bleedVolumeMl: 0
                       findingsCard:
                         template: ct-bleed-1
-                        title: "Shri AI Stroke Pathway: CT bleed"
+                        title: "Shri-AI Stroke Pathway: CT bleed"
                         lines:
                         - measure: bleed-volume
                           label: Bleed volume
@@ -2736,7 +2736,7 @@ paths:
                         limits:
                         - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
                         credits:
-                        - "Bleed segmentation: TotalSegmentator, open source"
+                        - "Bleed segmentation: TotalSegmentator"
                       researchUseNotice: Research use only, not for diagnosis.
         "400":
           $ref: ../components/responses/BadRequest.yaml
@@ -2820,7 +2820,7 @@ paths:
                       bleedVolumeMl: 0
                     findingsCard:
                       template: ct-bleed-1
-                      title: "Shri AI Stroke Pathway: CT bleed"
+                      title: "Shri-AI Stroke Pathway: CT bleed"
                       lines:
                       - measure: bleed-volume
                         label: Bleed volume
@@ -2830,7 +2830,7 @@ paths:
                       limits:
                       - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
                       credits:
-                      - "Bleed segmentation: TotalSegmentator, open source"
+                      - "Bleed segmentation: TotalSegmentator"
                     researchUseNotice: Research use only, not for diagnosis.
         "401":
           $ref: ../components/responses/Unauthorized.yaml
@@ -2920,7 +2920,7 @@ paths:
                       bleedVolumeMl: 0
                     findingsCard:
                       template: ct-bleed-1
-                      title: "Shri AI Stroke Pathway: CT bleed"
+                      title: "Shri-AI Stroke Pathway: CT bleed"
                       lines:
                       - measure: bleed-volume
                         label: Bleed volume
@@ -2930,7 +2930,7 @@ paths:
                       limits:
                       - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
                       credits:
-                      - "Bleed segmentation: TotalSegmentator, open source"
+                      - "Bleed segmentation: TotalSegmentator"
                     researchUseNotice: Research use only, not for diagnosis.
                     acknowledgedAt: 2026-12-18T17:31:00Z
                     acknowledgedBy: *a5
@@ -5848,8 +5848,7 @@ components:
           items:
             type: string
             maxLength: 200
-          description: The credit lines shown with the model's output (for DeepISLES, "Lesion segmentation powered by DeepISLES,
-            open source").
+          description: The credit lines shown with the model's output (for DeepISLES, "Lesion segmentation powered by DeepISLES").
           x-phi: none
     ImagingFindingsLine:
       description: One measured value on a findings card.
