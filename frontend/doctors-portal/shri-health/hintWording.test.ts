@@ -6,7 +6,7 @@ const BANNED = /\b(synthetic|demo|samples?|examples?|simulated|illustrative|arti
 const sources = import.meta.glob<string>('../src/shri/**/*.tsx', { query: '?raw', import: 'default', eager: true })
 
 const hints = Object.entries(sources).filter(([f]) => !f.includes('.test.') && !f.includes('/dev/'))
-  .flatMap(([f, text]) => [...text.matchAll(/placeholder=(?:"([^"]*)"|\{([^}]*)\})/g)].map((m) => ({ file: f, hint: m[1] ?? m[2] ?? '' })))
+  .flatMap(([f, text]) => [...text.matchAll(/[pP]laceholder=(?:"([^"]*)"|\{([^}]*)\})/g)].map((m) => ({ file: f, hint: m[1] ?? m[2] ?? '' })))
 
 describe('field hints (D146)', () => {
   it('are found in the source', () => { expect(hints.length).toBeGreaterThan(30) })

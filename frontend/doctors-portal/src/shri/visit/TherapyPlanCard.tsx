@@ -104,7 +104,7 @@ function ActivityRow({ a, index, onChange, onRemove }: { a: ActivityDraft; index
       ) : (
         <div className="grid grid-cols-2 gap-[8px] min-[640px]:grid-cols-4">
           <div className="col-span-2 min-[640px]:col-span-4">
-            <VoiceField id={`${id}-desc`} label="Session" mic="flag" rows={1} value={a.description} onChange={(v) => onChange({ ...a, description: v })} maxLength={500} placeholder="e.g. physical therapy, gait training" typedPlaceholder="For example: physical therapy, gait training" />
+            <VoiceField id={`${id}-desc`} label="Session" mic="flag" rows={1} value={a.description} onChange={(v) => onChange({ ...a, description: v })} maxLength={500} placeholder="e.g. physical therapy, gait training" typedPlaceholder="e.g. physical therapy, gait training" />
           </div>
           <Field label="Sessions" htmlFor={`${id}-count`} hint="Leave empty for no set number">
             <TextInput id={`${id}-count`} className={ROW_INPUT} inputMode="numeric" value={a.sessions} onChange={set('sessions')} maxLength={3} />
@@ -156,7 +156,7 @@ function NewPlanForm({ patientId, encounterId, data, onSaved, onCancel }: { pati
 
   return (
     <div className="mb-[14px] flex flex-col gap-[10px] rounded-[16px] bg-sh-inner p-[12px]">
-      <VoiceField id="therapy-title" label="Plan title" mic="flag" rows={1} value={title} onChange={setTitle} maxLength={MAX_TITLE} required placeholder="e.g. rheumatoid arthritis, 12 weeks" typedPlaceholder="For example: rheumatoid arthritis, 12 weeks" />
+      <VoiceField id="therapy-title" label="Plan title" mic="flag" rows={1} value={title} onChange={setTitle} maxLength={MAX_TITLE} required placeholder="e.g. rheumatoid arthritis, 12 weeks" typedPlaceholder="e.g. rheumatoid arthritis, 12 weeks" />
       <div className="grid grid-cols-1 gap-[8px] min-[640px]:grid-cols-2">
         <Field label="First day" htmlFor="therapy-start" required>
           <TextInput id="therapy-start" type="date" className={ROW_INPUT} value={start} onChange={(e) => setStart(e.target.value)} />
