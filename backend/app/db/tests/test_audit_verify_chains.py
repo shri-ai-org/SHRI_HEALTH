@@ -1,4 +1,4 @@
-"""Migration 0059: audit.verify_audit_chains(), the audit chain check across clinics that core's
+"""Migration 0061: audit.verify_audit_chains(), the audit chain check across clinics that core's
 `python -m app.core.audit_verify` runs as shri_maintenance (Thulasi's ask on #85).
 
 One head row per chain (the platform's, then every clinic's), and one row per problem

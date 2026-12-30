@@ -28,18 +28,19 @@ changes nothing.
 
 The downgrade drops the function, the policy and the schema USAGE; no data was added.
 
-Number: 0059 on 0058 (#864's functions); numbers follow merge order, renumbered at push.
+Number: 0061 on 0060 (the lung nodule storage, #917); numbers follow merge order, renumbered at
+push if another migration lands first.
 
-Revision ID: 0059
-Revises: 0058
+Revision ID: 0061
+Revises: 0060
 Create Date: 2026-12-30
 """
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0059"
-down_revision = "0058"
+revision = "0061"
+down_revision = "0060"
 branch_labels = None
 depends_on = None
 

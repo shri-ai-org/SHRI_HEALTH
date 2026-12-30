@@ -226,7 +226,7 @@ def test_lookup_session_finds_live_sessions_of_any_clinic_before_one_is_set(
     ("admin.appointments_to_remind(timestamp with time zone, timestamp with time zone)",
      "shri_integration"),
     ("admin.end_backchannel_sessions(text, timestamp with time zone, text, text)", "shri_app"),
-    ("audit.verify_audit_chains()", "shri_maintenance"),                           # 0059
+    ("audit.verify_audit_chains()", "shri_maintenance"),                           # 0061
 ])
 def test_cross_clinic_functions_are_narrow(admin_engine: Engine, function: str,
                                            allowed: str) -> None:
@@ -782,7 +782,7 @@ def test_break_glass_audit_row_carries_the_grants_reason(admin_engine: Engine,
 
 def test_the_maintenance_role_can_only_run_the_purge(admin_engine: Engine) -> None:
     """D23 as amended in #64: shri_maintenance runs the retention purge and nothing else. It has
-    no table privileges anywhere, and only USAGE on admin and (0059, for the audit chain check)
+    no table privileges anywhere, and only USAGE on admin and (0061, for the audit chain check)
     audit, to call the functions."""
     with admin_engine.connect() as c:
         tables = c.execute(text(
