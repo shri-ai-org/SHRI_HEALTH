@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { cn } from '../../utils/cn'
 import { initialsOf } from '../../utils/format'
 import { Avatar } from '../ui/Avatar'
 import { Badge } from '../ui/Badge'
@@ -81,12 +82,16 @@ export function OutpatientList({
     return <EmptyState illustration={<AppointmentIllustration className="h-11 w-11" />} title={emptyTitle} description={emptyDescription} />
   }
   return (
-    // One grid for the whole list (each row is a subgrid), so the time, patient, status and actions
-    // start at the same place on every row. The patient column is as wide as the longest patient
-    // line, up to 45% of the list, and the status column as wide as its widest badge, up to 14rem; the spare width sits left of the actions, never between a name and
-    // its status. Four columns once the list is 896 px wide; narrower lists put the actions (and on a
-    // phone the status, with the actions across the row) under the patient. The empty first and last columns, with the gap, are the
-    // row's side padding (a subgrid row's own padding would eat into its first and last columns).
+    // One grid for the whole list (each row is a subgrid), so the time, patient, status and actions start
+    // at the same place on every row. The patient column is as wide as the longest patient line, up to 45%
+    // of the list, and the status column up to 14rem; the spare width sits left of the actions, never
+    // between a name and its status. Four columns once the list is 896 px wide; narrower lists put the
+    // actions (and on a phone the status, with the actions across the row) under the patient. The empty
+    // first and last columns, with the gap, are the row's side padding (a subgrid row's own padding would
+    // eat into its first and last columns). The status column is as wide as its widest badge (a note under
+    // it wraps, it doesn't widen it). A row without the more-options menu keeps the menu's width free on
+    // the right (its width, border and the gap), so the buttons before the menu end at the same edge on
+    // every row.
     <div className="@container">
     <ul className="grid grid-cols-[0_4.5rem_minmax(0,1fr)_0] gap-x-4 divide-y divide-border-soft @2xl:grid-cols-[0_4.75rem_fit-content(45%)_fit-content(14rem)_minmax(0,1fr)_0] @4xl:grid-cols-[0_4.75rem_fit-content(45%)_fit-content(14rem)_minmax(18rem,1fr)_0]">
       {rows.map((row) => {
@@ -125,10 +130,10 @@ export function OutpatientList({
             <div data-col="status" className="col-start-3 flex min-w-0 flex-col items-start gap-0.5 @2xl:col-start-auto">
               <Badge tone={status.tone}>{status.label}</Badge>
               {status.note ? (
-                <span className={row.lateMinutes ? 'text-2xs font-medium text-warning-fg' : 'text-2xs tabular-nums text-ink-muted'}>{status.note}</span>
+                <span className={cn('w-0 min-w-full', row.lateMinutes ? 'text-2xs font-medium text-warning-fg' : 'text-2xs tabular-nums text-ink-muted')}>{status.note}</span>
               ) : null}
             </div>
-            <div data-col="actions" className="col-[2/-2] flex min-w-0 flex-wrap items-center gap-2 @2xl:col-[3/span_3] @4xl:col-auto @4xl:justify-end">
+            <div data-col="actions" className="col-[2/-2] flex min-w-0 flex-wrap items-center gap-2 @2xl:col-[3/span_3] @4xl:col-auto @4xl:justify-end @4xl:pr-[calc(3.25rem+2px)] @4xl:has-[[data-row-menu]]:pr-0">
               {renderActions(row)}
             </div>
           </li>
