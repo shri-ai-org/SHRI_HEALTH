@@ -192,34 +192,48 @@ def _unread(name: str) -> dict[str, Any]:
             "files": [{"file": "IM0001.dcm", "sha256": "0" * 64, "sizeBytes": 10}]}
 
 
-def test_a_pending_mammogram_folder_is_skipped_unread_and_logged(
-        tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """Anand's decision (29 Dec): the server's manifest lists the breast patients' three
-    mammograms before their charts exist; each is skipped, its files never read."""
-    assert cases.PENDING_CASES == {"mammo-00039", "mammo-00051", "mammo-01671"}
-    assert not cases.PENDING_CASES & set(cases.CASES)
+#: A folder waiting for its chart, for the mechanism's tests: none is pending since the
+#: breast patients' mammograms moved into ``CASES``.
+PENDING = frozenset({"pending-00001", "pending-00002"})
+
+
+def test_nothing_is_pending_now_the_mammograms_are_cases() -> None:
+    """Anand's decision (29 Dec) held the breast patients' three mammograms until their charts
+    existed; they are cases now (15 to 17), so nothing waits."""
+    assert cases.PENDING_CASES == frozenset()
+    assert {"mammo-00039", "mammo-00051", "mammo-01671"} <= set(cases.CASES)
+
+
+def test_a_pending_folder_is_skipped_unread_and_logged(
+        tmp_path: Path, caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The mechanism stays for the next case that arrives ahead of its chart: each pending
+    folder is skipped, its files never read."""
+    monkeypatch.setattr(cases, "PENDING_CASES", PENDING)
     folder = _manifest(tmp_path, [_entry(tmp_path, FOLDER, 3600),
-                                  *(_unread(name) for name in sorted(cases.PENDING_CASES))])
+                                  *(_unread(name) for name in sorted(PENDING))])
     with caplog.at_level("INFO", logger="app.db.seed.cases"):
         listed = cases.case_manifest(folder)
     assert [c.folder for c in listed] == [FOLDER]
     skipped = [r.getMessage() for r in caplog.records if r.name == "app.db.seed.cases"]
     assert skipped == [f"seed cases: {name} is waiting for its chart; skipped"
-                       for name in sorted(cases.PENDING_CASES)]
+                       for name in sorted(PENDING)]
 
 
 @pytest.mark.parametrize("attribution", [None, {"text": "A collection"}])
 def test_a_pending_folder_without_a_valid_credit_is_refused(
-        tmp_path: Path, attribution: dict[str, str] | None) -> None:
-    entry = {**_unread("mammo-00039"), "attribution": attribution}
-    with pytest.raises(ManifestMismatch, match="mammo-00039: attribution"):
+        tmp_path: Path, attribution: dict[str, str] | None,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cases, "PENDING_CASES", PENDING)
+    entry = {**_unread("pending-00001"), "attribution": attribution}
+    with pytest.raises(ManifestMismatch, match="pending-00001: attribution"):
         cases.case_manifest(_manifest(tmp_path, [entry]))
 
 
 @pytest.mark.parametrize("name", ["mammo-99999", "bleed-036", "bleed-060"])
 def test_any_other_unknown_folder_still_stops_the_seed(tmp_path: Path, name: str) -> None:
     """Not pending, not known: an unused bleed case (PATIENTS.md section 1) or another
-    mammogram is refused, as before."""
+    mammogram is refused."""
     with pytest.raises(ManifestMismatch, match="not a case the seed knows"):
         cases.case_manifest(_manifest(tmp_path, [_entry(tmp_path, name, 3600)]))
 
@@ -228,7 +242,7 @@ def test_a_known_case_the_manifest_doesnt_list_is_not_loaded(tmp_path: Path) -> 
     """Only listed cases are read and loaded: a manifest of Lorraine's case alone gives hers;
     nothing listed loads nothing (and never needs the stores or the database)."""
     [only] = cases.case_manifest(_manifest(tmp_path, [_entry(tmp_path, FOLDER, 3600)]))
-    assert only.folder == FOLDER and len(cases.CASES) == 14
+    assert only.folder == FOLDER and len(cases.CASES) == 17
     assert asyncio.run(cases.load_cases(None, None, None, ())) == 0  # type: ignore[arg-type]
 
 
@@ -271,7 +285,7 @@ STUDIES = (("gerald-mr-1", 11, 20, stroke.MR_BRAIN, dt.date(2019, 3, 14), "MRI b
 def test_vimals_four_studies_are_on_their_reports_without_an_ai_result() -> None:
     """Gerald's and Leonard's brain MRIs are stroke reports (``COHORT_REPORT``; Leonard's the
     appended 2112), Linda's lumbar MRI and Maria's chest CT history reports (``LAB_REPORT``)."""
-    assert list(cases.CASES)[-len(STUDIES):] == [f for f, *_ in STUDIES]
+    assert list(cases.CASES)[10:14] == [f for f, *_ in STUDIES]
     for folder, n, patient, code, day, description in STUDIES:
         case = cases.CASES[folder]
         assert (case.n, case.patient, case.report_code, case.report_day, case.description,
@@ -321,7 +335,7 @@ def _load(store: FakeStore, files: SeedFiles, listed: Any) -> int:
 def test_a_store_that_loses_an_instance_writes_nothing(
         seeded: None, admin_engine: Engine, tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch) -> None:
-    """Its own case number (past the real ones, 1 to 14) and UIDs, so it never meets a real
+    """Its own case number (past the real ones, 1 to 17) and UIDs, so it never meets a real
     case's study."""
     monkeypatch.setitem(cases.CASES, "lost-case", cases.Case(
         99, LORRAINE, cases.CASES[FOLDER].report_code, cases.CASES[FOLDER].report_day,
@@ -512,11 +526,10 @@ def test_a_case_seeded_before_its_analysis_gets_it_on_the_next_run_without_a_res
 def test_each_bleed_case_is_its_patients_study_on_the_head_ct_report(
         seeded: None, admin_engine: Engine, tmp_path: Path) -> None:
     """The nine cases from one synthetic manifest (two slices and an outline each, made in the
-    test), with the three pending mammograms listed too: each study on its patient's CT report
-    of the case's day, with its precomputed result; the mammograms write nothing."""
+    test): each study on its patient's CT report of the case's day, with its precomputed
+    result. The mammograms are test_seed_breast_stroke's (their charts are seeded there)."""
     entries = [_entry(tmp_path, folder, 6000 + 100 * i) for i, (folder, *_) in enumerate(BLEEDS)]
-    listed = cases.case_manifest(_manifest(tmp_path, [
-        *entries, *(_unread(name) for name in sorted(cases.PENDING_CASES))]))
+    listed = cases.case_manifest(_manifest(tmp_path, entries))
     assert [c.folder for c in listed] == [b[0] for b in BLEEDS]
     store, files = FakeStore(), SeedFiles(MemoryFileStore(), FakeFileCrypto())
     ids = [sid(cases.CASE_STUDY, n) for _, n, *_ in BLEEDS]
@@ -535,10 +548,6 @@ def test_each_bleed_case_is_its_patients_study_on_the_head_ct_report(
             "s.diagnostic_report_id JOIN admin.imaging_analysis_precomputed p ON "
             "p.imaging_study_id = s.id JOIN admin.imaging_analysis a ON a.imaging_study_id = "
             "s.id WHERE s.id = ANY(:s)"), {"s": ids, "z": demo.CLINIC_ZONE.key})}
-        mammograms = c.execute(text(
-            "SELECT count(*) FROM clinical.imaging_study WHERE original_study_instance_uid = "
-            ":u"), {"u": uid(7000)}).scalar()
-    assert mammograms == 0
     for folder, n, patient, day, seconds, ml in BLEEDS:
         row = rows[sid(cases.CASE_STUDY, n)]
         assert (row.subject_patient_id, row.diagnostic_report_id, row.code_code, row.d) == (

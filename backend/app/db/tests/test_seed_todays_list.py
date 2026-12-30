@@ -26,6 +26,8 @@ LORRAINE, GERALD, LEONARD = 22, 20, 21
 ROBERT, PATRICIA, LINDA, MARIA, JAMES = 2, 5, 3, 7, 4
 #: The nine brain-bleed patients of #870 (``seed/bleeds.py``), after James.
 BLEEDS = tuple(range(23, 32))
+#: The three breast cancer patients of #870 (``seed/breast_stroke.py``), not on today's list.
+BREAST = (33, 34, 35)
 
 
 # ---------------------------------------------------------------------------------- the tables
@@ -74,10 +76,11 @@ def test_everyone_on_the_list_has_an_imaging_report_with_an_image_or_a_case() ->
         c.patient for c in cases.CASES.values()}
     missing = {n for n in demo.VISIT_ORDER if n not in with_image}
     assert missing == NO_IMAGE_YET                 # a gap closed or a new one: update the list
-    # Lorraine's 2021 head CT, the nine #870 head CTs, and Vimal's four of 29 Dec (Gerald's
-    # and Leonard's brain MRIs, Linda's lumbar MRI, Maria's chest CT), one case each
+    # Lorraine's 2021 head CT, the nine #870 head CTs, Vimal's four of 29 Dec (Gerald's and
+    # Leonard's brain MRIs, Linda's lumbar MRI, Maria's chest CT) and the three #870
+    # mammograms of the breast cancer patients (off today's list), one case each
     assert {c.patient for c in cases.CASES.values()} == {LORRAINE, *BLEEDS, GERALD, LEONARD,
-                                                        LINDA, MARIA}
+                                                        LINDA, MARIA, *BREAST}
     assert len({c.patient for c in cases.CASES.values()}) == len(cases.CASES)
 
 

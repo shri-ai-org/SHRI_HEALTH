@@ -75,8 +75,10 @@ async def test_a_check_goes_to_the_payer_and_comes_back_with_copay_and_deductibl
     assert sent.control_id.startswith("SIM-271-")
     assert len(posted) == 1
     body = client("fd").get(f"{API}/eligibility-checks/{check_id}").json()
-    assert (body["status"], body["coverageStatus"], body["planName"]) == (
-        "complete", "active", "Simulated PPO (synthetic)")
+    # The plan's name is the payer's own words, whatever they are (D146).
+    plan_name = json.loads(posted[0].body)["plan"]["name"]
+    assert plan_name and (body["status"], body["coverageStatus"], body["planName"]) == (
+        "complete", "active", plan_name)
     assert body["copay"] == {"value": "25.00", "currency": "USD"}
     assert body["deductible"] == {"value": "1500.00", "currency": "USD"}
     assert body["deductibleRemainingAmount"] == {"value": "640.00", "currency": "USD"}

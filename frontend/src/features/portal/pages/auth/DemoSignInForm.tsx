@@ -58,7 +58,7 @@ export function DemoSignInForm({ onSignedIn }: { onSignedIn: (session: PortalSes
       <div>
         <h2 id="demo-sign-in-heading" className="flex items-center gap-2 text-base font-semibold text-ink">
           <Smartphone aria-hidden="true" size={18} />
-          Demo sign-in
+          Sign in with your mobile number
         </h2>
         <p className="mt-1 text-sm text-ink-muted">New patient? Sign in with the mobile number you gave the front desk and your date of birth.</p>
       </div>
