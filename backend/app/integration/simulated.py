@@ -8,7 +8,9 @@ builder makes the request from the IDs in the outbox row (outbound.py), then the
 {SIMULATED_PARTNER_CALLBACK_URL}/hooks/<partner>, signed with that partner's hook secret, after a
 short delay so the send commits first, as a real partner's answer arrives later.
 
-The answers are fixed rules on synthetic data, never on anything real:
+The answers are fixed rules on synthetic data, never on anything real. What a user can read in
+them (plan, rejection, result and performer texts) is plain clinic wording, with no "synthetic",
+"simulated" or "demo" (Vimal's wording rule, #85, 30 Dec); the code and its names keep them:
 - **Payer (271):** a member ID containing `NOTFOUND` is not found, `INACTIVE` is inactive and
   `ERROR` can't be answered; any other is active with a $25.00 in-network office copay, a
   $1,500.00 deductible with $640.00 left, 20% coinsurance and a $5,000.00 out-of-pocket limit.
@@ -78,7 +80,7 @@ def payer_answer(request: dict[str, Any]) -> dict[str, Any]:
     if "ERROR" in member:
         return reply | {"result": "error", "errors": [{"code": "42", "followUpAction": "R"}]}
     service_date = str(request.get("serviceDate", ""))[:4] or str(datetime.now(UTC).year)
-    plan = {"name": "Simulated PPO (synthetic)",
+    plan = {"name": "Choice PPO",
             "groupNumber": subscriber.get("groupNumber") or "SIM-G001",
             "coverageStartDate": f"{service_date}-01-01"}
     if "INACTIVE" in member:
@@ -105,7 +107,7 @@ def pharmacy_answer(request: dict[str, Any]) -> dict[str, Any]:
     if "REJECT" in str(medication.get("description", "")).upper():
         return reply | {"status": "rejected", "rejection": {
             "code": "900", "descriptionCode": "1000",
-            "message": "Drug not stocked at this pharmacy (synthetic)."}}
+            "message": "Drug not stocked at this pharmacy."}}
     return reply | {"status": "accepted"}
 
 
@@ -155,18 +157,18 @@ def lab_result(request: dict[str, Any], filler: str, now: datetime | None = None
     """The simulated center's LabResult for a new order (the rules in the module docstring)."""
     issued = (now or datetime.now(UTC)).replace(microsecond=0)
     test = request.get("test") or {}
-    name = str(test.get("name") or "Test (synthetic)")[:200]
+    name = str(test.get("name") or "Laboratory test")[:200]
     loinc = str(test.get("loinc") or "")
     loinc = loinc if LOINC_CODE.fullmatch(loinc) else "11502-2"
-    performer = str((request.get("performer") or {}).get("name") or "Simulated lab (synthetic)")
+    performer = str((request.get("performer") or {}).get("name") or "Outside laboratory")
     critical = "CRITICAL" in name.upper()
     report: dict[str, Any] = {
         "loinc": loinc, "name": name, "status": "final",
         "collectedAt": _utc(issued - timedelta(minutes=1)), "issuedAt": _utc(issued),
         "performerName": performer[:200]}
     if _imaging(request):
-        finding = ("A finding that needs urgent attention (synthetic)." if critical
-                   else "No acute abnormality (synthetic).")
+        finding = ("A finding that needs urgent attention." if critical
+                   else "No acute abnormality.")
         result: dict[str, Any] = {"loinc": NARRATIVE_LOINC,
                                   "name": "Radiology Study observation (narrative)",
                                   "text": f"Technique: standard views. Findings: {finding}",
@@ -174,8 +176,8 @@ def lab_result(request: dict[str, Any], filler: str, now: datetime | None = None
         if critical:
             result["interpretation"] = "A"
         report |= {"results": [result], "conclusion": (
-            "Critical finding (synthetic): call the ordering clinician." if critical
-            else "No acute abnormality (synthetic).")}
+            "Critical finding: call the ordering clinician." if critical
+            else "No acute abnormality.")}
     else:
         unit, low, high, normal, abnormal, very_high = ANALYTES.get(loinc, DEFAULT_ANALYTE)
         value, flag = ((very_high, "HH") if critical
