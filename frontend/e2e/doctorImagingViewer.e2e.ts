@@ -2,10 +2,10 @@ import { expect, request as apiRequest, test, type APIRequestContext } from '@pl
 
 import { doctorsPort } from '../playwright.config'
 
-// Item 6 of the demo plan (#386): an imaging report with illustrative images has "View image" on
+// Item 6 of the demo plan (#386): an imaging report with images has "View image" on
 // the record's Imaging reports tab, which opens the study viewer with the image (read through the
-// one-time download link to our own API, D105), labelled "Illustrative image" with its
-// caption, the report beside it, and no marking tools or notice about them. The doctors' portal as the development
+// one-time download link to our own API, D105), with its caption and no
+// credit or label (those are on the Credits page), the report beside it, and no marking tools or notice about them. The doctors' portal as the development
 // physician (md), on the seeded history patients. Skips until some report has images (Anand's #387).
 
 const DOCTORS = `http://localhost:${doctorsPort}`
@@ -40,7 +40,7 @@ async function reportWithImages(request: APIRequestContext): Promise<{ patientId
   }
 }
 
-test('View image opens the illustrative image beside the report, read through the download route', async ({ page, request }) => {
+test('View image opens the image beside the report, read through the download route', async ({ page, request }) => {
   const found = await reportWithImages(request)
   test.skip(!found, "No imaging report has images in this database yet (Anand's seeded images, PR 387)")
   const { patientId, report } = found!
@@ -50,7 +50,7 @@ test('View image opens the illustrative image beside the report, read through th
   await row.getByRole('button', { name: 'View image' }).click()
   await expect(page).toHaveURL(new RegExp(`/radiology/study/${report.id}/view\\?patient=${patientId}$`))
 
-  const img = page.getByRole('img', { name: `Illustrative image: ${report.images![0].caption}` })
+  const img = page.getByRole('img', { name: report.images![0].caption.replace(/\s*Image: .*$/s, '') })
   await expect(img).toBeVisible({ timeout: 30_000 })
   await expect(img).toHaveAttribute('src', /^\/api\/v1\/files\/[0-9a-f-]+\/content\?token=/)
   // The marking tools are hidden for the demo, with no notice about them (Vimal).

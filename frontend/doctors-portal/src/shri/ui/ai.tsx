@@ -37,6 +37,7 @@ import { cn } from '../lib/cn'
 import type { Tone } from '../mocks/types'
 import { useAiActive } from '../state/ai'
 
+import { AI_NOTICE } from './AiNotice'
 import { Dialog } from './Dialog'
 import { CheckboxRow, TextArea } from './forms'
 import { VoiceField } from './VoiceField'
@@ -436,7 +437,7 @@ export function GhostSection({
               {label} <span className="text-sh-crit-fg" aria-hidden="true">*</span>
               <span className="sr-only">(required)</span>
               <Diamond />
-              <span className="text-[12px] font-normal text-sh-text-3">AI draft</span>
+              <span className="text-[12px] text-sh-warn-fg">{AI_NOTICE}</span>
             </label>
             {band === 'LOW' && !isExpanded && (
               <Pill variant="tone" tone="warn" size="sm" icon={ChevronDown} onClick={() => expand(touchpointId)}>

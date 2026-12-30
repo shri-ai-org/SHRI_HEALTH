@@ -40,6 +40,7 @@ import { ApiError, newIdempotencyKey } from '../../../../src/api/client'
 import { itemName, reasonLabel } from '../../../../src/features/flowsheet/scoring'
 import { visitWorkspaceOn } from '../../../shri-health/visitWorkspace'
 import { cn } from '../lib/cn'
+import { AiNotice } from '../ui/AiNotice'
 import { EmptyState } from '../ui/EmptyState'
 import { Card, Icon, Pill } from '../ui/primitives'
 
@@ -634,7 +635,7 @@ function AiSummary({ encounterId }: { encounterId: string }) {
     <PanelSection title="AI summary" divided="always">
       {state.kind === 'summary' && (
         <div className="flex flex-col gap-[8px] rounded-[12px] bg-sh-inner px-[12px] py-[10px]">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">{state.summary.label}</p>
+          <AiNotice />
           {state.summary.insufficientEvidence ? (
             <p className="text-[14px] text-sh-text-2">Not enough verified checks for a summary yet.</p>
           ) : (

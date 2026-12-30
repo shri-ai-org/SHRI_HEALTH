@@ -273,7 +273,7 @@ function Session({ onClose, onFinish, patientId, sections, encounterId }: { onCl
       <Why label="What is kept, and what happens if the speech service drops">
         {REAL_API ? (
           <p>
-            The transcript goes to the clinic&rsquo;s AI service, which drafts the four sections. Every drafted section is marked AI-generated and needs
+            The transcript goes to the clinic&rsquo;s AI service, which drafts the four sections. Every drafted section needs
             your Accept, Edit or Reject before the note can be signed; nothing is signed for you. If the AI is off or unavailable, close this and dictate or
             type each section instead.
           </p>

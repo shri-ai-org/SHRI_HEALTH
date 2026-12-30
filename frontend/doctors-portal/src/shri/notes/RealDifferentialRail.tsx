@@ -16,7 +16,8 @@ import { differentialFor } from '../../../shri-health/aiChart'
 import { aiSourceLabel, routeForAiSource } from '../../../shri-health/aiSources'
 import { aiDownReason, useAiFeatureUp, useAiStatus } from '../../../shri-health/aiStatus'
 import { useAiActive } from '../state/ai'
-import { ConfidenceMark, Pill, PillTag } from '../ui/primitives'
+import { AiNotice } from '../ui/AiNotice'
+import { ConfidenceMark, Pill } from '../ui/primitives'
 
 type Phase = { kind: 'idle' } | { kind: 'loading' } | { kind: 'done'; differential: Differential } | { kind: 'error'; message: string }
 
@@ -67,9 +68,7 @@ export function RealDifferentialRail({ encounterId, patientId }: { encounterId: 
       )}
       {phase.kind === 'done' && (
         <section aria-label="AI differential" className="flex flex-col gap-[10px]">
-          <PillTag tone="neu" size="xs" icon={Sparkles} className="self-start font-medium">
-            AI-generated · {phase.differential.generatedBy.modelName}
-          </PillTag>
+          <AiNotice />
           {phase.differential.candidates.length === 0 ? (
             <p className="flex items-start gap-[8px] text-[14px] text-sh-text">
               <CircleHelp size={14} className="mt-[3px] shrink-0 text-sh-muted" aria-hidden />

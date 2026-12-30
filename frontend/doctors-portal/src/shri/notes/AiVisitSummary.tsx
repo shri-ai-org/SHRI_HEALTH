@@ -1,7 +1,7 @@
 /**
  * SHRI_HEALTH: the AI visit summary at the top of the consultation note, on the API (D70, D119;
  * #396, #406). Asked for on demand; a few statements, each citing the records it rests on, and
- * labelled AI-generated. Nothing goes in the note until the clinician accepts it, edits it or
+ * with the research-use notice. Nothing goes in the note until the clinician accepts it, edits it or
  * rejects it, as with the SOAP sections' AI drafts; the call order is in logic/aiNoteBlocks.ts and
  * runs in the note's own save queue (shri-health/clinical.ts). With AI off it says so in one plain
  * line; a failed summary offers Try again; a restricted chart opens the route's sealed card.
@@ -35,7 +35,8 @@ import { useAiActive } from '../state/ai'
 import { RejectDialog } from '../ui/ai'
 import { TextArea } from '../ui/forms'
 import { VoiceField } from '../ui/VoiceField'
-import { Card, Pill, PillTag } from '../ui/primitives'
+import { AiNotice } from '../ui/AiNotice'
+import { Card, Pill } from '../ui/primitives'
 
 type Phase = { kind: 'idle' } | { kind: 'preparing' } | AiRead<VisitSummary>
 
@@ -115,7 +116,7 @@ export function AiVisitSummary({ encounterId, patientId, locked }: { encounterId
   }
 
   return (
-    <Card titleSize="sm" title="AI visit summary" right={phase.kind === 'ready' ? <AiTag model={phase.value.generatedBy.modelName} /> : undefined}>
+    <Card titleSize="sm" title="AI visit summary" right={phase.kind === 'ready' ? <AiNotice /> : undefined}>
       {phase.kind === 'idle' && (
         <div className="flex flex-col items-start gap-[10px]">
           <p className="text-[13px] text-sh-text-2">A short summary of this visit, each statement linked to its records. Nothing goes in the note unless you accept or edit it.</p>
@@ -248,14 +249,5 @@ export function AiVisitSummary({ encounterId, patientId, locked }: { encounterId
         />
       )}
     </Card>
-  )
-}
-
-/** "AI-generated" and the model, as the other AI panels label their output. */
-export function AiTag({ model }: { model: string }) {
-  return (
-    <PillTag tone="neu" size="xs" icon={Sparkles} className="font-medium">
-      AI-generated · {model}
-    </PillTag>
   )
 }

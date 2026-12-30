@@ -87,7 +87,7 @@ function Panel({ onClose }: { onClose: () => void }) {
     <motion.div
       ref={ref}
       role="dialog"
-      aria-label={p ? `Assistant · ${p.name}` : 'Assistant'}
+      aria-label={p ? `Ask Shri-AI · ${p.name}` : 'Ask Shri-AI'}
       variants={phone ? sheetUp : popover}
       initial="hidden"
       animate="shown"
@@ -104,11 +104,11 @@ function Panel({ onClose }: { onClose: () => void }) {
           <AssistantIcon className="size-[30px]" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-medium text-sh-text">Assistant</span>
+          <span className="block text-[15px] font-medium text-sh-text">Ask Shri-AI</span>
           {/* The scope of every answer: the Z3 patient and the calling screen. */}
           <span className="block truncate text-[12px] text-sh-text-3">{REAL_API ? (chartOpen ? 'Answers from this patient’s chart, with sources' : 'Answers about your patients and clinic, with sources') : p ? `${p.name} · ${context.spec?.name ?? 'this screen'}` : (context.spec?.name ?? 'This screen')}</span>
         </span>
-        <RoundButton icon={X} label="Close assistant" size={38} onClick={onClose} />
+        <RoundButton icon={X} label="Close Shri-AI" size={38} onClick={onClose} />
       </header>
 
       {REAL_API ? (
@@ -169,7 +169,7 @@ function Panel({ onClose }: { onClose: () => void }) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={turns.length > 0 ? 'Ask a follow-up…' : p ? `Ask about ${callName(p)}…` : 'Ask a question…'}
-            aria-label="Ask the assistant"
+            aria-label="Ask Shri-AI"
             className="h-full min-w-0 flex-1 bg-transparent text-[14px] text-sh-text outline-none placeholder:text-sh-muted"
           />
           {/* Send enables at three characters, S-28-02's composer rule. */}

@@ -105,7 +105,7 @@ describe('Copilot answers', () => {
     expect(await screen.findByText('HbA1c rose from 6.8% to 7.9%, then fell to 7.1%.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Source: HbA1c, Jan 10' })).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Hemoglobin A1c' })).toBeTruthy()
-    await waitFor(() => expect((document.activeElement as HTMLElement).textContent).toContain('AI-generated'))
+    await waitFor(() => expect((document.activeElement as HTMLElement).textContent).toContain('Research use only, not for diagnosis.'))
     expect(await axeViolations()).toEqual([])
   })
 
@@ -190,8 +190,8 @@ describe('Copilot refusals', () => {
   it('a role whose AI is switched off loses the AI part', async () => {
     renderAt('/patient/p1/record', { kind: 'switched-off' })
     await askStarter()
-    expect((await screen.findByRole('status')).textContent).toContain('The assistant isn’t turned on for your role.')
-    expect(screen.queryByLabelText('Ask the assistant')).toBeNull()
+    expect((await screen.findByRole('status')).textContent).toContain('Shri-AI isn’t turned on for your role.')
+    expect(screen.queryByLabelText('Ask Shri-AI')).toBeNull()
   })
 })
 
@@ -320,11 +320,11 @@ describe('the question box mic (D126)', () => {
   it('is hidden with the dictation flag off, and shown with it on', async () => {
     renderAt('/patient/p1/record', { kind: 'ok', answer: answer() })
     await screen.findByRole('button', { name: 'How is the HbA1c trending?' })
-    expect(screen.queryByRole('button', { name: /Dictate into ask the assistant/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Dictate into ask Shri-AI/ })).toBeNull()
     cleanup()
     vi.stubEnv('VITE_FEATURE_DICTATION_FIELDS', 'on')
     renderAt('/patient/p1/record', { kind: 'ok', answer: answer() })
-    expect(await screen.findByRole('button', { name: 'Dictate into ask the assistant' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Dictate into ask Shri-AI' })).toBeTruthy()
   })
 })
 

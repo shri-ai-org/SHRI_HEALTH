@@ -229,7 +229,7 @@ export function ConfidenceMark({ band, short, score, className }: { band: Confid
 /* -------------------------------------------------------------- Diamond */
 
 /** ◆ marks AI (§1.5). Renders nothing while the AI fabric is off. */
-export function Diamond({ className, title = 'AI-generated' }: { className?: string; title?: string }) {
+export function Diamond({ className, title = 'AI' }: { className?: string; title?: string }) {
   const aiOn = useAiActive()
   if (!aiOn) return null
   return (

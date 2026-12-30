@@ -44,7 +44,7 @@ export interface ImagingFindingsCard {
      */
   limits: string[];
   /**
-     * The credit lines shown with the model's output (for DeepISLES, "Lesion segmentation powered by DeepISLES, open source").
+     * The credit lines shown with the model's output (for DeepISLES, "Lesion segmentation powered by DeepISLES").
      * @maxItems 3
      * @items.maxLength 200
      */
