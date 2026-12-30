@@ -993,6 +993,7 @@ export * from './replaceAiSettingsHeaders';
 export * from './replaceMyFavoritesHeaders';
 export * from './replyToInboxItemHeaders';
 export * from './replyToPortalMessageThreadHeaders';
+export * from './reportFacility';
 export * from './reportStatus';
 export * from './requestPasswordHelpHeaders';
 export * from './requestPortalChangeHeaders';

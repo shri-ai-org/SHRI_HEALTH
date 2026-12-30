@@ -17,6 +17,7 @@
 import type { CodeableConcept } from './codeableConcept';
 import type { Id } from './id';
 import type { ImagingReportImage } from './imagingReportImage';
+import type { ReportFacility } from './reportFacility';
 import type { ReportStatus } from './reportStatus';
 import type { Timestamp } from './timestamp';
 
@@ -43,13 +44,30 @@ export interface ImagingReport {
      * @maxLength 200
      */
   performer?: string;
+  /** The facility the report is from, as its letterhead shows it. Absent when only the group's name is known. */
+  facility?: ReportFacility;
+  /**
+     * The study's accession number.
+     * @maxLength 60
+     */
+  accessionNumber?: string;
+  /**
+     * The clinician who ordered the study, as the report names them.
+     * @maxLength 200
+     */
+  orderingProvider?: string;
+  /**
+     * The radiologist who signed the report electronically. `issuedAt` is when.
+     * @maxLength 200
+     */
+  signedBy?: string;
   /**
      * The radiologist's impression.
      * @maxLength 4000
      */
   impression?: string;
   /**
-     * The full report as plain text (technique, findings, impression).
+     * The full report as plain text. Each part starts on a new line with its heading and a colon: `Indication`, `Technique`, `Comparison`, `Findings`, `Critical result` (who was told, and when) and `Impression`, numbered when it has several points. A part the report doesn't have is left out.
      * @maxLength 20000
      */
   text?: string;
