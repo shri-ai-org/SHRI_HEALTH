@@ -4,7 +4,6 @@ practitioner, for every label but PSY, SUD and ETH, which no one sees, the care 
 Fixtures are test_fhir_store's. Synthetic data only."""
 from __future__ import annotations
 
-import datetime as dt
 import uuid
 from typing import Any
 
@@ -32,9 +31,9 @@ def care_team(admin: Engine, clinic: dict[str, Any], patient: uuid.UUID, *,
         c.execute(text(
             f"INSERT INTO admin.care_team_member (id, tenant_id, patient_id, {member[0]}, "  # noqa: S608 (fixed column)
             "role_code, period_start, period_end) VALUES (:i, :t, :p, :m, 'PCP', "
-            "current_date - 30, :end)"),
+            "current_date - 30, CASE WHEN :ended THEN current_date - 1 END)"),
             {"i": uuid.uuid4(), "t": clinic["tenant"], "p": patient, "m": member[1],
-             "end": dt.date.today() - dt.timedelta(days=1) if ended else None})
+             "ended": ended})
 
 
 def user(clinic: dict[str, Any]) -> CurrentUser:
