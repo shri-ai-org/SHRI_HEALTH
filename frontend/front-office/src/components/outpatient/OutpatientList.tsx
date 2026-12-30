@@ -13,7 +13,8 @@ import type { OutpatientRow } from '../../domain/outpatientSelectors'
 import type { Tone } from '../../utils/tone'
 import { formatTime } from '../../domain/time'
 
-/** What the row's status reads as, and the time beside it. */
+/** What the row's status reads as, and the time beside it. Tones match the page's filter tiles
+ * (waiting purple, with the doctor teal, done green); the label always says the status in words. */
 export function statusOf(row: OutpatientRow): { label: string; tone: Tone; note: string | null } {
   const token = row.token
   // For information only: it never holds up check-out (D98).
@@ -31,10 +32,10 @@ export function statusOf(row: OutpatientRow): { label: string; tone: Tone; note:
     case 'waiting':
       // A roomed visit waits in its room for the clinician: the row's one status says so (live test 28 Dec:
       // the row showed "Waiting for consultation" and a second "Roomed" badge).
-      if (row.appointment?.serverVisitStatus === 'roomed') return { label: 'Ready for clinician', tone: 'stable', note: null }
+      if (row.appointment?.serverVisitStatus === 'roomed') return { label: 'Ready for clinician', tone: 'teal', note: null }
       return {
         label: 'Waiting for consultation',
-        tone: 'info',
+        tone: 'purple',
         // How long since check-in, and their place in the doctor's queue — in words.
         note:
           token?.waitingMinutes != null
@@ -42,9 +43,9 @@ export function statusOf(row: OutpatientRow): { label: string; tone: Tone; note:
             : null,
       }
     case 'called':
-      return { label: 'Called', tone: 'info', note: token?.calledMinutes != null ? `Called ${token.calledMinutes} min ago` : null }
+      return { label: 'Called', tone: 'teal', note: token?.calledMinutes != null ? `Called ${token.calledMinutes} min ago` : null }
     case 'in-room':
-      return { label: 'In room', tone: 'stable', note: [token?.consultingMinutes != null ? `In the room for ${token.consultingMinutes} min` : null, unsigned].filter(Boolean).join(' · ') || null }
+      return { label: 'In room', tone: 'teal', note: [token?.consultingMinutes != null ? `In the room for ${token.consultingMinutes} min` : null, unsigned].filter(Boolean).join(' · ') || null }
     case 'done': {
       const word = token?.status === 'No-show' ? 'No-show' : token ? 'Completed' : row.appointment ? appointmentStatusLabel(row.appointment.status) : 'Completed'
       return { label: word, tone: word === 'Completed' ? 'stable' : word === 'Cancelled' || word === 'No-show' ? 'neutral' : 'info', note: unsigned }
@@ -100,10 +101,10 @@ export function OutpatientList({
           <li
             key={row.id}
             data-testid="outpatient-row"
-            className="col-span-full grid grid-cols-subgrid items-center gap-y-2 py-3 transition-colors hover:bg-surface-2"
+            className="col-span-full grid min-h-16 grid-cols-subgrid items-center gap-y-2 py-3 transition-colors hover:bg-surface-2"
           >
             <div data-col="time" className="col-start-2 self-start pt-1.5 @2xl:self-center @2xl:pt-0">
-              <p className="text-sm font-semibold tabular-nums text-ink">{formatTime(row.time)}</p>
+              <p className="text-sm font-semibold tabular-nums text-ink-muted">{formatTime(row.time)}</p>
               {row.stage === 'upcoming' ? <p className="truncate text-2xs text-ink-subtle">{relativeDayLabel(row.date, today)}</p> : null}
             </div>
             <div data-col="patient" className="flex min-w-0 items-center gap-2.5">
@@ -114,7 +115,7 @@ export function OutpatientList({
                     type="button"
                     onClick={() => row.patient && onOpenPatient(row.patient.patientId)}
                     title={row.patient?.name}
-                    className="focus-ring -my-3 min-w-0 truncate rounded py-3 text-left text-sm font-medium text-ink underline-offset-2 hover:underline"
+                    className="focus-ring -my-3 min-w-0 truncate rounded py-3 text-left text-sm font-semibold text-ink underline-offset-2 hover:underline"
                   >
                     {row.patient?.name ?? '—'}
                   </button>
@@ -130,7 +131,7 @@ export function OutpatientList({
             <div data-col="status" className="col-start-3 flex min-w-0 flex-col items-start gap-0.5 @2xl:col-start-auto">
               <Badge tone={status.tone}>{status.label}</Badge>
               {status.note ? (
-                <span className={cn('w-0 min-w-full', row.lateMinutes ? 'text-2xs font-medium text-warning-fg' : 'text-2xs tabular-nums text-ink-muted')}>{status.note}</span>
+                <span className={cn('w-0 min-w-full', row.lateMinutes ? 'text-xs font-medium text-warning-fg' : 'text-xs tabular-nums text-ink-muted')}>{status.note}</span>
               ) : null}
             </div>
             <div data-col="actions" className="col-[2/-2] flex min-w-0 flex-wrap items-center gap-2 @2xl:col-[3/span_3] @4xl:col-auto @4xl:justify-end @4xl:pr-[calc(3.25rem+2px)] @4xl:has-[[data-row-menu]]:pr-0">
