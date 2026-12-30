@@ -18,6 +18,9 @@ import { cn } from '../../utils/cn'
 import { abhaKind } from '../../utils/validation'
 import type { Patient, PatientSearchMatch } from '../../types/patient'
 import type { Payment } from '../../types/payment'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+
+const V2 = foRedesignOn()
 
 const MAX_MATCHES = 8
 
@@ -217,8 +220,22 @@ export function PatientSearch(props: PatientSearchProps) {
 
   return (
     <div ref={rootRef} className={cn('relative flex min-w-0 gap-2', inline ? 'flex-col' : 'items-center', navigateMode && 'w-full max-w-2xl')}>
-      <div className={cn('flex h-11 min-w-0 items-center gap-2 rounded-xl border border-border bg-surface-1 px-3 focus-within:border-primary-600 focus-within:ring-2 focus-within:ring-primary-600/15', inline ? 'flex-none' : 'flex-1')}>
-        <Search className="h-4 w-4 shrink-0 text-ink-subtle" strokeWidth={1.75} aria-hidden="true" />
+      <div
+        className={
+          V2 && navigateMode
+            ? // The redesign's hero search: white, a solid 2 px blue border (5.1:1) and a faint glow at
+              // rest; on focus a stronger glow and a 3 px ring, the border staying (VITE_FEATURE_FO_REDESIGN).
+              'flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-[24px] border-2 border-[var(--fo-blue)] bg-[var(--fo-white)] pl-2 pr-2.5 shadow-[0_2px_10px_rgba(66,105,200,0.12)] transition-shadow hover:border-[var(--fo-blue-hover)] focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--fo-blue)_35%,transparent),0_6px_24px_rgba(66,105,200,0.30)] motion-reduce:transition-none'
+            : cn('flex h-11 min-w-0 items-center gap-2 rounded-xl border border-border bg-surface-1 px-3 focus-within:border-primary-600 focus-within:ring-2 focus-within:ring-primary-600/15', inline ? 'flex-none' : 'flex-1')
+        }
+      >
+        {V2 && navigateMode ? (
+          <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--fo-blue)] text-white">
+            <Search className="h-4 w-4" strokeWidth={2} />
+          </span>
+        ) : (
+          <Search className="h-4 w-4 shrink-0 text-ink-subtle" strokeWidth={1.75} aria-hidden="true" />
+        )}
         <input
           ref={inputRef}
           value={query}
@@ -229,7 +246,7 @@ export function PatientSearch(props: PatientSearchProps) {
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
-          placeholder={placeholder}
+          placeholder={V2 && navigateMode ? 'Search patients by name, phone, MRN or date of birth' : placeholder}
           role="combobox"
           aria-label={navigateMode ? 'Search patients' : placeholder}
           aria-expanded={showList}
@@ -239,10 +256,10 @@ export function PatientSearch(props: PatientSearchProps) {
           autoComplete="off"
           spellCheck={false}
           data-autofocus={props.mode === 'pick' && props.autoFocus ? true : undefined}
-          className="h-full w-full min-w-0 bg-transparent text-sm text-ink outline-none placeholder:text-ink-subtle"
+          className={cn('h-full w-full min-w-0 bg-transparent text-sm text-ink outline-none placeholder:text-ink-subtle', V2 && navigateMode && 'text-[15px] text-[var(--fo-ink)] placeholder:text-[var(--fo-muted)] focus-visible:outline-none')}
         />
         {navigateMode ? (
-          <kbd className="hidden shrink-0 rounded border border-border-soft px-1.5 text-2xs text-ink-subtle md:inline">/</kbd>
+          <kbd className={V2 ? 'hidden h-6 min-w-6 shrink-0 items-center justify-center rounded-md border border-[var(--fo-outline)] bg-[var(--fo-white)] px-1.5 text-xs font-semibold text-[var(--fo-ink)] shadow-[0_1px_0_var(--fo-outline)] md:inline-flex' : 'hidden shrink-0 rounded border border-border-soft px-1.5 text-2xs text-ink-subtle md:inline'}>/</kbd>
         ) : null}
       </div>
 

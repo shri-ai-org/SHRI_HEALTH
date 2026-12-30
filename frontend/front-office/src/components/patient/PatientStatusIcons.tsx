@@ -16,7 +16,7 @@ interface Mark {
   detail: string
 }
 
-function marksFor(status: PatientCareStatus): Mark[] {
+function marksFor(status: PatientCareStatus, hideVisitToday: boolean): Mark[] {
   const marks: Mark[] = []
   const { admitted, outpatient } = status
   if (admitted) {
@@ -24,7 +24,8 @@ function marksFor(status: PatientCareStatus): Mark[] {
     const label = admitted.critical ? `${admitted.ward} · ${admitted.bed}` : `Inpatient · ${admitted.ward} · ${admitted.bed}`
     marks.push({ icon, tone: admitted.critical ? 'critical' : 'info', label, detail: admitted.bed })
   }
-  if (outpatient) {
+  // On today's list every row has a visit today: the stethoscope there says nothing (the video mark stays).
+  if (outpatient && !(hideVisitToday && outpatient.mode !== 'Teleconsult')) {
     const when = outpatient.token ? `Queue no. ${outpatient.token}` : outpatient.time ? formatTime(outpatient.time) : null
     const teleconsult = outpatient.mode === 'Teleconsult'
     marks.push({
@@ -48,13 +49,16 @@ function marksFor(status: PatientCareStatus): Mark[] {
 export function PatientStatusIcons({
   status,
   showDetail = false,
+  hideVisitToday = false,
   className,
 }: {
   status: PatientCareStatus | undefined
   showDetail?: boolean
+  /** Leave out the "Visit today" stethoscope (lists of today's visits, where every row has one). */
+  hideVisitToday?: boolean
   className?: string
 }) {
-  const marks = status ? marksFor(status) : []
+  const marks = status ? marksFor(status, hideVisitToday) : []
   if (marks.length === 0) return null
   return (
     <span className={cn('inline-flex shrink-0 items-center gap-1', className)}>

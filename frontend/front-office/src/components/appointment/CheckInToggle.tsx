@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Check, LogIn, Video } from 'lucide-react'
+import { Check, LogIn, Video, Undo2 } from 'lucide-react'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
@@ -12,6 +12,10 @@ import { useCheckInRights } from '../../../shri-health/checkInRights'
 import { todayKey } from '../../domain/time'
 import type { Appointment } from '../../types/appointment'
 import type { AppState } from '../../types/store'
+import type { ButtonVariant } from '../ui/Button'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+
+const V2 = foRedesignOn()
 
 function tokenStatusOf(state: AppState, visitId: string): string | null {
   return state.queueTokens.find((t) => t.visitId === visitId)?.status ?? null
@@ -28,11 +32,17 @@ export function CheckInToggle({
   appointment,
   patientName,
   pressedLabel,
+  variant,
+  size = 'sm',
 }: {
   appointment: Appointment
   patientName?: string
   /** What the checked-in state reads as — "Waiting" where the list shows status. */
   pressedLabel?: string
+  /** The Check in button's look (the redesign marks only the next row's as primary). */
+  variant?: ButtonVariant
+  /** The Check in button's size (the redesign's Next patient card uses a large one). */
+  size?: 'sm' | 'lg'
 }) {
   const { notify } = useToast()
   const tokenStatus = useStoreValue(tokenStatusOf, appointment.visitId ?? '')
@@ -87,7 +97,7 @@ export function CheckInToggle({
       )
     return (
       <>
-        <Button size="sm" disabled={busy} onClick={() => checkIn(false)}>
+        <Button size={size} variant={variant} disabled={busy} onClick={() => checkIn(false)} className={V2 && variant === 'ghost' ? 'min-h-11! text-sm! font-semibold' : undefined}>
           {tele ? <Video className="h-3.5 w-3.5" strokeWidth={1.75} /> : <LogIn className="h-3.5 w-3.5" strokeWidth={1.75} />}
           {tele ? 'Mark joined' : 'Check in'}
         </Button>
@@ -123,6 +133,8 @@ export function CheckInToggle({
   const queueStatus = server ? serverQueueStatus(appointment) : appointment.status === 'Checked-in' ? tokenStatus : null
   if (queueStatus === 'Waiting') {
     if (!rights.undo) {
+      // The redesign: the row's own status already says it, so no second badge here.
+      if (V2 && pressedLabel) return null
       return (
         <Badge tone="stable" size="sm">
           {pressedLabel ?? (tele ? 'Joined' : 'Checked in')}
@@ -132,8 +144,11 @@ export function CheckInToggle({
     return (
       <Button
         size="sm"
-        variant="secondary"
-        aria-pressed
+        // The redesign names the control by what it does (undo a mistaken check-in), as a quiet
+        // text action; main shows it as the pressed state of Check in.
+        variant={V2 ? 'ghost' : 'secondary'}
+        aria-pressed={V2 ? undefined : true}
+        className={V2 ? 'min-h-11! text-sm! font-semibold' : undefined}
         title="Checked in by mistake? Click again to undo"
         disabled={busy}
         onClick={() =>
@@ -150,8 +165,8 @@ export function CheckInToggle({
           )
         }
       >
-        <Check className="h-3.5 w-3.5" strokeWidth={2} />
-        {pressedLabel ?? (tele ? 'Joined' : 'Checked in')}
+        {V2 ? <Undo2 className="h-3.5 w-3.5" strokeWidth={2} /> : <Check className="h-3.5 w-3.5" strokeWidth={2} />}
+        {V2 ? 'Undo check-in' : (pressedLabel ?? (tele ? 'Joined' : 'Checked in'))}
       </Button>
     )
   }

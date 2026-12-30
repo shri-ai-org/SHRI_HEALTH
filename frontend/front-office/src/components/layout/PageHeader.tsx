@@ -2,6 +2,10 @@ import type { CSSProperties, ReactNode } from 'react'
 import { cn } from '../../utils/cn'
 import { TONE_VAR } from '../../utils/tone'
 import type { Tone } from '../../utils/tone'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+
+/** The redesign (VITE_FEATURE_FO_REDESIGN, off by default). */
+const V2 = foRedesignOn()
 
 export function PageHeader({
   eyebrow,
@@ -30,6 +34,23 @@ export function PageHeader({
    *  title, instead of stacking them under it. For one compact action. */
   pinActions?: boolean
 }) {
+  // The redesign's title row: 28/700 navy, no illustration tile, actions on the right, the
+  // place's own tabs under it (VITE_FEATURE_FO_REDESIGN).
+  if (V2) {
+    return (
+      <div>
+        <div className={cn('flex gap-3 sm:items-end sm:justify-between', pinActions ? 'items-start justify-between' : 'flex-col sm:flex-row')}>
+          <div className="min-w-0">
+            {eyebrow ? <div className="mb-1 text-xs font-semibold uppercase tracking-[0.06em] text-[var(--fo-muted)]">{eyebrow}</div> : null}
+            <h1 className="text-[1.75rem] font-bold leading-tight tracking-[-0.01em] text-[var(--fo-navy)]">{title}</h1>
+            {subtitle ? <p className="mt-1 text-sm text-[var(--fo-muted)]">{subtitle}</p> : null}
+          </div>
+          {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+        </div>
+        {tabs ? <div className="mt-4">{tabs}</div> : null}
+      </div>
+    )
+  }
   const tileStyle = { '--tone': `var(--color-${TONE_VAR[illustrationTone ?? 'brand'] ?? 'hue-blue'})` } as CSSProperties
   // Compact (staff) page-title recipe, DESIGN_SYSTEM §3.4. It sits inside the
   // shell's page container, so it carries no padding of its own.

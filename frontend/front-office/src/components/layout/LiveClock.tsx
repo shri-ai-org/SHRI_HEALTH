@@ -1,6 +1,9 @@
 import { useNow } from '../../hooks/useNow'
 import { calendarDate, formatTimestampTime, todayKey } from '../../domain/time'
 import { cn } from '../../utils/cn'
+import { foRedesignOn } from '../../../shri-health/foRedesign'
+
+const V2 = foRedesignOn()
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -17,6 +20,17 @@ export function LiveClock({ className }: { className?: string }) {
   // The clinic's day and time (domain/time.ts), not the browser's.
   const c = calendarDate(todayKey(d))
   const day = `${WEEKDAY[c.getDay()]} ${MONTH[c.getMonth()]} ${c.getDate()}`
+  // The redesign: plain text in the bar, no pill and no pulse (VITE_FEATURE_FO_REDESIGN).
+  if (V2) {
+    return (
+      <time dateTime={d.toISOString()} aria-label={`${time}, ${day}`} className={cn('inline-flex shrink-0 items-baseline gap-2 whitespace-nowrap px-1 text-sm font-semibold tabular-nums text-[var(--fo-ink)]', className)}>
+        {time}
+        <span aria-hidden="true" className="hidden font-medium text-[var(--fo-muted)] lg:inline">
+          {day}
+        </span>
+      </time>
+    )
+  }
   return (
     <time
       dateTime={d.toISOString()}
