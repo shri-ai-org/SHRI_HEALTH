@@ -273,7 +273,7 @@ function Flyout({ id, title, items, path, onClose }: { id: string; title: string
       <ul>
         {items.map((i) => (
           <li key={i.label}>
-            <MenuLink item={i} current={!i.onSelect && under(path, i.to)} />
+            <MenuLink item={i} current={!i.onSelect && under(path, i.to)} onPick={onClose} />
           </li>
         ))}
       </ul>
@@ -281,11 +281,15 @@ function Flyout({ id, title, items, path, onClose }: { id: string; title: string
   )
 }
 
-function MenuLink({ item, current }: { item: Item; current: boolean }) {
+/** Picking any menu entry closes its menu, also when the page is already open (no path change). */
+function MenuLink({ item, current, onPick }: { item: Item; current: boolean; onPick?: () => void }) {
   return (
     <Link
       to={item.to}
-      onClick={item.onSelect}
+      onClick={() => {
+        item.onSelect?.()
+        onPick?.()
+      }}
       {...(current ? { 'aria-current': 'page' as const } : {})}
       className={cn('flex min-h-12 items-center justify-between gap-2 rounded-xl px-3', current ? 'bg-(--rd-current-bg) font-semibold text-(--rd-current-ink)' : 'text-(--rd-ink) hover:bg-(--rd-hover)')}
     >
@@ -308,13 +312,13 @@ function ThemeSwitch({ dark, onDark }: { dark: boolean; onDark: () => void }) {
 }
 
 /** Account items shared by the desktop user menu and the phone More sheet. */
-function AccountItems({ path, dark, onDark, onSignOut }: { path: string; dark: boolean; onDark: () => void; onSignOut: () => void }) {
+function AccountItems({ path, dark, onDark, onSignOut, onClose }: { path: string; dark: boolean; onDark: () => void; onSignOut: () => void; onClose: () => void }) {
   const api = usePortalApi()
   return (
     <ul>
       {ACCOUNT.map((a) => (
         <li key={a.to}>
-          <MenuLink item={a} current={under(path, a.to)} />
+          <MenuLink item={a} current={under(path, a.to)} onPick={onClose} />
         </li>
       ))}
       {pathEnabled('/demographics') ? (
@@ -335,7 +339,7 @@ function AccountItems({ path, dark, onDark, onSignOut }: { path: string; dark: b
       </li>
       {CREDITS ? (
         <li>
-          <MenuLink item={{ to: '/credits', label: 'Credits' }} current={under(path, '/credits')} />
+          <MenuLink item={{ to: '/credits', label: 'Credits' }} current={under(path, '/credits')} onPick={onClose} />
         </li>
       ) : null}
       <li>
@@ -375,7 +379,7 @@ function UserPanel({ name, path, onClose, dark, onDark, onSignOut }: { name: str
       <p className="truncate px-3 pt-2 pb-2 font-semibold text-(--rd-ink)" title={name}>
         {name}
       </p>
-      <AccountItems path={path} dark={dark} onDark={onDark} onSignOut={onSignOut} />
+      <AccountItems path={path} dark={dark} onDark={onDark} onSignOut={onSignOut} onClose={onClose} />
     </div>
   )
 }
@@ -423,18 +427,18 @@ function MoreSheet({ name, path, onClose, dark, onDark, onSignOut }: { name: str
     <div className="fixed inset-x-0 top-16 bottom-16 z-30 md:hidden">
       <div aria-hidden="true" className="absolute inset-0 bg-scrim" onClick={onClose} />
       <div ref={ref} id="more-sheet" role="dialog" aria-label="More" className="rd-float absolute inset-x-0 bottom-0 max-h-full overflow-y-auto rounded-t-3xl border-t border-(--rd-line) bg-(--rd-card) px-3 pt-3 pb-4">
-        <SheetGroup title="Health" items={HEALTH_MENU} path={path} />
-        <SheetGroup title="More" items={MORE} path={path} />
+        <SheetGroup title="Health" items={HEALTH_MENU} path={path} onClose={onClose} />
+        <SheetGroup title="More" items={MORE} path={path} onClose={onClose} />
         <p className="truncate px-3 pt-4 pb-1 text-sm font-semibold text-(--rd-muted)" title={name}>
           {name}
         </p>
-        <AccountItems path={path} dark={dark} onDark={onDark} onSignOut={onSignOut} />
+        <AccountItems path={path} dark={dark} onDark={onDark} onSignOut={onSignOut} onClose={onClose} />
       </div>
     </div>
   )
 }
 
-function SheetGroup({ title, items, path }: { title: string; items: Item[]; path: string }) {
+function SheetGroup({ title, items, path, onClose }: { title: string; items: Item[]; path: string; onClose: () => void }) {
   if (!items.length) return null
   return (
     <>
@@ -442,7 +446,7 @@ function SheetGroup({ title, items, path }: { title: string; items: Item[]; path
       <ul className="mb-1">
         {items.map((i) => (
           <li key={i.label}>
-            <MenuLink item={i} current={!i.onSelect && under(path, i.to)} />
+            <MenuLink item={i} current={!i.onSelect && under(path, i.to)} onPick={onClose} />
           </li>
         ))}
       </ul>
