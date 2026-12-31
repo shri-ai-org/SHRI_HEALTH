@@ -10,7 +10,7 @@ something to show after a reset.
   The form is public by design, so on a demo server anyone with the link can submit to it: only
   synthetic data is ever entered there.
 - **The requests** (``REQUESTS``): realistic invented names (D112) and the demo's fictional
-  contact details (555-01xx numbers, example.com addresses). They arrive as the form's own do:
+  contact details (555-01xx numbers, the seed's own email domain). They arrive as the form's own do:
   checked against the contract's ``PreRegistrationDetails``, each value encrypted through core's
   key service (``pre_registration_service.seal``, so the queue decrypts them like any other),
   and stored by ``admin.submit_pre_registration()``, which writes the row and its ``anonymous``
@@ -45,7 +45,7 @@ from sqlalchemy.pool import NullPool
 from app.core.crypto import FieldCrypto
 from app.core.deps import CLINIC_A
 from app.core.settings import get_settings
-from app.db.seed.starter import require_dev_environment, sid
+from app.db.seed.starter import EMAIL_DOMAIN, require_dev_environment, sid
 from app.modules.patients import schemas
 from app.modules.patients.pre_registration_service import request_hash, seal
 from app.modules.patients.public_form import FieldCipher
@@ -87,7 +87,7 @@ class Request:
             "name": {"given": [self.given], "family": self.family},
             "birthDate": self.birth_date, "gender": self.gender,
             "phones": [{"number": self.phone, "use": "mobile"}],
-            "email": f"{self.given}.{self.family}@example.com".lower(),
+            "email": f"{self.given}.{self.family}@{EMAIL_DOMAIN}".lower(),
             "preferredLanguage": "en", "reasonForVisit": self.reason}
         if self.insurance:
             details["insurance"] = self.insurance
@@ -98,7 +98,7 @@ class Request:
 REQUESTS = (
     Request(1, "Rebecca", "Lawson", "1987-06-21", "female", "+14085550195",
             "New patient: annual physical and a check on my blood pressure.",
-            {"payerName": "Test Health Plan (synthetic)", "memberId": "SYN-PR-0001"}),
+            {"payerName": "Calvara Health Plan", "memberId": "CHP900001"}),
     Request(2, "Owen", "Fletcher", "1979-11-04", "male", "+14085550196",
             "Knee pain after running, for about three weeks."),
 )

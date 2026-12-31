@@ -106,7 +106,7 @@ Seven more named, fictional patients of the demo doctor at the main office, for 
 | **Sandra Coleman**, 47 | Prediabetes (R73.03, not under E11); her D−5 note **unsigned** and her HbA1c 5.8% **to acknowledge** | Left out of every diabetes search |
 | **Tyler Simmons**, 34 | Type 1 diabetes (E10.65), insulin; HbA1c 9.2% in Aug 2025 | HbA1c over 9 in 2025, but not "type 2 diabetes and HbA1c over 9" |
 
-- **Robert Miller's metformin** (Vimal's yes, #85 7368264912) is a prescription written at his 15 Sep 2026 visit (90 days, no refills, the Demo Pharmacy; NewRx accepted; first filled 87 days before the demo day), not a reported entry: still one metformin on his list, so the duplicate warning and the alert-scenarios line are unchanged, and a renewal is due on the demo day.
+- **Robert Miller's metformin** (Vimal's yes, #85 7368264912) is a prescription written at his 15 Sep 2026 visit (90 days, no refills, Larkwood Pharmacy, the seeded pharmacy; NewRx accepted; first filled 87 days before the demo day), not a reported entry: still one metformin on his list, so the duplicate warning and the alert-scenarios line are unchanged, and a renewal is due on the demo day.
 - **Bookings:** past visits with demo.doctor on D−28, D−21, D−14 and D−5; revisits booked on D+7 (Raymond Russell), D+14 (Yolanda Ortiz), D+22 (Diane Wallace) and D+28 (Robert Miller, "Diabetes follow-up"). Nothing on the demo day, so today's visits and Lorraine Harrington's first place are unchanged.
 - **Results to review:** every seeded report is acknowledged ("reviewed") by demo.doctor one business day after it was issued, except Sandra Coleman's HbA1c.
 
