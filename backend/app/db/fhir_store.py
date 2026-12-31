@@ -555,6 +555,9 @@ class ReportIn:
     conclusion: str | None = None
     id: uuid.UUID | None = None
     images: tuple[ImageIn, ...] = ()
+    #: The study's accession number and the radiologist who signed, as the report gives them.
+    accession_number: str | None = None
+    interpreter_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2061,6 +2064,10 @@ class SqlFhirStore:
             raise InvalidInput("a report is never issued in the future", field="issued")
         if not data.results:
             raise InvalidInput("a report has at least one result", field="results")
+        for field, value, longest in (("accessionNumber", data.accession_number, 64),
+                                      ("signedBy", data.interpreter_name, 200)):
+            if value is not None and not (value.strip() and len(value.strip()) <= longest):
+                raise InvalidInput(f"1 to {longest} characters", field=field)
         if data.images and data.category != "RAD":
             raise InvalidInput("only an imaging report has images", field="images")
         if len(data.images) > 3:
@@ -2112,7 +2119,11 @@ class SqlFhirStore:
             code_display=data.code.display, code_text=data.code.text,
             subject_patient_id=data.patient_id, encounter_id=data.encounter_id,
             effective_date_time=data.effective,
-            issued=data.issued, conclusion=data.conclusion)
+            issued=data.issued, conclusion=data.conclusion,
+            ext_accession_number=(data.accession_number.strip() if data.accession_number
+                                  else None),
+            ext_interpreter_name=(data.interpreter_name.strip() if data.interpreter_name
+                                  else None))
         if data.id is not None:
             report.id = data.id
         report.category = [DiagnosticReportCategory(category_system=systems.V2_0074,
