@@ -95,7 +95,9 @@ CODE_LENGTH = 12
 _LOOK_ALIKES = str.maketrans({"I": "1", "L": "1", "O": "0"})
 
 # Requests that never move a portal session's idle timer (as for staff, ADR-0006 §3).
-_NOT_ACTIVITY = (("GET", "/api/v1/portal/auth/session"),)
+# Reads that never extend a session: the session itself, and the list of the account's sessions
+# (contract: "Reading it never extends the session").
+_NOT_ACTIVITY = (("GET", "/api/v1/portal/auth/session"), ("GET", "/api/v1/portal/me/sessions"))
 
 
 class TooManyEnrollments(AppError):
@@ -484,6 +486,18 @@ async def audit_refresh(request: Request, session: PortalSessionRow) -> None:
         await _write(s, [security_row(request, session.tenant_id, session.patient_id, "update",
                                       "portal-session", session.id, reason="session-extended")])
         await s.commit()
+
+
+_REALM_USER = text("SELECT keycloak_user_id FROM admin.portal_account WHERE id = :id")
+
+
+async def realm_user_id(request: Request, session: PortalSessionRow) -> str | None:
+    """The patient realm user behind the session's account; None when it has none."""
+    db: Database = request.app.state.db
+    async with _patient_session(db, session.tenant_id) as s:
+        found = (await s.execute(_REALM_USER, {"id": session.account_id})).scalar_one_or_none()
+        await s.rollback()
+    return str(found) if found else None
 
 
 async def stored_refresh_token(request: Request, session: PortalSessionRow) -> str | None:

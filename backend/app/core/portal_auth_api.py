@@ -1,33 +1,45 @@
 """The patient portal's sign-in routes (contract operations startPortalLogin, completePortalLogin,
-getPortalSession, refreshPortalSession, signOutOfPortal and enrollInPortal; x-owner thulasi).
+getPortalSession, refreshPortalSession, signOutOfPortal, signOutOfPortalEverywhere,
+listMyPortalSessions and enrollInPortal; x-owner thulasi).
 The rules are in portal_sign_in.py. The demo server's signInToPortalForDemo (D121) is registered
 only when its switch is on; its rules are in portal_demo_sign_in.py.
 
 They audit themselves as security events (operations.SELF_AUDITED), with the patient as the
-actor once known, and a clinic-less `access-denied` row for a refused enrolment (A47).
+actor once known, and a clinic-less `access-denied` row for a refused enrolment (A47). The two
+session-list operations (contract #859) run on portal_db as shri_portal, through Anand's
+admin.portal_my_sessions and admin.portal_end_my_sessions (migration 0057), and are audited by
+the portal trail like any portal read or write.
 """
 
 import hashlib
 import hmac
 import json
+import logging
 from datetime import UTC, date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit, cookies
 from app.core import portal_demo_sign_in as demo
 from app.core import portal_sign_in as portal
 from app.core import sign_in_restart as restart
+from app.core.admin_api import _decode as decode_cursor
+from app.core.admin_api import _encode as encode_cursor
+from app.core.audit import audit_detail
 from app.core.config import Settings
-from app.core.deps import PortalPatient, require_patient
+from app.core.deps import PortalPatient, portal_db, require_patient
 from app.core.errors import ServiceUnavailable, ValidationFailed, field_error
+from app.core.portal_accounts_api import _realm as patient_realm
 from app.core.public_form import require_portal_origin
 from app.core.routing import API_PREFIX
 from app.core.session import KeycloakRefused
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["portal"])
 # Included only when PORTAL_DEMO_SIGN_IN is on (D121); otherwise the path is a plain 404.
 demo_router = APIRouter(tags=["portal"])
@@ -121,6 +133,59 @@ async def refresh_portal_session(request: Request, patient: Patient) -> dict[str
     found = _found(request)
     await portal.audit_refresh(request, found)
     return await _session_body(request, found)
+
+
+# ------------------------------------------------------------------- the account's sessions
+PortalDB = Annotated[AsyncSession, Depends(portal_db)]
+Limit = Annotated[int, Query(ge=1, le=100)]
+Cursor = Annotated[str | None, Query(max_length=512, pattern=r"^[A-Za-z0-9_-]+$")]
+# Both functions take the account from app.current_tenant_id and app.current_patient_id, never
+# from an argument (0057); the one argument says which row is this request's own session.
+_MY_SESSIONS = text("SELECT id, current, created_at, last_active_at, idle_expires_at, expires_at "
+                    "FROM admin.portal_my_sessions(:current)")
+_END_MY_SESSIONS = text("SELECT session_id FROM admin.portal_end_my_sessions()")
+
+
+@router.get("/portal/me/sessions", operation_id="listMyPortalSessions")
+async def list_my_portal_sessions(request: Request, patient: Patient, db: PortalDB,
+                                  limit: Limit = 25, cursor: Cursor = None) -> dict[str, Any]:
+    """The account's live sessions, this one first. Never a token, a Keycloak session ID or
+    where it was used from. Reading it doesn't move the idle timer
+    (portal_sign_in._NOT_ACTIVITY)."""
+    found = _found(request)
+    offset = decode_cursor(cursor)
+    rows = (await db.execute(_MY_SESSIONS, {"current": found.id})).all()
+    audit_detail(request, action="read")
+    await db.commit()  # writes the portal trail's read row
+    items = [{"id": str(r.id), "current": r.current, "createdAt": _time(r.created_at),
+              "lastActiveAt": _time(r.last_active_at), "idleExpiresAt": _time(r.idle_expires_at),
+              "expiresAt": _time(r.expires_at)} for r in rows[offset:offset + limit + 1]]
+    if len(items) > limit:
+        return {"items": items[:limit], "nextCursor": encode_cursor(offset + limit)}
+    return {"items": items}
+
+
+@router.post("/portal/auth/logout-everywhere", operation_id="signOutOfPortalEverywhere",
+             status_code=204)
+async def sign_out_of_portal_everywhere(request: Request, patient: Patient,
+                                        db: PortalDB) -> Response:
+    """Ends every session of the account, this one included, in one transaction, then the realm
+    user's sessions (as signOutOfPortal does for one, best effort: ours are ended either way, and
+    they are what every portal request checks). One audit row, with the count."""
+    found = _found(request)
+    ended = (await db.execute(_END_MY_SESSIONS)).all()
+    audit_detail(request, action="logout",
+                 reason=f"signed out everywhere: {len(ended)} portal session(s) ended")
+    await db.commit()
+    realm_user = await portal.realm_user_id(request, found)
+    if realm_user:  # a demo-phone sign-in (D121) has no realm account behind it
+        try:
+            await patient_realm(request).sign_out(realm_user)
+        except ServiceUnavailable:
+            log.warning("Patient realm sign-out not reached; the portal sessions are ended")
+    response = Response(status_code=204)
+    portal.clear_session_cookie(response, request.app.state.settings)
+    return response
 
 
 @router.post("/portal/auth/logout", operation_id="signOutOfPortal", status_code=204)
