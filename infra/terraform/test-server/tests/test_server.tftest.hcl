@@ -61,3 +61,60 @@ run "ssh_from_everywhere_is_refused" {
 
   expect_failures = [var.admin_cidr]
 }
+
+run "video_ports_stay_closed_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(aws_vpc_security_group_ingress_rule.video) == 0 && length(aws_vpc_security_group_egress_rule.video_media) == 0
+    error_message = "Video ports must stay closed unless enable_video is set."
+  }
+}
+
+run "video_opens_only_the_media_port_by_default" {
+  command = plan
+
+  variables {
+    enable_video = true
+  }
+
+  assert {
+    condition     = toset(keys(aws_vpc_security_group_ingress_rule.video)) == toset(["jvb_media"])
+    error_message = "enable_video alone opens only Jitsi's media port: no TURN, and no 8443 behind Nginx."
+  }
+
+  assert {
+    condition     = aws_vpc_security_group_ingress_rule.ssh.cidr_ipv4 == "203.0.113.7/32"
+    error_message = "SSH stays limited to the administrator's address with video on."
+  }
+}
+
+run "turn_and_8443_open_only_when_asked" {
+  command = plan
+
+  variables {
+    enable_video       = true
+    enable_turn        = true
+    jitsi_behind_nginx = false
+  }
+
+  assert {
+    condition     = toset(keys(aws_vpc_security_group_ingress_rule.video)) == toset(["jvb_media", "jitsi_web", "turn_udp", "turn_tcp", "turn_lane"])
+    error_message = "TURN and 8443 open only with enable_turn and jitsi_behind_nginx = false."
+  }
+
+  assert {
+    condition     = alltrue([for r in aws_vpc_security_group_ingress_rule.video : r.from_port >= 3478 && r.to_port <= 49200 && r.from_port != 22])
+    error_message = "Video rules must never open SSH or a low port."
+  }
+}
+
+run "turn_without_video_is_refused" {
+  command = plan
+
+  variables {
+    enable_turn = true
+  }
+
+  expect_failures = [var.enable_turn]
+}

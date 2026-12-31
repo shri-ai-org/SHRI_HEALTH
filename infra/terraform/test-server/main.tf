@@ -69,6 +69,47 @@ resource "aws_vpc_security_group_ingress_rule" "ssh" {
   cidr_ipv4         = var.admin_cidr
 }
 
+# Video visits (D134, W1), only with enable_video: our own Jitsi, never a public meet.jit.si.
+# In: Jitsi's media (10000/udp). Jitsi's web client is served by the host's Nginx on 443, so
+# 8443/tcp (deploy.sh SHRI_VIDEO_PORT) opens only when jitsi_behind_nginx is false. TURN stays
+# off unless enable_turn is also set (Vimal on #739): then 3478 udp and tcp (short-lived
+# credentials from a secret in OpenBao) and coturn's relay range (49160-49200/udp, matching its
+# --min-port/--max-port; it relays only for peers a signed-in user's allocation permits, and
+# never to private or loopback addresses). Out: media to callers' browsers on 10000/udp.
+locals {
+  video_ingress = merge(
+    var.enable_video ? { jvb_media = ["udp", 10000, 10000] } : {},
+    var.enable_video && !var.jitsi_behind_nginx ? { jitsi_web = ["tcp", 8443, 8443] } : {},
+    var.enable_video && var.enable_turn ? {
+      turn_udp  = ["udp", 3478, 3478]
+      turn_tcp  = ["tcp", 3478, 3478]
+      turn_lane = ["udp", 49160, 49200]
+    } : {},
+  )
+}
+
+resource "aws_vpc_security_group_ingress_rule" "video" {
+  for_each = local.video_ingress
+
+  security_group_id = aws_security_group.test_server.id
+  description       = "Video visits: ${each.key}"
+  ip_protocol       = each.value[0]
+  from_port         = each.value[1]
+  to_port           = each.value[2]
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_egress_rule" "video_media" {
+  count = var.enable_video ? 1 : 0
+
+  security_group_id = aws_security_group.test_server.id
+  description       = "Video visits: media out"
+  ip_protocol       = "udp"
+  from_port         = 10000
+  to_port           = 10000
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
 # Out: HTTPS and HTTP (package and image downloads, ClamAV signatures) and DNS.
 resource "aws_vpc_security_group_egress_rule" "out" {
   for_each = { https = ["tcp", 443], http = ["tcp", 80], dns_udp = ["udp", 53], dns_tcp = ["tcp", 53] }
