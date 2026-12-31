@@ -175,6 +175,8 @@ export interface Series {
   rgb?: boolean
   /** The lowest value is white, not black (some X-rays). */
   inverted?: boolean
+  /** A CT whose values are Hounsfield units, as its own header says. */
+  hounsfield?: boolean
   /** Rows run left to right and columns front to back, so the patient's right is on the left. */
   axial: boolean
   slices: Slice[]
@@ -235,6 +237,7 @@ export function readSeries(seriesUid: string, instances: Dataset[]): Series {
     ...(Number.isFinite(center) && Number.isFinite(width) ? { window: { center, width } } : {}),
     ...(num(first, '00280002', 1) === 3 ? { rgb: true } : {}),
     ...(text(first, '00280004') === 'MONOCHROME1' ? { inverted: true } : {}),
+    ...(text(first, '00080060') === 'CT' && text(first, '00281054') === 'HU' ? { hounsfield: true } : {}),
     axial: orientation.join(',') === '1,0,0,0,1,0',
     slices,
   }
@@ -284,19 +287,27 @@ export async function loadScanImages(study: ScanStudy, overlaySeriesUid?: string
   return { image, choices, ...(outline ? { outline } : {}) }
 }
 
-/** The bytes of one frame, from the `multipart/related` answer. */
-export function framePixels(body: Uint8Array, length: number): Uint8Array {
-  for (let i = 0; i + 3 < body.length; i++) {
+/** The bytes of each frame, in order, from the `multipart/related` answer: every part has the same length. */
+export function framesPixels(body: Uint8Array, length: number, count: number): Uint8Array[] {
+  const out: Uint8Array[] = []
+  for (let i = 0; i + 3 < body.length && out.length < count; i++) {
     if (body[i] === 13 && body[i + 1] === 10 && body[i + 2] === 13 && body[i + 3] === 10) {
       if (body.length < i + 4 + length) break
-      return body.slice(i + 4, i + 4 + length)
+      out.push(body.slice(i + 4, i + 4 + length))
+      i += 3 + length
     }
   }
-  throw new Error('The image could not be read')
+  if (out.length < count) throw new Error('The image could not be read')
+  return out
 }
 
-export async function loadFrame(study: ScanStudy, series: Series, slice: Slice, signal?: AbortSignal): Promise<Uint8Array> {
-  const res = await retrieveDicomwebFrames(study.id, study.studyInstanceUid, series.seriesUid, slice.sop, String(slice.frame), {
+export const framePixels = (body: Uint8Array, length: number): Uint8Array => framesPixels(body, length, 1)[0]!
+
+/** Several frames of one instance in one request (the API takes at most 100). */
+export async function loadFrames(study: ScanStudy, series: Series, slices: readonly Slice[], signal?: AbortSignal): Promise<Uint8Array[]> {
+  const [slice] = slices
+  if (!slice) return []
+  const res = await retrieveDicomwebFrames(study.id, study.studyInstanceUid, series.seriesUid, slice.sop, slices.map((s) => s.frame).join(','), {
     bytes: true,
     signal,
     headers: { Accept: 'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.1' },
@@ -304,8 +315,10 @@ export async function loadFrame(study: ScanStudy, series: Series, slice: Slice, 
   const body: unknown = res.data
   if (!(body instanceof ArrayBuffer)) throw new Error('The image could not be read')
   const { rows, columns } = forSlice(series, slice)
-  return framePixels(new Uint8Array(body), rows * columns * (series.bits / 8) * (series.rgb ? 3 : 1))
+  return framesPixels(new Uint8Array(body), rows * columns * (series.bits / 8) * (series.rgb ? 3 : 1), slices.length)
 }
+
+export const loadFrame = async (study: ScanStudy, series: Series, slice: Slice, signal?: AbortSignal): Promise<Uint8Array> => (await loadFrames(study, series, [slice], signal))[0]!
 
 /** Outline images read at once while looking for its largest slice. */
 const LOOK = 8
