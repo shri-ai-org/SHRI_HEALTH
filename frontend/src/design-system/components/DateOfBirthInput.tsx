@@ -49,9 +49,11 @@ export interface DateOfBirthInputProps extends Omit<InputHTMLAttributes<HTMLInpu
   onValueChange?: (iso: string | null) => void
   /** The latest date allowed, as yyyy-mm-dd; today when not given. */
   max?: string
+  /** The earliest date allowed, as yyyy-mm-dd; 1900-01-01 when not given (an appointment: today). */
+  min?: string
 }
 
-export function DateOfBirthInput({ id, label, value, onChange, onValueChange, max = localToday(), className, ...rest }: DateOfBirthInputProps) {
+export function DateOfBirthInput({ id, label, value, onChange, onValueChange, max = localToday(), min = iso(FIRST_YEAR, 1, 1), autoComplete = 'bday', className, ...rest }: DateOfBirthInputProps) {
   const [text, setText] = useState(() => dobText(value))
   // A new value from outside (the calendar, a reset) replaces the text; typing doesn't.
   const [seen, setSeen] = useState(value)
@@ -124,7 +126,7 @@ export function DateOfBirthInput({ id, label, value, onChange, onValueChange, ma
           type="text"
           value={text}
           inputMode="numeric"
-          autoComplete="bday"
+          autoComplete={autoComplete}
           // Typed, never scanned: the front office's scanner listener leaves fast typing here alone.
           data-no-scan=""
           placeholder="MM/DD/YYYY"
@@ -148,18 +150,20 @@ export function DateOfBirthInput({ id, label, value, onChange, onValueChange, ma
       </div>
       <Modal open={open} onClose={close} title={label} size="sm" footer={<Button variant="outline" onClick={close}>Cancel</Button>}>
         <p className="mb-3 text-sm text-ink-subtle">Pick the month and year, then the day.</p>
-        {open ? <Calendar selected={ISO.test(value) ? value : null} max={max} onPick={pick} /> : null}
+        {open ? <Calendar selected={ISO.test(value) && value >= min && value <= max ? value : null} min={min} max={max} onPick={pick} /> : null}
       </Modal>
     </>
   )
 }
 
-function Calendar({ selected, max, onPick }: { selected: string | null; max: string; onPick: (date: string) => void }) {
-  const start = selected ?? max
+function Calendar({ selected, min, max, onPick }: { selected: string | null; min: string; max: string; onPick: (date: string) => void }) {
+  // With a range that starts after 1900 (an appointment), the calendar opens at its first day.
+  const start = selected ?? (min > iso(FIRST_YEAR, 1, 1) ? min : max)
   const [focus, setFocus] = useState(start)
   const [year, month] = focus.split('-').map(Number) as [number, number]
   const grid = useRef<HTMLDivElement>(null)
   const maxYear = Number(max.slice(0, 4))
+  const minYear = Math.max(FIRST_YEAR, Number(min.slice(0, 4)))
 
   useEffect(() => {
     grid.current?.querySelector<HTMLButtonElement>(`[data-date="${focus}"]`)?.focus()
@@ -168,7 +172,7 @@ function Calendar({ selected, max, onPick }: { selected: string | null; max: str
   function show(nextYear: number, nextMonth: number) {
     const day = Math.min(Number(focus.slice(8)), new Date(Date.UTC(nextYear, nextMonth, 0)).getUTCDate())
     const next = iso(nextYear, nextMonth, day)
-    setFocus(next > max ? max : next)
+    setFocus(next > max ? max : next < min ? min : next)
   }
 
   function onKey(event: KeyboardEvent<HTMLButtonElement>) {
@@ -176,13 +180,14 @@ function Calendar({ selected, max, onPick }: { selected: string | null; max: str
     if (step === undefined) return
     event.preventDefault()
     const next = addDays(focus, step)
-    if (next <= max && Number(next.slice(0, 4)) >= FIRST_YEAR) setFocus(next)
+    if (next <= max && next >= min && Number(next.slice(0, 4)) >= FIRST_YEAR) setFocus(next)
   }
 
   const lead = new Date(Date.UTC(year, month - 1, 1)).getUTCDay()
   const days = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  const today = max
-  const prevOk = year > FIRST_YEAR || month > 1
+  // The day marked "today": the range's end for a birth date, its start for an appointment.
+  const today = min > iso(FIRST_YEAR, 1, 1) ? min : max
+  const prevOk = iso(year, month, 1) > iso(minYear, Number(min.slice(5, 7)), 1) && (year > FIRST_YEAR || month > 1)
   const nextOk = iso(year, month, 1) < iso(maxYear, Number(max.slice(5, 7)), 1)
 
   return (
@@ -199,13 +204,13 @@ function Calendar({ selected, max, onPick }: { selected: string | null; max: str
         </button>
         <select aria-label="Month" value={month} onChange={(e) => show(year, Number(e.target.value))} className={cn(inputClass, 'min-w-0 flex-1')}>
           {MONTHS.map((m, i) => (
-            <option key={m} value={i + 1} disabled={year === maxYear && i + 1 > Number(max.slice(5, 7))}>
+            <option key={m} value={i + 1} disabled={(year === maxYear && i + 1 > Number(max.slice(5, 7))) || (year === minYear && i + 1 < Number(min.slice(5, 7)))}>
               {m}
             </option>
           ))}
         </select>
         <select aria-label="Year" value={year} onChange={(e) => show(Number(e.target.value), month)} className={cn(inputClass, 'w-24 shrink-0')}>
-          {Array.from({ length: maxYear - FIRST_YEAR + 1 }, (_, i) => maxYear - i).map((y) => (
+          {Array.from({ length: maxYear - minYear + 1 }, (_, i) => maxYear - i).map((y) => (
             <option key={y} value={y}>
               {y}
             </option>
@@ -239,7 +244,7 @@ function Calendar({ selected, max, onPick }: { selected: string | null; max: str
               type="button"
               data-date={date}
               tabIndex={date === focus ? 0 : -1}
-              disabled={date > max}
+              disabled={date > max || date < min}
               aria-label={spoken(date)}
               aria-pressed={isSelected}
               aria-current={date === today ? 'date' : undefined}
