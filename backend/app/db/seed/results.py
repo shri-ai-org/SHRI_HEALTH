@@ -35,7 +35,9 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
+import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -424,8 +426,7 @@ STUDIES: tuple[Study, ...] = (
           "Bone density on an aromatase inhibitor (anastrozole)",
           findings=("Technique: DXA of the lumbar spine (L1-L4) and both hips.",
                     "Findings: lumbar spine T-score -1.2. Left femoral neck T-score -1.8, left "
-                    "total hip -1.5. Right femoral neck -1.6, right total hip -1.3. No prior "
-                    "study for comparison."),
+                    "total hip -1.5. Right femoral neck -1.6, right total hip -1.3."),
           impression="Osteopenia; lowest T-score -1.8 at the left femoral neck. Repeat in two "
                      "years."),
     Study(5, D(2026, 7, 28), "58410-2", (D(2026, 7, 28), MORNING), "Oncology follow-up",
@@ -606,6 +607,45 @@ def _narrative(text_: str) -> fs.ResultIn:
     return fs.ResultIn(loinc("18782-3"), text=text_)
 
 
+#: The part of the body a study looks at: a report compares with the patient's latest earlier
+#: study of the same part (Vimal's list of 30 Dec, item 3). A code not listed is its own part.
+REGION = {"30799-1": "head", "37498-3": "head", "30657-1": "head", "36881-1": "head",
+          "26346-7": "breast", "26347-5": "breast", "26348-3": "breast",
+          "38268-9": "bone density", "36643-5": "chest", "79086-5": "chest"}
+#: The words of a finding that is called to the ordering physician at once (a critical result,
+#: D78): a new bleed or infarct, or a clot in an artery. Fixed rules on the impression's own
+#: words, never a judgement made here.
+CRITICAL = re.compile(r"^(acute\b|clot in the\b)", re.I)
+
+
+def earlier_study(studies: Sequence[tuple[str, dt.datetime]], code: str, at: dt.datetime
+                  ) -> tuple[str, dt.datetime] | None:
+    """The latest of ``studies`` (code, when done) before ``at`` of the same part of the body:
+    a CT angiogram right after a head CT compares with that CT."""
+    part = REGION.get(code, code)
+    before = [s for s in studies if s[1] < at and REGION.get(s[0], s[0]) == part]
+    return max(before, key=lambda s: s[1]) if before else None
+
+
+def report_text(reason: str, findings: Sequence[str], impression: str | None,
+                earlier: tuple[str, dt.datetime] | None, reported: dt.datetime
+                ) -> tuple[str, ...]:
+    """An imaging report's narrative parts, in a U.S. hospital report's order (Vimal's item 3):
+    the indication (the order's reason), the technique, the comparison, the findings and, for a
+    critical finding, when it was called to the ordering physician. The impression follows as
+    the report's conclusion. ``findings`` are the study's own: its technique first."""
+    technique, rest = (findings[0], tuple(findings[1:])) if findings else (None, ())
+    compared = (f"Comparison: {SHORT[earlier[0]]} of {earlier[1].day} "
+                f"{earlier[1]:%B %Y}." if earlier else "Comparison: None available.")
+    called = []
+    if impression and CRITICAL.match(impression):
+        at = reported.astimezone(CLINIC_ZONE)
+        called = [f"Critical result: discussed by phone with the ordering physician at "
+                  f"{at:%I:%M %p}".replace(" 0", " ", 1) + ", who confirmed it."]
+    return (f"Indication: {reason}", *([technique] if technique else []), compared, *rest,
+            *called)
+
+
 async def _visit(db: AsyncSession, n: int, day: dt.date) -> uuid.UUID:
     """The past visit's encounter, found through its booking's fixed ID (history's numbering),
     never its start time, which moved with the clinic (#329)."""
@@ -692,8 +732,12 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
                 category="imaging" if s.category == "RAD" else "laboratory",
                 requester_practitioner_id=DOCTOR,
                 signed_at=order_start + SIGNED_AFTER, reason=s.reason))
-            results = (tuple(_narrative(t) for t in s.findings) if s.findings
-                       else tuple(_result(s.patient, c, v) for c, v in s.values))
+            earlier = earlier_study([(x.code, performed(x)) for x in STUDIES
+                                     if x.patient == s.patient and x.findings], s.code,
+                                    performed(s))
+            results = (tuple(_narrative(t) for t in report_text(
+                s.reason, s.findings, s.impression, earlier, issued(s))) if s.findings
+                else tuple(_result(s.patient, c, v) for c, v in s.values))
             await store.record_report(db, fs.ReportIn(
                 id=sid(LAB_REPORT, k), patient_id=sid(PATIENT, s.patient),
                 encounter_id=encounter, order_id=sid(LAB_ORDER, k), category=s.category,

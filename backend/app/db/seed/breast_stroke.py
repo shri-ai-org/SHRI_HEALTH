@@ -158,6 +158,7 @@ from app.db.seed.stroke import (
     Scan,
     _cbc,
     _encounter,
+    narratives,
 )
 
 M = MAPPERS
@@ -1258,8 +1259,7 @@ async def _scans(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime,
             id=sid(COHORT_REPORT, k), patient_id=sid(PATIENT, n), encounter_id=encounter,
             order_id=sid(COHORT_ORDER, k), category="RAD", code=results.loinc(s.code),
             effective=s.performed(), issued=issued, performer_organization_id=s.performer,
-            results=tuple(fs.ResultIn(results.loinc("18782-3"), text=t) for t in s.findings),
-            conclusion=s.impression))
+            results=narratives(p.scans, s), conclusion=s.impression))
         written += 1
     return written
 

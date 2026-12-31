@@ -46,6 +46,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
@@ -171,6 +172,15 @@ class Scan:
 
     def performed(self) -> dt.datetime:
         return dt.datetime.combine(self.done[0], self.done[1], tzinfo=CLINIC_ZONE)
+
+
+def narratives(scans: Sequence[Scan], s: Scan) -> tuple[fs.ResultIn, ...]:
+    """``s``'s narrative results in a hospital report's order (``results.report_text``),
+    compared with the latest earlier of ``scans`` (the patient's own) of the same part."""
+    earlier = results.earlier_study([(x.code, x.performed()) for x in scans], s.code,
+                                    s.performed())
+    return tuple(fs.ResultIn(results.loinc("18782-3"), text=t) for t in results.report_text(
+        s.reason, s.findings, s.impression, earlier, s.performed() + s.read_after))
 
 
 @dataclass(frozen=True)
@@ -920,8 +930,7 @@ async def _scans(store: fs.SqlFhirStore, db: AsyncSession, files: SeedFiles | No
             id=sid(COHORT_REPORT, k), patient_id=sid(PATIENT, n), encounter_id=encounter,
             order_id=sid(COHORT_ORDER, k), category="RAD", code=results.loinc(s.code),
             effective=s.performed(), issued=issued, performer_organization_id=s.performer,
-            results=tuple(fs.ResultIn(results.loinc("18782-3"), text=t) for t in s.findings),
-            conclusion=s.impression, images=tuple(images)))
+            results=narratives(p.scans, s), conclusion=s.impression, images=tuple(images)))
         written += 1
     return written
 
