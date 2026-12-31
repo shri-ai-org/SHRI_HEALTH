@@ -9,7 +9,7 @@ vi.mock('../../src/api/generated/endpoints/patients/patients', () => ({
   addCoverage: () => Promise.resolve({ status: 201, data: {} }),
 }))
 
-const { consentProblem, consentWording, emptyRegistration, newSubmission, submitRegistration, toConsents, toPatientCreate } = await import('./registration')
+const { MOCK_PHARMACIES, consentProblem, consentWording, emptyRegistration, newSubmission, submitRegistration, toConsents, toPatientCreate } = await import('./registration')
 
 // The practice's consent requirements as the demo seed has them. Synthetic only.
 const requirement = (kind: ConsentRequirement['kind'], title: string, required = true): ConsentRequirement =>
@@ -73,5 +73,11 @@ describe('consents at registration', () => {
     expect(bodyB).toEqual(bodyA)
     expect(headersB).toEqual(headersA)
     expect(bodyA.consents).toHaveLength(3)
+  })
+})
+
+describe('pharmacy names (D146)', () => {
+  it('shows no demo, sample or mock wording', () => {
+    for (const p of MOCK_PHARMACIES) expect(p.label).not.toMatch(/demo|sample|synthetic|mock/i)
   })
 })
