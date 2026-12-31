@@ -36,11 +36,14 @@ export function activeMedications(meds: PortalMedication[]): PortalMedication[] 
   return meds.filter((m) => m.status === 'active')
 }
 
-/** Booked (or checked-in video) appointments from now on, soonest first. */
+/**
+ * Booked (or checked-in video) appointments from now on, soonest first. A video visit the patient
+ * can still join stays past its end, until joining closes (60 minutes after), so a dropped call
+ * keeps its way back in.
+ */
 export function nextAppointments(upcoming: PortalAppointment[], now: Date): PortalAppointment[] {
   return upcoming
-    .filter((a) => a.status === 'booked' || isJoinableVideoVisit(a))
-    .filter((a) => Date.parse(a.endAt) >= now.getTime())
+    .filter((a) => isJoinableVideoVisit(a, now) || (a.status === 'booked' && Date.parse(a.endAt) >= now.getTime()))
     .sort((a, b) => a.startAt.localeCompare(b.startAt))
 }
 
