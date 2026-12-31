@@ -766,7 +766,7 @@ def _lorraine(a: dt.date) -> StrokePatient:
              ("Technique: axial images of the head without contrast.",
               "Findings: One large, solid acute blood clot in the right temporal region, "
               "5.4 × 3.3 cm in the axial plane and 6.0 cm craniocaudal, irregular in shape, "
-              "on the right only."),
+              "on the right only; measured volume 38 mL."),
              "Large acute hematoma, right temporal region.", HOSPITAL),
         Scan(0, CTA_HEAD_NECK, (D(2021, 6, 21), T(11, 45)), dt.timedelta(minutes=30),
              "Right temporal intracerebral hemorrhage: look for a vascular cause",

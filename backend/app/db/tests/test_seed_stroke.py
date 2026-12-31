@@ -253,10 +253,14 @@ def test_lorraine_takes_no_antithrombotic_or_statin_and_quit_smoking() -> None:
         (stroke.MR_BRAIN, dt.date(2022, 6, 28)), (stroke.MR_BRAIN, dt.date(2024, 2, 27))]
     bleed = p.scans[0]
     words = " ".join((*bleed.findings, bleed.impression)).lower()
-    # Vimal's measurement on the scan's expert outline (#85, 31 Dec); no volume (Anand's rule).
+    # Vimal's measurement on the scan's expert outline (#85, 31 Dec). Her report is the one
+    # exception to "no volume in chart text" (Anand, 31 Dec): the card compares the volume.
     assert bleed.findings[1] == ("Findings: One large, solid acute blood clot in the right "
                                  "temporal region, 5.4 × 3.3 cm in the axial plane and 6.0 cm "
-                                 "craniocaudal, irregular in shape, on the right only.")
+                                 "craniocaudal, irregular in shape, on the right only; "
+                                 "measured volume 38 mL.")
+    note = " ".join(f"{v.subjective} {v.assessment} {v.plan}" for v in p.chart.visits)
+    assert "mL" not in note and "5.4 x 3.3 cm" in note     # her notes quote no volume
     assert bleed.impression == "Large acute hematoma, right temporal region."
     assert not any(w in words for w in ("subarachnoid", "sylvian", "fissure", "mass effect",
                                          "shift"))
