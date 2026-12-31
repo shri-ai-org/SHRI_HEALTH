@@ -102,6 +102,10 @@ html.shri-active body::before {
   --now-line: #e5342f; --now-ink: #c42f2f;
   --pend-bg: #e9e9fe; --pend-fg: #3f40b8; --pend: #9b9cf7;
   --neu-bg: #f2f2f4;  --neu-fg: #33333b;  --neu: #b4b4bd;
+  /* The AI's scan result (imaging/PathwayCard): one solid card, the same in both themes, white text 9:1 or more on it. */
+  --pathway: #312e81; --pathway-2: #5b21b6; --pathway-ink: #ffffff; --pathway-ink-2: #ddd9ff;
+  --pathway-tile: rgba(255, 255, 255, 0.13); --pathway-line: rgba(255, 255, 255, 0.24);
+  --pathway-chip: #ffc53d; --pathway-chip-ink: #2b1a00;
 
   --shadow-pop: 0 16px 40px rgba(18, 20, 26, 0.14);
   --shadow-drawer: -20px 0 50px rgba(18, 20, 26, 0.14);
@@ -310,6 +314,14 @@ html[data-theme='dark'] .shri-root {
   --color-sh-neu-bg: var(--neu-bg);
   --color-sh-neu-fg: var(--neu-fg);
   --color-sh-scrim: var(--scrim);
+  --color-sh-pathway: var(--pathway);
+  --color-sh-pathway-2: var(--pathway-2);
+  --color-sh-pathway-ink: var(--pathway-ink);
+  --color-sh-pathway-ink-2: var(--pathway-ink-2);
+  --color-sh-pathway-tile: var(--pathway-tile);
+  --color-sh-pathway-line: var(--pathway-line);
+  --color-sh-pathway-chip: var(--pathway-chip);
+  --color-sh-pathway-chip-ink: var(--pathway-chip-ink);
 
   --shadow-sh-pop: var(--shadow-pop);
   --shadow-sh-drawer: var(--shadow-drawer);
