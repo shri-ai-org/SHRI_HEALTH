@@ -245,7 +245,7 @@ def _person(n: int, given: str, family: str, born: dt.date, gender: str, payer: 
             industry: str, employer: str) -> DemoPatient:
     return DemoPatient(n, given, family, born, gender, f"+1408555{100 + n:04d}",
                        f"{n}{n} Brenwick Avenue", payer, None,
-                       f"{given}.{family}@example.com".lower(), marital, race, ethnicity,
+                       f"{given}.{family}@{starter.EMAIL_DOMAIN}".lower(), marital, race, ethnicity,
                        occupation, industry, employer, 3)
 
 

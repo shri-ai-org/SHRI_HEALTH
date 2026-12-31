@@ -135,7 +135,7 @@ def test_an_order_has_one_lab_to_go_to(migrator_engine: Engine, front_desk: Sess
         "SELECT p.id, p.code, p.name, p.integration_endpoint_id, p.is_active, o.name AS org "
         "FROM admin.lab_provider p JOIN clinical.organization o ON o.id = p.organization_id"
     )).one()
-    assert tuple(provider) == (sid(demo.LAB_PROVIDER, 1), "SIM-LAB",
+    assert tuple(provider) == (sid(demo.LAB_PROVIDER, 1), "ARDMOOR",
                                "Ardmoor Reference Laboratory",
                                sid(demo.LAB_ENDPOINT, 1), True,
                                "Ardmoor Reference Laboratory")
@@ -149,7 +149,7 @@ def test_an_order_has_one_lab_to_go_to(migrator_engine: Engine, front_desk: Sess
         "JOIN admin.compendium_test t ON t.id = c.compendium_test_id")).all()
     assert sorted(codes) == sorted(
         [(code, systems.LOINC, loinc) for _, code, loinc, *_ in demo.LAB_TESTS]
-        + [("SIM-CXR", systems.SNOMED, "363679005")])
+        + [("CXR", systems.SNOMED, "363679005")])
     db = open_session(app_engine, CLINIC_B)
     try:
         for table in ("admin.lab_provider", "admin.compendium_test"):
@@ -181,12 +181,12 @@ async def test_the_lab_compendium_lists_the_seeded_tests(migrator_engine: Engine
     finally:
         await database.dispose()
     assert sorted((t.test_code, t.name, t.category, t.provider_name) for t in listed) == sorted(
-        (code, name, "imaging" if code == "SIM-CXR" else "laboratory",
+        (code, name, "imaging" if code == "CXR" else "laboratory",
          "Ardmoor Reference Laboratory")
-        for code, name in (("SIM-A1C", "Hemoglobin A1c"),
-                           ("SIM-UACR", "Urine albumin/creatinine ratio"),
-                           ("SIM-LIPID", "Lipid panel"), ("SIM-BMP", "Basic metabolic panel"),
-                           ("SIM-CBC", "Complete blood count"), ("SIM-CXR", "XR chest, 2 views")))
+        for code, name in (("A1C", "Hemoglobin A1c"),
+                           ("UACR", "Urine albumin/creatinine ratio"),
+                           ("LIPID", "Lipid panel"), ("BMP", "Basic metabolic panel"),
+                           ("CBC", "Complete blood count"), ("CXR", "XR chest, 2 views")))
     assert all(len(t.loinc) == 1 for t in listed)
 
 
