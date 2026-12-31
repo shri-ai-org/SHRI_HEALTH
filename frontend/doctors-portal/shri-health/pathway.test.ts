@@ -51,7 +51,7 @@ describe('compareWithReport', () => {
     const lung = (impression: string, noduleCount?: number) => compareWithReport({ kind: 'lung', findings: { noduleCount } } as unknown as ImagingAnalysis, { impression, text: `Impression: ${impression}` }, 'unclear')
     const both = lung('Solid nodule in the right upper lobe, 8 mm.', 3)
     expect(both.differences).toEqual([])
-    expect(comparedLine(both)).toBe('Compared: whether there is a lung nodule only; number and sizes are not compared, and small nodules can be missed.')
+    expect(comparedLine(both)).toBe('Compared: whether there is a lung nodule only; number and sizes are not compared; small nodules can be missed, and sizes can measure too small.')
     expect(lung('No pulmonary nodules.', 2).differences).toEqual(['The report describes no lung nodule; the AI outlined 2.'])
     expect(lung('No pulmonary nodules. Right thyroid nodule.', 0)).toMatchObject({ differences: [], compared: ['whether there is a lung nodule'] })
     expect(lung('Solid nodule in the right upper lobe, 8 mm.', 0).differences).toEqual(['The report describes a lung nodule; the AI outlined none.'])
