@@ -1,7 +1,7 @@
 import { Smartphone } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import type { PortalSession } from '../../../../api/generated/model'
-import { Alert, Button, DateOfBirthInput, Field, problemCopy, TextInput } from '../../../../design-system'
+import { Alert, Button, DateOfBirthInput, Field, PhoneInput, problemCopy } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem } from '../../api/useResource'
 import { ErrorSummary } from '../../ui'
@@ -20,7 +20,8 @@ const COULD_NOT = "We couldn't sign you in with those details. Check your mobile
  */
 export function DemoSignInForm({ onSignedIn }: { onSignedIn: (session: PortalSession) => void }) {
   const api = usePortalApi()
-  const [mobile, setMobile] = useState('')
+  // E.164 (`+14085550142`), `null` when typed but not a whole U.S. number, `''` when empty.
+  const [mobile, setMobile] = useState<string | null>('')
   // `YYYY-MM-DD`, `null` when typed but not a real date, `''` when empty.
   const [birthDate, setBirthDate] = useState<string | null>('')
   const [errors, setErrors] = useState<Array<{ fieldId: FieldId; message: string }>>([])
@@ -31,14 +32,13 @@ export function DemoSignInForm({ onSignedIn }: { onSignedIn: (session: PortalSes
     e.preventDefault()
     setFailure(null)
     const found: typeof errors = []
-    const digits = mobile.replace(/[^0-9]/g, '')
-    if (digits.length < 10 || digits.length > 15) found.push({ fieldId: 'demo-mobile', message: 'Enter your mobile number, for example (408) 555-0142' })
+    if (!mobile) found.push({ fieldId: 'demo-mobile', message: 'Enter your mobile number, for example (408) 555-0142' })
     if (birthDate === null || !birthDate) found.push({ fieldId: 'demo-birth-date', message: 'Enter your date of birth as MM/DD/YYYY' })
     setErrors(found)
-    if (found.length || !birthDate) return
+    if (found.length || !birthDate || !mobile) return
     setBusy(true)
     try {
-      onSignedIn(await api.demoSignIn({ mobileNumber: mobile.trim(), birthDate }))
+      onSignedIn(await api.demoSignIn({ mobileNumber: mobile, birthDate }))
     } catch (err) {
       const p = toProblem(err)
       // Every refusal is the one 401 (#458, #461); 422 is kept for a server that still answers it, so
@@ -58,7 +58,7 @@ export function DemoSignInForm({ onSignedIn }: { onSignedIn: (session: PortalSes
       <div>
         <h2 id="demo-sign-in-heading" className="flex items-center gap-2 text-base font-semibold text-ink">
           <Smartphone aria-hidden="true" size={18} />
-          Demo sign-in
+          Sign in with your mobile number
         </h2>
         <p className="mt-1 text-sm text-ink-muted">New patient? Sign in with the mobile number you gave the front desk and your date of birth.</p>
       </div>
@@ -66,7 +66,7 @@ export function DemoSignInForm({ onSignedIn }: { onSignedIn: (session: PortalSes
         <ErrorSummary errors={errors} />
         {failure ? <Alert tone="critical" title="Couldn't sign you in">{failure}</Alert> : null}
         <Field id="demo-mobile" label="Mobile number" hint="For example (408) 555-0142" required error={err('demo-mobile')}>
-          {(p) => <TextInput {...p} type="tel" inputMode="tel" autoComplete="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} />}
+          {(p) => <PhoneInput {...p} autoComplete="tel-national" value="" onValueChange={setMobile} />}
         </Field>
         <Field id="demo-birth-date" label="Date of birth" hint="MM/DD/YYYY" required error={err('demo-birth-date')}>
           {(p) => <DateOfBirthInput label="Date of birth" {...p} value="" onValueChange={setBirthDate} />}

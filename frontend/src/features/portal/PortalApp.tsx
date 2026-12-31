@@ -24,6 +24,7 @@ import { HomePage } from './pages/HomePage'
 import { ComposePage, MessagesPage } from './pages/MessagePages'
 import { MessageThreadPage, MessageThreadsPage, NewMessagePage } from './pages/MessageThreadPages'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { CreditsPage } from './pages/CreditsPage'
 import { PatientEducationPage, PrescriptionsPage, RefillConfirmationPage } from './pages/PrescriptionPages'
 import { PatientDocumentsPage, ReportsPage } from './pages/records/DocumentsAndReportsPages'
 import { DocumentTemplatePage, DocumentTemplatesPage } from './pages/records/DocumentTemplatePages'
@@ -88,6 +89,7 @@ const ROUTES: Route[] = [
   { pattern: '/patient-education', render: () => <PatientEducationPage /> },
   { pattern: '/demographics', render: () => <DemographicsPage /> },
   { pattern: '/e-signature', render: () => <ESignaturePage /> },
+  { pattern: '/credits', render: () => <CreditsPage /> },
 ]
 
 const SIGNED_OUT_PATHS = ['/sign-in', '/set-up-account', '/invite']

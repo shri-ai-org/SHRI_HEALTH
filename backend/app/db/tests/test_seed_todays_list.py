@@ -1,8 +1,8 @@
 """Today's visits (``demo.TODAYS_VISITS``, Vimal's list on #85, 29 Dec): the order, who is off
 the list, and a full chart for everyone on it: problems, allergies or a "no known allergies"
 statement, medications, a vitals trend, labs, at least two signed past notes, an imaging report
-with an image or a DICOM case (Gerald Whitaker and Leonard Haskins: a known gap, text-only
-reports, ``NO_IMAGE_YET``), insurance and a reason for today's visit. The tables are
+with an image or a DICOM case (Gerald Whitaker and Leonard Haskins have had cases since 29 Dec,
+so ``NO_IMAGE_YET`` is empty), insurance and a reason for today's visit. The tables are
 checked without a database; then a seeded database is checked for every patient on the list,
 so a patient appended later (another seed module) is checked the same way. The images
 themselves are private (D131): only the report and its slot are checked here. Synthetic data
@@ -13,21 +13,27 @@ import pytest
 from sqlalchemy import Engine, text
 
 from app.db.models import systems
-from app.db.seed import cases, demo, results, stroke
+from app.db.seed import bleeds, cases, demo, results, stroke
 from app.db.seed.starter import sid
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE
 from app.db.tests.test_seed import migrator_engine
+from app.db.tests.test_seed_bleeds import load_bleeds
 from app.db.tests.test_seed_stroke import seeded
 
 __all__ = ["migrator_engine", "seeded"]      # fixtures, used by name
 
 LORRAINE, GERALD, LEONARD = 22, 20, 21
 ROBERT, PATRICIA, LINDA, MARIA, JAMES = 2, 5, 3, 7, 4
+#: The nine brain-bleed patients of #870 (``seed/bleeds.py``), after James.
+BLEEDS = tuple(range(23, 32))
+#: The three breast cancer patients of #870 (``seed/breast_stroke.py``), not on today's list.
+BREAST = (33, 34, 35)
 
 
 # ---------------------------------------------------------------------------------- the tables
 def test_the_order_is_vimals_and_nobody_else_is_booked_today() -> None:
-    assert demo.VISIT_ORDER == (LORRAINE, GERALD, LEONARD, ROBERT, PATRICIA, LINDA, MARIA, JAMES)
+    assert demo.VISIT_ORDER == (LORRAINE, GERALD, LEONARD, ROBERT, PATRICIA, LINDA, MARIA, JAMES,
+                                *BLEEDS)
     today = demo.todays_patients()
     assert set(today) == set(demo.VISIT_ORDER)
     # Off the list, charts kept: no visit today, and no demo-layer patient but the five above.
@@ -50,14 +56,14 @@ def _image_slots() -> set[int]:
     stroke patients' scans."""
     slots = {s.patient for s in results.STUDIES if s.category == "RAD"}
     slots |= {p.chart.person.n for _, p, _ in stroke.scan_ids()}
+    slots |= {p.chart.person.n for _, p, _ in bleeds.scan_ids()}
     return slots
 
 
-#: KNOWN GAP (Anand's rule of 29 Dec: never invent an image): Gerald Whitaker and Leonard
-#: Haskins have imaging reports (text only), but the demo server's private manifest has no
-#: image for either (server_check.IMAGES) and neither has a DICOM case. Left as it is until
-#: Vimal has an image for them; drop a patient from here once the server has one.
-NO_IMAGE_YET = frozenset({GERALD, LEONARD})
+#: Patients on the list with neither a picture on the server nor a DICOM case (Anand's rule of
+#: 29 Dec: never invent an image). Empty since Vimal's cases of 29 Dec: Gerald Whitaker's and
+#: Leonard Haskins's brain MRIs (``gerald-mr-1``, ``leonard-mr-1``). A new gap goes here.
+NO_IMAGE_YET: frozenset[int] = frozenset()
 
 
 def test_everyone_on_the_list_has_an_imaging_report_with_an_image_or_a_case() -> None:
@@ -66,10 +72,16 @@ def test_everyone_on_the_list_has_an_imaging_report_with_an_image_or_a_case() ->
     from app.db.tools import server_check
 
     assert [n for n in demo.VISIT_ORDER if n not in _image_slots()] == []
-    with_image = set(server_check.IMAGES) | {c.patient for c in cases.CASES.values()}
+    with_image = {n for n, count in server_check.IMAGES.items() if count} | {
+        c.patient for c in cases.CASES.values()}
     missing = {n for n in demo.VISIT_ORDER if n not in with_image}
     assert missing == NO_IMAGE_YET                 # a gap closed or a new one: update the list
-    assert {c.patient for c in cases.CASES.values()} == {LORRAINE}     # her 2021 head CT
+    # Lorraine's 2021 head CT, the nine #870 head CTs, Vimal's four of 29 Dec (Gerald's and
+    # Leonard's brain MRIs, Linda's lumbar MRI, Maria's chest CT) and the three #870
+    # mammograms of the breast cancer patients (off today's list), one case each
+    assert {c.patient for c in cases.CASES.values()} == {LORRAINE, *BLEEDS, GERALD, LEONARD,
+                                                        LINDA, MARIA, *BREAST}
+    assert len({c.patient for c in cases.CASES.values()}) == len(cases.CASES)
 
 
 # ------------------------------------------------------------------------- on a seeded database
@@ -113,6 +125,7 @@ AT_LEAST = {"problems": 1, "allergies": 1, "medications": 1, "vital_days": 3, "l
 @SKIP_WITHOUT_DATABASE
 @pytest.mark.db
 def test_every_chart_on_todays_list_is_complete(seeded: None, admin_engine: Engine) -> None:
+    load_bleeds()                                   # the #870 patients' charts (seeded: stroke)
     gaps: dict[int, list[str]] = {}
     with admin_engine.connect() as c:
         for n in demo.VISIT_ORDER:

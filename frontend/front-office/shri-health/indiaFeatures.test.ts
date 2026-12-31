@@ -23,5 +23,5 @@ describe('India-era switches', () => {
     expect(FLOWS.admit).toBeUndefined()
     expect(FLOWS.discharge).toBeUndefined()
     expect(FLOWS.schedule).toBeDefined()
-  })
+  }, 20_000) // it loads every flow, which takes seconds on a busy machine
 })

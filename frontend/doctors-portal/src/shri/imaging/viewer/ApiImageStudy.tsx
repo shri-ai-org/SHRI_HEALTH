@@ -20,9 +20,9 @@ import { formatClinicDateTime } from '../../../../shri-health/format'
 import { patient } from '../../../../shri-health/kit'
 import { usePatientImagingReports, type ImagingReportRow } from '../../../../shri-health/results'
 import { ScreenFrame } from '../../app/ScreenFrame'
-import { ILLUSTRATIVE, illustrativeSeries, imageProblem, loadImages, type LoadedImage } from '../../logic/imagingImages'
+import { imageProblem, loadImages, pictureCaption, reportSeries, type LoadedImage } from '../../logic/imagingImages'
 import { EmptyState } from '../../ui/EmptyState'
-import { Card, Pill, PillTag } from '../../ui/primitives'
+import { Card, Pill } from '../../ui/primitives'
 
 import { Workstation } from './Workstation'
 
@@ -76,20 +76,12 @@ function ReportImages({ patient: p, report: r }: { patient: ReturnType<typeof pa
       screenId="S-15-04"
       patient={p}
       sub={`${r.name} · studied ${when(r.studiedAt)}`}
-      chips={
-        <PillTag tone="neu" size="sm" icon={ScanLine}>
-          {ILLUSTRATIVE}
-        </PillTag>
-      }
     >
       <div className="grid grid-cols-1 gap-[20px] xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] xl:items-start">
         <div className="min-w-0">
           {load.state === 'ready' ? (
             <>
-              <Workstation series={illustrativeSeries(r.id, r.name, load.loaded)} studyId={`illustrative:${r.id}`} slice={slice} onSlice={setSlice} marks={false} onImageError={onImageError} />
-              <p className="mt-[10px] text-[13px] text-sh-text-2">
-                <span className="font-semibold text-sh-text">{ILLUSTRATIVE}</span> · {load.loaded[slice - 1]?.image.caption}
-              </p>
+              <Workstation series={reportSeries(r.id, r.name, load.loaded)} studyId={`report:${r.id}`} slice={slice} onSlice={setSlice} marks={false} onImageError={onImageError} />
             </>
           ) : load.state === 'error' ? (
             <Card>
@@ -144,12 +136,11 @@ function ReportImages({ patient: p, report: r }: { patient: ReturnType<typeof pa
                     aria-current={slice === i + 1 ? 'true' : undefined}
                     className="w-full rounded-[12px] bg-sh-inner px-[12px] py-[8px] text-left text-sh-text hover:bg-sh-control disabled:opacity-60 aria-[current=true]:ring-2 aria-[current=true]:ring-sh-primary"
                   >
-                    <span className="font-semibold">{img.label}</span> · {img.caption}
+                    <span className="font-semibold">{r.images.length === 1 ? 'Image' : `Image ${i + 1}`}</span>{pictureCaption(img) && ` · ${pictureCaption(img)}`}
                   </button>
                 </li>
               ))}
             </ul>
-            <p className="mt-[10px] text-[12px] text-sh-text-3">Illustrative, not diagnostic.</p>
           </Card>
         </div>
       </div>

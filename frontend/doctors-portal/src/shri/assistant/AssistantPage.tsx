@@ -144,8 +144,8 @@ function AssistantScreen({ screenId, title, covers, patientId }: { screenId: str
                 ask(draft)
               }
             }}
-            placeholder={aiActive ? 'Ask about process, policy or how this works…' : 'The assistant is off'}
-            aria-label="Ask the assistant"
+            placeholder={aiActive ? 'Ask about process, policy or how this works…' : 'Shri-AI is off'}
+            aria-label="Ask Shri-AI"
             disabled={!aiActive}
             className="max-h-[128px] min-h-[46px] flex-1 resize-none rounded-[23px] bg-sh-inner px-[16px] py-[12px] leading-snug text-sh-text outline-none placeholder:text-sh-muted focus-visible:inset-ring-2 focus-visible:inset-ring-(--ai) disabled:opacity-50"
           />
@@ -158,7 +158,7 @@ function AssistantScreen({ screenId, title, covers, patientId }: { screenId: str
       <div className="mx-auto w-full max-w-[768px]">
         {!aiActive ? (
           <Card className="items-center p-[32px] text-center">
-            <p className="text-[18px] font-medium">The assistant is switched off</p>
+            <p className="text-[18px] font-medium">Shri-AI is switched off</p>
             <p className="mx-auto mt-[8px] max-w-[448px] text-sh-text-2">
               Every screen in the product still works. The static help centre and the service desk on extension 4400 remain available — no task here requires the assistant to
               complete.
@@ -252,7 +252,7 @@ export function ClinicianAssistantPage() {
   return (
     <AssistantScreen
       screenId="S-28-02"
-      title="Clinician Assistant"
+      title="Shri-AI"
       patientId="SD-P-03"
       covers={[
         'How this product works — screens, actions and what a control does',

@@ -15,13 +15,16 @@ Rules for both helpers:
 - Never returned: entered-in-error records of any kind; drafts (an unsigned prescription, a
   refill request); results that aren't ``final``, ``amended``, ``corrected`` or ``appended``
   (the portal's set, ``gen_db_rules.PORTAL_RESULT_STATUSES``), or that belong to a report that
-  isn't; anything labelled ``PSY`` (``meta_security``).
-- Lab results (the timeline's and ``lab_series``) read the one sensitivity-label list
-  (``app.core.sensitivity``): a result that carries a label, or is in a report that does, shows
-  only to a user who may see that label on this chart (``labelled_records.sees_label``: the
-  care team, and never PSY, SUD or ETH).
-- Visits and vitals are those at the user's facilities only (SECURITY_MODEL §5.1, as
-  ``listPatientEncounters`` and the vitals list keep them).
+  isn't.
+- Every kind reads the one sensitivity-label list (``app.core.sensitivity``): a visit (with its
+  reasons), problem, medication, allergy, lab result (or its report), vital sign or vaccine
+  that carries a label shows only to a user who may see that label on this chart
+  (``labelled_records.sees_label``: the care team or a break-glass grant, D141, and never PSY,
+  SUD or ETH).
+- The whole chart, across all of the clinic's facilities (D138 (2)): whether the user may open
+  the patient at all is the chart check's (D138 (1), core's ``ensure_chart_access``), never a
+  filter here, and no record is left out because it was made at another facility. Only the
+  sensitivity rules above and the chart check limit what is read (D138 (3)).
 """
 
 from __future__ import annotations
@@ -48,9 +51,6 @@ from app.db.models.fhir.clinical import Condition, ConditionCategory
 #: Results shown: final ones only, the portal's set (``gen_db_rules.PORTAL_RESULT_STATUSES``;
 #: ``tests/test_timeline.py`` fails if they differ).
 RESULT_STATUSES = ("final", "amended", "corrected", "appended")
-#: Labels that keep a record off the timeline (D86); lab results use the sensitivity labels the
-#: user may not see instead (``_lab_hidden``).
-HIDDEN_LABELS = ("PSY",)
 
 #: Each kind of item, the permission it needs (a kind the user may not read is left out and
 #: named in ``Timeline.left_out``), oldest-first order within the same moment. The names are
@@ -254,7 +254,7 @@ class LabSeries:
 
 
 # ------------------------------------------------------------------------------------ reads
-_PARAMS = {"results": list(RESULT_STATUSES), "hidden": list(HIDDEN_LABELS)}
+_PARAMS = {"results": list(RESULT_STATUSES)}
 
 _VISITS = text("""
 SELECT e.id, e.status, e.class, e.entry_source, e.ext_facility_id AS facility_id,
@@ -279,7 +279,6 @@ LEFT JOIN LATERAL (
      AND p.individual_practitioner_id IS NOT NULL
    ORDER BY p.created_at, p.id LIMIT 1) rp ON true
 WHERE e.subject_patient_id = ANY(:patients) AND e.status <> 'entered-in-error'
-  AND e.ext_facility_id = ANY(CAST(:facilities AS uuid[]))
   AND NOT (e.meta_security && CAST(:hidden AS varchar[]))
 """)
 
@@ -370,9 +369,6 @@ WHERE o.subject_patient_id = ANY(:patients) AND o.status = ANY(CAST(:results AS 
   AND NOT (o.meta_security && CAST(:hidden AS varchar[]))
   AND EXISTS (SELECT 1 FROM clinical.observation_category k
                WHERE k.observation_id = o.id AND k.category_code = 'vital-signs')
-  AND EXISTS (SELECT 1 FROM clinical.encounter fe
-               WHERE fe.id = o.encounter_id
-                 AND fe.ext_facility_id = ANY(CAST(:facilities AS uuid[])))
 """)
 _VITAL_PARTS = text("""
 SELECT c.observation_id, c.code_system, c.code_code, c.code_display, c.code_text,
@@ -392,19 +388,23 @@ WHERE i.patient_id = ANY(:patients) AND i.status <> 'entered-in-error'
 """)
 
 
-# The labels on the chart's lab results: their own and their reports'.
-_LAB_LABELS = text("""
-WITH lab AS (
-  SELECT o.id, o.meta_security FROM clinical.observation o
-  WHERE o.subject_patient_id = ANY(:patients)
-    AND EXISTS (SELECT 1 FROM clinical.observation_category k
-                 WHERE k.observation_id = o.id AND k.category_code = 'laboratory'))
-SELECT s.label FROM lab o, unnest(o.meta_security) AS s(label)
-UNION
-SELECT s.label FROM lab o
-  JOIN clinical.diagnostic_report_result l ON l.observation_id = o.id
-  JOIN clinical.diagnostic_report r ON r.id = l.diagnostic_report_id,
-  unnest(r.meta_security) AS s(label)
+# The labels on the chart's records the timeline reads: visits, problems and diagnoses,
+# medications, allergies, observations (results and vitals) and their reports, and vaccines.
+_CHART_LABELS = text("""
+SELECT s.label FROM clinical.encounter x, unnest(x.meta_security) AS s(label)
+ WHERE x.subject_patient_id = ANY(:patients)
+UNION SELECT s.label FROM clinical.condition x, unnest(x.meta_security) AS s(label)
+ WHERE x.subject_patient_id = ANY(:patients)
+UNION SELECT s.label FROM clinical.medication_request x, unnest(x.meta_security) AS s(label)
+ WHERE x.subject_patient_id = ANY(:patients)
+UNION SELECT s.label FROM clinical.allergy_intolerance x, unnest(x.meta_security) AS s(label)
+ WHERE x.patient_id = ANY(:patients)
+UNION SELECT s.label FROM clinical.observation x, unnest(x.meta_security) AS s(label)
+ WHERE x.subject_patient_id = ANY(:patients)
+UNION SELECT s.label FROM clinical.diagnostic_report x, unnest(x.meta_security) AS s(label)
+ WHERE x.subject_patient_id = ANY(:patients)
+UNION SELECT s.label FROM clinical.immunization x, unnest(x.meta_security) AS s(label)
+ WHERE x.patient_id = ANY(:patients)
 """)
 
 
@@ -432,7 +432,7 @@ async def patient_timeline(db: AsyncSession, patient_id: uuid.UUID, *, user: Cur
     medication with no end date counts as ongoing. Kinds the user may not read (``KINDS``) are
     left out and named in ``left_out``."""
     ids = await open_chart(db, user, patient_id)
-    params = {**_PARAMS, "patients": ids, "facilities": sorted(user.facility_ids)}
+    params = {**_PARAMS, "patients": ids, "hidden": await _hidden(db, user, patient_id, ids)}
     readers = {"encounter": _visits, "problem": _problems, "medication": _medications,
                "allergy": _allergies, "result": _labs, "vital": _vitals,
                "immunization": _immunizations}
@@ -442,10 +442,7 @@ async def patient_timeline(db: AsyncSession, patient_id: uuid.UUID, *, user: Cur
         if not user.can(permission):
             left_out.append(kind)
             continue
-        read = params
-        if kind == "result":
-            read = {**params, "hidden": await _lab_hidden(db, user, patient_id, ids)}
-        items.extend(await readers[kind](db, read))
+        items.extend(await readers[kind](db, params))
     start, end = _moment(since), _moment(until)
     order = list(KINDS)
     kept = sorted((i for i in items if _in_window(i, start, end)),
@@ -461,7 +458,7 @@ async def lab_series(db: AsyncSession, patient_id: uuid.UUID, loinc_code: str, *
         raise Forbidden()
     ids = await open_chart(db, user, patient_id)
     codes = LOINC_ALIASES.get(loinc_code, frozenset({loinc_code}))
-    hidden = await _lab_hidden(db, user, patient_id, ids)
+    hidden = await _hidden(db, user, patient_id, ids)
     rows = await _lab_rows(db, {**_PARAMS, "patients": ids, "hidden": hidden},
                            codes=sorted(codes), since=_moment(since))
     points = tuple(LabPoint(r["id"], r["report_id"], r["at"], r["code_code"], r["value"],
@@ -473,11 +470,11 @@ async def lab_series(db: AsyncSession, patient_id: uuid.UUID, loinc_code: str, *
                      newest or _ALIAS_DISPLAY.get(codes), points)
 
 
-async def _lab_hidden(db: AsyncSession, user: CurrentUser, patient_id: uuid.UUID,
-                      ids: list[uuid.UUID]) -> list[str]:
-    """The labels that keep a lab result off for this user: every sensitivity label, but those
-    on the chart's results that ``labelled_records.sees_label`` opens to them."""
-    found = (await db.execute(_LAB_LABELS, {"patients": ids})).scalars().all()
+async def _hidden(db: AsyncSession, user: CurrentUser, patient_id: uuid.UUID,
+                  ids: list[uuid.UUID]) -> list[str]:
+    """The labels that keep a record off the timeline for this user: every sensitivity label,
+    but those on the chart's records that ``labelled_records.sees_label`` opens to them."""
+    found = (await db.execute(_CHART_LABELS, {"patients": ids})).scalars().all()
     return list(await labelled_records.hidden_labels(db, user, patient_id, found))
 
 
@@ -493,7 +490,7 @@ async def _visits(db: AsyncSession, params: Mapping[str, Any]) -> list[TimelineI
 
 
 async def _problems(db: AsyncSession, params: Mapping[str, Any]) -> list[TimelineItem]:
-    hidden = cast(array(list(HIDDEN_LABELS)), ARRAY(String))
+    hidden = cast(array(list(params["hidden"])), ARRAY(String))
     found = (await db.execute(select(Condition).where(
         Condition.subject_patient_id.in_(params["patients"]),
         Condition.verification_status.is_distinct_from(_EIE),

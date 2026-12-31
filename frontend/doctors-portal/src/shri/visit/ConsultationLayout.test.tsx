@@ -76,7 +76,68 @@ afterEach(() => {
   forgetAll()
 })
 
+const signButtons = () => screen.getAllByRole('button', { name: 'Sign and finish' })
+const missing = { visitState: 'wrapping-up', canSignAndFinish: false, items: [{ kind: 'no-diagnosis', blocking: true, message: 'Add a diagnosis before signing.' }] }
+const clear = { visitState: 'wrapping-up', canSignAndFinish: true, items: [] }
+
 describe('ConsultationLayout (#635 Stage 2)', () => {
+  it('Sign and finish is one press: what blocks is shown in Before signing, which takes the focus, and nothing is signed', async () => {
+    signAndFinishVisit.mockClear()
+    wrapUpVisit.mockResolvedValueOnce({ ok: true, value: { checklist: missing } })
+    await show(false)
+    fireEvent.click(signButtons()[0]!)
+    const before = await screen.findByRole('region', { name: 'Before signing' })
+    await waitFor(() => expect(document.activeElement).toBe(before))
+    expect(within(before).getByRole('button', { name: 'Add a diagnosis' })).toBeTruthy()
+    expect((within(before).getByRole('button', { name: 'Sign and finish' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(signAndFinishVisit).not.toHaveBeenCalled()
+    // Fixed since: Check again reads the list anew, and signing is open.
+    wrapUpVisit.mockResolvedValueOnce({ ok: true, value: { checklist: clear } })
+    fireEvent.click(within(before).getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect((within(before).getByRole('button', { name: 'Sign and finish' }) as HTMLButtonElement).disabled).toBe(false))
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('Ctrl+Enter signs and finishes the same way, and Alt+W only shows Before signing', async () => {
+    wrapUpVisit.mockResolvedValue({ ok: true, value: { checklist: clear } })
+    await show(false)
+    fireEvent.keyDown(window, { key: 'w', code: 'KeyW', altKey: true })
+    expect(await screen.findByRole('region', { name: 'Before signing' })).toBeTruthy()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    // A shortcut does nothing while the last one is still being checked, as the button is disabled then.
+    await waitFor(() => expect((signButtons()[0] as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.keyDown(window, { key: 'Enter', code: 'Enter', ctrlKey: true })
+    expect(await screen.findByRole('alertdialog', { name: 'Sign and finish this visit?' })).toBeTruthy()
+    wrapUpVisit.mockResolvedValue({ ok: true, value: undefined })
+  })
+
+  it('Alt+W pressed again never makes the visit read as signed', async () => {
+    signAndFinishVisit.mockClear()
+    wrapUpVisit.mockClear()
+    wrapUpVisit.mockResolvedValue({ ok: true, value: { checklist: clear } })
+    await show(false)
+    for (const times of [1, 2, 3]) {
+      await waitFor(() => expect((signButtons()[0] as HTMLButtonElement).disabled).toBe(false))
+      fireEvent.keyDown(window, { key: 'w', code: 'KeyW', altKey: true })
+      await waitFor(() => expect(wrapUpVisit).toHaveBeenCalledTimes(times))
+      await screen.findByRole('region', { name: 'Before signing' })
+    }
+    await waitFor(() => expect((signButtons()[0] as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.queryByRole('region', { name: 'Visit finished' })).toBeNull()
+    expect(signAndFinishVisit).not.toHaveBeenCalled()
+    wrapUpVisit.mockResolvedValue({ ok: true, value: undefined })
+  })
+
+  it('a message pinned over the page can be closed', async () => {
+    wrapUpVisit.mockResolvedValueOnce({ ok: false, message: 'The server could not be reached.' } as never)
+    await show(false)
+    fireEvent.click(signButtons()[0]!)
+    expect(await screen.findByText('The server could not be reached.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Close message' }))
+    expect(screen.queryByText('The server could not be reached.')).toBeNull()
+  })
+
   it('shows the bar, the overview and the visit, and the video panel for a telehealth visit', async () => {
     await show(true)
     expect(screen.getByRole('banner', { name: 'Patient' })).toBeTruthy()
@@ -104,14 +165,28 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     expect(document.activeElement).toBe(card)
   })
 
+  it('asks before Sign and finish, and Cancel signs nothing', async () => {
+    wrapUpVisit.mockResolvedValueOnce({ ok: true, value: { checklist: { visitState: 'wrapping-up', canSignAndFinish: true, items: [] } } })
+    await show(false)
+    fireEvent.click(signButtons()[0]!)
+    const ask = await screen.findByRole('alertdialog', { name: 'Sign and finish this visit?' })
+    expect(within(ask).getByText(/signed and locked/)).toBeTruthy()
+    fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Sign and finish this visit?' })).toBeNull())
+    expect(signAndFinishVisit).not.toHaveBeenCalled()
+  })
+
   it('stays here after Sign and finish, with the after-visit summary and the next patient at the foot', async () => {
     wrapUpVisit.mockResolvedValueOnce({ ok: true, value: { checklist: { visitState: 'wrapping-up', canSignAndFinish: true, items: [] } } })
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     await show(false)
-    fireEvent.click(screen.getByRole('button', { name: /^Wrap up/ }))
-    const sign = await screen.findAllByRole('button', { name: /Sign and finish/ })
-    expect(sign).toHaveLength(1)
-    fireEvent.click(sign[0]!)
+    // Beside Draft with AI, and again at the end of the page.
+    expect(signButtons()).toHaveLength(2)
+    fireEvent.click(signButtons()[1]!)
+    // It asks first (live test 28 Dec); nothing is signed until the doctor confirms.
+    const ask = await screen.findByRole('alertdialog', { name: 'Sign and finish this visit?' })
+    expect(signAndFinishVisit).not.toHaveBeenCalled()
+    fireEvent.click(within(ask).getByRole('button', { name: 'Sign and finish' }))
     const foot = await screen.findByRole('region', { name: 'Visit finished' })
     expect(signAndFinishVisit).toHaveBeenCalledTimes(1)
     expect(makeAfterVisitSummary).toHaveBeenCalledWith(E)
@@ -167,7 +242,7 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     expect(screen.queryByText('Recording')).toBeNull()
   })
 
-  it('turns the microphone off at Wrap up, and keeps the visit open until what was heard is drafted', async () => {
+  it('turns the microphone off at Sign and finish, and keeps the visit open until what was heard is drafted', async () => {
     vi.stubEnv('VITE_FEATURE_AMBIENT_DRAFT', 'on')
     draftWithAi.mockResolvedValue([])
     wrapUpVisit.mockClear()
@@ -175,15 +250,17 @@ describe('ConsultationLayout (#635 Stage 2)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }))
     expect(await screen.findByText('Recording')).toBeTruthy()
     listen.stop.mockClear()
-    fireEvent.click(screen.getByRole('button', { name: /^Wrap up/ }))
+    fireEvent.click(signButtons()[0]!)
     expect(await screen.findByText(/The microphone is off\. Press Stop to draft the note/)).toBeTruthy()
     expect(listen.stop).toHaveBeenCalled()
     expect(screen.queryByText('Recording')).toBeNull()
     expect(wrapUpVisit).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
     expect(await screen.findByText('The AI draft is in the note. Review and edit it before you sign.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /^Wrap up/ }))
+    wrapUpVisit.mockResolvedValueOnce({ ok: true, value: { checklist: clear } })
+    fireEvent.click(signButtons()[0]!)
     await waitFor(() => expect(wrapUpVisit).toHaveBeenCalledWith(E))
+    expect(await screen.findByRole('alertdialog', { name: 'Sign and finish this visit?' })).toBeTruthy()
   })
 
   describe('on a server with no speech service (dep, 28 Dec)', () => {

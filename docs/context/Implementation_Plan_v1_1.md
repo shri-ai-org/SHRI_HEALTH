@@ -1,4 +1,4 @@
-# Shri Health OpenEMR Edition — Detailed Implementation Plan v1.1
+# Shri-AI Health — Detailed Implementation Plan v1.1
 
 > **Revised in place on 2026-10-23.** This file is now the plan of record: the repository is the single source for plans and guides, and the Word and online versions are retired snapshots (DECISIONS.md D42). **What changed:**
 > - Owners and workstreams follow the four-person split in the guides (`docs/context/00_` to `04_`) and CODEOWNERS (D5).

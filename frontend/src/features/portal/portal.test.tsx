@@ -173,7 +173,9 @@ describe('home and menus', () => {
     await user.click(screen.getByRole('button', { name: /account menu/ }))
     const account = document.getElementById('account-menu')
     if (!account) throw new Error('no account menu')
-    expect(within(account).getAllByRole('link').map((l) => l.textContent)).toEqual(['Demographics', 'E-Signature', 'Password and security'])
+    // Credits and Source code are always offered (Vimal, 30 Dec, #85 8220534068).
+    expect(within(account).getAllByRole('link').map((l) => l.textContent)).toEqual(['Demographics', 'E-Signature', 'Password and security', 'Credits', 'Source code'])
+    expect(within(account).getByRole('link', { name: 'Source code' })).toHaveAttribute('href', '/source.tar.gz')
     // Password, multi-factor and recovery are the patient realm's own pages (D85).
     expect(within(account).getByRole('link', { name: 'Password and security' })).toHaveAttribute('href', '/kc/realms/shri-patients/account')
     expect(within(account).getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
@@ -268,7 +270,7 @@ describe('prescriptions', () => {
 
 describe('appointments (B8a)', () => {
   async function fillBooking(user: ReturnType<typeof userEvent.setup>) {
-    await user.selectOptions(await screen.findByLabelText(/Select a location/), 'Shri Health Springfield Clinic')
+    await user.selectOptions(await screen.findByLabelText(/Select a location/), 'Shri-AI Health Springfield Clinic')
     await waitFor(() => expect(screen.getByLabelText(/Select appointment type/)).toBeEnabled())
     await user.selectOptions(screen.getByLabelText(/Select appointment type/), 'Office Visit (20 min)')
     await user.selectOptions(screen.getByLabelText(/Select reason for visit/), 'Follow-up visit')

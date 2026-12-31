@@ -87,6 +87,7 @@ SHRI_APPOINTMENT_TYPE = f"{SHRI_CS}/appointment-type"
 SHRI_NOTE_SECTION = f"{SHRI_CS}/note-section"
 SHRI_LOCAL = f"{SHRI_CS}/local"          # tenant picklists (picklist_item codes)
 SHRI_ALERT_RULE = f"{SHRI_CS}/cds-rule"
+SHRI_DOCUMENT_CATEGORY = f"{SHRI_CS}/document-category"   # the Media tab's (#635 W11)
 
 SEED: list[tuple[str, str, str]] = [
     # (short code, uri, name)
@@ -152,4 +153,5 @@ SEED: list[tuple[str, str, str]] = [
     ("SHRI-SECTION", SHRI_NOTE_SECTION, "Shri note section"),
     ("SHRI-LOCAL", SHRI_LOCAL, "Shri tenant picklists"),
     ("SHRI-CDS", SHRI_ALERT_RULE, "Shri CDS rules"),
+    ("SHRI-DOC-CAT", SHRI_DOCUMENT_CATEGORY, "Shri document category"),
 ]

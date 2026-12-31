@@ -3,7 +3,7 @@
 // verify scripts use. See the note in src/e2e.ts; none of it reaches `dist`.
 import '../e2e'
 
-import { StrictMode } from 'react'
+import { StrictMode, Suspense, use, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 
@@ -25,14 +25,24 @@ document.documentElement.dataset.build = `Version ${__BUILD_STAMP__} · commit $
 // (D40). If the server can't be reached the app opens anyway, in the browser's time.
 const ready = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__ ? loadClinic().catch((err: unknown) => console.error('[clinic]', err)) : Promise.resolve()
 
-void ready.then(() => createRoot(root).render(
+/** The screens, once the clinic is read. The session is read meanwhile, not after it. */
+function AfterClinic({ children }: { children: ReactNode }) {
+  use(ready)
+  return children
+}
+
+createRoot(root).render(
   <StrictMode>
     <SessionProvider>
-      <BrowserRouter basename={import.meta.env.BASE_URL}>
-        <LiveCallGuard>
-          <ShriApp />
-        </LiveCallGuard>
-      </BrowserRouter>
+      <Suspense fallback={null}>
+        <AfterClinic>
+          <BrowserRouter basename={import.meta.env.BASE_URL}>
+            <LiveCallGuard>
+              <ShriApp />
+            </LiveCallGuard>
+          </BrowserRouter>
+        </AfterClinic>
+      </Suspense>
     </SessionProvider>
   </StrictMode>,
-))
+)

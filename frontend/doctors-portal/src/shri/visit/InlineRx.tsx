@@ -252,7 +252,7 @@ function Line({ line, foreign, saving, signed, transmission, editable, diagnoses
           <div className="mt-[8px] grid grid-cols-1 gap-[8px] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,0.8fr)]">
             <div>
               <label htmlFor={`${id}-dose`} className={caption}>{ROUTES[line.route]?.verb ?? 'Take'}{' '}{forDrug}</label>
-              <input id={`${id}-dose`} autoComplete="off" placeholder="1 tablet or 500 mg" value={noDose(line.dose) ? '' : line.dose} className={field} onChange={(e) => onChange({ dose: e.target.value })} />
+              <input id={`${id}-dose`} autoComplete="off" placeholder="e.g. 1 tablet or 500 mg" value={noDose(line.dose) ? '' : line.dose} className={field} onChange={(e) => onChange({ dose: e.target.value })} />
             </div>
             <div>
               <label htmlFor={`${id}-often`} className={caption}>How often{' '}{forDrug}</label>
@@ -288,7 +288,7 @@ function Line({ line, foreign, saving, signed, transmission, editable, diagnoses
           {line.prn && (
             <div className="mt-[8px] max-w-[260px]">
               <label htmlFor={`${id}-max`} className={caption}>No more than, in 24 hours{' '}{forDrug}</label>
-              <input id={`${id}-max`} autoComplete="off" maxLength={40} placeholder="4 tablets" value={line.maxDaily} className={field} onChange={(e) => onChange({ maxDaily: e.target.value })} />
+              <input id={`${id}-max`} autoComplete="off" maxLength={40} placeholder="e.g. 4 tablets" value={line.maxDaily} className={field} onChange={(e) => onChange({ maxDaily: e.target.value })} />
             </div>
           )}
           {/* The route RxNorm's name doesn't give (an injection) is asked for here, not hidden under More. */}

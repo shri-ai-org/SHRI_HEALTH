@@ -47,7 +47,7 @@ export interface TherapyPlanData {
 const REAL: TherapyPlanData = { load: loadPatientPlans, create: createPlan, change: changePlan }
 
 const TONE: Record<TherapyPlanStatus, Tone> = { draft: 'pend', active: 'norm', 'on-hold': 'warn', completed: 'neu', revoked: 'neu', 'entered-in-error': 'neu' }
-const ACTION_WORD: Record<PlanAction, string> = { start: 'Start plan', hold: 'Hold', resume: 'Resume', complete: 'Complete', stop: 'Stop plan' }
+const ACTION_WORD: Record<PlanAction, string> = { start: 'Start plan', hold: 'Hold', resume: 'Resume', complete: 'Done', stop: 'Stop plan' }
 const CONSEQUENCE: Record<PlanAction, string> = {
   start: 'The plan becomes active from its first day. Its medicines are not prescribed by this; write the prescriptions as usual.',
   hold: 'The plan pauses until someone resumes it. Your reason is kept on it.',
@@ -89,22 +89,22 @@ function ActivityRow({ a, index, onChange, onRemove }: { a: ActivityDraft; index
       {a.kind === 'medication' ? (
         <div className="grid grid-cols-1 gap-[8px] min-[640px]:grid-cols-4">
           <Field label="Medicine" htmlFor={`${id}-name`} required className="min-[640px]:col-span-4">
-            <TextInput id={`${id}-name`} className={ROW_INPUT} value={a.name} onChange={set('name')} maxLength={200} placeholder="For example: methotrexate 2.5 mg tablet" />
+            <TextInput id={`${id}-name`} className={ROW_INPUT} value={a.name} onChange={set('name')} maxLength={200} placeholder="e.g. methotrexate 2.5 mg tablet" />
           </Field>
           <Field label="Dose" htmlFor={`${id}-dose`}>
-            <TextInput id={`${id}-dose`} className={ROW_INPUT} value={a.dose} onChange={set('dose')} maxLength={100} placeholder="15 mg" />
+            <TextInput id={`${id}-dose`} className={ROW_INPUT} value={a.dose} onChange={set('dose')} maxLength={100} placeholder="e.g. 15 mg" />
           </Field>
           <Field label="Route" htmlFor={`${id}-route`}>
-            <TextInput id={`${id}-route`} className={ROW_INPUT} value={a.route} onChange={set('route')} maxLength={100} placeholder="By mouth" />
+            <TextInput id={`${id}-route`} className={ROW_INPUT} value={a.route} onChange={set('route')} maxLength={100} placeholder="e.g. by mouth" />
           </Field>
           <Field label="How often" htmlFor={`${id}-freq`} className="min-[640px]:col-span-2">
-            <TextInput id={`${id}-freq`} className={ROW_INPUT} value={a.frequency} onChange={set('frequency')} maxLength={100} placeholder="Once a week" />
+            <TextInput id={`${id}-freq`} className={ROW_INPUT} value={a.frequency} onChange={set('frequency')} maxLength={100} placeholder="e.g. once a week" />
           </Field>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-[8px] min-[640px]:grid-cols-4">
           <div className="col-span-2 min-[640px]:col-span-4">
-            <VoiceField id={`${id}-desc`} label="Session" mic="flag" rows={1} value={a.description} onChange={(v) => onChange({ ...a, description: v })} maxLength={500} placeholder="For example: physical therapy, gait training" typedPlaceholder="For example: physical therapy, gait training" />
+            <VoiceField id={`${id}-desc`} label="Session" mic="flag" rows={1} value={a.description} onChange={(v) => onChange({ ...a, description: v })} maxLength={500} placeholder="e.g. physical therapy, gait training" typedPlaceholder="e.g. physical therapy, gait training" />
           </div>
           <Field label="Sessions" htmlFor={`${id}-count`} hint="Leave empty for no set number">
             <TextInput id={`${id}-count`} className={ROW_INPUT} inputMode="numeric" value={a.sessions} onChange={set('sessions')} maxLength={3} />
@@ -156,7 +156,7 @@ function NewPlanForm({ patientId, encounterId, data, onSaved, onCancel }: { pati
 
   return (
     <div className="mb-[14px] flex flex-col gap-[10px] rounded-[16px] bg-sh-inner p-[12px]">
-      <VoiceField id="therapy-title" label="Plan title" mic="flag" rows={1} value={title} onChange={setTitle} maxLength={MAX_TITLE} required placeholder="For example: rheumatoid arthritis, 12 weeks" typedPlaceholder="For example: rheumatoid arthritis, 12 weeks" />
+      <VoiceField id="therapy-title" label="Plan title" mic="flag" rows={1} value={title} onChange={setTitle} maxLength={MAX_TITLE} required placeholder="e.g. rheumatoid arthritis, 12 weeks" typedPlaceholder="e.g. rheumatoid arthritis, 12 weeks" />
       <div className="grid grid-cols-1 gap-[8px] min-[640px]:grid-cols-2">
         <Field label="First day" htmlFor="therapy-start" required>
           <TextInput id="therapy-start" type="date" className={ROW_INPUT} value={start} onChange={(e) => setStart(e.target.value)} />

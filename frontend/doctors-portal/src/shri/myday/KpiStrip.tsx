@@ -34,6 +34,9 @@ const ACTION: Record<Exclude<KpiId, 'critical'>, { tab: PatientTab; filter: Pati
   icu: { tab: 'ip', filter: 'icu' },
 }
 
+/** The cards with the API, in their order. */
+const CLINIC_CARDS: KpiId[] = ['waiting', 'inroom', 'today']
+
 const HINT: Record<KpiId, string> = {
   today: 'Show everyone booked today',
   waiting: 'Show who is waiting',
@@ -79,7 +82,7 @@ function kpis(d: MyDay): KpiValue[] {
   const top = d.criticalResults[0]
   return [
     today(opd, d.opd.length),
-    { id: 'waiting', label: REAL_API ? 'Waiting or roomed' : 'Waiting', icon: Clock, value: waiting.length, sub: waiting[0] ? `${surname(waiting[0].patientId)} next` : 'No one waiting' },
+    { id: 'waiting', label: 'Waiting', icon: Clock, value: waiting.length, sub: waiting[0] ? `${surname(waiting[0].patientId)} next` : 'No one waiting' },
     { id: 'inroom', label: REAL_API ? 'With doctor' : 'In Room', icon: Stethoscope, value: inroom.length, sub: inroom[0] ? surname(inroom[0].patientId) : 'Room free' },
     { id: 'admissions', label: 'Admissions', icon: BedDouble, value: admitting.length + admittedToday.length, sub: `${admitting.length} in progress` },
     { id: 'icu', label: 'ICU', icon: HeartPulse, value: icu.length, sub: icu.length > 0 ? icu.map((r) => r.detail).filter(Boolean).join(' · ') : 'No ICU patients' },
@@ -100,7 +103,9 @@ export function KpiStrip() {
   const applyKpiFilter = useShri((st) => st.applyKpiFilter)
   const openQuickPanel = useShri((st) => st.openQuickPanel)
   // With the API only the clinic's own counts: admissions, ICU and critical results are hospital-only (gap 63).
-  const cards = REAL_API ? kpis(d).filter((k) => k.id === 'today' || k.id === 'waiting' || k.id === 'inroom') : kpis(d)
+  // They follow the visit: waiting, with the doctor, then the whole day.
+  const all = kpis(d)
+  const cards = REAL_API ? CLINIC_CARDS.flatMap((id) => all.filter((k) => k.id === id)) : all
   const row = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ left: false, right: false })
 
@@ -154,7 +159,8 @@ export function KpiStrip() {
     >
       {cards.map((k) => {
         const a = k.id === 'critical' ? null : ACTION[k.id]
-        const isFilter = Boolean(a?.filter)
+        // With the API one card is always the list's: Patients Today is the whole day, so it reads as chosen too.
+        const isFilter = Boolean(a?.filter) || (REAL_API && k.id === 'today')
         const active = isFilter && a !== null && patientTab === a.tab && patientFilter === a.filter
         const zero = k.value === 0
         const pulse = k.id === 'critical' && k.value > 0
@@ -186,9 +192,9 @@ export function KpiStrip() {
               <Icon icon={k.icon} size={22} strokeWidth={2} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className={cn('block text-[26px]/[26px] font-semibold tabular-nums', zero ? 'text-sh-muted' : 'text-(--k-num)')}>{k.value}</span>
-              <span className="mt-[1px] block truncate text-[13px]/[14px] font-medium text-(--kpi-label)">{k.label}</span>
-              <span className="block truncate text-[11px]/[12px] text-(--kpi-sub)">{k.sub}</span>
+              <span className={cn('block text-[24px]/[24px] font-semibold tabular-nums', zero ? 'text-sh-muted' : 'text-(--k-num)')}>{k.value}</span>
+              <span className="block truncate text-[13px]/[17px] font-medium text-(--kpi-label)">{k.label}</span>
+              <span className="block truncate text-[11px]/[14px] text-(--kpi-sub)">{k.sub}</span>
             </span>
             {active && (
               <span aria-hidden="true" className="absolute right-[8px] top-[8px] inline-flex size-[18px] items-center justify-center rounded-full bg-(--k-badge) text-(--k-icon)">

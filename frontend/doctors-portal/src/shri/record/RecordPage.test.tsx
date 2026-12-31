@@ -25,7 +25,8 @@ vi.mock('../../../shri-health/vitals', async (actual) => ({ ...(await actual<obj
 vi.mock('../imaging/ImagingPanel', () => ({ ImagingPanel: card('Imaging') }))
 vi.mock('./VitalsCard', () => ({ VitalsCard: card('Vitals') }))
 vi.mock('./ApiResults', () => ({ ApiResultsCard: card('Test results') }))
-vi.mock('./GlanceCard', () => ({ GlanceCard: card('At a glance') }))
+// Each group of "at a glance" tiles stands in with its keys as its title; the page reads them once.
+vi.mock('./GlanceCard', () => ({ GlanceCard: ({ keys }: { keys?: string[] }) => card(keys ? keys.join(' ') : 'At a glance')(), useGlance: () => ({}) }))
 vi.mock('./InsightsCard', () => ({ InsightsCard: card('AI insights') }))
 vi.mock('./NotesCard', () => ({ NotesCard: card('Notes') }))
 vi.mock('./TrendCard', () => ({ TrendCard: card('Trend') }))
@@ -42,17 +43,19 @@ function renderPage() {
 }
 
 describe('Record Overview layout (the mock)', () => {
-  it('puts the scans, vitals and test results first, then at a glance, then the rest', () => {
+  // Clinical priority (Minalini, 29 Dec): scans; problems, allergies and medications; vitals and results;
+  // notes, last visit and the patient report; trend and the AI chart summary.
+  it('puts the cards in clinical priority', () => {
     renderPage()
     const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-    expect(titles).toEqual(['Imaging', 'Vitals', 'Test results', 'At a glance', 'AI insights', 'Notes', 'Trend', 'Patient report'])
+    expect(titles).toEqual(['Imaging', 'problems', 'allergies', 'medications', 'Vitals', 'Test results', 'Notes', 'lastVisit', 'Patient report', 'Trend', 'AI insights'])
   })
 
-  it('gives the scans 8 of 12 columns, or one full line when there are none, and has no scroll box or height limit', () => {
+  it('gives the scans the full width at the top, and has no scroll box or height limit', () => {
     renderPage()
     const scans = screen.getByRole('heading', { name: 'Imaging' }).closest('section')!.parentElement!
-    expect(scans.className).toContain('lg:col-span-8')
-    expect(scans.className).toContain('lg:group-has-data-no-imaging/top:col-span-12')
+    expect(scans.parentElement!.id).toBe('record-panel')
+    expect(scans.className).not.toMatch(/col-span/)
     expect(document.querySelector('#record-panel [class*="overflow-y"], #record-panel [class*="max-h-"]')).toBeNull()
     // Cards in a row share its height.
     expect(document.querySelector('#record-panel .items-start')).toBeNull()

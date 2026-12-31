@@ -17,6 +17,7 @@ import { useNavigate } from 'react-router-dom'
 import type { ImagingAnalysis } from '../../../../src/api/generated/model'
 import { formatClinicDateTime } from '../../../shri-health/format'
 import { patient } from '../../../shri-health/kit'
+import { checked } from '../../../shri-health/pathway'
 import { usePatientImagingReports } from '../../../shri-health/results'
 import {
   KIND_TITLE,
@@ -24,13 +25,16 @@ import {
   shownAnalysis,
   useAnalysedScans,
   type ScanStudy,
+  resultLines,
 } from '../../../shri-health/scanAi'
 import { ScreenFrame } from '../app/ScreenFrame'
 import { recordPath } from '../logic/record'
 import { EmptyState } from '../ui/EmptyState'
 import { Card, Pill, PillTag, Skeleton } from '../ui/primitives'
-import { AiFindings, NOTICE } from './AiFindings'
-import { outlineCaution, ScanSlices } from './ScanSlices'
+import { AI_NOTICE } from '../ui/AiNotice'
+import { PATHWAY_TITLE, PathwayCard, type Measured } from './PathwayCard'
+import { RadiologyReport } from './RadiologyReport'
+import { ScanSlices } from './ScanSlices'
 
 const APART = "The title comes from the analysis stored for this scan: each model only looks for what it was trained on, and doesn't decide between stroke and tumor."
 
@@ -88,6 +92,8 @@ function Analysis({
   const report = reports.items.find((r) => r.id === study.reportId)
   const [slice, setSlice] = useState<{ url: string; number: number; of: number; axial: boolean }>()
   const seen = a.status === 'succeeded' && !!a.acknowledgedAt
+  const [measured, setMeasured] = useState<Measured>('reading')
+  const [jump, setJump] = useState<{ slice: number }>()
   const title = KIND_TITLE[a.kind]
   const scanDate = study.startedAt ? formatClinicDateTime(study.startedAt) : 'date not recorded'
 
@@ -105,11 +111,6 @@ function Analysis({
           <PillTag tone="warn" size="sm" icon={TriangleAlert}>
             Research use only
           </PillTag>
-          {a.precomputed && (
-            <PillTag tone="neu" size="sm">
-              Precomputed
-            </PillTag>
-          )}
         </>
       }
       actions={
@@ -130,40 +131,26 @@ function Analysis({
     >
       <style>{`@media print { body { background: white !important } body > *:not(.scan-print) { display: none !important } .scan-print { display: block !important; color: black } @page { margin: 12mm } }`}</style>
       <p className="mb-[12px] text-[13px] text-sh-text-2">{APART}</p>
-      <div className="grid grid-cols-1 gap-[16px] xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 gap-[16px] xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="min-w-0">
           <ScanSlices
             study={study}
             about={report?.name}
             overlaySeriesUid={seen ? a.overlaySeriesUid : undefined}
-            caution={outlineCaution(study.studyInstanceUid, a)}
+            onMeasured={(m) => setMeasured(checked(a, m))}
+            jump={jump}
             onSlice={(url, number, of, axial) => setSlice({ url, number, of, axial })}
           />
-          {study.attribution && (
-            <p className="mt-[10px] text-[12px]/[1.5] text-sh-text-2">
-              <span className="font-semibold text-sh-text">Images:</span> {study.attribution.text} ({study.attribution.license})
-              {study.attribution.changes && ` · ${study.attribution.changes}`}
-            </p>
-          )}
         </div>
         <div className="flex min-w-0 flex-col gap-[16px]">
-          <Card title="AI findings" titleSize="sm">
-            <AiFindings a={a} onChanged={onChanged} />
-          </Card>
-          <Card title="Radiology report" titleSize="sm">
-            {report ? (
-              <>
-                <p className="text-[13px] tabular-nums text-sh-text-2">
-                  {report.name} · {report.studiedAt ? formatClinicDateTime(report.studiedAt) : 'date not recorded'}
-                  {report.performer && ` · ${report.performer}`}
-                </p>
-                {report.impression && <p className="mt-[8px] text-[14px]/[1.5] font-semibold text-sh-text">{report.impression}</p>}
-                <p className="mt-[8px] whitespace-pre-line text-[14px]/[1.55] text-sh-text">{report.text || 'No report text yet.'}</p>
-              </>
-            ) : (
+          {report ? (
+            <RadiologyReport patientId={patientId} report={report} />
+          ) : (
+            <Card title="Radiology report" titleSize="sm">
               <p className="text-[13px] text-sh-text-2">No report is linked to this scan.</p>
-            )}
-          </Card>
+            </Card>
+          )}
+          <PathwayCard a={a} report={report} measured={seen && a.overlaySeriesUid ? measured : 'failed'} onSlice={(slice) => setJump({ slice })} onChanged={onChanged} />
         </div>
       </div>
       <Printed
@@ -174,8 +161,6 @@ function Analysis({
         a={a}
         slice={slice}
         report={report ? [report.impression, report.text].filter(Boolean).join('\n\n') || undefined : undefined}
-        credit={study.attribution ? `${study.attribution.text} (${study.attribution.license})` : undefined}
-        caution={outlineCaution(study.studyInstanceUid, a)}
       />
     </ScreenFrame>
   )
@@ -190,8 +175,6 @@ function Printed({
   a,
   slice,
   report,
-  credit,
-  caution,
 }: {
   patientName: string
   patientDetail: string
@@ -200,10 +183,8 @@ function Printed({
   a: ImagingAnalysis
   slice?: { url: string; number: number; of: number; axial: boolean }
   report?: string
-  credit?: string
-  caution: string
 }) {
-  const card = a.status === 'succeeded' && a.acknowledgedAt ? a.findingsCard : undefined
+  const lines = a.status === 'succeeded' && a.acknowledgedAt ? resultLines(a) : undefined
   // Outside the app's own tree, so that nothing else is on the printed page.
   return createPortal(
     <div className="scan-print hidden text-[11px]/[1.45]">
@@ -211,7 +192,7 @@ function Printed({
       <p>
         {patientName} · {patientDetail} · scan of {scanDate}
       </p>
-      <p className="font-semibold">{a.researchUseNotice ?? NOTICE}</p>
+      <p className="font-semibold">{AI_NOTICE}</p>
       {slice && (
         <figure className="my-[8px]">
           <img src={slice.url} alt="" className="max-h-[90mm] bg-black" />
@@ -221,21 +202,12 @@ function Printed({
           </figcaption>
         </figure>
       )}
-      {card ? (
+      {lines ? (
         <>
-          <p className="font-semibold">{card.title}</p>
-          {card.lines.map((l) => (
-            <p key={l.measure}>{l.text}</p>
+          <p className="font-semibold">{PATHWAY_TITLE[a.kind]}</p>
+          {lines.map((l) => (
+            <p key={l}>{l}</p>
           ))}
-          {card.largeVesselOcclusion === 'not-assessed' && <p>Large vessel occlusion: not assessed</p>}
-          {card.limits.map((t) => (
-            <p key={t}>May miss: {t}</p>
-          ))}
-          {a.overlaySeriesUid && <p>{caution}</p>}
-          <p>
-            {a.model ? `${a.model.name} ${a.model.version}` : 'Model not recorded'}
-            {a.precomputed && ' · Precomputed'}
-          </p>
         </>
       ) : (
         <p>Result unavailable.</p>
@@ -246,7 +218,6 @@ function Printed({
           <p className="whitespace-pre-line">{report}</p>
         </>
       )}
-      {credit && <p className="mt-[8px]">Images: {credit}</p>}
     </div>,
     document.body,
   )

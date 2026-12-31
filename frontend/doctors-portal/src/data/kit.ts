@@ -92,6 +92,8 @@ export interface Patient {
   /** §5.4 rule 4 — names carry native script alongside Latin. */
   nameNative?: string
   age: number
+  /** SHRI_HEALTH: `YYYY-MM-DD`, for the radiology report's heading. */
+  birthDate?: string
   sex: 'M' | 'F' | 'O'
   /** UHID format {FAC}-{7 digits} (§8.1). */
   uhid: string

@@ -2005,12 +2005,12 @@ const FLOWS = [
     },
   },
   {
-    name: 'Shell: the hospital’s logo leads to indostates.com, the Shri Health mark to shri-ai.org',
+    name: 'Shell: the hospital’s logo leads to indostates.com, the Shri-AI Health mark to shri-ai.org',
     async run() {
       await page.open('/')
       const links = await page.evaluate(`[...document.querySelectorAll('header[role="banner"] a')].map((a) => [a.getAttribute('href'), a.getAttribute('aria-label') ?? a.querySelector('img')?.alt])`)
       expect(links.some(([href, name]) => href === 'https://indostates.com' && /Indostates Health/.test(name)), `the Indostates logo, named, to its site: ${JSON.stringify(links)}`)
-      expect(links.some(([href, name]) => href === 'https://shri-ai.org' && /Shri Health/.test(name)), `the Shri Health mark to shri-ai.org: ${JSON.stringify(links)}`)
+      expect(links.some(([href, name]) => href === 'https://shri-ai.org' && /Shri-AI Health/.test(name)), `the Shri-AI Health mark to shri-ai.org: ${JSON.stringify(links)}`)
       expect(!(await page.evaluate(`!!document.querySelector('button[title^="Facility"]')`)), 'no facility pill any more')
     },
   },

@@ -15,7 +15,10 @@ who already has their first report, so a second run changes nothing and every re
   ``seed/images.py``) also carries its images, at most three, each titled with its caption and
   attribution: stored encrypted through the file service, purpose ``imaging``,
   and attached as the report's ``presentedForm``, in the report's transaction. The others stay
-  text only. No ImagingStudy, no link, no placeholder.
+  text only. No ImagingStudy here, no link, no placeholder. Linda Thompson's lumbar MRI and
+  Maria Gonzalez's low-dose chest CT show DICOM cases instead (``cases.py``, ``linda-mr-1`` and
+  ``maria-ct-1``; Vimal on #85, 29 Dec): ``pictures=False``, so the manifest's pictures for
+  them (Linda's one, Maria's three) are skipped, and their text says nothing of pictures.
 - **Codes:** every LOINC code below was checked against NLM's LOINC data (the Clinical Table
   Search Service, 13 Nov 2026; the D131 studies' codes on 11 Dec). The two order categories are
   US Core's SNOMED CT codes, which can't be checked here (Q8).
@@ -31,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import logging
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
@@ -50,12 +54,13 @@ from app.db.seed.starter import ORG, sid
 from app.modules.files.storage import store_generated
 
 M = MAPPERS
+logger = logging.getLogger(__name__)
 #: Kinds of fixed ID (app/db/CLAUDE.md's table): an order, its report, and the two performers.
 LAB_ORDER, LAB_REPORT, RESULT_ORG = range(63, 66)
 LAB, RADIOLOGY, EYE_PRACTICE = sid(RESULT_ORG, 1), sid(RESULT_ORG, 2), sid(RESULT_ORG, 3)
-PERFORMERS = ((LAB, "Example Reference Laboratory (synthetic)"),
-              (RADIOLOGY, "Example Radiology Group (synthetic)"),
-              (EYE_PRACTICE, "Example Eye Associates (synthetic)"))
+PERFORMERS = ((LAB, "Ardmoor Reference Laboratory"),
+              (RADIOLOGY, "Halvern Radiology Group"),
+              (EYE_PRACTICE, "Corliss Eye Associates"))
 #: The demo practice itself (the starter's organization 1), which does point-of-care tests.
 PRACTICE = sid(ORG, 1)
 
@@ -115,6 +120,8 @@ LOINC = {
     "30679-5": "MR Lumbar spine WO contrast",
     "30657-1": "MR Brain WO contrast",
     "26346-7": "MG Breast - bilateral Diagnostic",
+    "26348-3": "MG Breast - right Diagnostic",
+    "26347-5": "MG Breast - left Diagnostic",
     "38268-9": "DXA Skeletal system Views for bone density",
     "26360-8": "XR Knee - right AP W standing",
     "104212-6": "Views screening for diabetic retinopathy of Eyes",
@@ -184,6 +191,8 @@ SHORT = {
     "30679-5": "MR lumbar spine without contrast",
     "30657-1": "MR brain without contrast",
     "26346-7": "Mammogram, bilateral, diagnostic",
+    "26348-3": "Mammogram, right, diagnostic",
+    "26347-5": "Mammogram, left, diagnostic",
     "38268-9": "DXA bone density",
     "26360-8": "XR right knee, AP standing",
     "104212-6": "Retinal photos, retinopathy screening",
@@ -257,6 +266,10 @@ class Study:
     before_visit: bool = False
     #: Done outside the radiology group (Robert Miller's retinal photographs, at an eye practice).
     performer: uuid.UUID | None = None
+    #: False: the report's images are its DICOM case's (``cases.py``; Linda Thompson's lumbar
+    #: MRI and Maria Gonzalez's chest CT, Vimal on #85, 29 Dec), so the manifest's pictures for
+    #: it are skipped with a log line, never attached and never refused.
+    pictures: bool = True
 
     @property
     def category(self) -> str:
@@ -359,9 +372,9 @@ STUDIES: tuple[Study, ...] = (
     Study(3, D(2026, 2, 24), "1988-5", (D(2026, 2, 24), MORNING), "Chronic low back pain",
           (("1988-5", "1.8"),)),
     Study(3, D(2026, 2, 24), "30679-5", (D(2026, 3, 10), T(11, 0)),
-          "Chronic low back pain for more than 12 weeks",
-          findings=("Technique: multiplanar, multisequence MRI of the lumbar spine without "
-                    "contrast.",
+          "Chronic low back pain for more than 12 weeks", pictures=False,
+          findings=("Technique: MRI of the lumbar spine without contrast; the sagittal T2 "
+                    "images are shown.",
                     "Findings: normal alignment and vertebral body heights. Disc desiccation "
                     "and mild loss of disc height at L4-L5 and L5-S1, with small broad-based "
                     "disc bulges. No disc extrusion. The spinal canal, lateral recesses and "
@@ -533,10 +546,11 @@ STUDIES: tuple[Study, ...] = (
           impression="No diabetic retinopathy in either eye.", performer=EYE_PRACTICE),
     # Maria Gonzalez, 72, quit in 2012 after about 40 pack-years: in the USPSTF 2021
     # population (50 to 80, 20 pack-years, quit within 15 years), ordered at her September visit.
+    # Her DICOM case (maria-ct-1) replaced its three pictures (29 Dec).
     Study(7, D(2026, 9, 8), "79086-5", (D(2026, 9, 22), T(11, 0)),
           "Lung cancer screening: 40 pack-years, quit 2012",
-          findings=("Technique: low-dose CT of the chest without contrast; upper, mid and "
-                    "lower chest images shown.",
+          pictures=False,
+          findings=("Technique: low-dose CT of the chest without contrast.",
                     "Findings: the lungs are clear. No emphysema evident. No pulmonary nodule. "
                     "No consolidation or pleural effusion."),
           impression="Lung-RADS 1: negative. Continue yearly screening."),
@@ -628,6 +642,9 @@ async def _images(db: AsyncSession, files: SeedFiles, s: Study,
     stored = []
     for image in listed:
         if not image.fits(s.patient, s.code, s.done[0]):
+            continue
+        if not s.pictures:
+            logger.info("seed results: %s: its report shows a DICOM case; skipped", image.file)
             continue
         file_id = await store_generated(db, files.store, files.crypto, purpose="imaging",
                                         data=image.data, content_type=image.content_type)

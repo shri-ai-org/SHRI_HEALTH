@@ -145,6 +145,8 @@ function fromAppointment(a: AppointmentSummary | ApiAppointment, existing: Appoi
     cancelReason: cancellation?.reasonText ?? null,
     reschedules: existing?.reschedules ?? [],
     ...(a.visitStatus ? { serverVisitStatus: a.visitStatus } : {}),
+    // A single appointment doesn't say it, so the list's answer stays until the next list read.
+    noteSigned: 'noteSigned' in a ? a.noteSigned : existing?.noteSigned,
     ...('encounterId' in a && a.encounterId ? { serverEncounterId: a.encounterId } : { serverEncounterId: existing?.serverEncounterId }),
   }
 }

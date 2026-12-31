@@ -62,7 +62,8 @@ INSERT INTO admin.code_system (id, code, uri, name) VALUES
   (gen_random_uuid(), 'SHRI-APPT', 'https://shri.health/fhir/CodeSystem/appointment-type', 'Shri appointment type'),
   (gen_random_uuid(), 'SHRI-SECTION', 'https://shri.health/fhir/CodeSystem/note-section', 'Shri note section'),
   (gen_random_uuid(), 'SHRI-LOCAL', 'https://shri.health/fhir/CodeSystem/local', 'Shri tenant picklists'),
-  (gen_random_uuid(), 'SHRI-CDS', 'https://shri.health/fhir/CodeSystem/cds-rule', 'Shri CDS rules')
+  (gen_random_uuid(), 'SHRI-CDS', 'https://shri.health/fhir/CodeSystem/cds-rule', 'Shri CDS rules'),
+  (gen_random_uuid(), 'SHRI-DOC-CAT', 'https://shri.health/fhir/CodeSystem/document-category', 'Shri document category')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO admin.setting_definition (id, key, value_type, default_value, description) VALUES

@@ -428,9 +428,8 @@ def test_the_images_are_stored_encrypted_on_their_reports_once_and_hidden_on_fhi
     with admin_engine.connect() as c:
         rows = c.execute(query).all()
     by_file = {i.sha256: i for i in images.manifest()}
+    # Linda's lumbar MRI picture is in the folder but skipped: her report shows its DICOM case.
     assert [(r.subject_patient_id, r.code_code, r.title) for r in rows] == [
-        (sid(demo.PATIENT, 3), "30679-5",
-         f"Lumbar spine MRI, sagittal T2. {seed_images.ATTRIBUTION}"),
         (sid(demo.PATIENT, 4), "36643-5", f"Chest X-ray, PA view. {seed_images.ATTRIBUTION}")]
     for r in rows:
         image = by_file[r.sha256]                        # the plaintext's hash and size
@@ -449,21 +448,48 @@ def test_the_images_are_stored_encrypted_on_their_reports_once_and_hidden_on_fhi
             "SELECT count(*) FROM admin.binary_object b JOIN "
             "clinical.diagnostic_report_presented_form f ON f.binary_object_id = b.id "
             "WHERE b.purpose = 'imaging' AND f.diagnostic_report_id::text LIKE '5eed0040-%'"
-        )).scalar_one() == 2
-    assert sum(key[1] in {r.storage_key for r in rows} for key in memory.objects) == 2
-    with admin_engine.begin() as c:                      # Linda's chart restricted (D22)
+        )).scalar_one() == 1
+    assert sum(key[1] in {r.storage_key for r in rows} for key in memory.objects) == 1
+    with admin_engine.connect() as c:
+        seen_before = _presented(c)
         c.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
         c.execute(text("UPDATE clinical.patient SET meta_security = ARRAY['R'] WHERE id = :p"),
-                  {"p": sid(demo.PATIENT, 3)})
-    with admin_engine.connect() as c:
-        c.execute(text("SET ROLE shri_fhir_reader"))
-        c.execute(text("SELECT set_config('app.current_tenant_id', :t, false)"),
-                  {"t": str(CLINIC_A)})
-        seen = c.execute(text(
-            "SELECT r.subject_patient_id FROM clinical.diagnostic_report_presented_form f "
-            "JOIN clinical.diagnostic_report r ON r.id = f.diagnostic_report_id")).scalars().all()
-        c.execute(text("RESET ROLE"))
-    assert seen == [sid(demo.PATIENT, 4)]                # James's only; Linda's hidden
+                  {"p": sid(demo.PATIENT, 4)})        # James's chart restricted (D22)
+        seen = _presented(c)
+        c.rollback()                                     # nothing is kept
+    assert seen_before == [sid(demo.PATIENT, 4)] and seen == []      # James's, then hidden
+
+
+def _presented(c: Any) -> list[Any]:
+    """The patients whose report images FHIR's reader sees, in the caller's transaction."""
+    c.execute(text("SET LOCAL ROLE shri_fhir_reader"))
+    c.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"), {"t": str(CLINIC_A)})
+    seen = list(c.execute(text(
+        "SELECT r.subject_patient_id FROM clinical.diagnostic_report_presented_form f "
+        "JOIN clinical.diagnostic_report r ON r.id = f.diagnostic_report_id")).scalars().all())
+    c.execute(text("RESET ROLE"))
+    return seen
+
+
+def test_a_report_showing_a_dicom_case_skips_its_pictures_and_says_nothing_of_them(
+        caplog: pytest.LogCaptureFixture) -> None:
+    """Linda's lumbar MRI and Maria's low-dose chest CT show their DICOM cases (Vimal, #85,
+    29 Dec): a manifest picture for either is skipped with a log line, never stored (no
+    database or file store is touched) and never refused; their text names no pictures."""
+    linda = next(s for s in S if (s.patient, s.code) == (3, "30679-5"))
+    maria = next(s for s in S if (s.patient, s.code) == (7, "79086-5"))
+    assert [s for s in S if not s.pictures] == [linda, maria]
+    assert linda.findings[0] == ("Technique: MRI of the lumbar spine without contrast; the "
+                                 "sagittal T2 images are shown.")
+    assert maria.findings[0] == "Technique: low-dose CT of the chest without contrast."
+    assert not any("multiplanar" in t or "chest images" in t
+                   for s in (linda, maria) for t in s.findings)
+    listed = images.manifest()                           # Linda's synthetic picture is in it
+    with caplog.at_level("INFO", logger="app.db.seed.results"):
+        stored = asyncio.run(results._images(None, None, linda, listed))  # type: ignore[arg-type]
+    assert stored == ()
+    assert [r.getMessage() for r in caplog.records if r.name == "app.db.seed.results"] == [
+        "seed results: linda_lumbar_mri.png: its report shows a DICOM case; skipped"]
 
 
 @pytest.mark.db
@@ -582,8 +608,7 @@ def test_roberts_eight_hba1c_values_and_his_care_gaps_on_the_demo_day(
                                                        "7.2", "7.1")]
     assert {r.report for r in a1c} == {"Hemoglobin A1c"}           # one series on the screen
     poc = [(r.why == results.POC_REASON, r.by) for r in a1c]
-    practice, lab = "Riverbend Family Medicine (synthetic)", "Example Reference Laboratory " \
-                                                             "(synthetic)"
+    practice, lab = "Riverbend Family Medicine", "Ardmoor Reference Laboratory"
     assert poc == [(False, lab)] * 5 + [(True, practice), (False, lab), (True, practice)]
     if not installed:
         pytest.skip("admin.care_gaps() is not installed: it comes with #484 (migration 0034)")

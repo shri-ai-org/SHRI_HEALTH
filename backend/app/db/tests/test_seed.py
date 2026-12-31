@@ -174,12 +174,12 @@ def test_facilities_have_a_synthetic_address(migrator_engine: Engine,
                               "WHERE f.tenant_id IN (:a, :b)"),
                          {"a": CLINIC_A, "b": CLINIC_B}).all()
     assert len(rows) == 3
-    assert all(r.name.endswith("(synthetic)") for r in rows)
+    assert not any("synthetic" in r.name.lower() for r in rows)          # D146
     # The demo clinic's main office: an invented number on a real San Jose street (13 Nov); the
     # other offices keep invented streets.
     by_city = {r.city: (r.line[0], r.state) for r in rows}
     assert by_city["San Jose"] == ("1200 The Alameda", "CA")
-    assert all("Sample Avenue" in r.line[0] for r in rows if r.city != "San Jose")
+    assert all("Brenwick Avenue" in r.line[0] for r in rows if r.city != "San Jose")
 
 
 def test_a_database_seeded_before_the_hp_sections_gets_them_in_place(

@@ -46,7 +46,7 @@ export function RadiologyReportCard({ encounterId }: { encounterId: string }) {
           <Icon icon={ScanLine} size={16} className="mt-[1px] shrink-0 text-sh-text-2" />
           Dictate the exam, reason, comparison, findings and impression. AI drafts the report from your words only; you review each section and sign below.
         </p>
-        <VoiceField id={`${encounterId}-radiology-dictation`} label="Your read" required value={dictation} onChange={(v) => setDictation(v)} maxLength={20000} disabled={busy} />
+        <VoiceField id={`${encounterId}-radiology-dictation`} label="Your read" placeholder="Type your read, or press the microphone…" typedPlaceholder="Type your read…" required value={dictation} onChange={(v) => setDictation(v)} maxLength={20000} disabled={busy} />
         {problem && (
           <p role="alert" className="text-[13px] text-sh-text">
             {problem}

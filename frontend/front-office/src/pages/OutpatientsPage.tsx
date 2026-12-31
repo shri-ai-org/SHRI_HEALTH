@@ -17,7 +17,6 @@ import {
 } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { AppointmentIllustration } from '../components/ui/illustrations/AppointmentIllustration'
-import { Badge } from '../components/ui/Badge'
 import { Card } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
 import { Alert } from '../components/ui/Alert'
@@ -194,12 +193,10 @@ export function OutpatientsPage() {
           // Check-out opens from here too: no screen records "with provider" (the doctor goes
           // straight to the visit), and the API checks out any checked-in visit (D98), so the desk
           // must not wait for a step nobody records (demo run check, 13 Nov).
+          // The row's status column says "Ready for clinician"; one status per row (live test 28 Dec).
           if (row.appointment.serverVisitStatus === 'roomed') {
             return (
               <>
-                <Badge tone="teal" className="px-2">
-                  Roomed
-                </Badge>
                 {flowsheetButton(appointmentId)}
                 {checkOutButton(appointmentId)}
               </>

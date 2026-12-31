@@ -40,6 +40,8 @@ export const PORTAL_FEATURES = {
   video: import.meta.env.VITE_FEATURE_PATIENT_VIDEO === 'on',
   /** Immunizations. */
   immunizations: false,
+  /** The Credits page (Vimal, 30 Dec, #85 8220534068): always on, so no required notice can disappear. */
+  credits: true,
 }
 
 export type PortalFeature = keyof typeof PORTAL_FEATURES
@@ -49,6 +51,7 @@ export const FEATURE_PATHS: Record<PortalFeature, string[]> = {
   payBills: ['/billing'],
   video: ['/video-consult', '/video-visit'],
   immunizations: ['/immunizations'],
+  credits: ['/credits'],
 }
 
 /**
@@ -89,9 +92,10 @@ const under = (path: string, prefix: string) => path === prefix || path.startsWi
  * Home, Appointments (with visit summaries), Test Results and Messages; every other area is hidden
  * from the menu, the home cards and the routes (a hidden address shows "Page not found"). The video
  * visit page belongs to Appointments, so it stays in the cut; its own switch
- * (VITE_FEATURE_PATIENT_VIDEO) still decides whether it shows.
+ * (VITE_FEATURE_PATIENT_VIDEO) still decides whether it shows. Credits holds the required notices,
+ * so it stays too, always on.
  */
-export const CUT_PATHS = ['/', '/appointments', '/visit-summaries', '/test-results', '/messages', '/video-visit']
+export const CUT_PATHS = ['/', '/appointments', '/visit-summaries', '/test-results', '/messages', '/video-visit', '/credits']
 
 /** False when the path belongs to a feature that is switched off, or to a sample-only screen with the real API. */
 export function pathEnabled(path: string, realApi: boolean = REAL_API, cut: boolean = portalShortMenuOn(), messages: boolean = portalMessagesOn()): boolean {

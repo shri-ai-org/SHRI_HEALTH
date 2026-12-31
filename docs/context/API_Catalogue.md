@@ -1,4 +1,4 @@
-# Shri Health — API Catalogue (MVP)
+# Shri-AI Health — API Catalogue (MVP)
 
 Every endpoint the screens and partners call, grouped by owner. Vimal turns this into the contract in `contracts/openapi/` (one file per module plus shared components, bundled for tools; D17); the contract then becomes the source of truth and this file is kept only as an overview. The endpoint list follows `contracts/docs/ENDPOINT_INVENTORY.md`, and the **#** column gives each row's inventory number. Where this file and the inventory differ, the inventory wins.
 

@@ -437,11 +437,15 @@ load_env() {
     # commit and the day's version (that day's commits up to this one, India time, as the apps
     # count them) come from this checkout.
     export SHRI_BUILD_COMMIT="$SHRI_RELEASE"
+    # The source of this release, served as /source.tar.gz (source_archive).
+    export SHRI_SOURCE_DIR="$SHRI_STATE_DIR/source"
     SHRI_BUILD_DAY_VERSION="$(git -C "$REPO" rev-list --count \
         --since="$(TZ=Asia/Kolkata date +%Y-%m-%d)T00:00:00+05:30" HEAD 2>/dev/null || echo 0)"
     export SHRI_BUILD_DAY_VERSION
     SHRI_BUILD_VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$REPO/backend/pyproject.toml" | head -1)"
     mkdir -p "$SHRI_STATE_DIR" && chmod 700 "$SHRI_STATE_DIR"
+    # Made here, not by Docker's bind mount (which would make it root's): reset recreates the edge.
+    mkdir -p "$SHRI_SOURCE_DIR"
     # Mailpit's UI: under the public base path (so its links work behind a shared host's path) and
     # behind the demo-admin password, made here if this state dir has none yet (a demo host only).
     SHRI_MAILPIT_WEBROOT="$SHRI_BASE_PATH/mail/"
@@ -628,7 +632,7 @@ maintenance_timer() {
     mkdir -p "$dir"
     cat >"$dir/$unit.service" <<EOF
 [Unit]
-Description=Shri Health scheduled purges ($PROJECT, as shri_maintenance)
+Description=Shri-AI Health scheduled purges ($PROJECT, as shri_maintenance)
 After=docker.service
 
 [Service]
@@ -637,7 +641,7 @@ ExecStart=/bin/bash $DEPLOY/deploy.sh maintain $ENV_FILE
 EOF
     cat >"$dir/$unit.timer" <<EOF
 [Unit]
-Description=Shri Health scheduled purges, hourly ($PROJECT)
+Description=Shri-AI Health scheduled purges, hourly ($PROJECT)
 
 [Timer]
 OnCalendar=hourly
@@ -820,6 +824,9 @@ check() {
     say "Health check: our edge $E, public address $P"
     wait_for "$E/health" "the API"
     [ "$("${curl[@]}" "$E/health")" = '{"status":"ok"}' ] || die "/health is not ok"
+    # The source offer (D76, D87): this release's archive, as written by up.
+    cmp -s <("${curl[@]}" "$E/source.tar.gz") "$SHRI_SOURCE_DIR/source.tar.gz" \
+        || die "/source.tar.gz is not this release's source: run deploy.sh up"
     $DC exec -T api python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=5)" \
         || die "/ready failed (database, OpenBao or the operations map)"
     wait_for "$E/kc/realms/shri-staff/.well-known/openid-configuration" "Keycloak"
@@ -972,6 +979,12 @@ check() {
         local pub=(curl -fsS ${CHECK_PUBLIC_CACERT:+--cacert "$CHECK_PUBLIC_CACERT"})
         if "${pub[@]}" -o /dev/null "$P/health" 2>/dev/null; then
             [ "$("${pub[@]}" "$P/health")" = '{"status":"ok"}' ] || die "$P/health is not ok"
+            # The screens link to /source.tar.gz at the host's root, so it's checked there only
+            # when this edge is the root (no base path).
+            if [ -z "$B" ]; then
+                cmp -s <("${pub[@]}" "$P/source.tar.gz") "$SHRI_SOURCE_DIR/source.tar.gz" \
+                    || die "$P/source.tar.gz is not this release's source: rerun deploy.sh host-nginx"
+            fi
             [ "$("${pub[@]}" -o /dev/null -w '%{http_code}' -H 'X-Dev-User: md' "$P/api/v1/me" 2>/dev/null || true)" = 401 ] \
                 || die "a request with X-Dev-User was not refused at $P"
             "${pub[@]}" "$P/" | grep -q "\"$B/assets/" || die "$P/ does not serve the front office"
@@ -1159,7 +1172,7 @@ EOF
 location ^~ $SHRI_MAILPIT_WEBROOT {
     # Mailpit, the demo mail catcher ($PROJECT, demo host only): written by deploy.sh host-nginx.
     $log
-    auth_basic "Shri Health demo mail";
+    auth_basic "Shri-AI Health demo mail";
     auth_basic_user_file /etc/nginx/shri/$PROJECT-mail.htpasswd;
     proxy_pass http://127.0.0.1:$SHRI_MAILPIT_UI_PORT;   # no URI: Mailpit's webroot is $SHRI_MAILPIT_WEBROOT
     proxy_redirect off;
@@ -1341,12 +1354,25 @@ EOF
     fi
 }
 
+# The source every user is offered (AGPL-3.0 §13; D76, D87): the committed files of the commit
+# being deployed, never the working tree's other files, as <dir>/source.tar.gz with the top folder
+# shri-health/. Archived from the commit's tree, so the archive doesn't carry the commit's ID:
+# the pages before sign-in link to it, and the exact build is shown to signed-in users only (Q31).
+# Written beside and then moved, so the edge never serves half a file.
+source_archive() {  # source_archive <repo> <dir>
+    mkdir -p "$2"
+    git -C "$1" archive --format=tar.gz --prefix=shri-health/ -o "$2/.source.tar.gz.new" 'HEAD^{tree}' \
+        && chmod 644 "$2/.source.tar.gz.new" && mv -f "$2/.source.tar.gz.new" "$2/source.tar.gz"
+}
+
 up() {
     say "Release $SHRI_RELEASE to $SHRI_PUBLIC_URL"
     if [ -n "$(git -C "$REPO" status --porcelain --untracked-files=no)" ]; then
         die "the checkout has uncommitted changes: deploy a commit"
     fi
     guard_ours
+    say "Source of this release for /source.tar.gz (D76, D87)"
+    source_archive "$REPO" "$SHRI_SOURCE_DIR" || die "could not write the source archive"
     say "Images: third-party ones pinned by digest, ours built from this commit"
     $DC pull --quiet --ignore-buildable
     $DC build --quiet postgres keycloak api nginx

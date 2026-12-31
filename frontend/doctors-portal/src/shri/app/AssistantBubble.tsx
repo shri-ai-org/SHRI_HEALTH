@@ -19,7 +19,9 @@ import { useIsPhone } from '../ui/frames'
  * wherever the screen has no GP-17 line (`assistantOfferedAt`).
  *
  * The resting place is CSS, so it can follow breakpoints and insets; the lift
- * is a transform, so it never fights that.
+ * is a transform, so it never fights that. On a page with an AI scan result it rests
+ * under the rail on the left instead, so it is never over the card; on a phone, where
+ * there is no rail, it steps aside while the card is under it.
  */
 export function AssistantBubble() {
   const aiOn = useAiActive()
@@ -37,8 +39,8 @@ export function AssistantBubble() {
   return (
     <motion.button
       type="button"
-      aria-label="Assistant"
-      title="Assistant  ?"
+      aria-label="Ask Shri-AI"
+      title="Ask Shri-AI  ?"
       aria-expanded={open}
       aria-haspopup="dialog"
       onClick={toggle}
@@ -46,7 +48,7 @@ export function AssistantBubble() {
       animate={{ y: lift > 0 ? -lift : 0 }}
       whileHover={{ scale: 1.04 }}
       transition={{ duration: reduced ? 0 : 0.2, ease: EASE }}
-      className="fixed bottom-[calc(30px_+_var(--sa-b))] right-[calc(30px_+_var(--sa-r))] z-36 flex size-[62px] items-center justify-center rounded-full bg-(--bubble-bg) text-(--bubble-icon) max-sm:bottom-[calc(var(--tabbar-h)_+_var(--sa-b)_+_16px)] max-sm:right-[calc(16px_+_var(--sa-r))]"
+      className="fixed bottom-[calc(30px_+_var(--sa-b))] right-[calc(30px_+_var(--sa-r))] z-36 flex size-[62px] items-center justify-center rounded-full bg-(--bubble-bg) text-(--bubble-icon) max-sm:bottom-[calc(var(--tabbar-h)_+_var(--sa-b)_+_16px)] max-sm:right-[calc(16px_+_var(--sa-r))] sm:[body:has([data-pathway-card])_&]:left-[calc(33px_+_var(--sa-l))] sm:[body:has([data-pathway-card])_&]:right-auto max-sm:[body:has([data-under-bubble])_&]:hidden"
       style={{ boxShadow: 'var(--bubble-ring)' }}
     >
       {/* The old build's face for the RAG assistant, on a white disc in both themes so it keeps its own colours. */}

@@ -19,6 +19,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ROUTED_SCREENS, isBare, screen, type ScreenSpec } from '@/atlas/registry'
 import { useSession } from '@/store/session'
 
+import { CreditsPage } from './app/CreditsPage'
 import { AppShell } from './app/AppShell'
 import { PatientDemoPage } from './telehealth/PatientDemoPage'
 import { landingFor, mayOpen } from './app/landing'
@@ -43,6 +44,7 @@ import { ErrorFrame } from './ui/states'
 import { labOrdersOn } from '../../shri-health/labOrders'
 import { referralsApiOn } from '../../shri-health/referrals'
 import { refillRequestsOn } from '../../shri-health/refills'
+import { staffMessagesOn } from '../../shri-health/staffMessages'
 
 /** Development only: the Copilot preview (dev/CopilotPreview.tsx), with VITE_COPILOT_PREVIEW=on; a production build drops it. */
 const CopilotPreview = import.meta.env.DEV && import.meta.env.VITE_COPILOT_PREVIEW === 'on' ? lazy(() => import('./dev/CopilotPreview')) : null
@@ -72,8 +74,9 @@ function routedWithApi(id: string): boolean {
   if (WITH_SERVICE.has(id)) return true
   return !NO_SERVICE.has(id) && !NO_SERVICE_PREFIXES.some((p) => id.startsWith(p))
 }
-/** Refill requests (S-06-21): only with the API and VITE_FEATURE_REFILL_REQUESTS=on; never sample data. */
-const FLAGGED_OFF = new Set(REAL_API && refillRequestsOn() ? [] : ['S-06-21'])
+/** Refill requests (S-06-21) and Messages (S-06-23): only with the API and their flags on
+ *  (VITE_FEATURE_REFILL_REQUESTS, VITE_FEATURE_STAFF_MESSAGES); never sample data. */
+const FLAGGED_OFF = new Set([...(REAL_API && refillRequestsOn() ? [] : ['S-06-21']), ...(REAL_API && staffMessagesOn() ? [] : ['S-06-23'])])
 const ROUTED = (REAL_API ? ROUTED_SCREENS.filter((s) => routedWithApi(s.id)) : ROUTED_SCREENS).filter((s) => !FLAGGED_OFF.has(s.id))
 /** The command wall draws no shell (`isBare`). Sign-in is bare too, and the one public route. */
 const BARE = ROUTED.filter((s) => isBare(s) && s.permission !== 'public')
@@ -185,6 +188,7 @@ export default function ShriApp() {
                 {/* SHRI_HEALTH: orders and referrals come after the demo (Thulasi): with the API their
                     menu items and old addresses open "Work in progress", never Not found or sample data. */}
                 {REAL_API ? WORK_IN_PROGRESS_ROUTES.filter(([path]) => !(LAB_ORDER_SCREENS.length > 0 && path.startsWith('/encounter/')) && !(REFERRAL_SCREENS.length > 0 && path.startsWith('/referrals'))).map(([path, feature]) => <Route key={path} path={path} element={<WorkInProgressPage feature={feature} />} />) : null}
+                <Route path="/credits" element={<CreditsPage />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Route>

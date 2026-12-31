@@ -26,13 +26,16 @@ import { PaymentDetailPage } from './pages/PaymentDetailPage'
 import { PaymentReceiptPage } from './pages/PaymentReceiptPage'
 import { BillPrintHost } from './components/payment/BillPrintHost'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { CreditsPage } from './pages/CreditsPage'
 import { todayKey } from './domain/time'
 import { useStoreValue } from './hooks/useStore'
 import { getAdmissionById } from './domain/admissionSelectors'
 // TEMPORARY — no source screen (frontend/docs/SCREEN_PORT.md): demo steps 3 and 6.
 import { PatientInsurancePage, TemporaryInsuranceRedirect } from '../shri-health/TemporaryRoutes'
+import { homeFor } from '../shri-health/admin/access'
 import { AdminArea } from '../shri-health/admin/AdminArea'
 import { REAL_API } from '../shri-health/client'
+import { useSession } from '../../src/api/session'
 import { indiaServicesOn, inpatientsOn } from '../shri-health/indiaFeatures'
 
 /**
@@ -92,6 +95,15 @@ function AdmissionRedirect() {
 // No auth route — no authentication or backend infrastructure is built here
 // (none exists to integrate with). The app opens straight into the shared
 // Care Entry workspace.
+/** "/": the front-desk home, or the administration screens for an administrator when the app first opens
+ *  (only with the API, where those screens exist). React Router numbers its history entries; 0 is the first. */
+function HomeRoute() {
+  const { state } = useSession()
+  const firstPage = ((window.history.state as { idx?: number } | null)?.idx ?? 0) === 0
+  const to = REAL_API && state.status === 'signed-in' ? homeFor(state.session.user.roles, firstPage) : null
+  return to ? <Navigate to={to} replace /> : <FrontOfficeHomePage />
+}
+
 function App() {
   return (
     <ThemeProvider>
@@ -100,7 +112,7 @@ function App() {
         <BillPrintHost />
         <Routes>
           <Route element={<AppLayout />}>
-            <Route path="/" element={<FrontOfficeHomePage />} />
+            <Route path="/" element={<HomeRoute />} />
             {/* Insurance (demo step 3, M9): from the patient profile; the old address redirects. */}
             <Route path="/temporary/insurance/:patientId" element={<TemporaryInsuranceRedirect />} />
 
@@ -151,6 +163,8 @@ function App() {
             {/* SHRI_HEALTH: the administrator's area (read only; each screen checks its permission). */}
             {REAL_API ? <Route path="/admin/*" element={<AdminArea />} /> : null}
             <Route path="/activity-analytics" element={<ActivityAnalyticsPage />} />
+            {/* Credits (required notices), from the profile menu: behind VITE_FEATURE_CREDITS, off (Vimal's list, 30 Dec). */}
+            <Route path="/credits" element={<CreditsPage />} />
             <Route path="/reports" element={<Navigate to="/activity-analytics" replace />} />
             <Route path="/billing/bills" element={<Navigate to="/billing?filter=all" replace />} />
 

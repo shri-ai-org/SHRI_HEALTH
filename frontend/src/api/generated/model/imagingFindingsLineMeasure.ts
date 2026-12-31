@@ -26,4 +26,5 @@ export const ImagingFindingsLineMeasure = {
   'core-volume': 'core-volume',
   'at-risk-volume': 'at-risk-volume',
   'lesion-volume': 'lesion-volume',
+  'nodule-volume': 'nodule-volume',
 } as const;

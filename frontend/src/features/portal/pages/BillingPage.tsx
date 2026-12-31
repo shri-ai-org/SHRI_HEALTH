@@ -229,7 +229,7 @@ function PaymentDialog({ bill, onPaid, onClose }: { bill: Bill; onPaid: () => vo
           <p className="flex items-center gap-2 text-sm font-semibold text-ink">
             <Lock aria-hidden="true" size={15} /> Card details
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Card number, CVV and expiry date go straight to our payment processor. Shri Health never sees your card number.</p>
+          <p className="mt-1 text-xs text-ink-muted">Card number, CVV and expiry date go straight to our payment processor. Shri-AI Health never sees your card number.</p>
           {token ? (
             <p className="mt-3 flex items-center gap-2 text-sm font-medium text-success-fg">
               <CheckCircle2 aria-hidden="true" size={16} /> Test card ready

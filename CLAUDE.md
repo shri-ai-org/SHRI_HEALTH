@@ -1,4 +1,4 @@
-# Shri Health — rules for every Claude Code session
+# Shri-AI Health — rules for every Claude Code session
 
 @docs/context/DECISIONS.md
 

@@ -22,28 +22,24 @@ import { maybeEncounter } from '@/data/clinical'
 import { NOW, formatElapsed, formatTime } from '../../../shri-health/format'
 import { primeSummaries, summaryPatient as patient } from '../../../shri-health/kit'
 import { isFollowUp } from '@/data/myday'
-import { useUI } from '@/store/ui'
 
 import { cn } from '../lib/cn'
 import { nextToCall, opdCounts, useOpdLive, type OpdRow } from '../../../shri-health/opd'
 import { consultPath, recordPath } from '../../../shri-health/record'
-import { mayCall, useOpd, visitStep } from '../../../shri-health/opd'
+import { mayCall, visitStep } from '../../../shri-health/opd'
 import { Board, type BoardColumn } from '../ui/Board'
 import { Card, Icon, Pill, PillTag } from '../ui/primitives'
 import { Segmented } from '../ui/Segmented'
 import { Worklist, type WorklistColumn } from '../ui/Worklist'
 
 import { MyPatientsFrame } from './MyPatientsFrame'
+import { useSeePatient } from './useSeePatient'
 
 // SHRI_HEALTH (gap 77, Vimal on #274): with the API the queue reads the visit's step. Checked in is
-// "Waiting", roomed is "Roomed · {room}" timed in the room, with the provider is "With doctor",
+// "Waiting", still so once roomed (the room under it, Vimal, 30 Dec), with the provider is "With doctor",
 // checked out leaves the queue, and a visit not yet checked in is "Booked".
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 const since = (r: OpdRow) => formatElapsed((NOW.getTime() - (visitStep(r)?.since?.getTime() ?? NOW.getTime())) / 60000)
-const roomedLabel = (r: OpdRow) => {
-  const step = visitStep(r)
-  return step?.roomName ? `Roomed · ${step.roomName}` : 'Roomed'
-}
 const IN_ROOM = REAL_API ? 'With doctor' : 'In room'
 const NOT_ARRIVED = REAL_API ? 'Booked' : 'Not arrived'
 const waited = (r: OpdRow) => formatElapsed((NOW.getTime() - (r.clinic?.arrivedAt?.getTime() ?? NOW.getTime())) / 60000)
@@ -52,8 +48,7 @@ const key = (r: OpdRow) => r.clinic?.token ?? r.tele?.id ?? r.patientId
 export function OpdQueuePage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const toast = useUI((s) => s.toast)
-  const start = useOpd((s) => s.start)
+  const { see, starting } = useSeePatient()
   const all = useOpdLive().filter((r) => !(REAL_API && r.live === 'Seen'))
   // B1: the rows' names, ages and sexes from one summary read (as the home, #365), never each
   // row's chart: a restricted chart's read is a 403 that would hide the whole page.
@@ -64,17 +59,8 @@ export function OpdQueuePage() {
   // Real rows say their own visit kind; `isFollowUp` reads the sample charts, which don't hold them.
   const rows = followUpOnly ? all.filter((r) => (REAL_API ? r.kind?.label === 'Follow-up' : isFollowUp(r.patientId))) : all
   const counts = opdCounts(rows)
-  const roomedCount = rows.filter((r) => r.live === 'Waiting' && visitStep(r)?.roomed).length
   const next = nextToCall(rows)
 
-  /** Calling in starts the consultation: In room on every card until the note is signed. */
-  function call(r: OpdRow) {
-    start(r.patientId)
-    const p = patient(r.patientId)
-    toast({ tone: 'info', title: `Calling ${key(r)}`, detail: `${p.name} · the note opens with the scribe ready.` })
-    const to = consultPath(p)
-    if (to) navigate(to)
-  }
   /** A teleconsult is joined from its session; joining is what puts them in the room. */
   const connect = (r: OpdRow) => r.tele && navigate(`/tele/session/${maybeEncounter(r.tele.id) ? r.tele.id : r.patientId}`)
   const resume = (r: OpdRow) => {
@@ -104,24 +90,18 @@ export function OpdQueuePage() {
           </PillTag>
         )
       case 'Waiting':
-        if (REAL_API && visitStep(r)?.roomed)
-          return (
-            <>
-              <PillTag tone="warn" size="sm" icon={DoorOpen}>
-                Roomed, {since(r)} in room
-              </PillTag>
-              {/* Bug 7: the room is a muted line that truncates, with the full name as its title. */}
-              {visitStep(r)?.roomName && (
-                <span className="block max-w-full truncate text-[12px]/[16px] text-sh-text-3" title={visitStep(r)?.roomName}>
-                  {visitStep(r)?.roomName}
-                </span>
-              )}
-            </>
-          )
         return (
-          <PillTag tone="warn" size="sm" icon={Clock}>
-            Waiting {waited(r)}
-          </PillTag>
+          <>
+            <PillTag tone="warn" size="sm" icon={Clock}>
+              Waiting {waited(r)}
+            </PillTag>
+            {/* Bug 7: the room is a muted line that truncates, with the full name as its title. */}
+            {REAL_API && visitStep(r)?.roomName && (
+              <span className="block max-w-full truncate text-[12px]/[16px] text-sh-text-3" title={visitStep(r)?.roomName}>
+                {visitStep(r)?.roomName}
+              </span>
+            )}
+          </>
         )
       case 'Teleconsult':
         return r.tele?.videoReady ? (
@@ -148,8 +128,8 @@ export function OpdQueuePage() {
       return (
         <span className="flex gap-[8px]">
           {mayCall() && (
-            <Pill variant="primary" size="lg" icon={ArrowRight} onClick={() => call(r)} aria-label={`Call ${key(r)}, ${p.name}`}>
-              Call
+            <Pill variant="primary" size="lg" icon={ArrowRight} disabled={starting !== null} onClick={() => void see(r.patientId)} aria-label={`See patient ${p.name}`}>
+              See patient
             </Pill>
           )}
         </span>
@@ -201,7 +181,7 @@ export function OpdQueuePage() {
   const longest = Math.max(0, ...waiting.map((r) => (NOW.getTime() - (r.clinic?.arrivedAt?.getTime() ?? NOW.getTime())) / 60000))
   const cols: BoardColumn<OpdRow>[] = [
     { key: 'notarrived', label: NOT_ARRIVED, tone: 'neu', rows: rows.filter((r) => r.live === 'Not arrived') },
-    { key: 'waiting', label: REAL_API ? 'Waiting or roomed' : 'Waiting', tone: 'warn', capacity: waiting.length > 0 ? `longest ${formatElapsed(longest)}` : undefined, rows: waiting },
+    { key: 'waiting', label: 'Waiting', tone: 'warn', capacity: waiting.length > 0 ? `longest ${formatElapsed(longest)}` : undefined, rows: waiting },
     { key: 'video', label: 'Video visit', tone: 'pend', rows: rows.filter((r) => r.live === 'Teleconsult') },
     { key: 'inroom', label: IN_ROOM, tone: 'norm', rows: rows.filter((r) => r.live === 'In room') },
     ...(REAL_API ? [] : [{ key: 'seen', label: 'Seen', tone: 'neu' as const, rows: rows.filter((r) => r.live === 'Seen') }]),
@@ -214,14 +194,14 @@ export function OpdQueuePage() {
       // "running 6 min behind" is the sample's fixed text: left out with the API, which has no such figure.
       sub={
         REAL_API
-          ? `${counts.booked} in the clinic today · ${counts.waiting - roomedCount} waiting · ${roomedCount} roomed · ${counts.inRoom} with doctor`
+          ? `${counts.booked} in the clinic today · ${counts.waiting} waiting · ${counts.inRoom} with doctor`
           : `${counts.booked} booked · ${counts.seen} seen · ${counts.waiting} waiting · running 6 min behind`
       }
       actions={
         next &&
         mayCall() && (
-          <Pill variant="primary" size="xl" icon={ArrowRight} onClick={() => call(next)}>
-            Call {key(next)}
+          <Pill variant="primary" size="xl" icon={ArrowRight} disabled={starting !== null} onClick={() => void see(next.patientId)}>
+            See {patient(next.patientId).name}
           </Pill>
         )
       }
@@ -232,7 +212,7 @@ export function OpdQueuePage() {
             rows={rows}
             columns={columns}
             rowKey={key}
-            // A row opens the record; Call, Connect and Continue are the consultation's own steps.
+            // A row opens the record; See patient, Connect and Continue are the consultation's own steps.
             onOpen={(r) => navigate(recordPath(patient(r.patientId), 'record'))}
             rowAction={action}
             caption="Today's outpatient session"
@@ -293,17 +273,16 @@ export function OpdQueuePage() {
                     </div>
                     {r.live === 'Seen' && <Icon icon={Check} size={15} className="shrink-0 text-sh-norm-fg" />}
                   </div>
-                  {r.live === 'Waiting' && REAL_API && visitStep(r)?.roomed ? (
+                  {r.live === 'Waiting' && r.clinic?.arrivedAt && (
                     <p className="mt-[8px] text-[13px] tabular-nums text-sh-text-2">
-                      {roomedLabel(r)}, {since(r)} in room
+                      waiting {waited(r)}
+                      {REAL_API && visitStep(r)?.roomName ? ` · ${visitStep(r)?.roomName}` : ''}
                     </p>
-                  ) : (
-                    r.live === 'Waiting' && r.clinic?.arrivedAt && <p className="mt-[8px] text-[13px] tabular-nums text-sh-text-2">waiting {waited(r)}</p>
                   )}
                   {r.live === 'In room' && REAL_API && visitStep(r)?.since && <p className="mt-[8px] text-[13px] tabular-nums text-sh-text-2">with doctor {since(r)}</p>}
                   {r.live === 'Waiting' && mayCall() && (
-                    <Pill variant="primary" size="lg" icon={ArrowRight} className="mt-[10px] w-full" onClick={() => call(r)}>
-                      Call this patient
+                    <Pill variant="primary" size="lg" icon={ArrowRight} className="mt-[10px] w-full" disabled={starting !== null} onClick={() => void see(r.patientId)} aria-label={`See patient ${p.name}`}>
+                      See patient
                     </Pill>
                   )}
                   {r.live === 'Teleconsult' && (
