@@ -81,3 +81,14 @@ describe('a scan that takes long', () => {
     expect(signals[1]!.aborted).toBe(true)
   })
 })
+
+describe('views of different sizes in one series', () => {
+  it("draws each at its own size, never the first one's", async () => {
+    const image = { seriesUid: '1', rows: 40, columns: 30, spacing: [1, 1], bits: 16, signed: false, slope: 1, intercept: 0, axial: false }
+    const slices = [{ sop: 'a', frame: 1, z: 1 }, { sop: 'b', frame: 1, z: 2, shape: { rows: 44, columns: 24, spacing: [1, 1] } }]
+    loadScanImages.mockResolvedValue({ image: { ...image, slices }, choices: [{ uid: '1', name: 'Views', count: 2 }] })
+    show()
+    const canvas = (await screen.findByRole('img', { name: 'Slice 2 of 2' })) as HTMLCanvasElement
+    expect([canvas.width, canvas.height, canvas.style.aspectRatio]).toEqual([24, 44, '24 / 44'])
+  })
+})
