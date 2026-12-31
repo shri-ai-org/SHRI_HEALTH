@@ -94,7 +94,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, null, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -144,13 +144,24 @@ class CaseStore(Protocol):
 
 @dataclass(frozen=True)
 class Precomputed:
-    """A result computed ahead of time (D133 rule 5), as Vimal's runner reported it."""
+    """A result computed ahead of time (D133 rule 5), as Vimal's runner reported it: a bleed's
+    volume, or a chest CT's nodule count and its largest nodules (D144: diameter in mm and volume
+    in mL each, largest first, at most 20; none outlined is a count of 0 and no nodules)."""
     kind: str
     model_name: str
     model_version: str
     model_license: str
     runtime_seconds: int
-    bleed_volume_ml: Decimal
+    bleed_volume_ml: Decimal | None
+    nodule_count: int | None = None
+    nodules: tuple[tuple[Decimal, Decimal], ...] = ()
+
+    def nodule_list(self) -> list[dict[str, Any]] | None:
+        """The stored ``nodules`` (0060's shape): numbered by place, None unless ``lung``."""
+        if self.nodule_count is None:
+            return None
+        return [{"number": i, "diameterMm": float(d), "volumeMl": float(v)}
+                for i, (d, v) in enumerate(self.nodules, start=1)]
 
 
 @dataclass(frozen=True)
@@ -198,7 +209,11 @@ CASES = {
     "gerald-mr-1": Case(11, 20, stroke.MR_BRAIN, dt.date(2019, 3, 14), "MRI brain", ()),
     "leonard-mr-1": Case(12, 21, stroke.MR_BRAIN, dt.date(2023, 5, 15), "MRI brain", ()),
     "linda-mr-1": Case(13, 3, "30679-5", dt.date(2026, 3, 10), "MRI lumbar spine", ()),
-    "maria-ct-1": Case(14, 7, "79086-5", dt.date(2026, 9, 22), "CT chest low dose", ()),
+    # LIDC-IDRI-0306; Vimal's run of 31 Dec (#85 8239919224): a finished run that outlined no
+    # nodule, so the count is 0, the list empty and there is no outline (D144).
+    "maria-ct-1": Case(14, 7, "79086-5", dt.date(2026, 9, 22), "CT chest low dose",
+                       (Precomputed("lung", "TotalSegmentator lung_nodules", "2.18.0",
+                                    "Apache-2.0", 941, None, nodule_count=0),)),
     # The breast cancer patients' outside mammograms (#870 section 5), no AI result.
     "mammo-00039": _mammogram(15, 33, dt.date(2025, 2, 4), "right"),    # Nadia Rosenthal
     "mammo-00051": _mammogram(16, 34, dt.date(2023, 8, 8), "left"),     # Carol Hendricks
@@ -395,11 +410,12 @@ _ANALYSIS = text("""
 INSERT INTO admin.imaging_analysis (id, tenant_id, imaging_study_id, patient_id, kind, status,
     precomputed, requested_by_user_id, operation_id, completed_at, model_name, model_version,
     model_license, runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml,
-    overlay_series_uid, created_by_user_id, updated_by_user_id)
+    lesion_volume_ml, nodule_count, nodules, overlay_series_uid, created_by_user_id,
+    updated_by_user_id)
 SELECT :id, p.tenant_id, p.imaging_study_id, p.patient_id, p.kind, 'succeeded', true, :user,
        :operation, now(), p.model_name, p.model_version, p.model_license, p.runtime_seconds,
-       p.bleed_volume_ml, p.core_volume_ml, p.at_risk_volume_ml, p.overlay_series_uid, :user,
-       :user
+       p.bleed_volume_ml, p.core_volume_ml, p.at_risk_volume_ml, p.lesion_volume_ml,
+       p.nodule_count, p.nodules, p.overlay_series_uid, :user, :user
 FROM admin.imaging_analysis_precomputed p WHERE p.id = :precomputed
 """)
 
@@ -468,7 +484,9 @@ async def _load_case(db: AsyncSession, store: CaseStore, files: SeedFiles,
             imaging_study_id=study_id, patient_id=patient, kind=p.kind,
             model_name=p.model_name, model_version=p.model_version,
             model_license=p.model_license, runtime_seconds=p.runtime_seconds,
-            bleed_volume_ml=p.bleed_volume_ml,
+            bleed_volume_ml=p.bleed_volume_ml, nodule_count=p.nodule_count,
+            # SQL NULL for a bleed: the JSONB column would store None as JSON null.
+            nodules=null() if p.nodule_count is None else p.nodule_list(),
             overlay_series_uid=(mapping[seeded.overlay.header.series_instance_uid]
                                 if seeded.overlay and seeded.overlay.header.series_instance_uid
                                 else None),
