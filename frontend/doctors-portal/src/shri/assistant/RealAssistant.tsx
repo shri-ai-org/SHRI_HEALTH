@@ -3,7 +3,7 @@
  * createChartQuestion, getChartAnswer). It asks about the patient in view: on a visit's pages the
  * visit is named too (consultation, prescribing), on the record the chart. Every statement links to
  * the record it comes from; when the chart doesn't hold the answer it says "Not in the chart" and
- * nothing else. Answers are AI-generated and labelled so; they never change the chart. With the AI
+ * nothing else. Answers are marked with the research-use notice; they never change the chart. With the AI
  * off, unavailable or over budget the assistant stays open and says "AI is unavailable right now"
  * on that question; nothing else on the screen changes. A render failure inside the assistant is
  * caught here and said the same way, so the drawer never closes or takes the page down.

@@ -189,7 +189,7 @@ export function NurseInstructionsCard({
             value={text}
             onChange={setText}
             maxLength={MAX_INSTRUCTION}
-            placeholder="For example: neuro checks every 15 minutes for 1 hour"
+            placeholder="e.g. neuro checks every 15 minutes for 1 hour"
           />
           {touched && textError && <p className="text-[12px] text-sh-crit-fg">{textError}</p>}
           <div className="flex flex-wrap items-center gap-[8px]">

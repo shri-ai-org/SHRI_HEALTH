@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, onUnauthenticated, resetFirstCallForTests } from '../../src/api/client'
 import type { ImagingAnalysis } from '../../src/api/generated/model'
-import { framePixels, imageRefusal, largestOutlineSlice, loadFrame, paint, readSeries, scanAiOn, shownAnalysis, type ScanStudy, type Series } from './scanAi'
+import { forSlice, framePixels, imageRefusal, largestOutlineSlice, loadFrame, paint, readSeries, scanAiOn, shownAnalysis, type ScanStudy, type Series } from './scanAi'
 
 const tag = (...Value: unknown[]) => ({ Value })
 const instance = (sop: string, z: number) => ({
@@ -67,7 +67,25 @@ describe('the scan AI page', () => {
     const load = async (_: Series, s: { sop: string }) => masks[s.sop]!
     expect(await largestOutlineSlice(image, outline, load)).toBe(3) // head first: z 5,4,3,2,1
     expect(await largestOutlineSlice(image, undefined, load)).toBe(2)
-    expect(await largestOutlineSlice(image, outline, () => Promise.reject(new Error('no')))).toBe(2)
+    expect(await largestOutlineSlice(image, outline, () => Promise.reject(new Error('no')))).toBe(3) // the outline's own middle
+  })
+})
+
+describe('the slice a scan with an outline opens on', () => {
+  const frames = (n: number) => Array.from({ length: n }, (_, i) => ({ sop: String(i), frame: 1, z: n - i }))
+  const series = (n: number) => ({ slices: frames(n) }) as unknown as Series
+  /** An outline of `n` slices, largest at `peak`. */
+  const mask = (peak: number) => vi.fn((_: Series, s: { sop: string }) => Promise.resolve(new Uint8Array(200).fill(1, 0, Math.max(1, 150 - 2 * Math.abs(Number(s.sop) - peak)))))
+
+  it.each([[80, 57], [80, 3], [80, 79], [166, 90], [9, 4], [1, 0]])('of %i outline images, finds the largest near %i without reading them all', async (n, peak) => {
+    const load = mask(peak)
+    const found = await largestOutlineSlice(series(n), series(n), load)
+    expect(Math.abs(found - peak)).toBeLessThanOrEqual(3)
+    expect(load.mock.calls.length).toBeLessThanOrEqual(16)
+  })
+
+  it('does not wait for images that never come', async () => {
+    expect(await largestOutlineSlice(series(80), series(80), () => new Promise(() => {}), 5)).toBe(40)
   })
 })
 
@@ -91,6 +109,19 @@ describe('one image of a scan', () => {
     const head = new TextEncoder().encode('--b\r\nContent-Type: application/octet-stream\r\n\r\n')
     answer(new Response(Uint8Array.of(...head, 1, 2, 3, 4, 5, 6, 7, 8), { headers: { 'Content-Type': 'multipart/related; boundary=b' } }))
     expect([...(await read())]).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+  })
+
+  // Carol Hendricks's mammogram (31 Dec): two views of different widths in one series.
+  it.each([['narrower', 1], ['wider', 3]])('reads a view %s than the first at its own size', async (_, columns) => {
+    const view = { ...instance('1.2.1.2', 1), '00280011': tag(columns), '00280030': tag(0.1, 0.2), '00200013': tag(2) }
+    const two = readSeries('1.2.1', [{ ...instance('1.2.1.1', 1), '00200013': tag(1) }, view])
+    expect(two.slices.map((s) => s.shape)).toEqual([undefined, { rows: 2, columns, spacing: [0.1, 0.2] }])
+    expect(forSlice(two, two.slices[0]!)).toMatchObject({ columns: 2, spacing: [0.5, 0.5] })
+    expect(forSlice(two, two.slices[1]!)).toMatchObject({ rows: 2, columns, spacing: [0.1, 0.2] })
+    const head = new TextEncoder().encode('--b\r\nContent-Type: application/octet-stream\r\n\r\n')
+    const bytes = Array.from({ length: 2 * columns * 2 }, (_x, i) => i + 1)
+    answer(new Response(Uint8Array.of(...head, ...bytes), { headers: { 'Content-Type': 'multipart/related; boundary=b' } }))
+    expect([...(await loadFrame(study, two, two.slices[1]!))]).toEqual(bytes)
   })
 
   it('tells the session layer when the session has ended (401)', async () => {

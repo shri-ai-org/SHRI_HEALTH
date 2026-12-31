@@ -1,7 +1,7 @@
 /**
  * SHRI_HEALTH: AI-04's ICD-10-CM suggestions under the Assessment, on the API (D70, D119; #396,
  * #404). Asked for on demand. Each chip shows the code, its name, why (the rationale), the
- * confidence band and links to the records it rests on, labelled AI-generated. Nothing is applied
+ * confidence band and links to the records it rests on, with the research-use notice. Nothing is applied
  * by itself and nothing is accepted by default: the clinician accepts a code (it becomes a visit
  * diagnosis) or rejects it with a reason (the chip goes; its decision is kept on the server).
  */
@@ -30,10 +30,10 @@ import {
   type CodeChoice,
 } from '../logic/aiNoteBlocks'
 import { useAiActive } from '../state/ai'
+import { AiNotice } from '../ui/AiNotice'
 import { RejectDialog } from '../ui/ai'
 import { ConfidenceMark, Pill } from '../ui/primitives'
 
-import { AiTag } from './AiVisitSummary'
 
 type Phase = { kind: 'idle' } | { kind: 'preparing' } | AiRead<CodingSuggestion>
 
@@ -104,7 +104,7 @@ export function AiCodeChips({ encounterId, patientId, locked }: { encounterId: s
     <div className="mt-[16px] flex flex-col gap-[10px] border-t border-sh-line pt-[14px]">
       <div className="flex flex-wrap items-center justify-between gap-[8px]">
         <h3 className="text-[13px] font-medium text-sh-text-2">Suggested ICD-10-CM codes</h3>
-        {phase.kind === 'ready' && <AiTag model={phase.value.generatedBy.modelName} />}
+        {phase.kind === 'ready' && <AiNotice />}
       </div>
       {phase.kind === 'idle' && (
         <div className="flex flex-col items-start gap-[8px]">

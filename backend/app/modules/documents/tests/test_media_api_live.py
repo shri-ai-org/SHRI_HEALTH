@@ -311,6 +311,42 @@ def test_a_labelled_document_is_listed_only_for_whom_core_opens_it(
     assert listed() == {plain, hiv}
 
 
+def test_a_grant_marks_the_list_etreat_only_when_a_labelled_document_is_shown(
+        client: Callable[[str], TestClient], admin: Engine, clinics: dict[UUID, UUID],
+        users: dict[str, CurrentUser], patient: UUID) -> None:
+    """Core is asked only about the labels the chart's documents carry (as the timeline does):
+    with a grant and no labelled document, the list's audit row is an ordinary read; once an
+    HIV document is filed and shown through the grant, it is ETREAT. A label on another visit's
+    document doesn't count for a list of one visit."""
+    fd = client("fd")
+    plain = _filed(fd, patient)
+    with admin.begin() as c:
+        c.execute(text(
+            "INSERT INTO audit.break_glass_access (id, tenant_id, patient_id, user_id, "
+            "reason_code, granted_at, expires_at) VALUES (:i, :t, :p, :u, 'emergency-care', "
+            "now(), now() + interval '4 hours')"),
+            {"i": uuid.uuid4(), "t": clinics[CLINIC_A], "p": patient, "u": users["fd"].id})
+
+    def listed(**query: str) -> tuple[set[str], str | None]:
+        got = client("fd").get(f"{API}/patients/{patient}/documents", params=query)
+        assert got.status_code == 200, got.text
+        with admin.connect() as c:
+            purpose = c.execute(text(
+                "SELECT purpose_of_use FROM audit.audit_event WHERE tenant_id = :t "
+                "AND category = 'phi-read' AND patient_id = :p ORDER BY id DESC LIMIT 1"),
+                {"t": clinics[CLINIC_A], "p": patient}).scalar_one()
+        return {d["id"] for d in got.json()["items"]}, purpose
+
+    assert listed() == ({plain}, None)
+    hiv = _filed(fd, patient)
+    visit = uuid.uuid4()
+    with admin.begin() as c:
+        c.execute(text("UPDATE clinical.document_reference SET meta_security = ARRAY['HIV'] "
+                       "WHERE id = :d"), {"d": hiv})
+    assert listed() == ({plain, hiv}, "ETREAT")
+    assert listed(encounterId=str(visit)) == (set(), None)
+
+
 def test_the_sheet_prints_the_clinic_day_and_a_code_taken_meanwhile_is_drawn_again(
         client: Callable[[str], TestClient], admin: Engine, clinics: dict[UUID, UUID],
         chart: Callable[[UUID], Session], monkeypatch: pytest.MonkeyPatch) -> None:

@@ -18,10 +18,10 @@ import type { Id } from './id';
 import type { ImagingAnalysisKind } from './imagingAnalysisKind';
 
 /**
- * A stroke CT analysis request (D133).
+ * An imaging analysis request (D133, D137, D144).
  */
 export interface ImagingAnalysisCreate {
-  /** The study: a head CT for `bleed` and `perfusion`, a brain MRI for `ischemic` (D132). */
+  /** The study: a head CT for `bleed` and `perfusion`, a brain MRI for `ischemic`, a chest CT for `lung` (D132). */
   imagingStudyId: Id;
   kind: ImagingAnalysisKind;
 }

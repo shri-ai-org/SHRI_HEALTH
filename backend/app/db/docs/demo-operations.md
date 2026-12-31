@@ -43,7 +43,7 @@ The demo clinic is in San Jose (`America/Los_Angeles`). Its day starts at midnig
 Right after a reset, before any dry run or rehearsal (a dry run's new patient makes the patient-count line fail). On the server, as the master user, read-only, inside the API container. Follow the deploy kit for loading the settings file and exporting `SERVER_CHECK_DATABASE_URL`; the URL is never printed. Then:
 
 ```bash
-python -m app.db.tools.server_check --patients 531 --demo
+python -m app.db.tools.server_check --patients 535 --demo
 ```
 
 Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with what to do. Who fixes it:
@@ -55,7 +55,7 @@ Expected: every line `PASS`, ending `21 of 21 passed`. A `FAIL` line ends with w
 | row security on and forced on every clinic table | `0` | A table without forced RLS | Anand |
 | collation C.UTF-8 (D33) | `C.UTF-8` | The database was created wrongly | Thulasi (image), Anand |
 | no service role bypasses row security | `0` | A role was altered | Thulasi |
-| demo patients loaded | `531` (the 12 shown patients, the 500, demo data pack 2's 7, the 3 stroke patients and the 9 brain-bleed patients) | The seed didn't run, or a dry run added a patient | Reset |
+| demo patients loaded | `535` (the 12 shown patients, the 500, demo data pack 2's 7, the 3 stroke patients, the 9 brain-bleed patients and the 4 ischemic stroke and breast cancer patients) | The seed didn't run, or a dry run added a patient | Reset |
 | both AI features on in the demo clinic | `2` | Someone switched one off | Switch it on as demo.admin, or reset |
 | the demo clinic's time zone | `America/Los_Angeles` | `up` ran without a reset | Reset |
 | the demo clinic's main office's time zone | `America/Los_Angeles` | The same | Reset |
@@ -106,7 +106,7 @@ Seven more named, fictional patients of the demo doctor at the main office, for 
 | **Sandra Coleman**, 47 | Prediabetes (R73.03, not under E11); her D−5 note **unsigned** and her HbA1c 5.8% **to acknowledge** | Left out of every diabetes search |
 | **Tyler Simmons**, 34 | Type 1 diabetes (E10.65), insulin; HbA1c 9.2% in Aug 2025 | HbA1c over 9 in 2025, but not "type 2 diabetes and HbA1c over 9" |
 
-- **Robert Miller's metformin** (Vimal's yes, #85 7368264912) is a prescription written at his 15 Sep 2026 visit (90 days, no refills, the Demo Pharmacy; NewRx accepted; first filled 87 days before the demo day), not a reported entry: still one metformin on his list, so the duplicate warning and the alert-scenarios line are unchanged, and a renewal is due on the demo day.
+- **Robert Miller's metformin** (Vimal's yes, #85 7368264912) is a prescription written at his 15 Sep 2026 visit (90 days, no refills, Larkwood Pharmacy, the seeded pharmacy; NewRx accepted; first filled 87 days before the demo day), not a reported entry: still one metformin on his list, so the duplicate warning and the alert-scenarios line are unchanged, and a renewal is due on the demo day.
 - **Bookings:** past visits with demo.doctor on D−28, D−21, D−14 and D−5; revisits booked on D+7 (Raymond Russell), D+14 (Yolanda Ortiz), D+22 (Diane Wallace) and D+28 (Robert Miller, "Diabetes follow-up"). Nothing on the demo day, so today's visits and Lorraine Harrington's first place are unchanged.
 - **Results to review:** every seeded report is acknowledged ("reviewed") by demo.doctor one business day after it was issued, except Sandra Coleman's HbA1c.
 

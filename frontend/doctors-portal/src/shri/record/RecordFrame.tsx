@@ -57,7 +57,7 @@ export function RecordFrame({
             <Icon icon={UserX} size={20} />
           </span>
           <p className="pt-[10px] text-[14px]/[1.5] text-sh-text-2">
-            There is no patient with the id &ldquo;{id ?? ''}&rdquo; in this sample record. Search with / to find the patient you meant.
+            There is no patient with the id &ldquo;{id ?? ''}&rdquo;. Search with / to find the patient you meant.
           </p>
         </Card>
       </div>

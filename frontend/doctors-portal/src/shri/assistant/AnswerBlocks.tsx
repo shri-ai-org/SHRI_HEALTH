@@ -6,7 +6,7 @@
  * Criteria chips (the history search, #504) are not drawn here yet. Links carry opaque IDs only (D13).
  */
 
-import { ChevronRight, CircleHelp, Sparkles } from 'lucide-react'
+import { ChevronRight, CircleHelp } from 'lucide-react'
 import type { ReactNode, Ref } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -15,7 +15,8 @@ import { actionView, routeForAnswerLink, seriesFromLabTrend, shownBlocks, type A
 import { labOrdersOn } from '../../../shri-health/labOrders'
 import { cn } from '../lib/cn'
 import { TrendPanel } from '../record/LabTrendCard'
-import { Icon, PillTag } from '../ui/primitives'
+import { AiNotice } from '../ui/AiNotice'
+import { Icon } from '../ui/primitives'
 
 import { Action, Sources } from './CopilotAnswer'
 import { CriteriaChips, noMatchesText } from '../ui/CriteriaChips'
@@ -178,9 +179,7 @@ export function AnswerBlocks({ answer, prescriber, focusRef }: { answer: Assista
   }
   return (
     <div ref={focusRef} tabIndex={-1} className="flex min-w-0 flex-col gap-[10px] rounded-[18px] rounded-bl-[6px] bg-sh-inner px-[14px] py-[10px] outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-sh-accent">
-      <PillTag tone="neu" size="xs" icon={Sparkles} className="self-start font-medium">
-        AI-generated · {answer.generatedBy.modelName}
-      </PillTag>
+      <AiNotice />
       {blocks.length === 0 ? (
         <p className="flex items-start gap-[8px] text-[14px] text-sh-text">
           <Icon icon={CircleHelp} size={14} className="mt-[3px] shrink-0 text-sh-muted" />

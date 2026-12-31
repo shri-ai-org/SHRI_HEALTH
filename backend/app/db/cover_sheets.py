@@ -29,6 +29,9 @@ lookup. The code is a pointer to a patient: never put it in a URL or a log.
   ``current`` documents only, newest ``documentDate`` first, then the newest filed, then
   ``id``; ``hidden_labels`` leaves out a document carrying one (the caller's
   ``labelled_records`` answer). Chart access and audit are the caller's.
+- ``document_labels(db, patient_ids, ...) -> list[str]``: the labels those ``current``
+  documents carry (of the visit, when one is named), for ``labelled_records.hidden_labels``,
+  so core is asked only about labels the list could show.
 
 Days are the clinic's (D40): a document's date, the "not in the future" check and the list's
 date filters use ``clinic_zone(db)``, so a scan filed at 17:00 in San Jose is listed under
@@ -331,6 +334,19 @@ WHERE d.subject_patient_id = ANY(:patients) AND d.status = 'current'
   AND NOT (d.meta_security && CAST(:hidden AS varchar[]))
   AND (CAST(:encounter AS uuid) IS NULL OR d.context_encounter_id = CAST(:encounter AS uuid))
 """)
+
+
+_DOCUMENT_LABELS = text("""
+SELECT DISTINCT s.label FROM clinical.document_reference d, unnest(d.meta_security) AS s(label)
+WHERE d.subject_patient_id = ANY(:patients) AND d.status = 'current'
+  AND (CAST(:encounter AS uuid) IS NULL OR d.context_encounter_id = CAST(:encounter AS uuid))
+""")
+
+
+async def document_labels(db: AsyncSession, patient_ids: Sequence[uuid.UUID], *,
+                          encounter_id: uuid.UUID | None = None) -> list[str]:
+    return list((await db.execute(_DOCUMENT_LABELS, {
+        "patients": list(patient_ids), "encounter": encounter_id})).scalars().all())
 
 
 async def patient_documents(db: AsyncSession, patient_ids: Sequence[uuid.UUID], *,

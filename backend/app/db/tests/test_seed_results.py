@@ -608,8 +608,7 @@ def test_roberts_eight_hba1c_values_and_his_care_gaps_on_the_demo_day(
                                                        "7.2", "7.1")]
     assert {r.report for r in a1c} == {"Hemoglobin A1c"}           # one series on the screen
     poc = [(r.why == results.POC_REASON, r.by) for r in a1c]
-    practice, lab = "Riverbend Family Medicine (synthetic)", "Example Reference Laboratory " \
-                                                             "(synthetic)"
+    practice, lab = "Riverbend Family Medicine", "Ardmoor Reference Laboratory"
     assert poc == [(False, lab)] * 5 + [(True, practice), (False, lab), (True, practice)]
     if not installed:
         pytest.skip("admin.care_gaps() is not installed: it comes with #484 (migration 0034)")

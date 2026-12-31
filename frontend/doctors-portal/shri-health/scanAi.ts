@@ -39,6 +39,7 @@ export const KIND_TITLE: Record<ImagingAnalysisKind, string> = {
   bleed: 'CT brain bleed analysis',
   perfusion: 'CT brain perfusion analysis',
   ischemic: 'MRI stroke analysis',
+  lung: 'CT lung nodule analysis',
 }
 
 export function modalityName(modalities: readonly string[]): string {
@@ -50,6 +51,23 @@ export function modalityName(modalities: readonly string[]): string {
 /** The analysis the page shows: the newest finished one, otherwise the newest of any status. */
 export function shownAnalysis(analyses: readonly ImagingAnalysis[]): ImagingAnalysis | undefined {
   return analyses.find((a) => a.status === 'succeeded') ?? analyses[0]
+}
+
+/** Nothing outlined on a chest CT: never "no nodules found", which the model can't say (D144). */
+export const NOTHING_OUTLINED = 'The model outlined nothing. This does not mean there are no nodules.'
+
+/**
+ * A finished result's lines as every screen shows them: the server's fixed card as sent, then for a
+ * stroke scan that the large vessels were not assessed, and for a chest CT with more nodules than the
+ * card lists, how many there are. Undefined: the result has nothing that can be shown.
+ */
+export function resultLines(a: Pick<ImagingAnalysis, 'kind' | 'findings' | 'findingsCard'>): string[] | undefined {
+  const card = a.findingsCard
+  const count = a.findings?.noduleCount
+  if (!card) return a.kind === 'lung' && count === 0 ? [NOTHING_OUTLINED] : undefined
+  const lines = card.lines.map((l) => l.text)
+  if (a.kind === 'lung') return count !== undefined && count > lines.length ? [...lines, `${count} nodules outlined; the largest ${lines.length} are listed.`] : lines
+  return card.largeVesselOcclusion === 'not-assessed' ? [...lines, 'Large vessel occlusion: not assessed'] : lines
 }
 
 /** No AI here: the switch is off, the role may not read it, or the server has no model. */
@@ -122,11 +140,11 @@ export async function acknowledgeScanAnalysis(imagingAnalysisId: string): Promis
 }
 
 /**
- * "Run stroke CT analysis" (D133): queues one bleed analysis of a head CT. The server decides whether
- * it can run; its refusal is what the screen says. Nothing is ever made up here.
+ * "Run stroke CT analysis" (D133) queues one bleed analysis of a head CT; "Run lung nodule analysis"
+ * (D144) shows a chest CT's result, which is computed ahead of time. The server decides whether it can; its refusal is what the screen says. Nothing is ever made up here.
  */
-export async function runBleedAnalysis(imagingStudyId: string): Promise<void> {
-  const res = await createImagingAnalysis({ imagingStudyId, kind: 'bleed' }, { 'Idempotency-Key': newIdempotencyKey() })
+export async function runScanAnalysis(imagingStudyId: string, kind: ImagingAnalysisKind): Promise<void> {
+  const res = await createImagingAnalysis({ imagingStudyId, kind }, { 'Idempotency-Key': newIdempotencyKey() })
   if (res.status !== 202) throw new Error('The analysis could not be started')
 }
 
@@ -138,6 +156,8 @@ export interface Slice {
   frame: number
   /** Position along the body, in mm; the outline is matched to the scan by it. */
   z: number
+  /** Its own size, where it isn't the series' (the two views of a mammogram). */
+  shape?: Pick<Series, 'rows' | 'columns' | 'spacing'>
 }
 
 export interface Series {
@@ -155,6 +175,8 @@ export interface Series {
   rgb?: boolean
   /** The lowest value is white, not black (some X-rays). */
   inverted?: boolean
+  /** A CT whose values are Hounsfield units, as its own header says. */
+  hounsfield?: boolean
   /** Rows run left to right and columns front to back, so the patient's right is on the left. */
   axial: boolean
   slices: Slice[]
@@ -170,18 +192,29 @@ const num = (d: Dataset, tag: string, fallback: number) => {
 }
 const item = (d: Dataset | undefined, tag: string) => values(d, tag)[0] as Dataset | undefined
 
+const shapeOf = (d: Dataset): NonNullable<Slice['shape']> => {
+  const spacing = values(d, '00280030').map(Number)
+  return { rows: num(d, '00280010', 0), columns: num(d, '00280011', 0), spacing: spacing.length === 2 ? [spacing[0]!, spacing[1]!] : [1, 1] }
+}
+
+/** The series as this slice needs it read and drawn: with the slice's own size. */
+export const forSlice = (series: Series, slice: Slice): Series => (slice.shape ? { ...series, ...slice.shape } : series)
+
 /** The series as the viewer needs it, from its DICOMweb metadata, slices ordered by position. */
 export function readSeries(seriesUid: string, instances: Dataset[]): Series {
   const first = instances[0]
   if (!first) throw new Error('The series has no images')
   const slices: Slice[] = []
+  const shape = shapeOf(first)
   for (const d of instances) {
     const sop = text(d, '00080018')
+    const mine = shapeOf(d)
+    const own = mine.rows !== shape.rows || mine.columns !== shape.columns || mine.spacing.join() !== shape.spacing.join() ? { shape: mine } : {}
     const perFrame = values(d, '52009230') as Dataset[]
     if (perFrame.length > 0) {
-      perFrame.forEach((f, i) => slices.push({ sop, frame: i + 1, z: Number(values(item(f, '00209113'), '00200032')[2] ?? i) }))
+      perFrame.forEach((f, i) => slices.push({ sop, frame: i + 1, z: Number(values(item(f, '00209113'), '00200032')[2] ?? i), ...own }))
     } else {
-      slices.push({ sop, frame: 1, z: Number(values(d, '00200032')[2] ?? num(d, '00200013', slices.length)) })
+      slices.push({ sop, frame: 1, z: Number(values(d, '00200032')[2] ?? num(d, '00200013', slices.length)), ...own })
     }
   }
   const positions = slices.map((s) => s.z)
@@ -191,15 +224,12 @@ export function readSeries(seriesUid: string, instances: Dataset[]): Series {
     const taken = new Map(instances.map((d) => [text(d, '00080018'), num(d, '00200013', 0)]))
     slices.sort((a, b) => taken.get(a.sop)! - taken.get(b.sop)! || a.frame - b.frame)
   }
-  const spacing = values(first, '00280030').map(Number)
   const orientation = values(first, '00200037').map((v) => Math.round(Number(v)))
   const center = num(first, '00281050', NaN)
   const width = num(first, '00281051', NaN)
   return {
     seriesUid,
-    rows: num(first, '00280010', 0),
-    columns: num(first, '00280011', 0),
-    spacing: spacing.length === 2 ? [spacing[0]!, spacing[1]!] : [1, 1],
+    ...shape,
     bits: num(first, '00280100', 16) === 8 ? 8 : 16,
     signed: num(first, '00280103', 0) === 1,
     slope: num(first, '00281053', 1),
@@ -207,6 +237,7 @@ export function readSeries(seriesUid: string, instances: Dataset[]): Series {
     ...(Number.isFinite(center) && Number.isFinite(width) ? { window: { center, width } } : {}),
     ...(num(first, '00280002', 1) === 3 ? { rgb: true } : {}),
     ...(text(first, '00280004') === 'MONOCHROME1' ? { inverted: true } : {}),
+    ...(text(first, '00080060') === 'CT' && text(first, '00281054') === 'HU' ? { hounsfield: true } : {}),
     axial: orientation.join(',') === '1,0,0,0,1,0',
     slices,
   }
@@ -226,8 +257,8 @@ export interface SeriesChoice {
   count: number
 }
 
-async function metadata(studyId: string, studyUid: string, seriesUid: string): Promise<Series> {
-  const res = await retrieveDicomwebSeriesMetadata(studyId, studyUid, seriesUid)
+async function metadata(studyId: string, studyUid: string, seriesUid: string, signal?: AbortSignal): Promise<Series> {
+  const res = await retrieveDicomwebSeriesMetadata(studyId, studyUid, seriesUid, { signal })
   if (res.status !== 200) throw new Error('The scan could not be read')
   return readSeries(seriesUid, res.data as unknown as Dataset[])
 }
@@ -236,10 +267,10 @@ async function metadata(studyId: string, studyUid: string, seriesUid: string): P
  * One series of the scan (the one with most images unless another is picked) and, when asked for, the
  * outline's. The outline was drawn on the main series, so it is never put on another.
  */
-export async function loadScanImages(study: ScanStudy, overlaySeriesUid?: string, seriesUid?: string): Promise<ScanImages> {
+export async function loadScanImages(study: ScanStudy, overlaySeriesUid?: string, seriesUid?: string, signal?: AbortSignal): Promise<ScanImages> {
   // Opening the study first: the API records the viewing before any image is sent (D132).
-  await searchDicomwebStudies(study.id)
-  const res = await searchDicomwebSeries(study.id, study.studyInstanceUid)
+  await searchDicomwebStudies(study.id, { signal })
+  const res = await searchDicomwebSeries(study.id, study.studyInstanceUid, { signal })
   if (res.status !== 200) throw new Error('The scan could not be read')
   const choices = (res.data as unknown as Dataset[])
     .map((d) => ({ uid: text(d, '0020000E'), name: text(d, '0008103E'), count: num(d, '00201209', 0), modality: text(d, '00080060') }))
@@ -248,57 +279,95 @@ export async function loadScanImages(study: ScanStudy, overlaySeriesUid?: string
     .map(({ uid, name, count }, i) => ({ uid, name: name || `Series ${i + 1}`, count }))
   const series = choices.find((c) => c.uid === seriesUid) ?? choices[0]
   if (!series) throw new Error('The scan has no images')
-  const image = await metadata(study.id, study.studyInstanceUid, series.uid)
-  const outline = overlaySeriesUid && series === choices[0] ? await metadata(study.id, study.studyInstanceUid, overlaySeriesUid) : undefined
+  // Asked for together: over the internet each one after the other is another wait.
+  const [image, outline] = await Promise.all([
+    metadata(study.id, study.studyInstanceUid, series.uid, signal),
+    overlaySeriesUid && series === choices[0] ? metadata(study.id, study.studyInstanceUid, overlaySeriesUid, signal) : undefined,
+  ])
   return { image, choices, ...(outline ? { outline } : {}) }
 }
 
-/** The bytes of one frame, from the `multipart/related` answer. */
-export function framePixels(body: Uint8Array, length: number): Uint8Array {
-  for (let i = 0; i + 3 < body.length; i++) {
+/** The bytes of each frame, in order, from the `multipart/related` answer: every part has the same length. */
+export function framesPixels(body: Uint8Array, length: number, count: number): Uint8Array[] {
+  const out: Uint8Array[] = []
+  for (let i = 0; i + 3 < body.length && out.length < count; i++) {
     if (body[i] === 13 && body[i + 1] === 10 && body[i + 2] === 13 && body[i + 3] === 10) {
       if (body.length < i + 4 + length) break
-      return body.slice(i + 4, i + 4 + length)
+      out.push(body.slice(i + 4, i + 4 + length))
+      i += 3 + length
     }
   }
-  throw new Error('The image could not be read')
+  if (out.length < count) throw new Error('The image could not be read')
+  return out
 }
 
-export async function loadFrame(study: ScanStudy, series: Series, slice: Slice): Promise<Uint8Array> {
-  const res = await retrieveDicomwebFrames(study.id, study.studyInstanceUid, series.seriesUid, slice.sop, String(slice.frame), {
+export const framePixels = (body: Uint8Array, length: number): Uint8Array => framesPixels(body, length, 1)[0]!
+
+/** Several frames of one instance in one request (the API takes at most 100). */
+export async function loadFrames(study: ScanStudy, series: Series, slices: readonly Slice[], signal?: AbortSignal): Promise<Uint8Array[]> {
+  const [slice] = slices
+  if (!slice) return []
+  const res = await retrieveDicomwebFrames(study.id, study.studyInstanceUid, series.seriesUid, slice.sop, slices.map((s) => s.frame).join(','), {
     bytes: true,
+    signal,
     headers: { Accept: 'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.1' },
   })
   const body: unknown = res.data
   if (!(body instanceof ArrayBuffer)) throw new Error('The image could not be read')
-  return framePixels(new Uint8Array(body), series.rows * series.columns * (series.bits / 8) * (series.rgb ? 3 : 1))
+  const { rows, columns } = forSlice(series, slice)
+  return framesPixels(new Uint8Array(body), rows * columns * (series.bits / 8) * (series.rgb ? 3 : 1), slices.length)
 }
 
+export const loadFrame = async (study: ScanStudy, series: Series, slice: Slice, signal?: AbortSignal): Promise<Uint8Array> => (await loadFrames(study, series, [slice], signal))[0]!
+
+/** Outline images read at once while looking for its largest slice. */
+const LOOK = 8
+
 /**
- * The image slice to open on: where the outline covers most. The middle of the scan when there is no
- * outline, it marks nothing, or it can't be read.
+ * The image slice to open on: where the outline covers most. A look at a few images spread over the
+ * outline, then a few around the best of them: never all of it, which kept the doctor in front of an
+ * empty box for 20 seconds and more (Lorraine's scan, 30 Dec). When they can't be read, or not within
+ * `patience`, the outline's middle; the middle of the scan when there is no outline or it marks nothing.
  */
 export async function largestOutlineSlice(
   image: Series,
   outline: Series | undefined,
   load: (series: Series, slice: Slice) => Promise<Uint8Array>,
+  patience = 4000,
 ): Promise<number> {
   const middle = Math.floor(image.slices.length / 2)
-  if (!outline) return middle
-  const areas: number[] = []
-  try {
-    // A few at a time: an outline has a frame for every slice it touches.
-    for (let i = 0; i < outline.slices.length; i += 8) {
-      const frames = await Promise.all(outline.slices.slice(i, i + 8).map((s) => load(outline, s)))
-      areas.push(...frames.map((f) => f.reduce((n, v) => n + (v > 0 ? 1 : 0), 0)))
-    }
-  } catch {
-    return middle
+  if (!outline || outline.slices.length === 0) return middle
+  const areas = new Map<number, number>()
+  const look = (at: number[]) =>
+    Promise.all(
+      at.filter((i) => !areas.has(i)).map(async (i) => areas.set(i, (await load(outline, outline.slices[i]!)).reduce((n, v) => n + (v > 0 ? 1 : 0), 0))),
+    )
+  const best = () => [...areas].reduce((a, b) => (b[1] > a[1] || (b[1] === a[1] && b[0] < a[0]) ? b : a))[0]
+  const at = (i: number) => {
+    const found = image.slices.findIndex((s) => Math.abs(s.z - outline.slices[i]!.z) < 0.5)
+    return found < 0 ? middle : found
   }
-  const most = areas.reduce((best, area, i) => (area > areas[best]! ? i : best), 0)
-  if (!areas[most]) return middle
-  const found = image.slices.findIndex((s) => Math.abs(s.z - outline.slices[most]!.z) < 0.5)
-  return found < 0 ? middle : found
+  const search = async () => {
+    const last = outline.slices.length - 1
+    const step = Math.max(1, Math.ceil(last / (LOOK - 1)))
+    await look(Array.from({ length: LOOK }, (_, i) => Math.min(last, i * step)).filter((v, i, all) => all.indexOf(v) === i))
+    const around = best()
+    const by = Math.max(1, Math.ceil(step / (LOOK / 2 + 1)))
+    await look(Array.from({ length: LOOK + 1 }, (_, i) => around + (i - LOOK / 2) * by).filter((i) => i >= 0 && i <= last && Math.abs(i - around) < step))
+    const most = best()
+    return areas.get(most) ? at(most) : middle
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const enough = new Promise<number>((done) => {
+    timer = setTimeout(() => done(at(Math.floor(outline.slices.length / 2))), patience)
+  })
+  try {
+    return await Promise.race([search(), enough])
+  } catch {
+    return at(Math.floor(outline.slices.length / 2))
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export interface Window {

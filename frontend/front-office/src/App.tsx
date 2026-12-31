@@ -26,6 +26,7 @@ import { PaymentDetailPage } from './pages/PaymentDetailPage'
 import { PaymentReceiptPage } from './pages/PaymentReceiptPage'
 import { BillPrintHost } from './components/payment/BillPrintHost'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { CreditsPage } from './pages/CreditsPage'
 import { todayKey } from './domain/time'
 import { useStoreValue } from './hooks/useStore'
 import { getAdmissionById } from './domain/admissionSelectors'
@@ -162,6 +163,8 @@ function App() {
             {/* SHRI_HEALTH: the administrator's area (read only; each screen checks its permission). */}
             {REAL_API ? <Route path="/admin/*" element={<AdminArea />} /> : null}
             <Route path="/activity-analytics" element={<ActivityAnalyticsPage />} />
+            {/* Credits (required notices), from the profile menu: behind VITE_FEATURE_CREDITS, off (Vimal's list, 30 Dec). */}
+            <Route path="/credits" element={<CreditsPage />} />
             <Route path="/reports" element={<Navigate to="/activity-analytics" replace />} />
             <Route path="/billing/bills" element={<Navigate to="/billing?filter=all" replace />} />
 

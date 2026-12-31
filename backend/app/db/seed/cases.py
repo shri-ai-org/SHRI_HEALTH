@@ -23,12 +23,17 @@ outside brain MRI of 15 May 2023, the hospital's, the day after his stroke (``st
 report appended after the others so no report ID moved); ``linda-mr-1``, Linda Thompson's lumbar
 MRI of 10 March 2026, and ``maria-ct-1``, Maria Gonzalez's low-dose chest CT of 22 September 2026
 (``results.py``, whose pictures for those two reports are now skipped: ``Study.pictures``).
-**The three mammogram folders** (``mammo-00039``, ``mammo-00051``, ``mammo-01671``) are the
-breast cancer patients' (#870 section 5), whose charts come in a later release: until then they
-are ``PENDING_CASES``. The manifest may list them; each must still carry a valid credit, and is
-then skipped with one log line naming the folder: none of its files is read and nothing is
-written. When the breast patients land, their folders move from ``PENDING_CASES`` into
-``CASES``. A case in ``CASES`` that the manifest doesn't list is simply not loaded.
+**The three mammograms** (Vimal's chart spec, PR #870, PATIENTS.md section 5), folders
+``mammo-00039``, ``mammo-00051`` and ``mammo-01671`` (case numbers 15 to 17, from CBIS-DDSM,
+TCIA, CC BY 3.0; each the craniocaudal and mediolateral oblique views of one breast), are the
+outside mammograms of the breast cancer patients in ``breast_stroke.py``: Nadia Rosenthal's
+right breast of 4 February 2025, Carol Hendricks's left breast of 8 August 2023 and Beatriz
+Salcedo's left breast of 1 September 2026. Like the four above they have no precomputed result
+and no analysis: no AI is run on them, and none is shown. ``PENDING_CASES`` (folders the
+manifest may list before their charts exist: each must still carry a valid credit, and is then
+skipped with one log line naming the folder, none of its files read and nothing written) is
+empty since they moved into ``CASES``; the mechanism stays for the next case that arrives ahead
+of its chart. A case in ``CASES`` that the manifest doesn't list is simply not loaded.
 
 **The files are never in the repository (D131).** They are in Vimal's private cases folder on
 each demo server, with its ``manifest.json``, which the deploy kit mounts read-only into the
@@ -43,7 +48,7 @@ changed file never reaches a chart. With no ``SEED_CASES_DIR`` (development, CI)
 studies and nothing is written.
 
 **How a case is loaded,** in one transaction, as shri_migrator in the demo clinic, as the demo
-doctor, after ``results``, ``stroke`` and ``bleeds``:
+doctor, after ``results``, ``stroke``, ``bleeds`` and ``breast_stroke``:
 
 1. every UID the files (and the outline) carry is replaced, in place and at the same length,
    as the imaging import does (``dicom.reidentify``, D132: each import is stored under its own
@@ -89,7 +94,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, null, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -97,7 +102,7 @@ from app.core.db import TENANT_ID_INFO_KEY
 from app.core.deps import CLINIC_A, FACILITY_A
 from app.db.imaging_studies import ImagingStudyIn, create_imaging_study
 from app.db.models import MAPPERS
-from app.db.seed import bleeds, cohort, results, stroke
+from app.db.seed import bleeds, breast_stroke, cohort, results, stroke
 from app.db.seed.demo import PATIENT
 from app.db.seed.history import DOCTOR_USER, _as_user
 from app.db.seed.images import ManifestMismatch, SeedFiles, seed_files
@@ -125,8 +130,8 @@ CASE_STUDY, CASE_FILE, CASE_PRECOMPUTED = range(88, 91)
 CASE_ANALYSIS, CASE_OPERATION = range(103, 105)
 #: Room for a case's files: case n's file i is sid(CASE_FILE, n * FILES_PER_CASE + i).
 FILES_PER_CASE = 10_000
-MISMATCH_REASON = ("Demo case: a de-identified public image on a fictional chart (D131); the "
-                   "file's header carries a placeholder name.")
+MISMATCH_REASON = ("An outside image on this chart; the file's header carries a placeholder "
+                   "name.")
 
 
 class CaseStore(Protocol):
@@ -139,13 +144,24 @@ class CaseStore(Protocol):
 
 @dataclass(frozen=True)
 class Precomputed:
-    """A result computed ahead of time (D133 rule 5), as Vimal's runner reported it."""
+    """A result computed ahead of time (D133 rule 5), as Vimal's runner reported it: a bleed's
+    volume, or a chest CT's nodule count and its largest nodules (D144: diameter in mm and volume
+    in mL each, largest first, at most 20; none outlined is a count of 0 and no nodules)."""
     kind: str
     model_name: str
     model_version: str
     model_license: str
     runtime_seconds: int
-    bleed_volume_ml: Decimal
+    bleed_volume_ml: Decimal | None
+    nodule_count: int | None = None
+    nodules: tuple[tuple[Decimal, Decimal], ...] = ()
+
+    def nodule_list(self) -> list[dict[str, Any]] | None:
+        """The stored ``nodules`` (0060's shape): numbered by place, None unless ``lung``."""
+        if self.nodule_count is None:
+            return None
+        return [{"number": i, "diameterMm": float(d), "volumeMl": float(v)}
+                for i, (d, v) in enumerate(self.nodules, start=1)]
 
 
 @dataclass(frozen=True)
@@ -167,6 +183,13 @@ def _bleed(n: int, patient: int, day: dt.date, seconds: int, volume: str) -> Cas
                              seconds, Decimal(volume)),))
 
 
+def _mammogram(n: int, patient: int, day: dt.date, side: str) -> Case:
+    """One of the three mammogram cases: the outside mammogram report of that patient and day
+    (``breast_stroke.py``), one breast's two views, no precomputed result."""
+    return Case(n, patient, breast_stroke.MAMMOGRAM_SIDE[side], day,
+                f"Mammogram, {side} breast, CC and MLO views", ())
+
+
 #: The cases this seed knows, by the manifest's folder name.
 CASES = {
     "lorraine-ct-1": Case(
@@ -186,14 +209,23 @@ CASES = {
     "gerald-mr-1": Case(11, 20, stroke.MR_BRAIN, dt.date(2019, 3, 14), "MRI brain", ()),
     "leonard-mr-1": Case(12, 21, stroke.MR_BRAIN, dt.date(2023, 5, 15), "MRI brain", ()),
     "linda-mr-1": Case(13, 3, "30679-5", dt.date(2026, 3, 10), "MRI lumbar spine", ()),
-    "maria-ct-1": Case(14, 7, "79086-5", dt.date(2026, 9, 22), "CT chest low dose", ()),
+    # LIDC-IDRI-0306; Vimal's run of 31 Dec (#85 8239919224): a finished run that outlined no
+    # nodule, so the count is 0, the list empty and there is no outline (D144).
+    "maria-ct-1": Case(14, 7, "79086-5", dt.date(2026, 9, 22), "CT chest low dose",
+                       (Precomputed("lung", "TotalSegmentator lung_nodules", "2.18.0",
+                                    "Apache-2.0", 941, None, nodule_count=0),)),
+    # The breast cancer patients' outside mammograms (#870 section 5), no AI result.
+    "mammo-00039": _mammogram(15, 33, dt.date(2025, 2, 4), "right"),    # Nadia Rosenthal
+    "mammo-00051": _mammogram(16, 34, dt.date(2023, 8, 8), "left"),     # Carol Hendricks
+    "mammo-01671": _mammogram(17, 35, dt.date(2026, 9, 1), "left"),     # Beatriz Salcedo
 }
 
 
-#: Folders the manifest may list before their charts exist: the breast cancer patients'
-#: mammograms (PR #870, PATIENTS.md section 5), waiting for those patients. Each is skipped (its
-#: credit still checked); when the breast patients land, the folder moves into ``CASES``.
-PENDING_CASES = frozenset({"mammo-00039", "mammo-00051", "mammo-01671"})
+#: Folders the manifest may list before their charts exist: each is skipped (its credit still
+#: checked) until its chart lands and the folder moves into ``CASES``. Empty since the breast
+#: patients' mammograms (PR #870, PATIENTS.md section 5) moved into ``CASES``; kept for the next
+#: case that arrives ahead of its chart.
+PENDING_CASES: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -340,13 +372,17 @@ async def _stored(store: CaseStore, study_uid: str) -> int:
 
 def _report(case: Case) -> tuple[uuid.UUID, dt.datetime]:
     """The case's report and when its study was done: the imaging report of that patient, code
-    and day (exactly one) of the stroke or bleed seed (``COHORT_REPORT``) or of the history
-    patients' (``results.STUDIES``, ``LAB_REPORT``: Linda Thompson's, Maria Gonzalez's)."""
+    and day (exactly one) of the stroke, bleed or breast and stroke seed (``COHORT_REPORT``) or
+    of the history patients' (``results.STUDIES``, ``LAB_REPORT``: Linda Thompson's, Maria
+    Gonzalez's)."""
     key = (case.patient, case.report_code, case.report_day)
     found = [(sid(cohort.COHORT_REPORT, k), s.performed()) for k, p, s in stroke.scan_ids()
              if (p.chart.person.n, s.code, s.done[0]) == key]
     found += [(sid(cohort.COHORT_REPORT, k), s.performed()) for k, b, s in bleeds.scan_ids()
               if (b.chart.person.n, s.code, s.done[0]) == key]
+    found += [(sid(cohort.COHORT_REPORT, k), s.performed())
+              for k, c, s in breast_stroke.scan_ids()
+              if (c.chart.person.n, s.code, s.done[0]) == key]
     found += [(sid(results.LAB_REPORT, k), results.performed(r))
               for k, r in enumerate(results.STUDIES, start=1)
               if r.category == "RAD" and (r.patient, r.code, r.done[0]) == key]
@@ -355,8 +391,8 @@ def _report(case: Case) -> tuple[uuid.UUID, dt.datetime]:
 
 
 def report_id(case: Case) -> uuid.UUID:
-    """The case's report: the stroke, bleed or history seed's report of that patient, code and
-    day."""
+    """The case's report: the stroke, bleed, breast and stroke, or history seed's report of
+    that patient, code and day."""
     return _report(case)[0]
 
 
@@ -374,11 +410,12 @@ _ANALYSIS = text("""
 INSERT INTO admin.imaging_analysis (id, tenant_id, imaging_study_id, patient_id, kind, status,
     precomputed, requested_by_user_id, operation_id, completed_at, model_name, model_version,
     model_license, runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml,
-    overlay_series_uid, created_by_user_id, updated_by_user_id)
+    lesion_volume_ml, nodule_count, nodules, overlay_series_uid, created_by_user_id,
+    updated_by_user_id)
 SELECT :id, p.tenant_id, p.imaging_study_id, p.patient_id, p.kind, 'succeeded', true, :user,
        :operation, now(), p.model_name, p.model_version, p.model_license, p.runtime_seconds,
-       p.bleed_volume_ml, p.core_volume_ml, p.at_risk_volume_ml, p.overlay_series_uid, :user,
-       :user
+       p.bleed_volume_ml, p.core_volume_ml, p.at_risk_volume_ml, p.lesion_volume_ml,
+       p.nodule_count, p.nodules, p.overlay_series_uid, :user, :user
 FROM admin.imaging_analysis_precomputed p WHERE p.id = :precomputed
 """)
 
@@ -447,7 +484,9 @@ async def _load_case(db: AsyncSession, store: CaseStore, files: SeedFiles,
             imaging_study_id=study_id, patient_id=patient, kind=p.kind,
             model_name=p.model_name, model_version=p.model_version,
             model_license=p.model_license, runtime_seconds=p.runtime_seconds,
-            bleed_volume_ml=p.bleed_volume_ml,
+            bleed_volume_ml=p.bleed_volume_ml, nodule_count=p.nodule_count,
+            # SQL NULL for a bleed: the JSONB column would store None as JSON null.
+            nodules=null() if p.nodule_count is None else p.nodule_list(),
             overlay_series_uid=(mapping[seeded.overlay.header.series_instance_uid]
                                 if seeded.overlay and seeded.overlay.header.series_instance_uid
                                 else None),
