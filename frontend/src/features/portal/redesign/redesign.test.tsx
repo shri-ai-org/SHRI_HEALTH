@@ -184,3 +184,50 @@ describe('redesign: forms', () => {
     expect(document.body.textContent).not.toMatch(/undefined/)
   })
 })
+
+describe('redesign: results and trends', () => {
+  const obs = (name: string, value: number, low: number, high: number, interpretation?: 'H' | 'L' | 'N') => ({
+    code: { system: 'http://loinc.org', code: name, display: name },
+    shortName: name,
+    value: { value, unit: 'mg/dL' },
+    referenceRange: { low, high },
+    ...(interpretation ? { interpretation } : {}),
+  })
+  const lab = (n: number, day: string, value: number, interpretation: 'H' | 'N') => ({
+    id: `l${n}000000-0000-4000-8000-00000000000${n}`,
+    releaseStatus: 'available' as const,
+    code: { display: 'Lipid panel' },
+    shortName: 'Lipid panel',
+    status: 'final' as const,
+    effectiveAt: `${day}T16:00:00Z`,
+    issuedAt: `${day}T18:00:00Z`,
+    results: [obs('Cholesterol', value, 0, 199, interpretation)],
+  })
+
+  it('lists the reports first, marks a value outside the range in rose, then the graph from zero up', async () => {
+    const { PortalApiContext } = await import('../api/portalApi')
+    const { PortalRouter } = await import('../router')
+    const { LabResultsPage } = await import('../pages/records/LabResultsPage')
+    const api = { listLabResults: () => Promise.resolve([lab(1, '2026-12-28', 212, 'H'), lab(2, '2026-09-26', 180, 'N')]) } as unknown as PortalApi
+    render(
+      <PortalApiContext.Provider value={api}>
+        <PortalRouter>
+          <LabResultsPage />
+        </PortalRouter>
+      </PortalApiContext.Provider>,
+    )
+    const reports = await screen.findByRole('list', { name: 'Your test results' })
+    const overTime = screen.getByRole('heading', { name: 'Over time' })
+    expect(reports.compareDocumentPosition(overTime) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(reports).getAllByText('High')[0]?.className).toMatch(/critical/)
+    const ticks = [...document.querySelectorAll('figure svg text')].map((t) => Number(t.textContent)).filter((v) => !Number.isNaN(v))
+    expect(Math.min(...ticks)).toBe(0)
+  })
+
+  it('shows the latest reading as a big number on health trends', async () => {
+    setup('/portal/health-trends')
+    await screen.findByRole('heading', { level: 1, name: 'Health Trends' })
+    expect((await screen.findAllByText(/^Latest, /)).length).toBeGreaterThan(0)
+    expect(screen.getByText('131/84')).toBeInTheDocument()
+  })
+})
