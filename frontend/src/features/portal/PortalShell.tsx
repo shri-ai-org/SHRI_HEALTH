@@ -5,7 +5,8 @@ import { usePortalApi } from './api/portalApi'
 import { useResource } from './api/useResource'
 import { accentFor } from './accent'
 import { ClinicZone } from './clinicZone'
-import { pathEnabled, portalMessagesOn } from './features'
+import { pathEnabled, portalMessagesOn, portalRedesignOn } from './features'
+import { RedesignShell } from './redesign/RedesignShell'
 import { Link, useRouter } from './router'
 import { useSession } from './session'
 import { SourceCodeLink } from './sourceCode'
@@ -61,6 +62,10 @@ function under(path: string, prefix: string): boolean {
 }
 
 export function PortalShell({ children }: { children: ReactNode }) {
+  return portalRedesignOn() ? <RedesignShell>{children}</RedesignShell> : <ClassicShell>{children}</ClassicShell>
+}
+
+function ClassicShell({ children }: { children: ReactNode }) {
   const { path } = useRouter()
   const { session, signOut } = useSession()
   const api = usePortalApi()
