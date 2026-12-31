@@ -37,6 +37,10 @@ ORG, SITE, ROOM, FACILITY, PRACTITIONER, ROLE, SCHEDULE, RULE, VISIT, PAYER, PRA
 #: one is decided (Q3), in #96's shape. It freezes at the first MRN, so a database seeded with it
 #: keeps it.
 MRN_SYSTEM = "https://company-domain.invalid/sid/mrn/RFM"
+#: The seeded people's email domain (D146, Anand 31 Dec): no "example". A reserved name that can
+#: never deliver mail, until Thulasi confirms patients.shri-ai.org has no mail server and is on no
+#: allowlist (#85); then this one line becomes "patients.shri-ai.org".
+EMAIL_DOMAIN = "patients.shri-ai.test"
 #: The environments the seed may run in; anything else, unset included, is refused.
 ALLOWED_ENVIRONMENTS = frozenset({"development", "test"})
 #: Staging only with this set to exactly "1": the synthetic-only test server (#187), where

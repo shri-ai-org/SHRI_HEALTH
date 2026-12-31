@@ -190,7 +190,7 @@ class EmergencyContact:
 
     @property
     def email(self) -> str:
-        return f"{self.given}.{self.family}@example.com".lower()
+        return f"{self.given}.{self.family}@{starter.EMAIL_DOMAIN}".lower()
 
 
 @dataclass(frozen=True)
@@ -234,7 +234,7 @@ def _shown(n: int, given: str, family: str, born: dt.date, gender: str, payer: i
            restricted: bool = False) -> DemoPatient:
     return DemoPatient(
         n, given, family, born, gender, f"+1408555{100 + n:04d}", f"{n}{n} Brenwick Avenue",
-        payer, visit, f"{given}.{family}@example.com".lower(), marital, race, ethnicity,
+        payer, visit, f"{given}.{family}@{starter.EMAIL_DOMAIN}".lower(), marital, race, ethnicity,
         occupation, industry, employer, 3, emergency, history, restricted)
 
 
