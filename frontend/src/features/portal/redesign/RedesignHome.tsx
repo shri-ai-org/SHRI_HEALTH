@@ -8,6 +8,7 @@ import { useResource, type Resource } from '../api/useResource'
 import { pathEnabled } from '../features'
 import { cards, welcomeLine } from '../pages/homeCards'
 import { RecordDownload } from '../RecordDownload'
+import { useClinicTimeZone } from '../clinicZone'
 import { Link } from '../router'
 import { useSession } from '../session'
 import { PORTAL_NAME } from '../ui'
@@ -33,8 +34,9 @@ function shortDay(instant: string, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(instant))
 }
 
-function shortDate(instant: string): string {
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Los_Angeles' }).format(new Date(instant))
+/** A record date in the clinic's zone (UTC when none is known, as clinicZone says). */
+function shortDate(instant: string, timeZone: string | null): string {
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: timeZone ?? 'UTC' }).format(new Date(instant))
 }
 
 const joinable = (a: PortalAppointment, now: Date) => VIDEO && isJoinableVideoVisit(a, now) && videoJoinWindow(a, now).open
@@ -195,7 +197,9 @@ function NextVisit({ upcoming, next, now }: { upcoming: Resource<PortalAppointme
   )
 }
 
-/** Three quick actions in one ruled row; each opens an existing page. */
+/** Up to three quick actions in one ruled row, one column each; each opens an existing page. */
+const ACTION_COLUMNS = ['sm:grid-cols-1', 'sm:grid-cols-2', 'sm:grid-cols-3'] as const
+
 function QuickActions() {
   const actions: Array<{ to: string; label: string; icon: LucideIcon }> = [
     ...(pathEnabled('/appointments') ? [{ to: '/appointments/schedule', label: 'Schedule a visit', icon: CalendarPlus }] : []),
@@ -205,7 +209,7 @@ function QuickActions() {
   if (!actions.length) return null
   return (
     <nav aria-label="Quick actions">
-      <ul className="grid grid-cols-1 overflow-hidden rounded-2xl border border-(--rd-line) bg-(--rd-card) sm:grid-cols-3 sm:divide-x sm:divide-(--rd-line) max-sm:divide-y max-sm:divide-(--rd-line)">
+      <ul className={cn('grid grid-cols-1 overflow-hidden rounded-2xl border border-(--rd-line) bg-(--rd-card) sm:divide-x sm:divide-(--rd-line) max-sm:divide-y max-sm:divide-(--rd-line)', ACTION_COLUMNS[actions.length - 1])}>
         {actions.map(({ to, label, icon: Icon }) => (
           <li key={to}>
             <Link to={to} className="rd-row flex min-h-16 items-center gap-3 px-5 font-semibold text-(--rd-ink) hover:bg-(--rd-hover) md:gap-2.5 md:px-4 lg:gap-3 lg:px-5">
@@ -224,6 +228,7 @@ type Todo = { key: string; rank: number; to: string; title: string; detail: stri
 
 /** Only things that exist: a video visit to join now, today's visits, replies, recent results, this week. */
 function ThingsToDo({ upcoming, next, recent, replies, now }: { upcoming: Resource<PortalAppointment[]>; next: PortalAppointment[]; recent: PortalLabResult[]; replies: PortalMessageThreadSummary[]; now: Date }) {
+  const zone = useClinicTimeZone()
   if (upcoming.status === 'loading') return <Spinner label="Loading alerts" />
   const todos: Todo[] = []
   // The old Alerts and Reminders always listed the next three upcoming appointments; they stay.
@@ -242,11 +247,11 @@ function ThingsToDo({ upcoming, next, recent, replies, now }: { upcoming: Resour
     }
   }
   for (const t of replies) {
-    todos.push({ key: t.id, rank: 2, to: `/messages/${t.id}`, title: t.subject, detail: `Your care team replied ${shortDate(t.lastMessageAt)}`, chip: <Chip tone="violet">Message waiting</Chip> })
+    todos.push({ key: t.id, rank: 2, to: `/messages/${t.id}`, title: t.subject, detail: `Your care team replied ${shortDate(t.lastMessageAt, zone)}`, chip: <Chip tone="violet">Message waiting</Chip> })
   }
   for (const r of recent.slice(0, 3)) {
     const at = filedAt(r)
-    todos.push({ key: r.id, rank: 3, to: '/test-results', title: r.shortName ?? 'Test result', detail: at ? `Filed ${shortDate(at)}` : 'Filed recently', chip: <Chip tone="neutral">Recent result</Chip> })
+    todos.push({ key: r.id, rank: 3, to: '/test-results', title: r.shortName ?? 'Test result', detail: at ? `Filed ${shortDate(at, zone)}` : 'Filed recently', chip: <Chip tone="neutral">Recent result</Chip> })
   }
   todos.sort((a, b) => a.rank - b.rank)
 
@@ -298,6 +303,7 @@ type Event = { key: string; at: string; title: string; detail: string; tone: Ton
 
 /** Results filed, messages and past visits, newest first, as a ruled timeline with the date in front. */
 function Activity({ past, recent, threads, loading, failed, onRetry }: { past: PortalAppointment[]; recent: PortalLabResult[]; threads: PortalMessageThreadSummary[]; loading: boolean; failed: boolean; onRetry: () => void }) {
+  const zone = useClinicTimeZone()
   if (loading) return <Spinner label="Loading recent activity" />
   const retry = failed ? (
     <p className="mb-2 text-(--rd-rose-ink)">
@@ -330,7 +336,7 @@ function Activity({ past, recent, threads, loading, failed, onRetry }: { past: P
               <span className="min-w-0 flex-1">
                 <span className="block font-medium text-(--rd-ink)">{e.title}</span>
                 <span className="block text-sm break-words text-(--rd-muted)">
-                  {shortDate(e.at)}
+                  {shortDate(e.at, zone)}
                   {e.detail ? ` · ${e.detail}` : ''}
                 </span>
               </span>

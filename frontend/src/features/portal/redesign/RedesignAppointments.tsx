@@ -1,5 +1,5 @@
 import { ChevronRight, FileText, Video } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { PortalAppointment } from '../../../api/generated/model'
 import { EmptyState, formatTime } from '../../../design-system'
 import { pathEnabled } from '../features'
@@ -7,11 +7,19 @@ import { Link } from '../router'
 import { AppointmentStatusBadge, Pager, usePaged } from '../ui'
 import { isJoinableVideoVisit, videoJoinWindow } from '../videoVisit'
 import { Panel, Segmented } from './parts'
-import { takePastNext } from './pastTab'
+import { onPastRequested, takePastNext } from './pastTab'
 
 /** The redesign's appointment list: one list at a time, Upcoming or Past, rows grouped by date. */
 export function RedesignAppointmentList({ upcoming, past }: { upcoming: PortalAppointment[]; past: PortalAppointment[] }) {
   const [when, setWhen] = useState<'upcoming' | 'past'>(() => (takePastNext() ? 'past' : 'upcoming'))
+  // "Visit summaries" picked while this list already shows: switch to Past and use the request up.
+  useEffect(
+    () =>
+      onPastRequested(() => {
+        if (takePastNext()) setWhen('past')
+      }),
+    [],
+  )
   const list = when === 'upcoming' ? [...upcoming].sort((a, b) => a.startAt.localeCompare(b.startAt)) : [...past].sort((a, b) => b.startAt.localeCompare(a.startAt))
   return (
     <div className="space-y-4">
