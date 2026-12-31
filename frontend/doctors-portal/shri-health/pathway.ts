@@ -71,7 +71,7 @@ const RULES: Record<ImagingAnalysis['kind'], Rules> = {
     thing: 'lung nodule',
     // A nodule elsewhere on the scan is not a lung nodule.
     word: /(?<!\b(thyroid|adrenal|breast|liver|hepatic|renal|splenic)\s)\bnodul\w*/i,
-    misses: 'number and sizes are not compared, and small nodules can be missed',
+    misses: 'number and sizes are not compared; small nodules can be missed, and sizes can measure too small',
     side: false,
     volumes: () => [],
     count: (a) => a.findings?.noduleCount,
