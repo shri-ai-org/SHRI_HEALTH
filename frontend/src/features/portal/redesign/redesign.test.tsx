@@ -156,6 +156,15 @@ describe('redesign: appointments', () => {
     await user.click(screen.getByRole('tab', { name: /^Past/ }))
     expect(screen.getByRole('heading', { level: 2, name: 'Past Appointments' })).toBeInTheDocument()
   })
+
+  it('Visit summaries in the Health menu switches an open Visits list to Past and closes the menu', async () => {
+    const { user } = setup('/portal/appointments')
+    expect(await screen.findByRole('tab', { name: /^Upcoming/ })).toHaveAttribute('aria-selected', 'true')
+    await user.click(within(rail()).getByRole('button', { name: 'Health' }))
+    await user.click(within(screen.getByRole('region', { name: 'Health' })).getByRole('link', { name: 'Visit summaries' }))
+    expect(screen.getByRole('tab', { name: /^Past/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('region', { name: 'Health' })).toBeNull()
+  })
 })
 
 describe('redesign: forms', () => {
