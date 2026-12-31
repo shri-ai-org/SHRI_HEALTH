@@ -489,6 +489,51 @@ def test_lorraines_bleed_analysis_is_finished_unacknowledged_and_research_use_on
 
 @SKIP_WITHOUT_DATABASE
 @pytest.mark.db
+def test_a_lung_result_keeps_its_nodules_and_its_analysis_shows_them(
+        seeded: None, admin_engine: Engine, tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """D144: a precomputed lung result is stored with its count and nodules, numbered by place,
+    and its finished analysis copies them, so the card lists them. Synthetic values, its own
+    case number (past the real ones) and UIDs, so it never meets a real case."""
+    result = cases.Precomputed("lung", "TotalSegmentator lung_nodules", "2.18.0", "Apache-2.0",
+                               1080, None, nodule_count=3,
+                               nodules=((Decimal("15.2"), Decimal("1.24")),
+                                        (Decimal("8"), Decimal("0.26")),
+                                        (Decimal("5.5"), Decimal("0.09"))))
+    monkeypatch.setitem(cases.CASES, "lung-case", cases.Case(
+        97, LORRAINE, cases.CASES[FOLDER].report_code, cases.CASES[FOLDER].report_day,
+        "Synthetic", (result,)))
+    listed = cases.case_manifest(_folder(tmp_path, _files(2, 5600), name="lung-case",
+                                         base=5600))
+    store, files = FakeStore(), SeedFiles(MemoryFileStore(), FakeFileCrypto())
+    _load(store, files, listed)
+    assert _load(store, files, listed) == 0                       # a second run: nothing
+    analysis_id = cases.analysis_id(cases.CASES["lung-case"], 1)
+    with admin_engine.connect() as c:
+        stored = c.execute(text(
+            "SELECT kind, bleed_volume_ml, nodule_count, nodules FROM "
+            "admin.imaging_analysis_precomputed WHERE id = :p"),
+            {"p": sid(cases.CASE_PRECOMPUTED, 971)}).one()
+        row = c.execute(text("SELECT kind, precomputed, nodule_count, nodules, bleed_volume_ml "
+                             "FROM admin.imaging_analysis WHERE id = :a"),
+                        {"a": analysis_id}).one()
+    nodules = [{"number": 1, "diameterMm": 15.2, "volumeMl": 1.24},
+               {"number": 2, "diameterMm": 8.0, "volumeMl": 0.26},
+               {"number": 3, "diameterMm": 5.5, "volumeMl": 0.09}]
+    assert tuple(stored) == ("lung", None, 3, nodules)
+    assert tuple(row) == ("lung", True, 3, nodules, None)
+    read = as_contract(_read(analysis_id, 0))
+    assert read.findings is not None and read.findings.nodule_count == 3
+    assert read.findings_card is not None and [line.text for line in read.findings_card.lines] == [
+        "Nodule 1: 15 mm, 1.2 mL", "Nodule 2: 8 mm, 0.3 mL", "Nodule 3: 6 mm, 0.1 mL"]
+
+
+def test_a_bleed_result_has_no_nodules() -> None:
+    assert cases.CASES[FOLDER].precomputed[0].nodule_list() is None
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
 def test_a_case_seeded_before_its_analysis_gets_it_on_the_next_run_without_a_reset(
         seeded: None, admin_engine: Engine, tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch) -> None:
