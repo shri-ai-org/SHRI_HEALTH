@@ -174,10 +174,15 @@ class Visit:
     vitals: tuple[str, int, str, str, int]   # BP, heart rate, weight lb, temperature F, resp
     revisit_months: int | None = None
     signed: bool = True
+    #: The latest day a relative ``when`` may fall on: Walter Hughes's December recheck stays
+    #: within 6 months of his June HbA1c (the CDC schedule) on a reset day after 22 Dec.
+    latest: dt.date | None = None
 
     def day(self, anchor: dt.date) -> dt.date:
-        return self.when if isinstance(self.when, dt.date) else anchor + dt.timedelta(
-            days=self.when)
+        if isinstance(self.when, dt.date):
+            return self.when
+        day = anchor + dt.timedelta(days=self.when)
+        return min(day, self.latest) if self.latest else day
 
     def past_visit(self, anchor: dt.date) -> PastVisit:
         return PastVisit(self.day(anchor), self.reason, self.subjective, self.objective,
@@ -441,7 +446,8 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
               "Kidney trend discussed; recheck in 3 months. Metformin reviewed again: continue "
               "500 mg twice daily; stop if eGFR falls below 30 (FDA label).",
               "Same medicines.",
-              (E11_22, I12_9, N18_9), ("128/76", 68, "185", "98.4", 16)),
+              (E11_22, I12_9, N18_9), ("128/76", 68, "185", "98.4", 16),
+              latest=D(2026, 12, 8)),
     )
     walter = CohortPatient(
         _person(15, "Walter", "Hughes", BORN[15], "male", 2, "W", BLACK, NOT_HISPANIC,

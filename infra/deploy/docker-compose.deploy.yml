@@ -95,7 +95,7 @@ services:
     profiles: ["development-only"]
 
   seaweedfs:
-    mem_limit: 512m
+    mem_limit: 1g
     networks: [default, backend]  # the API reaches it on backend (egress below)
     ports: !reset []
     restart: unless-stopped
