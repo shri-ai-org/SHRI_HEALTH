@@ -209,7 +209,11 @@ CASES = {
     "gerald-mr-1": Case(11, 20, stroke.MR_BRAIN, dt.date(2019, 3, 14), "MRI brain", ()),
     "leonard-mr-1": Case(12, 21, stroke.MR_BRAIN, dt.date(2023, 5, 15), "MRI brain", ()),
     "linda-mr-1": Case(13, 3, "30679-5", dt.date(2026, 3, 10), "MRI lumbar spine", ()),
-    "maria-ct-1": Case(14, 7, "79086-5", dt.date(2026, 9, 22), "CT chest low dose", ()),
+    # LIDC-IDRI-0306; Vimal's run of 31 Dec (#85 8239919224): a finished run that outlined no
+    # nodule, so the count is 0, the list empty and there is no outline (D144).
+    "maria-ct-1": Case(14, 7, "79086-5", dt.date(2026, 9, 22), "CT chest low dose",
+                       (Precomputed("lung", "TotalSegmentator lung_nodules", "2.18.0",
+                                    "Apache-2.0", 941, None, nodule_count=0),)),
     # The breast cancer patients' outside mammograms (#870 section 5), no AI result.
     "mammo-00039": _mammogram(15, 33, dt.date(2025, 2, 4), "right"),    # Nadia Rosenthal
     "mammo-00051": _mammogram(16, 34, dt.date(2023, 8, 8), "left"),     # Carol Hendricks
