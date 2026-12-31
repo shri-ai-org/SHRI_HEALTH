@@ -233,7 +233,7 @@ prescriber isn't known), with the sig and a note; never signed, and the database
 be sent (`shri_erx_order_only`). The prescription helpers treat it as not found. It is recorded
 at the database's `now()` (`authoredOn`, the list's `recordedAt`), which can't change once written
 (`shri_medication_request_guard`); only the demo seed's import records one at its past visit's
-start, through the private `_record_medication(db, data, at)`, with a "synthetic demo import"
+start, through the private `_record_medication(db, data, at)`, with an "imported from earlier records"
 Provenance.
 
 The prescription helpers (D97), on the same rules. A prescription is a MedicationRequest, intent

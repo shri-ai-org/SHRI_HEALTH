@@ -17,7 +17,7 @@ front desk and the doctor's screens read before the visit.
 - Robert Miller's coded exams and procedures (a foot exam, a dilated eye exam, a colonoscopy) and
   immunizations (``History.exams``, ``History.vaccines``): what the care-gap rules read. Neither
   has a store helper yet, so they are written here as the rows the API reads, each with a
-  Provenance "synthetic demo import".
+  Provenance "imported from earlier records".
 - Patient 6's chart is restricted at the end (D37), with the change's Provenance, as the
   demo admin.
 - Each past note is signed at its visit's end, with a Provenance whose reason is "synthetic demo
@@ -108,7 +108,7 @@ ADMIN_USER = sid(DEMO_USER, 4)
 DR_BENNETT = "Dr. Rachel Bennett (this practice)"
 DR_GREENE = "Dr. Thomas Greene (this practice)"
 NP_OKAFOR = "Grace Okafor, NP (this practice)"
-RESTRICT_REASON = "Restricted at the patient's request (synthetic demo chart)"
+RESTRICT_REASON = "Restricted at the patient's request"
 
 
 def icd(code: str, display: str) -> fs.Coded:
@@ -166,7 +166,9 @@ class PastVisit:
     diagnoses: tuple[fs.Coded, ...]
     #: The revisit the doctor asks for, in months, when it isn't the time to the next visit,
     #: rounded (Robert Miller's November 2024 "6 months", seen in 7; his June 2025 recheck in 3
-    #: months, which he missed: the next visit is in December). It is booked as the next visit.
+    #: months, which he missed: the next visit is in December). It is booked as the next visit,
+    #: or, on the last visit, as the demo day's (his September 2026 "about 3 months", whatever
+    #: the reset day).
     revisit_months: int | None = None
 
     @property
@@ -457,7 +459,7 @@ HISTORY: dict[int, History] = {
                       "Continue metformin, lisinopril and atorvastatin. Not yet vaccinated this "
                       "season. Revisit in about 3 months.",
                       "Same medicines. Next visit in about three months.",
-                      (E11_9, I10)),
+                      (E11_9, I10), revisit_months=3),
         ),
         problems=(
             Problem(I10, "2015", "Home readings 120s to 130s over 70s to 80s since lisinopril "
@@ -1111,7 +1113,7 @@ def _noon(day: dt.date) -> dt.datetime:
     return dt.datetime.combine(day, dt.time(12, 0), tzinfo=CLINIC_ZONE)
 
 
-IMPORT_REASON = "synthetic demo import"
+IMPORT_REASON = "imported from earlier records"
 
 
 async def _sign_as_imported(db: AsyncSession, note_id: uuid.UUID, version: int,
@@ -1120,7 +1122,8 @@ async def _sign_as_imported(db: AsyncSession, note_id: uuid.UUID, version: int,
     signing, as the migrator behind the seed's environment guard: the store's sign_note always
     signs at the database's now() and offers no other time to any caller. The attester carries
     the content's digest as sign_note's does, and the Provenance is recorded at the real load
-    time with the reason "synthetic demo import", so the record says where the time came from."""
+    time with the reason "imported from earlier records", so the record says where the time
+    came from."""
     note = await fs._locked(db, Composition, note_id, version)
     signer = await fs._practitioner(db)
     note.status, note.date = "final", signed_at
@@ -1138,8 +1141,9 @@ async def _record_as_imported(db: AsyncSession, data: fs.MedicationIn, at: dt.da
     ``_sign_as_imported`` is: the store's record_medication always records at the database's
     now(), and a list entry's ``authored_on`` can't change once written
     (``shri_medication_request_guard``), so it is set at the insert. A Provenance, recorded at
-    the real load time, says "synthetic demo import". A stopped one (a dose change) carries why
-    it stopped in its status reason; the list has no end-date field, so its note says when."""
+    the real load time, says "imported from earlier records". A stopped one (a dose change)
+    carries why it stopped in its status reason; the list has no end-date field, so its note
+    says when."""
     written = await fs._record_medication(db, data, at, status_reason=stop_reason)
     await fs._provenance(db, "MedicationRequest", written,
                          (systems.V3_DATA_OPERATION, "CREATE", None),
@@ -1165,7 +1169,8 @@ def last_follow_up(h: History, last: PastVisit, n: int,
     doesn't exist."""
     if h.last_follow_up is not None:
         return (h.last_follow_up[0], None, h.last_follow_up[1])
-    return (_months(last.day, DEMO_DAY), sid(APPOINTMENT, n) if today_booked else None, None)
+    return (last.revisit_months or _months(last.day, DEMO_DAY),
+            sid(APPOINTMENT, n) if today_booked else None, None)
 
 
 async def _patient_history(store: fs.SqlFhirStore, db: AsyncSession, p: DemoPatient,

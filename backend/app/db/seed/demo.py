@@ -159,13 +159,13 @@ def _explicit_demo_day() -> dt.date | None:
 PHARMACY_ID = sid(PHARMACY, 1)
 
 #: (n, name, payer type). Payer 1 is the starter layer's.
-PAYERS = ((2, "Example Medicare Advantage Plan (synthetic)", "medicare-advantage"),
-          (3, "Example State Medicaid (synthetic)", "medicaid"))
+PAYERS = ((2, "Sunvale Medicare Advantage Plan", "medicare-advantage"),
+          (3, "State Medicaid", "medicaid"))
 #: Each payer's plan on the card, and its office-visit copay in USD (D40): the plan copay
 #: (Coverage.costToBeneficiary). The front desk's copay on screen is the eligibility answer's.
-PLANS = {1: ("Test Health Plan PPO Gold (synthetic)", Decimal("30.00")),
-         2: ("Example Medicare Advantage HMO (synthetic)", Decimal("20.00")),
-         3: ("Example Medicaid Managed Care (synthetic)", Decimal("4.00"))}
+PLANS = {1: ("Calvara Health Plan PPO Gold", Decimal("30.00")),
+         2: ("Sunvale Medicare Advantage HMO", Decimal("20.00")),
+         3: ("Sunvale Medicaid Managed Care", Decimal("4.00"))}
 
 #: (kind, title, required). Policy version 2026-10, effective 1 Oct 2026.
 CONSENTS = (
@@ -233,7 +233,7 @@ def _shown(n: int, given: str, family: str, born: dt.date, gender: str, payer: i
            emergency: EmergencyContact, *, history: bool = False,
            restricted: bool = False) -> DemoPatient:
     return DemoPatient(
-        n, given, family, born, gender, f"+1408555{100 + n:04d}", f"{n}{n} Sample Avenue",
+        n, given, family, born, gender, f"+1408555{100 + n:04d}", f"{n}{n} Brenwick Avenue",
         payer, visit, f"{given}.{family}@example.com".lower(), marital, race, ethnicity,
         occupation, industry, employer, 3, emergency, history, restricted)
 
@@ -247,65 +247,65 @@ def _shown(n: int, given: str, family: str, born: dt.date, gender: str, payer: i
 #: the demo day.
 PATIENTS = (
     DemoPatient(1, "Hannah", "Price", dt.date(1990, 3, 14), "female", "+14085550142",
-                "42 Sample Avenue", 1, None),
+                "42 Brenwick Avenue", 1, None),
     _shown(2, "Robert", "Miller", dt.date(1958, 7, 2), "male", 2, (dt.time(9, 40), "FU", 3),
            "M", WHITE, NOT_HISPANIC, "Hardware store sales associate (part time)",
-           "Retail trade", "Example Hardware Co. (synthetic)",
+           "Retail trade", "Brenwick Hardware Co.",
            EmergencyContact("Susan", "Miller", "WIFE", "wife", "+14085550152", "female",
                             dt.date(1960, 2, 19)), history=True),
     _shown(3, "Linda", "Thompson", dt.date(1969, 3, 18), "female", 1,
            (dt.time(10, 0), "FU", 3), "D", BLACK, NOT_HISPANIC, "Warehouse supervisor",
-           "Transportation and warehousing", "Example Logistics Inc. (synthetic)",
+           "Transportation and warehousing", "Brenwick Logistics Inc.",
            EmergencyContact("Karen", "Thompson", "SIS", "sister", "+14085550153", "female",
-                            dt.date(1972, 8, 4), "53 Example Court"),
+                            dt.date(1972, 8, 4), "53 Brenwick Court"),
            history=True),
     _shown(4, "James", "Wilson", dt.date(1981, 8, 9), "male", 1,
            (dt.time(10, 20), "ANNUAL", 3), "M", WHITE, NOT_HISPANIC, "High school teacher",
-           "Educational services", "Example Unified School District (synthetic)",
+           "Educational services", "Brenwick Unified School District",
            EmergencyContact("Megan", "Wilson", "WIFE", "wife", "+14085550154", "female",
                             dt.date(1983, 1, 27)), history=True),
     _shown(5, "Patricia", "Davis", dt.date(1965, 2, 11), "female", 1,
            (dt.time(11, 0), "FU", 3), "W", WHITE,
            NOT_HISPANIC, "Accountant", "Finance and insurance",
-           "Example Accounting Partners (synthetic)",
+           "Brenwick Accounting Partners",
            EmergencyContact("Emily", "Davis", "DAU", "daughter", "+14085550155", "female",
-                            dt.date(1991, 5, 6), "55 Example Court"), history=True),
+                            dt.date(1991, 5, 6), "55 Brenwick Court"), history=True),
     _shown(6, "David", "Nguyen", dt.date(1987, 5, 27), "male", 3, None, "S", ASIAN,
            NOT_HISPANIC, "Software developer", "Information",
-           "Example Software Studio (synthetic)",
+           "Brenwick Software Studio",
            EmergencyContact("Linh", "Nguyen", "MTH", "mother", "+14085550156", "female",
-                            dt.date(1962, 11, 12), "56 Example Court"), history=True,
+                            dt.date(1962, 11, 12), "56 Brenwick Court"), history=True,
            restricted=True),
     _shown(7, "Maria", "Gonzalez", dt.date(1954, 10, 3), "female", 2,
            (dt.time(11, 40), "FU", 3), "W", WHITE,
            HISPANIC, "Library aide (part time, retired teacher)", "Information",
-           "Example Community Library (synthetic)",
+           "Brenwick Community Library",
            EmergencyContact("Carlos", "Gonzalez", "SON", "son", "+14085550157", "male",
-                            dt.date(1979, 7, 15), "57 Example Court"), history=True),
+                            dt.date(1979, 7, 15), "57 Brenwick Court"), history=True),
     _shown(8, "Emily", "Carter", dt.date(1992, 6, 14), "female", 1, None, "M", WHITE,
            NOT_HISPANIC, "Registered nurse", "Health care and social assistance",
-           "Example Regional Hospital (synthetic)",
+           "Brenwick Regional Hospital",
            EmergencyContact("Ryan", "Carter", "HUSB", "husband", "+14085550158", "male",
                             dt.date(1990, 10, 2))),
     _shown(9, "Daniel", "Brooks", dt.date(1974, 1, 22), "male", 1, None, "M", BLACK,
-           NOT_HISPANIC, "Electrician", "Construction", "Example Electric LLC (synthetic)",
+           NOT_HISPANIC, "Electrician", "Construction", "Brenwick Electric LLC",
            EmergencyContact("Angela", "Brooks", "WIFE", "wife", "+14085550159", "female",
                             dt.date(1976, 4, 23))),
     _shown(10, "Sofia", "Ramirez", dt.date(1985, 9, 30), "female", 3, None, "S", WHITE,
            HISPANIC, "Restaurant manager", "Accommodation and food services",
-           "Example Family Restaurant (synthetic)",
+           "Brenwick Family Restaurant",
            EmergencyContact("Rosa", "Ramirez", "MTH", "mother", "+14085550160", "female",
-                            dt.date(1961, 3, 8), "60 Example Court")),
+                            dt.date(1961, 3, 8), "60 Brenwick Court")),
     _shown(11, "Michael", "Chen", dt.date(1963, 4, 5), "male", 1, None, "M", ASIAN,
            NOT_HISPANIC, "Civil engineer", "Professional, scientific and technical services",
-           "Example Engineering Group (synthetic)",
+           "Brenwick Engineering Group",
            EmergencyContact("Grace", "Chen", "WIFE", "wife", "+14085550161", "female",
                             dt.date(1965, 9, 14))),
     _shown(12, "Aisha", "Johnson", dt.date(1997, 3, 19), "female", 3, None, "S", BLACK,
            NOT_HISPANIC, "Graduate student", "Educational services",
-           "Example State University (synthetic)",
+           "Brenwick State University",
            EmergencyContact("Denise", "Johnson", "MTH", "mother", "+14085550162", "female",
-                            dt.date(1970, 12, 1), "62 Example Court")),
+                            dt.date(1970, 12, 1), "62 Brenwick Court")),
 )
 #: The reason for visit on the demo day's bookings of the history patients (the booking's note,
 #: which rooming shows and the MA can change).
@@ -366,13 +366,13 @@ def population() -> tuple[DemoPatient, ...]:
         out.append(DemoPatient(
             n, given, family, born, gender,
             f"+1408555{rng.randrange(100, 200):04d}",     # the fictional 555-01xx range
-            f"{rng.randrange(1, 999)} Sample Avenue", rng.choice((1, 2, 3, None)), None))
+            f"{rng.randrange(1, 999)} Brenwick Avenue", rng.choice((1, 2, 3, None)), None))
     return tuple(out)
 
 
 def _payers(db: Session) -> None:
     starter._set_clinic(db, None)
-    _ensure(db, "pharmacy", PHARMACY_ID, ncpdp_id="9999991", name="Demo Pharmacy (synthetic)",
+    _ensure(db, "pharmacy", PHARMACY_ID, ncpdp_id="9999991", name="Larkwood Pharmacy",
             phone="+14085550190", address_line="1450 Meridian Avenue", city="San Jose",
             state="CA", postal_code="95125", is_mail_order=False, is_active=True)
     for n, name, kind in PAYERS:
@@ -385,14 +385,14 @@ def _payers(db: Session) -> None:
     # pharmacy, which answers only where SIMULATED_PARTNERS is on (never in production). No
     # secret: the simulated adapter needs none.
     _ensure(db, "integration_endpoint", sid(ERX_ENDPOINT, 1), tenant_id=CLINIC_A, kind="erx",
-            adapter="simulated-erx", name="Simulated pharmacy (demo)", environment="test",
+            adapter="simulated-erx", name="E-prescribing network", environment="test",
             baa_on_file=False, is_active=True)
     # And the one eligibility's 270 goes through (demo step 3, Thulasi on #85): the simulated
     # payer, on the same terms. Member IDs with NOTFOUND, INACTIVE or ERROR give those answers;
     # any other an active plan with a $25.00 copay.
     _ensure(db, "integration_endpoint", sid(CLEARINGHOUSE_ENDPOINT, 1), tenant_id=CLINIC_A,
             kind="clearinghouse", adapter="simulated-clearinghouse",
-            name="Simulated payer (demo)", environment="test", baa_on_file=False,
+            name="Eligibility clearinghouse", environment="test", baa_on_file=False,
             is_active=True)
     # And the clinic's email (Thulasi on #85, 7506002006): without a `notification` connection
     # enqueue() answers 503, so nothing can queue an email. The worker maps adapter `email`
@@ -400,7 +400,7 @@ def _payers(db: Session) -> None:
     # no mail route it sends nothing. No secret here: Brevo's key stays in OpenBao.
     _ensure(db, "integration_endpoint", sid(NOTIFICATION_ENDPOINT, 1), tenant_id=CLINIC_A,
             kind="notification", adapter="email",
-            name="Email: team via Brevo, others to Mailpit (demo)", environment="test",
+            name="Patient email", environment="test",
             baa_on_file=False, is_active=True)
 
 
@@ -427,14 +427,14 @@ IMAGING_TESTS = frozenset({6})
 ORDER_SETS = (
     (1, "pre-procedure-radiology", "Pre-procedure radiology",
      "Kidney function and blood count before a contrast or interventional radiology "
-     "procedure. Provisional demo set.", "radiology",
+     "procedure.", "radiology",
      ((4, "routine", True), (5, "routine", True), (6, "routine", False))),
     (2, "post-procedure", "Post-procedure",
-     "Blood count and kidney function after a procedure. Provisional demo set.", None,
+     "Blood count and kidney function after a procedure.", None,
      ((5, "routine", True), (4, "routine", True))),
     (3, "stroke-admission", "Stroke admission",
      "First blood tests for a suspected stroke, with the risk-factor tests to tick if wanted. "
-     "Head imaging is ordered on its own: the demo lab offers no CT. Provisional demo set.",
+     "Head imaging is ordered on its own.",
      "neurology",
      ((5, "stat", True), (4, "stat", True), (1, "routine", False), (3, "routine", False))),
 )
@@ -464,7 +464,7 @@ def _simulated_lab(db: Session) -> None:
     from app.db.seed.results import LAB, LOINC, PERFORMERS, SHORT  # results imports this module
     starter._set_clinic(db, CLINIC_A)
     endpoint = _ensure(db, "integration_endpoint", sid(LAB_ENDPOINT, 1), tenant_id=CLINIC_A,
-                       kind="lab", adapter="simulated-lab", name="Simulated lab (demo)",
+                       kind="lab", adapter="simulated-lab", name="Reference laboratory interface",
                        environment="test", baa_on_file=False, is_active=True)
     lab_name = dict(PERFORMERS)[LAB]
     # As the results seed writes it (it skips one that exists), so a filed result names it.
@@ -539,7 +539,7 @@ def _patient(db: Session, p: DemoPatient, registered: dt.datetime | None = None)
     if p.employer:
         db.add(M["employer"](id=sid(P_EMPLOYER, p.n), patient_id=pt.id, name=p.employer,
                              phone=f"+1408555{170 + p.n:04d}",
-                             address_lines=[f"{p.n * 100} Example Business Park"],
+                             address_lines=[f"{p.n * 100} Brenwick Business Park"],
                              address_city="San Jose", address_state="CA",
                              address_postal_code="95134", address_country="US"))
     if p.pcp:
@@ -565,7 +565,7 @@ def _coverage(db: Session, p: DemoPatient) -> None:
         M["identifier"](id=sid(C_MEMBER, p.n), coverage_id=cov.id, type_system=systems.V2_0203,
                         type_code="MB", value=f"TEST-MEMBER-{p.n:03d}"),
         M["coverage_class"](id=sid(C_GROUP, p.n), coverage_id=cov.id, type="group",
-                            value=f"TEST-GRP-{p.payer}", name="Demo employer group")])
+                            value=f"TEST-GRP-{p.payer}", name="Employer group")])
     if p.emergency is not None:         # a shown patient: the card's plan, and its copay
         plan, copay = PLANS[p.payer]
         cov.subscriber_id = f"TEST-MEMBER-{p.n:03d}"   # the patient is the subscriber

@@ -58,9 +58,9 @@ logger = logging.getLogger(__name__)
 #: Kinds of fixed ID (app/db/CLAUDE.md's table): an order, its report, and the two performers.
 LAB_ORDER, LAB_REPORT, RESULT_ORG = range(63, 66)
 LAB, RADIOLOGY, EYE_PRACTICE = sid(RESULT_ORG, 1), sid(RESULT_ORG, 2), sid(RESULT_ORG, 3)
-PERFORMERS = ((LAB, "Example Reference Laboratory (synthetic)"),
-              (RADIOLOGY, "Example Radiology Group (synthetic)"),
-              (EYE_PRACTICE, "Example Eye Associates (synthetic)"))
+PERFORMERS = ((LAB, "Ardmoor Reference Laboratory"),
+              (RADIOLOGY, "Halvern Radiology Group"),
+              (EYE_PRACTICE, "Corliss Eye Associates"))
 #: The demo practice itself (the starter's organization 1), which does point-of-care tests.
 PRACTICE = sid(ORG, 1)
 

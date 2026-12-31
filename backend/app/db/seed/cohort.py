@@ -174,10 +174,15 @@ class Visit:
     vitals: tuple[str, int, str, str, int]   # BP, heart rate, weight lb, temperature F, resp
     revisit_months: int | None = None
     signed: bool = True
+    #: The latest day a relative ``when`` may fall on: Walter Hughes's December recheck stays
+    #: within 6 months of his June HbA1c (the CDC schedule) on a reset day after 22 Dec.
+    latest: dt.date | None = None
 
     def day(self, anchor: dt.date) -> dt.date:
-        return self.when if isinstance(self.when, dt.date) else anchor + dt.timedelta(
-            days=self.when)
+        if isinstance(self.when, dt.date):
+            return self.when
+        day = anchor + dt.timedelta(days=self.when)
+        return min(day, self.latest) if self.latest else day
 
     def past_visit(self, anchor: dt.date) -> PastVisit:
         return PastVisit(self.day(anchor), self.reason, self.subjective, self.objective,
@@ -239,7 +244,7 @@ def _person(n: int, given: str, family: str, born: dt.date, gender: str, payer: 
             marital: str, race: tuple[str, str], ethnicity: tuple[str, str], occupation: str,
             industry: str, employer: str) -> DemoPatient:
     return DemoPatient(n, given, family, born, gender, f"+1408555{100 + n:04d}",
-                       f"{n}{n} Sample Avenue", payer, None,
+                       f"{n}{n} Brenwick Avenue", payer, None,
                        f"{given}.{family}@example.com".lower(), marital, race, ethnicity,
                        occupation, industry, employer, 3)
 
@@ -320,7 +325,7 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
     harold = CohortPatient(
         _person(13, "Harold", "Foster", BORN[13], "male", 2, "M", WHITE, NOT_HISPANIC,
                 "Retired bus driver", "Transportation and warehousing",
-                "Example Transit Authority (synthetic, retired)"),
+                "Brenwick Transit Authority (retired)"),
         Decimal("69"), harold_visits,
         (Lab(0, 0, "4548-4", POC, "Type 2 diabetes: point-of-care test at the visit",
              _hba1c("8.4")),
@@ -380,7 +385,7 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
     yolanda = CohortPatient(
         _person(14, "Yolanda", "Ortiz", BORN[14], "female", 1, "M", WHITE, HISPANIC,
                 "Dental office manager", "Health care and social assistance",
-                "Example Family Dentistry (synthetic)"),
+                "Brenwick Family Dentistry"),
         Decimal("64"), yolanda_visits,
         (Lab(0, 0, "4548-4", POC, "Type 2 diabetes: point-of-care test at the visit",
              _hba1c("10.2")),
@@ -441,12 +446,13 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
               "Kidney trend discussed; recheck in 3 months. Metformin reviewed again: continue "
               "500 mg twice daily; stop if eGFR falls below 30 (FDA label).",
               "Same medicines.",
-              (E11_22, I12_9, N18_9), ("128/76", 68, "185", "98.4", 16)),
+              (E11_22, I12_9, N18_9), ("128/76", 68, "185", "98.4", 16),
+              latest=D(2026, 12, 8)),
     )
     walter = CohortPatient(
         _person(15, "Walter", "Hughes", BORN[15], "male", 2, "W", BLACK, NOT_HISPANIC,
                 "Retired postal carrier", "Transportation and warehousing",
-                "Example Postal Station (synthetic, retired)"),
+                "Brenwick Postal Station (retired)"),
         Decimal("68"), walter_visits,
         (Lab(0, 0, "24321-2", AFTER, "Diabetes and hypertension",
              _bmp(15, walter_visits, 0, "134", "24", "1.48", "4.6", a)),
@@ -524,7 +530,7 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
     )
     diane = CohortPatient(
         _person(16, "Diane", "Wallace", BORN[16], "female", 1, "M", WHITE, NOT_HISPANIC,
-                "Bookkeeper", "Finance and insurance", "Example Credit Union (synthetic)"),
+                "Bookkeeper", "Finance and insurance", "Brenwick Credit Union"),
         Decimal("65"), diane_visits,
         (Lab(0, 0, "4548-4", AFTER, "Thirst; screening", _hba1c("9.4")),
          Lab(0, 0, "24321-2", AFTER, "Annual physical",
@@ -566,7 +572,7 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
     raymond = CohortPatient(
         _person(17, "Raymond", "Russell", BORN[17], "male", 1, "M", WHITE, NOT_HISPANIC,
                 "Warehouse forklift operator", "Transportation and warehousing",
-                "Example Distribution Center (synthetic)"),
+                "Brenwick Distribution Center"),
         Decimal("70"), raymond_visits,
         (Lab(0, 0, "4548-4", AFTER, "Diabetes screening", _hba1c("5.5")),
          Lab(0, 0, "24321-2", AFTER, "Annual physical",
@@ -597,7 +603,7 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
     sandra = CohortPatient(
         _person(18, "Sandra", "Coleman", BORN[18], "female", 3, "S", BLACK, NOT_HISPANIC,
                 "Home health aide", "Health care and social assistance",
-                "Example Home Care Services (synthetic)"),
+                "Brenwick Home Care Services"),
         Decimal("64"), sandra_visits,
         (Lab(0, 0, "4548-4", AFTER, "Diabetes screening", _hba1c("6.0")),
          Lab(0, 0, "24321-2", AFTER, "Annual physical",
@@ -626,7 +632,7 @@ def patients(anchor: dt.date | None = None) -> tuple[CohortPatient, ...]:
     )
     tyler = CohortPatient(
         _person(19, "Tyler", "Simmons", BORN[19], "male", 1, "S", ASIAN, NOT_HISPANIC,
-                "Software tester", "Information", "Example Apps Inc. (synthetic)"),
+                "Software tester", "Information", "Brenwick Apps Inc."),
         Decimal("71"), tyler_visits,
         (Lab(0, 0, "4548-4", POC, "Type 1 diabetes: point-of-care test at the visit",
              _hba1c("9.2")),

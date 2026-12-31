@@ -445,7 +445,7 @@ def _theresa(a: dt.date) -> ChartPatient:
     chart = CohortPatient(
         cohort._person(n, "Theresa", "Vandermeer", BORN[n], "female", 2, "M", demo.WHITE,
                        demo.NOT_HISPANIC, "Retired bookkeeper", "Finance and insurance",
-                       "Example Credit Union (synthetic, retired)"),
+                       "Brenwick Credit Union (retired)"),
         Decimal("63"), visits,
         (Lab(0, 0, "24331-1", AFTER, "Cholesterol, not checked for 3 years",
              cohort._lipids("220", "52", "138", "150")),
@@ -678,7 +678,7 @@ def _nadia(a: dt.date) -> ChartPatient:
     chart = CohortPatient(
         cohort._person(n, "Nadia", "Rosenthal", BORN[n], "female", 1, "M", demo.WHITE,
                        demo.NOT_HISPANIC, "Architect", "Professional, scientific and technical "
-                       "services", "Example Design Studio (synthetic)"),
+                       "services", "Brenwick Design Studio"),
         Decimal("65"), visits,
         (Lab(0, 0, "24331-1", AFTER, "Yearly physical",
              cohort._lipids("200", "62", "118", "100")),
@@ -860,7 +860,7 @@ def _carol(a: dt.date) -> ChartPatient:
     chart = CohortPatient(
         cohort._person(n, "Carol", "Hendricks", BORN[n], "female", 1, "W", demo.BLACK,
                        demo.NOT_HISPANIC, "School administrator", "Educational services",
-                       "Example Unified School District (synthetic)"),
+                       "Brenwick Unified School District"),
         Decimal("64"), visits,
         (Lab(0, 0, "4548-4", AFTER, "Type 2 diabetes", _hba1c("7.4")),
          Lab(0, 0, "24321-2", AFTER, "Type 2 diabetes and hypertension",
@@ -1045,7 +1045,7 @@ def _beatriz(a: dt.date) -> ChartPatient:
     chart = CohortPatient(
         cohort._person(n, "Beatriz", "Salcedo", BORN[n], "female", 1, "M", demo.WHITE,
                        demo.HISPANIC, "Dental hygienist", "Health care and social assistance",
-                       "Example Family Dental (synthetic)"),
+                       "Brenwick Family Dental"),
         Decimal("62"), visits,
         (Lab(0, 0, "24331-1", AFTER, "Yearly physical",
              cohort._lipids("188", "58", "112", "90")),
