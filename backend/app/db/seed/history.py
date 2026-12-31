@@ -1069,7 +1069,7 @@ async def _visit(store: fs.SqlFhirStore, db: AsyncSession, patient_id: uuid.UUID
         id=sid(PA_FOLLOW_UP, n), encounter_id=encounter, patient_id=patient_id,
         interval_value=months, interval_unit="month", appointment_type_id=FOLLOW_UP_TYPE,
         practitioner_id=DOCTOR, note=f"Revisit in {months} months: {visit.reason}.",
-        status="booked" if booked else "declined", booked_appointment_id=booked,
+        status=follow_up_status(booked, declined), booked_appointment_id=booked,
         status_reason=declined, requested_by_user_id=DOCTOR_USER,
         requested_at=start + dt.timedelta(minutes=35)))
     await db.flush()
@@ -1150,20 +1150,38 @@ def _months(after: dt.date, until: dt.date) -> int:
     return max(1, round((until - after).days / 30.4))
 
 
+def follow_up_status(booked: uuid.UUID | None, declined: str | None) -> str:
+    """A past visit's follow-up request: booked (it names the appointment), declined (with the
+    patient's reason), or still open when neither, as the front desk would find it."""
+    return "booked" if booked else "declined" if declined else "open"
+
+
+def last_follow_up(h: History, last: PastVisit, n: int,
+                   today_booked: bool) -> tuple[int, uuid.UUID | None, str | None]:
+    """The last past visit's follow-up: the history's own (declined, with its reason), else the
+    demo-day appointment that books it. When that appointment isn't there (a release added the
+    patient to today's list without a reset, and ``demo._appointment`` left the visit out because
+    its time was taken; Vimal on #940), the request stays open, so nothing points at a visit that
+    doesn't exist."""
+    if h.last_follow_up is not None:
+        return (h.last_follow_up[0], None, h.last_follow_up[1])
+    return (_months(last.day, DEMO_DAY), sid(APPOINTMENT, n) if today_booked else None, None)
+
+
 async def _patient_history(store: fs.SqlFhirStore, db: AsyncSession, p: DemoPatient,
                            h: History) -> None:
     patient_id = sid(PATIENT, p.n)
     booked = [await _appointment(db, patient_id, p.n * 10 + i, v)
               for i, v in enumerate(h.visits, start=1)]
+    today_booked = await _exists(db, "SELECT 1 FROM clinical.appointment WHERE id = :a",
+                                 a=sid(APPOINTMENT, p.n))
     visits = []
     for i, v in enumerate(h.visits, start=1):
         follow_up: tuple[int, uuid.UUID | None, str | None]
         if i < len(h.visits):               # booked as the next past visit
             follow_up = (v.revisit_months or _months(v.day, h.visits[i].day), booked[i], None)
-        elif h.last_follow_up is None:      # the demo-day appointment books it
-            follow_up = (_months(v.day, DEMO_DAY), sid(APPOINTMENT, p.n), None)
         else:
-            follow_up = (h.last_follow_up[0], None, h.last_follow_up[1])
+            follow_up = last_follow_up(h, v, p.n, today_booked)
         reading = next(x for x in VITALS[p.n] if x.day == v.day)
         visits.append(await _visit(store, db, patient_id, p.n * 10 + i, v, reading, h.height_in,
                                    booked[i - 1], follow_up))

@@ -1,13 +1,14 @@
-"""Stroke CT analyses (#635 W7; D133, contracts/openapi/modules/ai.yaml). **Research use only, not
-for diagnosis:** every result says so, the clinician acknowledges it, and nothing is written to
+"""Imaging analyses (#635 W7; D133, D144, contracts/openapi/modules/ai.yaml). **Research use only,
+not for diagnosis:** every result says so, the clinician acknowledges it, and nothing is written to
 the chart, a note or an order.
 
 **Running one** (``create``), checked in this order: the clinic's switch (409 feature-disabled; the
 per-role gate runs before it, in the route); the study, its facility and the chart (404, 403
 break-glass-required); the study's state (409); a result computed ahead of time for this study and
 kind, which answers at once and says so (``precomputed``, D133); the container and its model (503);
-a head CT series of the right sort (409). Then the job's images are copied from the image store to
-the container's folder and the operation stays open.
+a head CT series of the right sort (409). A lung analysis is only ever a result computed ahead of
+time (D144): without one it is refused (409) and nothing runs. Then the job's images are copied
+from the image store to the container's folder and the operation stays open.
 
 **Finishing one** (``collect``) happens outside that request: the runner publishes its result and
 whoever looks first stores it, so a restart of the API loses nothing. ``watch`` looks without a
@@ -40,12 +41,12 @@ from ..patients.service import decode_cursor, page
 from . import imaging_series
 from .imaging_jobs import (
     FAILED,
-    MODEL_FOR,
     BadResult,
     ImagingJobs,
     JobResult,
     JobsUnavailable,
     Kind,
+    LiveKind,
 )
 
 log = logging.getLogger(__name__)
@@ -106,7 +107,8 @@ class AnalysisRepository(Protocol):
         ...
 
     async def insert(self, db: AsyncSession, analysis_id: UUID, study: StudyRow, kind: Kind,
-                     operation_id: UUID, user_id: UUID) -> Analysis: ...
+                     operation_id: UUID, user_id: UUID, *, precomputed: bool = False
+                     ) -> Analysis: ...
 
     async def set_running(self, db: AsyncSession, analysis_id: UUID) -> None: ...
 
@@ -143,23 +145,29 @@ def failed_result(reason: str) -> JobResult:
 
 # ------------------------------------------------------------------------------------ running
 async def create(db: AsyncSession, parts: Parts, user: CurrentUser, study_id: UUID,
-                 asked: str, name_patient: Callable[[UUID], None]) -> Operation:
+                 asked: Literal["bleed", "perfusion", "ischemic", "lung"],
+                 name_patient: Callable[[UUID], None]) -> Operation:
     await parts.enabled(db)
     study = await parts.study_of(db, user, study_id)
     name_patient(study.patient_id)  # x-audit patient "result", before any commit
     if study.status != "available":
         raise Conflict(code="invalid-state-transition", currentState=study.status)
-    if asked not in MODEL_FOR:  # ``ischemic``: DeepISLES (D137) isn't wired to this API yet
+    if asked == "ischemic":  # DeepISLES (D137) isn't wired to this API yet
         raise _unavailable()
-    kind: Kind = asked  # narrowed by the check above
-    ready = await parts.analyses.precomputed(db, study.id, kind)
+    ready = await parts.analyses.precomputed(db, study.id, asked)
     if ready is not None:
         operation = await create_operation(db, OPERATION_KIND)
-        row = await parts.analyses.insert(db, uuid4(), study, kind, operation.id, user.id)
+        # Marked from its first moment: the table refuses a lung row that isn't (D144).
+        row = await parts.analyses.insert(db, uuid4(), study, asked, operation.id, user.id,
+                                          precomputed=True)
         await parts.analyses.finish(db, row.id, ready, precomputed=True)
         done = await finish_operation(db, operation.id, "succeeded", result=(RESULT_TYPE, row.id))
         await db.commit()
         return done
+    if asked == "lung":  # never a live run, whatever this server has
+        raise Conflict("This study has no lung nodule result",
+                       code="invalid-state-transition", currentState=study.status)
+    kind: LiveKind = asked
     if parts.jobs is None:
         raise _unavailable()
     try:
@@ -264,6 +272,8 @@ async def _result(jobs: ImagingJobs, store: ImageStore, analysis: Analysis) -> J
     isn't this study's, or can't be stored, is left out: the volume stands, and the viewer shows
     no outline."""
     try:
+        if analysis.kind == "lung":  # no container job is ever a lung one (D144)
+            raise BadResult("a lung analysis has no job")
         found = await asyncio.to_thread(jobs.result, analysis.id, analysis.kind)
     except BadResult:
         log.warning("A stroke CT job ended with a result that can't be used")

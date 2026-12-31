@@ -71,9 +71,13 @@ export function openingTab(tabs: readonly ImagingTab[]): ImagingTab | undefined 
   return tabs.find(hasResult) ?? tabs.find(hasPictures) ?? tabs[0]
 }
 
-/** A head CT, from the scan's own words: the only scan "Run stroke CT analysis" is offered on. */
-export function isHeadCt(t: ImagingTab): boolean {
-  return Boolean(t.scan?.study.modalities.includes('CT')) && /\b(head|brain|skull)\b/i.test(`${t.title} ${t.scan?.study.description ?? ''}`)
+/** The analysis a scan is offered, from its own words: a bleed on a head CT, lung nodules on a chest CT (D133, D144); nothing on any other scan, or on one that names both. */
+export function analysisFor(t: ImagingTab): 'bleed' | 'lung' | undefined {
+  if (!t.scan?.study.modalities.includes('CT')) return undefined
+  const about = `${t.title} ${t.scan.study.description ?? ''}`
+  const head = /\b(head|brain|skull)\b/i.test(about)
+  const chest = /\b(chest|thorax|lungs?)\b/i.test(about)
+  return head === chest ? undefined : head ? 'bleed' : 'lung'
 }
 
 const refusedHere = (e: unknown) => e instanceof ApiError && (e.status === 403 || e.status === 404 || e.status === 503 || e.code === 'feature-disabled')
@@ -164,8 +168,9 @@ export function usePatientScans(patientId: string): { read: PatientScansRead; re
 export type StudyRead = { state: 'loading' } | { state: 'failed'; error: unknown } | { state: 'ready'; study: ScanStudy }
 
 /** The picked study in full (its image address and its credit, D131). */
-export function useScanStudy(imagingStudyId: string): StudyRead {
+export function useScanStudy(imagingStudyId: string): [StudyRead, () => void] {
   const [read, setRead] = useState<StudyRead>({ state: 'loading' })
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let live = true
     setRead({ state: 'loading' })
@@ -176,6 +181,6 @@ export function useScanStudy(imagingStudyId: string): StudyRead {
     return () => {
       live = false
     }
-  }, [imagingStudyId])
-  return read
+  }, [imagingStudyId, attempt])
+  return [read, () => setAttempt((n) => n + 1)]
 }

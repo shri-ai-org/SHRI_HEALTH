@@ -19,7 +19,7 @@ import type { ImagingFindingsCardTemplate } from './imagingFindingsCardTemplate'
 import type { ImagingFindingsLine } from './imagingFindingsLine';
 
 /**
- * The findings card (#635 Stage 3): one fixed template per model, filled only with the values the model measured. Nothing is inferred, ranked or summarized, and no AI text is added; the screen shows the lines as they are, under the research-use notice (D133, D137).
+ * The findings card (#635 Stage 3): one fixed template per model, filled only with the values the model measured. Nothing is inferred, ranked or summarized, and no AI text is added; the screen shows the lines as they are, under the research-use notice (D133, D137, D144).
  */
 export interface ImagingFindingsCard {
   /** The fixed template and its version; any change to a template's wording is a new version. */
@@ -30,21 +30,21 @@ export interface ImagingFindingsCard {
      */
   title: string;
   /**
-     * One line per measured value, in the template's order.
+     * One line per measured value, in the template's order; for `ct-lung-1`, one line per nodule, largest first, at most six.
      * @minItems 1
      * @maxItems 6
      */
   lines: ImagingFindingsLine[];
-  /** Always `not-assessed`: no angiography model exists (D133 keeps CT angiography a feasibility note). The screen shows "Large vessel occlusion: not assessed". */
+  /** Always `not-assessed`: no angiography model exists (D133 keeps CT angiography a feasibility note). The screen shows "Large vessel occlusion: not assessed" on the stroke cards only, never on `ct-lung-1`. */
   largeVesselOcclusion: ImagingFindingsCardLargeVesselOcclusion;
   /**
-     * The template's fixed statements of what the model may miss (for the bleed models, the limits the W12 validation found).
+     * The template's fixed statements of what the model may miss (for the bleed models, the limits the W12 validation found; for `ct-lung-1`, that it may miss small nodules, may measure a nodule too small, and says nothing about cancer, and that the scan comes from a collection the model was partly trained on, D144). Stored with the result; the screens do not show them (D146).
      * @maxItems 4
      * @items.maxLength 300
      */
   limits: string[];
   /**
-     * The credit lines shown with the model's output (for DeepISLES, "Lesion segmentation powered by DeepISLES, open source").
+     * The credit lines shown with the model's output (for DeepISLES, "Lesion segmentation powered by DeepISLES").
      * @maxItems 3
      * @items.maxLength 200
      */

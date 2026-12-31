@@ -371,6 +371,11 @@ ALTER TABLE admin.cosign_rule ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.cosign_rule FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.cosign_rule USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
+GRANT SELECT, INSERT, UPDATE (used_at, document_reference_id, updated_at, updated_by_user_id) ON admin.cover_sheet TO shri_app;
+ALTER TABLE admin.cover_sheet ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin.cover_sheet FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON admin.cover_sheet USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+
 GRANT SELECT ON clinical.coverage TO shri_fhir_reader;
 GRANT SELECT ON clinical.coverage TO shri_integration;
 GRANT SELECT, INSERT, UPDATE ON clinical.coverage TO shri_app;
@@ -671,7 +676,7 @@ ALTER TABLE clinical.identifier ENABLE ROW LEVEL SECURITY;
 ALTER TABLE clinical.identifier FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON clinical.identifier USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
 
-GRANT SELECT, INSERT, UPDATE (status, precomputed, completed_at, model_name, model_version, model_license, runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml, overlay_series_uid, failure_reason, acknowledged_at, acknowledged_by_user_id, updated_at, updated_by_user_id) ON admin.imaging_analysis TO shri_app;
+GRANT SELECT, INSERT, UPDATE (status, precomputed, completed_at, model_name, model_version, model_license, runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml, lesion_volume_ml, nodule_count, nodules, overlay_series_uid, failure_reason, acknowledged_at, acknowledged_by_user_id, updated_at, updated_by_user_id) ON admin.imaging_analysis TO shri_app;
 ALTER TABLE admin.imaging_analysis ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin.imaging_analysis FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON admin.imaging_analysis USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);

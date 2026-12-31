@@ -125,13 +125,19 @@ APP_PRIVS = {
                     "status_reason, updated_at, updated_by_user_id)"],
     # Migration 0045 (D133, #647 W7): the API queues an analysis and records the clinician's
     # acknowledgement; the imaging job records the run and its result. What was asked for never
-    # changes (GUARDS), and nothing is deleted.
+    # changes (GUARDS), and nothing is deleted. Migration 0060 adds the ischemic and lung
+    # results (D137, D144) to the result columns.
     "imaging_analysis": ["SELECT", "INSERT", "UPDATE (status, precomputed, "
                          "completed_at, model_name, model_version, model_license, "
                          "runtime_seconds, bleed_volume_ml, core_volume_ml, at_risk_volume_ml, "
+                         "lesion_volume_ml, nodule_count, nodules, "
                          "overlay_series_uid, failure_reason, acknowledged_at, "
                          "acknowledged_by_user_id, updated_at, updated_by_user_id)"],
-    # The seed loads results computed ahead of time (D133); the API only reads them.
+    # Migration 0059 (#635 W11): the API makes a cover sheet, and filing its scan records the
+    # time and the document, once (GUARDS). Nothing is deleted.
+    "cover_sheet": ["SELECT", "INSERT", "UPDATE (used_at, document_reference_id, updated_at, "
+                    "updated_by_user_id)"],
+    # The seed loads results computed ahead of time (D133, D144); the API only reads them.
     "imaging_analysis_precomputed": ["SELECT"],
     # Migration 0048 (D134, #635 W1): the start writes it; the patient's join and the end move
     # it forward (GUARDS). Which visit and room never change, and nothing is deleted.
@@ -306,6 +312,12 @@ GUARDS = {
                           "'patient_id', 'kind', 'requested_by_user_id', 'operation_id', "
                           "'created_at')"),
                          ("guard", "BEFORE UPDATE", "shri_imaging_analysis_guard()")],
+    # Migration 0059 (#635 W11): what a cover sheet was made for never changes, and it files
+    # one scan, once, before it expires.
+    "cover_sheet": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('patient_id', "
+                     "'encounter_id', 'service_request_id', 'category', 'code', "
+                     "'binary_object_id', 'expires_at', 'created_at', 'created_by_user_id')"),
+                    ("guard", "BEFORE UPDATE", "shri_cover_sheet_guard()")],
     "video_visit": [("fixed", "BEFORE UPDATE", "shri_fixed_columns('appointment_id', "
                      "'encounter_id', 'patient_id', 'room_name', 'started_at', "
                      "'started_by_user_id', 'created_at')"),
@@ -323,11 +335,13 @@ DEFERRED = {
 #: patient_pharmacy, none of which have a FHIR meta_version_id of their own; tenant_setting for
 #: PATCH /practice-settings (A49, migration 0007); consent_requirement (D59, migration 0008);
 #: todo_note for PATCH /me/todo-notes/{id} (D128, migration 0037); order_batch for
-#: signAndSendOrderBatch's If-Match (D135, migration 0044).
+#: signAndSendOrderBatch's If-Match (D135, migration 0044); cover_sheet, the ETag of a cover
+#: sheet (#635 W11, migration 0059).
 VERSIONED_TABLES = {"facility", "appointment_type", "note_template", "lab_provider",
                     "lab_account", "patient_pharmacy", "payer", "fee_schedule",
                     "practice_payer", "tenant_setting", "consent_requirement",
-                    "online_booking_setting", "todo_note", "order_batch", "video_visit"}
+                    "online_booking_setting", "todo_note", "order_batch", "video_visit",
+                    "cover_sheet"}
 # child table -> (fk column, parent table, editable parent statuses)
 FROZEN_CHILDREN = {
     "dosage": ("medication_request_id", "medication_request", "draft"),

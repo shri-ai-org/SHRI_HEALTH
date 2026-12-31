@@ -29,20 +29,21 @@ import {
   loadStudyAnalyses,
   mayRunAnalyses,
   runStudyAnalysis,
-  runtimeText,
   strokeAnalysesOn,
   type AnalysesRead,
 } from '../../../shri-health/imagingAnalyses'
+import { resultLines } from '../../../shri-health/scanAi'
+import { AI_NOTICE, AiNotice } from '../ui/AiNotice'
 import { Pill, PillTag } from '../ui/primitives'
 
 /** The words every result carries (D133); the API sends the same text as researchUseNotice. */
-const NOTICE = 'Research use only, not for diagnosis.'
 
 /** Why the server refused a run on this study (409 invalid-state-transition), per kind. */
 const WRONG_STUDY: Record<ImagingAnalysisKind, string> = {
   bleed: 'A bleed analysis needs a head CT.',
   perfusion: 'A perfusion analysis needs a head CT with a perfusion series.',
   ischemic: 'An ischemic lesion analysis needs a brain MRI with its diffusion series (DWI and ADC).',
+  lung: 'A lung nodule analysis needs a chest CT.',
 }
 
 type Load = { state: 'loading' } | { state: 'failed' } | AnalysesRead
@@ -88,9 +89,6 @@ function StudyAnalyses({ imagingStudyId, modalities }: StudyProps) {
     <section aria-label="Stroke analysis" className="flex flex-col gap-[10px]">
       <div className="flex flex-wrap items-center gap-[8px]">
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">Stroke analysis</h3>
-        <PillTag tone="warn" size="xs" icon={TriangleAlert}>
-          Research use only
-        </PillTag>
       </div>
       {load.state === 'loading' && <p className="text-[13px] text-sh-text-2">Reading this study's analyses…</p>}
       {load.state === 'failed' && (
@@ -190,11 +188,6 @@ function AnalysisCard({ a, onChanged }: { a: ImagingAnalysis; onChanged: (a: Ima
         <PillTag tone={a.status === 'failed' ? 'crit' : a.status === 'succeeded' ? 'norm' : 'pend'} size="xs">
           {STATUS_LABEL[a.status]}
         </PillTag>
-        {a.precomputed && (
-          <PillTag tone="neu" size="xs">
-            Precomputed
-          </PillTag>
-        )}
         <span className="text-[12px] tabular-nums text-sh-text-2">
           {formatClinicDateTime(a.requestedAt)} · {a.requestedBy.displayName}
         </span>
@@ -230,7 +223,7 @@ function Notice({ a, onChanged }: { a: ImagingAnalysis; onChanged: (a: ImagingAn
       <p className="flex items-start gap-[8px] text-[13px]/[1.5]">
         <TriangleAlert size={15} className="mt-[2px] shrink-0 text-sh-warn-fg" aria-hidden="true" />
         <span>
-          <span className="font-semibold">{a.researchUseNotice ?? NOTICE}</span> The result stays hidden until a clinician acknowledges this. It is never written to the chart, a note or
+          <span className="font-semibold">{AI_NOTICE}</span> The result stays hidden until a clinician acknowledges this. It is never written to the chart, a note or
           an order.
         </span>
       </p>
@@ -252,46 +245,24 @@ function Notice({ a, onChanged }: { a: ImagingAnalysis; onChanged: (a: ImagingAn
 
 /** The findings card exactly as the server's template wrote it, with its provenance. */
 function Result({ a }: { a: ImagingAnalysis }) {
-  const card = a.findingsCard
+  const lines = resultLines(a)
   return (
     <div className="flex flex-col gap-[8px]">
-      <p className="text-[12px] font-semibold text-sh-warn-fg">{a.researchUseNotice ?? NOTICE}</p>
-      {card ? (
+      <AiNotice />
+      {lines ? (
         <>
-          <p className="text-[14px] font-semibold">{card.title}</p>
+          {a.findingsCard && <p className="text-[14px] font-semibold">{a.findingsCard.title}</p>}
           <ul className="flex flex-col gap-[2px]">
-            {card.lines.map((l) => (
-              <li key={l.measure} className="tabular-nums">
-                {l.text}
+            {lines.map((l) => (
+              <li key={l} className="tabular-nums">
+                {l}
               </li>
             ))}
-            {card.largeVesselOcclusion === 'not-assessed' && <li>Large vessel occlusion: not assessed</li>}
           </ul>
-          {card.limits.length > 0 && (
-            <div>
-              <p className="text-[12px] font-semibold text-sh-text-2">What it may miss</p>
-              <ul className="list-disc pl-[18px] text-[12px]/[1.5] text-sh-text-2">
-                {card.limits.map((t) => (
-                  <li key={t}>{t}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {card.credits.map((t) => (
-            <p key={t} className="text-[12px] text-sh-text-2">
-              {t}
-            </p>
-          ))}
         </>
       ) : (
         <p className="text-[13px] text-sh-text-2">This result has no findings card.</p>
       )}
-      {a.overlaySeriesUid && <p className="text-[12px] text-sh-text-2">Its outline is in the image viewer, listed with the series as research use only.</p>}
-      <p className="text-[12px] tabular-nums text-sh-text-2">
-        {a.model ? `${a.model.name} ${a.model.version} (${a.model.license})` : 'Model not recorded'}
-        {a.runtimeSeconds !== undefined && ` · ran ${runtimeText(a.runtimeSeconds)}`}
-        {a.acknowledgedAt && ` · acknowledged ${formatClinicDateTime(a.acknowledgedAt)}${a.acknowledgedBy ? ` by ${a.acknowledgedBy.displayName}` : ''}`}
-      </p>
     </div>
   )
 }

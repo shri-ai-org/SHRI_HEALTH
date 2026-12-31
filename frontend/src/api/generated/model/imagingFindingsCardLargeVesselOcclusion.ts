@@ -16,7 +16,7 @@
  */
 
 /**
- * Always `not-assessed`: no angiography model exists (D133 keeps CT angiography a feasibility note). The screen shows "Large vessel occlusion: not assessed".
+ * Always `not-assessed`: no angiography model exists (D133 keeps CT angiography a feasibility note). The screen shows "Large vessel occlusion: not assessed" on the stroke cards only, never on `ct-lung-1`.
  */
 export type ImagingFindingsCardLargeVesselOcclusion = typeof ImagingFindingsCardLargeVesselOcclusion[keyof typeof ImagingFindingsCardLargeVesselOcclusion];
 

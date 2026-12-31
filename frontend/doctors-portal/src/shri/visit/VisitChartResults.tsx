@@ -55,7 +55,7 @@ export function VisitChartResults({ patient, onOpened }: { patient: Patient; onO
               <button
                 type="button"
                 onClick={() => {
-                  panel.open({ title: r.name, content: <LabReportCard report={r} /> })
+                  panel.open({ title: r.name, content: <LabReportCard patientId={patient.id} report={r} /> })
                   onOpened?.()
                 }}
                 className="flex min-h-[44px] w-full flex-col gap-[2px] rounded-[14px] bg-sh-inner px-[12px] py-[8px] text-left hover:bg-sh-hover"

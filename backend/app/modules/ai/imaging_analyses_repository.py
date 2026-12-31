@@ -1,12 +1,13 @@
-"""The stroke CT analyses in the database (#635 W7; Anand's 0045: ``admin.imaging_analysis`` and
-``admin.imaging_analysis_precomputed``). Reads and writes only, in the request's transaction and
-under its row security; the rules are in imaging_analyses.
+"""The imaging analyses in the database (#635 W7; Anand's 0045 and 0060:
+``admin.imaging_analysis`` and ``admin.imaging_analysis_precomputed``). Reads and writes only, in
+the request's transaction and under its row security; the rules are in imaging_analyses.
 
-A result's model, volumes and overlay are kept only when it succeeded: a failure has its reason
+A result's model, findings and overlay are kept only when it succeeded: a failure has its reason
 and nothing that could be read as a finding, which the table enforces too."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from uuid import UUID
 
@@ -15,20 +16,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..imaging.repository import StudyRow
 from .imaging_analyses import Analysis
-from .imaging_jobs import VOLUMES, JobResult, Kind
+from .imaging_jobs import VOLUMES, JobResult, Kind, Nodule
 
 #: The volumes' columns, which are the job's own names for them.
 _VOLUMES = sorted({name for names in VOLUMES.values() for name in names.values()})
 
 _RESULT = ("model_name, model_version, model_license, runtime_seconds, bleed_volume_ml, "
-           "core_volume_ml, at_risk_volume_ml, overlay_series_uid")
+           "core_volume_ml, at_risk_volume_ml, nodule_count, nodules, overlay_series_uid")
 _SELECT = """
 SELECT a.id, a.imaging_study_id, s.store_study_instance_uid, a.patient_id, s.facility_id, a.kind,
        a.status, a.precomputed, a.created_at, a.requested_by_user_id, r.display_name AS requester,
        a.operation_id, a.completed_at, a.failure_reason, a.acknowledged_at,
        a.acknowledged_by_user_id, k.display_name AS acknowledger, a.model_name, a.model_version,
        a.model_license, a.runtime_seconds, a.bleed_volume_ml, a.core_volume_ml,
-       a.at_risk_volume_ml, a.overlay_series_uid
+       a.at_risk_volume_ml, a.nodule_count, a.nodules, a.overlay_series_uid
 FROM admin.imaging_analysis a
 JOIN clinical.imaging_study s ON s.id = a.imaging_study_id
 JOIN admin.app_user r ON r.id = a.requested_by_user_id
@@ -42,8 +43,8 @@ _PRECOMPUTED = text(f"SELECT {_RESULT} FROM admin.imaging_analysis_precomputed "
                     "WHERE imaging_study_id = :study AND kind = :kind")
 _INSERT = text("""
 INSERT INTO admin.imaging_analysis (id, tenant_id, imaging_study_id, patient_id, kind,
-                                    requested_by_user_id, operation_id)
-SELECT :id, s.tenant_id, s.id, s.subject_patient_id, :kind, :user, :operation
+                                    requested_by_user_id, operation_id, precomputed)
+SELECT :id, s.tenant_id, s.id, s.subject_patient_id, :kind, :user, :operation, :precomputed
 FROM clinical.imaging_study s WHERE s.id = :study
 """)
 _RUNNING = text("UPDATE admin.imaging_analysis SET status = 'running' "
@@ -54,6 +55,7 @@ SET status = :status, precomputed = :precomputed, completed_at = now(), failure_
     model_name = :model_name, model_version = :model_version, model_license = :model_license,
     runtime_seconds = :runtime_seconds, bleed_volume_ml = :bleed_volume_ml,
     core_volume_ml = :core_volume_ml, at_risk_volume_ml = :at_risk_volume_ml,
+    nodule_count = :nodule_count, nodules = CAST(:nodules AS jsonb),
     overlay_series_uid = :overlay_series_uid
 WHERE id = :id AND status IN ('queued', 'running')
 """)
@@ -63,6 +65,21 @@ WHERE id = :id AND status = 'succeeded' AND acknowledged_at IS NULL
 """)
 
 
+def _nodules(stored: Any) -> tuple[Nodule, ...] | None:
+    """The stored LungNodule array (the table checks its shape), largest first."""
+    if stored is None:
+        return None
+    rows = json.loads(stored) if isinstance(stored, str) else stored
+    return tuple(Nodule(number=n["number"], diameter_mm=float(n["diameterMm"]),
+                        volume_ml=float(n["volumeMl"])) for n in rows)
+
+
+def _stored(nodules: tuple[Nodule, ...] | None) -> str | None:
+    return None if nodules is None else json.dumps([
+        {"number": n.number, "diameterMm": n.diameter_mm, "volumeMl": n.volume_ml}
+        for n in nodules])
+
+
 def _found(r: Any) -> JobResult:
     """The result's columns as the job gave them."""
     return JobResult(
@@ -70,7 +87,8 @@ def _found(r: Any) -> JobResult:
         model_version=r.model_version, license=r.model_license,
         runtime_seconds=r.runtime_seconds, overlay_series_uid=r.overlay_series_uid,
         volumes={name: float(getattr(r, name)) for name in _VOLUMES
-                 if getattr(r, name) is not None})
+                 if getattr(r, name) is not None},
+        nodule_count=r.nodule_count, nodules=_nodules(r.nodules))
 
 
 def _result(r: Any) -> JobResult | None:
@@ -113,9 +131,11 @@ class SqlAnalysisRepository:
         return _found(r) if r else None
 
     async def insert(self, db: AsyncSession, analysis_id: UUID, study: StudyRow, kind: Kind,
-                     operation_id: UUID, user_id: UUID) -> Analysis:
+                     operation_id: UUID, user_id: UUID, *, precomputed: bool = False
+                     ) -> Analysis:
         await db.execute(_INSERT, {"id": analysis_id, "study": study.id, "kind": kind,
-                                   "user": user_id, "operation": operation_id})
+                                   "user": user_id, "operation": operation_id,
+                                   "precomputed": precomputed})
         return await self._written(db, analysis_id)
 
     async def set_running(self, db: AsyncSession, analysis_id: UUID) -> None:
@@ -132,6 +152,8 @@ class SqlAnalysisRepository:
             "model_version": result.model_version if done else None,
             "model_license": result.license if done else None,
             "overlay_series_uid": result.overlay_series_uid if done else None,
+            "nodule_count": result.nodule_count if done else None,
+            "nodules": _stored(result.nodules) if done else None,
             **{name: result.volumes.get(name) if done else None for name in _VOLUMES}})
         return await self._written(db, analysis_id)
 

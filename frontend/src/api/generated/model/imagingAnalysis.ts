@@ -25,7 +25,7 @@ import type { StaffRef } from './staffRef';
 import type { Timestamp } from './timestamp';
 
 /**
- * A stroke imaging analysis (D133, D137): research use only, not for diagnosis.
+ * An imaging analysis (D133, D137, D144): research use only, not for diagnosis.
  */
 export interface ImagingAnalysis {
   /** Analysis ID. */
@@ -37,7 +37,7 @@ export interface ImagingAnalysis {
   kind: ImagingAnalysisKind;
   /** Where the job stands. */
   status: ImagingAnalysisStatus;
-  /** True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). The screen labels it "Precomputed". */
+  /** True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). It is stored with the result, and the screens do not show it (D146). */
   precomputed: boolean;
   /** When it was asked for. */
   requestedAt: Timestamp;
@@ -53,7 +53,7 @@ export interface ImagingAnalysis {
      * @maximum 86400
      */
   runtimeSeconds?: number;
-  /** Volumes, by kind; absent until it succeeds. */
+  /** What the model measured, by kind; absent until it succeeds. */
   findings?: ImagingAnalysisFindings;
   /** The findings card; absent until it succeeds. */
   findingsCard?: ImagingFindingsCard;

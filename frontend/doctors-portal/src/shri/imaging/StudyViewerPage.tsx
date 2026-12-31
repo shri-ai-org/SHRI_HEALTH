@@ -555,7 +555,7 @@ function Viewer({ record, study, frame }: { record: ImagingStudy; study: NcctStu
                 ['Slice thickness', `${study.sliceThickness} mm`],
                 ['kVp', String(study.kvp)],
                 ['Window at export', `W ${NCCT_WINDOW.width} / L ${NCCT_WINDOW.level} (brain)`],
-                ['Source', REAL_API ? 'Imported sample image' : `CQ500 (qure.ai) · ${study.sourcePatientId} · CC BY-NC-SA 4.0 · de-identified`],
+                ...(REAL_API ? [] : [['Source', `CQ500 (qure.ai) · ${study.sourcePatientId} · CC BY-NC-SA 4.0 · de-identified`] as [string, string]]),
               ]}
               onGo={setSlice}
             />

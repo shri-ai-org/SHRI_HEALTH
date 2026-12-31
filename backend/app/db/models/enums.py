@@ -975,6 +975,24 @@ class FilePurpose(StrEnum):
     IMAGING = "imaging"
     # One uploaded DICOM file an imaging study's import reads (D132, migration 0045).
     DICOM_IMPORT = "dicom-import"
+    # A scan cover sheet's printable PDF, made by the server (#635 W11, migration 0059).
+    COVER_SHEET = "cover-sheet"
+
+
+class DocumentCategory(StrEnum):
+    """What a document is, for the Media tab (documents.yaml DocumentCategory, #635 W11):
+    stored as a ``document_reference_category`` coding in ``SHRI_DOCUMENT_CATEGORY``."""
+    CONSENT = "consent"
+    OUTSIDE_RECORD = "outside-record"
+    LAB_REPORT = "lab-report"
+    IMAGING_REPORT = "imaging-report"
+    REFERRAL = "referral"
+    IDENTITY = "identity"
+    INSURANCE = "insurance"
+    CORRESPONDENCE = "correspondence"
+    CLINICAL_PHOTO = "clinical-photo"
+    AFTER_VISIT_SUMMARY = "after-visit-summary"
+    OTHER = "other"
 
 
 class FileState(StrEnum):
@@ -1008,9 +1026,11 @@ class AIFeature(StrEnum):
     IMAGING_ANALYSIS = "imaging-analysis"             # D133 (stroke CT analysis, #647 W7)
 
 
-class ImagingAnalysisKind(StrEnum):    # what a stroke CT analysis computes (D133, #647 W7)
-    BLEED = "bleed"
-    PERFUSION = "perfusion"
+class ImagingAnalysisKind(StrEnum):    # what an imaging analysis computes
+    BLEED = "bleed"            # head CT (D133, #647 W7)
+    PERFUSION = "perfusion"    # head CT (D133)
+    ISCHEMIC = "ischemic"      # brain MRI (D137, migration 0060)
+    LUNG = "lung"              # chest CT, always precomputed (D144, migration 0060)
 
 
 class ImagingAnalysisStatus(StrEnum):  # where its job stands; the last two are final

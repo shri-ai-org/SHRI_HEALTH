@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..imaging.orthanc import ImageStore
-from .imaging_jobs import Kind
+from .imaging_jobs import LiveKind
 
 #: DICOM tags (group and element), as DICOM JSON names them.
 MODALITY, BODY_PART, SERIES_UID, SOP_UID = "00080060", "00180015", "0020000E", "00080018"
@@ -49,7 +49,7 @@ def _times(instances: list[dict[str, Any]]) -> int:
     return min(positions.values(), default=0)
 
 
-async def choose(store: ImageStore, study_uid: str, kind: Kind) -> Series | None:
+async def choose(store: ImageStore, study_uid: str, kind: LiveKind) -> Series | None:
     best: Series | None = None
     for series in await store.series(study_uid):
         uid = _text(series, SERIES_UID)

@@ -16067,9 +16067,31 @@ paths:
                         status: final
                         studiedAt: '2026-09-15T17:20:00Z'
                         issuedAt: '2026-09-15T19:05:00Z'
-                        performer: Example Radiology Group (synthetic)
+                        performer: Lakeside Radiology Group
+                        facility:
+                          name: Lakeside Radiology Group
+                          address:
+                            lines:
+                              - 400 Alder Street
+                            city: San Jose
+                            state: CA
+                            postalCode: '95112'
+                            country: US
+                          phone: '+14085550142'
+                        accessionNumber: LR-26-004182
+                        orderingProvider: Rachel Bennett, MD
+                        signedBy: Alan Whitcombe, MD
                         impression: No acute cardiopulmonary abnormality.
-                        text: 'Technique: PA and lateral views of the chest. Findings: The lungs are clear. The heart is normal in size. Impression: No acute cardiopulmonary abnormality.'
+                        text: |-
+                          Indication: Cough for two weeks.
+
+                          Technique: PA and lateral views of the chest.
+
+                          Comparison: None.
+
+                          Findings: The lungs are clear. The heart is normal in size.
+
+                          Impression: No acute cardiopulmonary abnormality.
         '400':
           $ref: '#/components/responses/BadRequest'
           description: 400. `invalid-cursor` (the cursor is expired or tampered with).
@@ -23184,8 +23206,8 @@ paths:
       x-storage: clinical
       x-release: P1
       operationId: createImagingAnalysis
-      summary: Run a stroke imaging analysis
-      description: '"Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. On a brain MRI, `ischemic` outlines an ischemic stroke lesion from its diffusion series and gives its volume in mL (DeepISLES, D137; #635 Stage 3). **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`); nothing is written to the chart, a note or an order. The CT models run only in the separate `shri-imaging-ai` container and the MRI model only in `shri-deepisles` (CPU, one imaging job at a time on a host); the job is queued and `Location` points to its operation. On the demo host a case that takes over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is in place, and the screen then labels it "Precomputed", never as a live run. Every run is audited (`ai`). Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the screens hide the action and the results from it. Without the container, or without its model for the `kind` asked for, `503`.'
+      summary: Run an imaging analysis
+      description: '"Run stroke CT analysis" on a head CT study (D133; #635 W7): `bleed` outlines an intracranial bleed and gives its volume in mL; `perfusion` gives core and at-risk maps with their volumes from a CT perfusion study. On a brain MRI, `ischemic` outlines an ischemic stroke lesion from its diffusion series and gives its volume in mL (DeepISLES, D137; #635 Stage 3). On a chest CT, `lung` outlines nodules and gives their number and each one''s size and volume (TotalSegmentator `lung_nodules`, D144); it never says whether a nodule is cancer, how likely that is, or what to do next. **Research use only, not for diagnosis:** every result says so, and the clinician acknowledges it (`acknowledgeImagingAnalysis`); nothing is written to the chart, a note or an order. The CT models run only in the separate `shri-imaging-ai` container and the MRI model only in `shri-deepisles` (CPU, one imaging job at a time on a host); the job is queued and `Location` points to its operation. On the demo host a case that takes over 10 minutes uses a result computed ahead of time (`precomputed`): the job shows "queued" until that result is in place. The result carries `precomputed`; the screens do not show it (D146). A `lung` result is always computed ahead of time and no live run is offered (D144): on a study without one, `409`. Every run is audited (`ai`). Governed by the `imaging-analysis` switch, per role (D125, D130): a role switched off gets `403 permission-denied` and the screens hide the action and the results from it. Without the container, or without its model for the `kind` asked for, `503`.'
       x-permission: imaging-analyses:create
       x-audit:
         action: C
@@ -23253,7 +23275,7 @@ paths:
           description: 404. `not-found` (no such imaging study in this clinic or the user's facilities).
         '409':
           $ref: '#/components/responses/Conflict'
-          description: 409. `invalid-state-transition` (`bleed` or `perfusion` on a study that isn't a head CT, `perfusion` on a study without a perfusion series, or `ischemic` on a study without a brain MRI's diffusion series, DWI and ADC); `feature-disabled` (the research imaging feature is off for the clinic); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
+          description: 409. `invalid-state-transition` (`bleed` or `perfusion` on a study that isn't a head CT, `perfusion` on a study without a perfusion series, `ischemic` on a study without a brain MRI's diffusion series, DWI and ADC; or `lung` on a study that isn't a chest CT, or that has no result computed ahead of time, D144); `feature-disabled` (the research imaging feature is off for the clinic); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (a body field is invalid); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
@@ -23274,7 +23296,7 @@ paths:
       x-release: P1
       operationId: listImagingAnalyses
       summary: List a study's analyses
-      description: The stroke CT analyses of one imaging study, newest first (D133). Not shown to a role `imaging-analysis` is switched off for (D125). Each carries the research-use notice.
+      description: The analyses of one imaging study, newest first (D133, D137, D144). Not shown to a role `imaging-analysis` is switched off for (D125). Each carries the research-use notice.
       x-permission: imaging-analyses:read
       x-audit:
         action: R
@@ -23332,7 +23354,7 @@ paths:
                           bleedVolumeMl: 0
                         findingsCard:
                           template: ct-bleed-1
-                          title: 'Shri AI Stroke Pathway: CT bleed'
+                          title: 'Shri-AI Stroke Pathway: CT bleed'
                           lines:
                             - measure: bleed-volume
                               label: Bleed volume
@@ -23342,7 +23364,7 @@ paths:
                           limits:
                             - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
                           credits:
-                            - 'Bleed segmentation: TotalSegmentator, open source'
+                            - 'Bleed segmentation: TotalSegmentator'
                         researchUseNotice: Research use only, not for diagnosis.
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -23428,7 +23450,7 @@ paths:
                       bleedVolumeMl: 0
                     findingsCard:
                       template: ct-bleed-1
-                      title: 'Shri AI Stroke Pathway: CT bleed'
+                      title: 'Shri-AI Stroke Pathway: CT bleed'
                       lines:
                         - measure: bleed-volume
                           label: Bleed volume
@@ -23438,7 +23460,7 @@ paths:
                       limits:
                         - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
                       credits:
-                        - 'Bleed segmentation: TotalSegmentator, open source'
+                        - 'Bleed segmentation: TotalSegmentator'
                     researchUseNotice: Research use only, not for diagnosis.
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -23525,7 +23547,7 @@ paths:
                       bleedVolumeMl: 0
                     findingsCard:
                       template: ct-bleed-1
-                      title: 'Shri AI Stroke Pathway: CT bleed'
+                      title: 'Shri-AI Stroke Pathway: CT bleed'
                       lines:
                         - measure: bleed-volume
                           label: Bleed volume
@@ -23535,7 +23557,7 @@ paths:
                       limits:
                         - Thin or spread-out bleeds, such as subarachnoid bleeds, may be missed or under-measured.
                       credits:
-                        - 'Bleed segmentation: TotalSegmentator, open source'
+                        - 'Bleed segmentation: TotalSegmentator'
                     researchUseNotice: Research use only, not for diagnosis.
                     acknowledgedAt: '2026-12-18T17:31:00Z'
                     acknowledgedBy:
@@ -30852,7 +30874,7 @@ paths:
     post:
       operationId: createCoverSheet
       summary: Make a scan cover sheet
-      description: 'Makes a cover sheet for this patient (inventory #403; #635 W11), optionally for one visit, one order and one document category, and returns its short `code` and the printable one-page PDF (`fileId`, purpose `cover-sheet`, made by the server and `clean` at once; open it with `GET /files/{fileId}/download-url`). The sheet prints the patient''s name, date of birth and MRN, the visit day and category when given, the expiry date, and the code in large characters as `K7PM-4XR7`. Staff put it on top of the paper pages, scan them, and file the scan by typing the code (`POST /cover-sheets/lookup`, then `POST /cover-sheets/{coverSheetId}/file`). **The server never decodes a barcode** (provisional, Vimal to confirm). A barcode of the same code may be added to the PDF later without changing this API: a barcode scanner that types what it reads gives the same eight characters. **Code rules:** eight characters from `23456789ABCDEFGHJKMNPQRSTVWXYZ` (no 0, 1, I, L, O or U, so nothing is read two ways); the first seven random, the last a check character (Luhn mod 30), so one wrong character or two swapped neighbors is caught before any lookup. A code is unique in its clinic and never reused, so an old sheet can never point at another patient; another clinic''s code is unknown here. It expires 30 days after it is made, and files one scan only. Reads and writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138).'
+      description: 'Makes a cover sheet for this patient (inventory #403; #635 W11), optionally for one visit, one order and one document category, and returns its short `code` and the printable one-page PDF (`fileId`, purpose `cover-sheet`, made by the server and `clean` at once; open it with `GET /files/{fileId}/download-url`). The sheet prints the patient''s name, date of birth and MRN, the visit day and category when given, the expiry date, and the code in large characters as `K7PM-4XR7`. Staff put it on top of the paper pages, scan them, and file the scan by typing the code (`POST /cover-sheets/lookup`, then `POST /cover-sheets/{coverSheetId}/file`). **The server never decodes a barcode** (provisional, Vimal to confirm). A barcode of the same code may be added to the PDF later without changing this API: a barcode scanner that types what it reads gives the same eight characters. **Code rules:** eight characters from `23456789ABCDEFGHJKMNPQRSTVWXYZ` (no 0, 1, I, L, O or U, so nothing is read two ways); the first seven random, the last a check character (Luhn mod 30), so any one wrong character is caught before any lookup, and so are two swapped neighbors, except a `2` next to a `Z`. A code is unique in its clinic and never reused, so an old sheet can never point at another patient; another clinic''s code is unknown here. It expires 30 days after it is made, and files one scan only. Reads and writes follow the chart rules: a restricted chart needs a break-glass grant or care-team membership (D37, D138).'
       tags:
         - documents
       x-owner: anand
@@ -30952,7 +30974,7 @@ paths:
     post:
       operationId: lookUpCoverSheet
       summary: Find a cover sheet by its code
-      description: 'Finds the cover sheet whose code staff typed from the paper (inventory #404; #635 W11), so the screen can show whose sheet it is before filing. The code goes in the body, never in the URL, because it points at a patient. The server accepts it in upper or lower case, with or without the hyphen (`k7pm-4xr7`), and answers with the canonical eight characters. A code with a wrong check character is `422` without any lookup; a well-formed code that names no sheet of this clinic, or a patient outside the user''s facilities, is `404`. A used or expired sheet is still returned, with its `status`, so the screen can say "Already filed" or "Expired: print a new sheet". As in patient search, a restricted patient is shown with these summary fields only and `restricted: true` (API_STANDARDS §12); filing to that chart still needs a break-glass grant or care-team membership. Rate-limited like search; every lookup is audited with the patient it returned.'
+      description: 'Finds the cover sheet whose code staff typed from the paper (inventory #404; #635 W11), so the screen can show whose sheet it is before filing. The code goes in the body, never in the URL, because it points at a patient. The server accepts it in upper or lower case, with or without the hyphen (`k7pm-4xr7`), and answers with the canonical eight characters. A code with a wrong check character is `422` without any lookup; a well-formed code that names no sheet of this clinic, or whose patient''s chart the user may not open, is the same `404`, so the answer never shows that a chart exists. That covers a patient outside the user''s facilities, and a restricted chart when the user holds no break-glass grant and is not on the care team (D37, D138). A used or expired sheet is still returned, with its `status`, so the screen can say "Already filed" or "Expired: print a new sheet". A restricted patient whose chart the user may open is shown with `restricted: true`. Rate-limited like search; every lookup is audited with the patient it returned.'
       tags:
         - documents
       x-owner: anand
@@ -31051,7 +31073,7 @@ paths:
           description: 403. `permission-denied` (the role lacks `documents:create`); `csrf-check-failed` (missing or wrong CSRF header or Origin).
         '404':
           $ref: '#/components/responses/NotFound'
-          description: 404. `not-found` (no cover sheet with this code in this clinic, or its patient is outside the user's facilities).
+          description: 404. `not-found` (no cover sheet with this code in this clinic, or the user may not open its patient's chart, because it is outside the user's facilities or restricted (D37, D138)).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
           description: 422. `validation-failed` (`code` is missing, has the wrong characters or length, or its check character is wrong (field code `invalid-format`); the screen asks to check the code).
@@ -45805,6 +45827,26 @@ components:
         - corrected
         - appended
       x-phi: clinical
+    ReportFacility:
+      description: The facility a report is from, for the report's heading.
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          description: The facility's name.
+          x-phi: none
+        address:
+          $ref: '#/components/schemas/Address'
+          description: The facility's address.
+          x-phi: none
+        phone:
+          $ref: '#/components/schemas/PhoneNumber'
+          description: The facility's phone number.
+          x-phi: none
     ObservationStatus:
       description: The analyte's status (FHIR Observation.status). Only final, amended and corrected analytes are shown.
       type: string
@@ -45920,6 +45962,20 @@ components:
           maxLength: 200
           description: The lab that performed it.
           x-phi: none
+        facility:
+          $ref: '#/components/schemas/ReportFacility'
+          description: The lab the report is from, as its letterhead shows it. Absent when only the lab's name is known.
+          x-phi: none
+        accessionNumber:
+          type: string
+          maxLength: 60
+          description: The specimen's accession number at the lab.
+          x-phi: identifier
+        orderingProvider:
+          type: string
+          maxLength: 200
+          description: The clinician who ordered the test, as the report names them.
+          x-phi: none
         conclusion:
           type: string
           maxLength: 4000
@@ -46032,6 +46088,25 @@ components:
           maxLength: 200
           description: The radiology group that read it.
           x-phi: none
+        facility:
+          $ref: '#/components/schemas/ReportFacility'
+          description: The facility the report is from, as its letterhead shows it. Absent when only the group's name is known.
+          x-phi: none
+        accessionNumber:
+          type: string
+          maxLength: 60
+          description: The study's accession number.
+          x-phi: identifier
+        orderingProvider:
+          type: string
+          maxLength: 200
+          description: The clinician who ordered the study, as the report names them.
+          x-phi: none
+        signedBy:
+          type: string
+          maxLength: 200
+          description: The radiologist who signed the report electronically. `issuedAt` is when.
+          x-phi: none
         impression:
           type: string
           maxLength: 4000
@@ -46040,7 +46115,7 @@ components:
         text:
           type: string
           maxLength: 20000
-          description: The full report as plain text (technique, findings, impression).
+          description: 'The full report as plain text. Each part starts on a new line with its heading and a colon: `Indication`, `Technique`, `Comparison`, `Findings`, `Critical result` (who was told, and when) and `Impression`, numbered when it has several points. A part the report doesn''t have is left out.'
           x-phi: clinical
         images:
           type: array
@@ -49849,12 +49924,43 @@ components:
           description: The features to set, each at most once.
           x-phi: none
     ImagingAnalysisKind:
-      description: What a stroke imaging analysis computes (D133 for CT, D137 for MRI).
+      description: What an imaging analysis computes (D133 for head CT, D137 for brain MRI, D144 for chest CT).
       type: string
       enum:
         - bleed
         - perfusion
         - ischemic
+        - lung
+    LungNodule:
+      description: 'One nodule the model outlined on a chest CT (D144): its size only, never whether it is cancer or how likely that is.'
+      type: object
+      additionalProperties: false
+      required:
+        - number
+        - diameterMm
+        - volumeMl
+      properties:
+        number:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 20
+          description: Its number in this result, 1 for the largest; the same number as its label in the viewer.
+          x-phi: none
+        diameterMm:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 500
+          description: Its longest diameter in mm, measured on the model's outline.
+          x-phi: clinical
+        volumeMl:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5000
+          description: The outline's volume in mL.
+          x-phi: clinical
     ImagingFindingsLine:
       description: One measured value on a findings card.
       type: object
@@ -49872,6 +49978,7 @@ components:
             - core-volume
             - at-risk-volume
             - lesion-volume
+            - nodule-volume
           description: What was measured; the same value as in `findings`.
           x-phi: none
         label:
@@ -49889,10 +49996,10 @@ components:
         text:
           type: string
           maxLength: 120
-          description: The line as shown, from the template, the volume to one decimal place.
+          description: 'The line as shown, from the template, the volume to one decimal place (a nodule also with its diameter, "Nodule 1: 15 mm, 1.2 mL").'
           x-phi: clinical
     ImagingFindingsCard:
-      description: 'The findings card (#635 Stage 3): one fixed template per model, filled only with the values the model measured. Nothing is inferred, ranked or summarized, and no AI text is added; the screen shows the lines as they are, under the research-use notice (D133, D137).'
+      description: 'The findings card (#635 Stage 3): one fixed template per model, filled only with the values the model measured. Nothing is inferred, ranked or summarized, and no AI text is added; the screen shows the lines as they are, under the research-use notice (D133, D137, D144).'
       type: object
       additionalProperties: false
       required:
@@ -49909,6 +50016,7 @@ components:
             - ct-bleed-1
             - ct-perfusion-1
             - mri-ischemic-1
+            - ct-lung-1
           description: The fixed template and its version; any change to a template's wording is a new version.
           x-phi: none
         title:
@@ -49922,13 +50030,13 @@ components:
           maxItems: 6
           items:
             $ref: '#/components/schemas/ImagingFindingsLine'
-          description: One line per measured value, in the template's order.
+          description: One line per measured value, in the template's order; for `ct-lung-1`, one line per nodule, largest first, at most six.
           x-phi: clinical
         largeVesselOcclusion:
           type: string
           enum:
             - not-assessed
-          description: 'Always `not-assessed`: no angiography model exists (D133 keeps CT angiography a feasibility note). The screen shows "Large vessel occlusion: not assessed".'
+          description: 'Always `not-assessed`: no angiography model exists (D133 keeps CT angiography a feasibility note). The screen shows "Large vessel occlusion: not assessed" on the stroke cards only, never on `ct-lung-1`.'
           x-phi: none
         limits:
           type: array
@@ -49936,7 +50044,7 @@ components:
           items:
             type: string
             maxLength: 300
-          description: The template's fixed statements of what the model may miss (for the bleed models, the limits the W12 validation found).
+          description: The template's fixed statements of what the model may miss (for the bleed models, the limits the W12 validation found; for `ct-lung-1`, that it may miss small nodules, may measure a nodule too small, and says nothing about cancer, and that the scan comes from a collection the model was partly trained on, D144). Stored with the result; the screens do not show them (D146).
           x-phi: none
         credits:
           type: array
@@ -49944,10 +50052,10 @@ components:
           items:
             type: string
             maxLength: 200
-          description: The credit lines shown with the model's output (for DeepISLES, "Lesion segmentation powered by DeepISLES, open source").
+          description: The credit lines shown with the model's output (for DeepISLES, "Lesion segmentation powered by DeepISLES").
           x-phi: none
     ImagingAnalysis:
-      description: 'A stroke imaging analysis (D133, D137): research use only, not for diagnosis.'
+      description: 'An imaging analysis (D133, D137, D144): research use only, not for diagnosis.'
       type: object
       required:
         - id
@@ -49986,7 +50094,7 @@ components:
           x-phi: none
         precomputed:
           type: boolean
-          description: True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). The screen labels it "Precomputed".
+          description: True when the demo host shows a result computed ahead of time (a case over 10 minutes, D133). It is stored with the result, and the screens do not show it (D146).
           x-phi: none
         requestedAt:
           $ref: '#/components/schemas/Timestamp'
@@ -50035,7 +50143,7 @@ components:
         findings:
           type: object
           additionalProperties: false
-          description: Volumes, by kind; absent until it succeeds.
+          description: What the model measured, by kind; absent until it succeeds.
           x-phi: clinical
           properties:
             bleedVolumeMl:
@@ -50065,6 +50173,20 @@ components:
               minimum: 0
               maximum: 5000
               description: Ischemic lesion volume (ischemic).
+              x-phi: clinical
+            noduleCount:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 200
+              description: How many nodules the model outlined (lung). At 0 there is no findings card, and the screen says "The model outlined nothing. This does not mean there are no nodules.", never "no nodules found" (D144).
+              x-phi: clinical
+            nodules:
+              type: array
+              maxItems: 20
+              items:
+                $ref: '#/components/schemas/LungNodule'
+              description: The nodules the model outlined, largest first (lung); at most 20, while `noduleCount` counts them all.
               x-phi: clinical
         findingsCard:
           $ref: '#/components/schemas/ImagingFindingsCard'
@@ -50112,7 +50234,7 @@ components:
           description: Cursor for the next page. Absent on the last page.
           x-phi: none
     ImagingAnalysisCreate:
-      description: A stroke CT analysis request (D133).
+      description: An imaging analysis request (D133, D137, D144).
       type: object
       additionalProperties: false
       required:
@@ -50121,7 +50243,7 @@ components:
       properties:
         imagingStudyId:
           $ref: '#/components/schemas/Id'
-          description: 'The study: a head CT for `bleed` and `perfusion`, a brain MRI for `ischemic` (D132).'
+          description: 'The study: a head CT for `bleed` and `perfusion`, a brain MRI for `ischemic`, a chest CT for `lung` (D132).'
           x-phi: internal-id
         kind:
           $ref: '#/components/schemas/ImagingAnalysisKind'

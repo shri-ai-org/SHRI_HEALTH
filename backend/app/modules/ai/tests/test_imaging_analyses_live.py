@@ -10,6 +10,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import Database
@@ -21,7 +22,7 @@ from app.db.tests.test_imaging_studies import chart
 from ...imaging.repository import SqlImagingRepository, StudyRow
 from ..imaging_analyses import Analysis, failed_result
 from ..imaging_analyses_repository import SqlAnalysisRepository
-from ..imaging_jobs import JobResult, Kind
+from ..imaging_jobs import JobResult, Kind, Nodule
 
 pytestmark = [pytest.mark.db, SKIP_WITHOUT_DATABASE]
 __all__ = ["chart", "clinic", "database"]  # fixtures, used by name
@@ -109,6 +110,37 @@ async def test_a_result_ahead_of_time_and_both_perfusion_volumes(
         done = await REPO.finish(db, new.id, ready, precomputed=True)  # straight from the queue
         assert done.precomputed is True and done.result == PERFUSION
         await db.commit()
+
+
+async def test_a_lung_result_keeps_its_nodules_and_needs_the_mark_from_the_start(
+        database: Database, chart: dict[str, Any], admin_engine: Engine) -> None:
+    patient, study = await _study_of(database, chart, admin_engine)
+    nodules = JobResult(
+        succeeded=True, failure_reason=None, model_name="Synthetic nodule model",
+        model_version="2.0", license="Apache-2.0", runtime_seconds=300, volumes={},
+        overlay_series_uid="2.25.2", nodule_count=2,
+        nodules=(Nodule(1, 15.2, 1.24), Nodule(2, 8.0, 0.26)))
+    with admin_engine.begin() as seed:
+        seed.execute(text(
+            "INSERT INTO admin.imaging_analysis_precomputed (id, tenant_id, imaging_study_id, "
+            "patient_id, kind, model_name, model_version, model_license, runtime_seconds, "
+            "nodule_count, nodules, overlay_series_uid) VALUES (gen_random_uuid(), :t, :s, :p, "
+            "'lung', 'Synthetic nodule model', '2.0', 'Apache-2.0', 300, 2, CAST(:n AS jsonb), "
+            "'2.25.2')"), {"t": chart["tenant"], "s": study, "p": patient, "n": (
+                '[{"number": 1, "diameterMm": 15.2, "volumeMl": 1.24},'
+                ' {"number": 2, "diameterMm": 8, "volumeMl": 0.26}]')})
+    async with session(database, chart) as db:
+        ready = await REPO.precomputed(db, study, "lung")
+        assert ready == nodules
+        new = await REPO.insert(db, uuid.uuid4(), await _row(db, study), "lung", uuid.uuid4(),
+                                chart["user"], precomputed=True)
+        assert (new.status, new.precomputed, new.result) == ("queued", True, None)
+        done = await REPO.finish(db, new.id, ready, precomputed=True)
+        assert done.precomputed is True and done.result == nodules
+        await db.commit()
+    async with session(database, chart) as db:
+        with pytest.raises(DBAPIError):  # a lung row is never a live run's (0060)
+            await _queued(db, chart, study, "lung")
 
 
 async def test_a_studys_list_is_newest_first_and_stays_in_its_clinic(

@@ -28,6 +28,7 @@ export const KIND_LABEL: Record<ImagingAnalysisKind, string> = {
   bleed: 'Bleed',
   perfusion: 'Perfusion',
   ischemic: 'Ischemic lesion',
+  lung: 'Lung nodules',
 }
 
 export const STATUS_LABEL: Record<ImagingAnalysis['status'], string> = {

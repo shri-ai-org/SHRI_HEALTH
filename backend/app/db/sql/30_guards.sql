@@ -17,6 +17,8 @@ CREATE TRIGGER trg_composition_relates_to_content BEFORE INSERT OR UPDATE OR DEL
 CREATE TRIGGER trg_composition_section_content BEFORE INSERT OR UPDATE OR DELETE ON clinical.composition_section FOR EACH ROW EXECUTE FUNCTION shri_composition_content_guard();
 CREATE TRIGGER trg_composition_section_entry_content BEFORE INSERT OR UPDATE OR DELETE ON clinical.composition_section_entry FOR EACH ROW EXECUTE FUNCTION shri_composition_content_guard();
 CREATE TRIGGER trg_consent_requirement_kind BEFORE UPDATE OF kind ON admin.consent_requirement FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('kind');
+CREATE TRIGGER trg_cover_sheet_fixed BEFORE UPDATE ON admin.cover_sheet FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('patient_id', 'encounter_id', 'service_request_id', 'category', 'code', 'binary_object_id', 'expires_at', 'created_at', 'created_by_user_id');
+CREATE TRIGGER trg_cover_sheet_guard BEFORE UPDATE ON admin.cover_sheet FOR EACH ROW EXECUTE FUNCTION shri_cover_sheet_guard();
 CREATE TRIGGER trg_diagnostic_report_guard BEFORE UPDATE ON clinical.diagnostic_report FOR EACH ROW EXECUTE FUNCTION shri_final_result_guard('ext_released_to_patient_at', 'ext_released_by_user_id');
 CREATE TRIGGER trg_employer_touch AFTER INSERT OR UPDATE OR DELETE ON admin.employer FOR EACH ROW EXECUTE FUNCTION shri_fhir_touch_parent('patient_id', 'patient', 'meta_last_updated', 'related_person_id', 'related_person', 'meta_last_updated');
 CREATE TRIGGER trg_encounter_follow_up_fixed BEFORE UPDATE ON clinical.encounter_follow_up FOR EACH ROW EXECUTE FUNCTION shri_fixed_columns('encounter_id', 'patient_id');
@@ -97,6 +99,7 @@ CREATE TRIGGER trg_work_item_event_insert_only BEFORE UPDATE OR DELETE ON admin.
 CREATE TRIGGER trg_work_item_reply_insert_only BEFORE UPDATE OR DELETE ON admin.work_item_reply FOR EACH ROW EXECUTE FUNCTION shri_forbid_change();
 CREATE TRIGGER trg_appointment_type_version BEFORE UPDATE ON admin.appointment_type FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_consent_requirement_version BEFORE UPDATE ON admin.consent_requirement FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
+CREATE TRIGGER trg_cover_sheet_version BEFORE UPDATE ON admin.cover_sheet FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_facility_version BEFORE UPDATE ON admin.facility FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_fee_schedule_version BEFORE UPDATE ON admin.fee_schedule FOR EACH ROW EXECUTE FUNCTION shri_bump_version();
 CREATE TRIGGER trg_lab_account_version BEFORE UPDATE ON admin.lab_account FOR EACH ROW EXECUTE FUNCTION shri_bump_version();

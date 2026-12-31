@@ -11,7 +11,7 @@ import { ApiDicomStudy } from '../src/shri/imaging/viewer/ApiDicomStudy'
 import type { StudyRead } from './imagingStudies'
 
 // The image viewer page (S-15-04 with ?dicom=1, D132): the study in the viewer's frame, its research-use
-// label when an AI outline exists (D133), its image credit (D131), and nothing for a study that isn't
+// notice when an AI outline exists (D133), no image credit (those are on the Credits page), and nothing for a study that isn't
 // this patient's. Plain stand-ins for the data layer; opaque IDs, synthetic data only.
 const reads = vi.hoisted(() => ({ value: null as StudyRead | null }))
 vi.mock('./imagingStudies', async (actual) => ({ ...(await actual<object>()), useImagingStudy: () => reads.value }))
@@ -45,11 +45,11 @@ async function axeOutsideFrames(): Promise<string[]> {
 }
 
 describe('the image viewer page', () => {
-  it('shows the study in the viewer frame, with opaque IDs only in its address and the image credit', async () => {
+  it('shows the study in the viewer frame, with opaque IDs only in its address and no image credit', async () => {
     await show({ state: 'ready', study } as never)
     const frame = screen.getByTitle('Image viewer: CT head without contrast')
     expect(frame.getAttribute('src')).toMatch(/viewer\/viewer\?imagingStudyId=study-1&StudyInstanceUIDs=2\.25\.123$/)
-    expect(document.body.textContent).toContain('Example collection, CC BY 4.0')
+    expect(document.body.textContent).not.toContain('CC BY')
     expect(document.body.textContent).not.toContain('Research use only')
     expect(await axeOutsideFrames()).toEqual([])
   })
@@ -61,9 +61,9 @@ describe('the image viewer page', () => {
     scrollTo.mockRestore()
   })
 
-  it('labels the AI outline "research use only" when the study has one', async () => {
+  it('says "Research use only, not for diagnosis." over the AI outline when the study has one', async () => {
     await show({ state: 'ready', study, outline } as never)
-    expect(document.body.textContent).toContain('AI outline · research use only')
+    expect(document.body.textContent).toContain('AI outline')
     expect(document.body.textContent).toContain('Research use only, not for diagnosis.')
   })
 
