@@ -409,12 +409,12 @@ def _payers(db: Session) -> None:
 #: LOINC data gives, checked there), so a new result reads like the seeded ones. The last is an
 #: imaging study: it also carries SNOMED CT 363679005 (Imaging), which is how the compendium
 #: marks one (it has no category column; contract_mapping.yaml, "Lab compendium").
-LAB_TESTS = ((1, "SIM-A1C", "4548-4", "Whole blood", False),
-             (2, "SIM-UACR", "9318-7", "Urine", False),
-             (3, "SIM-LIPID", "24331-1", "Serum or plasma", True),
-             (4, "SIM-BMP", "24321-2", "Serum or plasma", True),
-             (5, "SIM-CBC", "58410-2", "Whole blood", True),
-             (6, "SIM-CXR", "36643-5", None, False))
+LAB_TESTS = ((1, "A1C", "4548-4", "Whole blood", False),
+             (2, "UACR", "9318-7", "Urine", False),
+             (3, "LIPID", "24331-1", "Serum or plasma", True),
+             (4, "BMP", "24321-2", "Serum or plasma", True),
+             (5, "CBC", "58410-2", "Whole blood", True),
+             (6, "CXR", "36643-5", None, False))
 IMAGING_TESTS = frozenset({6})
 
 
@@ -470,7 +470,7 @@ def _simulated_lab(db: Session) -> None:
     # As the results seed writes it (it skips one that exists), so a filed result names it.
     _ensure(db, "organization", LAB, tenant_id=CLINIC_A, name=lab_name,
             type_system=systems.ORGANIZATION_TYPE, type_code="prov")
-    lab = _ensure(db, "lab_provider", sid(LAB_PROVIDER, 1), tenant_id=CLINIC_A, code="SIM-LAB",
+    lab = _ensure(db, "lab_provider", sid(LAB_PROVIDER, 1), tenant_id=CLINIC_A, code="ARDMOOR",
                   name=lab_name, organization_id=LAB, connection_type="direct-hl7",
                   integration_endpoint_id=endpoint.id, supports_electronic_orders=True,
                   supports_electronic_results=True, is_active=True)
@@ -563,12 +563,12 @@ def _coverage(db: Session, p: DemoPatient) -> None:
         M["coverage_payor"](id=sid(C_PAYOR, p.n), coverage_id=cov.id,
                             payer_id=sid(PAYER, p.payer)),
         M["identifier"](id=sid(C_MEMBER, p.n), coverage_id=cov.id, type_system=systems.V2_0203,
-                        type_code="MB", value=f"TEST-MEMBER-{p.n:03d}"),
+                        type_code="MB", value=f"CHP{p.n:06d}"),
         M["coverage_class"](id=sid(C_GROUP, p.n), coverage_id=cov.id, type="group",
-                            value=f"TEST-GRP-{p.payer}", name="Employer group")])
+                            value=f"GRP{p.payer:04d}", name="Employer group")])
     if p.emergency is not None:         # a shown patient: the card's plan, and its copay
         plan, copay = PLANS[p.payer]
-        cov.subscriber_id = f"TEST-MEMBER-{p.n:03d}"   # the patient is the subscriber
+        cov.subscriber_id = f"CHP{p.n:06d}"   # the patient is the subscriber
         db.add_all([
             M["coverage_class"](id=sid(C_PLAN, p.n), coverage_id=cov.id, type="plan",
                                 value=plan, name=plan),
