@@ -166,7 +166,9 @@ class PastVisit:
     diagnoses: tuple[fs.Coded, ...]
     #: The revisit the doctor asks for, in months, when it isn't the time to the next visit,
     #: rounded (Robert Miller's November 2024 "6 months", seen in 7; his June 2025 recheck in 3
-    #: months, which he missed: the next visit is in December). It is booked as the next visit.
+    #: months, which he missed: the next visit is in December). It is booked as the next visit,
+    #: or, on the last visit, as the demo day's (his September 2026 "about 3 months", whatever
+    #: the reset day).
     revisit_months: int | None = None
 
     @property
@@ -457,7 +459,7 @@ HISTORY: dict[int, History] = {
                       "Continue metformin, lisinopril and atorvastatin. Not yet vaccinated this "
                       "season. Revisit in about 3 months.",
                       "Same medicines. Next visit in about three months.",
-                      (E11_9, I10)),
+                      (E11_9, I10), revisit_months=3),
         ),
         problems=(
             Problem(I10, "2015", "Home readings 120s to 130s over 70s to 80s since lisinopril "
@@ -1167,7 +1169,8 @@ def last_follow_up(h: History, last: PastVisit, n: int,
     doesn't exist."""
     if h.last_follow_up is not None:
         return (h.last_follow_up[0], None, h.last_follow_up[1])
-    return (_months(last.day, DEMO_DAY), sid(APPOINTMENT, n) if today_booked else None, None)
+    return (last.revisit_months or _months(last.day, DEMO_DAY),
+            sid(APPOINTMENT, n) if today_booked else None, None)
 
 
 async def _patient_history(store: fs.SqlFhirStore, db: AsyncSession, p: DemoPatient,
