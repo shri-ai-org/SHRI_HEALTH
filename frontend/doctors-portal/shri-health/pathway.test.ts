@@ -59,6 +59,17 @@ describe('compareWithReport', () => {
     expect(lung('Solid nodule in the right upper lobe.').compared).toEqual([])
   })
 
+  it('takes "no nodule" from the findings when the impression says nothing about it', () => {
+    // Maria Gonzalez's screening CT (31 Dec).
+    const report = { impression: 'Lung-RADS 1: negative. Continue yearly screening.', text: 'Findings: The lungs are clear. No emphysema evident. No pulmonary nodule. No consolidation or pleural effusion.\n\nImpression: 1. Lung-RADS 1: negative. Continue yearly screening.' }
+    const lung = (noduleCount: number) => compareWithReport({ kind: 'lung', findings: { noduleCount } } as unknown as ImagingAnalysis, report, 'unclear')
+    expect(lung(0)).toMatchObject({ differences: [], compared: ['whether there is a lung nodule'], notCompared: [] })
+    expect(lung(2).differences).toEqual(['The report describes no lung nodule; the AI outlined 2.'])
+    expect(check(12.9, 'Old left infarct.', 'No hemorrhage.').differences).toEqual(['The report describes no bleed; the AI outlined 12.9 mL.'])
+    // A bleed in the impression still counts, whatever the findings rule out.
+    expect(check(30, 'Right temporal hematoma.', 'No intraventricular hemorrhage.').compared).toEqual(['bleed side'])
+  })
+
   it('reads one side and one volume, or none', () => {
     expect(['more on the right', 'both side fissures, more on the right', 'midline clot into the left ventricle', 'right and left', 'right clot, no midline shift'].map((t) => sideIn([t]))).toEqual(['right', 'both', undefined, undefined, 'right'])
     expect([volumeIn(['clot of 38 mL']), volumeIn(['38 mL and later 20 mL']), volumeIn(['glucose 5 mL/min'])]).toEqual([38, undefined, undefined])

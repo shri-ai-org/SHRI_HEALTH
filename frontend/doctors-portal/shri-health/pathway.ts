@@ -128,7 +128,8 @@ export function compareWithReport(a: ImagingAnalysis, report: Pick<ImagingReport
   const parts = reportParts(report.text)
   const impression = report.impression ?? parts.Impression ?? ''
   const { said: first, ruledOut } = described(impression, rules.word)
-  const { said: more } = described(parts.Findings ?? '', rules.word)
+  // Often only the findings say "No pulmonary nodule.", with an impression like "Lung-RADS 1: negative."
+  const { said: more, ruledOut: ruledOutBelow } = described(parts.Findings ?? '', rules.word)
   const out: Comparison = { differences: [], compared: [], notCompared: [], misses: rules.misses }
   const volumes = rules.volumes(a).filter((v): v is Volume & { ai: number } => v.ai !== undefined)
   const count = rules.count?.(a)
@@ -138,7 +139,7 @@ export function compareWithReport(a: ImagingAnalysis, report: Pick<ImagingReport
     return out
   }
 
-  if (ruledOut && more.length === 0) {
+  if ((ruledOut || ruledOutBelow) && first.length + more.length === 0) {
     out.compared.push(`whether there is a ${rules.thing}`)
     if (marked) out.differences.push(`The report describes no ${rules.thing}; the AI outlined ${count === undefined ? volumes.filter((v) => v.ai > 0).map((v) => ml(v.ai)).join(' and ') : count}.`)
     return out
