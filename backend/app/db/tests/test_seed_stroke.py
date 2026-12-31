@@ -135,8 +135,7 @@ def test_the_mri_reports_match_vimals_pictures() -> None:
         dt.date(2023, 5, 15), stroke.HOSPITAL, True)
     assert outside.findings[1] == (
         "Findings: Restricted diffusion in the right middle cerebral artery territory: the "
-        "frontal lobe, the insula and the basal ganglia, about 28 mL. The left hemisphere is "
-        "normal.")
+        "frontal lobe, the insula and the basal ganglia. The left hemisphere is normal.")
     assert outside.impression == "Acute right middle cerebral artery infarct."
 
 
@@ -192,7 +191,9 @@ def test_a_note_quotes_only_results_reported_before_it_is_signed(reset: dt.date)
                       and s.code == stroke.CT_HEAD)
     after = g.chart.visits[4]
     assert hemorrhage.performed() + hemorrhage.read_after < after.past_visit(reset).start
-    assert "18 mL" in _note(after) and "18 mL" in hemorrhage.impression
+    # Anand's rule (31 Dec): the charts quote no volume; the report keeps its sizes.
+    assert "putaminal hemorrhage" in _note(after) and "mL" not in _note(after)
+    assert "mL" not in hemorrhage.impression and "4.1 x 3.2 x 2.7 cm" in hemorrhage.findings[1]
 
 
 def test_no_aspirin_after_the_brain_hemorrhage_and_the_codes_tell_the_story() -> None:
@@ -252,9 +253,10 @@ def test_lorraine_takes_no_antithrombotic_or_statin_and_quit_smoking() -> None:
         (stroke.MR_BRAIN, dt.date(2022, 6, 28)), (stroke.MR_BRAIN, dt.date(2024, 2, 27))]
     bleed = p.scans[0]
     words = " ".join((*bleed.findings, bleed.impression)).lower()
+    # Vimal's measurement on the scan's expert outline (#85, 31 Dec); no volume (Anand's rule).
     assert bleed.findings[1] == ("Findings: One large, solid acute blood clot in the right "
-                                 "temporal region, about 4 × 6 × 6 cm (38 mL), on the "
-                                 "right only.")
+                                 "temporal region, 5.4 × 3.3 cm in the axial plane and 6.0 cm "
+                                 "craniocaudal, irregular in shape, on the right only.")
     assert bleed.impression == "Large acute hematoma, right temporal region."
     assert not any(w in words for w in ("subarachnoid", "sylvian", "fissure", "mass effect",
                                          "shift"))

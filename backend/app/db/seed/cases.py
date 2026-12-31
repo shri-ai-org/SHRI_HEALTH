@@ -130,8 +130,8 @@ CASE_STUDY, CASE_FILE, CASE_PRECOMPUTED = range(88, 91)
 CASE_ANALYSIS, CASE_OPERATION = range(103, 105)
 #: Room for a case's files: case n's file i is sid(CASE_FILE, n * FILES_PER_CASE + i).
 FILES_PER_CASE = 10_000
-MISMATCH_REASON = ("Demo case: a de-identified public image on a fictional chart (D131); the "
-                   "file's header carries a placeholder name.")
+MISMATCH_REASON = ("An outside image on this chart; the file's header carries a placeholder "
+                   "name.")
 
 
 class CaseStore(Protocol):

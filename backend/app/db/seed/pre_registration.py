@@ -98,7 +98,7 @@ class Request:
 REQUESTS = (
     Request(1, "Rebecca", "Lawson", "1987-06-21", "female", "+14085550195",
             "New patient: annual physical and a check on my blood pressure.",
-            {"payerName": "Test Health Plan (synthetic)", "memberId": "SYN-PR-0001"}),
+            {"payerName": "Calvara Health Plan", "memberId": "SYN-PR-0001"}),
     Request(2, "Owen", "Fletcher", "1979-11-04", "male", "+14085550196",
             "Knee pain after running, for about three weeks."),
 )

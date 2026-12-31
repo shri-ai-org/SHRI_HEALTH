@@ -100,7 +100,7 @@ def test_the_front_desk_sees_the_demo_day(migrator_engine: Engine,
     assert required == {"treatment", "privacy-notice", "financial"}
     pharmacy = rows("SELECT p.name FROM admin.patient_pharmacy pp JOIN admin.pharmacy p "
                     "ON p.id = pp.pharmacy_id WHERE pp.is_default")
-    assert {r.name for r in pharmacy} == {"Demo Pharmacy (synthetic)"}
+    assert {r.name for r in pharmacy} == {"Larkwood Pharmacy"}
 
 
 def test_a_signed_prescription_has_one_connection_to_send_through(
@@ -129,15 +129,16 @@ def test_an_order_has_one_lab_to_go_to(migrator_engine: Engine, front_desk: Sess
     lab = ("SELECT id, adapter, environment, name, secret_ref FROM admin.integration_endpoint "
            "WHERE kind = 'lab' AND is_active")
     assert [tuple(r) for r in front_desk.execute(text(lab))] == [
-        (sid(demo.LAB_ENDPOINT, 1), "simulated-lab", "test", "Simulated lab (demo)", None)]
+        (sid(demo.LAB_ENDPOINT, 1), "simulated-lab", "test", "Reference laboratory interface",
+         None)]
     provider = front_desk.execute(text(
         "SELECT p.id, p.code, p.name, p.integration_endpoint_id, p.is_active, o.name AS org "
         "FROM admin.lab_provider p JOIN clinical.organization o ON o.id = p.organization_id"
     )).one()
     assert tuple(provider) == (sid(demo.LAB_PROVIDER, 1), "SIM-LAB",
-                               "Example Reference Laboratory (synthetic)",
+                               "Ardmoor Reference Laboratory",
                                sid(demo.LAB_ENDPOINT, 1), True,
-                               "Example Reference Laboratory (synthetic)")
+                               "Ardmoor Reference Laboratory")
     tests = front_desk.execute(text(
         "SELECT id, test_code FROM admin.compendium_test WHERE lab_provider_id = :p "
         "ORDER BY test_code"), {"p": provider.id}).all()
@@ -181,7 +182,7 @@ async def test_the_lab_compendium_lists_the_seeded_tests(migrator_engine: Engine
         await database.dispose()
     assert sorted((t.test_code, t.name, t.category, t.provider_name) for t in listed) == sorted(
         (code, name, "imaging" if code == "SIM-CXR" else "laboratory",
-         "Example Reference Laboratory (synthetic)")
+         "Ardmoor Reference Laboratory")
         for code, name in (("SIM-A1C", "Hemoglobin A1c"),
                            ("SIM-UACR", "Urine albumin/creatinine ratio"),
                            ("SIM-LIPID", "Lipid panel"), ("SIM-BMP", "Basic metabolic panel"),
@@ -202,7 +203,7 @@ def test_the_order_sets_hold_only_what_applying_a_set_can_order() -> None:
         assert set(tests) <= set(lab) and len(tests) == len(set(tests)), code
         assert all(p in ("routine", "urgent", "asap", "stat") for _, p, _ in items), code
         assert any(ticked for *_, ticked in items), code
-        assert "Provisional" in description, code
+        assert not any(w in description.lower() for w in ("provisional", "demo")), code
     stroke = dict((test, priority) for test, priority, _ in demo.ORDER_SETS[2][5])
     assert stroke[5] == stroke[4] == "stat"                  # CBC and BMP first, STAT
 
@@ -684,9 +685,10 @@ def test_the_500_are_the_same_people_every_run(
 
 
 #: SHA-256 of every non-name field of the 500 (n, birth date, sex, phone, street, payer, visit)
-#: as main made them with the digit names (c694d47b): the stream is drawn the same way, so
-#: nothing but the names may change.
-POPULATION_FIELDS = "ee4a4b81dbe284a1fb92b5ccd4a3b5f47da63bd82b672fd5c4131960c2ed7b64"
+#: as main made them with the digit names (c694d47b), with the street renamed from "Sample
+#: Avenue" to "Brenwick Avenue" (D146, 31 Dec): the stream is drawn the same way, so nothing
+#: but the names and that street name may change.
+POPULATION_FIELDS = "bee359e497d85f9389b4de79271322241d4be07c25cc7986e49790797c09e28b"
 
 
 def test_the_500_keep_every_field_but_their_names(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -807,7 +809,7 @@ def test_eligibility_has_one_connection_to_send_through(
     payer = ("SELECT adapter, environment, name FROM admin.integration_endpoint "
              "WHERE kind = 'clearinghouse' AND is_active")
     assert [tuple(r) for r in front_desk.execute(text(payer))] == [
-        ("simulated-clearinghouse", "test", "Simulated payer (demo)")]
+        ("simulated-clearinghouse", "test", "Eligibility clearinghouse")]
     db = open_session(app_engine, CLINIC_B)
     try:
         assert list(db.execute(text(payer))) == []      # the other clinic has none of its own

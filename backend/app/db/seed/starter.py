@@ -61,16 +61,16 @@ class Practice:
 PRACTICES = (
     # The demo clinic is in San Jose, California (team decision, 13 Nov): IANA zone names
     # only, never a fixed offset. The street number is invented, on a real San Jose street.
-    Practice(CLINIC_A, "riverbend", "Riverbend Family Medicine (synthetic)",
+    Practice(CLINIC_A, "riverbend", "Riverbend Family Medicine",
              "America/Los_Angeles", "RFM", MRN_SYSTEM,
-             ((FACILITY_A, "MAIN", "Riverbend main office (synthetic)", "America/Los_Angeles",
+             ((FACILITY_A, "MAIN", "Riverbend main office", "America/Los_Angeles",
                ("1200 The Alameda", "San Jose", "CA", "95126")),
-              (None, "NORTH", "Riverbend north office (synthetic)", "America/New_York",
-               ("200 Sample Avenue", "Columbus", "OH", "43004")))),
-    Practice(CLINIC_B, "northgate", "Northgate Clinic (synthetic)", "America/Denver",
+              (None, "NORTH", "Riverbend north office", "America/New_York",
+               ("200 Brenwick Avenue", "Columbus", "OH", "43004")))),
+    Practice(CLINIC_B, "northgate", "Northgate Clinic", "America/Denver",
              "NGC", "https://company-domain.invalid/sid/mrn/NGC",
-             ((FACILITY_B, "MAIN", "Northgate office (synthetic)", "America/Denver",
-               ("300 Sample Avenue", "Denver", "CO", "80202")),)),
+             ((FACILITY_B, "MAIN", "Northgate office", "America/Denver",
+               ("300 Brenwick Avenue", "Denver", "CO", "80202")),)),
 )
 
 #: (dev user who is this provider, family, given, prefix, suffix, NPI not in NPPES). Realistic
@@ -330,7 +330,7 @@ def load_starter(db: Session) -> None:
     # apply only at login, and the tests switch to it with SET ROLE. For this transaction only.
     db.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
     _set_clinic(db, None)
-    _ensure(db, "payer", PAYER_ID, name="Test Health Plan (synthetic)", payer_type="commercial")
+    _ensure(db, "payer", PAYER_ID, name="Calvara Health Plan", payer_type="commercial")
     practice_a = _practice(db, PRACTICES[0], 1)
     _practice(db, PRACTICES[1], 2)
     _set_clinic(db, CLINIC_A)
