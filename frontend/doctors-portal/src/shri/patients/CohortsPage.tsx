@@ -60,7 +60,7 @@ const SEEN_AS: { key: EncounterType; label: string }[] = [
   { key: 'OP', label: 'Outpatient' },
   { key: 'IP', label: 'Inpatient' },
   { key: 'ED', label: 'Emergency' },
-  { key: 'TELE', label: 'Teleconsult' },
+  { key: 'TELE', label: 'Video visit' },
 ]
 const PAYERS = [...new Set(PATIENTS.map((p) => p.payer))].sort()
 const SOURCES: (DiagnosisSource | 'any')[] = ['any', 'problem', 'note', 'admission', 'discharge', 'death']

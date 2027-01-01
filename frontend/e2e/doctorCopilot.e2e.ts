@@ -79,7 +79,7 @@ test('MOCKED AI: a starter sends its intent, the answer cites its records and dr
     ] }) }))
 
   await page.goto(`${DOCTORS_URL}/encounter/${encounterId}`)
-  await page.getByRole('button', { name: 'Assistant' }).click()
+  await page.getByRole('button', { name: 'Ask Shri-AI' }).click()
   await page.getByRole('button', { name: 'How is the HbA1c trending?' }).click()
   await expect(page.getByText('HbA1c rose from 6.8% to 7.9%, then fell to 7.1%.')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Hemoglobin A1c' })).toBeVisible()
@@ -92,7 +92,7 @@ test('MOCKED AI: a starter sends its intent, the answer cites its records and dr
   // Confirm opens the visit's follow-up page pre-filled; nothing is asked for until the doctor sends it.
   await page.getByRole('button', { name: 'Review follow-up in 12 weeks' }).click()
   await expect(page).toHaveURL(new RegExp(`/encounter/${encounterId}/follow-up$`))
-  await expect(page.getByTestId('fu-notice')).toContainText('Filled in from the assistant’s suggestion: 12 weeks')
+  await expect(page.getByTestId('fu-notice')).toContainText('Filled in from Shri-AI’s suggestion: 12 weeks')
   await expect(page.getByTestId('fu-status')).toHaveText('No revisit asked for yet.')
   const form = page.getByRole('form', { name: 'Follow-up' })
   await expect(form.getByRole('spinbutton')).toHaveValue('12')
@@ -103,11 +103,11 @@ test('MOCKED AI: a restricted chart says "Restricted chart"; a clinic switch tha
   let refusal: { status: number; body: Record<string, unknown> } = { status: 403, body: { type: 'about:blank', title: 'Forbidden', status: 403, code: 'break-glass-required' } }
   await copilot(page, () => refusal)
   await page.goto(`${DOCTORS_URL}/encounter/${encounterId}`)
-  await page.getByRole('button', { name: 'Assistant' }).click()
+  await page.getByRole('button', { name: 'Ask Shri-AI' }).click()
   await page.getByRole('button', { name: 'How is the HbA1c trending?' }).click()
   await expect(page.getByRole('alert').filter({ hasText: 'Restricted chart.' })).toBeVisible()
   refusal = { status: 409, body: { type: 'about:blank', title: 'Conflict', status: 409, code: 'feature-disabled', feature: 'order-suggestion' } }
-  await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('What follow-up is due?')
+  await page.getByRole('textbox', { name: 'Ask Shri-AI' }).fill('What follow-up is due?')
   await page.getByRole('button', { name: 'Ask' }).click()
   await expect(page.getByRole('alert').filter({ hasText: 'The practice has turned off “Order suggestions”' })).toBeVisible()
 })

@@ -99,6 +99,46 @@ def test_the_visits_and_reports_number_inside_their_own_ranges() -> None:
     assert stroke.HOSPITAL not in {results.LAB, results.RADIOLOGY, results.EYE_PRACTICE}
 
 
+def test_an_appended_report_takes_the_next_number_and_none_moves() -> None:
+    """The eleven reports as numbered before 29 Dec keep 2101 to 2111; Leonard's outside brain
+    MRI (case leonard-mr-1), added that day, is 2112 though it comes first on his chart."""
+    D = dt.date
+    assert [(k, p.chart.person.n, s.code, s.done[0]) for k, p, s in stroke.scan_ids()] == [
+        (2101, GERALD, stroke.CT_HEAD, D(2019, 3, 12)),
+        (2102, GERALD, stroke.MR_BRAIN, D(2019, 3, 14)),
+        (2103, GERALD, stroke.CT_HEAD, D(2022, 8, 9)),
+        (2104, GERALD, stroke.CTA_HEAD_NECK, D(2022, 8, 9)),
+        (2105, GERALD, stroke.MR_BRAIN, D(2024, 2, 13)),
+        (2106, LEONARD, stroke.CT_HEAD, D(2025, 2, 3)),
+        (2107, LEONARD, stroke.CT_HEAD, D(2025, 2, 4)),
+        (2108, LORRAINE, stroke.CT_HEAD, D(2021, 6, 21)),
+        (2109, LORRAINE, stroke.CTA_HEAD_NECK, D(2021, 6, 21)),
+        (2110, LORRAINE, stroke.MR_BRAIN, D(2022, 6, 28)),
+        (2111, LORRAINE, stroke.MR_BRAIN, D(2024, 2, 27)),
+        (2112, LEONARD, stroke.MR_BRAIN, D(2023, 5, 15))]
+
+
+def test_the_mri_reports_match_vimals_pictures() -> None:
+    """Gerald's 2019 infarct is 15 mm, in the left centrum semiovale at the top of the corona
+    radiata, in the report and the visit note that quotes it, with the diagnosis kept;
+    Leonard's outside MRI of 15 May 2023 is the hospital's, in Vimal's words (#85, 29 Dec)."""
+    g = _gerald()
+    [mri] = [s for s in g.scans if (s.code, s.done[0]) == (stroke.MR_BRAIN, dt.date(2019, 3, 14))]
+    assert mri.findings[1].startswith("Findings: a 15 mm focus of restricted diffusion in the "
+                                      "left centrum semiovale, at the top of the corona radiata.")
+    assert mri.impression == ("Acute lacunar infarct, left corona radiata. Mild small-vessel "
+                              "disease.")
+    notes = " ".join(_note(v) for v in g.chart.visits)
+    assert "Brain MRI 14 March: a 15 mm acute infarct" in notes and "9 mm" not in notes
+    [outside] = [s for s in _patient(LEONARD).scans if s.code == stroke.MR_BRAIN]
+    assert (outside.done[0], outside.performer, outside.appended) == (
+        dt.date(2023, 5, 15), stroke.HOSPITAL, True)
+    assert outside.findings[1] == (
+        "Findings: Restricted diffusion in the right middle cerebral artery territory: the "
+        "frontal lobe, the insula and the basal ganglia. The left hemisphere is normal.")
+    assert outside.impression == "Acute right middle cerebral artery infarct."
+
+
 @pytest.mark.parametrize("reset", RESET_DAYS)
 def test_dates_are_past_and_the_revisit_is_after_the_reset_day(reset: dt.date) -> None:
     for g in stroke.patients(reset):
@@ -151,7 +191,9 @@ def test_a_note_quotes_only_results_reported_before_it_is_signed(reset: dt.date)
                       and s.code == stroke.CT_HEAD)
     after = g.chart.visits[4]
     assert hemorrhage.performed() + hemorrhage.read_after < after.past_visit(reset).start
-    assert "18 mL" in _note(after) and "18 mL" in hemorrhage.impression
+    # Anand's rule (31 Dec): the charts quote no volume; the report keeps its sizes.
+    assert "putaminal hemorrhage" in _note(after) and "mL" not in _note(after)
+    assert "mL" not in hemorrhage.impression and "4.1 x 3.2 x 2.7 cm" in hemorrhage.findings[1]
 
 
 def test_no_aspirin_after_the_brain_hemorrhage_and_the_codes_tell_the_story() -> None:
@@ -211,9 +253,14 @@ def test_lorraine_takes_no_antithrombotic_or_statin_and_quit_smoking() -> None:
         (stroke.MR_BRAIN, dt.date(2022, 6, 28)), (stroke.MR_BRAIN, dt.date(2024, 2, 27))]
     bleed = p.scans[0]
     words = " ".join((*bleed.findings, bleed.impression)).lower()
+    # Vimal's measurement on the scan's expert outline (#85, 31 Dec). Her report is the one
+    # exception to "no volume in chart text" (Anand, 31 Dec): the card compares the volume.
     assert bleed.findings[1] == ("Findings: One large, solid acute blood clot in the right "
-                                 "temporal region, about 4 × 6 × 6 cm (38 mL), on the "
-                                 "right only.")
+                                 "temporal region, 5.4 × 3.3 cm in the axial plane and 6.0 cm "
+                                 "craniocaudal, irregular in shape, on the right only; "
+                                 "measured volume 38 mL.")
+    note = " ".join(f"{v.subjective} {v.assessment} {v.plan}" for v in p.chart.visits)
+    assert "mL" not in note and "5.4 x 3.3 cm" in note     # her notes quote no volume
     assert bleed.impression == "Large acute hematoma, right temporal region."
     assert not any(w in words for w in ("subarachnoid", "sylvian", "fissure", "mass effect",
                                          "shift"))

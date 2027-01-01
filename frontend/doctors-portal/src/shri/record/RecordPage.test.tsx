@@ -22,10 +22,11 @@ vi.mock('./RecordFrame', () => ({
 // No network in a unit test: the trend's data is empty.
 vi.mock('../logic/record', async (actual) => ({ ...(await actual<object>()), useTrendSeries: () => [] }))
 vi.mock('../../../shri-health/vitals', async (actual) => ({ ...(await actual<object>()), vitalsFor: () => ({ history: [] }) }))
-vi.mock('./ImagingOverviewCard', () => ({ ImagingOverviewCard: card('Report viewer') }))
+vi.mock('../imaging/ImagingPanel', () => ({ ImagingPanel: card('Imaging') }))
 vi.mock('./VitalsCard', () => ({ VitalsCard: card('Vitals') }))
 vi.mock('./ApiResults', () => ({ ApiResultsCard: card('Test results') }))
-vi.mock('./GlanceCard', () => ({ GlanceCard: card('At a glance') }))
+// Each group of "at a glance" tiles stands in with its keys as its title; the page reads them once.
+vi.mock('./GlanceCard', () => ({ GlanceCard: ({ keys }: { keys?: string[] }) => card(keys ? keys.join(' ') : 'At a glance')(), useGlance: () => ({}) }))
 vi.mock('./InsightsCard', () => ({ InsightsCard: card('AI insights') }))
 vi.mock('./NotesCard', () => ({ NotesCard: card('Notes') }))
 vi.mock('./TrendCard', () => ({ TrendCard: card('Trend') }))
@@ -42,20 +43,22 @@ function renderPage() {
 }
 
 describe('Record Overview layout (the mock)', () => {
-  it('puts the report viewer, vitals and test results first, then at a glance, then the rest as before', () => {
+  // Clinical priority (Minalini, 29 Dec): scans; problems, allergies and medications; vitals and results;
+  // notes, last visit and the patient report; trend and the AI chart summary.
+  it('puts the cards in clinical priority', () => {
     renderPage()
     const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-    expect(titles).toEqual(['Report viewer', 'Vitals', 'Test results', 'At a glance', 'AI insights', 'Notes', 'Trend', 'Patient report'])
+    expect(titles).toEqual(['Imaging', 'problems', 'allergies', 'medications', 'Vitals', 'Test results', 'Notes', 'lastVisit', 'Patient report', 'Trend', 'AI insights'])
   })
 
-  it('lays row one out in three columns from lg, two from sm, tops aligned, with one 16px gap everywhere', () => {
+  it('gives the scans the full width at the top, and has no scroll box or height limit', () => {
     renderPage()
-    const row = screen.getByRole('heading', { name: 'Report viewer' }).closest('section')!.parentElement!
-    expect(row.className).toContain('lg:grid-cols-[5fr_4fr_4fr]')
-    expect(row.className).toContain('sm:grid-cols-2')
-    expect(row.className).toContain('items-start')
-    // Every grid or stack on the page uses the same gap, and no other.
-    for (const el of document.querySelectorAll<HTMLElement>('#record-panel [class*="gap-"]')) expect(el.className).toMatch(/(^|\s)gap-\[16px\](\s|$)/)
+    const scans = screen.getByRole('heading', { name: 'Imaging' }).closest('section')!.parentElement!
+    expect(scans.parentElement!.id).toBe('record-panel')
+    expect(scans.className).not.toMatch(/col-span/)
+    expect(document.querySelector('#record-panel [class*="overflow-y"], #record-panel [class*="max-h-"]')).toBeNull()
+    // Cards in a row share its height.
+    expect(document.querySelector('#record-panel .items-start')).toBeNull()
   })
 
   it('has no axe violations', async () => {

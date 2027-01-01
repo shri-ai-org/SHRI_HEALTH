@@ -38,6 +38,7 @@ log_format no_query '$remote_addr - $remote_user [$time_local] "$request_method 
 
 limit_req_zone $binary_remote_addr zone=public_forms:10m rate=10r/m;
 limit_req_zone $binary_remote_addr zone=portal_sign_in:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=source_downloads:1m rate=6r/m;
 limit_req_status 429;
 
 map $http_upgrade $connection_upgrade {
@@ -146,6 +147,17 @@ server {
 
     location = /health {
         proxy_pass http://api:8000;
+    }
+
+    # The source of the running release (AGPL-3.0 §13; D76, D87), offered on every page, signed in
+    # or not, of every host this edge serves. deploy.sh up writes it from the commit it deploys,
+    # without the commit's ID (Q31); it's mounted read-only. No add_header here, so the server's
+    # security headers still apply. Rate-limited per address, as the file is 10+ MB.
+    location = /source.tar.gz {
+        root /srv/shri-source;
+        types { }
+        default_type application/gzip;
+        limit_req zone=source_downloads burst=3 nodelay;
     }
 
     location ^~ /hooks/keycloak/ {

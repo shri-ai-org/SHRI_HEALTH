@@ -14,9 +14,10 @@
  *
  * OpenAPI spec version: 1.0.0-draft.1
  */
+import type { LungNodule } from './lungNodule';
 
 /**
- * Volumes, by kind; absent until it succeeds.
+ * What the model measured, by kind; absent until it succeeds.
  */
 export type ImagingAnalysisFindings = {
   /**
@@ -43,4 +44,15 @@ export type ImagingAnalysisFindings = {
      * @maximum 5000
      */
   lesionVolumeMl?: number;
+  /**
+     * How many nodules the model outlined (lung). At 0 there is no findings card, and the screen says "The model outlined nothing. This does not mean there are no nodules.", never "no nodules found" (D144).
+     * @minimum 0
+     * @maximum 200
+     */
+  noduleCount?: number;
+  /**
+     * The nodules the model outlined, largest first (lung); at most 20, while `noduleCount` counts them all.
+     * @maxItems 20
+     */
+  nodules?: LungNodule[];
 };

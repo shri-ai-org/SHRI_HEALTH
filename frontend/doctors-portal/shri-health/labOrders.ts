@@ -8,10 +8,11 @@
 //                      is sent again with `duplicateOverrideReason` when the clinician gives one
 //   signOrder        ⇒ signAndSendOrder(orderId, If-Match = the version read, Idempotency-Key)
 //   cancelSignedOrder ⇒ cancelOrder(orderId, { reason }, If-Match, Idempotency-Key): signed orders
-//                      only; a draft is marked entered-in-error instead (not on these screens)
+//                      only
+//   removeDraftOrder ⇒ markOrderEnteredInError(orderId, { reason }, If-Match, Idempotency-Key): drafts only
 import { ApiError, etagOf } from '../../src/api/client'
 import { getEncounter } from '../../src/api/generated/endpoints/encounters/encounters'
-import { cancelOrder, createOrder, getOrder, listOrderableTests, listOrders, signAndSendOrder } from '../../src/api/generated/endpoints/orders/orders'
+import { cancelOrder, createOrder, getOrder, listOrderableTests, listOrders, markOrderEnteredInError, signAndSendOrder } from '../../src/api/generated/endpoints/orders/orders'
 import type { Order, OrderCreate, OrderList, OrderableTest, OrderableTestList } from '../../src/api/generated/model'
 import { patientByAnyId } from './kit'
 import { hasPermission } from './opd'
@@ -182,7 +183,15 @@ export async function loadVisitOrders(encounterId: string): Promise<VisitOrders>
   try {
     const enc = await getEncounter(encounterId)
     if (enc.status !== 200) throw new Error('The visit could not be read')
-    const patientId = enc.data.patientId
+    return await loadOrdersOf(enc.data.patientId, encounterId)
+  } catch (err) {
+    return { kind: 'problem', problem: orderProblem(err) }
+  }
+}
+
+/** As loadVisitOrders, for a screen that already has the visit's patient. */
+export async function loadOrdersOf(patientId: string, encounterId: string): Promise<VisitOrders> {
+  try {
     const orders: OrderView[] = []
     let cursor: string | undefined
     for (let page = 0; page < 20; page++) {
@@ -289,14 +298,14 @@ export async function draftOrder(d: DraftInput, idempotencyKey: string): Promise
   }
 }
 
-export type VisitRead = { kind: 'ok'; patientId: string } | { kind: 'problem'; problem: OrderProblem }
+export type VisitRead = { kind: 'ok'; patientId: string; finished?: boolean } | { kind: 'problem'; problem: OrderProblem }
 
 /** The visit's patient, for a new draft on it. */
 export async function readVisit(encounterId: string): Promise<VisitRead> {
   try {
     const enc = await getEncounter(encounterId)
     if (enc.status !== 200) throw new Error('The visit could not be read')
-    return { kind: 'ok', patientId: enc.data.patientId }
+    return { kind: 'ok', patientId: enc.data.patientId, finished: enc.data.status === 'finished' }
   } catch (err) {
     return { kind: 'problem', problem: orderProblem(err) }
   }
@@ -332,6 +341,16 @@ export function cancelReasonText(choice: string, note: string): string {
 export async function cancelSignedOrder(orderId: string, etag: string, reason: string, idempotencyKey: string): Promise<ChangeOutcome> {
   try {
     const res = await cancelOrder(orderId, { reason }, { 'If-Match': etag, 'Idempotency-Key': idempotencyKey })
+    return { kind: 'done', order: toView(res.data as Order) }
+  } catch (err) {
+    return { kind: 'problem', problem: orderProblem(err) }
+  }
+}
+
+/** Removes exactly the draft read: marked entered-in-error with the reason, never deleted (D14). Drafts only. */
+export async function removeDraftOrder(orderId: string, etag: string, reason: string, idempotencyKey: string): Promise<ChangeOutcome> {
+  try {
+    const res = await markOrderEnteredInError(orderId, { reason }, { 'If-Match': etag, 'Idempotency-Key': idempotencyKey })
     return { kind: 'done', order: toView(res.data as Order) }
   } catch (err) {
     return { kind: 'problem', problem: orderProblem(err) }

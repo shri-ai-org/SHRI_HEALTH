@@ -447,7 +447,7 @@ describe('acknowledging warnings, the live fallback and the AI summary (part C)'
     await tap('Summarize the trend')
     await settle()
     const card = screen.getByRole('region', { name: 'AI summary' })
-    expect(card.textContent).toContain('AI summary — research use only')
+    expect(card.textContent).toContain('Research use only, not for diagnosis.')
     expect(card.textContent).toContain('NIHSS 7 at 17:36, up from 3 at 16:41.')
     expect(card.textContent).toMatch(/Based on 3 at .+, 7 at /)
     cleanup()

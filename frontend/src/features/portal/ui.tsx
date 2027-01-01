@@ -4,9 +4,15 @@ import { Badge, EmptyState, ErrorState, formatDate, Spinner, TextInput, problemC
 import type { PortalAppointmentStatus } from '../../api/generated/model'
 import type { Resource } from './api/useResource'
 import { accentFor } from './accent'
+import { portalRedesignOn } from './features'
+import { CalmErrorSummary } from './redesign/formKit'
+import { bandFor } from './redesign/parts'
 import { Link, useRouter } from './router'
 
-export const PORTAL_NAME = 'Shri Health patient portal'
+export const PORTAL_NAME = 'Shri-AI Health patient portal'
+
+/** The redesign's plain headers and hairline cards (VITE_FEATURE_PORTAL_REDESIGN, off by default). */
+const REDESIGN = portalRedesignOn()
 
 /**
  * Every page starts with this. On a new page, focus moves to the heading and the tab title changes,
@@ -20,6 +26,27 @@ export function PageHeader({ title, description, back, actions }: { title: strin
     document.title = `${title} · ${PORTAL_NAME}`
     heading.current?.focus({ preventScroll: true })
   }, [title])
+  if (REDESIGN) {
+    return (
+      <header className={`rd-band rd-band-${bandFor(path)} mb-8`}>
+        {back ? (
+          <Link to={back.to} className="-ml-1 inline-flex min-h-11 items-center gap-1 rounded-lg px-1 text-sm font-medium text-(--rd-muted) underline-offset-2 hover:text-(--rd-ink) hover:underline">
+            <ChevronLeft aria-hidden="true" size={16} />
+            {back.label}
+          </Link>
+        ) : null}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <h1 ref={heading} tabIndex={-1} className="text-[1.75rem] leading-tight font-semibold tracking-tight text-(--rd-ink) outline-none">
+              {title}
+            </h1>
+            {description ? <div className="mt-1.5 max-w-2xl text-(--rd-muted)">{description}</div> : null}
+          </div>
+          {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+        </div>
+      </header>
+    )
+  }
   return (
     <header className="portal-banner relative mb-6 overflow-hidden rounded-2xl bg-linear-to-r from-(--accent) to-(--accent-2) px-5 py-5 text-white shadow-card-lg sm:px-7 sm:py-6">
       {/* Soft decorative circles; purely visual. */}
@@ -50,6 +77,19 @@ export function PageHeader({ title, description, back, actions }: { title: strin
 }
 
 export function Card({ title, titleAs: H = 'h2', actions, children, className = '' }: { title?: string; titleAs?: 'h2' | 'h3'; actions?: ReactNode; children: ReactNode; className?: string }) {
+  if (REDESIGN) {
+    return (
+      <section className={`overflow-hidden rounded-xl border border-(--rd-line) bg-(--rd-card) ${className}`} {...(title ? { 'aria-label': title } : {})}>
+        {title ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-(--rd-line) px-4 py-3 sm:px-5">
+            <H className="text-lg font-semibold text-(--rd-ink)">{title}</H>
+            {actions}
+          </div>
+        ) : null}
+        <div className="p-4 sm:p-5">{children}</div>
+      </section>
+    )
+  }
   return (
     <section className={`overflow-hidden rounded-2xl border border-(--accent-line) bg-surface-1 shadow-card ${className}`} {...(title ? { 'aria-label': title } : {})}>
       {title ? (
@@ -84,6 +124,10 @@ export function AsyncPanel<T>({ resource, label, children }: { resource: Resourc
  * (WCAG 3.3.1). Focus moves to the summary so the user hears what to fix.
  */
 export function ErrorSummary({ errors }: { errors: Array<{ fieldId: string; message: string }> }) {
+  return REDESIGN ? <CalmErrorSummary errors={errors} /> : <ClassicErrorSummary errors={errors} />
+}
+
+function ClassicErrorSummary({ errors }: { errors: Array<{ fieldId: string; message: string }> }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (errors.length > 0) box.current?.focus()

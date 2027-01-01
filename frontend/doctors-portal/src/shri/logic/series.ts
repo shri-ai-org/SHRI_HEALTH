@@ -49,7 +49,7 @@ export function ncctView(study: NcctStudy): SeriesView {
     alt: (n) => `Axial non-contrast CT, slice ${n} of ${study.slices}`,
     topLeft: ['NCCT head · axial', study.seriesDescription],
     topRight: [`${study.sliceThickness} mm · ${study.kvp} kV`, `W ${NCCT_WINDOW.width} : L ${NCCT_WINDOW.level}`],
-    credit: REAL_API ? 'Image: imported sample image' : 'Image: CQ500 (qure.ai), de-identified · CC BY-NC-SA 4.0',
+    credit: REAL_API ? undefined : 'Image: CQ500 (qure.ai), de-identified · CC BY-NC-SA 4.0',
   }
 }
 

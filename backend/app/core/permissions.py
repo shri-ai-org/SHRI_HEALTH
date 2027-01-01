@@ -41,6 +41,9 @@ CATALOGUE: frozenset[str] = _expand(
     "consents:read|create", "timeline:read", "duplicates:read|merge|dismiss",  # dismiss: D46
     "patient-merges:read|undo",  # read: D51 (T41)
     "pre-registrations:read|accept|reject",  # the front desk's queue (D96, T47)
+    # Portal accounts (T45, D92, D124): read and invitations are Vimal's operations, the factor
+    # reset, disable and enable core's (ADR-0013 §2).
+    "portal-accounts:read|reset-factors|disable|enable", "portal-invitations:create|revoke",
     # Scheduling, eligibility (Vimal)
     "slots:read", "status-board:read",
     "appointments:read|create|update|cancel|check-in|undo-check-in|reschedule|status",  # D55, D61
@@ -73,6 +76,9 @@ CATALOGUE: frozenset[str] = _expand(
     "prescriptions:read|create|update|safety-check|sign-and-send|cancel|change|entered-in-error",
     "alerts:override", "refill-requests:read|respond", "pharmacies:read",
     "medication-history:fetch",
+    # Therapy plans (Thulasi; #635 W10): a plan never orders or sends a medicine; prescribing
+    # keeps its own permissions and safety alerts (D97, D99).
+    "therapy-plans:read|create|update|change-status|entered-in-error",
     # Orders and results (Thulasi)
     "lab-compendium:read",
     "orders:read|create|medical-necessity-check|sign-and-send|cancel|entered-in-error",
@@ -176,6 +182,10 @@ _AI_CLINICAL = _expand("encounter-audio:create", "transcriptions:read|create",
 _ROOMING = _expand("vitals:create", "allergies:create|update", "appointments:status",
                    "encounters:update")
 
+# #635 W10: MA, RN, MD and APP read therapy plans; MD and APP write them and change their status.
+_THERAPY_READ = _expand("therapy-plans:read")
+_THERAPY_WRITE = _expand("therapy-plans:create|update|change-status|entered-in-error")
+
 # W8 (#670): an MA's flowsheet entry is pending until an RN, MD or APP verifies it; only MD and
 # APP acknowledge a deterioration warning.
 _FLOWSHEET_VERIFY = _expand("flowsheets:verify")
@@ -187,6 +197,7 @@ _MD = frozenset().union(
     _CLINICAL_ENTERED_IN_ERROR, _MED_READ, _RX_DRAFT, _RX_PRESCRIBE, _ORDER_DRAFT, _ORDER_SIGN,
     _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _NURSE_COMMS, _IMAGING_READ,
     _IMAGING_IMPORT, _FLOWSHEET_VERIFY, _FLOWSHEET_WARNINGS, _VIDEO_START, _VIDEO_JOIN,
+    _THERAPY_READ, _THERAPY_WRITE,
     _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
             "nurse-communications:create",  # D135
             "follow-ups:book",  # D136: only their own visit's revisit (the scheduling service)
@@ -212,6 +223,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
                 "payments:create|card-session", "ccda:import|export",
                 "operations-dashboard:read",
                 "pre-registrations:read|accept|reject",  # D96, T47
+                "portal-accounts:read|reset-factors",  # after a photo-ID check (T45)
+                "portal-invitations:create|revoke",  # D124
                 "chart-questions:create"),  # the AI bubble: scheduling answers only (#306)
     ),
     # Medical assistant (rooming). Orders: point-of-care results only, as in §4.3; no order entry.
@@ -219,7 +232,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         _PATIENT_LOOKUP, _HISTORY_SEARCH, _SCHEDULE_READ, _BOOKING_REFERENCE, _CHART_READ,
         _ROOMING, _MED_READ,
         _ORDER_READ, _DOCUMENTS, _INBOX, _COMMS, _FILES, _AVS_READ, _NURSE_COMMS, _IMAGING_READ,
-        _IMAGING_IMPORT, _VIDEO_JOIN,
+        _IMAGING_IMPORT, _VIDEO_JOIN, _THERAPY_READ,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 "codes:read", "medication-reconciliations:create", "medications:create",
                 "medication-history:fetch", "in-office-results:create", "patients:break-glass",
@@ -234,6 +247,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         _CLINICAL_ENTERED_IN_ERROR,
         _MED_READ, _MED_RECORD, _ORDER_DRAFT, _UNMATCHED, _DOCUMENTS, _INBOX, _COMMS, _FILES,
         _AVS_READ, _NURSE_COMMS, _IMAGING_READ, _IMAGING_IMPORT, _FLOWSHEET_VERIFY, _VIDEO_JOIN,
+        _THERAPY_READ,
         _expand("coverages:read", "eligibility-checks:read", "consents:read|create",
                 # Nursing notes only: the notes service refuses other note types for RN (T42).
                 "notes:create|update|sign", "note-addenda:create",
@@ -267,6 +281,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
                 "eligibility-checks:read|create", "consents:read|create",
                 "duplicates:read|merge|dismiss", "patient-merges:read|undo",
                 "pre-registrations:read|accept|reject",  # D96, T47
+                "portal-accounts:read|reset-factors|disable|enable",  # T45; disable, enable: D92
+                "portal-invitations:create|revoke",  # D124
                 "lab-providers:read", "encounters:entered-in-error",
                 "codes:read", "ai-settings:read|update", "cosign-rules:read|create|update",
                 "practice-setup:read|create|update", "note-templates:read", "payers:read",
@@ -285,6 +301,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "CO": frozenset().union(
         _PATIENT_LOOKUP, _CHART_READ,
         _expand("patients:restrict", "consents:read", "duplicates:read", "patient-merges:read",
+                "portal-accounts:read",  # T45
                 "consent-requirements:read", "ai-settings:read",
                 "cosign-rules:read", "practice-setup:read", "note-templates:read",
                 "lab-providers:read",

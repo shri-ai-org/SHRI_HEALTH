@@ -111,7 +111,7 @@ export function AppointmentWhen({
           </span>
           <span className="inline-flex items-center gap-1">
             {teleconsult ? <Video size={12} aria-hidden="true" /> : <Building2 size={12} aria-hidden="true" />}
-            {teleconsult ? 'Teleconsult' : 'In person'}
+            {teleconsult ? 'Video visit' : 'In person'}
           </span>
           {!teleconsult && provider.room ? (
             <span className="inline-flex items-center gap-1">

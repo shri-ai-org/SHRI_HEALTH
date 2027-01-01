@@ -34,5 +34,6 @@ function toEncounter(e: ApiEncounter): Encounter {
     consultantStaffId: e.participants.find((p) => p.role === 'rendering')?.practitionerId ?? '',
     // TODO(gap): US ambulatory care has no department on the encounter.
     department: '',
+    finished: e.status === 'finished',
   }
 }

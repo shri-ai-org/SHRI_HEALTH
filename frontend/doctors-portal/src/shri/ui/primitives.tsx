@@ -89,9 +89,13 @@ export interface PillProps extends ButtonHTMLAttributes<HTMLButtonElement>, Vari
   icon?: LucideIcon
   iconSize?: number
 }
+/** Below 1024 px every button is at least 44 px tall (and round ones 44 px wide), for touch (WCAG 2.5.5). */
+const TAP = 'max-[1023px]:min-h-[44px]'
+const TAP_ROUND = 'max-[1023px]:min-h-[44px] max-[1023px]:min-w-[44px]'
+
 export function Pill({ variant, size, tone, icon, iconSize = 15, className, children, type = 'button', ...rest }: PillProps) {
   return (
-    <button type={type} className={cn(tone && `sh-tone-${tone}`, pill({ variant: tone ? 'tone' : variant, size }), className)} {...rest}>
+    <button type={type} className={cn(tone && `sh-tone-${tone}`, pill({ variant: tone ? 'tone' : variant, size }), TAP, className)} {...rest}>
       {icon && <Icon icon={icon} size={iconSize} strokeWidth={2} />}
       {children}
     </button>
@@ -194,7 +198,7 @@ export interface RoundButtonProps extends ButtonHTMLAttributes<HTMLButtonElement
 }
 export function RoundButton({ icon, iconSize = 18, strokeWidth = 1.8, label, variant, size, className, type = 'button', ...rest }: RoundButtonProps) {
   return (
-    <button type={type} aria-label={label} title={label} className={cn(roundButton({ variant, size }), className)} {...rest}>
+    <button type={type} aria-label={label} title={label} className={cn(roundButton({ variant, size }), TAP_ROUND, className)} {...rest}>
       <Icon icon={icon} size={iconSize} strokeWidth={strokeWidth} />
     </button>
   )
@@ -225,7 +229,7 @@ export function ConfidenceMark({ band, short, score, className }: { band: Confid
 /* -------------------------------------------------------------- Diamond */
 
 /** ◆ marks AI (§1.5). Renders nothing while the AI fabric is off. */
-export function Diamond({ className, title = 'AI-generated' }: { className?: string; title?: string }) {
+export function Diamond({ className, title = 'AI' }: { className?: string; title?: string }) {
   const aiOn = useAiActive()
   if (!aiOn) return null
   return (

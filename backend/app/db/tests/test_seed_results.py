@@ -257,7 +257,10 @@ def test_the_seed_writes_every_study_once_and_hides_the_restricted_chart_on_fhir
             "ON x.diagnostic_report_id = r.id JOIN clinical.observation o "
             "ON o.id = x.observation_id WHERE r.code_code = '30679-5' GROUP BY r.conclusion"
         )).one()
-        assert "no nerve root compression" in mri[0] and mri[1].startswith("Technique:")
+        parts = mri[1].split(" | ")
+        assert "no nerve root compression" in mri[0]
+        assert parts[0] == "Indication: Chronic low back pain for more than 12 weeks"
+        assert parts[1].startswith("Technique:") and parts[2].startswith("Comparison:")
         c.execute(text("SET ROLE shri_fhir_reader"))
         c.execute(text("SELECT set_config('app.current_tenant_id', :t, false)"),
                   {"t": str(CLINIC_A)})
@@ -267,6 +270,37 @@ def test_the_seed_writes_every_study_once_and_hides_the_restricted_chart_on_fhir
         c.execute(text("RESET ROLE"))
     assert sid(demo.PATIENT, 6) not in seen               # David Nguyen: restricted (D22)
     assert seen[sid(demo.PATIENT, 2)] == expected[(2, "LAB")] + expected[(2, "RAD")]
+
+
+def test_a_report_reads_in_a_hospital_report_s_order() -> None:
+    """Vimal's item 3 of 30 Dec: indication, technique, comparison, findings, then the call of a
+    critical result; the impression is the conclusion, not a narrative part."""
+    reported = dt.datetime(2026, 3, 4, 15, 5, tzinfo=dt.UTC)          # 07:05 in San Jose
+    earlier = ("30799-1", dt.datetime(2021, 6, 9, 10, 0, tzinfo=demo.CLINIC_ZONE))
+    parts = results.report_text("Sudden weakness", ("Technique: axial images.", "No bleed."),
+                                "Acute infarct in the left MCA territory.", earlier, reported)
+    assert parts == ("Indication: Sudden weakness", "Technique: axial images.",
+                     f"Comparison: {results.SHORT['30799-1']} of 9 June 2021.", "No bleed.",
+                     "Critical result: discussed by phone with the ordering physician at "
+                     "7:05 AM, who confirmed it.")
+    plain = results.report_text("Cough", ("Technique: PA view.",), "No acute disease.", None,
+                                reported)
+    assert plain == ("Indication: Cough", "Technique: PA view.", "Comparison: None available.")
+
+
+def test_the_comparison_is_the_latest_earlier_study_of_the_same_part() -> None:
+    """A CT angiogram right after a head CT compares with that CT; a study never with itself
+    or a later one, and a breast study never with a head study."""
+    def at(y: int, m: int, d: int, h: int = 9) -> dt.datetime:
+        return dt.datetime(y, m, d, h, tzinfo=demo.CLINIC_ZONE)
+    studies = [("30799-1", at(2020, 1, 1)), ("37498-3", at(2023, 5, 2)),
+               ("36643-5", at(2024, 1, 1)), ("30799-1", at(2025, 1, 10, 9)),
+               ("30799-1", at(2025, 1, 11))]
+    assert results.earlier_study(studies, "37498-3", at(2025, 1, 10, 10)) == (
+        "30799-1", at(2025, 1, 10, 9))
+    assert results.earlier_study(studies, "30799-1", at(2025, 1, 10, 9)) == (
+        "37498-3", at(2023, 5, 2))
+    assert results.earlier_study(studies, "26346-7", at(2025, 1, 10)) is None
 
 
 def test_every_code_has_a_short_name_for_the_screen_and_keeps_its_loinc_name() -> None:
@@ -428,9 +462,8 @@ def test_the_images_are_stored_encrypted_on_their_reports_once_and_hidden_on_fhi
     with admin_engine.connect() as c:
         rows = c.execute(query).all()
     by_file = {i.sha256: i for i in images.manifest()}
+    # Linda's lumbar MRI picture is in the folder but skipped: her report shows its DICOM case.
     assert [(r.subject_patient_id, r.code_code, r.title) for r in rows] == [
-        (sid(demo.PATIENT, 3), "30679-5",
-         f"Lumbar spine MRI, sagittal T2. {seed_images.ATTRIBUTION}"),
         (sid(demo.PATIENT, 4), "36643-5", f"Chest X-ray, PA view. {seed_images.ATTRIBUTION}")]
     for r in rows:
         image = by_file[r.sha256]                        # the plaintext's hash and size
@@ -449,21 +482,48 @@ def test_the_images_are_stored_encrypted_on_their_reports_once_and_hidden_on_fhi
             "SELECT count(*) FROM admin.binary_object b JOIN "
             "clinical.diagnostic_report_presented_form f ON f.binary_object_id = b.id "
             "WHERE b.purpose = 'imaging' AND f.diagnostic_report_id::text LIKE '5eed0040-%'"
-        )).scalar_one() == 2
-    assert sum(key[1] in {r.storage_key for r in rows} for key in memory.objects) == 2
-    with admin_engine.begin() as c:                      # Linda's chart restricted (D22)
+        )).scalar_one() == 1
+    assert sum(key[1] in {r.storage_key for r in rows} for key in memory.objects) == 1
+    with admin_engine.connect() as c:
+        seen_before = _presented(c)
         c.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
         c.execute(text("UPDATE clinical.patient SET meta_security = ARRAY['R'] WHERE id = :p"),
-                  {"p": sid(demo.PATIENT, 3)})
-    with admin_engine.connect() as c:
-        c.execute(text("SET ROLE shri_fhir_reader"))
-        c.execute(text("SELECT set_config('app.current_tenant_id', :t, false)"),
-                  {"t": str(CLINIC_A)})
-        seen = c.execute(text(
-            "SELECT r.subject_patient_id FROM clinical.diagnostic_report_presented_form f "
-            "JOIN clinical.diagnostic_report r ON r.id = f.diagnostic_report_id")).scalars().all()
-        c.execute(text("RESET ROLE"))
-    assert seen == [sid(demo.PATIENT, 4)]                # James's only; Linda's hidden
+                  {"p": sid(demo.PATIENT, 4)})        # James's chart restricted (D22)
+        seen = _presented(c)
+        c.rollback()                                     # nothing is kept
+    assert seen_before == [sid(demo.PATIENT, 4)] and seen == []      # James's, then hidden
+
+
+def _presented(c: Any) -> list[Any]:
+    """The patients whose report images FHIR's reader sees, in the caller's transaction."""
+    c.execute(text("SET LOCAL ROLE shri_fhir_reader"))
+    c.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"), {"t": str(CLINIC_A)})
+    seen = list(c.execute(text(
+        "SELECT r.subject_patient_id FROM clinical.diagnostic_report_presented_form f "
+        "JOIN clinical.diagnostic_report r ON r.id = f.diagnostic_report_id")).scalars().all())
+    c.execute(text("RESET ROLE"))
+    return seen
+
+
+def test_a_report_showing_a_dicom_case_skips_its_pictures_and_says_nothing_of_them(
+        caplog: pytest.LogCaptureFixture) -> None:
+    """Linda's lumbar MRI and Maria's low-dose chest CT show their DICOM cases (Vimal, #85,
+    29 Dec): a manifest picture for either is skipped with a log line, never stored (no
+    database or file store is touched) and never refused; their text names no pictures."""
+    linda = next(s for s in S if (s.patient, s.code) == (3, "30679-5"))
+    maria = next(s for s in S if (s.patient, s.code) == (7, "79086-5"))
+    assert [s for s in S if not s.pictures] == [linda, maria]
+    assert linda.findings[0] == ("Technique: MRI of the lumbar spine without contrast; the "
+                                 "sagittal T2 images are shown.")
+    assert maria.findings[0] == "Technique: low-dose CT of the chest without contrast."
+    assert not any("multiplanar" in t or "chest images" in t
+                   for s in (linda, maria) for t in s.findings)
+    listed = images.manifest()                           # Linda's synthetic picture is in it
+    with caplog.at_level("INFO", logger="app.db.seed.results"):
+        stored = asyncio.run(results._images(None, None, linda, listed))  # type: ignore[arg-type]
+    assert stored == ()
+    assert [r.getMessage() for r in caplog.records if r.name == "app.db.seed.results"] == [
+        "seed results: linda_lumbar_mri.png: its report shows a DICOM case; skipped"]
 
 
 @pytest.mark.db
@@ -582,8 +642,7 @@ def test_roberts_eight_hba1c_values_and_his_care_gaps_on_the_demo_day(
                                                        "7.2", "7.1")]
     assert {r.report for r in a1c} == {"Hemoglobin A1c"}           # one series on the screen
     poc = [(r.why == results.POC_REASON, r.by) for r in a1c]
-    practice, lab = "Riverbend Family Medicine (synthetic)", "Example Reference Laboratory " \
-                                                             "(synthetic)"
+    practice, lab = "Riverbend Family Medicine", "Ardmoor Reference Laboratory"
     assert poc == [(False, lab)] * 5 + [(True, practice), (False, lab), (True, practice)]
     if not installed:
         pytest.skip("admin.care_gaps() is not installed: it comes with #484 (migration 0034)")

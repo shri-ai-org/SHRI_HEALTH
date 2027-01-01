@@ -14,6 +14,7 @@ import type { Patient, Payer } from '@/data/kit'
 import { getPatientSummaries, searchPatients } from '../../src/api/generated/endpoints/patients/patients'
 import type { PatientSearchRequestCriteria, PatientSummary } from '../../src/api/generated/model'
 
+import { phoneE164 } from '../../src/lib/usInputFormat'
 import { useBoard, userFacility } from './opd'
 import { clinicNow } from './format'
 import { listAppointments } from '../../src/api/generated/endpoints/scheduling/scheduling'
@@ -28,7 +29,9 @@ async function recentPatientIds(): Promise<string[]> {
   const from = new Date(today)
   from.setDate(from.getDate() - 30)
   const res = await listAppointments({ facilityId: facility.id, dateFrom: dayKey(from), dateTo: dayKey(today), limit: 100 })
-  if (res.status !== 200) return []
+  // A role that may not read appointments simply has no recent list; any other failure is shown (live test 28 Dec).
+  if (res.status === 403) return []
+  if (res.status !== 200) throw new Error(`appointments ${res.status}`)
   return [...new Set([...res.data.items].sort((a, b) => (a.startAt < b.startAt ? 1 : -1)).map((a) => a.patient.id))]
 }
 
@@ -63,15 +66,29 @@ export function fromSummary(s: PatientSummary): Patient {
 export function criteriaFor(query: string): PatientSearchRequestCriteria | null {
   const q = query.trim()
   if (!q) return null
+  // A whole U.S. number by the shared phone rules (src/lib/usInputFormat.ts); anything else, a
+  // date of birth included, goes as the typed text, which the server reads (D117).
   const digits = q.replace(/\D/g, '')
-  if (/^[+\d\s().-]+$/.test(q) && (digits.length === 10 || (digits.length === 11 && digits.startsWith('1')))) return { phone: `+1${digits.slice(-10)}` }
-  return { query: q }
+  const phone = /^[+\d\s().-]+$/.test(q) && (digits.length === 10 || (digits.length === 11 && digits.startsWith('1'))) ? phoneE164(q) : null
+  return phone ? { phone } : { query: q }
 }
 
 /** Today's patients (from the status board), or the search's matches once enough is typed. */
 export function usePatientMatches(query: string): Patient[] {
+  return usePatientSearch(query).rows
+}
+
+/**
+ * The same, plus whether the last call failed and a way to try again. A failed call is shown as an
+ * error, never as "No patients today" (live test 28 Dec: the empty box said so while 10 were booked).
+ */
+export function usePatientSearch(query: string): { rows: Patient[]; loading: boolean; failed: boolean; retry: () => void } {
   const boardIds = useBoard((s) => [...new Set(s.items.map((i) => i.patient?.id).filter((id): id is string => Boolean(id)))].join(','))
   const [rows, setRows] = useState<Patient[]>([])
+  const [failed, setFailed] = useState(false)
+  // Which text the rows answer; null before the first answer, so nothing is ever "empty" while it loads.
+  const [answered, setAnswered] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -80,25 +97,42 @@ export function usePatientMatches(query: string): Patient[] {
       if (query.trim() === '') {
         if (useBoard.getState().items.length === 0) await useBoard.getState().load().catch(() => undefined)
         // Today's board first, then the clinic's recent patients (booked in the last 31 days, D65).
-        const ids = [...new Set([...(boardIds ? boardIds.split(',') : []), ...(await recentPatientIds().catch(() => []))])]
+        const ids = [...new Set([...(boardIds ? boardIds.split(',') : []), ...(await recentPatientIds())])]
         if (ids.length === 0) return []
         const res = await getPatientSummaries({ patientIds: ids.slice(0, 8) })
-        return res.status === 200 ? res.data.items.map(fromSummary) : []
+        if (res.status !== 200) throw new Error(`summaries ${res.status}`)
+        return res.data.items.map(fromSummary)
       }
       if (!criteria) return []
       const res = await searchPatients({ criteria, limit: 10 })
-      return res.status === 200 ? res.data.items.map(fromSummary) : []
+      if (res.status !== 200) throw new Error(`search ${res.status}`)
+      return res.data.items.map(fromSummary)
     }
     const t = window.setTimeout(() => {
       run()
-        .then((found) => live && setRows(found))
-        .catch(() => live && setRows([]))
+        .then((found) => {
+          if (!live) return
+          setRows(found)
+          setFailed(false)
+          setAnswered(query)
+        })
+        .catch(() => {
+          if (!live) return
+          setRows([])
+          setFailed(true)
+          setAnswered(query)
+        })
     }, query.trim() === '' ? 0 : DEBOUNCE_MS)
     return () => {
       live = false
       window.clearTimeout(t)
     }
-  }, [query, boardIds])
+  }, [query, boardIds, attempt])
 
-  return rows
+  const retry = () => {
+    setAnswered(null)
+    setFailed(false)
+    setAttempt((n) => n + 1)
+  }
+  return { rows, loading: answered !== query, failed, retry }
 }

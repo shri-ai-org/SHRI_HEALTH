@@ -432,6 +432,33 @@ class RequestStatus(StrEnum):           # ServiceRequest.status
     UNKNOWN = "unknown"
 
 
+class CarePlanActivityKind(StrEnum):
+    """FHIR R4 CarePlan.activity.detail.kind, the two a therapy plan uses (D142, migration
+    0056): a medicine (``MedicationRequest``) or a course of sessions (``ServiceRequest``)."""
+    MEDICATION_REQUEST = "MedicationRequest"
+    SERVICE_REQUEST = "ServiceRequest"
+
+
+class CarePlanActivityStatus(StrEnum):
+    """FHIR R4 CarePlan.activity.detail.status (required there). A therapy plan's activities
+    are written ``not-started``; the plan's own status carries its progress (#827)."""
+    NOT_STARTED = "not-started"
+    SCHEDULED = "scheduled"
+    IN_PROGRESS = "in-progress"
+    ON_HOLD = "on-hold"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    STOPPED = "stopped"
+    UNKNOWN = "unknown"
+    ENTERED_IN_ERROR = "entered-in-error"
+
+
+class SessionRepeatUnit(StrEnum):
+    """UCUM units of time a therapy plan's sessions repeat by (FHIR Timing.repeat.periodUnit)."""
+    DAY = "d"
+    WEEK = "wk"
+
+
 class RequestIntent(StrEnum):
     PROPOSAL = "proposal"
     PLAN = "plan"
@@ -948,6 +975,24 @@ class FilePurpose(StrEnum):
     IMAGING = "imaging"
     # One uploaded DICOM file an imaging study's import reads (D132, migration 0045).
     DICOM_IMPORT = "dicom-import"
+    # A scan cover sheet's printable PDF, made by the server (#635 W11, migration 0059).
+    COVER_SHEET = "cover-sheet"
+
+
+class DocumentCategory(StrEnum):
+    """What a document is, for the Media tab (documents.yaml DocumentCategory, #635 W11):
+    stored as a ``document_reference_category`` coding in ``SHRI_DOCUMENT_CATEGORY``."""
+    CONSENT = "consent"
+    OUTSIDE_RECORD = "outside-record"
+    LAB_REPORT = "lab-report"
+    IMAGING_REPORT = "imaging-report"
+    REFERRAL = "referral"
+    IDENTITY = "identity"
+    INSURANCE = "insurance"
+    CORRESPONDENCE = "correspondence"
+    CLINICAL_PHOTO = "clinical-photo"
+    AFTER_VISIT_SUMMARY = "after-visit-summary"
+    OTHER = "other"
 
 
 class FileState(StrEnum):
@@ -981,9 +1026,11 @@ class AIFeature(StrEnum):
     IMAGING_ANALYSIS = "imaging-analysis"             # D133 (stroke CT analysis, #647 W7)
 
 
-class ImagingAnalysisKind(StrEnum):    # what a stroke CT analysis computes (D133, #647 W7)
-    BLEED = "bleed"
-    PERFUSION = "perfusion"
+class ImagingAnalysisKind(StrEnum):    # what an imaging analysis computes
+    BLEED = "bleed"            # head CT (D133, #647 W7)
+    PERFUSION = "perfusion"    # head CT (D133)
+    ISCHEMIC = "ischemic"      # brain MRI (D137, migration 0060)
+    LUNG = "lung"              # chest CT, always precomputed (D144, migration 0060)
 
 
 class ImagingAnalysisStatus(StrEnum):  # where its job stands; the last two are final

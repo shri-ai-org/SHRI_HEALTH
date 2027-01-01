@@ -376,9 +376,10 @@ function TrendChart({ r, points: pts, fmt, when }: { r: ResultRow; points: Point
         )}
       </div>
       <div className="relative mt-[6px] h-[12px] text-[13px]/none tabular-nums text-sh-text-2" aria-hidden="true">
-        {/* Only labels that fit side by side: always the first and last date (audit issue 3, at 390). */}
+        {/* Only labels that fit side by side: always the first and last date (audit issue 3, at 390).
+            Those two start and end at their point instead of sitting under it, so the gap is one and a half labels. */}
         {w > 0 &&
-          spacedLabels(xs, 60).map((i) => (
+          spacedLabels(xs, 94).map((i) => (
             <span key={pts[i]!.at.getTime()} className={cn('absolute top-0 whitespace-nowrap', X_LABEL[i === 0 ? 'first' : i === last ? 'last' : 'mid'])} style={{ left: x(i) }}>
               {when(pts[i]!.at)}
             </span>

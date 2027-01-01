@@ -1,38 +1,28 @@
-import { AlertTriangle, BellRing, CalendarDays, CreditCard, FlaskConical, FolderHeart, GraduationCap, Mail, Pill, Video } from 'lucide-react'
+import { AlertTriangle, BellRing, Video } from 'lucide-react'
 import { useState } from 'react'
 import { formatTime, Spinner, todayIn } from '../../../design-system'
 import { usePortalApi } from '../api/portalApi'
 import { useResource } from '../api/useResource'
-import { pathEnabled } from '../features'
+import { pathEnabled, portalRedesignOn } from '../features'
+import { RedesignHome } from '../redesign/RedesignHome'
 import { RecordDownload } from '../RecordDownload'
 import { isJoinableVideoVisit, videoJoinWindow } from '../videoVisit'
 import { Link } from '../router'
 import { useSession } from '../session'
 import { formatLongDay, PageHeader } from '../ui'
 
-/*
- * The old home page: eight cards in the old order and to the old destinations, and an "Alerts and
- * Reminders" panel. Each card has its area's colour, as the old cards did. The old cards hid their
- * description on the back face (flip on hover); here it is always visible, for touch and keyboard.
- */
-const CARDS = [
-  { to: '/test-results', icon: FlaskConical, title: 'Test Results', text: 'View your test results with the lab name and date.', accent: 'accent-results' },
-  { to: '/allergies', icon: FolderHeart, title: 'Health Summary', text: 'See your health issues, vital sign trends and allergies.', accent: 'accent-health' },
-  { to: '/appointments', icon: CalendarDays, title: 'Appointments', text: 'Schedule, view, reschedule and cancel appointments.', accent: 'accent-appointments' },
-  { to: '/messages/inbox', icon: Mail, title: 'Messages', text: 'Send and receive messages securely with your provider.', accent: 'accent-messages' },
-  { to: '/prescriptions', icon: Pill, title: 'Prescriptions', text: 'View prescriptions and request prescription refills.', accent: 'accent-prescriptions' },
-  { to: '/billing', icon: CreditCard, title: 'Billing', text: 'Pay bills online securely.', accent: 'accent-billing' },
-  { to: '/video-consult', icon: Video, title: 'Video Consult', text: 'Video consulting at your convenience.', accent: 'accent-video' },
-  { to: '/patient-education', icon: GraduationCap, title: 'Patient Education', text: 'Search trusted patient education material.', accent: 'accent-education' },
-]
+import { cards, welcomeLine } from './homeCards'
 
-/** The areas this build shows (the Stage 5 cut leaves three, which fill one row on wide screens). */
-const cards = CARDS.filter((c) => pathEnabled(c.to))
+export { welcomeLine }
 
 /** Alerts and Reminders show the next three upcoming appointments (M20: from `?when=upcoming`). */
 const ALERTS = 3
 
 export function HomePage() {
+  return portalRedesignOn() ? <RedesignHome /> : <ClassicHome />
+}
+
+function ClassicHome() {
   const api = usePortalApi()
   const { session } = useSession()
   const alerts = useResource(() => api.listAppointments('upcoming').then((list) => list.filter((a) => a.status === 'booked' || isJoinableVideoVisit(a)).slice(0, ALERTS)), [])
@@ -41,7 +31,7 @@ export function HomePage() {
 
   return (
     <>
-      <PageHeader title={`Welcome, ${session.patient.displayName}`} description="Your health, appointments and messages in one place." />
+      <PageHeader title={`Welcome, ${session.patient.displayName}`} description={welcomeLine()} />
       <div className="grid gap-5 lg:grid-cols-[1fr_20rem]">
         <ul className={`grid gap-4 sm:grid-cols-2 ${cards.length === 3 ? 'xl:grid-cols-3' : cards.length === 2 ? 'xl:grid-cols-2' : 'xl:grid-cols-4'}`}>
           {cards.map(({ to, icon: Icon, title, text, accent }) => (

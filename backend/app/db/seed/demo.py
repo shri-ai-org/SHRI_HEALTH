@@ -18,14 +18,16 @@ the patient with the demo visit. No password is stored or seeded: they live in K
 
 Every demo provider is also bookable all day, 00:00 to 23:59 every day of the week
 (``_daily_schedules``): weekly recurring rules with no end date, so a rehearsal at any hour, the
-demo or a revisit weeks ahead has free times. Today's visits start just after the reset, but
-not before the clinic opens at 07:30, Linda Thompson first (``visit_starts``), or from 09:00
-when SHRI_DEMO_DAY names the day. The seed's
+demo or a revisit weeks ahead has free times. Today's visits (``TODAYS_VISITS``, Lorraine
+Harrington first) start just after the reset, but not before the clinic opens at 07:30
+(``visit_starts``), or from 09:00 when SHRI_DEMO_DAY names the day. The seed's
 environment guard is unchanged.
 """
 from __future__ import annotations
 
 import datetime as dt
+import importlib
+import logging
 import os
 import random
 import re
@@ -46,6 +48,7 @@ from app.db.seed.starter import PAYER, PRACTICE_PAYER, SCHEDULE, SITE, VISIT, _e
 from app.modules.orders.order_repository import IMAGING_CATEGORY
 
 M = MAPPERS
+logger = logging.getLogger(__name__)
 
 # Kinds of fixed ID, after the starter layer's.
 PHARMACY, CONSENT_REQUIREMENT, PATIENT, P_NAME, P_TELECOM, P_ADDRESS, P_MRN, P_LANGUAGE, \
@@ -92,11 +95,23 @@ def _demo_day(now: dt.datetime | None = None) -> dt.date:
 DEMO_DAY = _demo_day()
 
 
-#: Today's demo visits, in booking order (Vimal on #85, 17 Nov): Linda Thompson first, then the
-#: others in their earlier order, back to back, each as long as its visit type.
-#: Patients 8 to 10 come last, as new-patient visits with Maya Sullivan, NP (demo.app's own
-#: practitioner, provider 4), so demo.app's My Day has visits too (Vimal on #85, 7582799516).
-VISIT_ORDER = (3, 1, 2, 4, 5, 6, 7, 8, 9, 10)
+#: Today's demo visits, in booking order (Vimal's list on #85, 29 Dec): Lorraine Harrington
+#: (checked in and roomed, ``visit_today``), Gerald Whitaker, Leonard Haskins, Robert Miller,
+#: Patricia Davis, Linda Thompson, Maria Gonzalez, James Wilson, then the nine brain-bleed
+#: patients of #870 (``bleeds``), back to back, each as long as
+#: its visit type. Every patient listed has a full chart (``test_seed_todays_list``). Nobody
+#: else is booked today: Hannah Price, David Nguyen, Emily Carter, Daniel Brooks and Sofia
+#: Ramirez keep their charts, with no demo-day visit.
+#: Each entry is (seed module, patient n): the module's ``PATIENTS`` has the patient, with its
+#: ``visit`` (and ``reason``) set, and the module's ``_register(db)`` registers its patients;
+#: ``load_demo`` registers each listed module's patients, then books the day in this order. A
+#: later module's patients are appended in one line, as ``bleeds``' are.
+TODAYS_VISITS: tuple[tuple[str, int], ...] = (
+    ("stroke", 22), ("stroke", 20), ("stroke", 21),
+    ("demo", 2), ("demo", 5), ("demo", 3), ("demo", 7), ("demo", 4),
+    *(("bleeds", n) for n in range(23, 32)),
+)
+VISIT_ORDER = tuple(n for _, n in TODAYS_VISITS)
 #: The first visit starts at the next 5-minute mark at least this long after the reset...
 FIRST_VISIT_LEAD = dt.timedelta(minutes=10)
 #: ...and never before the clinic opens, so a reset just after midnight books the day from
@@ -144,13 +159,13 @@ def _explicit_demo_day() -> dt.date | None:
 PHARMACY_ID = sid(PHARMACY, 1)
 
 #: (n, name, payer type). Payer 1 is the starter layer's.
-PAYERS = ((2, "Example Medicare Advantage Plan (synthetic)", "medicare-advantage"),
-          (3, "Example State Medicaid (synthetic)", "medicaid"))
+PAYERS = ((2, "Sunvale Medicare Advantage Plan", "medicare-advantage"),
+          (3, "State Medicaid", "medicaid"))
 #: Each payer's plan on the card, and its office-visit copay in USD (D40): the plan copay
 #: (Coverage.costToBeneficiary). The front desk's copay on screen is the eligibility answer's.
-PLANS = {1: ("Test Health Plan PPO Gold (synthetic)", Decimal("30.00")),
-         2: ("Example Medicare Advantage HMO (synthetic)", Decimal("20.00")),
-         3: ("Example Medicaid Managed Care (synthetic)", Decimal("4.00"))}
+PLANS = {1: ("Calvara Health Plan PPO Gold", Decimal("30.00")),
+         2: ("Sunvale Medicare Advantage HMO", Decimal("20.00")),
+         3: ("Sunvale Medicaid Managed Care", Decimal("4.00"))}
 
 #: (kind, title, required). Policy version 2026-10, effective 1 Oct 2026.
 CONSENTS = (
@@ -175,7 +190,7 @@ class EmergencyContact:
 
     @property
     def email(self) -> str:
-        return f"{self.given}.{self.family}@example.com".lower()
+        return f"{self.given}.{self.family}@{starter.EMAIL_DOMAIN}".lower()
 
 
 @dataclass(frozen=True)
@@ -203,6 +218,8 @@ class DemoPatient:
     emergency: EmergencyContact | None = None
     history: bool = False               # past visits and history (app.db.seed.history)
     restricted: bool = False            # a restricted chart (D37), with its Provenance
+    #: The demo-day visit's reason (else ``DEMO_DAY_REASONS``'s, if any).
+    reason: str | None = None
 
 
 WHITE, BLACK, ASIAN = ("2106-3", "White"), ("2054-5", "Black or African American"), \
@@ -216,81 +233,79 @@ def _shown(n: int, given: str, family: str, born: dt.date, gender: str, payer: i
            emergency: EmergencyContact, *, history: bool = False,
            restricted: bool = False) -> DemoPatient:
     return DemoPatient(
-        n, given, family, born, gender, f"+1408555{100 + n:04d}", f"{n}{n} Sample Avenue",
-        payer, visit, f"{given}.{family}@example.com".lower(), marital, race, ethnicity,
+        n, given, family, born, gender, f"+1408555{100 + n:04d}", f"{n}{n} Brenwick Avenue",
+        payer, visit, f"{given}.{family}@{starter.EMAIL_DOMAIN}".lower(), marital, race, ethnicity,
         occupation, industry, employer, 3, emergency, history, restricted)
 
 
 #: The demo patients (Vimal's direct messages, 11 Nov: realistic names; D112's amendment is
 #: his). Patient 1 is the demo visit's new patient, named as Keycloak's demo.patient. Patients 2
 #: to 7 have a year of history; 6 is restricted. Patients 8 to 12 have complete registration and
-#: insurance and no clinical history, by design. Every person, address, phone and employer is
-#: fictional; the birth dates give the ages Vimal asked for on the demo day.
+#: insurance and no clinical history, by design. Only 2, 3, 4, 5 and 7 have a visit today
+#: (``TODAYS_VISITS``); 1, 6 and 8 to 10 had one until Vimal's list of 29 Dec. Every person,
+#: address, phone and employer is fictional; the birth dates give the ages Vimal asked for on
+#: the demo day.
 PATIENTS = (
     DemoPatient(1, "Hannah", "Price", dt.date(1990, 3, 14), "female", "+14085550142",
-                "42 Sample Avenue", 1, (dt.time(9, 0), "NEW", 3)),
+                "42 Brenwick Avenue", 1, None),
     _shown(2, "Robert", "Miller", dt.date(1958, 7, 2), "male", 2, (dt.time(9, 40), "FU", 3),
            "M", WHITE, NOT_HISPANIC, "Hardware store sales associate (part time)",
-           "Retail trade", "Example Hardware Co. (synthetic)",
+           "Retail trade", "Brenwick Hardware Co.",
            EmergencyContact("Susan", "Miller", "WIFE", "wife", "+14085550152", "female",
                             dt.date(1960, 2, 19)), history=True),
     _shown(3, "Linda", "Thompson", dt.date(1969, 3, 18), "female", 1,
            (dt.time(10, 0), "FU", 3), "D", BLACK, NOT_HISPANIC, "Warehouse supervisor",
-           "Transportation and warehousing", "Example Logistics Inc. (synthetic)",
+           "Transportation and warehousing", "Brenwick Logistics Inc.",
            EmergencyContact("Karen", "Thompson", "SIS", "sister", "+14085550153", "female",
-                            dt.date(1972, 8, 4), "53 Example Court"),
+                            dt.date(1972, 8, 4), "53 Brenwick Court"),
            history=True),
     _shown(4, "James", "Wilson", dt.date(1981, 8, 9), "male", 1,
            (dt.time(10, 20), "ANNUAL", 3), "M", WHITE, NOT_HISPANIC, "High school teacher",
-           "Educational services", "Example Unified School District (synthetic)",
+           "Educational services", "Brenwick Unified School District",
            EmergencyContact("Megan", "Wilson", "WIFE", "wife", "+14085550154", "female",
                             dt.date(1983, 1, 27)), history=True),
     _shown(5, "Patricia", "Davis", dt.date(1965, 2, 11), "female", 1,
            (dt.time(11, 0), "FU", 3), "W", WHITE,
            NOT_HISPANIC, "Accountant", "Finance and insurance",
-           "Example Accounting Partners (synthetic)",
+           "Brenwick Accounting Partners",
            EmergencyContact("Emily", "Davis", "DAU", "daughter", "+14085550155", "female",
-                            dt.date(1991, 5, 6), "55 Example Court"), history=True),
-    _shown(6, "David", "Nguyen", dt.date(1987, 5, 27), "male", 3,
-           (dt.time(11, 20), "FU", 3), "S", ASIAN,
+                            dt.date(1991, 5, 6), "55 Brenwick Court"), history=True),
+    _shown(6, "David", "Nguyen", dt.date(1987, 5, 27), "male", 3, None, "S", ASIAN,
            NOT_HISPANIC, "Software developer", "Information",
-           "Example Software Studio (synthetic)",
+           "Brenwick Software Studio",
            EmergencyContact("Linh", "Nguyen", "MTH", "mother", "+14085550156", "female",
-                            dt.date(1962, 11, 12), "56 Example Court"), history=True,
+                            dt.date(1962, 11, 12), "56 Brenwick Court"), history=True,
            restricted=True),
     _shown(7, "Maria", "Gonzalez", dt.date(1954, 10, 3), "female", 2,
            (dt.time(11, 40), "FU", 3), "W", WHITE,
            HISPANIC, "Library aide (part time, retired teacher)", "Information",
-           "Example Community Library (synthetic)",
+           "Brenwick Community Library",
            EmergencyContact("Carlos", "Gonzalez", "SON", "son", "+14085550157", "male",
-                            dt.date(1979, 7, 15), "57 Example Court"), history=True),
-    _shown(8, "Emily", "Carter", dt.date(1992, 6, 14), "female", 1,
-           (dt.time(12, 0), "NEW", 4), "M", WHITE,
+                            dt.date(1979, 7, 15), "57 Brenwick Court"), history=True),
+    _shown(8, "Emily", "Carter", dt.date(1992, 6, 14), "female", 1, None, "M", WHITE,
            NOT_HISPANIC, "Registered nurse", "Health care and social assistance",
-           "Example Regional Hospital (synthetic)",
+           "Brenwick Regional Hospital",
            EmergencyContact("Ryan", "Carter", "HUSB", "husband", "+14085550158", "male",
                             dt.date(1990, 10, 2))),
-    _shown(9, "Daniel", "Brooks", dt.date(1974, 1, 22), "male", 1,
-           (dt.time(12, 40), "NEW", 4), "M", BLACK,
-           NOT_HISPANIC, "Electrician", "Construction", "Example Electric LLC (synthetic)",
+    _shown(9, "Daniel", "Brooks", dt.date(1974, 1, 22), "male", 1, None, "M", BLACK,
+           NOT_HISPANIC, "Electrician", "Construction", "Brenwick Electric LLC",
            EmergencyContact("Angela", "Brooks", "WIFE", "wife", "+14085550159", "female",
                             dt.date(1976, 4, 23))),
-    _shown(10, "Sofia", "Ramirez", dt.date(1985, 9, 30), "female", 3,
-           (dt.time(13, 20), "NEW", 4), "S", WHITE,
+    _shown(10, "Sofia", "Ramirez", dt.date(1985, 9, 30), "female", 3, None, "S", WHITE,
            HISPANIC, "Restaurant manager", "Accommodation and food services",
-           "Example Family Restaurant (synthetic)",
+           "Brenwick Family Restaurant",
            EmergencyContact("Rosa", "Ramirez", "MTH", "mother", "+14085550160", "female",
-                            dt.date(1961, 3, 8), "60 Example Court")),
+                            dt.date(1961, 3, 8), "60 Brenwick Court")),
     _shown(11, "Michael", "Chen", dt.date(1963, 4, 5), "male", 1, None, "M", ASIAN,
            NOT_HISPANIC, "Civil engineer", "Professional, scientific and technical services",
-           "Example Engineering Group (synthetic)",
+           "Brenwick Engineering Group",
            EmergencyContact("Grace", "Chen", "WIFE", "wife", "+14085550161", "female",
                             dt.date(1965, 9, 14))),
     _shown(12, "Aisha", "Johnson", dt.date(1997, 3, 19), "female", 3, None, "S", BLACK,
            NOT_HISPANIC, "Graduate student", "Educational services",
-           "Example State University (synthetic)",
+           "Brenwick State University",
            EmergencyContact("Denise", "Johnson", "MTH", "mother", "+14085550162", "female",
-                            dt.date(1970, 12, 1), "62 Example Court")),
+                            dt.date(1970, 12, 1), "62 Brenwick Court")),
 )
 #: The reason for visit on the demo day's bookings of the history patients (the booking's note,
 #: which rooming shows and the MA can change).
@@ -298,7 +313,6 @@ DEMO_DAY_REASONS = {2: "Diabetes and blood pressure follow-up",
                     3: "Back pain follow-up",
                     4: "Annual physical; asthma check",
                     5: "Breast cancer survivorship follow-up",
-                    6: "Migraine follow-up",
                     7: "COPD and knee pain follow-up"}
 #: The patients the demo screens show (the completeness check's list): every patient above but
 #: the demo visit's new patient, whom the front desk and rooming complete live.
@@ -352,13 +366,13 @@ def population() -> tuple[DemoPatient, ...]:
         out.append(DemoPatient(
             n, given, family, born, gender,
             f"+1408555{rng.randrange(100, 200):04d}",     # the fictional 555-01xx range
-            f"{rng.randrange(1, 999)} Sample Avenue", rng.choice((1, 2, 3, None)), None))
+            f"{rng.randrange(1, 999)} Brenwick Avenue", rng.choice((1, 2, 3, None)), None))
     return tuple(out)
 
 
 def _payers(db: Session) -> None:
     starter._set_clinic(db, None)
-    _ensure(db, "pharmacy", PHARMACY_ID, ncpdp_id="9999991", name="Demo Pharmacy (synthetic)",
+    _ensure(db, "pharmacy", PHARMACY_ID, ncpdp_id="9999991", name="Larkwood Pharmacy",
             phone="+14085550190", address_line="1450 Meridian Avenue", city="San Jose",
             state="CA", postal_code="95125", is_mail_order=False, is_active=True)
     for n, name, kind in PAYERS:
@@ -371,14 +385,14 @@ def _payers(db: Session) -> None:
     # pharmacy, which answers only where SIMULATED_PARTNERS is on (never in production). No
     # secret: the simulated adapter needs none.
     _ensure(db, "integration_endpoint", sid(ERX_ENDPOINT, 1), tenant_id=CLINIC_A, kind="erx",
-            adapter="simulated-erx", name="Simulated pharmacy (demo)", environment="test",
+            adapter="simulated-erx", name="E-prescribing network", environment="test",
             baa_on_file=False, is_active=True)
     # And the one eligibility's 270 goes through (demo step 3, Thulasi on #85): the simulated
     # payer, on the same terms. Member IDs with NOTFOUND, INACTIVE or ERROR give those answers;
     # any other an active plan with a $25.00 copay.
     _ensure(db, "integration_endpoint", sid(CLEARINGHOUSE_ENDPOINT, 1), tenant_id=CLINIC_A,
             kind="clearinghouse", adapter="simulated-clearinghouse",
-            name="Simulated payer (demo)", environment="test", baa_on_file=False,
+            name="Eligibility clearinghouse", environment="test", baa_on_file=False,
             is_active=True)
     # And the clinic's email (Thulasi on #85, 7506002006): without a `notification` connection
     # enqueue() answers 503, so nothing can queue an email. The worker maps adapter `email`
@@ -386,7 +400,7 @@ def _payers(db: Session) -> None:
     # no mail route it sends nothing. No secret here: Brevo's key stays in OpenBao.
     _ensure(db, "integration_endpoint", sid(NOTIFICATION_ENDPOINT, 1), tenant_id=CLINIC_A,
             kind="notification", adapter="email",
-            name="Email: team via Brevo, others to Mailpit (demo)", environment="test",
+            name="Patient email", environment="test",
             baa_on_file=False, is_active=True)
 
 
@@ -395,12 +409,12 @@ def _payers(db: Session) -> None:
 #: LOINC data gives, checked there), so a new result reads like the seeded ones. The last is an
 #: imaging study: it also carries SNOMED CT 363679005 (Imaging), which is how the compendium
 #: marks one (it has no category column; contract_mapping.yaml, "Lab compendium").
-LAB_TESTS = ((1, "SIM-A1C", "4548-4", "Whole blood", False),
-             (2, "SIM-UACR", "9318-7", "Urine", False),
-             (3, "SIM-LIPID", "24331-1", "Serum or plasma", True),
-             (4, "SIM-BMP", "24321-2", "Serum or plasma", True),
-             (5, "SIM-CBC", "58410-2", "Whole blood", True),
-             (6, "SIM-CXR", "36643-5", None, False))
+LAB_TESTS = ((1, "A1C", "4548-4", "Whole blood", False),
+             (2, "UACR", "9318-7", "Urine", False),
+             (3, "LIPID", "24331-1", "Serum or plasma", True),
+             (4, "BMP", "24321-2", "Serum or plasma", True),
+             (5, "CBC", "58410-2", "Whole blood", True),
+             (6, "CXR", "36643-5", None, False))
 IMAGING_TESTS = frozenset({6})
 
 
@@ -413,14 +427,14 @@ IMAGING_TESTS = frozenset({6})
 ORDER_SETS = (
     (1, "pre-procedure-radiology", "Pre-procedure radiology",
      "Kidney function and blood count before a contrast or interventional radiology "
-     "procedure. Provisional demo set.", "radiology",
+     "procedure.", "radiology",
      ((4, "routine", True), (5, "routine", True), (6, "routine", False))),
     (2, "post-procedure", "Post-procedure",
-     "Blood count and kidney function after a procedure. Provisional demo set.", None,
+     "Blood count and kidney function after a procedure.", None,
      ((5, "routine", True), (4, "routine", True))),
     (3, "stroke-admission", "Stroke admission",
      "First blood tests for a suspected stroke, with the risk-factor tests to tick if wanted. "
-     "Head imaging is ordered on its own: the demo lab offers no CT. Provisional demo set.",
+     "Head imaging is ordered on its own.",
      "neurology",
      ((5, "stat", True), (4, "stat", True), (1, "routine", False), (3, "routine", False))),
 )
@@ -450,13 +464,13 @@ def _simulated_lab(db: Session) -> None:
     from app.db.seed.results import LAB, LOINC, PERFORMERS, SHORT  # results imports this module
     starter._set_clinic(db, CLINIC_A)
     endpoint = _ensure(db, "integration_endpoint", sid(LAB_ENDPOINT, 1), tenant_id=CLINIC_A,
-                       kind="lab", adapter="simulated-lab", name="Simulated lab (demo)",
+                       kind="lab", adapter="simulated-lab", name="Reference laboratory interface",
                        environment="test", baa_on_file=False, is_active=True)
     lab_name = dict(PERFORMERS)[LAB]
     # As the results seed writes it (it skips one that exists), so a filed result names it.
     _ensure(db, "organization", LAB, tenant_id=CLINIC_A, name=lab_name,
             type_system=systems.ORGANIZATION_TYPE, type_code="prov")
-    lab = _ensure(db, "lab_provider", sid(LAB_PROVIDER, 1), tenant_id=CLINIC_A, code="SIM-LAB",
+    lab = _ensure(db, "lab_provider", sid(LAB_PROVIDER, 1), tenant_id=CLINIC_A, code="ARDMOOR",
                   name=lab_name, organization_id=LAB, connection_type="direct-hl7",
                   integration_endpoint_id=endpoint.id, supports_electronic_orders=True,
                   supports_electronic_results=True, is_active=True)
@@ -525,7 +539,7 @@ def _patient(db: Session, p: DemoPatient, registered: dt.datetime | None = None)
     if p.employer:
         db.add(M["employer"](id=sid(P_EMPLOYER, p.n), patient_id=pt.id, name=p.employer,
                              phone=f"+1408555{170 + p.n:04d}",
-                             address_lines=[f"{p.n * 100} Example Business Park"],
+                             address_lines=[f"{p.n * 100} Brenwick Business Park"],
                              address_city="San Jose", address_state="CA",
                              address_postal_code="95134", address_country="US"))
     if p.pcp:
@@ -549,12 +563,12 @@ def _coverage(db: Session, p: DemoPatient) -> None:
         M["coverage_payor"](id=sid(C_PAYOR, p.n), coverage_id=cov.id,
                             payer_id=sid(PAYER, p.payer)),
         M["identifier"](id=sid(C_MEMBER, p.n), coverage_id=cov.id, type_system=systems.V2_0203,
-                        type_code="MB", value=f"TEST-MEMBER-{p.n:03d}"),
+                        type_code="MB", value=f"CHP{p.n:06d}"),
         M["coverage_class"](id=sid(C_GROUP, p.n), coverage_id=cov.id, type="group",
-                            value=f"TEST-GRP-{p.payer}", name="Demo employer group")])
+                            value=f"GRP{p.payer:04d}", name="Employer group")])
     if p.emergency is not None:         # a shown patient: the card's plan, and its copay
         plan, copay = PLANS[p.payer]
-        cov.subscriber_id = f"TEST-MEMBER-{p.n:03d}"   # the patient is the subscriber
+        cov.subscriber_id = f"CHP{p.n:06d}"   # the patient is the subscriber
         db.add_all([
             M["coverage_class"](id=sid(C_PLAN, p.n), coverage_id=cov.id, type="plan",
                                 value=plan, name=plan),
@@ -640,9 +654,35 @@ def _visit_minutes(p: DemoPatient) -> int:
     return next(m for c, _, m, _, _, _ in starter.VISIT_TYPES if c == code)
 
 
+def _today_modules() -> list[str]:
+    """The seed modules with a patient on today's list, in order of first mention."""
+    return list(dict.fromkeys(module for module, _ in TODAYS_VISITS))
+
+
+def todays_patients() -> dict[int, DemoPatient]:
+    """Today's patients by number, each from its module's ``PATIENTS`` (``TODAYS_VISITS``)."""
+    found: dict[int, DemoPatient] = {}
+    for module in _today_modules():
+        source = PATIENTS if module == "demo" else importlib.import_module(
+            f"app.db.seed.{module}").PATIENTS
+        found |= {p.n: p for p in source if (module, p.n) in TODAYS_VISITS}
+    if missing := [n for n in VISIT_ORDER if n not in found or found[n].visit is None]:
+        raise ValueError(f"today's patients {missing} have no visit in their module's PATIENTS")
+    return found
+
+
+def _register_todays_patients(db: Session) -> None:
+    """Each other listed module's patients, registered as that module registers them (its own
+    ``_register``, which skips a patient already there), so today's visits can be booked."""
+    for module in _today_modules():
+        if module != "demo":
+            importlib.import_module(f"app.db.seed.{module}")._register(db)
+    starter._set_clinic(db, CLINIC_A)
+
+
 def _todays_starts(now: dt.datetime | None) -> dict[int, dt.datetime]:
-    """Each demo patient's visit start today, by patient number (``visit_starts``)."""
-    booked = {p.n: p for p in PATIENTS if p.visit is not None}
+    """Each listed patient's visit start today, by patient number (``visit_starts``)."""
+    booked = todays_patients()
     order = [booked[n] for n in VISIT_ORDER]
     explicit = _explicit_demo_day()
     now = now or dt.datetime.now(dt.UTC)
@@ -654,10 +694,17 @@ def _todays_starts(now: dt.datetime | None) -> dict[int, dt.datetime]:
 
 def _appointment(db: Session, p: DemoPatient, visits: dict[str, uuid.UUID],
                  starts: dict[int, dt.datetime]) -> None:
-    """Today's visit, once: a rerun never moves an appointment already booked."""
+    """Today's visit, once: a rerun never moves an appointment already booked. A visit whose
+    time its provider or patient already has (a release that changed today's list without a
+    reset, over an earlier seed's or a rehearsal's visits; Vimal on #85, 8189300965) is left
+    out with one log line, so the rest of the seed goes on; server_check reports the reset."""
     if p.visit is None or db.get(M["appointment"], sid(APPOINTMENT, p.n)) is not None:
         return
-    _book(db, p, visits, p.n, starts[p.n])
+    start = starts[p.n]
+    if _taken(db, p, start):
+        logger.warning("Today's visit %d left out: its time is taken. A reset is needed.", p.n)
+        return
+    _book(db, p, visits, p.n, start)
 
 
 def _book(db: Session, p: DemoPatient, visits: dict[str, uuid.UUID], n: int,
@@ -685,24 +732,38 @@ def _book(db: Session, p: DemoPatient, visits: dict[str, uuid.UUID], n: int,
                                      required="required", status="accepted"),
         M["appointment_participant"](id=sid(A_LOCATION, n), actor_location_id=sid(SITE, 11),
                                      required="required", status="accepted")]
-    if p.n in DEMO_DAY_REASONS:
-        appt.reason = [M["appointment_reason"](id=sid(A_REASON, n),
-                                               reason_code_text=DEMO_DAY_REASONS[p.n])]
+    if reason := p.reason or DEMO_DAY_REASONS.get(p.n):
+        appt.reason = [M["appointment_reason"](id=sid(A_REASON, n), reason_code_text=reason)]
     db.add(appt)
     db.flush()
 
 
-#: The named demo patients' visits are booked on the demo day and on each of the next 13 working
-#: days (Vimal on #85, 7888143872), so "today's visits" are there whenever dep is deployed in
-#: those weeks, without a reset at San Jose's midnight or a daily job. Working days only (#85
-#: 8019148512, agreed by Vimal in 8019173763): no Saturday, Sunday or ``CLOSED_DAYS``, so Linda
-#: Thompson's portal shows no visit on a weekend, Christmas or New Year's Day. Thirteen working
-#: days rather than the old two calendar weeks without their weekends, so every working day the
-#: old window covered is still covered and each patient still has 13 copies.
+#: Today's visits (``TODAYS_VISITS``) are booked on the demo day and on each of the next 13
+#: working days (Vimal on #85, 7888143872), so "today's visits" are there whenever dep is
+#: deployed in those weeks, without a reset at San Jose's midnight or a daily job. Working days
+#: only (#85 8019148512, agreed by Vimal in 8019173763): no Saturday, Sunday or ``CLOSED_DAYS``,
+#: so Linda Thompson's portal shows no visit on a weekend, Christmas or New Year's Day. Thirteen
+#: working days rather than the old two calendar weeks without their weekends, so every working
+#: day the old window covered is still covered and each patient still has 13 copies.
 WINDOW_WORKING_DAYS = 13
 #: The clinic's closed days besides weekends, as (month, day) in San Jose, every year.
 CLOSED_DAYS = ((12, 25), (1, 1))
 _ACTIVE = ("booked", "arrived", "checked-in", "pending")
+_TAKEN = text(
+    "SELECT EXISTS (SELECT 1 FROM clinical.appointment a JOIN "
+    "clinical.appointment_participant x ON x.appointment_id = a.id WHERE a.status = ANY(:s) "
+    "AND a.start < :end AND a.\"end\" > :start AND (x.actor_practitioner_id = :provider "
+    "OR x.actor_patient_id = :patient))")
+
+
+def _taken(db: Session, p: DemoPatient, start: dt.datetime) -> bool:
+    """Whether ``p``'s provider or ``p`` has an active visit overlapping one starting then."""
+    if p.visit is None:
+        raise ValueError(f"demo patient {p.n} has no visit to book")
+    end = start + dt.timedelta(minutes=_visit_minutes(p))
+    return bool(db.execute(_TAKEN, {"s": list(_ACTIVE), "start": start, "end": end,
+                                    "provider": starter.sid(starter.PRACTITIONER, p.visit[2]),
+                                    "patient": sid(PATIENT, p.n)}).scalar_one())
 
 
 def is_working_day(day: dt.date) -> bool:
@@ -728,9 +789,9 @@ def window_n(day: dt.date, patient: int) -> int:
 
 
 def book_window(db: Session, now: dt.datetime | None = None) -> int:
-    """Each named demo patient's visit on each of the 13 working days after the demo day
-    (``window_days``): a booked copy of the demo day's (same type, provider, room and reason)
-    at the same clock time in San Jose. The demo day's own visits are unchanged. Runs after
+    """Each listed patient's visit (``TODAYS_VISITS``) on each of the 13 working days after the
+    demo day (``window_days``): a booked copy of the demo day's (same type, provider, room and
+    reason) at the same clock time in San Jose. The demo day's own visits are unchanged. Runs after
     every other layer, so a copy that would overlap a visit its provider or patient already has
     (pack 2's revisits, the stroke patients' bookings, a rehearsal's) is left out instead of
     failing the reset. A copy already booked is kept, and none starts before ``now``. Returns
@@ -740,12 +801,7 @@ def book_window(db: Session, now: dt.datetime | None = None) -> int:
     db.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
     starter._set_clinic(db, CLINIC_A)
     visits = {code: sid(VISIT, i) for i, (code, *_) in enumerate(starter.VISIT_TYPES, start=1)}
-    booked = {p.n: p for p in PATIENTS if p.visit is not None}
-    taken = text(
-        "SELECT EXISTS (SELECT 1 FROM clinical.appointment a JOIN "
-        "clinical.appointment_participant x ON x.appointment_id = a.id WHERE a.status = ANY(:s) "
-        "AND a.start < :end AND a.\"end\" > :start AND (x.actor_practitioner_id = :provider "
-        "OR x.actor_patient_id = :patient))")
+    booked = todays_patients()
     written = 0
     for n in VISIT_ORDER:
         first = db.get(M["appointment"], sid(APPOINTMENT, n))
@@ -755,12 +811,9 @@ def book_window(db: Session, now: dt.datetime | None = None) -> int:
         local = first.start.astimezone(CLINIC_ZONE)
         for day in window_days(local.date()):
             start = dt.datetime.combine(day, local.time(), tzinfo=CLINIC_ZONE)
-            end = start + dt.timedelta(minutes=_visit_minutes(p))
             if start <= now or db.get(M["appointment"], sid(APPOINTMENT, window_n(day, n))):
                 continue
-            if db.execute(taken, {"s": list(_ACTIVE), "start": start, "end": end,
-                                  "provider": starter.sid(starter.PRACTITIONER, p.visit[2]),
-                                  "patient": sid(PATIENT, n)}).scalar_one():
+            if _taken(db, p, start):
                 continue
             _book(db, p, visits, window_n(day, n), start)
             written += 1
@@ -849,7 +902,10 @@ def load_demo(db: Session, now: dt.datetime | None = None) -> None:
         _coverage(db, p)
         _ensure(db, "patient_pharmacy", sid(P_PHARMACY, p.n), tenant_id=CLINIC_A,
                 patient_id=sid(PATIENT, p.n), pharmacy_id=PHARMACY_ID, is_default=True)
-        _appointment(db, p, visits, starts)
+    _register_todays_patients(db)               # the stroke patients, before their visits
+    booked = todays_patients()
+    for n in VISIT_ORDER:
+        _appointment(db, booked[n], visits, starts)
     _demo_users(db)
     _online_booking(db, visits)
     _ai_features(db)

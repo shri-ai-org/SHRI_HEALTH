@@ -140,4 +140,14 @@ describe('RealNewOrderPage', () => {
     await open(d)
     expect(screen.getByText('Restricted chart')).toBeTruthy()
   })
+
+  it('offers no search or Save as draft on a signed visit, only the way back', async () => {
+    const { d } = data([], { kind: 'ok', patientId: 'p1', finished: true })
+    await open(d)
+    expect(screen.getByText('This visit is signed, so no orders can be added to it.')).toBeTruthy()
+    expect(screen.queryByLabelText('Search lab tests')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save as draft' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to orders' }))
+    expect(screen.getByText('Orders list')).toBeTruthy()
+  })
 })

@@ -27,6 +27,7 @@ from app.db.models.enums import (
     CommunicationChannel,
     CommunicationPurpose,
     DeliveryStatus,
+    DocumentCategory,
     FaxDirection,
     FaxStatus,
     FilePurpose,
@@ -44,8 +45,8 @@ class BinaryObject(Base, AdminMixin):
     ``state`` follows the upload flow (API_STANDARDS §15): ``pending-upload`` → ``quarantined``
     → ``clean`` or ``rejected``. Only a clean file is attached or downloaded. A file the server
     makes itself (a receipt, an after-visit summary, an imaging report's illustrative image from
-    the demo seed, a patient's "My records" export) is never uploaded, so it is clean from the
-    start (0023, 0053). ``wrapped_data_key``
+    the demo seed, a patient's "My records" export, a scan cover sheet) is never uploaded, so it
+    is clean from the start (0023, 0053, 0059). ``wrapped_data_key``
     is the file's data key, encrypted by core (envelope encryption); it is set once the file is
     clean, never before. A file that is not clean 24 hours after its
     last change (an upload never completed, a stuck scan, a rejected file) goes, row and stored
@@ -61,12 +62,13 @@ class BinaryObject(Base, AdminMixin):
         CheckConstraint(SHA256.format(col="sha256"), name="sha256_format"),
         CheckConstraint("size_bytes >= 0", name="size"),
         CheckConstraint("(scan_status = 'pending') = (scanned_at IS NULL)", name="scanned_at"),
-        CheckConstraint("purpose NOT IN ('receipt', 'after-visit-summary', 'imaging', 'export') "
-                        "OR state = 'clean'",
+        CheckConstraint("purpose NOT IN ('receipt', 'after-visit-summary', 'imaging', 'export', "
+                        "'cover-sheet') OR state = 'clean'",
                         name="generated_clean"),
         CheckConstraint("state = 'clean' OR wrapped_data_key IS NULL", name="key_when_clean"),
         CheckConstraint("state <> 'clean' OR scan_status = 'clean' "
-                        "OR purpose IN ('receipt', 'after-visit-summary', 'imaging', 'export')",
+                        "OR purpose IN ('receipt', 'after-visit-summary', 'imaging', 'export', "
+                        "'cover-sheet')",
                         name="clean_when_scanned"),
         # The purge's listing (0014): files that are not clean, oldest change first.
         Index("ix_binary_object_unusable", "updated_at", "id",
@@ -229,3 +231,46 @@ class VideoVisit(Base, AdminMixin, VersionedMixin):
     ended_at: Mapped[datetime | None]
     #: None when the call ended without a staff user (the patient left last, or a timeout).
     ended_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("admin.app_user.id"))
+
+
+#: The cover-sheet code's alphabet (documents.yaml, #635 W11): no 0, 1, I, L, O or U, so
+#: nothing is read two ways. Seven random characters and a Luhn mod 30 check character.
+COVER_SHEET_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+class CoverSheet(Base, AdminMixin, VersionedMixin):
+    """A scan cover sheet (#635 W11, contract #839; migration 0059): a short code that files
+    one scan to one patient, and optionally to one visit, one order and one category. Staff
+    type the code from the paper; the server never decodes a barcode. ``expires_at`` is 30
+    days after it was made; a sheet is ``active`` until it files its scan (``used_at`` and
+    ``document_reference_id``, set together and never again) or expires, which is read, not
+    stored. The visit, order and document are the patient's (same-patient keys). What it was
+    made for never changes (``shri_cover_sheet_guard``). ``version`` is the ETag, bumped by the
+    database (A41)."""
+    __tablename__ = "cover_sheet"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "code"),
+        UniqueConstraint("document_reference_id"),
+        CheckConstraint(f"code ~ '^[{COVER_SHEET_ALPHABET}]{{8}}$'", name="code_format"),
+        CheckConstraint("category IS DISTINCT FROM 'after-visit-summary'",
+                        name="not_generated_category"),
+        CheckConstraint("expires_at > created_at", name="expires_after_made"),
+        CheckConstraint("(used_at IS NULL) = (document_reference_id IS NULL)",
+                        name="used_with_document"),
+        CheckConstraint("used_at IS NULL OR used_at <= expires_at", name="used_before_expiry"),
+    )
+
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinical.patient.id"),
+                                                  nullable=False, index=True)
+    encounter_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("clinical.encounter.id"))
+    service_request_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("clinical.service_request.id"))
+    category: Mapped[str | None] = mapped_column(enum_type(DocumentCategory))
+    code: Mapped[str] = mapped_column(String(8), nullable=False)
+    #: The printable PDF (purpose ``cover-sheet``), made by the server.
+    binary_object_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin.binary_object.id"),
+                                                        nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(nullable=False)
+    used_at: Mapped[datetime | None]
+    document_reference_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("clinical.document_reference.id"))

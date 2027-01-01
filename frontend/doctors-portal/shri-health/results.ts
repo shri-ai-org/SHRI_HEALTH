@@ -11,7 +11,7 @@
 // "This screen could not open" card: never sample data.
 import { ApiError } from '../../src/api/client'
 import { listImagingReports, listLabResults } from '../../src/api/generated/endpoints/orders/orders'
-import type { CodeableConcept, ImagingReport, ImagingReportImage, LabObservation, LabResult, Quantity, ReferenceRange } from '../../src/api/generated/model'
+import type { CodeableConcept, ImagingReport, ImagingReportImage, LabObservation, LabResult, Quantity, ReferenceRange, ReportFacility } from '../../src/api/generated/model'
 import { read } from './resource'
 
 const PAGE = 100
@@ -19,7 +19,7 @@ const PAGE = 100
 const MAX_PAGES = 5
 
 /** The flag words the record's ClinicalFlag knows (src/shri/record/bits.tsx). */
-const FLAG: Record<NonNullable<LabObservation['interpretation']>, string> = {
+export const FLAG: Record<NonNullable<LabObservation['interpretation']>, string> = {
   N: 'Normal',
   H: '↑ High',
   L: '↓ Low',
@@ -53,6 +53,9 @@ export interface LabReport {
   collectedAt?: string
   issuedAt?: string
   performer?: string
+  facility?: ReportFacility
+  accessionNumber?: string
+  orderingProvider?: string
   conclusion?: string
   analytes: LabAnalyte[]
 }
@@ -64,6 +67,11 @@ export interface ImagingReportRow {
   studiedAt?: string
   issuedAt?: string
   performer?: string
+  /** The report's letterhead, accession number and names, when it has them (#954). */
+  facility?: ReportFacility
+  accessionNumber?: string
+  orderingProvider?: string
+  signedBy?: string
   impression?: string
   text?: string
   /** Illustrative images on the report (#386, #393): read through createDownloadUrl, never diagnostic. */
@@ -80,10 +88,13 @@ const textOf = (c: CodeableConcept, fallback: string) => c.text ?? c.codings?.[0
 
 const num = (q?: Quantity) => (q ? String(q.value) : '')
 
-/** A UCUM unit as people write it: `mL/min/{1.73_m2}` is "mL/min/1.73 m²" (as the patient portal shows it). */
-export const unitText = (unit: string): string => unit.replace(/\{([^}]*)\}/g, '$1').replace(/_m2\b/g, ' m²')
+const UCUM_WORDS: Record<string, string> = { 'mm[Hg]': 'mmHg', '[lb_av]': 'lb', '[in_i]': 'in', '[degF]': '°F', Cel: '°C', 'kg/m2': 'kg/m²', '{beats}/min': 'beats/min' }
 
-function rangeText(r?: ReferenceRange): string {
+/** A UCUM unit as people write it: `mL/min/{1.73_m2}` is "mL/min/1.73 m²", `mm[Hg]` is "mmHg", `[lb_av]` is "lb" (as the patient portal shows it). */
+export const unitText = (unit: string): string =>
+  UCUM_WORDS[unit] ?? unit.replace(/\{([^}]*)\}/g, '$1').replace(/_m2\b/g, ' m²')
+
+export function rangeText(r?: ReferenceRange): string {
   if (!r) return ''
   const unit = r.low?.unit || r.high?.unit
   const u = unit ? ` ${unitText(unit)}` : ''
@@ -116,6 +127,9 @@ function labReport(r: LabResult): LabReport {
     collectedAt: r.collectedAt,
     issuedAt: r.issuedAt,
     performer: r.performer,
+    facility: r.facility,
+    accessionNumber: r.accessionNumber,
+    orderingProvider: r.orderingProvider,
     conclusion: r.conclusion,
     analytes: r.observations.map(analyte),
   }
@@ -129,6 +143,10 @@ function imagingReport(r: ImagingReport): ImagingReportRow {
     studiedAt: r.studiedAt,
     issuedAt: r.issuedAt,
     performer: r.performer,
+    facility: r.facility,
+    accessionNumber: r.accessionNumber,
+    orderingProvider: r.orderingProvider,
+    signedBy: r.signedBy,
     impression: r.impression,
     text: r.text,
     images: r.images ?? [],
@@ -156,14 +174,16 @@ export async function allPages<A, T>(fetchPage: (cursor?: string) => Promise<{ s
 }
 
 /** The patient's lab reports from the API, newest first (suspends until read). */
-export function usePatientLabResults(patientId: string): ReadList<LabReport> {
+export const usePatientLabResults = (patientId: string): ReadList<LabReport> => labResultsOf(patientId)
+export function labResultsOf(patientId: string): ReadList<LabReport> {
   return read(`lab-results:${patientId}`, () =>
     allPages((cursor) => listLabResults(patientId, { limit: PAGE, ...(cursor ? { cursor } : {}) }), labReport, 'lab results'),
   )
 }
 
 /** The patient's imaging reports from the API, newest first, text only (suspends until read). */
-export function usePatientImagingReports(patientId: string): ReadList<ImagingReportRow> {
+export const usePatientImagingReports = (patientId: string): ReadList<ImagingReportRow> => imagingReportsOf(patientId)
+export function imagingReportsOf(patientId: string): ReadList<ImagingReportRow> {
   return read(`imaging-reports:${patientId}`, () =>
     allPages((cursor) => listImagingReports(patientId, { limit: PAGE, ...(cursor ? { cursor } : {}) }), imagingReport, 'imaging reports'),
   )

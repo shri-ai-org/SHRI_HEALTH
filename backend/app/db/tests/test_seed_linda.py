@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import re
 from typing import Any
 
 import pytest
@@ -22,6 +23,9 @@ from app.modules.files.tests.fakes import MemoryFileStore
 
 __all__ = ["migrator_engine"]       # a fixture, used by name
 LINDA = sid(demo.PATIENT, 3)
+#: The words D146 keeps off every screen, email and PDF (medical uses of "test" stay).
+D146_WORDS = re.compile(r"synthetic|\bdemo\b|sample|example|simulated|illustrative|artificial|"
+                        r"precomputed|open source", re.IGNORECASE)
 DEMO_DAY = dt.date(2026, 11, 20)
 
 
@@ -87,6 +91,10 @@ def test_a_summary_for_each_signed_visit_stored_encrypted_once(
                                               rows[-1].wrapped_data_key,
                                               context=rows[-1].storage_key))
     assert b"omeprazole" in september
+    for r in rows:                                     # D146: plain wording on every PDF
+        text_ = asyncio.run(FILES.crypto.open(asyncio.run(store.get(r.storage_key)),
+                                              r.wrapped_data_key, context=r.storage_key))
+        assert not D146_WORDS.search(text_.decode("cp1252")), r.date
     assert load_linda() == 0                           # a second run writes nothing
     with admin_engine.connect() as c:
         assert c.execute(query, {"p": LINDA}).all() == rows

@@ -13,7 +13,7 @@ import {
   getNurseCommunication,
   listPatientNurseCommunications,
 } from '../../src/api/generated/endpoints/orders/orders'
-import type { InboxAssigneeInput, NurseCommunication, NurseCommunicationList } from '../../src/api/generated/model'
+import type { NurseCommunication, NurseCommunicationAssigneeInput, NurseCommunicationList } from '../../src/api/generated/model'
 import { orderProblem, type OrderProblem } from './labOrders'
 import { hasPermission } from './opd'
 
@@ -36,11 +36,11 @@ export type NurseRole = 'RN' | 'MA'
 export const NURSE_ROLES: readonly NurseRole[] = ['RN', 'MA']
 
 /**
- * Who gets it. The contract's assignee `id` is a UUID, but a role has only a code and MD/APP may
- * not list roles; until #85 answers, the role code is sent (NEEDS ANSWER 7940897307). One place.
+ * Who gets it: the role by its code. A screen has no role IDs (they differ on every database, and
+ * MD and APP may not list roles), so the server resolves the code (#848). One place.
  */
-export function assigneeFor(role: NurseRole): InboxAssigneeInput {
-  return { type: 'role', id: role }
+export function assigneeFor(role: NurseRole): NurseCommunicationAssigneeInput {
+  return { type: 'role', code: role }
 }
 
 export const MIN_TEXT = 3
@@ -77,7 +77,7 @@ export function toNurseView(n: NurseCommunication): NurseCommView {
     id: n.id,
     instruction: n.instruction,
     stat: n.priority === 'stat',
-    ...(n.assignee.type === 'role' ? { forRole: n.assignee.id } : {}),
+    ...(n.assignee.code ? { forRole: n.assignee.code } : {}),
     status: n.status,
     orderedAt: n.orderedAt,
     orderedBy: n.orderedBy.displayName,

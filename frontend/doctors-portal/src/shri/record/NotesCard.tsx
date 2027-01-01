@@ -30,7 +30,7 @@ import { VoiceNoteRow } from './VoiceNoteRow'
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 
 /** How many signed notes the card shows; the Notes tab has them all. */
-const SHOWN = 5
+const SHOWN = 6
 
 export function NotesCard({ patient: p, className }: { patient: Patient; className?: string }) {
   return REAL_API ? <ServerNotesCard patient={p} className={className} /> : <BrowserNotesCard patient={p} className={className} />
@@ -46,12 +46,12 @@ function ServerNotesCard({ patient: p, className }: { patient: Patient; classNam
       title="Consultation notes"
       aria-label={`Consultation notes on ${p.name}`}
       right={notes.length > 0 ? <CountBadge n={notes.length} tone="accent" /> : undefined}
-      className={cn('min-h-0', className)}
+      className={cn('@container min-h-0', className)}
     >
       {notes.length === 0 ? (
         <RecordEmpty>No signed notes yet. A note is written and signed in the visit.</RecordEmpty>
       ) : (
-        <ul className="-mx-[4px] flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto px-[4px]" aria-label="Signed notes, newest first">
+        <ul className="-mx-[4px] grid grid-cols-1 gap-[6px] px-[4px] @min-[760px]:grid-cols-3" aria-label="Signed notes, newest first">
           {notes.slice(0, SHOWN).map((n) => (
             <li key={n.id}>
               <Link to={`/patient/${p.id}/notes`} className="flex min-h-[44px] flex-col justify-center rounded-[10px] px-[8px] py-[6px] hover:bg-sh-inner">
@@ -95,7 +95,7 @@ function BrowserNotesCard({ patient: p, className }: { patient: Patient; classNa
       {notes.length === 0 ? (
         <RecordEmpty>No notes yet. Use the mic, or + to type — each stays a draft you can edit until you sign it.</RecordEmpty>
       ) : (
-        <ul className="-mx-[4px] flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto px-[4px]" aria-label="Notes, drafts first">
+        <ul className="-mx-[4px] flex flex-1 flex-col gap-[10px] px-[4px]" aria-label="Notes, drafts first">
           {notes.map((n, i) => (
             <VoiceNoteRow key={n.id} patient={p} note={n} first={i === 0} compact />
           ))}

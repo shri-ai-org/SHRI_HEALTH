@@ -15,7 +15,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from app.core.deps import CLINIC_A, DEV_USERS, FACILITY_A, CurrentUser
-from app.db.seed import demo
+from app.db.seed import demo, history
 from app.db.seed.starter import sid
 from app.db.tests.conftest import TEST_DATABASE_URL
 from app.db.tests.test_seed import migrator_engine  # noqa: F401
@@ -44,11 +44,14 @@ def users() -> dict[str, CurrentUser]:
 @pytest.fixture
 def seeded(migrator_engine: Engine,  # noqa: F811
            monkeypatch: pytest.MonkeyPatch) -> None:
-    """The demo seed (idempotent), at the seed tests' own reset time."""
+    """The demo seed and its histories (both idempotent), at the seed tests' own reset time. The
+    histories restrict patient 6's chart (D37): the restricted-chart test passed only when an
+    earlier test file had loaded them (found splitting the suite into two jobs, 1 Jan)."""
     monkeypatch.setenv("ENVIRONMENT", "test")
     monkeypatch.setattr(demo, "POPULATION_SIZE", 5)
     with Session(migrator_engine) as db, db.begin():
         demo.load_demo(db, RESET_AT)
+    history.run(migrator_engine)
 
 
 def test_robert_miller_has_no_alert_and_a_full_list(client: Client, seeded: None) -> None:

@@ -29,8 +29,8 @@ from app.core.settings import get_settings
 from app.integration.mail import EmailSender, parse
 from app.integration.worker import DeliveryError
 
-SUBJECT = "Shri Health email test"
-TEXT = ("This is a test email from Shri Health's demo server, sent by the email self-test. "
+SUBJECT = "Shri-AI Health email test"
+TEXT = ("This is a test email from Shri-AI Health, sent by the email self-test. "
         "It contains no patient information. No reply is needed.")
 
 

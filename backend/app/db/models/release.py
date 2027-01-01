@@ -54,6 +54,7 @@ TAGS: dict[str, str] = {
     # admin.comms
     "binary_object": P0,
     "communication_preference": P0,
+    "cover_sheet": P1,          # the Media tab's cover-sheet filing (#635 W11)
     "fax_transmission": P0,
     "message_template": P0,
     "outbound_communication": P0,
@@ -182,6 +183,7 @@ TAGS: dict[str, str] = {
     "operation": P0,
     # fhir.clinical
     "allergy_intolerance": P0,
+    "care_plan": P1,            # therapy plans (D142, #635 W10), after the pilot's P0 set
     "condition": P0,
     "family_member_history": P0,
     "immunization": P1,

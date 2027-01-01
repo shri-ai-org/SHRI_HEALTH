@@ -42,7 +42,7 @@ export function RecordTabs({ patient: p, current }: { patient: Patient; current:
               if (!on) navigate(recordPath(p, key))
             }}
             className={cn(
-              'inline-flex h-[42px] shrink-0 items-center gap-[8px] rounded-full px-[16px] text-[14px] font-medium transition-colors duration-150',
+              'inline-flex h-[42px] max-[1023px]:min-h-[44px] shrink-0 items-center gap-[8px] rounded-full px-[16px] text-[14px] font-medium transition-colors duration-150',
               on ? 'bg-sh-primary text-sh-on-primary' : 'bg-sh-card text-sh-text hover:bg-sh-hover',
             )}
           >

@@ -113,6 +113,28 @@ def _expected(n: int, h: history.History) -> tuple[int, ...]:
             len(h.surgeries) + len(h.exams), len(h.visits), len(h.vaccines))
 
 
+def test_the_last_follow_up_stays_open_when_todays_visit_was_left_out() -> None:
+    """Vimal on #940: a patient added to today's list without a reset, whose visit
+    ``demo._appointment`` left out (its time taken), has no demo-day appointment, so the last
+    past visit's follow-up is recorded as open instead of naming a visit that doesn't exist."""
+    n, h = next((n, h) for n, h in history.HISTORY.items() if h.last_follow_up is None)
+    last = h.visits[-1]
+    months, booked, declined = history.last_follow_up(h, last, n, today_booked=True)
+    assert booked == sid(demo.APPOINTMENT, n) and declined is None and months >= 1
+    assert history.follow_up_status(booked, declined) == "booked"
+    months, booked, declined = history.last_follow_up(h, last, n, today_booked=False)
+    assert booked is None and declined is None and months >= 1
+    assert history.follow_up_status(booked, declined) == "open"
+    # A history that records the patient declining keeps its reason, booked or not.
+    n, h = next((n, h) for n, h in history.HISTORY.items() if h.last_follow_up is not None)
+    assert h.last_follow_up is not None
+    interval, reason = h.last_follow_up
+    for today in (True, False):
+        months, booked, declined = history.last_follow_up(h, h.visits[-1], n, today)
+        assert (months, booked, declined) == (interval, None, reason)
+        assert history.follow_up_status(booked, declined) == "declined"
+
+
 def test_each_history_patient_has_a_vitals_series() -> None:
     """Six to eight readings in the year before the demo (20 Nov), oldest first, one on each
     visit's day (with its temperature) and none in the future; SpO2 only for asthma and COPD.

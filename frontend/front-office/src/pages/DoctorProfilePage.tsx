@@ -29,6 +29,7 @@ import { formatTimeRange } from '../domain/time'
 import { formatMoney } from '../utils/billing'
 import { problemMessage, REAL_API } from '../../shri-health/client'
 import { loadSchedule } from '../../shri-health/scheduling'
+import { consultationTypeLabel } from '../utils/consultationType'
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -126,10 +127,10 @@ export function DoctorProfilePage() {
 
                 <dl className="space-y-2 border-t border-border-soft pt-3 text-sm">
                   <Row label="Department" value={provider.department} />
-                  <Row label="Speciality" value={provider.specialty} />
+                  <Row label="Specialty" value={provider.specialty} />
                   <Row label="Registration no." value={provider.registrationNumber} />
                   <Row label="Experience" value={REAL_API && !provider.experienceYears ? '—' : `${provider.experienceYears} yrs`} />
-                  <Row label="Consultation" value={provider.consultationType} />
+                  <Row label="Consultation" value={consultationTypeLabel(provider.consultationType)} />
                   <Row label="Fee" value={provider.consultationFee ? formatMoney(provider.consultationFee) : '—'} />
                   <Row label="Room" value={provider.room ?? '—'} />
                   <Row label="Mobile" value={provider.mobile} />

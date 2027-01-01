@@ -37,6 +37,7 @@ import { cn } from '../lib/cn'
 import type { Tone } from '../mocks/types'
 import { useAiActive } from '../state/ai'
 
+import { AI_NOTICE } from './AiNotice'
 import { Dialog } from './Dialog'
 import { CheckboxRow, TextArea } from './forms'
 import { VoiceField } from './VoiceField'
@@ -436,7 +437,7 @@ export function GhostSection({
               {label} <span className="text-sh-crit-fg" aria-hidden="true">*</span>
               <span className="sr-only">(required)</span>
               <Diamond />
-              <span className="text-[12px] font-normal text-sh-text-3">AI draft</span>
+              <span className="text-[12px] text-sh-warn-fg">{AI_NOTICE}</span>
             </label>
             {band === 'LOW' && !isExpanded && (
               <Pill variant="tone" tone="warn" size="sm" icon={ChevronDown} onClick={() => expand(touchpointId)}>
@@ -569,7 +570,7 @@ export function FieldChip({
               record({ touchpointId, disposition: 'Accepted', by: staff.name, modelVersion: explain.model, confidence: band })
               onAccept()
             }}
-            className="inline-flex size-[36px] items-center justify-center rounded-full text-sh-norm-fg hover:bg-sh-norm-bg"
+            className="inline-flex size-[36px] max-[1023px]:size-[44px] items-center justify-center rounded-full text-sh-norm-fg hover:bg-sh-norm-bg"
           >
             <Icon icon={Check} size={15} />
           </button>
@@ -580,13 +581,13 @@ export function FieldChip({
             onClick={() =>
               record({ touchpointId, disposition: 'Rejected', by: staff.name, modelVersion: explain.model, confidence: band, reason: 'Not relevant to this patient' })
             }
-            className="inline-flex size-[36px] items-center justify-center rounded-full text-sh-text-3 hover:bg-sh-hover-strong"
+            className="inline-flex size-[36px] max-[1023px]:size-[44px] items-center justify-center rounded-full text-sh-text-3 hover:bg-sh-hover-strong"
           >
             <Icon icon={X} size={15} />
           </button>
         </>
       )}
-      {gateShowsConfidence(gate) && <WhyLink target={explain} className="min-h-[36px] px-[6px]" />}
+      {gateShowsConfidence(gate) && <WhyLink target={explain} className="min-h-[36px] max-[1023px]:min-h-[44px] px-[6px]" />}
     </span>
   )
 }

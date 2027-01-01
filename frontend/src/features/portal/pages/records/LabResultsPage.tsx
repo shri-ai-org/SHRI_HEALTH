@@ -1,8 +1,10 @@
 import type { PortalLabObservation, PortalLabObservationInterpretation, PortalLabResult } from '../../../../api/generated/model'
+import { useCallback, useState } from 'react'
 import { Badge, type BadgeTone } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import { useResource } from '../../api/useResource'
 import { useClinicTimeZone } from '../../clinicZone'
+import { portalRedesignOn } from '../../features'
 import { AsyncPanel, Card, formatInstantShort, PageHeader } from '../../ui'
 
 /*
@@ -16,10 +18,14 @@ import { AsyncPanel, Card, formatInstantShort, PageHeader } from '../../ui'
 
 export const HELD_TEXT = "This result isn't released yet. Your clinic will share it when it's ready."
 
+/** In the redesign, a value outside the range is marked in rose (the logo's colour for attention). */
+const RD = portalRedesignOn()
+const OUTSIDE: BadgeTone = RD ? 'critical' : 'warning'
+
 const FLAG: Record<PortalLabObservationInterpretation, { label: string; tone: BadgeTone }> = {
   N: { label: 'Within range', tone: 'success' },
-  H: { label: 'High', tone: 'warning' },
-  L: { label: 'Low', tone: 'warning' },
+  H: { label: 'High', tone: OUTSIDE },
+  L: { label: 'Low', tone: OUTSIDE },
   A: { label: 'Needs attention', tone: 'critical' },
 }
 
@@ -144,8 +150,10 @@ export function LabResultsPage() {
             </Card>
           ) : (
             <div className="max-w-4xl space-y-5">
-              <Trends trends={trendsOf(list)} />
+              {/* The redesign reads the reports first, then the graphs over time. */}
+              {RD ? null : <Trends trends={trendsOf(list)} />}
               <ReportList list={list} />
+              {RD ? <Trends trends={trendsOf(list)} /> : null}
               <p className="text-sm text-ink-muted">If you have questions about your test results, please contact your clinic.</p>
             </div>
           )
@@ -223,17 +231,39 @@ function Trends({ trends }: { trends: Trend[] }) {
  * reference range is a shaded band; a high point is an upward triangle, a low one a downward
  * triangle, each labelled in words. The values are also listed in text under the graph.
  */
+/**
+ * The chart's value axis: the values and the lab's range with 10% room. In the redesign a chart of
+ * values that are never negative stops at 0, so it never shows a minus number like "-22.8".
+ */
+export function axisRange(values: number[], low: number | undefined, high: number | undefined, redesign: boolean): [number, number] {
+  const lo = Math.min(...values, low ?? Infinity)
+  const hi = Math.max(...values, high ?? -Infinity)
+  const span = hi - lo || Math.abs(hi) || 1
+  const min = redesign && lo >= 0 ? Math.max(0, lo - span * 0.1) : lo - span * 0.1
+  return [min, hi + span * 0.1]
+}
+
+/** The width the chart is drawn at, so in the redesign its text stays a true 14px on a phone. */
+function useWidth(): [(el: HTMLElement | null) => void | (() => void), number] {
+  const [width, setWidth] = useState(0)
+  const ref = useCallback((el: HTMLElement | null): void | (() => void) => {
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => e && setWidth(Math.round(e.contentRect.width)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, width]
+}
+
 function TrendChart({ trend: t }: { trend: Trend }) {
   const tz = useClinicTimeZone()
-  const W = 560
+  const [measure, width] = useWidth()
+  // The redesign draws at the real width (text 14px, never scaled down); the old look keeps 560.
+  const W = RD && width > 0 ? Math.max(280, width) : 560
   const H = 200
-  const pad = { l: 44, r: 16, t: 18, b: 28 }
-  const values = t.points.map((p) => p.value)
-  const lo = Math.min(...values, t.low ?? Infinity)
-  const hi = Math.max(...values, t.high ?? -Infinity)
-  const span = hi - lo || Math.abs(hi) || 1
-  const min = lo - span * 0.1
-  const max = hi + span * 0.1
+  const pad = { l: RD ? 52 : 44, r: 16, t: 18, b: 28 }
+  const label = RD ? 'text-[14px]' : 'text-[11px]'
+  const [min, max] = axisRange(t.points.map((p) => p.value), t.low, t.high, RD)
   const n = t.points.length
   const x = (i: number) => pad.l + (i * (W - pad.l - pad.r)) / (n - 1)
   const y = (v: number) => pad.t + ((max - v) * (H - pad.t - pad.b)) / (max - min)
@@ -247,7 +277,7 @@ function TrendChart({ trend: t }: { trend: Trend }) {
     return out === 'high' ? 'High' : out === 'low' ? 'Low' : t.low !== undefined || t.high !== undefined ? 'Within range' : null
   }
   return (
-    <figure>
+    <figure ref={measure}>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="h-auto w-full"
@@ -258,14 +288,14 @@ function TrendChart({ trend: t }: { trend: Trend }) {
         {[min, (min + max) / 2, max].map((v) => (
           <g key={v}>
             <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} className="stroke-border-soft" strokeWidth={1} />
-            <text x={pad.l - 6} y={y(v) + 4} textAnchor="end" className="fill-ink-subtle text-[11px]">
+            <text x={pad.l - 6} y={y(v) + 4} textAnchor="end" className={`fill-ink-subtle ${label}`}>
               {fmt(v)}
             </text>
           </g>
         ))}
         {/* The first and last dates only once there are more than three, so a phone's labels never overlap; every value is listed below. */}
         {t.points.map((p, i) => (n > 3 && i !== 0 && i !== n - 1 ? null : (
-          <text key={p.at} x={x(i)} y={H - 8} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} className="fill-ink-subtle text-[11px]">
+          <text key={p.at} x={x(i)} y={H - 8} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} className={`fill-ink-subtle ${label}`}>
             {date(p.at)}
           </text>
         )))}
@@ -279,7 +309,7 @@ function TrendChart({ trend: t }: { trend: Trend }) {
           return (
             <g key={p.at}>
               <polygon points={tri} className="fill-critical-fg" />
-              <text x={cx} y={out === 'high' ? cy - 10 : cy + 18} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} className="fill-critical-fg text-[11px] font-semibold">
+              <text x={cx} y={out === 'high' ? cy - 10 : cy + 18} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} className={`fill-critical-fg ${label} font-semibold`}>
                 {out === 'high' ? 'High' : 'Low'}
               </text>
             </g>

@@ -5,7 +5,8 @@ import { usePortalApi } from './api/portalApi'
 import { useResource } from './api/useResource'
 import { accentFor } from './accent'
 import { ClinicZone } from './clinicZone'
-import { pathEnabled, portalMessagesOn } from './features'
+import { pathEnabled, portalMessagesOn, portalRedesignOn } from './features'
+import { RedesignShell } from './redesign/RedesignShell'
 import { Link, useRouter } from './router'
 import { useSession } from './session'
 import { SourceCodeLink } from './sourceCode'
@@ -37,6 +38,8 @@ const MESSAGES = pathEnabled('/messages')
 /** With the messages switch, Messages are threads on the real API, with no folders and no unread flag. */
 const THREADS = portalMessagesOn()
 const TEST_RESULTS = pathEnabled('/test-results')
+/** Credits (required notices) opens from the account menu, beside Source code (Vimal's list, 30 Dec). */
+const CREDITS = pathEnabled('/credits')
 
 const TOP = [
   { to: '/test-results', label: 'Test Results', icon: FlaskConical },
@@ -59,6 +62,10 @@ function under(path: string, prefix: string): boolean {
 }
 
 export function PortalShell({ children }: { children: ReactNode }) {
+  return portalRedesignOn() ? <RedesignShell>{children}</RedesignShell> : <ClassicShell>{children}</ClassicShell>
+}
+
+function ClassicShell({ children }: { children: ReactNode }) {
   const { path } = useRouter()
   const { session, signOut } = useSession()
   const api = usePortalApi()
@@ -95,12 +102,12 @@ export function PortalShell({ children }: { children: ReactNode }) {
             <span className="sr-only">Menu</span>
           </button>
 
-          <Link to="/" className="flex min-h-11 items-center gap-2 rounded-lg pr-2" aria-label="Shri Health patient portal, home">
+          <Link to="/" className="flex min-h-11 items-center gap-2 rounded-lg pr-2" aria-label="Shri-AI Health patient portal, home">
             <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-xl bg-white text-sm font-extrabold text-indigo-800 shadow-card">
               SH
             </span>
             <span className="hidden flex-col leading-tight whitespace-nowrap sm:flex">
-              <span className="text-sm font-bold text-white">Shri Health</span>
+              <span className="text-sm font-bold text-white">Shri-AI Health</span>
               <span className="text-xs text-white">Patient portal</span>
             </span>
           </Link>
@@ -165,6 +172,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
                   <MenuLink key={a.to} to={a.to} label={a.label} current={under(path, a.to)} />
                 ))}
                 <SecurityLink href={api.accountSecurityUrl} />
+                <AboutLinks path={path} />
                 <button type="button" onClick={() => signOut('signed-out')} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm text-ink hover:bg-surface-2">
                   <LogOut aria-hidden="true" size={16} /> Sign out
                 </button>
@@ -221,6 +229,16 @@ function SecurityLink({ href }: { href: string }) {
     <a href={href} className="flex min-h-11 items-center rounded-lg px-3 text-sm text-ink hover:bg-surface-2">
       Password and security
     </a>
+  )
+}
+
+/** Credits and the source of the running build, in the account menu as in the front office. */
+function AboutLinks({ path }: { path: string }) {
+  return (
+    <>
+      {CREDITS ? <MenuLink to="/credits" label="Credits" current={under(path, '/credits')} /> : null}
+      <SourceCodeLink className="flex min-h-11 items-center rounded-lg px-3 text-sm text-ink hover:bg-surface-2" />
+    </>
   )
 }
 
@@ -335,6 +353,7 @@ function MobileNav({ path, unread, onClose, onSignOut }: { path: string; unread:
               <MenuLink key={a.to} to={a.to} label={a.label} current={under(path, a.to)} />
             ))}
             <SecurityLink href={api.accountSecurityUrl} />
+            <AboutLinks path={path} />
             <button type="button" onClick={onSignOut} className={cn(row, 'text-ink hover:bg-surface-2')}>
               <LogOut aria-hidden="true" size={20} /> Sign out
             </button>

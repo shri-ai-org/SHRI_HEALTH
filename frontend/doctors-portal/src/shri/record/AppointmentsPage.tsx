@@ -28,7 +28,7 @@ import { CountBadge, RecordEmpty, SectionCard, StatusChip } from './recordUi'
 
 import { RecordFrame } from './RecordFrame'
 
-const STATUS_TONE: Record<ShriStatus, Tone> = { Today: 'pend', Booked: 'norm', Completed: 'neu', Missed: 'warn', Cancelled: 'warn', Moved: 'neu' }
+const STATUS_TONE: Record<ShriStatus, Tone> = { Today: 'pend', Booked: 'norm', Completed: 'neu', Missed: 'warn', 'Not checked in': 'neu', Cancelled: 'warn', Moved: 'neu' }
 
 const KIND_ICON: Record<Appointment['kind'], LucideIcon> = {
   'Follow-up': Stethoscope,
@@ -76,7 +76,7 @@ function Appointments({ patient: p }: { patient: Patient }) {
   const all = appointmentsOf(book, p.id)
   const next = nextOf(book, p.id)
   const upcoming = all.filter((a) => a !== next && isActive(a))
-  const past = all.filter((a) => a.status === 'Completed' || a.status === 'Missed').reverse()
+  const past = all.filter((a) => a.status === 'Completed' || a.status === 'Missed' || a.status === 'Not checked in').reverse()
   const changed = all.filter((a) => a.status === 'Cancelled' || a.status === 'Moved').reverse()
 
   return (
@@ -98,7 +98,7 @@ function Appointments({ patient: p }: { patient: Patient }) {
               </p>
             </div>
             <span className="flex flex-col items-end gap-[8px]">
-              <StatusChip word={next.kind} tone={STATUS_TONE[next.status]} />
+              <StatusChip word={next.kind === 'Teleconsult' ? 'Video visit' : next.kind} tone={STATUS_TONE[next.status]} />
               <Changes a={next} />
             </span>
           </div>

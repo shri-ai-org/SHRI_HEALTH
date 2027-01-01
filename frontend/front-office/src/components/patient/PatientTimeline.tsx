@@ -164,7 +164,7 @@ function UpcomingRow({
   // Checked in: where the patient is now. A server booking's comes from the server (gap 73).
   const queueStatus = isServerAppointment(appointment.appointmentId) ? serverQueueStatus(appointment) : appointment.status === 'Checked-in' && token ? token.status : null
   // A roomed visit waits in its room for the provider: say so, with In consultation's tone.
-  const queueLabel = isServerAppointment(appointment.appointmentId) && appointment.serverVisitStatus === 'roomed' ? 'Roomed' : queueStatus
+  const queueLabel = isServerAppointment(appointment.appointmentId) && appointment.serverVisitStatus === 'roomed' ? 'Ready for clinician' : queueStatus
   const isToday = appointment.date === today
   const unpaid = (appointment.status === 'Payment Pending' || appointment.status === 'Scheduled') && bill && bill.balance > 0
   const tele = appointment.mode === 'Teleconsult'
@@ -186,7 +186,7 @@ function UpcomingRow({
           {relativeDayLabel(appointment.date, today)} · {formatTime(appointment.slot)} · {appointment.provider?.name ?? 'Doctor'}
         </p>
         <p className="truncate text-xs text-ink-muted">
-          {tele ? 'Teleconsult' : 'Doctor visit'} · {appointment.department}
+          {tele ? 'Video visit' : 'Doctor visit'} · {appointment.department}
           {!tele && appointment.provider?.room ? ` · ${appointment.provider.room}` : ''}
         </p>
       </div>
