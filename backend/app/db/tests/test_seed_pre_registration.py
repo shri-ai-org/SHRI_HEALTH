@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.seed import pre_registration
+from app.db.seed import pre_registration, starter
 from app.db.seed.starter import sid
 from app.db.tests.conftest import SKIP_WITHOUT_DATABASE, make_tenant
 from app.db.tests.test_seed_history import _as_migrator
@@ -42,7 +42,7 @@ def test_the_requests_are_the_contract_s_shape_with_invented_contact_details() -
         assert not re.search(r"\d", request.given + request.family)          # D112
         assert details.phones and len(details.phones) == 1
         assert re.fullmatch(r"\+1408555019\d", details.phones[0].number)   # fictional 555-01xx
-        assert details.email and details.email.endswith("@example.com")
+        assert details.email and details.email.endswith(f"@{starter.EMAIL_DOMAIN}")
     phones = [r.phone for r in pre_registration.REQUESTS]
     assert len(set(phones)) == len(phones)
 

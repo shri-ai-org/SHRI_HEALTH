@@ -144,7 +144,7 @@ D, T = dt.date, dt.time
 LAB_FIRST, SCAN_FIRST = 3001, 3501
 #: Who started a medicine in hospital, and the outside oncology practice.
 HOSPITAL_TEAM = f"the hospital team, {HOSPITAL_NAME}"
-ONCOLOGY = "Outside oncology practice (synthetic)"
+ONCOLOGY = "Outside oncology practice"
 NEUROSURGERY = f"Neurosurgery, {HOSPITAL_NAME}"
 
 # --------------------------------------------------------------------------------------- codes
@@ -445,7 +445,7 @@ def _marcus(a: dt.date) -> BleedPatient:
     chart = CohortPatient(
         cohort._person(n, "Marcus", "Delaney", BORN[n], "male", 1, "M", demo.WHITE,
                        demo.NOT_HISPANIC, "Electrician", "Construction",
-                       "Example Electric Company (synthetic)"),
+                       "Brenwick Electric Company"),
         Decimal("71"), visits,
         (Lab(0, 0, "24331-1", AFTER, "High cholesterol on atorvastatin 20 mg",
              results._lipids("198", "42", "118", "190")),
@@ -637,7 +637,7 @@ def _ruth(a: dt.date) -> BleedPatient:
     chart = CohortPatient(
         cohort._person(n, "Ruth", "Ashworth", BORN[n], "female", 2, "M", demo.WHITE,
                        demo.NOT_HISPANIC, "Retired schoolteacher", "Educational services",
-                       "Example Unified School District (synthetic, retired)"),
+                       "Brenwick Unified School District (retired)"),
         Decimal("64"), visits,
         (Lab(0, 0, "24321-2", AFTER, "Hypertension on lisinopril; naproxen",
              _bmp(n, visits[0].day(a), "104", "17", "0.80", "4.5")),
@@ -838,7 +838,7 @@ def _victor(a: dt.date) -> BleedPatient:
     chart = CohortPatient(
         cohort._person(n, "Victor", "Lindqvist", BORN[n], "male", 1, "M", demo.WHITE,
                        demo.NOT_HISPANIC, "Logistics coordinator",
-                       "Transportation and warehousing", "Example Freight Lines (synthetic)"),
+                       "Transportation and warehousing", "Brenwick Freight Lines"),
         Decimal("72"), visits,
         (Lab(0, 0, "24323-8", AFTER, "Hypertension; heavy alcohol use",
              _cmp(n, visits[0].day(a), "0.90", "4.1", "58", "64")),
@@ -1050,7 +1050,7 @@ def _diane(a: dt.date) -> BleedPatient:
         cohort._person(n, "Diane", "Kowalski", BORN[n], "female", 1, "M", demo.WHITE,
                        demo.NOT_HISPANIC, "Dental hygienist (on disability)",
                        "Health care and social assistance",
-                       "Example Dental Group (synthetic, former)"),
+                       "Brenwick Dental Group (former)"),
         Decimal("63"), visits,
         (Lab(0, 0, "24331-1", AFTER, "Annual physical",
              results._lipids("214", "48", "134", "160")),
@@ -1264,7 +1264,7 @@ def _samuel(a: dt.date) -> BleedPatient:
         cohort._person(n, "Samuel", "Adeyemi", BORN[n], "male", 1, "M", demo.BLACK,
                        demo.NOT_HISPANIC, "Civil engineer (on disability)",
                        "Professional, scientific and technical services",
-                       "Example Engineering Partners (synthetic, former)"),
+                       "Brenwick Engineering Partners (former)"),
         Decimal("70"), visits,
         (Lab(0, 0, "4548-4", POC, "Type 2 diabetes: point-of-care test at the visit",
              _hba1c("7.6")),
@@ -1488,7 +1488,7 @@ def _helen(a: dt.date) -> BleedPatient:
         cohort._person(n, "Helen", "Marchetti", BORN[n], "female", 3, "D", demo.WHITE,
                        demo.NOT_HISPANIC, "Paralegal (on disability)",
                        "Professional, scientific and technical services",
-                       "Example Law Office (synthetic, former)"),
+                       "Brenwick Law Office (former)"),
         Decimal("65"), visits,
         (Lab(0, 0, "3016-3", AFTER, "Hypothyroidism on levothyroxine", (("3016-3", "2.1"),)),
          Lab(3, 3, "3016-3", AFTER, "Tiredness; hypothyroidism", (("3016-3", "4.8"),)),
@@ -1662,7 +1662,7 @@ def _owen(a: dt.date) -> BleedPatient:
     chart = CohortPatient(
         cohort._person(n, "Owen", "Hadley", BORN[n], "male", 1, "S", demo.WHITE,
                        demo.NOT_HISPANIC, "Software tester", "Information",
-                       "Example Software Studio (synthetic)"),
+                       "Brenwick Software Studio"),
         Decimal("70"), visits,
         (Lab(6, 6, "24331-1", AFTER, "Cardiovascular risk",
              results._lipids("186", "52", "116", "90")),
@@ -1829,7 +1829,7 @@ def _joyce(a: dt.date) -> BleedPatient:
     chart = CohortPatient(
         cohort._person(n, "Joyce", "Barrett", BORN[n], "female", 2, "W", demo.WHITE,
                        demo.NOT_HISPANIC, "Retired librarian", "Information",
-                       "Example County Library (synthetic, retired)"),
+                       "Brenwick County Library (retired)"),
         Decimal("63"), visits,
         (Lab(0, 0, "62292-8", AFTER, "Bone health on letrozole", (("62292-8", "24"),)),
          Lab(0, 0, "24321-2", AFTER, "Routine",
@@ -2006,7 +2006,7 @@ def _raymond(a: dt.date) -> BleedPatient:
     chart = CohortPatient(
         cohort._person(n, "Raymond", "Ferrante", BORN[n], "male", 2, "M", demo.WHITE,
                        demo.NOT_HISPANIC, "Retired machinist", "Manufacturing",
-                       "Example Precision Parts (synthetic, retired)"),
+                       "Brenwick Precision Parts (retired)"),
         Decimal("68"), visits,
         (Lab(0, 0, "2039-6", AFTER, "History of colon cancer", (("2039-6", "1.8"),)),
          Lab(0, 0, "24321-2", AFTER, "Hypertension on lisinopril",

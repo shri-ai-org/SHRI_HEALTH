@@ -277,7 +277,7 @@ Off by default. With `SHRI_VIDEO=true`, `SHRI_VIDEO_PUBLIC_IP` (the host's publi
 
 - **Secrets:** the Jitsi token key (`VIDEO_APP_SECRET`), coturn's shared secret (`JITSI_TURN_SECRET`) and Jitsi's two internal passwords are generated once into OpenBao (`secret/shri-health/api`) and read from there on every start. They are never in the settings file, which refuses them. coturn gives out short-lived credentials made from the shared secret, never a fixed password.
 - **Rooms:** only with a 2-minute token from the API; room names are random and carry nothing about the patient. Join links hold the token in the query, so the video edge logs nothing.
-- **Ports:** Jitsi's web client on `https://<hostname>:SHRI_VIDEO_PORT`; media on `SHRI_VIDEO_MEDIA_PORT`/udp (default 10000); TURN 3478 (only with `SHRI_VIDEO_TURN=true`; off by default, no coturn runs) udp and tcp; coturn's relay range 49160-49200/udp. Open them in the security group (`enable_video` in `infra/terraform/test-server`). Relaying to private and loopback addresses is refused.
+- **Ports:** Jitsi's web client on `https://<hostname>:SHRI_VIDEO_PORT`; media on `SHRI_VIDEO_MEDIA_PORT`/udp (default 10000); TURN 3478 (only with `SHRI_VIDEO_TURN=true`; off by default, no coturn runs) udp and tcp; coturn's relay range 49160-49200/udp. Open them in the security group (`infra/terraform/test-server`: `enable_video` for the media port, `enable_turn` for TURN, and `jitsi_behind_nginx = false` for 8443 where Nginx doesn't serve Jitsi). Relaying to private and loopback addresses is refused.
 - **A hostname of its own** (`SHRI_VIDEO_HOSTNAME`, for example `meet.shri-ai.org`; behind a host's Nginx only): Jitsi is served on 443 of that name instead of `SHRI_VIDEO_PORT`. `deploy.sh host-nginx` writes `<state>/host-nginx/<name>.conf`; install it in sites-available and sites-enabled in place of any other site with that `server_name`, with the name's own certificate (`HOST_VIDEO_TLS_CERT`/`HOST_VIDEO_TLS_KEY`, default Let's Encrypt's). The patient portal and the doctors' portal allow Jitsi's script and frame from that origin only (CSP).
 - **Behind a host's Nginx** (`SHRI_SITE_URL`, a host of its own): our video edge listens on `127.0.0.1:SHRI_VIDEO_LOCAL_PORT` (default 9444), and `deploy.sh host-nginx` also writes `<hostname>.video.conf` for the public port. Install it like the site file. A path under a shared host isn't supported.
 - **Disk and memory:** the five images are about 0.92 GB to download (about 2.5 GB on disk). The limits add up to 2.5 GB of memory (jvb 1 GB, jicofo 768 MB, the others 256 MB each).
@@ -335,7 +335,8 @@ The same commit, a settings file with `SHRI_HOSTNAME=shri.localhost`, `SHRI_HTTP
 - Ubuntu 24.04;
 - an encrypted gp3 disk;
 - IMDSv2 only;
-- a security group with 443 from anywhere and 22 from `admin_cidr` only.
+- a security group with 443 from anywhere and 22 from `admin_cidr` only;
+- with `enable_video = true` (off by default; video visits, D134): 10000/udp for Jitsi's media, in and out. Jitsi's web client is served on 443 through the host's Nginx; 8443/tcp (`SHRI_VIDEO_PORT`) opens only with `jitsi_behind_nginx = false`. Our TURN server's ports (3478 udp and tcp, coturn's relay range 49160-49200/udp) open only with `enable_turn = true` as well, off by default. Never a public meet.jit.si.
 
 It has its own state key. **Plan only; nobody applies it until the team decides to create the server.**
 
