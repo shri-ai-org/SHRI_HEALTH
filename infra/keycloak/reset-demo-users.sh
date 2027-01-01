@@ -57,10 +57,12 @@ APP_ID=06d3f1e1-3f3e-4c07-93a3-79c73a1579bf
 PATIENT_ID=8e477695-3ea5-4082-8765-2b8edee9123c
 # The portal accounts for self-booking (D108 as amended, D112 as amended: realistic invented
 # names). The IDs are the seed's (backend/app/db/seed/demo.py PORTAL_USERS, #293), which links
-# them to portal_account rows; the emails are the seed patients' own.
+# them to portal_account rows. D147 (1): each signs in with a short name (the seed's username),
+# or with the email, which is the one on the chart: the seed's own domain, starter.EMAIL_DOMAIN.
 LINDA_ID=0c68d15e-31b0-5304-a9cd-45249750cd9f
 JAMES_ID=feaa8ff7-9d2e-5daf-b8e3-f3cc17cf4884
 MARIA_ID=34cc0a76-1f26-52fd-b018-999c7099a876
+PATIENT_EMAIL_DOMAIN=patients.shri-ai.test
 
 CURL="curl -sS --fail-with-body"
 [ "${KC_INSECURE:-}" = 1 ] && CURL="$CURL -k"  # the local self-signed certificate only
@@ -76,7 +78,13 @@ token=$(printf 'data-urlencode = "password=%s"\n' "$(quoted "$KC_ADMIN_PASSWORD"
 
 # The token for the calls below, in a file only this user can read, removed however we exit.
 auth=$(mktemp)
-trap 'rm -f "$auth"' EXIT INT TERM
+renaming=''  # a realm whose username edits sign_in_names turned on; always turned off again
+done_() {
+    [ -z "$renaming" ] || $CURL -o /dev/null -K "$auth" -X PUT -H "Content-Type: application/json" \
+        -d '{"editUsernameAllowed":false}' "$KC_URL/admin/realms/$renaming" || true
+    rm -f "$auth"
+}
+trap done_ EXIT INT TERM
 chmod 600 "$auth"
 printf 'header = "Authorization: Bearer %s"\n' "$token" > "$auth"
 unset token
@@ -152,6 +160,37 @@ $body
 EOF
 }
 
+# D147 (1): the patient realm signs in with a username or the email, never only the email. On
+# a running server the setting is turned off here as well as in the realm file; every account
+# keeps its username, password and ID, and the email keeps signing in.
+email_not_username() {
+    $CURL -o /dev/null -K "$auth" -X PUT -H "Content-Type: application/json" \
+        -d '{"registrationEmailAsUsername":false}' "$KC_URL/admin/realms/$1"
+}
+
+# realm (user-id username email)...: an existing user gets its short sign-in name and the chart's
+# email (D147 (1)); its password, authenticator and ID stay. Keycloak refuses a username change
+# while the realm forbids username edits (editUsernameAllowed, false in the realm file), so they
+# are allowed only for these calls and turned off again right after, or on any exit (done_).
+# A user that doesn't exist yet is left to the import, which creates it with the short name.
+sign_in_names() {
+    realm=$1; shift
+    renaming=$realm
+    $CURL -o /dev/null -K "$auth" -X PUT -H "Content-Type: application/json" \
+        -d '{"editUsernameAllowed":true}' "$KC_URL/admin/realms/$realm"
+    while [ "$#" -ge 3 ]; do
+        if $CURL -o /dev/null -K "$auth" "$KC_URL/admin/realms/$realm/users/$1" 2>/dev/null; then
+            $CURL -o /dev/null -K "$auth" -X PUT -H "Content-Type: application/json" \
+                -d "{\"username\":\"$2\",\"email\":\"$3\",\"emailVerified\":true}" \
+                "$KC_URL/admin/realms/$realm/users/$1"
+        fi
+        shift 3
+    done
+    $CURL -o /dev/null -K "$auth" -X PUT -H "Content-Type: application/json" \
+        -d '{"editUsernameAllowed":false}' "$KC_URL/admin/realms/$realm"
+    renaming=''
+}
+
 enable() {  # realm (user-id first last)...: a skipped user may have been disabled in the
     # console (D101), and keeps the names it was created with; both are put back here. Keycloak's
     # PUT changes only the fields sent, so the password and the authenticator stay.
@@ -181,17 +220,22 @@ if [ "${DEMO_SKIP_AUTH_CODE:-}" = 1 ]; then login_events shri-staff; fi
 echo "shri-staff: demo.frontdesk ($FD_ID), demo.ma ($MA_ID), demo.doctor ($MD_ID), demo.admin ($ADM_ID), demo.rn ($RN_ID), demo.app ($APP_ID)"
 
 if $CURL -o /dev/null -K "$auth" "$KC_URL/admin/realms/shri-patients" 2>/dev/null; then
-    # The patient signs in with the email as username (the realm's rule).
-    import shri-patients "$(user "$PATIENT_ID" demo.patient@example.com demo.patient@example.com Hannah Price),\
-$(user "$LINDA_ID" linda.thompson@example.com linda.thompson@example.com Linda Thompson),\
-$(user "$JAMES_ID" james.wilson@example.com james.wilson@example.com James Wilson),\
-$(user "$MARIA_ID" maria.gonzalez@example.com maria.gonzalez@example.com Maria Gonzalez)"
+    # The patient signs in with the short name or the email (D147 (1)).
+    email_not_username shri-patients
+    D=$PATIENT_EMAIL_DOMAIN
+    sign_in_names shri-patients "$PATIENT_ID" hannah.price "hannah.price@$D" \
+        "$LINDA_ID" linda.thompson "linda.thompson@$D" "$JAMES_ID" james.wilson "james.wilson@$D" \
+        "$MARIA_ID" maria.gonzalez "maria.gonzalez@$D"
+    import shri-patients "$(user "$PATIENT_ID" hannah.price "hannah.price@$D" Hannah Price),\
+$(user "$LINDA_ID" linda.thompson "linda.thompson@$D" Linda Thompson),\
+$(user "$JAMES_ID" james.wilson "james.wilson@$D" James Wilson),\
+$(user "$MARIA_ID" maria.gonzalez "maria.gonzalez@$D" Maria Gonzalez)"
     enable shri-patients "$PATIENT_ID" Hannah Price "$LINDA_ID" Linda Thompson \
         "$JAMES_ID" James Wilson "$MARIA_ID" Maria Gonzalez
     code_step shri-patients "shri patient browser forms"
     if [ "${DEMO_SKIP_AUTH_CODE:-}" = 1 ]; then login_events shri-patients; fi
-    echo "shri-patients: demo.patient@example.com ($PATIENT_ID), linda.thompson@example.com ($LINDA_ID),"
-    echo "  james.wilson@example.com ($JAMES_ID), maria.gonzalez@example.com ($MARIA_ID)"
+    echo "shri-patients: hannah.price ($PATIENT_ID), linda.thompson ($LINDA_ID),"
+    echo "  james.wilson ($JAMES_ID), maria.gonzalez ($MARIA_ID); each also signs in with @$D"
 else
     echo "shri-patients: the realm doesn't exist yet (#148); skipped"
 fi
