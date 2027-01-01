@@ -240,3 +240,20 @@ describe('redesign: results and trends', () => {
     expect(screen.getByText('131/84')).toBeInTheDocument()
   })
 })
+
+describe('redesign: signed-out pages', () => {
+  it('shows the logo and the name together, the form in one column, and what the portal does', async () => {
+    const { AuthLayout } = await import('../pages/auth/AuthLayout')
+    render(
+      <AuthLayout title="Sign in" intro="Welcome.">
+        <p>Form</p>
+      </AuthLayout>,
+    )
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toHaveFocus()
+    expect(screen.getByText('Shri-AI Health')).toBeInTheDocument()
+    expect(document.querySelector('.rd-auth img')).toHaveAttribute('alt', '')
+    expect(within(screen.getByRole('complementary', { name: 'What you can do in the portal' })).getAllByRole('listitem')).toHaveLength(6)
+    expect(screen.getByText('For a medical emergency, call 911.')).toBeInTheDocument()
+    expect(await axeViolations()).toEqual([])
+  })
+})
