@@ -79,7 +79,6 @@ TEMPLATES: dict[CardKind, Template] = {
 CREDITS = {
     "TotalSegmentator cerebral_bleed": "Bleed segmentation: TotalSegmentator",
     "BLAST-CT": "Bleed segmentation: BLAST-CT",
-    "PyPeT": "Perfusion maps: PyPeT",
     "Shri AI perfusion (oSVD)": "Perfusion maps: Shri-AI deconvolution (oSVD)",
     "TotalSegmentator lung_nodules": "Nodule segmentation: TotalSegmentator",
     "DeepISLES": "Lesion segmentation powered by DeepISLES",
