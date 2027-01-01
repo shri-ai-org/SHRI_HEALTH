@@ -13,9 +13,11 @@ import re
 from typing import Any
 
 import pytest
+from sqlalchemy import Engine, text
 
 from app.core import role_features
 from app.core.deps import CLINIC_A, DEV_USERS, FACILITY_A, CurrentUser
+from app.db.models import systems
 from app.db.models.enums import AIFeature
 from app.db.seed import demo
 from app.db.seed.starter import sid
@@ -53,6 +55,18 @@ def fresh_limits() -> Any:
     role_features.reset_limits()
 
 
+@pytest.fixture
+def hba1c(migrator_engine: Engine) -> None:  # noqa: F811
+    """HbA1c in the code table: nothing else here loads LOINC, so this file passes on its own."""
+    with migrator_engine.begin() as db:
+        db.execute(text(
+            "INSERT INTO admin.concept (id, code_system_id, code, display, is_active) "
+            "SELECT gen_random_uuid(), id, '4548-4', "
+            "'Hemoglobin A1c/Hemoglobin.total in Blood', true "
+            "FROM admin.code_system WHERE uri = :u "
+            "ON CONFLICT (code_system_id, code) DO NOTHING"), {"u": systems.LOINC})
+
+
 def _history(client: Client, user: str, question: str) -> dict[str, Any]:
     return _ask(client, user, ASK, ANSWERS, {"question": question, "intent": "history-search"})
 
@@ -79,7 +93,7 @@ def test_the_doctor_finds_robert_with_chips_and_the_honest_line(
     assert "diabetics seen by Dr. Quillfeather401" in sent and str(ROBERT) not in sent
 
 
-@pytest.mark.usefixtures("seeded", "loaded")
+@pytest.mark.usefixtures("seeded", "loaded", "hba1c")
 def test_a_question_the_rules_read_fully_needs_no_model(
         client: Client, claude_server: StubClaudeServer) -> None:
     """#635 0.1: typos and shorthand, read by the reviewed rules; nothing goes to the model."""
