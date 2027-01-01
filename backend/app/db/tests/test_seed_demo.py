@@ -489,19 +489,22 @@ def test_the_portal_accounts_have_their_posted_ids() -> None:
 
 def test_the_portal_accounts_match_the_realm_script_where_it_has_them() -> None:
     """Drift against Thulasi's realm script (D112): once it creates a portal user, its ID and
-    display name must be the seed's. Skips until the script has any of them."""
+    display name must be the seed's. Matched by the fixed account ID, which never changes, not
+    by the sign-in name, which D147 shortens; an account with a seeded patient's name but
+    another ID fails too. Skips until the script has any of them."""
     script = (Path(__file__).resolve().parents[4] / "infra" / "keycloak"
               / "reset-demo-users.sh").read_text()
     ids = dict(re.findall(r"^(\w+)_ID=([0-9a-f-]{36})$", script, re.MULTILINE))
-    accounts = {m[1]: (ids.get(m[0]), f"{m[2]} {m[3]}") for m in re.findall(
+    names = {ids.get(m[0]): f"{m[2]} {m[3]}" for m in re.findall(
         r'user "\$(\w+)_ID" (\S+) \S+ (\w+) (\w+)\)', script)}
     shown = {p.n: f"{p.given} {p.family}" for p in demo.SHOWN_PATIENTS}
     found = 0
-    for _n, patient, username, subject in demo.PORTAL_USERS:
-        account = next((a for u, a in accounts.items() if u.split("@")[0] == username), None)
-        if account is not None:
-            assert account == (subject, shown[patient]), username
+    for _n, patient, _username, subject in demo.PORTAL_USERS:
+        if subject in names:
+            assert names[subject] == shown[patient], subject
             found += 1
+        assert all(i == subject for i, name in names.items() if name == shown[patient]), (
+            shown[patient])
     if not found:
         pytest.skip("the realm script has none of the seeded portal users yet")
 
