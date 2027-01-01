@@ -512,14 +512,15 @@ def test_the_seed_uses_the_keycloak_accounts_ids_and_names() -> None:
     script = (Path(__file__).resolve().parents[4] / "infra" / "keycloak"
               / "reset-demo-users.sh").read_text()
     ids = dict(re.findall(r"^(\w+)_ID=([0-9a-f-]{36})$", script, re.MULTILINE))
-    accounts = {m[1]: (ids[m[0]], f"{m[2]} {m[3]}") for m in re.findall(
-        r'user "\$(\w+)_ID" (\S+) \S+ (\w+) (\w+)\)', script)}
+    pattern = r'user "\$(\w+)_ID" (\S+) \S+ (\w+) (\w+)\)'
+    accounts = {m[1]: (ids[m[0]], f"{m[2]} {m[3]}") for m in re.findall(pattern, script)}
     staff = {username: (subject, name)
              for _, username, subject, name, _, _ in demo.DEMO_USERS}
-    # Patient realm users sign in with their email as the username (#300); staff never do.
-    assert staff == {u: a for u, a in accounts.items() if "@" not in u}
-    subject, name = accounts["demo.patient@example.com"]
-    assert subject == demo.DEMO_PATIENT_SUBJECT
+    # The staff realm's users are the script's `import shri-staff` block, whatever their
+    # usernames look like: D147 gives patients short sign-in names without an "@" too.
+    part = script[script.index("import shri-staff"):script.index("import shri-patients")]
+    assert staff == {m[1]: (ids[m[0]], f"{m[2]} {m[3]}") for m in re.findall(pattern, part)}
+    subject, name = next(a for a in accounts.values() if a[0] == demo.DEMO_PATIENT_SUBJECT)
     patient = next(p for p in demo.PATIENTS if p.n == demo.DEMO_PORTAL_PATIENT)
     assert f"{patient.given} {patient.family}" == name
     provider = next(p for p in starter.PROVIDERS if p[0] == "demo")
