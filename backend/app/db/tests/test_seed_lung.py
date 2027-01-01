@@ -322,6 +322,16 @@ def test_the_diagnosis_comes_from_a_biopsy_and_now_is_the_specs() -> None:
         _patient(ESTELLE).chart.visits[4])
 
 
+def test_no_report_describes_what_the_scans_dont_show() -> None:
+    """Vimal on #1002: the scans show no emphysema (at most 1.3% of any third of a lung below
+    -950 HU), so no report says so; the COPD diagnoses stand without it."""
+    for n, *_ in SPEC:
+        for s in _patient(n).scans:
+            assert "emphysema" not in " ".join((s.reason, *s.findings, s.impression)).lower()
+    assert any(pr.code.code == "J44.9" for pr in _patient(ESTELLE).chart.problems)
+    assert any(pr.code.code == "J44.9" for pr in _patient(DESMOND).chart.problems)
+
+
 def test_later_scans_say_what_changed_in_words() -> None:
     """Section 7: later scans are text only (no case) and say what changed in words; Desmond's
     small left nodule is unchanged on two later scans."""
