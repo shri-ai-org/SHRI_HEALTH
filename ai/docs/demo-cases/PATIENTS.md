@@ -7,9 +7,9 @@ For Anand, who owns the seed. Asked for by Vimal on 28 Dec 2026. **Everything he
 | Brain bleed | 10 | Lorraine Harrington | 9 | Head CT | Bleed outline and volume |
 | Ischemic stroke | 2 | Leonard Haskins | 1 | None, text reports only | None |
 | Breast cancer | 4 | Patricia Davis | 3 | Mammogram, two views | None |
-| Lung cancer | 8 | None | 8 (4 in section 7) | Chest CT | Lung nodules, always computed ahead of time (D144) |
+| Lung cancer | 8 | None | 8 (sections 7 and 8) | Chest CT | Lung nodules, always computed ahead of time (D144) |
 
-Gerald Whitaker (a bleed in 2022, text reports only) stays as he is and isn't counted. The first four lung patients are in section 7; the other four follow.
+Gerald Whitaker (a bleed in 2022, text reports only) stays as he is and isn't counted. The lung patients are in sections 7 and 8.
 
 ## 1. How the ten bleed scans were chosen
 
@@ -183,4 +183,46 @@ Chest CTs from LIDC-IDRI (TCIA, CC BY 3.0). **Chosen by size only, before any ru
 
 The diameter is the longest line across the outline on any one slice. The two 3 mm specks stay in the lists: the contract counts every nodule the model outlined, and leaving them out would hide false alarms.
 
-The other four (0377, 0493, 0811 and 0875) follow by Wed 6 Jan, if dep still has 10 GB free.
+The other four (0377, 0493, 0811 and 0875) are in section 8.
+
+## 8. The lung cancer patients, last four (1 Jan 2027, D144)
+
+Section 7's rules, model, credit and warnings apply unchanged. These are the other four scans on #873.
+
+| Case | Radiologists marked | Radiologists (mL) | Model (mL) | Overlap | What the model found | Run time |
+|---|---|---|---|---|---|---|
+| 0377 | One nodule, by 4 of 4; a 7 mm nodule, by 3 of 4; an 8 mm nodule, by 1 of 4 | 2.0 | 1.2 | 0.72 | The main nodule only. **It missed the 7 mm and the 8 mm one** | 18 min 7 s |
+| 0875 | One nodule, by 4 of 4; an 11 mm spot, by 1 of 4 | 1.7 | 1.1 | 0.77 | The main nodule, and a 3 mm speck that no radiologist marked. **It missed the 11 mm spot** | 10 min 42 s |
+| 0493 | A mass, by 3 of 4; a 6 mm nodule, by 3 of 4 | 8.4 | 6.9 | 0.84 | Both | 12 min 29 s |
+| 0811 | One partly solid nodule, by 4 of 4 | 8.6 | 4.5 | 0.68 | The nodule, mostly its solid part | 16 min 32 s |
+
+**Again everything is measured too small,** by about a fifth to a half. Over all eight scans the model found every main nodule, missed two small ones on 0377 and one spot on 0875, and added three specks that no radiologist marked.
+
+Marks of 5 mm or less made by only one or two radiologists are left out of this table (0875 and 0811).
+
+| # | Patient | CT date | What the scan shows (report wording) | Diagnosis and course | Now |
+|---|---|---|---|---|---|
+| 5 | **Leland Ostrowski**, 66, male. Case 0377, with contrast | 20 May 2025 | A solid nodule in the left upper lobe, next to the fissure. A small nodule just behind it, and another at the front of the left lung | Found on a yearly lung screening scan. Biopsy Jun 2025: adenocarcinoma (C34.12), stage IA. Part of the left upper lobe removed Jul 2025, lymph nodes clear. No chemotherapy | No sign of it coming back (Z85.118, Z90.2). The two small nodules are unchanged on two later scans. Former smoker, quit 2018. High cholesterol, enlarged prostate |
+| 6 | **Noreen Kilbride**, 59, female. Case 0875, with contrast | 14 Jan 2026 | A solid nodule in the right upper lobe. A small, faint spot toward the back of the left lung, to be followed | Found by chance on a scan after a fall. Biopsy Feb 2026: adenocarcinoma (C34.11), stage IA. Right upper lobe removed Mar 2026, lymph nodes clear. No chemotherapy | No sign of it coming back (Z85.118, Z90.2). The left spot was gone on the next scan. Never smoked. Asthma, migraine |
+| 7 | **Cedric Pendergast**, 74, male. Case 0493, with contrast | 9 Jun 2026 | A large solid mass in the right lower lobe, beside the spine and the gullet. A very small nodule at the base of the left lung | Found after coughing up blood. Biopsy Jun 2026: squamous cell carcinoma (C34.31), lymph nodes in the middle of the chest involved (C77.1), stage IIIA, no surgery. Radiation with weekly chemotherapy, Jul to Aug 2026 | **In treatment:** durvalumab every 4 weeks since Sep 2026, for a year. The mass is smaller, the small nodule unchanged. Thyroid and lungs watched for side effects. COPD, high blood pressure, quit smoking in June |
+| 8 | **Ignacio Solberg**, 69, male. Case 0811, with contrast | 8 Dec 2026 | A partly solid nodule at the back of the right upper lobe, against the chest wall. No other nodule is described | Found after a chest infection that left a shadow on the X-ray. Biopsy 17 Dec 2026: adenocarcinoma (C34.11), stage IB before surgery | **Newly diagnosed:** surgery planned for 20 Jan 2027, lung function test and heart check first. Type 2 diabetes, former smoker, quit 2009. Worried, and his daughter comes to the visits |
+
+**For the seed**
+
+- **Reports name the small nodules too,** in words and without a size, also where the model missed them. Patients 5 and 6 are the two where the page shows a real miss.
+- **Report code:** `24628-0` (CT Chest W contrast IV) for all four.
+- **Sex:** the source files give it for 0875 and 0811. For 0377 and 0493 it was read from the pictures.
+- **Contrast:** the source files name it for 0377 and 0493. For 0875 and 0811 it was read from the pictures.
+
+**To check with a clinician before the demo:** the lobe for patients 5 and 8 (both sit close to the fissure), the four stages, patient 7's treatment dates, and whether 0493 shows a little fluid at the back of the right lung, which the report would then mention.
+
+**`Precomputed`:** as in section 7.
+
+| Folder | Seconds | Nodules | Each one: longest diameter in mm, volume in mL |
+|---|---|---|---|
+| `lung-0377` | 1087 | 1 | 16.6, 1.15 |
+| `lung-0875` | 642 | 2 | 13.5, 1.11; 3.3, 0.01 |
+| `lung-0493` | 749 | 2 | 24.5, 6.80; 4.7, 0.05 |
+| `lung-0811` | 992 | 1 | 25.9, 4.50 |
+
+**Images:** folders `lung-0377`, `lung-0493`, `lung-0811` and `lung-0875`, in the private image store only. Checked like the first four: every picture matches its source and no identifying tag is left. All eight lung cases together are about 960 MB.
