@@ -229,6 +229,46 @@ def test_reports_carry_the_letterhead_and_the_ordering_clinician(
     assert labs[name_only]["performer"] == "Northgate Laboratory"
 
 
+
+def _as_reported(practice: Practice, report: str, accession: str | None,
+                 signer: str | None) -> None:
+    """What the report itself gives (migration 0062), set while it is still registered."""
+    _sql(practice, "UPDATE clinical.diagnostic_report SET ext_accession_number = :a, "
+         "ext_interpreter_name = :s WHERE id = :r", a=accession, s=signer, r=report)
+
+
+def test_reports_carry_their_accession_number_and_signing_radiologist(
+        client: Any, practice: Practice, users: dict[str, CurrentUser]) -> None:
+    """#954 with 0062: accessionNumber on both kinds, signedBy on imaging; each left out when
+    not on file, and an accession number over the contract's 60 characters is left out, never
+    cut. The ordering clinician's official name comes before one with no use. Invented names
+    and numbers only."""
+    patient, base = _base(practice)
+    xray = _report(practice, patient, "RAD", "36643-5", "XR Chest 2 Views",
+                   "2026-09-15T17:20:00Z", lab="Lakeside Radiology Group")
+    _as_reported(practice, xray, "XR-26-000118", "Alan Whitcombe, MD")
+    _ordered_by(practice, xray, patient)
+    [doctor] = _sql(practice, "SELECT requester_practitioner_id FROM clinical.service_request "
+                    "WHERE subject_patient_id = :p", p=patient)
+    _sql(practice, "INSERT INTO clinical.human_name (id, tenant_id, practitioner_id, family, "
+         "given, created_at) VALUES (:i, :t, :d, 'Bennett', ARRAY['Rae'], now() - interval "
+         "'1 day')", i=str(uuid.uuid4()), t=practice.clinic, d=doctor[0])
+    long_one = _report(practice, patient, "RAD", "24627-2", "CT Chest", "2026-09-20T17:20:00Z")
+    _as_reported(practice, long_one, "A" * 61, None)
+    a1c = _report(practice, patient, "LAB", "4548-4", "Hemoglobin A1c", "2026-10-27T16:10:00Z")
+    _as_reported(practice, a1c, "LR-26-004182", None)
+    plain = _report(practice, patient, "LAB", "2345-7", "Glucose", "2026-10-28T16:10:00Z")
+    _finish(practice)
+
+    images = {i["id"]: i for i in client("md").get(f"{base}/imaging-reports").json()["items"]}
+    assert images[xray]["accessionNumber"] == "XR-26-000118"
+    assert images[xray]["signedBy"] == "Alan Whitcombe, MD"
+    assert images[xray]["orderingProvider"] == "Rachel Bennett, MD"
+    assert "accessionNumber" not in images[long_one] and "signedBy" not in images[long_one]
+    labs = {i["id"]: i for i in client("md").get(f"{base}/lab-results").json()["items"]}
+    assert labs[a1c]["accessionNumber"] == "LR-26-004182" and "signedBy" not in labs[a1c]
+    assert "accessionNumber" not in labs[plain]
+
 def _image(practice: Practice, report: str, caption: str, *, purpose: str = "imaging",
            state: str = "clean", size: int = 64097) -> str:
     """A server-made imaging file (0023) on the report, as the demo seed attaches it."""

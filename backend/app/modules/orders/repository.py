@@ -15,9 +15,11 @@ The letterhead (#954, #957): `facility` is the performer organization's name wit
 phone, left out when neither is on file or valid for the contract (a U.S. address with every part;
 an E.164 phone, or a U.S. number in another layout made E.164); `orderingProvider` is the
 clinician on the order the report answers (diagnostic_report_based_on, the order's requester), as
-"Given Family, Suffix". These are staff
-and organization details, never patient data. `accessionNumber` and `signedBy` wait for the
-migration that stores them (Anand on #85, 30 Dec) and are left out until then.
+"Given Family, Suffix" (the official name first). `accessionNumber` and `signedBy` are the report's
+own (migration 0062: `ext_accession_number`, `ext_interpreter_name`), left out when not on file;
+an accession number longer than the contract's 60 characters is left out, never cut, since a
+shortened identifier would name another study. These are staff and organization details and
+the department's study number, never patient data.
 """
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ V2_0074 = "http://terminology.hl7.org/CodeSystem/v2-0074"
 _REPORTS = text("""
 SELECT r.id, r.subject_patient_id, r.encounter_id, r.status, r.code_system, r.code_code,
        r.code_display, r.code_text, r.effective_date_time, r.issued, r.conclusion,
+       r.ext_accession_number, r.ext_interpreter_name,
        (SELECT o.name FROM clinical.diagnostic_report_performer p
           JOIN clinical.organization o ON o.id = p.organization_id
          WHERE p.diagnostic_report_id = r.id ORDER BY p.id LIMIT 1) AS performer,
@@ -50,7 +53,8 @@ SELECT r.id, r.subject_patient_id, r.encounter_id, r.status, r.code_system, r.co
           JOIN clinical.service_request s ON s.id = b.service_request_id
           JOIN clinical.human_name n ON n.practitioner_id = s.requester_practitioner_id
          WHERE b.diagnostic_report_id = r.id
-         ORDER BY b.id, (n.use = 'official') DESC, n.created_at, n.id LIMIT 1) AS ordering_provider
+         ORDER BY b.id, (n.use = 'official') DESC NULLS LAST, n.created_at, n.id
+         LIMIT 1) AS ordering_provider
 FROM clinical.diagnostic_report r
 WHERE r.subject_patient_id = :patient AND r.status IN ('final', 'amended', 'corrected', 'appended')
   AND EXISTS (SELECT 1 FROM clinical.diagnostic_report_category c
@@ -115,6 +119,12 @@ def _phone(value: str | None) -> str | None:
     if digits.isdigit() and len(digits) == 10:
         digits = "1" + digits
     return f"+{digits}" if digits.isdigit() and len(digits) == 11 and digits[0] == "1" else None
+
+
+def _accession(row: Mapping[str, Any]) -> str | None:
+    """The report's accession number, or None when absent or longer than the contract allows."""
+    value = row["ext_accession_number"]
+    return value if value and len(value) <= 60 else None
 
 
 def _facility(row: Mapping[str, Any]) -> schemas.ReportFacility | None:
@@ -201,6 +211,7 @@ class SqlResultsRepository:
                 code=_code(r), status=r["status"], collected_at=r["effective_date_time"],
                 issued_at=r["issued"], performer=r["performer"], conclusion=r["conclusion"],
                 facility=facilities.get(r["performer_id"]),
+                accession_number=_accession(r),
                 ordering_provider=(r["ordering_provider"] or "")[:200] or None,
                 observations=items))
         return out
@@ -228,6 +239,8 @@ class SqlResultsRepository:
                 code=_code(r), status=r["status"], studied_at=r["effective_date_time"],
                 issued_at=r["issued"], performer=r["performer"], impression=r["conclusion"],
                 facility=facilities.get(r["performer_id"]),
+                accession_number=_accession(r),
                 ordering_provider=(r["ordering_provider"] or "")[:200] or None,
+                signed_by=r["ext_interpreter_name"] or None,
                 text="\n\n".join(parts) or None, images=images.get(r["id"], [])[:3] or None))
         return out
