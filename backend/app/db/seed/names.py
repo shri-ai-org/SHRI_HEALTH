@@ -58,7 +58,8 @@ TEAM = frozenset({"anand", "minalini", "rajesh", "sena", "thulasi", "vimal"})
 #: surname. The demo staff and providers (app.db.seed.demo DEMO_USERS, starter.PROVIDERS), the
 #: 11 shown patients (demo.SHOWN_PATIENTS), the history-search patients of demo pack 2 (#517),
 #: the stroke patients (#635), the brain-bleed patients (``bleeds.py``) and the ischemic stroke and
-#: breast cancer patients (``breast_stroke.py``). A new named person's
+#: breast cancer patients (``breast_stroke.py``) and the lung cancer patients (``lung.py``). A new
+#: named person's
 #: surname is added here; a test checks the seeded ones are.
 RESERVED_SURNAMES = frozenset({
     # demo staff and providers, and the portal patient
@@ -75,6 +76,8 @@ RESERVED_SURNAMES = frozenset({
     "Ferrante",
     # the ischemic stroke and breast cancer patients (PR #870's chart spec, seed/breast_stroke.py)
     "Vandermeer", "Rosenthal", "Hendricks", "Salcedo",
+    # the lung cancer patients (PR #870's chart spec section 7, seed/lung.py)
+    "Hartigan", "Pomeroy", "Brannigan", "Deshpande",
 })
 
 
