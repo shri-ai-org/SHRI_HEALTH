@@ -2064,7 +2064,7 @@ class SqlFhirStore:
             raise InvalidInput("a report is never issued in the future", field="issued")
         if not data.results:
             raise InvalidInput("a report has at least one result", field="results")
-        for field, value, longest in (("accessionNumber", data.accession_number, 64),
+        for field, value, longest in (("accessionNumber", data.accession_number, 60),
                                       ("signedBy", data.interpreter_name, 200)):
             if value is not None and not (value.strip() and len(value.strip()) <= longest):
                 raise InvalidInput(f"1 to {longest} characters", field=field)

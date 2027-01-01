@@ -69,7 +69,7 @@ async def test_a_report_keeps_its_accession_number_and_signing_radiologist(
 
 @pytest.mark.parametrize(("field", "heading"), [
     ("accessionNumber", {"accession_number": "   "}),
-    ("accessionNumber", {"accession_number": "A" * 65}),
+    ("accessionNumber", {"accession_number": "A" * 61}),
     ("signedBy", {"interpreter_name": ""}),
     ("signedBy", {"interpreter_name": "B" * 201}),
 ])

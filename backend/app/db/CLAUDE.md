@@ -229,7 +229,8 @@ history patients' studies with them (`seed/results.py`, one table).
 
 A report may also carry its **accession number** and the **radiologist who signed it**
 (`ReportIn.accession_number` and `interpreter_name`; contract #954's `accessionNumber` and
-`signedBy`; migration 0062): `diagnostic_report.ext_accession_number` (at most 64 characters) and
+`signedBy`; migration 0062): `diagnostic_report.ext_accession_number` (at most 60 characters,
+the contract's limit, checked by the helper; the column allows 64) and
 `ext_interpreter_name` (at most 200; FHIR's resultsInterpreter by display, since an outside
 reader is not one of the clinic's practitioners), stored trimmed, both optional, never blank
 (`InvalidInput` at the contract's field; `ck_diagnostic_report_*_text`). Written when the report
