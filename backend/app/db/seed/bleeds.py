@@ -135,6 +135,7 @@ from app.db.seed.stroke import (
     Scan,
     _cbc,
     _encounter,
+    narratives,
 )
 
 M = MAPPERS
@@ -1876,8 +1877,7 @@ def _joyce(a: dt.date) -> BleedPatient:
         Scan(0, DXA, (D(2022, 3, 29), T(9, 0)), dt.timedelta(hours=4),
              "Bone health after 5 years of letrozole",
              ("Technique: dual-energy X-ray absorptiometry of the lumbar spine and both hips.",
-              "Findings: lowest T-score -1.8 at the left femoral neck; lumbar spine -1.4. No "
-              "earlier study for comparison."),
+              "Findings: lowest T-score -1.8 at the left femoral neck; lumbar spine -1.4."),
              "Osteopenia."),
         _bleed_ct(n, 3, bleed, T(10, 35), "Sudden headache with a drooping left eyelid and "
                                           "double vision"),
@@ -2217,8 +2217,7 @@ async def _scans(store: fs.SqlFhirStore, db: AsyncSession, now: dt.datetime,
             id=sid(COHORT_REPORT, k), patient_id=sid(PATIENT, n), encounter_id=encounter,
             order_id=sid(COHORT_ORDER, k), category="RAD", code=results.loinc(s.code),
             effective=s.performed(), issued=issued, performer_organization_id=s.performer,
-            results=tuple(fs.ResultIn(results.loinc("18782-3"), text=t) for t in s.findings),
-            conclusion=s.impression))
+            results=narratives(p.scans, s), conclusion=s.impression))
         written += 1
     return written
 
