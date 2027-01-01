@@ -24,9 +24,10 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    # The suite now takes 20-30 minutes (main at 892d2f30 and #681 were cancelled at 30 while
-    # still running, 18 Dec); 45 leaves room and still stops a hung job (D106 rule 8, D122).
-    timeout-minutes: 45
+    # The suite takes 26-45 minutes on GitHub's runners (main at ebc96c0b was cancelled at 45
+    # with no test failed, 31 Dec); 60 leaves room and still stops a hung job (D106 rule 8, D122).
+    # Splitting the tests into two jobs that run at the same time comes in its own PR.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
