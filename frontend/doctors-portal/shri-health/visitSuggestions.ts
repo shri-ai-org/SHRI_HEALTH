@@ -10,11 +10,6 @@ import type { AmbientSuggestion, AmbientSuggestionKind } from '../../src/api/gen
 import { hasPermission, signedInUser } from './opd'
 import { forget, read } from './resource'
 
-/** Every new card behind one switch, off by default: VITE_FEATURE_INLINE_DRAFTS=on. */
-export function inlineDraftsOn(env: Record<string, unknown> = import.meta.env): boolean {
-  return env.VITE_FEATURE_INLINE_DRAFTS === 'on'
-}
-
 /** Chips show for MD and APP with the decision permission. */
 export function maySeeSuggestions(roles: readonly string[] = signedInUser()?.roles ?? [], may: (p: string) => boolean = hasPermission): boolean {
   return roles.some((r) => r === 'MD' || r === 'APP') && may('ai-suggestions:decision')

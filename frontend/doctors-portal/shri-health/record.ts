@@ -57,11 +57,29 @@ const SOAP: Record<string, 'subjective' | 'objective' | 'assessment' | 'plan'> =
 }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+const NOTES_AT_ONCE = 6
+
+/** `work` over every item, at most `size` at a time; the results keep the items' order. */
+async function inParallel<T, R>(items: readonly T[], size: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = []
+  let next = 0
+  const run = async () => {
+    while (next < items.length) {
+      const i = next++
+      results[i] = await work(items[i]!)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, run))
+  return results
+}
+
 async function loadPastNotes(patientId: string): Promise<PastNote[]> {
   const encounters = await listPatientEncounters(patientId, { limit: 50 })
   const items = encounters.status === 200 ? encounters.data.items : []
-  const notes: PastNote[] = []
-  for (const enc of items) {
+  // Several visits at a time: one after another, a chart with nine visits took 14 seconds to open over
+  // the internet (dep, 29 Dec). Six is what a browser opens to one server anyway.
+  const byVisit = await inParallel(items, NOTES_AT_ONCE, async (enc) => {
+    const notes: PastNote[] = []
     const list = await listEncounterNotes(enc.id, { limit: 50 })
     const signed = list.status === 200 ? list.data.items.filter((n) => n.status === 'final' || n.status === 'amended') : []
     for (const summary of signed) {
@@ -80,8 +98,9 @@ async function loadPastNotes(patientId: string): Promise<PastNote[]> {
         ...text,
       })
     }
-  }
-  return notes.sort((a, b) => b.at.getTime() - a.at.getTime())
+    return notes
+  })
+  return byVisit.flat().sort((a, b) => b.at.getTime() - a.at.getTime())
 }
 
 /** A patient's signed notes, newest first: the API's for an API patient, the mock's otherwise. */
@@ -166,7 +185,7 @@ export function noteVersionsFor(noteId: string): NoteVersions {
 // `appointmentsOf` and `nextOf` (src/shri/logic/schedule.ts) for an API patient: their bookings about
 // three months back and three ahead (GET /appointments?patientId=…, 31-day windows, D62). Field mapping, ShriAppointment
 // ⇐ AppointmentSummary: at ⇐ startAt; kind ⇐ Teleconsult for a telehealth type, Follow-up for a
-// follow-up type, else Review; status ⇐ booked or arrived → Booked (Today on today's date),
+// follow-up type, else Review; status ⇐ booked or arrived → Booked (Today on today's date, Not checked in on a day that has passed),
 // checked-in → Today, fulfilled → Completed, noshow → Missed, cancelled → Cancelled; clinic ⇐ the
 // appointment type's name; with ⇐ the provider; purpose ⇐ the reason for the visit, else the type.
 // "What to bring" (prepare) and the room have no place in the summary.
@@ -174,13 +193,17 @@ export function noteVersionsFor(noteId: string): NoteVersions {
 /** A Date's own calendar day (a clinic-time Date gives the clinic's day). */
 const ISO_DAY = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-function statusOf(a: AppointmentSummary): ShriStatus {
-  const today = ISO_DAY(clinicNow()) === ISO_DAY(clinicDate(a.startAt))
+export function statusOf(a: AppointmentSummary): ShriStatus {
+  const day = ISO_DAY(clinicDate(a.startAt))
+  const today = ISO_DAY(clinicNow())
   if (a.status === 'fulfilled') return 'Completed'
   if (a.status === 'noshow') return 'Missed'
   if (a.status === 'cancelled') return 'Cancelled'
   if (a.status === 'checked-in') return 'Today'
-  return today ? 'Today' : 'Booked'
+  // A day that has passed with the visit still booked: nobody recorded a no-show, only that there was no check-in (Vimal), so it is past,
+  // not "Also booked" (live test 28 Dec: Dec 24–26 were listed as booked).
+  if (day < today) return 'Not checked in'
+  return day === today ? 'Today' : 'Booked'
 }
 
 function fromAppointment(a: AppointmentSummary): ShriAppointment {

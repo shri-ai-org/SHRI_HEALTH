@@ -4,12 +4,13 @@ import type { PortalSession } from '../../api/generated/model'
 import { useActivityKeepAlive } from '../../api/activityKeepAlive'
 import { IdleTimeoutWarning, Spinner } from '../../design-system'
 import { PortalApiContext, type PortalApi } from './api/portalApi'
-import { demoSignInOn, pathEnabled, PORTAL_THEME_CLASSES, portalDesignOn, portalMessagesOn, REAL_API } from './features'
+import { demoSignInOn, pathEnabled, PORTAL_REDESIGN_CLASS, PORTAL_THEME_CLASSES, portalDesignOn, portalMessagesOn, portalRedesignOn, REAL_API } from './features'
 import { connected, PASSWORD_HELP_PATHS, PASSWORD_HELP_STATUS_PATH, passwordHelpOn } from './passwordHelp'
 import { PasswordHelpRequestPage, PasswordHelpStatusPage } from './pages/auth/PasswordHelpPages'
 import { PasswordHelpPreviewBar, previewHandlers } from './pages/auth/PasswordHelpPreview'
 import './portal.css'
 import './portalTheme.css'
+import './redesign/redesign.css'
 import { PortalShell } from './PortalShell'
 import { matchPath, PortalRouter, useRouter } from './router'
 import { SessionContext, type SessionApi } from './session'
@@ -24,6 +25,7 @@ import { HomePage } from './pages/HomePage'
 import { ComposePage, MessagesPage } from './pages/MessagePages'
 import { MessageThreadPage, MessageThreadsPage, NewMessagePage } from './pages/MessageThreadPages'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { CreditsPage } from './pages/CreditsPage'
 import { PatientEducationPage, PrescriptionsPage, RefillConfirmationPage } from './pages/PrescriptionPages'
 import { PatientDocumentsPage, ReportsPage } from './pages/records/DocumentsAndReportsPages'
 import { DocumentTemplatePage, DocumentTemplatesPage } from './pages/records/DocumentTemplatePages'
@@ -88,6 +90,7 @@ const ROUTES: Route[] = [
   { pattern: '/patient-education', render: () => <PatientEducationPage /> },
   { pattern: '/demographics', render: () => <DemographicsPage /> },
   { pattern: '/e-signature', render: () => <ESignaturePage /> },
+  { pattern: '/credits', render: () => <CreditsPage /> },
 ]
 
 const SIGNED_OUT_PATHS = ['/sign-in', '/set-up-account', '/invite']
@@ -194,14 +197,18 @@ function PasswordHelpRoute({ path }: { path: string }) {
   )
 }
 
-/** Puts the Stage 5 theme on <html> while the portal is mounted (flag on), and takes it off after. */
-function usePortalTheme(on: boolean = portalDesignOn()): void {
+/**
+ * Puts the Stage 5 theme on <html> while the portal is mounted (flag on), and takes it off after.
+ * The redesign (its own flag) replaces it: then only the redesign's class goes on.
+ */
+function usePortalTheme(on: boolean = portalDesignOn(), redesign: boolean = portalRedesignOn()): void {
   useEffect(() => {
-    if (!on) return
+    const classes: readonly string[] = redesign ? [PORTAL_REDESIGN_CLASS] : on ? PORTAL_THEME_CLASSES : []
+    if (classes.length === 0) return
     const root = document.documentElement
-    root.classList.add(...PORTAL_THEME_CLASSES)
-    return () => root.classList.remove(...PORTAL_THEME_CLASSES)
-  }, [on])
+    root.classList.add(...classes)
+    return () => root.classList.remove(...classes)
+  }, [on, redesign])
 }
 
 export function PortalApp({ api }: { api: PortalApi }) {

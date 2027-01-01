@@ -5,19 +5,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { axeViolations } from '../../../../src/test/axe'
 import { PATIENTS } from '@/data/kit'
 import type { Glance } from '../logic/glance'
-import { GlanceCard } from './GlanceCard'
+import { GlanceCard, useGlance } from './GlanceCard'
 
 // Synthetic values only (D12).
 const GLANCE: Glance = {
-  problems: { status: 'ok', data: { items: ['Type 2 diabetes mellitus', 'Essential hypertension'], more: 0 } },
+  problems: { status: 'ok', data: { items: [], more: 0 } },
   medications: { status: 'ok', data: { items: [{ name: 'Metformin 500 mg tablet', directions: 'Take 1 tablet by mouth twice a day with meals' }, { name: 'Lisinopril 10 mg tablet' }], more: 1 } },
   allergies: { status: 'ok', data: { kind: 'listed', items: [{ substance: 'Penicillin', reaction: 'Hives' }] } },
-  vitals: { status: 'ok', data: { at: '2026-12-01T17:30:00Z', readings: [{ label: 'BP', value: '128/82 mmHg' }, { label: 'Pulse', value: '72 /min' }] } },
-  labs: { status: 'ok', data: [] },
   lastVisit: { status: 'ok', data: { at: '2026-12-01T17:30:00Z', type: 'Follow-up', clinician: 'Dev MD' } },
 }
 
-vi.mock('../logic/glance', async (importOriginal) => ({ ...(await importOriginal<typeof import('../logic/glance')>()), loadGlance: () => Promise.resolve(GLANCE) }))
+const { loads } = vi.hoisted(() => ({ loads: { n: 0 } }))
+vi.mock('../logic/glance', async (importOriginal) => ({ ...(await importOriginal<typeof import('../logic/glance')>()), loadGlance: () => ((loads.n += 1), Promise.resolve(GLANCE)) }))
 
 afterEach(cleanup)
 
@@ -50,23 +49,49 @@ describe('GlanceCard look', () => {
   it('shows an empty row as a calm "None recorded" line', async () => {
     const { container } = renderCard()
     await screen.findByText('Penicillin')
-    expect(within(container.querySelector('[data-glance="labs"]') as HTMLElement).getByText('None recorded')).toBeTruthy()
+    expect(within(container.querySelector('[data-glance="problems"]') as HTMLElement).getByText('None recorded')).toBeTruthy()
   })
 
-  it('keeps the six headings in order and has no axe violations', async () => {
+  it('keeps the four headings in order and has no axe violations', async () => {
     const { container } = renderCard()
     await screen.findByText('Penicillin')
-    expect([...container.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Active problems', 'Current medications', 'Allergies', 'Latest vitals', 'Latest abnormal results', 'Last visit'])
+    expect([...container.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Active problems', 'Current medications', 'Allergies', 'Last visit'])
     expect(await axeViolations()).toEqual([])
   })
 })
 
 describe('GlanceCard calm layout', () => {
-  it('puts the six tiles straight on the page, each as tall as its content', async () => {
+  it('puts the four tiles straight on the page, tiles in a row the same height', async () => {
     const { container } = renderCard()
     await screen.findByText('Penicillin')
     expect(screen.getByRole('heading', { name: 'At a glance' }).className).toContain('sr-only')
-    expect(container.querySelector('dl')!.className).toContain('items-start')
+    expect(container.querySelector('dl')!.className).not.toContain('items-start')
     expect(container.querySelector('[data-glance="allergies"]')!.className).not.toContain('border-l')
+  })
+})
+
+// The Overview places the tiles in different sections (Minalini, 29 Dec): one read, shared.
+function SplitTiles() {
+  const state = useGlance(PATIENTS[0]!.id)
+  return (
+    <>
+      <GlanceCard patient={PATIENTS[0]!} keys={['problems', 'allergies']} state={state} />
+      <GlanceCard patient={PATIENTS[0]!} keys={['medications']} state={state} />
+    </>
+  )
+}
+
+describe('GlanceCard in groups', () => {
+  it('shows only the asked tiles in each group, from one read of the chart', async () => {
+    loads.n = 0
+    const { container } = render(
+      <MemoryRouter>
+        <SplitTiles />
+      </MemoryRouter>,
+    )
+    await screen.findByText('Penicillin')
+    expect([...container.querySelectorAll('[data-glance]')].map((t) => t.getAttribute('data-glance'))).toEqual(['problems', 'allergies', 'medications'])
+    expect(screen.getByRole('heading', { name: 'Active problems and Allergies' })).toBeTruthy()
+    expect(loads.n).toBe(1)
   })
 })

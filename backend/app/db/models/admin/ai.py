@@ -96,12 +96,45 @@ class PromptTemplate(Base, UUIDPKMixin, OptionalTenantMixin, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
+#: An imaging analysis's findings, one set per kind (the contract's ImagingAnalysisFindings):
+#: bleed_volume_ml (bleed); core_volume_ml and at_risk_volume_ml (perfusion); lesion_volume_ml
+#: (ischemic, D137); nodule_count and nodules (lung, D144). Each kind has its own and none of
+#: the others' (migration 0060 added ischemic and lung).
+FINDINGS = ("bleed_volume_ml, core_volume_ml, at_risk_volume_ml, lesion_volume_ml, "
+            "nodule_count, nodules")
+FINDINGS_BY_KIND = (
+    "CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, "
+    "at_risk_volume_ml, lesion_volume_ml, nodule_count, nodules) = 0 "
+    "WHEN 'perfusion' THEN core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL "
+    "AND num_nonnulls(bleed_volume_ml, lesion_volume_ml, nodule_count, nodules) = 0 "
+    "WHEN 'ischemic' THEN lesion_volume_ml IS NOT NULL AND num_nonnulls(bleed_volume_ml, "
+    "core_volume_ml, at_risk_volume_ml, nodule_count, nodules) = 0 "
+    "WHEN 'lung' THEN nodule_count IS NOT NULL AND nodules IS NOT NULL "
+    "AND num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, lesion_volume_ml) = 0 "
+    "ELSE false END")
+
+
+def lung_and_ischemic_checks() -> tuple[CheckConstraint, ...]:
+    """The lesion volume's and the nodule count's ranges, and the nodules' shape (the contract's
+    LungNodule; public.shri_lung_nodules_valid, migration 0060): a JSON array of at most 20
+    objects, exactly min(count, 20) of them (empty at 0), numbered 1, 2, ... in order (1 the
+    largest), each with exactly number (integer 1..20), diameterMm (0..500) and volumeMl
+    (0..5000). A new set per table: a constraint belongs to one table."""
+    return (
+        CheckConstraint("lesion_volume_ml BETWEEN 0 AND 5000", name="lesion_volume"),
+        CheckConstraint("nodule_count BETWEEN 0 AND 200", name="nodule_count"),
+        CheckConstraint("nodules IS NULL OR public.shri_lung_nodules_valid(nodules, "
+                        "nodule_count)", name="nodules_valid"),
+    )
+
+
 class ImagingAnalysis(Base, AdminMixin):
-    """A stroke CT analysis of one imaging study (D133, #647 W7): research use only, never
-    written to the chart. Queued by the API, run in the separate imaging container, which records
-    the result: the model's provenance, its runtime, the volumes for its kind and the overlay's
-    DICOM series, or why it failed. ``precomputed`` marks a demo result computed ahead of time.
-    The clinician acknowledges the research-use notice once, on a result."""
+    """An imaging analysis of one study (D133 head CT, D137 brain MRI, D144 chest CT): research
+    use only, never written to the chart. Queued by the API, run in the separate imaging
+    container, which records the result: the model's provenance, its runtime, the findings for
+    its kind and the overlay's DICOM series, or why it failed. ``precomputed`` marks a demo
+    result computed ahead of time; a ``lung`` analysis is always one (D144: no live run). The
+    clinician acknowledges the research-use notice once, on a result."""
     __tablename__ = "imaging_analysis"
     __table_args__ = (
         CheckConstraint(
@@ -112,14 +145,13 @@ class ImagingAnalysis(Base, AdminMixin):
         CheckConstraint("(status = 'failed') = (failure_reason IS NOT NULL)",
                         name="failed_has_reason"),
         CheckConstraint(
-            "CASE WHEN status <> 'succeeded' THEN num_nonnulls(bleed_volume_ml, "
-            "core_volume_ml, at_risk_volume_ml, overlay_series_uid) = 0 "
-            "WHEN kind = 'bleed' THEN bleed_volume_ml IS NOT NULL "
-            "AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 "
-            "ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL "
-            "AND bleed_volume_ml IS NULL END", name="findings_by_kind"),
+            "CASE WHEN status <> 'succeeded' THEN num_nonnulls(" + FINDINGS
+            + ", overlay_series_uid) = 0 ELSE " + FINDINGS_BY_KIND + " END",
+            name="findings_by_kind"),
         CheckConstraint("bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 "
                         "AND at_risk_volume_ml BETWEEN 0 AND 5000", name="volumes"),
+        *lung_and_ischemic_checks(),
+        CheckConstraint("kind <> 'lung' OR precomputed", name="lung_precomputed"),
         CheckConstraint("runtime_seconds BETWEEN 0 AND 86400", name="runtime"),
         CheckConstraint("(acknowledged_at IS NULL) = (acknowledged_by_user_id IS NULL)",
                         name="acknowledged_with_who"),
@@ -154,6 +186,10 @@ class ImagingAnalysis(Base, AdminMixin):
     bleed_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
     core_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
     at_risk_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    #: The contract's lesionVolumeMl (ischemic, D137), noduleCount and nodules (lung, D144).
+    lesion_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    nodule_count: Mapped[int | None] = mapped_column(Integer)
+    nodules: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     overlay_series_uid: Mapped[str | None] = mapped_column(String(64))
     #: Plain words, never patient data.
     failure_reason: Mapped[str | None] = mapped_column(String(200))
@@ -163,19 +199,16 @@ class ImagingAnalysis(Base, AdminMixin):
 
 
 class ImagingAnalysisPrecomputed(Base, AdminMixin):
-    """A stroke CT result computed ahead of time for one study and kind (D133: a case over 10
-    minutes on the demo host), loaded by the seed. Pressing "Run" then makes an ordinary
-    `imaging_analysis` from it, marked `precomputed`. Read-only for the API."""
+    """An imaging result computed ahead of time for one study and kind (D133: a case over 10
+    minutes on the demo host; every lung result, D144), loaded by the seed. Pressing "Run" then
+    makes an ordinary `imaging_analysis` from it, marked `precomputed`. Read-only for the API."""
     __tablename__ = "imaging_analysis_precomputed"
     __table_args__ = (
         UniqueConstraint("tenant_id", "imaging_study_id", "kind"),
-        CheckConstraint(
-            "CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL "
-            "AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 "
-            "ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL "
-            "AND bleed_volume_ml IS NULL END", name="findings_by_kind"),
+        CheckConstraint(FINDINGS_BY_KIND, name="findings_by_kind"),
         CheckConstraint("bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 "
                         "AND at_risk_volume_ml BETWEEN 0 AND 5000", name="volumes"),
+        *lung_and_ischemic_checks(),
         CheckConstraint("runtime_seconds BETWEEN 0 AND 86400", name="runtime"),
     )
 
@@ -191,6 +224,10 @@ class ImagingAnalysisPrecomputed(Base, AdminMixin):
     bleed_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
     core_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
     at_risk_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    #: The contract's lesionVolumeMl (ischemic, D137), noduleCount and nodules (lung, D144).
+    lesion_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    nodule_count: Mapped[int | None] = mapped_column(Integer)
+    nodules: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     overlay_series_uid: Mapped[str | None] = mapped_column(String(64))
 
 

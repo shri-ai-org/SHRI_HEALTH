@@ -73,7 +73,7 @@ export function TimelinePage() {
       <div data-screen-id={spec.id} className="flex flex-col gap-[16px] pb-[8px]">
         <ScreenHeader spec={spec} heading="Timeline" sub="No patient at this address." />
         <Card className="max-w-[640px]">
-          <EmptyState icon={UserX} why={`There is no patient with the id “${id ?? ''}” in this sample record. Search with / to find the patient you meant.`} />
+          <EmptyState icon={UserX} why={`There is no patient with the id “${id ?? ''}”. Search with / to find the patient you meant.`} />
         </Card>
       </div>
     )

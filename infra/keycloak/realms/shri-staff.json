@@ -1,6 +1,6 @@
 {
   "realm": "shri-staff",
-  "displayName": "Shri Health",
+  "displayName": "Shri-AI Health",
   "enabled": true,
   "loginTheme": "shri",
   "sslRequired": "external",
@@ -108,7 +108,7 @@
   "clients": [
     {
       "clientId": "shri-web",
-      "name": "Shri Health API (server-side login)",
+      "name": "Shri-AI Health API (server-side login)",
       "description": "Confidential client for the API's /auth/login and /auth/callback (ADR-0006). Tokens never reach the browser.",
       "enabled": true,
       "protocol": "openid-connect",

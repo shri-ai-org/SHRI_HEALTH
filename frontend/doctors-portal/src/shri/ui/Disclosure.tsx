@@ -46,7 +46,7 @@ export function Why({ label = 'Why this works this way', className, children }: 
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex min-h-[36px] items-center gap-[6px] rounded-full px-[8px] text-[12px] text-sh-text-3 transition-colors duration-150 hover:bg-sh-hover hover:text-sh-text-2"
+        className="inline-flex min-h-[36px] max-[1023px]:min-h-[44px] items-center gap-[6px] rounded-full px-[8px] text-[12px] text-sh-text-3 transition-colors duration-150 hover:bg-sh-hover hover:text-sh-text-2"
       >
         <Icon icon={Info} size={13} />
         {label}

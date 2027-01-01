@@ -1,0 +1,401 @@
+/*
+ * The patient-portal redesign (VITE_FEATURE_PORTAL_REDESIGN, off by default). Everything here hangs
+ * on `:root.portal-redesign`, which PortalApp sets only while the portal is mounted with the flag on,
+ * so with the flag off nothing in this file applies. This is the one place with colour values: the
+ * screens use the design system's tokens and the `--rd-*` variables below.
+ *
+ * The palette comes from the logo: navy #0a4396 (links, the current page, selection) and rose
+ * (#fa1d5b for dots, #c2123f for text). Soft sage, lavender, peach and navy tints mark meaning
+ * (done, messages, to do, upcoming) and colour the page-header bands. Text is near-black on a cool
+ * white canvas; the main button is a near-black pill. Every text pair is 4.5:1 or more (measured).
+ */
+:root.portal-redesign {
+  /* Inter where the device has it, else the system font (no font files are added). */
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --color-bg: #f7f8fa;
+  --color-surface-1: #ffffff;
+  --color-surface-2: #f1f3f6;
+  --color-border-soft: #e4e7ec;
+  --color-ink: #16181d;
+  --color-ink-muted: #5b6573;
+
+  --rd-page: #f7f8fa;
+  --rd-card: #ffffff;
+  --rd-line: #e4e7ec;
+  --rd-ink: #16181d;
+  --rd-muted: #5b6573;
+  --rd-label: #5b6573;
+  --rd-hover: #f1f3f6;
+  --rd-current-bg: #e8eef8;
+  --rd-current-ink: #0a4396;
+  --rd-brand: #0a4396;
+  --rd-rose: #fa1d5b;
+
+  /* The main button: near-black pill, white text (17.8:1). */
+  --rd-pill: #16181d;
+  --rd-pill-ink: #ffffff;
+  --rd-pill-hover: #2b2f37;
+  --rd-badge-ink: #ffffff;
+
+  /* Page-header bands: muted text stays 5.2:1 or more on each. */
+  --rd-band-navy: #edf2fa;
+  --rd-band-sage: #eaf4ee;
+  --rd-band-lavender: #f1eefa;
+  /* The Next visit strip when a video visit can be joined now: deep navy, white text (15.3:1). */
+  --rd-strip-dark: #0b2350;
+  --rd-strip-dark-ink: #ffffff;
+  --rd-strip-dark-muted: #c9d6ee;
+
+  /* Tones keep their old names so every screen maps: teal = sage, violet = lavender,
+     blue = navy, amber = peach. */
+  --rd-teal-bg: #e4f1ea;
+  --rd-teal-ink: #2f6b4f;
+  --rd-teal-dot: #4e9a74;
+  --rd-violet-bg: #edeaf8;
+  --rd-violet-ink: #5b3fa8;
+  --rd-violet-dot: #8a72d6;
+  --rd-blue-bg: #e8eef8;
+  --rd-blue-ink: #0a4396;
+  --rd-blue-dot: #3c6fc4;
+  --rd-amber-bg: #fcede1;
+  --rd-amber-ink: #9a4a12;
+  --rd-amber-dot: #e08a4c;
+  --rd-rose-bg: #fdecf0;
+  --rd-rose-ink: #c2123f;
+  --rd-neutral-bg: #eef0f3;
+  --rd-neutral-ink: #3a414c;
+  /* Form fields: a 1.5px soft border, 3:1 or more against white and the canvas. */
+  --rd-field-line: #7c8696;
+  --rd-focus: #0a4396;
+
+  /* The design system's blue becomes the logo navy, so links and selection match. */
+  --color-primary-50: #edf2fa;
+  --color-primary-100: #dbe5f5;
+  --color-primary-200: #b9cceb;
+  --color-primary-300: #8eaedd;
+  --color-primary-400: #5f8bcd;
+  --color-primary-500: #3c6fc4;
+  --color-primary-600: #0a4396;
+  --color-primary-700: #08367a;
+  --color-primary-800: #072c63;
+}
+
+:root.portal-redesign.dark {
+  --color-bg: #0f1115;
+  --color-surface-1: #171a20;
+  --color-surface-2: #1f232a;
+  --color-border-soft: #2b3039;
+  --color-ink: #eceef2;
+  --color-ink-muted: #a3acb9;
+
+  --rd-page: #0f1115;
+  --rd-card: #171a20;
+  --rd-line: #2b3039;
+  --rd-ink: #eceef2;
+  --rd-muted: #a3acb9;
+  --rd-label: #a3acb9;
+  --rd-hover: #1f232a;
+  --rd-current-bg: #16233a;
+  --rd-current-ink: #8db0f2;
+  --rd-brand: #8db0f2;
+  --rd-rose: #ff8aa8;
+
+  /* In the dark the pill turns light, so it still stands out. */
+  --rd-pill: #eceef2;
+  --rd-pill-ink: #16181d;
+  --rd-pill-hover: #ffffff;
+  --rd-badge-ink: #16181d;
+
+  --rd-band-navy: #16233a;
+  --rd-band-sage: #15291f;
+  --rd-band-lavender: #221d36;
+  --rd-strip-dark: #0a4396;
+  --rd-strip-dark-ink: #ffffff;
+  --rd-strip-dark-muted: #d6e2f7;
+
+  --rd-teal-bg: #15291f;
+  --rd-teal-ink: #9de0bb;
+  --rd-teal-dot: #5fc08f;
+  --rd-violet-bg: #221d36;
+  --rd-violet-ink: #cbbef7;
+  --rd-violet-dot: #a28bf0;
+  --rd-blue-bg: #16233a;
+  --rd-blue-ink: #8db0f2;
+  --rd-blue-dot: #6d97e6;
+  --rd-amber-bg: #2e2117;
+  --rd-amber-ink: #f4c29b;
+  --rd-amber-dot: #e09a5f;
+  --rd-rose-bg: #3a1720;
+  --rd-rose-ink: #ff8aa8;
+  --rd-neutral-bg: #232830;
+  --rd-neutral-ink: #d0d5dd;
+  --rd-field-line: #6b7585;
+  --rd-focus: #8db0f2;
+
+  --color-primary-50: #16233a;
+  --color-primary-100: #1b2c48;
+  --color-primary-500: #6d97e6;
+  --color-primary-600: #8db0f2;
+  --color-primary-700: #b3cbf6;
+  --color-primary-800: #d3e0f9;
+}
+
+/* The pages' area accents become one quiet set (above `.dark .portal`). */
+:root.portal-redesign .rd-shell {
+  --accent: var(--rd-brand);
+  --accent-2: var(--rd-brand);
+  --accent-soft: var(--rd-card);
+  --accent-line: var(--rd-line);
+  --accent-text: var(--rd-ink);
+  background: var(--rd-page);
+  color: var(--rd-ink);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+}
+
+/* The content column is a size container, so a band can run edge to edge of it. */
+.rd-main {
+  container-type: inline-size;
+}
+/*
+ * A page-header band: a soft tone behind the page title, running the full width of the content
+ * column while its text stays on the page grid. It starts right under the top bar.
+ */
+.rd-band {
+  margin-inline: calc((100% - 100cqw) / 2);
+  padding-inline: calc((100cqw - 100%) / 2);
+  margin-top: calc(-1 * var(--rd-top-gap, 1.5rem));
+  padding-top: 1.75rem;
+  padding-bottom: 1.75rem;
+  background: var(--rd-band, var(--rd-band-navy));
+}
+.rd-band-navy { --rd-band: var(--rd-band-navy); }
+.rd-band-sage { --rd-band: var(--rd-band-sage); }
+.rd-band-lavender { --rd-band: var(--rd-band-lavender); }
+
+/* Headings: tight tracking; big numerals light only at 40px and up. */
+.rd-shell h1 {
+  letter-spacing: -0.02em;
+}
+.rd-numeral {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  font-weight: 300;
+  line-height: 1;
+}
+
+/* The pill buttons: near-black, white text; on the dark strip a white ring keeps its edge. */
+.rd-pill {
+  display: inline-flex;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  background: var(--rd-pill);
+  color: var(--rd-pill-ink);
+  padding-inline: 1.375rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rd-pill:hover {
+  background: var(--rd-pill-hover);
+}
+.rd-pill-quiet {
+  display: inline-flex;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--rd-field-line);
+  color: var(--rd-ink);
+  padding-inline: 1.25rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rd-pill-quiet:hover {
+  background: var(--rd-hover);
+}
+.rd-strip-joinable {
+  background: var(--rd-strip-dark);
+  color: var(--rd-strip-dark-ink);
+  --rd-ink: var(--rd-strip-dark-ink);
+  --rd-muted: var(--rd-strip-dark-muted);
+  --rd-line: rgb(255 255 255 / 0.18);
+}
+/* On the dark strip the button turns over: white fill, navy text (9.3:1), 48px tall. */
+.rd-strip-joinable .rd-pill {
+  background: #ffffff;
+  color: #0a4396;
+  min-height: 3rem;
+}
+.rd-strip-joinable .rd-pill:hover {
+  background: #e8eef8;
+}
+.rd-strip-joinable :focus-visible {
+  outline-color: #ffffff;
+}
+
+/* The shared buttons become pills; the main one is the near-black pill. */
+.rd-shell :is(a, button).inline-flex.rounded-lg:is(.border, .bg-primary-600).font-semibold {
+  border-radius: 999px;
+  min-height: 2.75rem;
+  padding-inline: 1.25rem;
+}
+.rd-shell :is(a, button).bg-primary-600.text-on-primary {
+  background: var(--rd-pill);
+  color: var(--rd-pill-ink);
+  box-shadow: none;
+}
+.rd-shell :is(a, button).bg-primary-600.text-on-primary:hover {
+  background: var(--rd-pill-hover);
+}
+
+/* Focus: one visible ring everywhere in the redesign. */
+.rd-shell :is(a, button, [role='tab'], [role='switch']):focus-visible {
+  outline: 3px solid var(--rd-focus);
+  outline-offset: 2px;
+}
+
+/* The rail: 72px, light, labelled; the current item has a 3px bar in the logo's rose on its left
+   (the rose rule appears here and on the phone tab bar only). */
+.rd-rail-item[aria-current='page']::before,
+.rd-rail-item[data-open='true']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.625rem;
+  bottom: 0.625rem;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--rd-rose);
+}
+
+/* A left accent rule on important list items (things to do that matter now). */
+.rd-rule-navy { box-shadow: inset 3px 0 0 var(--rd-brand); }
+
+/* The one shadow level: flyouts, menus and sheets only. */
+.rd-float {
+  box-shadow: 0 12px 32px -12px rgb(16 24 40 / 0.22), 0 2px 6px -2px rgb(16 24 40 / 0.08);
+}
+:root.portal-redesign.dark .rd-float {
+  box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.6);
+}
+
+/* Chart labels in the results and trends charts: 14px like all secondary text. */
+.rd-main svg text {
+  font-size: 14px;
+}
+
+/* Secondary text never below 14px in the portal (the only 13px text is the sidebar's labels). */
+:root.portal-redesign .text-xs,
+:root.portal-redesign .text-2xs {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+/* Existing cards and lists: hairlines, no shadow; lift only on hover for links. */
+.rd-main .shadow-card,
+.rd-main .shadow-card-lg {
+  box-shadow: none;
+}
+
+.rd-tone-teal { --rd-bg: var(--rd-teal-bg); --rd-ink-tone: var(--rd-teal-ink); --rd-dot: var(--rd-teal-dot); }
+.rd-tone-violet { --rd-bg: var(--rd-violet-bg); --rd-ink-tone: var(--rd-violet-ink); --rd-dot: var(--rd-violet-dot); }
+.rd-tone-blue { --rd-bg: var(--rd-blue-bg); --rd-ink-tone: var(--rd-blue-ink); --rd-dot: var(--rd-blue-dot); }
+.rd-tone-amber { --rd-bg: var(--rd-amber-bg); --rd-ink-tone: var(--rd-amber-ink); --rd-dot: var(--rd-amber-dot); }
+.rd-tone-rose { --rd-bg: var(--rd-rose-bg); --rd-ink-tone: var(--rd-rose-ink); --rd-dot: var(--rd-rose-ink); }
+.rd-tone-neutral { --rd-bg: var(--rd-neutral-bg); --rd-ink-tone: var(--rd-neutral-ink); --rd-dot: var(--rd-neutral-ink); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .rd-row {
+    transition: background-color 120ms ease;
+  }
+}
+
+/* Controls on the existing pages reach 44px (the trends Charts/List switch was 40px). */
+.rd-main .min-h-10 {
+  min-height: 2.75rem;
+}
+
+/*
+ * The form kit: every input, select and text box in the portal's forms, signed in or not. Labels
+ * 16px, helper text 14px, fields 48px with a 1.5px soft border and a clear focus ring.
+ */
+:root.portal-redesign :is(form, [role='dialog']) label,
+:root.portal-redesign :is(form, [role='dialog']) legend {
+  font-size: 1rem;
+  color: var(--color-ink);
+}
+:root.portal-redesign :is(form, [role='dialog']) :is(input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='file']), select, textarea) {
+  min-height: 3rem;
+  border-width: 1.5px;
+  border-color: var(--rd-field-line);
+  border-radius: 0.625rem;
+  background-color: var(--color-surface-1);
+  font-size: 1rem;
+}
+:root.portal-redesign :is(form, [role='dialog']) textarea {
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+:root.portal-redesign :is(form, [role='dialog']) :is(input, select, textarea):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--rd-focus) 35%, transparent);
+  outline-offset: 1px;
+  border-color: var(--rd-focus);
+}
+:root.portal-redesign :is(form, [role='dialog']) :is(input, select, textarea)[aria-invalid='true'] {
+  border-color: var(--rd-rose-ink);
+}
+:root.portal-redesign form :is(.text-critical-fg) {
+  color: var(--rd-rose-ink);
+}
+/* The calendar button inside the date field reaches 44px. */
+:root.portal-redesign form button[aria-haspopup='dialog'] {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+:root.portal-redesign form :is(input, select, textarea):disabled {
+  background-color: var(--rd-hover);
+}
+
+/* In the dark the navy fill is light, so its text turns dark (the calendar's chosen day). */
+:root.portal-redesign.dark .bg-primary-600.text-white {
+  color: #16181d;
+}
+
+/* Table checkboxes (Messages list): a 44 px invisible hit area around the same 20 px box. The
+ * negative margin keeps the same layout box as the native checkbox, so the list does not move. */
+:root.portal-redesign :is(td, th) > input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 44px;
+  height: 44px;
+  margin: -12px;
+  border: 0;
+  cursor: pointer;
+  background: center / 20px 20px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='1' y='1' width='18' height='18' rx='4' fill='%23ffffff' stroke='%236c6c76' stroke-width='2'/%3E%3C/svg%3E");
+}
+:root.portal-redesign :is(td, th) > input[type='checkbox']:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' rx='4' fill='%230a4396'/%3E%3Cpath d='M5 10.5l3.2 3.2L15 7' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:root.portal-redesign :is(td, th) > input[type='checkbox']:indeterminate {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' rx='4' fill='%230a4396'/%3E%3Cpath d='M5.5 10h9' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+:root.portal-redesign :is(td, th) > input[type='checkbox']:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -10px; border-radius: 8px; }
+:root.portal-redesign.dark :is(td, th) > input[type='checkbox']:not(:checked):not(:indeterminate) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='1' y='1' width='18' height='18' rx='4' fill='%2317181d' stroke='%239a9ca6' stroke-width='2'/%3E%3C/svg%3E");
+}
+
+/* The phone tab bar marks the current tab with a short navy bar on top. */
+.rd-tab-item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 28%;
+  right: 28%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--rd-rose);
+}

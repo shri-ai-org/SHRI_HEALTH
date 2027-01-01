@@ -7,6 +7,10 @@ import { usePortalApi } from '../../api/portalApi'
 import { useResource } from '../../api/useResource'
 import { AsyncPanel, Card, formatInstantShort, PageHeader, Pager, usePaged } from '../../ui'
 import { useClinicTimeZone } from '../../clinicZone'
+import { portalRedesignOn } from '../../features'
+
+/** The redesign's charts: the latest reading as a big number, first and last dates only, the latest point marked. */
+const RD = portalRedesignOn()
 
 /** Vitals carry no facility; dates show in the patient's own time zone. */
 
@@ -47,6 +51,8 @@ interface Series {
   /** A token class for the stroke, so dark mode works. */
   stroke: string
   dash?: string
+  /** The fill class for the marked latest point (written out, so the stylesheet has it). */
+  dot?: string
   values: Array<number | undefined>
 }
 
@@ -63,8 +69,18 @@ function LineChart({ title, unit, dates, series }: { title: string; unit: string
   const x = (i: number) => pad.l + (dates.length === 1 ? 0 : (i * (W - pad.l - pad.r)) / (dates.length - 1))
   const y = (v: number) => pad.t + ((max - v) * (H - pad.t - pad.b)) / (max - min || 1)
   const latest = series.map((s) => `${s.label} ${s.values[s.values.length - 1] ?? '—'}`).join(', ')
+  const lastIndex = dates.length - 1
+  const day = (d: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz ?? 'UTC', month: 'short', day: RD ? 'numeric' : '2-digit', year: RD ? 'numeric' : '2-digit' }).format(new Date(d))
+  const lastValues = series.map((s) => s.values[lastIndex])
   return (
     <figure>
+      {RD && lastValues.every((v) => v !== undefined) && dates[lastIndex] ? (
+        <p className="mb-3">
+          <span className="rd-numeral text-[2.75rem] text-(--rd-ink)">{lastValues.join('/')}</span>
+          {unit ? <span className="ml-1.5 text-lg font-medium text-(--rd-ink)">{unit}</span> : null}
+          <span className="mt-1 block text-sm text-(--rd-muted)">Latest, {day(dates[lastIndex])}</span>
+        </p>
+      ) : null}
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${title} over ${dates.length} visits. Latest: ${latest} ${unit}.`}>
         {[min, Math.round((min + max) / 2), max].map((t) => (
           <g key={t}>
@@ -74,19 +90,25 @@ function LineChart({ title, unit, dates, series }: { title: string; unit: string
             </text>
           </g>
         ))}
-        {dates.map((d, i) => (
-          <text key={d} x={x(i)} y={H - 8} textAnchor={i === 0 ? 'start' : i === dates.length - 1 ? 'end' : 'middle'} className="fill-ink-subtle text-[11px]">
-            {new Intl.DateTimeFormat('en-US', { timeZone: tz ?? 'UTC', month: 'short', day: '2-digit', year: '2-digit' }).format(new Date(d))}
-          </text>
-        ))}
+        {dates.map((d, i) =>
+          RD && i !== 0 && i !== lastIndex ? null : (
+            <text key={d} x={x(i)} y={H - 8} textAnchor={i === 0 ? 'start' : i === dates.length - 1 ? 'end' : 'middle'} className="fill-ink-subtle text-[11px]">
+              {day(d)}
+            </text>
+          ),
+        )}
         {series.map((s) => {
           const pts = s.values.map((v, i) => (v === undefined ? null : ([x(i), y(v)] as const))).filter((p): p is readonly [number, number] => p !== null)
           return (
             <g key={s.label}>
               <polyline points={pts.map((p) => p.join(',')).join(' ')} fill="none" className={s.stroke} strokeWidth={2.5} strokeDasharray={s.dash} strokeLinejoin="round" />
-              {pts.map(([px, py], i) => (
-                <circle key={i} cx={px} cy={py} r={4} className={`${s.stroke} fill-surface-1`} strokeWidth={2} />
-              ))}
+              {pts.map(([px, py], i) =>
+                RD && i === pts.length - 1 ? (
+                  <circle key={i} cx={px} cy={py} r={7} className={`${s.stroke} ${s.dot ?? 'fill-surface-1'}`} strokeWidth={3} />
+                ) : (
+                  <circle key={i} cx={px} cy={py} r={RD ? 3 : 4} className={`${s.stroke} fill-surface-1`} strokeWidth={2} />
+                ),
+              )}
             </g>
           )
         })}
@@ -188,7 +210,7 @@ export function HealthTrendsPage() {
           return (
             <div className="grid gap-5 xl:grid-cols-2">
               <Card title="BMI Value">
-                <LineChart title="BMI" unit="" dates={dates} series={[{ label: 'BMI', stroke: 'stroke-success-fg', values: sorted.map((v) => v.bmi) }]} />
+                <LineChart title="BMI" unit="" dates={dates} series={[{ label: 'BMI', stroke: 'stroke-success-fg', dot: 'fill-success-fg', values: sorted.map((v) => v.bmi) }]} />
               </Card>
               <Card title="Blood Pressure (mmHg)">
                 <LineChart
@@ -196,13 +218,13 @@ export function HealthTrendsPage() {
                   unit="mmHg"
                   dates={dates}
                   series={[
-                    { label: 'Systolic', stroke: 'stroke-primary-600', values: sorted.map((v) => v.systolic) },
-                    { label: 'Diastolic', stroke: 'stroke-warning-fg', dash: '6 4', values: sorted.map((v) => v.diastolic) },
+                    { label: 'Systolic', stroke: 'stroke-primary-600', dot: 'fill-primary-600', values: sorted.map((v) => v.systolic) },
+                    { label: 'Diastolic', stroke: 'stroke-warning-fg', dash: '6 4', dot: 'fill-warning-fg', values: sorted.map((v) => v.diastolic) },
                   ]}
                 />
               </Card>
               <Card title="Heart Rate Value (beats per minute)">
-                <LineChart title="Heart rate" unit="beats per minute" dates={dates} series={[{ label: 'Heart rate', stroke: 'stroke-critical-fg', values: sorted.map((v) => v.pulse) }]} />
+                <LineChart title="Heart rate" unit="beats per minute" dates={dates} series={[{ label: 'Heart rate', stroke: 'stroke-critical-fg', dot: 'fill-critical-fg', values: sorted.map((v) => v.pulse) }]} />
               </Card>
             </div>
           )

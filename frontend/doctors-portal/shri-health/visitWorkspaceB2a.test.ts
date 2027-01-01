@@ -22,6 +22,14 @@ vi.mock('./kit', async (actual) => ({ ...(await actual<object>()), patientByAnyI
 vi.mock('../src/shri/visit/StrokeFlowsheet', () => ({ StrokeFlowsheet: ({ encounterId }: { encounterId: string }) => createElement('p', null, `Stroke flowsheet for ${encounterId}`) }))
 
 const analyte = (name: string, value: string) => ({ id: name, name, value, unit: 'mmol/L', range: '3.5–5.1', outside: false })
+// The visit page's scans (D132): one CT study on the chart (opaque IDs, synthetic).
+vi.mock('./imagingStudies', async (actual) => ({
+  ...(await actual<object>()),
+  usePatientImagingStudies: () => ({
+    denied: false,
+    items: [{ id: 'study-1', patientId: 'sample', status: 'available', modalities: ['CT', 'SEG'], description: 'CT head without contrast', startedAt: '2026-12-16T08:00:00Z', seriesCount: 2, instanceCount: 167 }],
+  }),
+}))
 vi.mock('./results', async (actual) => ({
   ...(await actual<object>()),
   usePatientLabResults: () => ({
@@ -100,6 +108,20 @@ describe('the visit page with its tabs, side panel and Assist column (B2a)', () 
     expect(document.querySelector('[data-side-panel]')!.textContent).toContain('Potassium')
     await act(async () => fireEvent.keyDown(document.querySelector('[data-side-panel]')!, { key: 'Escape' }))
     expect(sidePanel()).toBeNull()
+  })
+
+  it('a scan opens in the side panel with Open in viewer, which opens the study page in a new tab', async () => {
+    await show(visitId())
+    expect(screen.getAllByRole('region', { name: 'Scans' })[0]!.textContent).toContain('CT head without contrast')
+    await press(/CT head without contrast/)
+    expect(sidePanel()).toBe('CT head without contrast')
+    const link = document.querySelector('[data-side-panel] a')!
+    expect(link.textContent).toContain('Open in viewer')
+    expect(link.getAttribute('href')).toMatch(/radiology\/study\/study-1\/view\?patient=[^&]+&dicom=1$/)
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(document.querySelector('[data-side-panel]')!.textContent).toContain('2 series, 167 images')
+    expect(await axeViolations()).toEqual([])
   })
 
   // Vimal's rule for the visit page (#635, 7738707728), for the parts this PR mounts: a result open

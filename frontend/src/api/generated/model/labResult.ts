@@ -17,6 +17,7 @@
 import type { CodeableConcept } from './codeableConcept';
 import type { Id } from './id';
 import type { LabObservation } from './labObservation';
+import type { ReportFacility } from './reportFacility';
 import type { ReportStatus } from './reportStatus';
 import type { Timestamp } from './timestamp';
 
@@ -43,6 +44,18 @@ export interface LabResult {
      * @maxLength 200
      */
   performer?: string;
+  /** The lab the report is from, as its letterhead shows it. Absent when only the lab's name is known. */
+  facility?: ReportFacility;
+  /**
+     * The specimen's accession number at the lab.
+     * @maxLength 60
+     */
+  accessionNumber?: string;
+  /**
+     * The clinician who ordered the test, as the report names them.
+     * @maxLength 200
+     */
+  orderingProvider?: string;
   /**
      * The lab's comment on the whole report, when there is one.
      * @maxLength 4000

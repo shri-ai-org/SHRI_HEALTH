@@ -25,6 +25,13 @@ export const portalShortMenuOn = (env: Record<string, unknown> = import.meta.env
 /** - Messages: threads on the real API (#475). On only where staff can read and answer them. */
 export const portalMessagesOn = (env: Record<string, unknown> = import.meta.env): boolean => env.VITE_FEATURE_PORTAL_MESSAGES === 'on'
 
+/**
+ * The patient-portal redesign (31 Dec): a light look of its own, a slim labelled rail, a new Home.
+ * Off by default; off, the portal is exactly as before. On, it replaces the Stage 5 theme classes.
+ */
+export const portalRedesignOn = (env: Record<string, unknown> = import.meta.env): boolean => env.VITE_FEATURE_PORTAL_REDESIGN === 'on'
+export const PORTAL_REDESIGN_CLASS = 'portal-redesign'
+
 /** The classes portalTheme.css hangs on <html> while the portal is mounted and the design is on. */
 export const PORTAL_THEME_CLASSES = ['portal-theme-family', 'portal-theme-accent'] as const
 
@@ -40,6 +47,8 @@ export const PORTAL_FEATURES = {
   video: import.meta.env.VITE_FEATURE_PATIENT_VIDEO === 'on',
   /** Immunizations. */
   immunizations: false,
+  /** The Credits page (Vimal, 30 Dec, #85 8220534068): always on, so no required notice can disappear. */
+  credits: true,
 }
 
 export type PortalFeature = keyof typeof PORTAL_FEATURES
@@ -49,6 +58,7 @@ export const FEATURE_PATHS: Record<PortalFeature, string[]> = {
   payBills: ['/billing'],
   video: ['/video-consult', '/video-visit'],
   immunizations: ['/immunizations'],
+  credits: ['/credits'],
 }
 
 /**
@@ -89,9 +99,10 @@ const under = (path: string, prefix: string) => path === prefix || path.startsWi
  * Home, Appointments (with visit summaries), Test Results and Messages; every other area is hidden
  * from the menu, the home cards and the routes (a hidden address shows "Page not found"). The video
  * visit page belongs to Appointments, so it stays in the cut; its own switch
- * (VITE_FEATURE_PATIENT_VIDEO) still decides whether it shows.
+ * (VITE_FEATURE_PATIENT_VIDEO) still decides whether it shows. Credits holds the required notices,
+ * so it stays too, always on.
  */
-export const CUT_PATHS = ['/', '/appointments', '/visit-summaries', '/test-results', '/messages', '/video-visit']
+export const CUT_PATHS = ['/', '/appointments', '/visit-summaries', '/test-results', '/messages', '/video-visit', '/credits']
 
 /** False when the path belongs to a feature that is switched off, or to a sample-only screen with the real API. */
 export function pathEnabled(path: string, realApi: boolean = REAL_API, cut: boolean = portalShortMenuOn(), messages: boolean = portalMessagesOn()): boolean {

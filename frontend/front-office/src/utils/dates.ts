@@ -29,7 +29,7 @@ export function buildDateOptions(count: number = 7, from: Date = new Date()): Da
     let label: string
     if (value === realToday) label = 'Today'
     else if (value === realTomorrow) label = 'Tomorrow'
-    else label = `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`
+    else label = `${WEEKDAYS[date.getDay()]} ${MONTHS[date.getMonth()]} ${date.getDate()}`
     options.push({ value, label, date })
   }
   return options
@@ -43,13 +43,13 @@ export function relativeDayLabel(dateKey: string, today: string = todayKey()): s
   const diff = Math.round((date.getTime() - new Date(ty, tm - 1, td).getTime()) / 86400000)
   if (diff === 0) return 'Today'
   if (diff === 1) return 'Tomorrow'
-  return `${WEEKDAYS[date.getDay()]} ${day} ${MONTHS[month - 1]}`
+  return `${WEEKDAYS[date.getDay()]} ${MONTHS[month - 1]} ${day}`
 }
 
-/** "Tue 14 Oct", whatever the day — where the date itself is wanted. */
+/** "Tue Oct 14", whatever the day — where the date itself is wanted. */
 export function shortDayLabel(dateKey: string): string {
   const [year, month, day] = dateKey.split('-').map(Number)
-  return `${WEEKDAYS[new Date(year, month - 1, day).getDay()]} ${day} ${MONTHS[month - 1]}`
+  return `${WEEKDAYS[new Date(year, month - 1, day).getDay()]} ${MONTHS[month - 1]} ${day}`
 }
 
 /** "Today · Fri 02-Oct-2026", "Tomorrow · Sat 03-Oct-2026", else just

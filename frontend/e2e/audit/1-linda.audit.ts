@@ -85,7 +85,7 @@ test("2. Check-in from today's outpatients", async ({ page }) => {
   if (visit!.status !== 'booked') {
     // Already checked in (an earlier run on the same day). The desk can't read encounters, so the
     // clinician steps read her open visit themselves (asLinda).
-    await expect.soft(row.getByText(/Checked in|Waiting for consultation|With doctor|Roomed/i).first(), `Linda's row shows her ${visit!.status} visit`).toBeVisible()
+    await expect.soft(row.getByText(/Checked in|Waiting for consultation|With doctor|Ready for clinician/i).first(), `Linda's row shows her ${visit!.status} visit`).toBeVisible()
     return
   }
   // The audit checks the screen, then checks in through the API so the later steps have a visit.
@@ -117,14 +117,13 @@ test('5. Results with graphs over time', async ({ page }) => {
   await readyOrWip(page, '05-results', page.getByRole('list', { name: 'Tests over time' }).or(page.locator('svg')).first())
 })
 
-test('6. Imaging with its illustrative image', async ({ page }) => {
+test('6. Imaging with its image', async ({ page }) => {
   await asLinda(page, 'doctor', () => `/clinician/patient/${patientId}/reports`)
   const view = page.getByRole('button', { name: 'View image' }).first()
   await readyOrWip(page, '06-imaging-reports', view)
-  await expect.soft(page.getByText(/illustrative images?, not diagnostic/i).first(), 'the image is labelled illustrative').toBeVisible()
   await view.click()
   await page.waitForURL(/\/radiology\/study\/[^/]+\/view/)
-  await expect.soft(page.locator('p').filter({ hasText: /^Illustrative image · / }).first(), 'the viewer shows the image with its caption').toBeVisible({ timeout: 15_000 })
+  await expect.soft(page.getByRole('img').first(), 'the viewer shows the image').toBeVisible({ timeout: 15_000 })
   await screenOk(page, '06-imaging-viewer')
 })
 
@@ -171,7 +170,7 @@ test('10. A follow-up request', async ({ page }) => {
 test('11. Check-out at the desk', async ({ page }) => {
   await as(page, 'frontdesk', '/patients/outpatients')
   const row = page.getByRole('listitem').filter({ hasText: /Thompson/ }).first()
-  await expect.soft(row.getByRole('button', { name: /Check out/i }).or(row.getByText(/Checked in|Roomed/i)).first(),
+  await expect.soft(row.getByRole('button', { name: /Check out/i }).or(row.getByText(/Checked in|Ready for clinician/i)).first(),
     'Linda is checked in, with check-out ahead').toBeVisible({ timeout: 15_000 })
   await screenOk(page, '11-check-out')
 })

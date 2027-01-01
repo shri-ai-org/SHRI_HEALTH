@@ -153,6 +153,35 @@ def test_the_lab_answers_an_imaging_study_with_a_narrative(critical: bool) -> No
     assert reply["report"]["conclusion"].startswith("Critical" if critical else "No acute")
 
 
+#: Words a user never reads in what the partners say (Vimal's wording rule, #85, 30 Dec).
+HIDDEN_WORDS = ("synthetic", "simulated", "demo", "sample", "example", "illustrative")
+
+
+def _shown(reply: dict[str, Any]) -> str:
+    """Everything a screen can show from a reply, the IDs and the request's own echo left out."""
+    report = reply.get("report") or {}
+    texts = [(reply.get("plan") or {}).get("name"), (reply.get("rejection") or {}).get("message"),
+             report.get("name"), report.get("performerName"), report.get("conclusion"),
+             *[r.get("text") for r in report.get("results") or []]]
+    return " ".join(t for t in texts if isinstance(t, str)).lower()
+
+
+def test_what_a_user_reads_from_the_partners_has_no_demo_words() -> None:
+    bare = {"messageType": "LabOrder", "schemaVersion": "1.0", "orderControl": "NW",
+            "correlationId": CORRELATION, "category": "imaging", "test": {"loinc": "36643-5"}}
+    replies = [payer_answer(_270("TEST-M0012345")), payer_answer(_270("INACTIVE-1")),
+               pharmacy_answer(_new_rx("REJECT test drug 10 MG Oral Tablet")),
+               lab_result(bare, "SIM-R-1"),
+               lab_result(bare | {"category": "laboratory"}, "SIM-L-1"),
+               lab_result(bare | {"test": {"loinc": "30799-1", "name": "Head CT CRITICAL"}},
+                          "SIM-R-2")]
+    shown = [_shown(r) for r in replies]
+    assert all(shown)
+    assert [w for text in shown for w in HIDDEN_WORDS if w in text] == []
+    assert replies[3]["report"]["performerName"] == "Outside laboratory"
+    assert replies[4]["report"]["name"] == "Laboratory test"
+
+
 def test_the_lab_acknowledges_and_answers_cancels() -> None:
     received = lab_status(_lab_order("Hemoglobin A1c"), "received", "SIM-L-0001")
     cancelled = lab_status(_lab_order("Hemoglobin A1c", control="CA"), "cancelled")

@@ -24,7 +24,7 @@ export function parentOf(pathname: string, landing: string): Parent | null {
   if (pathname.startsWith('/encounter/')) return { to: '/op-queue', label: 'today’s visits' }
   if (pathname.startsWith('/stroke/case/')) return { to: '/stroke/ai-console', label: 'Stroke-AI Console' }
   const rx = /^\/tele\/session\/([^/]+)\/rx$/.exec(pathname)
-  if (rx) return { to: `/tele/session/${rx[1]}`, label: 'Teleconsult' }
+  if (rx) return { to: `/tele/session/${rx[1]}`, label: 'Video visit' }
   if (pathname.startsWith('/tele/session/')) return { to: '/tele/queue', label: 'Telehealth' }
   if (pathname === landing) return null
   return home

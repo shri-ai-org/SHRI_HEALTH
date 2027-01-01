@@ -54,7 +54,7 @@ function SampleInsights({ patient: p, className }: { patient: Patient; className
         <EmptyState compact icon={Sparkles} why={aiActive ? 'Nothing flagged on this record' : 'AI insights are off'} />
       ) : (
       /* The scroller keeps 6px of room at the sides and the foot, so each Why?'s 44px target stays inside it. */
-      <ul className="sh-scrollbar -mx-[6px] flex min-h-0 flex-col overflow-y-auto px-[6px] pb-[6px]">
+      <ul className="-mx-[6px] flex flex-col px-[6px] pb-[6px]">
         {readings.map((r, i) => (
           <li key={r.key} className={cn('flex flex-col gap-[4px] py-[10px]', i > 0 && 'border-t border-sh-line', i === 0 && 'pt-0')}>
             <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">{r.label}</span>

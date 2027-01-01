@@ -67,8 +67,8 @@ class HelperBackend:
     def _filter(self, f: schemas.HistorySearchFilter) -> Any:
         h = self._helper()
         return h.HistoryFilter(
-            conditions=tuple(h.ConditionCriterion(c.code, c.include_descendants)
-                             for c in f.conditions),
+            conditions=tuple(h.ConditionCriterion(
+                c.code, c.include_descendants, c.other_codes()) for c in f.conditions),
             medications=tuple(h.MedicationCriterion(m.code, m.active_only)
                               for m in f.medications),
             labs=tuple(h.LabCriterion(

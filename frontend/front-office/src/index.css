@@ -3,6 +3,8 @@
    (DESIGN_SYSTEM.md, Appendix A); this file holds only what is particular
    to this app. */
 @import '../../shared/design-system.css';
+/* The redesign's tokens: they match only under :root.fo-v2 (VITE_FEATURE_FO_REDESIGN). */
+@import './styles/fo-v2.css';
 
 @source './';
 /* TEMPORARY — no source screen (frontend/docs/SCREEN_PORT.md): the insurance and rooming screens. */

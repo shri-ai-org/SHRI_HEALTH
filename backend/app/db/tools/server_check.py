@@ -2,7 +2,7 @@
 each, pass or fail, after ``deploy.sh up`` or ``reset``.
 
     SERVER_CHECK_DATABASE_URL=postgresql+psycopg://postgres:…@host:5432/shri \\
-        python -m app.db.tools.server_check --patients 522
+        python -m app.db.tools.server_check --patients 535
 
 It connects as the master user, read-only: the patient count needs a role that row security
 doesn't hide rows from, and nothing here writes. The URL comes from the environment and is
@@ -23,10 +23,12 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, create_engine, text
 
-HEAD = "0055"
+HEAD = "0061"
 #: The demo seed's patients: app.db.seed.demo's PATIENTS, its 500, demo data pack 2's seven
-#: (app.db.seed.cohort) and the stroke patients (app.db.seed.stroke; a test checks it).
-PATIENTS = 522
+#: (app.db.seed.cohort), the stroke patients (app.db.seed.stroke), the nine brain-bleed
+#: patients (app.db.seed.bleeds) and the four ischemic stroke and breast cancer patients
+#: (app.db.seed.breast_stroke); a test checks it.
+PATIENTS = 535
 PGVECTOR = "0.8.2"   # RDS's version (D31); the server image pins it
 #: What a failed demo line needs. The seed's rows come back only with a reset: `deploy.sh up`
 #: adds missing rows and never changes existing ones (the zone, today's visits).
@@ -41,7 +43,9 @@ CARE_GAPS = ("SELECT to_regprocedure('admin.care_gaps(uuid,date)') IS NOT NULL",
 #: The real, de-identified images on the demo patients' reports (D131), by patient: Vimal's
 #: manifest on the demo server's image folder (#628), stored by a reset. The history patients'
 #: reports, and stroke patient 22's 2021 head CT (Vimal's case-1, from Friday 18 Dec's deploy).
-IMAGES = {2: 6, 3: 1, 4: 2, 5: 2, 6: 1, 7: 6, 22: 3}
+#: Linda's lumbar MRI picture and Maria's three chest CT pictures came off on 29 Dec (their
+#: reports show DICOM cases now, ``results.Study.pictures``): Linda 0, Maria 3, still checked.
+IMAGES = {2: 6, 3: 0, 4: 2, 5: 2, 6: 1, 7: 3, 22: 3}
 IMAGES_FIX = ("copy the image folder, set SHRI_SEED_IMAGES (#628), then reset (D131; Vimal's "
               "manifest, Anand's seed)")
 
@@ -191,11 +195,12 @@ def demo_checks(day: dt.date | None = None) -> list[Check]:
               f"'{sid(PRACTITIONER, 3)}' AND (a.start AT TIME ZONE '{zone}')::date = {today}",
               "6", at_least=True, fix=RESET),
         # The seed's own visits only (their fixed IDs), so a dry run booked earlier doesn't count.
-        Check("Linda Thompson's visit is the first of today's seeded visits",
+        Check("Lorraine Harrington's visit is the first of today's seeded visits",
               "SELECT a.subject_patient_id::text FROM clinical.appointment a WHERE "
               f"a.tenant_id = {clinic} AND a.id::text LIKE '{str(sid(demo.APPOINTMENT, 0))[:9]}%' "
               f"AND (a.start AT TIME ZONE '{zone}')::date = {today} "
-              "ORDER BY a.start, a.id LIMIT 1", str(sid(demo.PATIENT, 3)), fix=RESET),
+              "ORDER BY a.start, a.id LIMIT 1", str(sid(demo.PATIENT, demo.VISIT_ORDER[0])),
+              fix=RESET),
         # What registration's consent checkbox lists (listConsentRequirements, D59): the
         # seed's requirements, required and optional. An admin may add more in a rehearsal.
         Check("the demo clinic's active consent requirements",

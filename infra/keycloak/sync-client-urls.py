@@ -9,8 +9,9 @@ that doesn't exist yet (shri-patients, #148) is skipped.
 It also sets each existing realm's SSO idle limit (ssoSessionIdleTimeout, SSO_IDLE_SECONDS: the
 API's 30-minute idle plus the 5-minute backstop) and its login theme to ours (LOGIN_THEME, infra/keycloak/themes/shri:
 the stock theme without the "Sign in to your account" heading), for the same reason: a realm
-imported before the theme existed keeps the stock one. Only that one realm setting changes, and
-only when it differs, so running it again changes nothing.
+imported before the theme existed keeps the stock one. Its display name, shown on the sign-in
+page, follows realms/<realm>.json the same way (the product name, Shri-AI Health, 29 Dec). Each
+setting changes only when it differs, so running it again changes nothing.
 
 On a demo host only (SHRI_DEMO=true, from deploy.sh), it also points each existing realm's
 outgoing mail (smtpServer) at the demo mail catcher, Mailpit (service `mailpit`, port 1025, inside
@@ -31,6 +32,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 KC = os.environ["KC_URL"].rstrip("/")
@@ -81,13 +83,23 @@ def _demo_smtp() -> dict[str, str]:
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", hostname):
         sys.exit("SHRI_DEMO=true needs SHRI_HOSTNAME (a lower-case hostname) for the from address")
     return {"host": "mailpit", "port": "1025", "from": f"no-reply@{hostname}",
-            "fromDisplayName": "Shri Health (demo)", "ssl": "false", "starttls": "false",
+            "fromDisplayName": "Shri-AI Health (demo)", "ssl": "false", "starttls": "false",
             "auth": "false"}
 
 
+def _display_name(realm: str) -> str | None:
+    """The realm's display name as realms/<realm>.json gives it: the one place it is set."""
+    path = Path(__file__).resolve().parent / "realms" / f"{realm}.json"
+    if not path.is_file():
+        return None
+    value = json.loads(path.read_text()).get("displayName")
+    return value if isinstance(value, str) else None
+
+
 def _sync_realm(token: str, realm: str) -> None:
-    """The realm's login theme to ours, its SSO idle limit to SSO_IDLE_SECONDS and, on a demo
-    host only, its mail to Mailpit (idempotent); a realm that doesn't exist is skipped."""
+    """The realm's login theme to ours, its display name to its realm file's, its SSO idle limit
+    to SSO_IDLE_SECONDS and, on a demo host only, its mail to Mailpit (idempotent); a realm that
+    doesn't exist is skipped."""
     try:
         current = _call(token, "GET", realm)
     except urllib.error.HTTPError as err:
@@ -99,6 +111,9 @@ def _sync_realm(token: str, realm: str) -> None:
         print(f"{realm}: login theme already {LOGIN_THEME}")
     else:
         change["loginTheme"] = LOGIN_THEME
+    display_name = _display_name(realm)
+    if display_name is not None and current.get("displayName") != display_name:
+        change["displayName"] = display_name
     if current.get("ssoSessionIdleTimeout") == SSO_IDLE_SECONDS:
         print(f"{realm}: SSO idle already {SSO_IDLE_SECONDS} s")
     else:
@@ -115,6 +130,8 @@ def _sync_realm(token: str, realm: str) -> None:
     _call(token, "PUT", realm, {"realm": realm, **change})
     if "loginTheme" in change:
         print(f"{realm}: login theme now {LOGIN_THEME}")
+    if "displayName" in change:
+        print(f"{realm}: display name now {change['displayName']}")
     if "smtpServer" in change:
         print(f"{realm}: mail now to the demo mail catcher (mailpit:1025)")
     if "ssoSessionIdleTimeout" in change:

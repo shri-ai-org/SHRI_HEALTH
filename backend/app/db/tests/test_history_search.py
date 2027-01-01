@@ -2,7 +2,8 @@
 shri_app through the core's tenant session: each filter, the ICD-10-CM hierarchy, RxNorm
 ingredients, lab comparisons, windows and latest-only, age and legal sex (#577), AND, paging
 and order, and the scope
-(clinic, facility, restricted charts out of the count, PSY and entered-in-error never matching).
+(clinic, facility, restricted charts out of the count, entered-in-error never matching, and a
+record carrying a sensitivity label matching for the care team only, never PSY, SUD or ETH).
 Fixtures are test_fhir_store's. Synthetic data only."""
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ from app.db.tests.conftest import SKIP_WITHOUT_DATABASE, make_tenant, open_sessi
 from app.db.tests.test_fhir_store import _create, _rows, clinic, database, session
 from app.db.tests.test_fhir_store_merges import _merge, _pair
 from app.db.tests.test_fhir_store_visits import _facility
+from app.db.tests.test_labelled_records import care_team
 
 pytestmark = [pytest.mark.db, SKIP_WITHOUT_DATABASE]
 __all__ = ["_facility", "clinic", "database"]   # fixtures, used by name
@@ -328,17 +330,26 @@ async def test_lab_comparisons_and_their_window(database: Database, clinic: dict
 async def test_the_window_is_the_clinics_local_dates(database: Database,
                                                     clinic: dict[str, Any],
                                                     admin_engine: Engine) -> None:
-    """3:00 on 1 January UTC is still 31 December in New York (the clinic's zone)."""
+    """3:00 on 1 January UTC is still 31 December in New York (the clinic's zone). The clinic's
+    own zone is put back afterwards, so later tests in any order see it (Thulasi on #85)."""
     with admin_engine.begin() as c:
+        zone = c.execute(text("SELECT timezone FROM admin.tenant WHERE id = :t"),
+                         {"t": clinic["tenant"]}).scalar_one()
         c.execute(text("UPDATE admin.tenant SET timezone = 'America/New_York' WHERE id = :t"),
                   {"t": clinic["tenant"]})
-    pid, enc = await _patient(database, clinic, at=dt.datetime(2025, 12, 31, 20, tzinfo=dt.UTC))
-    await _lab(database, clinic, admin_engine, pid, enc,
-               dt.datetime(2026, 1, 1, 3, tzinfo=dt.UTC), "8.0")
-    in_2025 = Lab("4548-4", date_from=dt.date(2025, 1, 1), date_to=dt.date(2025, 12, 31))
-    in_2026 = Lab("4548-4", date_from=dt.date(2026, 1, 1), date_to=dt.date(2026, 12, 31))
-    assert await _ids(database, clinic, F(labs=(in_2025,))) == {pid}
-    assert await _ids(database, clinic, F(labs=(in_2026,))) == set()
+    try:
+        pid, enc = await _patient(database, clinic,
+                                  at=dt.datetime(2025, 12, 31, 20, tzinfo=dt.UTC))
+        await _lab(database, clinic, admin_engine, pid, enc,
+                   dt.datetime(2026, 1, 1, 3, tzinfo=dt.UTC), "8.0")
+        in_2025 = Lab("4548-4", date_from=dt.date(2025, 1, 1), date_to=dt.date(2025, 12, 31))
+        in_2026 = Lab("4548-4", date_from=dt.date(2026, 1, 1), date_to=dt.date(2026, 12, 31))
+        assert await _ids(database, clinic, F(labs=(in_2025,))) == {pid}
+        assert await _ids(database, clinic, F(labs=(in_2026,))) == set()
+    finally:
+        with admin_engine.begin() as c:
+            c.execute(text("UPDATE admin.tenant SET timezone = :z WHERE id = :t"),
+                      {"z": zone, "t": clinic["tenant"]})
 
 
 async def test_latest_only_compares_each_patients_latest_result(
@@ -538,6 +549,61 @@ async def test_entered_in_error_refuted_and_psy_records_never_match(
     assert await _ids(database, clinic, F(visit_reasons=("chest",))) == set()
 
 
+async def test_a_labelled_record_matches_for_the_care_team_only(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    pid, enc = await _patient(database, clinic, "Abbott", "Ann", reasons=("Chest pain",))
+    other, _ = await _patient(database, clinic, "Baker", "Ben")
+    problem = await _problem(database, clinic, pid, "E11.9")
+    theirs = await _problem(database, clinic, other, "E11.9")
+    med = await _medication(database, clinic, pid, METFORMIN_SCD)
+    obs = await _lab(database, clinic, admin_engine, pid, enc, NOW + dt.timedelta(minutes=5),
+                     "9.5")
+    report = _rows(admin_engine, "SELECT diagnostic_report_id FROM clinical."
+                   "diagnostic_report_result WHERE observation_id = :o",
+                   o=obs)[0].diagnostic_report_id
+    records = {"conditions": problem, "medications": med, "labs": obs, "visit_reasons": enc}
+    every = {"conditions": F(conditions=(C("E11"),)), "medications": F(medications=(
+        Med(METFORMIN_IN),)), "labs": F(labs=(Lab("4548-4"),)),
+        "visit_reasons": F(visit_reasons=("chest",))}
+    _set(admin_engine, "condition", problem, "meta_security", ["HIV"])
+    _set(admin_engine, "condition", theirs, "meta_security", ["HIV"])
+    _set(admin_engine, "medication_request", med, "meta_security", ["SOC"])
+    _set(admin_engine, "diagnostic_report", report, "meta_security", ["CEL"])   # the report's
+    _set(admin_engine, "encounter", enc, "meta_security", ["R"])
+    for f in every.values():                                # not on the care team
+        page = await _search(database, clinic, f)
+        assert (page.count, page.patient_ids) == (0, ()), f
+
+    care_team(admin_engine, clinic, pid)                     # on Ann's, not Ben's
+    for kind, f in every.items():
+        page = await _search(database, clinic, f)
+        assert (page.count, page.patient_ids) == (1, (pid,)), f
+        assert page.items[0].matches[0].resource_ids == (records[kind],)
+    for label in ("PSY", "SUD", "ETH"):                      # never, care team included
+        _set(admin_engine, "condition", problem, "meta_security", [label])
+        _set(admin_engine, "medication_request", med, "meta_security", [label])
+        _set(admin_engine, "diagnostic_report", report, "meta_security", [label])
+        _set(admin_engine, "encounter", enc, "meta_security", [label])
+        for f in every.values():
+            assert await _ids(database, clinic, f) == set(), (label, f)
+
+
+async def test_latest_only_reads_the_latest_result_the_user_may_see(
+        database: Database, clinic: dict[str, Any], admin_engine: Engine) -> None:
+    pid, enc = await _patient(database, clinic)
+    older = await _lab(database, clinic, admin_engine, pid, enc, NOW - dt.timedelta(days=30),
+                       "9.5")
+    newer = await _lab(database, clinic, admin_engine, pid, enc, NOW - dt.timedelta(days=1),
+                       "6.5")
+    _set(admin_engine, "observation", newer, "meta_security", ["HIV"])
+    high = F(labs=(Lab("4548-4", comparator="gt", value=Decimal(9), unit="%",
+                       latest_only=True),))
+    page = await _search(database, clinic, high)
+    assert (page.patient_ids, page.items[0].matches[0].resource_ids) == ((pid,), (older,))
+    care_team(admin_engine, clinic, pid)
+    assert await _ids(database, clinic, high) == set()      # the newer one, 6.5, decides
+
+
 async def test_only_active_problems_and_diagnoses_of_finished_visits_match(
         database: Database, clinic: dict[str, Any]) -> None:
     active, _ = await _patient(database, clinic, "Abbott", "Ann")
@@ -701,14 +767,17 @@ async def test_only_patients_at_the_users_facilities(database: Database, clinic:
                       user=_user(clinic, both)) == {here, there}
     assert await _ids(database, clinic, F(conditions=(C("E11"),)),
                       user=_user(clinic, frozenset())) == set()
-    # A patient in scope through one visit: a reason given at another facility doesn't count.
+    # A patient in scope through one visit: a reason given at another facility counts too,
+    # since a chart the user may open is read whole (D138 (2)).
     async with session(database, clinic) as s:
         await STORE.create_encounter(s, fs.EncounterIn(
             patient_id=there, facility_id=clinic["facility"], started_at=NOW,
             reasons=(fs.Coded(text="Annual physical"),)))
         await s.commit()
     page = await _search(database, clinic, F(visit_reasons=("back pain",)))
-    assert page.patient_ids == (here,)
+    assert set(page.patient_ids) == {here, there}
+    assert dict((h.patient_id, h.matches[0].resource_ids) for h in page.items)[there] == (
+        there_visit,)
     page = await _search(database, clinic, F(visit_reasons=("back pain",)),
                          user=_user(clinic, both))
     assert dict((h.patient_id, h.matches[0].resource_ids) for h in page.items)[there] == (

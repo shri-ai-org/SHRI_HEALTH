@@ -83,7 +83,7 @@ export function Worklist<T>({
   noun?: string
   /** A calm row's accessible name, where its visible text is not enough. */
   rowLabel?: (row: T) => string
-  /** A calm row's own action (OPD's "Call"), drawn beside the row button rather than inside it. */
+  /** A calm row's own action (OPD's "See patient"), drawn beside the row button rather than inside it. */
   rowAction?: (row: T) => ReactNode
 }) {
   const [selected, setSelected] = useState<string | null>(null)

@@ -169,7 +169,7 @@ async def _sign_as_imported(db: AsyncSession, prescription_id: uuid.UUID, versio
     (``history._sign_as_imported``): the store's sign_prescription always signs at the
     database's now(). The same checks hold (a sig, a quantity, a pharmacy, a current safety
     check with no unmitigated high alert, enforced again by the database); the Provenance
-    carries the content's digest and says "synthetic demo import"; the NewRx went to the
+    carries the content's digest and says "imported from earlier records"; the NewRx went to the
     pharmacy and was accepted a minute later."""
     mr = await fs._prescription(db, prescription_id, version)
     signer = await fs._practitioner(db)

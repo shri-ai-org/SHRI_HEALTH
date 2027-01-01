@@ -33,15 +33,18 @@ from uuid import UUID
 
 JOBS_DIR_ENV = "SHRI_IMAGING_AI_JOBS_DIR"
 
-Kind = Literal["bleed", "perfusion"]
-#: The model asked for, per kind (the contract's ImagingAnalysisKind).
-MODEL_FOR: dict[Kind, str] = {"bleed": "cerebral_bleed", "perfusion": "perfusion"}
+#: What the container can be asked to run now.
+LiveKind = Literal["bleed", "perfusion"]
+#: Every kind a result can have. ``lung`` is only ever computed ahead of time (D144).
+Kind = Literal["bleed", "perfusion", "lung"]
+#: The model asked for, per kind the container runs (the contract's ImagingAnalysisKind).
+MODEL_FOR: dict[LiveKind, str] = {"bleed": "cerebral_bleed", "perfusion": "perfusion"}
 #: How the screens name each model (``model.name``). Perfusion is our own code
 #: (ai/perfusion/shri_perfusion; D75, D133).
 MODEL_NAMES = {"cerebral_bleed": "TotalSegmentator cerebral_bleed", "blast_ct": "BLAST-CT",
                "perfusion": "Shri AI perfusion (oSVD)"}
 #: The volumes a finished job must report, and the contract's name for each.
-VOLUMES: dict[Kind, dict[str, str]] = {
+VOLUMES: dict[LiveKind, dict[str, str]] = {
     "bleed": {"volumeMl": "bleed_volume_ml"},
     "perfusion": {"coreVolumeMl": "core_volume_ml", "atRiskVolumeMl": "at_risk_volume_ml"}}
 MAX_VOLUME_ML = 5000.0
@@ -70,6 +73,15 @@ class BadResult(Exception):
 
 
 @dataclass(frozen=True)
+class Nodule:
+    """One nodule the model outlined on a chest CT (D144): its place, 1 the largest, and its size.
+    Never whether it is cancer."""
+    number: int
+    diameter_mm: float
+    volume_ml: float
+
+
+@dataclass(frozen=True)
 class JobResult:
     """A finished job as the AI service stores it."""
     succeeded: bool
@@ -80,6 +92,9 @@ class JobResult:
     runtime_seconds: int | None
     volumes: dict[str, float]
     overlay_series_uid: str | None
+    #: ``lung`` only: every nodule outlined, and the largest 20 of them. None for the others.
+    nodule_count: int | None = None
+    nodules: tuple[Nodule, ...] | None = None
 
 
 def configured_jobs() -> ImagingJobs | None:
@@ -106,7 +121,7 @@ class ImagingJobs:
             os.close(handle)
 
     # ------------------------------------------------------------------------------- writing
-    def require(self, kind: Kind) -> None:
+    def require(self, kind: LiveKind) -> None:
         """Refuses when the runner isn't there or lacks the kind's model."""
         try:
             with self._folder("in"):
@@ -126,7 +141,7 @@ class ImagingJobs:
         return {m for m in models if isinstance(m, str)} if isinstance(models, list) else set()
 
     @contextmanager
-    def job(self, job_id: UUID, kind: Kind, *, scan_interval_seconds: float | None = None,
+    def job(self, job_id: UUID, kind: LiveKind, *, scan_interval_seconds: float | None = None,
             crop: bool = True) -> Iterator[Callable[[bytes], None]]:
         """A new job: the caller adds the series' DICOM files one at a time, so a large series is
         never held in memory, and the runner sees the job only when the block ends. One that
@@ -176,7 +191,7 @@ class ImagingJobs:
                 continue
         return "missing"
 
-    def result(self, job_id: UUID, kind: Kind) -> JobResult:
+    def result(self, job_id: UUID, kind: LiveKind) -> JobResult:
         """The finished job's result. A failure stays a failure, and so does a result that
         breaks the interface: neither is ever shown as "no bleed"."""
         try:

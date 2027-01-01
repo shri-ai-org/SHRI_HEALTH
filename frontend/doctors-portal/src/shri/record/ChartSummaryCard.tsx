@@ -2,7 +2,7 @@
  * SHRI_HEALTH: the record's AI card with the API — AI-02's chart summary (D70), asked for on demand.
  * Every statement carries its confidence and links to the record it comes from; a statement with no
  * source, or with conflicting ones, says so; what the chart doesn't hold is listed as missing. The
- * summary is AI-generated and labelled so; it never changes the chart. With the AI off, unavailable
+ * summary is marked with the research-use notice; it never changes the chart. With the AI off, unavailable
  * or over budget the card leaves the page (aiStatus), and the rest of the record works as before.
  */
 
@@ -17,6 +17,7 @@ import { aiDownReason, useAiFeatureUp, useAiStatus } from '../../../shri-health/
 import { hasPermission } from '../../../shri-health/opd'
 import { cn } from '../lib/cn'
 import { useAiActive } from '../state/ai'
+import { AiNotice } from '../ui/AiNotice'
 import { Card, ConfidenceMark, Diamond, Pill, PillTag } from '../ui/primitives'
 
 import { TextLink } from './bits'
@@ -57,6 +58,8 @@ export function ChartSummaryCard({ patientId, className }: { patientId: string; 
 
   return (
     <Card
+      // Nothing to read yet: the Overview gives it one short row of its own instead of half an empty one.
+      data-short={phase.kind === 'done' ? undefined : ''}
       titleSize="sm"
       title={
         <span className="inline-flex items-center gap-[8px]">
@@ -67,8 +70,8 @@ export function ChartSummaryCard({ patientId, className }: { patientId: string; 
       className={cn('shadow-[inset_0_0_0_1.5px_var(--flags-ring)]', className)}
     >
       {phase.kind === 'idle' && (
-        <div className="flex flex-col items-start gap-[10px]">
-          <p className="text-[13px] text-sh-text-2">A summary of this chart, each line linked to the record it comes from. AI-generated; it never changes the chart.</p>
+        <div className="flex flex-wrap items-center justify-between gap-[10px]">
+          <p className="min-w-0 flex-1 basis-[280px] text-[13px] text-sh-text-2">A summary of this chart, each line linked to the record it comes from.</p>
           <Pill variant="accent" size="md" icon={Sparkles} onClick={run}>
             Summarize the chart
           </Pill>
@@ -90,10 +93,8 @@ export function ChartSummaryCard({ patientId, className }: { patientId: string; 
         </div>
       )}
       {phase.kind === 'done' && (
-        <div className="sh-scrollbar -mx-[6px] flex min-h-0 flex-col gap-[12px] overflow-y-auto px-[6px] pb-[6px]">
-          <PillTag tone="neu" size="xs" icon={Sparkles} className="self-start font-medium">
-            AI-generated
-          </PillTag>
+        <div className="flex flex-col gap-[12px]">
+          <AiNotice />
           {phase.summary.sections.map((section) => (
             <section key={section.topic} aria-label={TOPIC[section.topic]}>
               <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sh-text-3">{TOPIC[section.topic]}</h3>

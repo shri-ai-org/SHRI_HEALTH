@@ -156,7 +156,7 @@ describe('RoomingPage', () => {
     })
     renderRoutes(`/visits/${encounterId}/rooming`)
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Room' }), 'Exam 2')
-    await user.click(screen.getByRole('button', { name: 'Mark as roomed' }))
+    await user.click(screen.getByRole('button', { name: 'Complete rooming' }))
     expect(await screen.findByText('Current room: Exam 2')).toBeInTheDocument()
     expect(server.bodies(STATUS)[0]?.body).toEqual({ status: 'roomed', roomLocationId: room2.id })
     expect(screen.getByRole('button', { name: 'Move to this room' })).toBeInTheDocument()

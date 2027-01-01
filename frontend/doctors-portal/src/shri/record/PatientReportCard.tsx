@@ -24,7 +24,7 @@ import { nextOf, openVisitOf, pastNotesFor as notesOnServer } from '../../../shr
 import { PillTag, StatusPill } from '../ui/primitives'
 import { SectionCard } from './recordUi'
 
-const VISIT_WORD = { IP: 'Inpatient', OP: 'Clinic', ED: 'ED', TELE: 'Teleconsult' } as const
+const VISIT_WORD = { IP: 'Inpatient', OP: 'Clinic', ED: 'ED', TELE: 'Video visit' } as const
 
 /** The status's icon, so the word never rides on colour alone. */
 const STATUS_ICON: Record<ConditionStatus, LucideIcon> = {
@@ -35,7 +35,7 @@ const STATUS_ICON: Record<ConditionStatus, LucideIcon> = {
   Recovered: Check,
 }
 
-const OPEN_WORD = { arrived: 'Checked in', triaged: 'Roomed', 'in-progress': 'In consultation' } as const
+const OPEN_WORD = { arrived: 'Checked in', triaged: 'Ready', 'in-progress': 'In consultation' } as const
 
 const REAL_API = typeof __SHRI_REAL_API__ !== 'undefined' && __SHRI_REAL_API__
 

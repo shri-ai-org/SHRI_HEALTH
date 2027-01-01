@@ -379,14 +379,14 @@ CREATE TABLE admin.binary_object (
 	CONSTRAINT ck_binary_object_sha256_format CHECK (sha256 ~ '^[0-9a-f]{64}$'), 
 	CONSTRAINT ck_binary_object_size CHECK (size_bytes >= 0), 
 	CONSTRAINT ck_binary_object_scanned_at CHECK ((scan_status = 'pending') = (scanned_at IS NULL)), 
-	CONSTRAINT ck_binary_object_generated_clean CHECK (purpose NOT IN ('receipt', 'after-visit-summary', 'imaging', 'export') OR state = 'clean'), 
+	CONSTRAINT ck_binary_object_generated_clean CHECK (purpose NOT IN ('receipt', 'after-visit-summary', 'imaging', 'export', 'cover-sheet') OR state = 'clean'), 
 	CONSTRAINT ck_binary_object_key_when_clean CHECK (state = 'clean' OR wrapped_data_key IS NULL), 
-	CONSTRAINT ck_binary_object_clean_when_scanned CHECK (state <> 'clean' OR scan_status = 'clean' OR purpose IN ('receipt', 'after-visit-summary', 'imaging', 'export')), 
+	CONSTRAINT ck_binary_object_clean_when_scanned CHECK (state <> 'clean' OR scan_status = 'clean' OR purpose IN ('receipt', 'after-visit-summary', 'imaging', 'export', 'cover-sheet')), 
 	CONSTRAINT fk_binary_object_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_binary_object_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_binary_object_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT ck_binary_object_scan_status_codes CHECK (scan_status IN ('pending', 'clean', 'infected', 'error')), 
-	CONSTRAINT ck_binary_object_purpose_codes CHECK (purpose IN ('insurance-card', 'identity', 'receipt', 'encounter-audio', 'after-visit-summary', 'document', 'fax', 'ccda', 'export', 'onboarding-import', 'imaging', 'dicom-import')), 
+	CONSTRAINT ck_binary_object_purpose_codes CHECK (purpose IN ('insurance-card', 'identity', 'receipt', 'encounter-audio', 'after-visit-summary', 'document', 'fax', 'ccda', 'export', 'onboarding-import', 'imaging', 'dicom-import', 'cover-sheet')), 
 	CONSTRAINT ck_binary_object_state_codes CHECK (state IN ('pending-upload', 'quarantined', 'clean', 'rejected')), 
 	CONSTRAINT uq_binary_object_tenant_id_id UNIQUE (tenant_id, id)
 );
@@ -4379,6 +4379,63 @@ CREATE INDEX ix_immunization_patient_time ON clinical.immunization (patient_id, 
 
 CREATE INDEX ix_immunization_tenant_id ON clinical.immunization (tenant_id);
 
+CREATE TABLE clinical.care_plan (
+	status VARCHAR(40) DEFAULT 'draft' NOT NULL, 
+	intent VARCHAR(40) DEFAULT 'plan' NOT NULL, 
+	title VARCHAR(200) NOT NULL, 
+	description VARCHAR(2000), 
+	subject_patient_id UUID NOT NULL, 
+	encounter_id UUID, 
+	period_start DATE, 
+	period_end DATE, 
+	created TIMESTAMP WITH TIME ZONE, 
+	author_practitioner_id UUID, 
+	ext_status_reason VARCHAR(500), 
+	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
+	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	meta_txid BIGINT, 
+	meta_security VARCHAR(10)[] DEFAULT '{}' NOT NULL, 
+	extension JSONB DEFAULT '[]' NOT NULL, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	source_system VARCHAR(100), 
+	source_record_id VARCHAR(200), 
+	verified_at TIMESTAMP WITH TIME ZONE, 
+	entry_source VARCHAR(40) DEFAULT 'clinician' NOT NULL, 
+	verified_by_user_id UUID, 
+	ai_suggestion_id UUID, 
+	CONSTRAINT pk_care_plan PRIMARY KEY (id), 
+	CONSTRAINT ck_care_plan_intent_plan CHECK (intent = 'plan'), 
+	CONSTRAINT ck_care_plan_status_known CHECK (status <> 'unknown'), 
+	CONSTRAINT ck_care_plan_has_start CHECK (period_start IS NOT NULL), 
+	CONSTRAINT ck_care_plan_reason_for_hold_or_stop CHECK (status NOT IN ('on-hold', 'revoked', 'entered-in-error') OR ext_status_reason IS NOT NULL), 
+	CONSTRAINT ck_care_plan_status_reason_not_blank CHECK (ext_status_reason IS NULL OR btrim(ext_status_reason) <> ''), 
+	CONSTRAINT ck_care_plan_title_not_blank CHECK (btrim(title) <> ''), 
+	CONSTRAINT ck_care_plan_meta_security_codes CHECK (meta_security <@ ARRAY['L', 'M', 'N', 'R', 'V', 'PSY', 'SUD', 'ETH', 'HIV', 'SEX', 'SOC', 'CEL']::varchar[]), 
+	CONSTRAINT ck_care_plan_extension_is_array CHECK (jsonb_typeof(extension) = 'array'), 
+	CONSTRAINT fk_care_plan_subject_patient_id_patient FOREIGN KEY(subject_patient_id) REFERENCES clinical.patient (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_care_plan_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_care_plan_author_practitioner_id_practitioner FOREIGN KEY(author_practitioner_id) REFERENCES clinical.practitioner (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_care_plan_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_care_plan_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_care_plan_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_care_plan_verified_by_user_id_app_user FOREIGN KEY(verified_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_care_plan_status_codes CHECK (status IN ('draft', 'active', 'on-hold', 'revoked', 'completed', 'entered-in-error', 'unknown')), 
+	CONSTRAINT ck_care_plan_intent_codes CHECK (intent IN ('proposal', 'plan', 'directive', 'order', 'original-order', 'reflex-order', 'filler-order', 'instance-order', 'option')), 
+	CONSTRAINT ck_care_plan_entry_source_codes CHECK (entry_source IN ('clinician', 'imported', 'patient-reported', 'ai-generated', 'device', 'interface')), 
+	CONSTRAINT ck_care_plan_fhir_period_per_1 CHECK (period_end IS NULL OR period_start IS NULL OR period_start <= period_end), 
+	CONSTRAINT uq_care_plan_tenant_id_id UNIQUE (tenant_id, id), 
+	CONSTRAINT ck_care_plan_ai_entry_verified CHECK (entry_source <> 'ai-generated' OR (ai_suggestion_id IS NOT NULL AND verified_by_user_id IS NOT NULL))
+);
+
+CREATE INDEX ix_care_plan_patient_start ON clinical.care_plan (subject_patient_id, period_start);
+
+CREATE INDEX ix_care_plan_tenant_id ON clinical.care_plan (tenant_id);
+
 CREATE TABLE clinical.composition (
 	status VARCHAR(40) DEFAULT 'preliminary' NOT NULL, 
 	type_system VARCHAR(300), 
@@ -5201,6 +5258,51 @@ CREATE INDEX ix_allergy_intolerance_reaction_allergy_intolerance_id ON clinical.
 
 CREATE INDEX ix_allergy_intolerance_reaction_tenant_id ON clinical.allergy_intolerance_reaction (tenant_id);
 
+CREATE TABLE clinical.care_plan_activity (
+	care_plan_id UUID NOT NULL, 
+	sequence SMALLINT NOT NULL, 
+	detail_kind VARCHAR(40) NOT NULL, 
+	detail_status VARCHAR(40) DEFAULT 'not-started' NOT NULL, 
+	detail_product_code_system VARCHAR(300), 
+	detail_product_code_code VARCHAR(64), 
+	detail_product_code_display VARCHAR(500), 
+	detail_product_code_text VARCHAR(1000), 
+	detail_description VARCHAR(500), 
+	detail_scheduled_count INTEGER, 
+	detail_scheduled_period INTEGER, 
+	detail_scheduled_period_unit VARCHAR(40), 
+	medication_request_id UUID, 
+	ext_dose VARCHAR(100), 
+	ext_route VARCHAR(100), 
+	ext_frequency VARCHAR(100), 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	CONSTRAINT pk_care_plan_activity PRIMARY KEY (id), 
+	CONSTRAINT uq_care_plan_activity_sequence UNIQUE (care_plan_id, sequence), 
+	CONSTRAINT ck_care_plan_activity_sequence_range CHECK (sequence >= 0 AND sequence < 50), 
+	CONSTRAINT ck_care_plan_activity_fields_of_kind CHECK (CASE detail_kind WHEN 'MedicationRequest' THEN detail_product_code_code IS NOT NULL AND detail_description IS NULL AND detail_scheduled_count IS NULL AND detail_scheduled_period IS NULL AND detail_scheduled_period_unit IS NULL ELSE detail_description IS NOT NULL AND detail_product_code_code IS NULL AND detail_product_code_text IS NULL AND ext_dose IS NULL AND ext_route IS NULL AND ext_frequency IS NULL AND medication_request_id IS NULL END), 
+	CONSTRAINT ck_care_plan_activity_session_count_range CHECK (detail_scheduled_count IS NULL OR detail_scheduled_count BETWEEN 1 AND 365), 
+	CONSTRAINT ck_care_plan_activity_repeat_value_and_unit CHECK ((detail_scheduled_period IS NULL) = (detail_scheduled_period_unit IS NULL)), 
+	CONSTRAINT ck_care_plan_activity_repeat_range CHECK (detail_scheduled_period IS NULL OR detail_scheduled_period BETWEEN 1 AND 52), 
+	CONSTRAINT fk_care_plan_activity_care_plan_id_care_plan FOREIGN KEY(care_plan_id) REFERENCES clinical.care_plan (id) ON DELETE CASCADE, 
+	CONSTRAINT fk_care_plan_activity_detail_product_code_system_code_system FOREIGN KEY(detail_product_code_system) REFERENCES admin.code_system (uri) ON UPDATE CASCADE, 
+	CONSTRAINT fk_care_plan_activity_medication_request_id_medication_request FOREIGN KEY(medication_request_id) REFERENCES clinical.medication_request (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_care_plan_activity_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT ck_care_plan_activity_detail_kind_codes CHECK (detail_kind IN ('MedicationRequest', 'ServiceRequest')), 
+	CONSTRAINT ck_care_plan_activity_detail_status_codes CHECK (detail_status IN ('not-started', 'scheduled', 'in-progress', 'on-hold', 'completed', 'cancelled', 'stopped', 'unknown', 'entered-in-error')), 
+	CONSTRAINT ck_care_plan_activity_detail_scheduled_period_unit_codes CHECK (detail_scheduled_period_unit IN ('d', 'wk')), 
+	CONSTRAINT ck_care_plan_activity_fhir_detail_product_codeable_con_7f63cac7 CHECK ((detail_product_code_code IS NULL) = (detail_product_code_system IS NULL)), 
+	CONSTRAINT ck_care_plan_activity_fhir_detail_product_codeable_con_bb36eaaa CHECK (detail_product_code_display IS NULL OR detail_product_code_code IS NOT NULL)
+);
+
+CREATE INDEX ix_care_plan_activity_care_plan_id ON clinical.care_plan_activity (care_plan_id);
+
+CREATE INDEX ix_care_plan_activity_medication_request_id ON clinical.care_plan_activity (medication_request_id);
+
+CREATE INDEX ix_care_plan_activity_tenant_id ON clinical.care_plan_activity (tenant_id);
+
 CREATE TABLE clinical.document_reference (
 	status VARCHAR(40) DEFAULT 'current' NOT NULL, 
 	doc_status VARCHAR(40), 
@@ -5223,6 +5325,7 @@ CREATE TABLE clinical.document_reference (
 	ext_origin VARCHAR(40) NOT NULL, 
 	ext_indexing_status VARCHAR(40) DEFAULT 'not-required' NOT NULL, 
 	ext_composition_id UUID, 
+	ext_service_request_id UUID, 
 	meta_version_id INTEGER DEFAULT 1 NOT NULL, 
 	meta_last_updated TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	meta_txid BIGINT, 
@@ -5762,6 +5865,9 @@ CREATE TABLE admin.imaging_analysis (
 	bleed_volume_ml NUMERIC(7, 2), 
 	core_volume_ml NUMERIC(7, 2), 
 	at_risk_volume_ml NUMERIC(7, 2), 
+	lesion_volume_ml NUMERIC(7, 2), 
+	nodule_count INTEGER, 
+	nodules JSONB, 
 	overlay_series_uid VARCHAR(64), 
 	failure_reason VARCHAR(200), 
 	acknowledged_at TIMESTAMP WITH TIME ZONE, 
@@ -5776,8 +5882,12 @@ CREATE TABLE admin.imaging_analysis (
 	CONSTRAINT ck_imaging_analysis_succeeded_has_model CHECK ((status = 'succeeded') = (model_name IS NOT NULL AND model_version IS NOT NULL AND model_license IS NOT NULL)), 
 	CONSTRAINT ck_imaging_analysis_completed_when_final CHECK ((status IN ('succeeded', 'failed')) = (completed_at IS NOT NULL)), 
 	CONSTRAINT ck_imaging_analysis_failed_has_reason CHECK ((status = 'failed') = (failure_reason IS NOT NULL)), 
-	CONSTRAINT ck_imaging_analysis_findings_by_kind CHECK (CASE WHEN status <> 'succeeded' THEN num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, overlay_series_uid) = 0 WHEN kind = 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND bleed_volume_ml IS NULL END), 
+	CONSTRAINT ck_imaging_analysis_findings_by_kind CHECK (CASE WHEN status <> 'succeeded' THEN num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, lesion_volume_ml, nodule_count, nodules, overlay_series_uid) = 0 ELSE CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml, lesion_volume_ml, nodule_count, nodules) = 0 WHEN 'perfusion' THEN core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND num_nonnulls(bleed_volume_ml, lesion_volume_ml, nodule_count, nodules) = 0 WHEN 'ischemic' THEN lesion_volume_ml IS NOT NULL AND num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, nodule_count, nodules) = 0 WHEN 'lung' THEN nodule_count IS NOT NULL AND nodules IS NOT NULL AND num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, lesion_volume_ml) = 0 ELSE false END END), 
 	CONSTRAINT ck_imaging_analysis_volumes CHECK (bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 AND at_risk_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_lesion_volume CHECK (lesion_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_nodule_count CHECK (nodule_count BETWEEN 0 AND 200), 
+	CONSTRAINT ck_imaging_analysis_nodules_valid CHECK (nodules IS NULL OR public.shri_lung_nodules_valid(nodules, nodule_count)), 
+	CONSTRAINT ck_imaging_analysis_lung_precomputed CHECK (kind <> 'lung' OR precomputed), 
 	CONSTRAINT ck_imaging_analysis_runtime CHECK (runtime_seconds BETWEEN 0 AND 86400), 
 	CONSTRAINT ck_imaging_analysis_acknowledged_with_who CHECK ((acknowledged_at IS NULL) = (acknowledged_by_user_id IS NULL)), 
 	CONSTRAINT ck_imaging_analysis_acknowledged_result_only CHECK (acknowledged_at IS NULL OR status = 'succeeded'), 
@@ -5789,7 +5899,7 @@ CREATE TABLE admin.imaging_analysis (
 	CONSTRAINT fk_imaging_analysis_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_imaging_analysis_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_imaging_analysis_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_imaging_analysis_kind_codes CHECK (kind IN ('bleed', 'perfusion')), 
+	CONSTRAINT ck_imaging_analysis_kind_codes CHECK (kind IN ('bleed', 'perfusion', 'ischemic', 'lung')), 
 	CONSTRAINT ck_imaging_analysis_status_codes CHECK (status IN ('queued', 'running', 'succeeded', 'failed'))
 );
 
@@ -5808,6 +5918,9 @@ CREATE TABLE admin.imaging_analysis_precomputed (
 	bleed_volume_ml NUMERIC(7, 2), 
 	core_volume_ml NUMERIC(7, 2), 
 	at_risk_volume_ml NUMERIC(7, 2), 
+	lesion_volume_ml NUMERIC(7, 2), 
+	nodule_count INTEGER, 
+	nodules JSONB, 
 	overlay_series_uid VARCHAR(64), 
 	id UUID NOT NULL, 
 	tenant_id UUID NOT NULL, 
@@ -5817,15 +5930,18 @@ CREATE TABLE admin.imaging_analysis_precomputed (
 	updated_by_user_id UUID, 
 	CONSTRAINT pk_imaging_analysis_precomputed PRIMARY KEY (id), 
 	CONSTRAINT uq_imaging_analysis_precomputed_tenant_id_imaging_study_id_kind UNIQUE (tenant_id, imaging_study_id, kind), 
-	CONSTRAINT ck_imaging_analysis_precomputed_findings_by_kind CHECK (CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml) = 0 ELSE core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND bleed_volume_ml IS NULL END), 
+	CONSTRAINT ck_imaging_analysis_precomputed_findings_by_kind CHECK (CASE kind WHEN 'bleed' THEN bleed_volume_ml IS NOT NULL AND num_nonnulls(core_volume_ml, at_risk_volume_ml, lesion_volume_ml, nodule_count, nodules) = 0 WHEN 'perfusion' THEN core_volume_ml IS NOT NULL AND at_risk_volume_ml IS NOT NULL AND num_nonnulls(bleed_volume_ml, lesion_volume_ml, nodule_count, nodules) = 0 WHEN 'ischemic' THEN lesion_volume_ml IS NOT NULL AND num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, nodule_count, nodules) = 0 WHEN 'lung' THEN nodule_count IS NOT NULL AND nodules IS NOT NULL AND num_nonnulls(bleed_volume_ml, core_volume_ml, at_risk_volume_ml, lesion_volume_ml) = 0 ELSE false END), 
 	CONSTRAINT ck_imaging_analysis_precomputed_volumes CHECK (bleed_volume_ml BETWEEN 0 AND 5000 AND core_volume_ml BETWEEN 0 AND 5000 AND at_risk_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_precomputed_lesion_volume CHECK (lesion_volume_ml BETWEEN 0 AND 5000), 
+	CONSTRAINT ck_imaging_analysis_precomputed_nodule_count CHECK (nodule_count BETWEEN 0 AND 200), 
+	CONSTRAINT ck_imaging_analysis_precomputed_nodules_valid CHECK (nodules IS NULL OR public.shri_lung_nodules_valid(nodules, nodule_count)), 
 	CONSTRAINT ck_imaging_analysis_precomputed_runtime CHECK (runtime_seconds BETWEEN 0 AND 86400), 
 	CONSTRAINT fk_imaging_analysis_precomputed_imaging_study_id_imaging_study FOREIGN KEY(imaging_study_id) REFERENCES clinical.imaging_study (id), 
 	CONSTRAINT fk_imaging_analysis_precomputed_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
 	CONSTRAINT fk_imaging_analysis_precomputed_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
 	CONSTRAINT fk_imaging_analysis_precomputed_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
 	CONSTRAINT fk_imaging_analysis_precomputed_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
-	CONSTRAINT ck_imaging_analysis_precomputed_kind_codes CHECK (kind IN ('bleed', 'perfusion'))
+	CONSTRAINT ck_imaging_analysis_precomputed_kind_codes CHECK (kind IN ('bleed', 'perfusion', 'ischemic', 'lung'))
 );
 
 CREATE INDEX ix_imaging_analysis_precomputed_tenant_id ON admin.imaging_analysis_precomputed (tenant_id);
@@ -6884,6 +7000,46 @@ CREATE TABLE admin.transcript (
 );
 
 CREATE INDEX ix_transcript_tenant_id ON admin.transcript (tenant_id);
+
+CREATE TABLE admin.cover_sheet (
+	patient_id UUID NOT NULL, 
+	encounter_id UUID, 
+	service_request_id UUID, 
+	category VARCHAR(40), 
+	code VARCHAR(8) NOT NULL, 
+	binary_object_id UUID NOT NULL, 
+	expires_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	used_at TIMESTAMP WITH TIME ZONE, 
+	document_reference_id UUID, 
+	id UUID NOT NULL, 
+	tenant_id UUID NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	created_by_user_id UUID, 
+	updated_by_user_id UUID, 
+	version INTEGER DEFAULT 1 NOT NULL, 
+	CONSTRAINT pk_cover_sheet PRIMARY KEY (id), 
+	CONSTRAINT uq_cover_sheet_tenant_id_code UNIQUE (tenant_id, code), 
+	CONSTRAINT uq_cover_sheet_document_reference_id UNIQUE (document_reference_id), 
+	CONSTRAINT ck_cover_sheet_code_format CHECK (code ~ '^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{8}$'), 
+	CONSTRAINT ck_cover_sheet_not_generated_category CHECK (category IS DISTINCT FROM 'after-visit-summary'), 
+	CONSTRAINT ck_cover_sheet_expires_after_made CHECK (expires_at > created_at), 
+	CONSTRAINT ck_cover_sheet_used_with_document CHECK ((used_at IS NULL) = (document_reference_id IS NULL)), 
+	CONSTRAINT ck_cover_sheet_used_before_expiry CHECK (used_at IS NULL OR used_at <= expires_at), 
+	CONSTRAINT fk_cover_sheet_patient_id_patient FOREIGN KEY(patient_id) REFERENCES clinical.patient (id), 
+	CONSTRAINT fk_cover_sheet_encounter_id_encounter FOREIGN KEY(encounter_id) REFERENCES clinical.encounter (id), 
+	CONSTRAINT fk_cover_sheet_service_request_id_service_request FOREIGN KEY(service_request_id) REFERENCES clinical.service_request (id), 
+	CONSTRAINT fk_cover_sheet_binary_object_id_binary_object FOREIGN KEY(binary_object_id) REFERENCES admin.binary_object (id), 
+	CONSTRAINT fk_cover_sheet_document_reference_id_document_reference FOREIGN KEY(document_reference_id) REFERENCES clinical.document_reference (id), 
+	CONSTRAINT fk_cover_sheet_tenant_id_tenant FOREIGN KEY(tenant_id) REFERENCES admin.tenant (id) ON DELETE RESTRICT, 
+	CONSTRAINT fk_cover_sheet_created_by_user_id_app_user FOREIGN KEY(created_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT fk_cover_sheet_updated_by_user_id_app_user FOREIGN KEY(updated_by_user_id) REFERENCES admin.app_user (id) ON DELETE SET NULL, 
+	CONSTRAINT ck_cover_sheet_category_codes CHECK (category IN ('consent', 'outside-record', 'lab-report', 'imaging-report', 'referral', 'identity', 'insurance', 'correspondence', 'clinical-photo', 'after-visit-summary', 'other'))
+);
+
+CREATE INDEX ix_cover_sheet_patient_id ON admin.cover_sheet (patient_id);
+
+CREATE INDEX ix_cover_sheet_tenant_id ON admin.cover_sheet (tenant_id);
 
 CREATE TABLE admin.service_request_aoe_answer (
 	service_request_id UUID NOT NULL, 
@@ -8678,6 +8834,22 @@ ALTER TABLE admin.cosign_rule ADD CONSTRAINT fk_cosign_rule_supervisee_practitio
 
 ALTER TABLE admin.cosign_rule ADD CONSTRAINT fk_cosign_rule_supervising_practitioner_id_tenant FOREIGN KEY(tenant_id, supervising_practitioner_id) REFERENCES clinical.practitioner (tenant_id, id);
 
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_binary_object_id_tenant FOREIGN KEY(tenant_id, binary_object_id) REFERENCES admin.binary_object (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_document_reference_id_same_patient FOREIGN KEY(patient_id, document_reference_id) REFERENCES clinical.document_reference (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_document_reference_id_tenant FOREIGN KEY(tenant_id, document_reference_id) REFERENCES clinical.document_reference (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_encounter_id_same_patient FOREIGN KEY(patient_id, encounter_id) REFERENCES clinical.encounter (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_encounter_id_tenant FOREIGN KEY(tenant_id, encounter_id) REFERENCES clinical.encounter (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_patient_id_tenant FOREIGN KEY(tenant_id, patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_service_request_id_same_patient FOREIGN KEY(patient_id, service_request_id) REFERENCES clinical.service_request (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE admin.cover_sheet ADD CONSTRAINT fk_cover_sheet_service_request_id_tenant FOREIGN KEY(tenant_id, service_request_id) REFERENCES clinical.service_request (tenant_id, id);
+
 ALTER TABLE admin.duplicate_candidate ADD CONSTRAINT fk_duplicate_candidate_patient_a_id_tenant FOREIGN KEY(tenant_id, patient_a_id) REFERENCES clinical.patient (tenant_id, id);
 
 ALTER TABLE admin.duplicate_candidate ADD CONSTRAINT fk_duplicate_candidate_patient_b_id_tenant FOREIGN KEY(tenant_id, patient_b_id) REFERENCES clinical.patient (tenant_id, id);
@@ -9158,6 +9330,24 @@ ALTER TABLE clinical.appointment_reason ADD CONSTRAINT fk_appointment_reason_obs
 
 ALTER TABLE clinical.appointment_reason ADD CONSTRAINT fk_appointment_reason_procedure_id_tenant FOREIGN KEY(tenant_id, procedure_id) REFERENCES clinical.procedure (tenant_id, id);
 
+ALTER TABLE clinical.care_plan ADD CONSTRAINT fk_care_plan_ai_suggestion_id_ai_suggestion FOREIGN KEY(ai_suggestion_id) REFERENCES admin.ai_suggestion (id) ON DELETE RESTRICT;
+
+ALTER TABLE clinical.care_plan ADD CONSTRAINT fk_care_plan_ai_suggestion_id_same_patient FOREIGN KEY(subject_patient_id, ai_suggestion_id) REFERENCES admin.ai_suggestion (patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE clinical.care_plan ADD CONSTRAINT fk_care_plan_ai_suggestion_id_tenant FOREIGN KEY(tenant_id, ai_suggestion_id) REFERENCES admin.ai_suggestion (tenant_id, id);
+
+ALTER TABLE clinical.care_plan ADD CONSTRAINT fk_care_plan_author_practitioner_id_tenant FOREIGN KEY(tenant_id, author_practitioner_id) REFERENCES clinical.practitioner (tenant_id, id);
+
+ALTER TABLE clinical.care_plan ADD CONSTRAINT fk_care_plan_encounter_id_same_patient FOREIGN KEY(subject_patient_id, encounter_id) REFERENCES clinical.encounter (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE clinical.care_plan ADD CONSTRAINT fk_care_plan_encounter_id_tenant FOREIGN KEY(tenant_id, encounter_id) REFERENCES clinical.encounter (tenant_id, id);
+
+ALTER TABLE clinical.care_plan ADD CONSTRAINT fk_care_plan_subject_patient_id_tenant FOREIGN KEY(tenant_id, subject_patient_id) REFERENCES clinical.patient (tenant_id, id);
+
+ALTER TABLE clinical.care_plan_activity ADD CONSTRAINT fk_care_plan_activity_care_plan_id_tenant FOREIGN KEY(tenant_id, care_plan_id) REFERENCES clinical.care_plan (tenant_id, id);
+
+ALTER TABLE clinical.care_plan_activity ADD CONSTRAINT fk_care_plan_activity_medication_request_id_tenant FOREIGN KEY(tenant_id, medication_request_id) REFERENCES clinical.medication_request (tenant_id, id);
+
 ALTER TABLE clinical.composition ADD CONSTRAINT fk_composition_ai_suggestion_id_ai_suggestion FOREIGN KEY(ai_suggestion_id) REFERENCES admin.ai_suggestion (id) ON DELETE RESTRICT;
 
 ALTER TABLE clinical.composition ADD CONSTRAINT fk_composition_ai_suggestion_id_same_patient FOREIGN KEY(subject_patient_id, ai_suggestion_id) REFERENCES admin.ai_suggestion (patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
@@ -9437,6 +9627,12 @@ ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_cus
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_composition_id_same_patient FOREIGN KEY(subject_patient_id, ext_composition_id) REFERENCES clinical.composition (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_composition_id_tenant FOREIGN KEY(tenant_id, ext_composition_id) REFERENCES clinical.composition (tenant_id, id);
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_service_request_id_same_patient FOREIGN KEY(subject_patient_id, ext_service_request_id) REFERENCES clinical.service_request (subject_patient_id, id) DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_service_request_id_service_request FOREIGN KEY(ext_service_request_id) REFERENCES clinical.service_request (id);
+
+ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_ext_service_request_id_tenant FOREIGN KEY(tenant_id, ext_service_request_id) REFERENCES clinical.service_request (tenant_id, id);
 
 ALTER TABLE clinical.document_reference ADD CONSTRAINT fk_document_reference_subject_patient_id_tenant FOREIGN KEY(tenant_id, subject_patient_id) REFERENCES clinical.patient (tenant_id, id);
 

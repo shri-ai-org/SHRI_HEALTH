@@ -31,6 +31,7 @@ import {
   getPrescription,
   listEncounterPrescriptions,
   listPharmacies,
+  markPrescriptionEnteredInError,
   overrideAlert,
   signAndSendPrescription,
   updatePrescription,
@@ -41,6 +42,8 @@ import { getPatient } from '../../src/api/generated/endpoints/patients/patients'
 import type { AiSuggestionDecision, Encounter, EncounterDiagnosis, Note, NoteList, NoteTemplateList, Operation, Prescription, PrescriptionList, PrescriptionTransmission, SafetyAlert, SafetyCheckResult, VisitSummary } from '../../src/api/generated/model'
 import { problemCopy } from '../../src/design-system/problem/problem'
 
+import { readDirections, routeOf, writeDirections } from './directions'
+import { noDose } from './doseSafety'
 import { rxNormProduct } from './formulary'
 import { maybeEncounter } from './encounter'
 import { read } from './resource'
@@ -135,7 +138,7 @@ function publishAi(encounterId: string, n: Note): string[] {
         patientId: n.patientId,
         sections: Object.fromEntries(pending.map(([k, a]) => [k, a.text])),
         transcript: '',
-        model: 'Claude (AI-01, AI-generated)',
+        model: 'Shri-AI',
         band: BAND[first?.confidence ?? 'medium'] ?? 'MED',
         confidence: 0,
         scored: false,
@@ -193,12 +196,12 @@ interface NoteState {
   loadRxPharmacy: (encounterId: string) => Promise<void>
   /** Sets the pharmacy for the visit and saves it on every draft line (If-Match). */
   chooseRxPharmacy: (encounterId: string, pharmacy: RxPharmacy) => void
-  /** Per prescription: its ETag, and the alerts of its latest safety check. */
-  rxServer: Record<string, { etag?: string; alerts: SafetyAlert[]; checkedAt?: string; queue: Promise<void>; signed?: boolean; transmission?: PrescriptionTransmission }>
+  /** Per prescription: its ETag, the pharmacy saved on it, and the alerts of its latest safety check. */
+  rxServer: Record<string, { etag?: string; pharmacyId?: string; alerts: SafetyAlert[]; checkedAt?: string; queue: Promise<void>; signed?: boolean; transmission?: PrescriptionTransmission }>
   rx: (encounterId: string) => RxRecord
   addRxLine: (encounterId: string, line: Omit<RxLine, 'id'>) => string | null
   editRxLine: (encounterId: string, lineId: string, patch: RxLineEdit) => void
-  // TODO(gap): discarding a draft (markPrescriptionEnteredInError) needs a reason the screen doesn't ask for; removal stays on the screen.
+  /** Marks the draft entered-in-error on the server (D14); a signed line can't be removed. */
   removeRxLine: (encounterId: string, lineId: string) => void
   // TODO(gap): the server offers no alternatives; a substitution stays on the screen.
   substitute: (encounterId: string, lineId: string, drug: string) => void
@@ -236,6 +239,12 @@ function unitOf(doseForm?: string): string {
   return word.endsWith('s') ? word.slice(0, -1) : word
 }
 
+/** The same for a saved draft with no quantity yet, from the drug's RxNorm name; nothing when it gives none. */
+function unitOfDrug(p: Prescription): string | undefined {
+  const name = p.medication.text ?? p.medication.codings?.[0]?.display ?? ''
+  return /\b(tablet|capsule|solution|suspension|syrup|elixir)$/i.test(name.trim()) ? unitOf(name) : undefined
+}
+
 /** A new line's first edit: its dispensing unit, from the dose form. */
 function unitEdit(doseForm?: string): RxLineEdit {
   return { quantityUnit: unitOf(doseForm) }
@@ -243,17 +252,22 @@ function unitEdit(doseForm?: string): RxLineEdit {
 
 /**
  * The line a prescription is on the screen. TODO(gap): the contract keeps the sig as one
- * dosageText; a sig this screen wrote ("dose, route, frequency", `dosageText()` below) reads back
- * into its fields, and any other sig shows as the line's instructions.
+ * dosageText; directions this app wrote (directions.ts, or the older "dose, route, frequency") read
+ * back into their fields, and any other text shows as the line's instructions.
  */
 function toLine(p: Prescription): RxLine {
   const parts = (p.dosageText ?? '').split(', ')
   const own = parts.length >= 3 && parts[0] !== '' && parts[1] !== ''
+  const drug = p.medication.text ?? p.medication.codings?.[0]?.display ?? ''
+  const read = readDirections(p.dosageText, { days: p.daysSupply ?? 0, refills: p.refills ?? 0 })
+  if (read) {
+    return { id: p.id, drug, dose: read.dose, route: read.route, frequency: read.frequency, maxDaily: read.maxDaily, durationDays: read.durationDays, substitutionAllowed: p.substitutionAllowed ?? true, instructions: read.extra }
+  }
   return {
     id: p.id,
-    drug: p.medication.text ?? p.medication.codings?.[0]?.display ?? '',
+    drug,
     dose: own ? parts[0] : '—',
-    route: own ? parts[1].charAt(0).toUpperCase() + parts[1].slice(1) : 'Oral',
+    route: own ? parts[1].charAt(0).toUpperCase() + parts[1].slice(1) : routeOf(drug),
     frequency: own ? parts.slice(2).join(', ') : 'as prescribed',
     durationDays: p.daysSupply ?? 0,
     substitutionAllowed: p.substitutionAllowed ?? true,
@@ -266,8 +280,9 @@ function dosageText(line: RxLine, edit: RxLineEdit = {}): string | undefined {
   const dose = (edit.dose ?? line.dose).trim()
   const [route, ...rest] = (edit.routeFrequency ?? `${line.route} · ${line.frequency}`).split(' · ')
   const frequency = rest.join(' · ').trim()
-  if (dose === '' || dose === '—' || frequency === '' || frequency === 'as prescribed') return undefined
-  return [dose, route.trim().toLowerCase(), frequency].join(', ')
+  // Somebody else's directions (instructions with no dose of ours) are replaced by these, never added to them.
+  const extra = edit.instructions ?? (noDose(line.dose) ? undefined : line.instructions)
+  return writeDirections({ dose, route: route.trim(), frequency, durationDays: edit.durationDays ?? line.durationDays, refills: edit.refills ?? 0, maxDaily: edit.maxDaily ?? line.maxDaily, extra })
 }
 
 const SNOMED = 'http://snomed.info/sct'
@@ -378,8 +393,20 @@ const RX_FIELDS: Record<string, string> = { '/dosageText': 'the directions', '/q
 
 const staleCheck = (error: ApiError) => ((error.problem as { errors?: { code?: string }[] }).errors ?? []).some((f) => f.code === 'safety-check-stale')
 
+/** A line whose latest change is not on the server: signing it would sign the version before that change. */
+class UnsavedLine extends Error {
+  drug: string
+  why: unknown
+  constructor(drug: string, why: unknown) {
+    super('unsaved')
+    this.drug = drug
+    this.why = why
+  }
+}
+
 /** Why a prescription was not signed, in plain words: 409, 412, 428, 403 and a stale safety check each say what to do next. */
 export function signRefusal(error: unknown): string {
+  if (error instanceof UnsavedLine) return `Your last change to ${error.drug} was not saved, so it was not signed. Check the line, then sign again.`
   if (!(error instanceof ApiError)) return 'Check the connection and sign again.'
   if (error.status === 412) return 'It changed since you opened it (another tab or user). The latest version is loaded; check it and sign again.'
   if (error.status === 428) return 'The latest version is loaded; sign again.'
@@ -433,15 +460,21 @@ export const useClinical = create<NoteState>()((set, get) => {
   const saveTimers = new Map<string, number>()
 
   /** Saves a line's stated sig, duration and substitution, then checks it again. */
+  /** Lines whose latest change is not on the server yet, with why the last try failed. Never signed (signRx). */
+  const unsaved = new Map<string, unknown>()
+
   function saveLine(encounterId: string, lineId: string): void {
+    window.clearTimeout(saveTimers.get(lineId))
     saveTimers.delete(lineId)
     const rec = get().rx(encounterId)
     const line = (rec.added ?? []).find((l) => l.id === lineId)
     if (!line || rec.status === 'signed') return
+    unsaved.set(lineId, undefined)
+    const pharmacyId = get().rxPharmacy[encounterId]?.id
     const edit: RxLineEdit = rec.edits?.[lineId] ?? {}
     const value = Number(edit.quantity)
     const unit = edit.quantityUnit?.trim()
-    // TODO(gap): the indication, the PRN maximum and the instructions stay on the screen: the contract has no field for them.
+    // TODO(gap): the indication stays on the screen: the contract has no field for it.
     onLine(lineId, async () => {
       const res = await updatePrescription(
         lineId,
@@ -451,12 +484,19 @@ export const useClinical = create<NoteState>()((set, get) => {
           substitutionAllowed: edit.substitutionAllowed ?? line.substitutionAllowed,
           quantity: value > 0 && unit ? { value, unit } : undefined,
           refills: edit.refills,
+          // A draft made elsewhere (an accepted suggestion) may have no pharmacy yet; signing needs one.
+          ...(pharmacyId ? { pharmacyId } : {}),
         },
         { 'If-Match': get().rxServer[lineId]?.etag ?? '' },
       )
-      set({ rxServer: { ...get().rxServer, [lineId]: { ...get().rxServer[lineId], etag: etagOf(res) ?? undefined } } })
+      set({ rxServer: { ...get().rxServer, [lineId]: { ...get().rxServer[lineId], etag: etagOf(res) ?? undefined, ...(pharmacyId ? { pharmacyId } : {}) } } })
+      // Saved, unless it was changed again since this save was sent.
+      if ((get().prescriptions[encounterId]?.edits?.[lineId] ?? edit) === edit) unsaved.delete(lineId)
       await check(lineId)
-    }).catch((error: unknown) => toastProblem(error, `${line.drug} was not saved`))
+    }).catch((error: unknown) => {
+      if (unsaved.has(lineId)) unsaved.set(lineId, error)
+      toastProblem(error, `${line.drug} was not saved`)
+    })
   }
 
   /** Runs one write on a prescription after the ones before it. */
@@ -474,15 +514,17 @@ export const useClinical = create<NoteState>()((set, get) => {
         [encounterId]: {
           ...blankRx(encounterId),
           added: live.map(({ p }) => toLine(p)),
-          edits: Object.fromEntries(live.map(({ p }): [string, RxLineEdit] => [p.id, { quantity: p.quantity ? String(p.quantity.value) : undefined, quantityUnit: p.quantity?.unit, refills: p.refills }])),
+          edits: Object.fromEntries(live.map(({ p }): [string, RxLineEdit] => [p.id, { quantity: p.quantity ? String(p.quantity.value) : undefined, quantityUnit: p.quantity?.unit ?? unitOfDrug(p), refills: p.refills }])),
           status: live.length > 0 && live.every(({ p }) => p.status === 'active') ? 'signed' : 'draft',
           // When it was signed, from the server (the latest line's), so the read-only banner says it after a reload.
           signedAt: live.map(({ p }) => p.signedAt).filter((at): at is string => Boolean(at)).sort().pop() },
       },
-      rxServer: { ...get().rxServer, ...Object.fromEntries(live.map(({ p, etag }) => [p.id, { etag: etag ?? undefined, alerts: p.alerts, queue: Promise.resolve(), transmission: p.transmission, signed: p.status === 'active' }])) },
+      rxServer: { ...get().rxServer, ...Object.fromEntries(live.map(({ p, etag }) => [p.id, { etag: etag ?? undefined, pharmacyId: p.pharmacyId, alerts: p.alerts, queue: Promise.resolve(), transmission: p.transmission, signed: p.status === 'active' }])) },
     })
+    for (const { p } of live) unsaved.delete(p.id)
     // The pharmacy already saved on the lines (another tab, or before a reload) is the visit's pharmacy.
-    const saved = live.find(({ p }) => p.pharmacyId)?.p
+    // A draft's comes first: a signed one may have gone to a different pharmacy.
+    const saved = (live.find(({ p }) => p.pharmacyId && p.status === 'draft') ?? live.find(({ p }) => p.pharmacyId))?.p
     if (saved?.pharmacyId && get().rxPharmacy[encounterId]?.id !== saved.pharmacyId) {
       const res = await getPatient(saved.patientId).catch(() => null)
       const pref = res?.status === 200 ? res.data.preferredPharmacy : undefined
@@ -519,6 +561,10 @@ export const useClinical = create<NoteState>()((set, get) => {
     const entry = Object.entries(get().prescriptions).find(([, rec]) => (rec.added ?? []).some((l) => l.id === lineId))
     if (entry) set({ prescriptions: { ...get().prescriptions, [entry[0]]: { ...entry[1] } } })
   }
+
+  /** Every line still on the prescription is signed on the server: none is being signed right now. */
+  const signedLinesOnly = (rec: RxRecord) =>
+    (rec.added ?? []).filter((l) => !rec.removedLines.includes(l.id)).every((l) => get().rxServer[l.id]?.signed)
 
   /** The encounter's patient, from the encounter already read for the screen. */
   function maybeEncounterRow(encounterId: string): { patientId: string } | undefined {
@@ -703,14 +749,22 @@ export const useClinical = create<NoteState>()((set, get) => {
       set({ rxPharmacy: { ...get().rxPharmacy, [encounterId]: pharmacy } })
       const rec = get().rx(encounterId)
       for (const line of rec.added ?? []) {
-        if (line.id.startsWith('pending:') || rec.status === 'signed') continue
+        if (line.id.startsWith('pending:') || rec.status === 'signed' || rec.removedLines.includes(line.id) || get().rxServer[line.id]?.signed) continue
+        // A change to the line itself that isn't saved yet stays unsaved after this.
+        const changed = unsaved.has(line.id)
+        if (!changed) unsaved.set(line.id, undefined)
+        const edit = rec.edits?.[line.id]
         onLine(line.id, async () => {
           const res = await updatePrescription(line.id, { pharmacyId: pharmacy.id }, { 'If-Match': get().rxServer[line.id]?.etag ?? '' })
-          set({ rxServer: { ...get().rxServer, [line.id]: { ...get().rxServer[line.id], etag: etagOf(res) ?? undefined } } })
+          set({ rxServer: { ...get().rxServer, [line.id]: { ...get().rxServer[line.id], etag: etagOf(res) ?? undefined, pharmacyId: pharmacy.id } } })
+          if (!changed && get().prescriptions[encounterId]?.edits?.[line.id] === edit) unsaved.delete(line.id)
           // Any change makes the last safety check stale, and Sign is refused with
           // safety-check-stale; check again on the version just saved, as a line edit does.
           await check(line.id)
-        }).catch((error: unknown) => toastProblem(error, `${line.drug}: the pharmacy was not saved`))
+        }).catch((error: unknown) => {
+          unsaved.set(line.id, error)
+          toastProblem(error, `${line.drug}: the pharmacy was not saved`)
+        })
       }
     },
 
@@ -724,29 +778,40 @@ export const useClinical = create<NoteState>()((set, get) => {
 
     addRxLine: (encounterId, line) => {
       const current = get().rx(encounterId)
-      if (current.status === 'signed') return null
+      // One prescription per drug: after signing, another can still be added while the visit is open
+      // (the visit page). The signed ones stay locked on their own (`rxServer[id].signed`).
+      if (current.status === 'signed' && !signedLinesOnly(current)) return null
       const product = rxNormProduct(line.drug)
       if (!product) return null
       const pendingId = `pending:${Date.now()}`
       const setRx = (rec: RxRecord) => set({ prescriptions: { ...get().prescriptions, [encounterId]: rec } })
       // The dispensing unit starts from the drug's dose form; the prescriber can change it.
-      setRx({ ...current, added: [...(current.added ?? []), { ...line, id: pendingId }], edits: { ...(current.edits ?? {}), [pendingId]: unitEdit(product.drug?.doseForm) } })
+      setRx({ ...current, status: 'draft', added: [...(current.added ?? []), { ...line, id: pendingId }], edits: { ...(current.edits ?? {}), [pendingId]: unitEdit(product.drug?.doseForm) } })
       const encounter = maybeEncounterRow(encounterId)
+      const pharmacyId = get().rxPharmacy[encounterId]?.id
       createPrescription(
-        { patientId: encounter?.patientId ?? '', encounterId, medication: { codings: [{ system: RXNORM, code: product.code, display: product.display }], text: product.display }, substitutionAllowed: line.substitutionAllowed, ...(get().rxPharmacy[encounterId] ? { pharmacyId: get().rxPharmacy[encounterId]!.id } : {}) },
+        { patientId: encounter?.patientId ?? '', encounterId, medication: { codings: [{ system: RXNORM, code: product.code, display: product.display }], text: product.display }, substitutionAllowed: line.substitutionAllowed, ...(pharmacyId ? { pharmacyId } : {}) },
         { 'Idempotency-Key': newIdempotencyKey() },
       )
         .then(async (res) => {
           const p = res.data as Prescription
           const rec = get().rx(encounterId)
+          if (rec.removedLines.includes(pendingId)) {
+            // Removed while it was being created.
+            await markPrescriptionEnteredInError(p.id, { reason: 'Removed by the prescriber before signing.' })
+            return
+          }
           const edits = { ...(rec.edits ?? {}) }
           if (edits[pendingId]) {
             edits[p.id] = edits[pendingId]
             delete edits[pendingId]
           }
-          setRx({ ...rec, edits, added: (rec.added ?? []).map((l) => (l.id === pendingId ? { ...l, id: p.id } : l)) })
-          set({ rxServer: { ...get().rxServer, [p.id]: { etag: etagOf(res) ?? undefined, alerts: [], queue: Promise.resolve() } } })
-          await check(p.id)
+          setRx({ ...rec, edits, added: (rec.added ?? []).map((l) => (l.id === pendingId ? { ...l, id: p.id, screenKey: pendingId } : l)) })
+          set({ rxServer: { ...get().rxServer, [p.id]: { etag: etagOf(res) ?? undefined, pharmacyId, alerts: [], queue: Promise.resolve() } } })
+          // Typed while the draft was being created: saved now, not lost until the next key.
+          const typed = edits[p.id]
+          if (typed && Object.keys(typed).some((k) => k !== 'quantityUnit')) saveLine(encounterId, p.id)
+          else await check(p.id)
         })
         .catch((error: unknown) => {
           const rec = get().rx(encounterId)
@@ -764,6 +829,7 @@ export const useClinical = create<NoteState>()((set, get) => {
       set({ prescriptions: { ...get().prescriptions, [encounterId]: { ...current, edits: { ...edits, [lineId]: edit } } } })
       const line = (current.added ?? []).find((l) => l.id === lineId)
       if (!line || lineId.startsWith('pending:')) return
+      unsaved.set(lineId, undefined)
       // Typing in the dose field edits on every key: the save waits until typing pauses.
       window.clearTimeout(saveTimers.get(lineId))
       saveTimers.set(lineId, window.setTimeout(() => saveLine(encounterId, lineId), 600))
@@ -771,8 +837,23 @@ export const useClinical = create<NoteState>()((set, get) => {
 
     removeRxLine: (encounterId, lineId) => {
       const current = get().rx(encounterId)
-      if (current.status === 'signed') return
+      if (current.status === 'signed' || get().rxServer[lineId]?.signed) return
       set({ prescriptions: { ...get().prescriptions, [encounterId]: { ...current, removedLines: [...current.removedLines, lineId] } } })
+      if (lineId.startsWith('pending:')) return // removed once it is created (addRxLine)
+      // Nothing is deleted (D14): the draft is marked entered-in-error, so it doesn't come back on a
+      // reload or hold up Sign & finish. A save still waiting is dropped with it.
+      window.clearTimeout(saveTimers.get(lineId))
+      saveTimers.delete(lineId)
+      unsaved.delete(lineId)
+      const line = (current.added ?? []).find((l) => l.id === lineId)
+      onLine(lineId, async () => {
+        await markPrescriptionEnteredInError(lineId, { reason: 'Removed by the prescriber before signing.' })
+      }).catch((error: unknown) => {
+        // Still on the server, so back on the screen.
+        const rec = get().rx(encounterId)
+        set({ prescriptions: { ...get().prescriptions, [encounterId]: { ...rec, removedLines: rec.removedLines.filter((id) => id !== lineId) } } })
+        toastProblem(error, `${line?.drug ?? 'The prescription'} was not removed`)
+      })
     },
 
     substitute: (encounterId, lineId, drug) => {
@@ -783,37 +864,44 @@ export const useClinical = create<NoteState>()((set, get) => {
 
     overrideHardStop: ({ encounterId, lineId, reason, reasonText, prescriber, coSigner, auditEvent }) => {
       const current = get().rx(encounterId)
-      const override: RxOverride = { lineId, reason, reasonText, prescriber, coSigner, at: new Date().toISOString(), auditEvent }
+      const open = (get().rxServer[lineId]?.alerts ?? []).filter((a) => a.overrideRequired && !a.override)
+      const override: RxOverride = { lineId, alertIds: open.map((a) => a.id), reason, reasonText, prescriber, coSigner, at: new Date().toISOString(), auditEvent }
       set({ prescriptions: { ...get().prescriptions, [encounterId]: { ...current, override, overrides: [...(current.overrides ?? []), override] } } })
       // TODO(gap): the contract takes one reason per alert; the second clinician's signature stays on the screen.
-      const open = (get().rxServer[lineId]?.alerts ?? []).filter((a) => a.overrideRequired && !a.override)
       onLine(lineId, async () => {
         for (const a of open) await overrideAlert(a.id, { reason: reasonText ? `${reason}: ${reasonText}` : reason })
         const res = await getPrescription(lineId)
         set({ rxServer: { ...get().rxServer, [lineId]: { ...get().rxServer[lineId], etag: etagOf(res) ?? undefined, alerts: (res.data as Prescription).alerts } } })
         touchRecordOf(lineId)
-      }).catch((error: unknown) => toastProblem(error, 'The override was not recorded'))
+      }).catch((error: unknown) => {
+        // Not recorded, so the alert holds Sign back again.
+        const rec = get().rx(encounterId)
+        const overrides = (rec.overrides ?? []).filter((o) => o !== override)
+        set({ prescriptions: { ...get().prescriptions, [encounterId]: { ...rec, overrides, override: overrides.at(-1) } } })
+        toastProblem(error, 'The override was not recorded')
+      })
     },
 
     signRx: ({ encounterId, by, registrationNo }) => {
       const current = get().rx(encounterId)
       if (current.status === 'signed') return Promise.resolve(false)
       const ids = (current.added ?? []).map((l) => l.id).filter((id) => !current.removedLines.includes(id) && !id.startsWith('pending:'))
-      set({ prescriptions: { ...get().prescriptions, [encounterId]: { ...current, status: 'signed', signedBy: by, registrationNo, signedAt: new Date().toISOString() } } })
-      // A save still waiting for typing to pause goes first, so the signed version is the one on screen.
+      // A change still waiting for typing to pause, or one that failed to save, goes first, so the
+      // signed version is the one on screen. Before the record reads signed: a signed one isn't saved.
+      // So does a line saved for another pharmacy than the one shown: each goes where the screen says.
+      const pharmacyId = get().rxPharmacy[encounterId]?.id
       for (const id of ids) {
-        if (saveTimers.has(id)) {
-          window.clearTimeout(saveTimers.get(id))
-          saveTimers.delete(id)
-          saveLine(encounterId, id)
-        }
+        const line = get().rxServer[id]
+        if (!line?.signed && (unsaved.has(id) || (pharmacyId && line?.pharmacyId !== pharmacyId))) saveLine(encounterId, id)
       }
+      set({ prescriptions: { ...get().prescriptions, [encounterId]: { ...get().rx(encounterId), status: 'signed', signedBy: by, registrationNo, signedAt: new Date().toISOString() } } })
       // One prescription per drug: each is signed and sent on its own.
       return (async () => {
         for (const id of ids) {
           // A line signed before an earlier refusal is not signed twice.
           if (get().rxServer[id]?.signed) continue
           await onLine(id, async () => {
+            if (unsaved.has(id)) throw new UnsavedLine(current.added?.find((l) => l.id === id)?.drug ?? 'this prescription', unsaved.get(id))
             const res = await signAndSendPrescription(id, { 'If-Match': get().rxServer[id]?.etag ?? '', 'Idempotency-Key': newIdempotencyKey() })
             // The transmission status as the sign answer gives it (sent, queued, rejected…), shown on the line.
             const transmission = (res.data as Prescription | undefined)?.transmission
@@ -822,7 +910,9 @@ export const useClinical = create<NoteState>()((set, get) => {
           })
         }
         return true
-      })().catch(async (error: unknown) => {
+      })().catch(async (refused: unknown) => {
+        // A change refused because the server's version moved on is read again, like a refused Sign.
+        const error = refused instanceof UnsavedLine && refused.why instanceof ApiError ? refused.why : refused
         set({ prescriptions: { ...get().prescriptions, [encounterId]: { ...get().rx(encounterId), status: 'draft', signedBy: undefined, registrationNo: undefined, signedAt: undefined } } })
         // 409, 412 and 428 mean the version on screen is not the server's: read the lines again, so
         // the screen shows what the next Sign sends (and a line signed elsewhere shows as signed).
@@ -832,7 +922,7 @@ export const useClinical = create<NoteState>()((set, get) => {
           if (error.status !== 409) await Promise.all(ids.filter((id) => !get().rxServer[id]?.signed).map((id) => check(id).catch(() => undefined)))
           await loadRx(encounterId).catch(() => undefined)
         }
-        useUI.getState().toast({ tone: 'critical', title: 'The prescription was not signed', detail: signRefusal(error) })
+        useUI.getState().toast({ tone: 'critical', title: 'The prescription was not signed', detail: signRefusal(refused) })
         return false
       })
     },

@@ -78,7 +78,7 @@ export function FollowUpPage() {
     const weeks = suggested.current
     if (weeks !== undefined && fresh.followUp?.status !== 'open') {
       setForm({ ...emptyForm(), value: weeks, unit: 'week' })
-      setNotice(`Filled in from the assistant’s suggestion: ${weeks} ${weeks === 1 ? 'week' : 'weeks'}. Check it, then ask for the follow-up.`)
+      setNotice(`Filled in from Shri-AI’s suggestion: ${weeks} ${weeks === 1 ? 'week' : 'weeks'}. Check it, then ask for the follow-up.`)
     } else setForm(formOf(fresh))
     return fresh
   }, [id])

@@ -1,4 +1,5 @@
 import { REAL_API } from '../../../shri-health/client'
+import { inpatientsOn } from '../../../shri-health/indiaFeatures'
 import { useEffect, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { dueCount, useNeuroWorklist, useNeuroWorklistOn } from '../../../shri-health/neuroWorklist'
@@ -46,7 +47,7 @@ export function PatientsTabs() {
       ? { to: '/patients', label: 'Recent patients', icon: Users, count: all, end: true, title: 'Booked here in the last 31 days, or opened in this session (no all-patients list, D65)' }
       : { to: '/patients', label: 'All patients', icon: Users, count: all, end: true, title: 'Every registered patient' },
     { to: '/patients/outpatients', label: 'Outpatients', icon: CalendarClock, count: outpatients, title: 'Booked for today' },
-    ...(REAL_API ? [] : [{ to: '/patients/inpatients', label: 'Inpatients', icon: BedDouble, count: inpatients, title: 'Admitted now' }]),
+    ...(!inpatientsOn() ? [] : [{ to: '/patients/inpatients', label: 'Inpatients', icon: BedDouble, count: inpatients, title: 'Admitted now' }]),
     ...(neuroOn
       ? [{ to: '/patients/neuro-checks', label: 'Neuro checks', icon: Activity, count: dueCount(neuro.status === 'loading' ? undefined : neuro.list), title: 'Open visits with neuro checks; the count is those due now or overdue' }]
       : []),

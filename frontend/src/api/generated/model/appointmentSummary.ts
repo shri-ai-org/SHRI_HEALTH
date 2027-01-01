@@ -53,4 +53,6 @@ export interface AppointmentSummary {
   sameDayAddOn?: boolean;
   /** Booked over another appointment, as the appointment type allows. */
   overbook?: boolean;
+  /** Whether the visit's note is signed: true once a note is signed and no draft is left. Present only once the patient has been with the provider, so an MA-only visit never has it; left out for a restricted patient. For information only: an unsigned note never blocks check-out (D98). Never the note's text, author or type. */
+  noteSigned?: boolean;
 }

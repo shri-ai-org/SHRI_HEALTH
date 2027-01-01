@@ -161,7 +161,7 @@ describe('SessionProvider', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Taking you to sign in…')
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/api/v1/auth/login'))
     expect(assign).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('heading', { name: 'Sign in to Shri Health' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Sign in to Shri-AI Health' })).not.toBeInTheDocument()
   })
 
   it('redirects again when the browser comes back still signed out once', async () => {
@@ -207,7 +207,7 @@ describe('SessionProvider', () => {
   it('offers a retry when the first read fails with a server error, then signs in when it answers', async () => {
     const server = serve({ 'GET /api/v1/auth/session': [() => problem(503, 'service-unavailable'), () => ok(session(15))] })
     render(<SessionProvider><Who /></SessionProvider>)
-    expect(await screen.findByRole('heading', { name: 'Can’t reach Shri Health' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Can’t reach Shri-AI Health' })).toBeInTheDocument()
     expect(screen.queryByText('Signed in at Test Clinic')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('Signed in at Test Clinic')).toBeInTheDocument()

@@ -42,7 +42,7 @@ def finish(root: Path, job: UUID, result: Any, **files: bytes) -> None:
     (out / "result.json").write_text(json.dumps(body))
 
 
-def submit(jobs: ij.ImagingJobs, job: UUID, kind: ij.Kind, *slices: bytes,
+def submit(jobs: ij.ImagingJobs, job: UUID, kind: ij.LiveKind, *slices: bytes,
            interval: float | None = None) -> None:
     with jobs.job(job, kind, scan_interval_seconds=interval) as add:
         for data in slices:

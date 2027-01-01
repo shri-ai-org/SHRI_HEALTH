@@ -29,7 +29,7 @@ The development stack (`infra/compose/docker-compose.yml`) with the overlay `doc
 | Procedure notes (#635 W9, #769) | `VITE_FEATURE_PROCEDURE_NOTE` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 | Inline drafts on the visit (#635 Stage 2) | `VITE_FEATURE_INLINE_DRAFTS` (doctors' portal) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else |
 | The pre-registration queue (D96) | `VITE_FEATURE_PRE_REGISTRATION` (front office) is built `on` only with `SHRI_DEMO=true` (`deploy.sh`), `off` everywhere else. Real patients wait for the newer ALTCHA format (Q33) |
-| The new patient portal design (#635 Stage 5) | Three portal build switches: `VITE_FEATURE_PORTAL_DESIGN` is `on` only with `SHRI_DEMO=true`; `VITE_FEATURE_PORTAL_SHORT_MENU` is `off` everywhere; `VITE_FEATURE_PORTAL_MESSAGES` follows `SHRI_PORTAL_MESSAGES` (`true` or `false`, default `false`, `true` only with `SHRI_DEMO=true`). The older `VITE_FEATURE_PORTAL_THEME` stays `off` until the portal reads the new switches |
+| The new patient portal design (#635 Stage 5) | Three portal build switches: `VITE_FEATURE_PORTAL_DESIGN` is `on` only with `SHRI_DEMO=true`; `VITE_FEATURE_PORTAL_SHORT_MENU` is `off` everywhere; `VITE_FEATURE_PORTAL_MESSAGES` follows `SHRI_PORTAL_MESSAGES` (`true` or `false`, default `false`, `true` only with `SHRI_DEMO=true`). The redesign (#977 to #980), `VITE_FEATURE_PORTAL_REDESIGN`, follows `SHRI_PORTAL_REDESIGN` the same way (default `false`, `true` only with `SHRI_DEMO=true`). The older `VITE_FEATURE_PORTAL_THEME` stays `off` until the portal reads the new switches |
 | The patient's video visit page (#635 Stage 4) | `VITE_FEATURE_PATIENT_VIDEO` (patient portal) is built `on` only with `SHRI_VIDEO=true` (`deploy.sh`, W1), `off` everywhere else |
 | Draft with AI on the visit page (#742) | `VITE_FEATURE_AMBIENT_DRAFT` (doctors' portal) is built `on` only with `SHRI_DEMO_AI_SCREENS=true`, which needs `SHRI_DEMO=true` (`deploy.sh`, like the other AI screens), `off` everywhere else. Synthetic data only (D12, Q36); the clinic's AI switch still applies |
 | The scan page's AI findings (#832) | `VITE_FEATURE_SCAN_AI` (doctors' portal) is built `on` only with `SHRI_DEMO_AI_SCREENS=true`, which needs `SHRI_DEMO=true` (`deploy.sh`, like the other AI screens), `off` everywhere else. Synthetic data only (D12) |
@@ -156,6 +156,9 @@ Under `shri-ai.org/dep` we share an **origin** with the company website and ever
 | `/clinician/` | The doctors' portal (`frontend/doctors-portal`, `PORTAL_BASE`) |
 | `/portal/` | The patient portal (the root app's `npm run build:portal`, `vite.portal.config.ts`; base fixed at `/portal/`, so on a host of its own only) |
 | `/api/v1/`, `/kc/`, `/health`, `/hooks/` | The API, Keycloak, health and partner callbacks, as before |
+| `/source.tar.gz` | The running release's source (AGPL-3.0 §13; D76, D87), linked from every app's Source code entry |
+
+**The source offer.** `up` writes `shri-state/source/source.tar.gz` from the commit it deploys, with only the committed files, under `shri-health/`. It's archived from the commit's tree, so the archive doesn't name the commit (Q31). The edge serves it read-only at `/source.tar.gz` with its usual security headers, rate-limited per address (6 a minute, burst 3). It adds about 14 MB to the state directory. The screens link to it at the host's root, so with a base path (`shri-ai.org/dep`) the link reaches the company's host, not ours. That is one more reason for the subdomain.
 
 ## Deploy
 
@@ -165,7 +168,7 @@ infra/deploy/deploy.sh up /etc/shri/deploy.env
 ```
 
 In order:
-1. Pulls the third-party images (pinned by digest) and builds ours from the commit.
+1. Writes the commit's source for `/source.tar.gz`, pulls the third-party images (pinned by digest) and builds ours from the commit.
 2. Starts PostgreSQL and OpenBao. On the first run it initialises OpenBao and stores its key; then it unseals it and sets up Transit with the API's narrow token.
 3. Starts the rest.
 4. Runs the migrations as `shri_migrator` (the extensions first, as the master user).
@@ -180,6 +183,7 @@ In order:
 
 Run by `up` and `check`. It passes only if all of these hold:
 - `/health` answers `{"status":"ok"}`;
+- `/source.tar.gz` is this release's archive, on our edge and, with no base path, at the public address;
 - the API's internal `/ready` passes (database, OpenBao, the operations map);
 - both realms publish their issuer at the public URL;
 - staff sign-in starts at Keycloak;
@@ -273,7 +277,7 @@ Off by default. With `SHRI_VIDEO=true`, `SHRI_VIDEO_PUBLIC_IP` (the host's publi
 
 - **Secrets:** the Jitsi token key (`VIDEO_APP_SECRET`), coturn's shared secret (`JITSI_TURN_SECRET`) and Jitsi's two internal passwords are generated once into OpenBao (`secret/shri-health/api`) and read from there on every start. They are never in the settings file, which refuses them. coturn gives out short-lived credentials made from the shared secret, never a fixed password.
 - **Rooms:** only with a 2-minute token from the API; room names are random and carry nothing about the patient. Join links hold the token in the query, so the video edge logs nothing.
-- **Ports:** Jitsi's web client on `https://<hostname>:SHRI_VIDEO_PORT`; media on `SHRI_VIDEO_MEDIA_PORT`/udp (default 10000); TURN 3478 (only with `SHRI_VIDEO_TURN=true`; off by default, no coturn runs) udp and tcp; coturn's relay range 49160-49200/udp. Open them in the security group (`enable_video` in `infra/terraform/test-server`). Relaying to private and loopback addresses is refused.
+- **Ports:** Jitsi's web client on `https://<hostname>:SHRI_VIDEO_PORT`; media on `SHRI_VIDEO_MEDIA_PORT`/udp (default 10000); TURN 3478 (only with `SHRI_VIDEO_TURN=true`; off by default, no coturn runs) udp and tcp; coturn's relay range 49160-49200/udp. Open them in the security group (`infra/terraform/test-server`: `enable_video` for the media port, `enable_turn` for TURN, and `jitsi_behind_nginx = false` for 8443 where Nginx doesn't serve Jitsi). Relaying to private and loopback addresses is refused.
 - **A hostname of its own** (`SHRI_VIDEO_HOSTNAME`, for example `meet.shri-ai.org`; behind a host's Nginx only): Jitsi is served on 443 of that name instead of `SHRI_VIDEO_PORT`. `deploy.sh host-nginx` writes `<state>/host-nginx/<name>.conf`; install it in sites-available and sites-enabled in place of any other site with that `server_name`, with the name's own certificate (`HOST_VIDEO_TLS_CERT`/`HOST_VIDEO_TLS_KEY`, default Let's Encrypt's). The patient portal and the doctors' portal allow Jitsi's script and frame from that origin only (CSP).
 - **Behind a host's Nginx** (`SHRI_SITE_URL`, a host of its own): our video edge listens on `127.0.0.1:SHRI_VIDEO_LOCAL_PORT` (default 9444), and `deploy.sh host-nginx` also writes `<hostname>.video.conf` for the public port. Install it like the site file. A path under a shared host isn't supported.
 - **Disk and memory:** the five images are about 0.92 GB to download (about 2.5 GB on disk). The limits add up to 2.5 GB of memory (jvb 1 GB, jicofo 768 MB, the others 256 MB each).
@@ -331,7 +335,8 @@ The same commit, a settings file with `SHRI_HOSTNAME=shri.localhost`, `SHRI_HTTP
 - Ubuntu 24.04;
 - an encrypted gp3 disk;
 - IMDSv2 only;
-- a security group with 443 from anywhere and 22 from `admin_cidr` only.
+- a security group with 443 from anywhere and 22 from `admin_cidr` only;
+- with `enable_video = true` (off by default; video visits, D134): 10000/udp for Jitsi's media, in and out. Jitsi's web client is served on 443 through the host's Nginx; 8443/tcp (`SHRI_VIDEO_PORT`) opens only with `jitsi_behind_nginx = false`. Our TURN server's ports (3478 udp and tcp, coturn's relay range 49160-49200/udp) open only with `enable_turn = true` as well, off by default. Never a public meet.jit.si.
 
 It has its own state key. **Plan only; nobody applies it until the team decides to create the server.**
 

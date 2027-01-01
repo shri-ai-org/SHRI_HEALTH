@@ -37,6 +37,8 @@ export interface Encounter {
   /** OP queue token, where there is one. */
   token?: string
   ward?: string
+  /** The visit is signed and closed (`finished`): nothing more is drafted on it. */
+  finished?: boolean
 }
 
 const ENCOUNTERS_BASE: Encounter[] = [
@@ -595,6 +597,10 @@ export interface RxLine {
   indication?: string
   substitutionAllowed: boolean
   instructions?: string
+  /** The most in 24 hours, for a medicine taken as needed. */
+  maxDaily?: string
+  /** The line's id before the server gave it one. The screen keys on it, so its boxes are not rebuilt (and the cursor lost) while the prescriber is typing. */
+  screenKey?: string
   /** AI-206 renal/hepatic adjustment proposal, awaiting a G2 disposition. */
   doseAdjustment?: {
     proposed: string

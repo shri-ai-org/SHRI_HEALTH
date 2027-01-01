@@ -55,7 +55,7 @@ function withLiveCounts(blocks: DayBlock[], live: { opd: OpdRow[]; inpatients: I
   const clinic = live.opd.filter((r) => r.place.label === 'OPD')
   const morning = clinic.filter((r) => r.due.getHours() < 12)
   const afternoon = clinic.filter((r) => r.due.getHours() >= 12)
-  const tele = live.opd.filter((r) => r.place.label === 'Teleconsult')
+  const tele = live.opd.filter((r) => r.place.label === 'Video visit')
   const seen = (rows: OpdRow[]) => rows.filter((r) => r.live === 'Seen').length
   const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
   const attention = live.inpatients.filter((r) => r.pinned).length

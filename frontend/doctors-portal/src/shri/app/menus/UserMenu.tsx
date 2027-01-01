@@ -1,4 +1,4 @@
-import { Check, LogOut, Moon, Sun } from 'lucide-react'
+import { Check, Info, LogOut, Moon, Sun } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -59,7 +59,7 @@ export function UserMenu() {
   return (
     <Menu open={open} onClose={() => setMenu(null)} width={330} label="Account">
       <div className="px-[10px] pb-[8px] pt-[6px]">
-        <div className="text-[15px] font-semibold text-sh-text">{me.name}</div>
+        <div className="text-[15px] font-semibold text-sh-text">{me.titledName}</div>
         <div className="text-[12px] text-sh-text-3">{me.personaLabel}</div>
         {/* SHRI_HEALTH: the HPR number and the sample personas are India's sample data; hidden with the API. */}
         {REAL_API ? null : (
@@ -92,11 +92,11 @@ export function UserMenu() {
               <span className="mr-[6px] text-[10px] text-sh-ai" aria-hidden="true">
                 ◆
               </span>
-              AI fabric
+              AI features
             </span>
-            <span className="block text-[12px] text-sh-text-3">Off hides every ◆ and unmounts the assistant bubble. Deterministic safety checks keep running.</span>
+            <span className="block text-[12px] text-sh-text-3">Off hides AI suggestions and Ask Shri-AI. Safety checks still run.</span>
           </span>
-          <Toggle checked={aiOn} onChange={setAiOn} label="AI fabric enabled" />
+          <Toggle checked={aiOn} onChange={setAiOn} label="AI features on" />
         </div>
       </div>
       <div className="mt-[4px] hidden border-t border-sh-line pt-[6px] max-[360px]:block">
@@ -107,6 +107,15 @@ export function UserMenu() {
       </div>
       {REAL_API ? (
         <div className="mt-[4px] border-t border-sh-line pt-[6px]">
+          <MenuRow
+            onClick={() => {
+              setMenu(null)
+              navigate('/credits')
+            }}
+          >
+            <Icon icon={Info} size={16} />
+            <span className="text-[14px] font-medium">Credits</span>
+          </MenuRow>
           <MenuRow
             disabled={leaving}
             onClick={() => {

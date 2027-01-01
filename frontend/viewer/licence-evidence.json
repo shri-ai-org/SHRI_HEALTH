@@ -1,0 +1,5 @@
+{
+  "_comment": "Packages whose package.json gives no SPDX licence, with the licence read from the package's own files at this version. Each entry is checked again whenever the OHIF pin changes.",
+  "flatbuffers@1.12.0": { "licence": "Apache-2.0", "evidence": "package.json says 'SEE LICENSE IN LICENSE.txt'; LICENSE.txt is the Apache License 2.0; readme: 'licensed under the Apache License, Version 2.0'" },
+  "require-like@0.1.2": { "licence": "MIT", "evidence": "no licence field; the package's License file is the MIT licence text; Readme: 'licensed under the MIT license'" }
+}

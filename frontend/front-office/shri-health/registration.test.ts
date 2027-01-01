@@ -9,7 +9,7 @@ vi.mock('../../src/api/generated/endpoints/patients/patients', () => ({
   addCoverage: () => Promise.resolve({ status: 201, data: {} }),
 }))
 
-const { consentProblem, consentWording, emptyRegistration, newSubmission, submitRegistration, toConsents, toPatientCreate } = await import('./registration')
+const { MOCK_PHARMACIES, consentProblem, consentWording, emptyRegistration, newSubmission, submitRegistration, toConsents, toPatientCreate } = await import('./registration')
 
 // The practice's consent requirements as the demo seed has them. Synthetic only.
 const requirement = (kind: ConsentRequirement['kind'], title: string, required = true): ConsentRequirement =>
@@ -44,6 +44,14 @@ describe('consents at registration', () => {
     expect(body.consents?.some((consent) => 'grantorRelatedPersonId' in consent)).toBe(false)
   })
 
+  it('sends every gender the contract allows (live test 28 Dec: only Male and Female were offered)', () => {
+    for (const [choice, code] of [['Male', 'male'], ['Female', 'female'], ['Other', 'other'], ['Unknown', 'unknown']] as const) {
+      const f = form(false)
+      f.basicInfo.gender = choice
+      expect(toPatientCreate(f).gender).toBe(code)
+    }
+  })
+
   it('sends no consents when the box is not ticked', () => {
     expect(toPatientCreate(form(false), undefined, toConsents(REQUIRED, '2026-11-18T17:00:00.000Z'))).not.toHaveProperty('consents')
   })
@@ -65,5 +73,11 @@ describe('consents at registration', () => {
     expect(bodyB).toEqual(bodyA)
     expect(headersB).toEqual(headersA)
     expect(bodyA.consents).toHaveLength(3)
+  })
+})
+
+describe('pharmacy names (D146)', () => {
+  it('shows no demo, sample or mock wording', () => {
+    for (const p of MOCK_PHARMACIES) expect(p.label).not.toMatch(/demo|sample|synthetic|mock/i)
   })
 })

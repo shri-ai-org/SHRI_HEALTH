@@ -64,9 +64,12 @@ import { Card, ConfidenceMark, Diamond, Pill, PillTag } from '../ui/primitives'
 import { VoiceField } from '../ui/VoiceField'
 
 import { EscalateDialog } from './EscalateDialog'
+import { ApiDicomStudy } from './viewer/ApiDicomStudy'
 import { ApiImageStudy } from './viewer/ApiImageStudy'
 import { SeriesStrip } from './viewer/SeriesStrip'
 import { StudyPanel } from './viewer/StudyPanel'
+import { scanAiOn } from '../../../shri-health/scanAi'
+import { ScanAiPage } from './ScanAiPage'
 import { Workstation } from './viewer/Workstation'
 
 // SHRI_HEALTH: a real-API build carries no imported scan or its dataset's credit (vite.config.ts, D12, D75).
@@ -78,6 +81,11 @@ export function StudyViewerPage() {
   const [params] = useSearchParams()
   const frame = Number(params.get('frame')) || undefined
   // SHRI_HEALTH: with the API, a report's illustrative images (#386), opened from the Imaging reports tab.
+  // SHRI_HEALTH: with ?dicom=1, a DICOM study on the chart in the image viewer (D132), opened from the
+  // Imaging reports tab and the visit's side panel; the id is then the imaging study's.
+  if (REAL_API && params.get('dicom') === '1') return <ApiDicomStudy patientId={params.get('patient') ?? ''} imagingStudyId={id ?? ''} />
+  // SHRI_HEALTH: "?ai=1" is the AI analysis of one scan of the chart (the id is the imaging study's).
+  if (REAL_API && scanAiOn() && params.get('ai') === '1') return <ScanAiPage patientId={params.get('patient') ?? ''} imagingStudyId={id ?? ''} />
   if (REAL_API) return <ApiImageStudy patientId={params.get('patient') ?? ''} reportId={id ?? ''} />
   const record = maybeImagingStudy(id ?? '')
   const series = record ? ncctFor(record) : undefined
@@ -547,7 +555,7 @@ function Viewer({ record, study, frame }: { record: ImagingStudy; study: NcctStu
                 ['Slice thickness', `${study.sliceThickness} mm`],
                 ['kVp', String(study.kvp)],
                 ['Window at export', `W ${NCCT_WINDOW.width} / L ${NCCT_WINDOW.level} (brain)`],
-                ['Source', REAL_API ? 'Imported sample image' : `CQ500 (qure.ai) · ${study.sourcePatientId} · CC BY-NC-SA 4.0 · de-identified`],
+                ...(REAL_API ? [] : [['Source', `CQ500 (qure.ai) · ${study.sourcePatientId} · CC BY-NC-SA 4.0 · de-identified`] as [string, string]]),
               ]}
               onGo={setSlice}
             />

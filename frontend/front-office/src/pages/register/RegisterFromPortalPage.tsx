@@ -17,7 +17,7 @@ import { DateOfBirthField } from '../../components/ui/DateOfBirthField'
 import { StepRail, SummaryItem } from '../../components/flow/Quadrant'
 import { initialsOf } from '../../utils/format'
 import { revealFirstInvalid } from '../../utils/revealInvalid'
-import { Checkbox, CheckboxList, FieldGrid, RadioField, SelectField, TextAreaField, TextField } from './fields'
+import { Checkbox, CheckboxList, FieldGrid, PhoneField, RadioField, SelectField, TextAreaField, TextField } from './fields'
 import {
   ALCOHOL,
   CARDIOVASCULAR,
@@ -29,7 +29,6 @@ import {
   LANGUAGES,
   MARITAL_STATUSES,
   MEDICAL_HISTORIES,
-  MOCK_PHARMACIES,
   SUBSCRIBER_RELATIONSHIPS,
   SURGERIES_FEMALE,
   SURGERIES_GENERAL,
@@ -42,7 +41,6 @@ import {
   consentProblem,
   consentWording,
   emptyRegistration,
-  formatUsPhone,
   hasErrors,
   loadConsentRequirements,
   loadHomeFacilities,
@@ -111,7 +109,6 @@ export function RegisterFromPortalPage() {
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const [attempted, setAttempted] = useState<Record<number, boolean>>({})
   const [insuranceModal, setInsuranceModal] = useState(false)
-  const [pharmacyModal, setPharmacyModal] = useState(false)
 
   const [payers, setPayers] = useState<Option[]>([])
   const [payersError, setPayersError] = useState<string | null>(null)
@@ -301,14 +298,13 @@ export function RegisterFromPortalPage() {
 
   const b = form.basicInfo
   const c = form.choicesForm
-  const a = form.AddInfo
   const m = form.medicationForm
 
   const rail = PAGES.map((label, index) => ({ label, target: 'register-page', done: index < visited && index !== page, current: index === page }))
 
   return (
     <div>
-      <PageHeader title="Registration Form" />
+      <PageHeader title="Register a patient" />
 
       {/* A step opens on click once it has been reached (Clarity's wizard navigation). */}
       <div
@@ -328,27 +324,27 @@ export function RegisterFromPortalPage() {
           <>
             <Section title="Demographics" icon={UserPlus}>
               <FieldGrid>
-                <TextField id="reg-firstName" name="firstName" label="First Name" required value={b.firstName} onChange={(v) => set('basicInfo', 'firstName', v)} onBlur={touch('basicInfo', 'firstName')} error={shown('basicInfo', 'firstName')} maxLength={100} />
-                <TextField id="reg-middleName" name="middleName" label="Middle Name" value={b.middleName} onChange={(v) => set('basicInfo', 'middleName', v)} onBlur={touch('basicInfo', 'middleName')} error={shown('basicInfo', 'middleName')} maxLength={100} />
-                <TextField id="reg-lastName" name="lastName" label="Last Name" required value={b.lastName} onChange={(v) => set('basicInfo', 'lastName', v)} onBlur={touch('basicInfo', 'lastName')} error={shown('basicInfo', 'lastName')} maxLength={100} />
-                <DateOfBirthField id="reg-date" name="date" label="DOB" required max={today} value={b.date} onChange={(v) => set('basicInfo', 'date', v)} onBlur={touch('basicInfo', 'date')} error={shown('basicInfo', 'date')} />
-                <TextField id="reg-phoneNo" name="phoneNo" type="tel" inputMode="tel" label="Phone No" required value={b.phoneNo} onChange={(v) => set('basicInfo', 'phoneNo', formatUsPhone(v))} onBlur={touch('basicInfo', 'phoneNo')} error={shown('basicInfo', 'phoneNo')} />
-                <TextField id="reg-address" name="address" label="Address Line" required value={b.address} onChange={(v) => set('basicInfo', 'address', v)} onBlur={touch('basicInfo', 'address')} error={shown('basicInfo', 'address')} maxLength={100} />
+                <TextField id="reg-firstName" name="firstName" label="First name" required value={b.firstName} onChange={(v) => set('basicInfo', 'firstName', v)} onBlur={touch('basicInfo', 'firstName')} error={shown('basicInfo', 'firstName')} maxLength={100} />
+                <TextField id="reg-middleName" name="middleName" label="Middle name" value={b.middleName} onChange={(v) => set('basicInfo', 'middleName', v)} onBlur={touch('basicInfo', 'middleName')} error={shown('basicInfo', 'middleName')} maxLength={100} />
+                <TextField id="reg-lastName" name="lastName" label="Last name" required value={b.lastName} onChange={(v) => set('basicInfo', 'lastName', v)} onBlur={touch('basicInfo', 'lastName')} error={shown('basicInfo', 'lastName')} maxLength={100} />
+                <DateOfBirthField id="reg-date" name="date" label="Date of birth" required max={today} value={b.date} onChange={(v) => set('basicInfo', 'date', v)} onBlur={touch('basicInfo', 'date')} error={shown('basicInfo', 'date')} />
+                <PhoneField id="reg-phoneNo" name="phoneNo" label="Phone number" required value={b.phoneNo} onChange={(v) => set('basicInfo', 'phoneNo', v)} onBlur={touch('basicInfo', 'phoneNo')} error={shown('basicInfo', 'phoneNo')} />
+                <TextField id="reg-address" name="address" label="Address" required value={b.address} onChange={(v) => set('basicInfo', 'address', v)} onBlur={touch('basicInfo', 'address')} error={shown('basicInfo', 'address')} maxLength={100} />
                 <TextField id="reg-city" name="city" label="City" required value={b.city} onChange={(v) => set('basicInfo', 'city', v)} onBlur={touch('basicInfo', 'city')} error={shown('basicInfo', 'city')} maxLength={60} />
                 <SelectField id="reg-state" name="state" label="State" required placeholder="Select State" options={US_STATES} value={b.state} onChange={(v) => set('basicInfo', 'state', v)} onBlur={touch('basicInfo', 'state')} error={shown('basicInfo', 'state')} />
                 <SelectField id="reg-country" name="country" label="Country" required placeholder="Select Country" options={COUNTRIES} value={b.country} onChange={(v) => set('basicInfo', 'country', v)} onBlur={touch('basicInfo', 'country')} error={shown('basicInfo', 'country')} />
-                <TextField id="reg-zip" name="zip" inputMode="numeric" label="ZIP" required value={b.zip} onChange={(v) => set('basicInfo', 'zip', v)} onBlur={touch('basicInfo', 'zip')} error={shown('basicInfo', 'zip')} maxLength={10} />
-                <SelectField id="reg-maritalStatus" name="maritalStatus" label="Marital Status" placeholder="Select Marital Status" options={MARITAL_STATUSES} value={b.maritalStatus} onChange={(v) => set('basicInfo', 'maritalStatus', v)} onBlur={touch('basicInfo', 'maritalStatus')} error={shown('basicInfo', 'maritalStatus')} />
-                <RadioField id="reg-gender" name="gender" label="Gender" required options={['Male', 'Female']} value={b.gender} onChange={(v) => set('basicInfo', 'gender', v)} error={shown('basicInfo', 'gender')} />
+                <TextField id="reg-zip" name="zip" inputMode="numeric" label="ZIP code" required value={b.zip} onChange={(v) => set('basicInfo', 'zip', v)} onBlur={touch('basicInfo', 'zip')} error={shown('basicInfo', 'zip')} maxLength={10} />
+                <SelectField id="reg-maritalStatus" name="maritalStatus" label="Marital status" placeholder="Select Marital Status" options={MARITAL_STATUSES} value={b.maritalStatus} onChange={(v) => set('basicInfo', 'maritalStatus', v)} onBlur={touch('basicInfo', 'maritalStatus')} error={shown('basicInfo', 'maritalStatus')} />
+                <RadioField id="reg-gender" name="gender" label="Gender" required options={['Male', 'Female', 'Other', 'Unknown']} value={b.gender} onChange={(v) => set('basicInfo', 'gender', v)} error={shown('basicInfo', 'gender')} />
                 <TextField id="reg-email" name="email" type="email" inputMode="email" label="Email" value={b.email} onChange={(v) => set('basicInfo', 'email', v)} onBlur={touch('basicInfo', 'email')} error={shown('basicInfo', 'email')} maxLength={254} />
               </FieldGrid>
             </Section>
             <Section title="Emergency Contact">
               <FieldGrid>
-                <TextField id="reg-relationFirstname" name="relationFirstname" label="First Name" required value={b.relationFirstname} onChange={(v) => set('basicInfo', 'relationFirstname', v)} onBlur={touch('basicInfo', 'relationFirstname')} error={shown('basicInfo', 'relationFirstname')} maxLength={100} />
-                <TextField id="reg-relationLastname" name="relationLastname" label="Last Name" required value={b.relationLastname} onChange={(v) => set('basicInfo', 'relationLastname', v)} onBlur={touch('basicInfo', 'relationLastname')} error={shown('basicInfo', 'relationLastname')} maxLength={100} />
-                <TextField id="reg-relationPhoneno" name="relationPhoneno" type="tel" inputMode="tel" label="Phone Number" required value={b.relationPhoneno} onChange={(v) => set('basicInfo', 'relationPhoneno', formatUsPhone(v))} onBlur={touch('basicInfo', 'relationPhoneno')} error={shown('basicInfo', 'relationPhoneno')} />
-                <SelectField id="reg-relation" name="relation" label="Relation ship" required placeholder="Select Guardian Relationship" options={GUARDIAN_RELATIONS} value={b.relation} onChange={(v) => set('basicInfo', 'relation', v)} onBlur={touch('basicInfo', 'relation')} error={shown('basicInfo', 'relation')} />
+                <TextField id="reg-relationFirstname" name="relationFirstname" label="First name" required value={b.relationFirstname} onChange={(v) => set('basicInfo', 'relationFirstname', v)} onBlur={touch('basicInfo', 'relationFirstname')} error={shown('basicInfo', 'relationFirstname')} maxLength={100} />
+                <TextField id="reg-relationLastname" name="relationLastname" label="Last name" required value={b.relationLastname} onChange={(v) => set('basicInfo', 'relationLastname', v)} onBlur={touch('basicInfo', 'relationLastname')} error={shown('basicInfo', 'relationLastname')} maxLength={100} />
+                <PhoneField id="reg-relationPhoneno" name="relationPhoneno" label="Phone number" required value={b.relationPhoneno} onChange={(v) => set('basicInfo', 'relationPhoneno', v)} onBlur={touch('basicInfo', 'relationPhoneno')} error={shown('basicInfo', 'relationPhoneno')} />
+                <SelectField id="reg-relation" name="relation" label="Relationship" required placeholder="Select Guardian Relationship" options={GUARDIAN_RELATIONS} value={b.relation} onChange={(v) => set('basicInfo', 'relation', v)} onBlur={touch('basicInfo', 'relation')} error={shown('basicInfo', 'relation')} />
                 <TextField id="reg-relationEmail" name="relationEmail" type="email" inputMode="email" label="Email" value={b.relationEmail} onChange={(v) => set('basicInfo', 'relationEmail', v)} onBlur={touch('basicInfo', 'relationEmail')} error={shown('basicInfo', 'relationEmail')} maxLength={254} />
               </FieldGrid>
             </Section>
@@ -369,15 +365,15 @@ export function RegisterFromPortalPage() {
                   </Alert>
                 ) : null}
                 {homeFacilities.length > 1 ? (
-                  <SelectField id="reg-homeFacility" name="homeFacility" label="Home Facility" required placeholder="Select Home Facility" options={homeFacilities} value={c.homeFacility} onChange={(v) => set('choicesForm', 'homeFacility', v)} error={shown('choicesForm', 'homeFacility')} />
+                  <SelectField id="reg-homeFacility" name="homeFacility" label="Home facility" required placeholder="Select Home Facility" options={homeFacilities} value={c.homeFacility} onChange={(v) => set('choicesForm', 'homeFacility', v)} error={shown('choicesForm', 'homeFacility')} />
                 ) : null}
                 {/* Listed from GET /booking/providers; sent as generalPractitionerId (#225). */}
                 <SelectField id="reg-provider" name="provider" label="Provider" placeholder="Select Provider" options={providers} value={c.provider} onChange={(v) => set('choicesForm', 'provider', v)} />
                 {/* TODO(stage 1 gap): a portal invitation needs the photo-ID check at the desk; shown, not sent. */}
-                <RadioField id="reg-AllowPatientPortal" name="AllowPatientPortal" label="Allow Patient Portal" required options={['Yes', 'No']} value={c.AllowPatientPortal} onChange={(v) => set('choicesForm', 'AllowPatientPortal', v)} />
-                <RadioField id="reg-AllowSMS" name="AllowSMS" label="Allow SMS" required options={['Yes', 'No']} value={c.AllowSMS} onChange={(v) => set('choicesForm', 'AllowSMS', v)} />
+                <RadioField id="reg-AllowPatientPortal" name="AllowPatientPortal" label="Allow patient portal" required options={['Yes', 'No']} value={c.AllowPatientPortal} onChange={(v) => set('choicesForm', 'AllowPatientPortal', v)} />
+                <RadioField id="reg-AllowSMS" name="AllowSMS" label="Allow text messages" required options={['Yes', 'No']} value={c.AllowSMS} onChange={(v) => set('choicesForm', 'AllowSMS', v)} />
                 {/* TODO(stage 1 gap): the contract has no email preference; shown, not sent. */}
-                <RadioField id="reg-AllowEmail" name="AllowEmail" label="Allow Email" required options={['Yes', 'No']} value={c.AllowEmail} onChange={(v) => set('choicesForm', 'AllowEmail', v)} />
+                <RadioField id="reg-AllowEmail" name="AllowEmail" label="Allow email" required options={['Yes', 'No']} value={c.AllowEmail} onChange={(v) => set('choicesForm', 'AllowEmail', v)} />
                 <SelectField id="reg-Language" name="Language" label="Language" placeholder="Select Language" options={LANGUAGES} value={c.Language} onChange={(v) => set('choicesForm', 'Language', v)} />
               </FieldGrid>
             </Section>
@@ -404,15 +400,15 @@ export function RegisterFromPortalPage() {
                 </Alert>
               ) : null}
               <FieldGrid>
-                <SelectField id="reg-insuranceCompany" name="insuranceCompany" label="Insurance Company" placeholder="Select Company" options={payers} value={c.insuranceCompany} onChange={(v) => set('choicesForm', 'insuranceCompany', v)} />
-                <TextField id="reg-planName" name="planName" label="Plan Name" value={c.planName} onChange={(v) => set('choicesForm', 'planName', v)} onBlur={touch('choicesForm', 'planName')} error={shown('choicesForm', 'planName')} maxLength={200} />
-                <TextField id="reg-policyNumber" name="policyNumber" label="Policy Number" value={c.policyNumber} onChange={(v) => set('choicesForm', 'policyNumber', v)} onBlur={touch('choicesForm', 'policyNumber')} error={shown('choicesForm', 'policyNumber')} maxLength={200} />
-                <TextField id="reg-groupNumber" name="groupNumber" label="Group Number" value={c.groupNumber} onChange={(v) => set('choicesForm', 'groupNumber', v)} onBlur={touch('choicesForm', 'groupNumber')} error={shown('choicesForm', 'groupNumber')} maxLength={80} />
+                <SelectField id="reg-insuranceCompany" name="insuranceCompany" label="Insurance company" placeholder="Select Company" options={payers} value={c.insuranceCompany} onChange={(v) => set('choicesForm', 'insuranceCompany', v)} />
+                <TextField id="reg-planName" name="planName" label="Plan name" value={c.planName} onChange={(v) => set('choicesForm', 'planName', v)} onBlur={touch('choicesForm', 'planName')} error={shown('choicesForm', 'planName')} maxLength={200} />
+                <TextField id="reg-policyNumber" name="policyNumber" label="Policy number" value={c.policyNumber} onChange={(v) => set('choicesForm', 'policyNumber', v)} onBlur={touch('choicesForm', 'policyNumber')} error={shown('choicesForm', 'policyNumber')} maxLength={200} />
+                <TextField id="reg-groupNumber" name="groupNumber" label="Group number" value={c.groupNumber} onChange={(v) => set('choicesForm', 'groupNumber', v)} onBlur={touch('choicesForm', 'groupNumber')} error={shown('choicesForm', 'groupNumber')} maxLength={80} />
                 {/* TODO(stage 1 gap): a coverage has no City/State/Country/Zip; shown, not sent. */}
                 <TextField id="reg-ins-City" name="City" label="City" value={c.City} onChange={(v) => set('choicesForm', 'City', v)} onBlur={touch('choicesForm', 'City')} error={shown('choicesForm', 'City')} maxLength={60} />
                 <SelectField id="reg-ins-State" name="State" label="State" placeholder="Select State" options={US_STATES} value={c.State} onChange={(v) => set('choicesForm', 'State', v)} />
                 <SelectField id="reg-ins-Country" name="Country" label="Country" placeholder="Select Country" options={COUNTRIES} value={c.Country} onChange={(v) => set('choicesForm', 'Country', v)} />
-                <TextField id="reg-ins-Zip" name="Zip" inputMode="numeric" label="Zip" value={c.Zip} onChange={(v) => set('choicesForm', 'Zip', v)} onBlur={touch('choicesForm', 'Zip')} error={shown('choicesForm', 'Zip')} maxLength={10} />
+                <TextField id="reg-ins-Zip" name="Zip" inputMode="numeric" label="ZIP code" value={c.Zip} onChange={(v) => set('choicesForm', 'Zip', v)} onBlur={touch('choicesForm', 'Zip')} error={shown('choicesForm', 'Zip')} maxLength={10} />
                 <SelectField id="reg-relationship" name="relationship" label="Relationship" placeholder="Select Relationship" options={SUBSCRIBER_RELATIONSHIPS} value={c.relationship} onChange={(v) => set('choicesForm', 'relationship', v)} />
               </FieldGrid>
             </Section>
@@ -434,14 +430,14 @@ export function RegisterFromPortalPage() {
               }
             >
               <FieldGrid columns="sm:grid-cols-2">
-                <TextField id="reg-newInsuranceCompany" name="newInsuranceCompany" label="Insurance Company Name" value={c.newInsuranceCompany} onChange={(v) => set('choicesForm', 'newInsuranceCompany', v)} onBlur={touch('choicesForm', 'newInsuranceCompany')} error={shown('choicesForm', 'newInsuranceCompany')} maxLength={200} />
+                <TextField id="reg-newInsuranceCompany" name="newInsuranceCompany" label="Insurance company name" value={c.newInsuranceCompany} onChange={(v) => set('choicesForm', 'newInsuranceCompany', v)} onBlur={touch('choicesForm', 'newInsuranceCompany')} error={shown('choicesForm', 'newInsuranceCompany')} maxLength={200} />
                 <TextField id="reg-newInsuranceCity" name="newInsuranceCity" label="City" value={c.newInsuranceCity} onChange={(v) => set('choicesForm', 'newInsuranceCity', v)} onBlur={touch('choicesForm', 'newInsuranceCity')} error={shown('choicesForm', 'newInsuranceCity')} maxLength={60} />
                 <SelectField id="reg-newInsuranceState" name="newInsuranceState" label="State" placeholder="Select State" options={US_STATES} value={c.newInsuranceState} onChange={(v) => set('choicesForm', 'newInsuranceState', v)} />
                 <SelectField id="reg-newInsuranceCountry" name="newInsuranceCountry" label="Country" placeholder="Select Country" options={COUNTRIES} value={c.newInsuranceCountry} onChange={(v) => set('choicesForm', 'newInsuranceCountry', v)} />
-                <TextField id="reg-newInsuranceZip" name="newInsuranceZip" inputMode="numeric" label="Zip" value={c.newInsuranceZip} onChange={(v) => set('choicesForm', 'newInsuranceZip', v)} onBlur={touch('choicesForm', 'newInsuranceZip')} error={shown('choicesForm', 'newInsuranceZip')} maxLength={10} />
-                <TextField id="reg-newInsurancePlanName" name="newInsurancePlanName" label="Plan Name" value={c.newInsurancePlanName} onChange={(v) => set('choicesForm', 'newInsurancePlanName', v)} onBlur={touch('choicesForm', 'newInsurancePlanName')} error={shown('choicesForm', 'newInsurancePlanName')} maxLength={200} />
-                <TextField id="reg-newInsurancePolicyNumber" name="newInsurancePolicyNumber" label="Policy Number" value={c.newInsurancePolicyNumber} onChange={(v) => set('choicesForm', 'newInsurancePolicyNumber', v)} onBlur={touch('choicesForm', 'newInsurancePolicyNumber')} error={shown('choicesForm', 'newInsurancePolicyNumber')} maxLength={200} />
-                <TextField id="reg-newInsuranceGroupNumber" name="newInsuranceGroupNumber" label="Group Number" value={c.newInsuranceGroupNumber} onChange={(v) => set('choicesForm', 'newInsuranceGroupNumber', v)} onBlur={touch('choicesForm', 'newInsuranceGroupNumber')} error={shown('choicesForm', 'newInsuranceGroupNumber')} maxLength={80} />
+                <TextField id="reg-newInsuranceZip" name="newInsuranceZip" inputMode="numeric" label="ZIP code" value={c.newInsuranceZip} onChange={(v) => set('choicesForm', 'newInsuranceZip', v)} onBlur={touch('choicesForm', 'newInsuranceZip')} error={shown('choicesForm', 'newInsuranceZip')} maxLength={10} />
+                <TextField id="reg-newInsurancePlanName" name="newInsurancePlanName" label="Plan name" value={c.newInsurancePlanName} onChange={(v) => set('choicesForm', 'newInsurancePlanName', v)} onBlur={touch('choicesForm', 'newInsurancePlanName')} error={shown('choicesForm', 'newInsurancePlanName')} maxLength={200} />
+                <TextField id="reg-newInsurancePolicyNumber" name="newInsurancePolicyNumber" label="Policy number" value={c.newInsurancePolicyNumber} onChange={(v) => set('choicesForm', 'newInsurancePolicyNumber', v)} onBlur={touch('choicesForm', 'newInsurancePolicyNumber')} error={shown('choicesForm', 'newInsurancePolicyNumber')} maxLength={200} />
+                <TextField id="reg-newInsuranceGroupNumber" name="newInsuranceGroupNumber" label="Group number" value={c.newInsuranceGroupNumber} onChange={(v) => set('choicesForm', 'newInsuranceGroupNumber', v)} onBlur={touch('choicesForm', 'newInsuranceGroupNumber')} error={shown('choicesForm', 'newInsuranceGroupNumber')} maxLength={80} />
               </FieldGrid>
             </Modal>
           </>
@@ -449,49 +445,10 @@ export function RegisterFromPortalPage() {
 
         {page === 2 ? (
           <>
-            {/* TODO(stage 2): mock — no pharmacy directory read for the desk yet (SCREEN_PORT gaps 12, 31). */}
-            <Section
-              title="Preferred Pharmacies"
-              action={
-                <Button type="button" size="sm" variant="secondary" onClick={() => setPharmacyModal(true)}>
-                  <Plus className="h-4 w-4" strokeWidth={1.75} />
-                  Add Pharmacy
-                </Button>
-              }
-            >
-              <FieldGrid>
-                <SelectField id="reg-pharmacyName" name="pharmacyName" label="Pharmacy Name" placeholder="Select PharmacyName" options={MOCK_PHARMACIES} value={a.pharmacyName} onChange={(v) => set('AddInfo', 'pharmacyName', v)} />
-                <TextField id="reg-ph-City" name="City" label="City" value={a.City} onChange={(v) => set('AddInfo', 'City', v)} onBlur={touch('AddInfo', 'City')} error={shown('AddInfo', 'City')} maxLength={60} />
-                <SelectField id="reg-ph-State" name="State" label="State" placeholder="Select State" options={US_STATES} value={a.State} onChange={(v) => set('AddInfo', 'State', v)} />
-                <SelectField id="reg-ph-Country" name="Country" label="Country" placeholder="Select Country" options={COUNTRIES} value={a.Country} onChange={(v) => set('AddInfo', 'Country', v)} />
-                <TextField id="reg-ph-Zip" name="Zip" inputMode="numeric" label="Zip" value={a.Zip} onChange={(v) => set('AddInfo', 'Zip', v)} onBlur={touch('AddInfo', 'Zip')} error={shown('AddInfo', 'Zip')} maxLength={10} />
-              </FieldGrid>
+            {/* Hidden until the desk can read the pharmacy directory and save a preferred pharmacy (#972 review). */}
+            <Section title="Preferred pharmacy">
+              <p className="text-sm text-ink-muted">The preferred pharmacy isn&apos;t saved from this form yet.</p>
             </Section>
-            {/* TODO(stage 2): mock — adding a pharmacy needs a contract read and write. */}
-            <Modal
-              open={pharmacyModal}
-              onClose={() => setPharmacyModal(false)}
-              title="Add Pharmacy"
-              className="max-w-3xl"
-              footer={
-                <>
-                  <Button type="button" variant="outline" onClick={() => setPharmacyModal(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="button" onClick={() => setPharmacyModal(false)}>
-                    Ok
-                  </Button>
-                </>
-              }
-            >
-              <FieldGrid columns="sm:grid-cols-2">
-                <TextField id="reg-newPharmacyName" name="newPharmacyName" label="Pharmacy Name" value={a.newPharmacyName} onChange={(v) => set('AddInfo', 'newPharmacyName', v)} onBlur={touch('AddInfo', 'newPharmacyName')} error={shown('AddInfo', 'newPharmacyName')} maxLength={200} />
-                <TextField id="reg-newPharmacyCity" name="newPharmacyCity" label="City" value={a.newPharmacyCity} onChange={(v) => set('AddInfo', 'newPharmacyCity', v)} onBlur={touch('AddInfo', 'newPharmacyCity')} error={shown('AddInfo', 'newPharmacyCity')} maxLength={60} />
-                <SelectField id="reg-newPharmacyState" name="newPharmacyState" label="State" placeholder="Select State" options={US_STATES} value={a.newPharmacyState} onChange={(v) => set('AddInfo', 'newPharmacyState', v)} />
-                <SelectField id="reg-newPharmacyCountry" name="newPharmacyCountry" label="Country" placeholder="Select Country" options={COUNTRIES} value={a.newPharmacyCountry} onChange={(v) => set('AddInfo', 'newPharmacyCountry', v)} />
-                <TextField id="reg-newPharmacyZip" name="newPharmacyZip" inputMode="numeric" label="Zip" value={a.newPharmacyZip} onChange={(v) => set('AddInfo', 'newPharmacyZip', v)} onBlur={touch('AddInfo', 'newPharmacyZip')} error={shown('AddInfo', 'newPharmacyZip')} maxLength={10} />
-              </FieldGrid>
-            </Modal>
           </>
         ) : null}
 
@@ -499,10 +456,10 @@ export function RegisterFromPortalPage() {
           // TODO(stage 2): mock — medications and allergies as typed text have no registration field.
           <Section title="Current Medications">
             <div className="flex flex-col gap-4">
-              <RadioField id="reg-medication" name="medication" label="Taking any Medications Currently" required options={['Yes', 'No']} value={m.medication} onChange={(v) => set('medicationForm', 'medication', v)} />
-              <TextAreaField id="reg-medicationInfo" name="medicationInfo" label="If Yes Please List out here" value={m.medicationInfo} onChange={(v) => set('medicationForm', 'medicationInfo', v)} onBlur={touch('medicationForm', 'medicationInfo')} error={shown('medicationForm', 'medicationInfo')} />
-              <RadioField id="reg-allergies" name="allergies" label="Having any Allergies" required options={['Yes', 'No']} value={m.allergies} onChange={(v) => set('medicationForm', 'allergies', v)} />
-              <TextAreaField id="reg-allergiesInfo" name="allergiesInfo" label="If Yes Please List out here" value={m.allergiesInfo} onChange={(v) => set('medicationForm', 'allergiesInfo', v)} onBlur={touch('medicationForm', 'allergiesInfo')} error={shown('medicationForm', 'allergiesInfo')} />
+              <RadioField id="reg-medication" name="medication" label="Taking any medications now?" required options={['Yes', 'No']} value={m.medication} onChange={(v) => set('medicationForm', 'medication', v)} />
+              <TextAreaField id="reg-medicationInfo" name="medicationInfo" label="If yes, list them here" value={m.medicationInfo} onChange={(v) => set('medicationForm', 'medicationInfo', v)} onBlur={touch('medicationForm', 'medicationInfo')} error={shown('medicationForm', 'medicationInfo')} />
+              <RadioField id="reg-allergies" name="allergies" label="Any allergies?" required options={['Yes', 'No']} value={m.allergies} onChange={(v) => set('medicationForm', 'allergies', v)} />
+              <TextAreaField id="reg-allergiesInfo" name="allergiesInfo" label="If yes, list them here" value={m.allergiesInfo} onChange={(v) => set('medicationForm', 'allergiesInfo', v)} onBlur={touch('medicationForm', 'allergiesInfo')} error={shown('medicationForm', 'allergiesInfo')} />
             </div>
           </Section>
         ) : null}
@@ -556,7 +513,7 @@ export function RegisterFromPortalPage() {
                   </tbody>
                 </table>
               </div>
-              <TextAreaField id="reg-familyHistoryInfo" name="familyHistoryInfo" label="If Others" value={form.familyHistoryForm.familyHistoryInfo} onChange={(v) => set('familyHistoryForm', 'familyHistoryInfo', v)} onBlur={touch('familyHistoryForm', 'familyHistoryInfo')} error={shown('familyHistoryForm', 'familyHistoryInfo')} />
+              <TextAreaField id="reg-familyHistoryInfo" name="familyHistoryInfo" label="If other, describe" value={form.familyHistoryForm.familyHistoryInfo} onChange={(v) => set('familyHistoryForm', 'familyHistoryInfo', v)} onBlur={touch('familyHistoryForm', 'familyHistoryInfo')} error={shown('familyHistoryForm', 'familyHistoryInfo')} />
             </div>
           </Section>
         ) : null}
@@ -577,7 +534,7 @@ export function RegisterFromPortalPage() {
               <SubHeading title="Cardio-vascular">
                 <CheckboxList id="reg-cardiovascular" options={CARDIOVASCULAR} selected={form.socialHistoryForm.selectedCardioVascular} onChange={(next) => set('socialHistoryForm', 'selectedCardioVascular', next)} />
               </SubHeading>
-              <TextAreaField id="reg-socialMedicalHistoryInfo" name="socialMedicalHistoryInfo" label="If Others" value={form.socialHistoryForm.socialMedicalHistoryInfo} onChange={(v) => set('socialHistoryForm', 'socialMedicalHistoryInfo', v)} onBlur={touch('socialHistoryForm', 'socialMedicalHistoryInfo')} error={shown('socialHistoryForm', 'socialMedicalHistoryInfo')} />
+              <TextAreaField id="reg-socialMedicalHistoryInfo" name="socialMedicalHistoryInfo" label="If other, describe" value={form.socialHistoryForm.socialMedicalHistoryInfo} onChange={(v) => set('socialHistoryForm', 'socialMedicalHistoryInfo', v)} onBlur={touch('socialHistoryForm', 'socialMedicalHistoryInfo')} error={shown('socialHistoryForm', 'socialMedicalHistoryInfo')} />
             </div>
           </Section>
         ) : null}
@@ -593,7 +550,7 @@ export function RegisterFromPortalPage() {
               <SubHeading title="Surgery And Year [Female Only]">
                 <SurgeryList title={['Female Only', 'Year']} surgeries={SURGERIES_FEMALE} form={form} today={today} onChange={(key, v) => set('SurgicalHistory', key, v)} />
               </SubHeading>
-              <TextAreaField id="reg-IfOthers" name="IfOthers" label="If Others" value={form.SurgicalHistory.IfOthers} onChange={(v) => set('SurgicalHistory', 'IfOthers', v)} onBlur={touch('SurgicalHistory', 'IfOthers')} error={shown('SurgicalHistory', 'IfOthers')} />
+              <TextAreaField id="reg-IfOthers" name="IfOthers" label="If other, describe" value={form.SurgicalHistory.IfOthers} onChange={(v) => set('SurgicalHistory', 'IfOthers', v)} onBlur={touch('SurgicalHistory', 'IfOthers')} error={shown('SurgicalHistory', 'IfOthers')} />
             </div>
           </Section>
         ) : null}
@@ -604,8 +561,8 @@ export function RegisterFromPortalPage() {
             <div className="flex flex-col gap-4">
               {([1, 2, 3] as const).map((n) => (
                 <div key={n} className="grid grid-cols-1 gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
-                  <TextField id={`reg-PastVisit${n}`} name={`PastVisit${n}`} type="date" label="Past Visit Date" max={today} value={form.Hospitalization[`PastVisit${n}`]} onChange={(v) => set('Hospitalization', `PastVisit${n}`, v)} />
-                  <TextAreaField id={`reg-Notes${n}`} name={`Notes${n}`} label="Procedure and Notes" value={form.Hospitalization[`Notes${n}`]} onChange={(v) => set('Hospitalization', `Notes${n}`, v)} onBlur={touch('Hospitalization', `Notes${n}`)} error={shown('Hospitalization', `Notes${n}`)} />
+                  <TextField id={`reg-PastVisit${n}`} name={`PastVisit${n}`} type="date" label="Past visit date" max={today} value={form.Hospitalization[`PastVisit${n}`]} onChange={(v) => set('Hospitalization', `PastVisit${n}`, v)} />
+                  <TextAreaField id={`reg-Notes${n}`} name={`Notes${n}`} label="Procedure and notes" value={form.Hospitalization[`Notes${n}`]} onChange={(v) => set('Hospitalization', `Notes${n}`, v)} onBlur={touch('Hospitalization', `Notes${n}`)} error={shown('Hospitalization', `Notes${n}`)} />
                 </div>
               ))}
             </div>
@@ -797,7 +754,6 @@ function SurgeryList({
 function Review({ form, payers, providers, homeFacilities, onEdit }: { form: RegistrationForm; payers: Option[]; providers: Option[]; homeFacilities: Option[]; onEdit: (page: number) => void }) {
   const b = form.basicInfo
   const c = form.choicesForm
-  const a = form.AddInfo
   const m = form.medicationForm
   const s = form.socialHistoryForm
   const f = form.familyHistoryForm
@@ -817,37 +773,34 @@ function Review({ form, payers, providers, homeFacilities, onEdit }: { form: Reg
     <>
       <Alert tone="info">Please verify whether the informations provided are correct</Alert>
       <ReviewCard title="Basic Informations" onEdit={() => onEdit(0)}>
-        <SummaryItem label="First Name" value={v(b.firstName)} />
-        <SummaryItem label="Middle Name" value={v(b.middleName)} />
-        <SummaryItem label="Last Name" value={v(b.lastName)} />
-        <SummaryItem label="Date of Birth" value={usDate(b.date)} />
+        <SummaryItem label="First name" value={v(b.firstName)} />
+        <SummaryItem label="Middle name" value={v(b.middleName)} />
+        <SummaryItem label="Last name" value={v(b.lastName)} />
+        <SummaryItem label="Date of birth" value={usDate(b.date)} />
         <SummaryItem label="Contact" value={v(b.phoneNo)} />
         <SummaryItem label="Email" value={v(b.email)} />
       </ReviewCard>
       <ReviewCard title="Choices" onEdit={() => onEdit(1)}>
-        <SummaryItem label="Provider Name" value={labelOf(providers, c.provider)} />
-        {homeFacilities.length > 1 ? <SummaryItem label="Home Facility" value={labelOf(homeFacilities, c.homeFacility)} /> : null}
-        <SummaryItem label="Allow Patient Portal" value={v(c.AllowPatientPortal)} />
-        <SummaryItem label="Allow SMS" value={v(c.AllowSMS)} />
-        <SummaryItem label="Allow Email" value={v(c.AllowEmail)} />
-        <SummaryItem label="Financial Responsible" value={v(c.ResponsibleParty)} />
-        <SummaryItem label="Method Of Payment" value={v(c.payMethod)} />
-        <SummaryItem label="Insurance Name" value={v(c.planName) ?? labelOf(payers, c.insuranceCompany)} />
+        <SummaryItem label="Provider name" value={labelOf(providers, c.provider)} />
+        {homeFacilities.length > 1 ? <SummaryItem label="Home facility" value={labelOf(homeFacilities, c.homeFacility)} /> : null}
+        <SummaryItem label="Allow patient portal" value={v(c.AllowPatientPortal)} />
+        <SummaryItem label="Allow text messages" value={v(c.AllowSMS)} />
+        <SummaryItem label="Allow email" value={v(c.AllowEmail)} />
+        <SummaryItem label="Financially responsible" value={v(c.ResponsibleParty)} />
+        <SummaryItem label="Method of payment" value={v(c.payMethod)} />
+        <SummaryItem label="Insurance name" value={v(c.planName) ?? labelOf(payers, c.insuranceCompany)} />
       </ReviewCard>
       <ReviewCard title="Additional Information" onEdit={() => onEdit(2)}>
-        <SummaryItem label="Pharmacy Name" value={labelOf(MOCK_PHARMACIES, a.pharmacyName)} />
-        <SummaryItem label="City" value={v(a.City)} />
-        <SummaryItem label="State" value={v(a.State)} />
-        <SummaryItem label="Country" value={labelOf(COUNTRIES, a.Country)} />
+        <SummaryItem label="Preferred pharmacy" value="Not saved from this form yet" />
       </ReviewCard>
       <ReviewCard title="Medication And Allergy" onEdit={() => onEdit(3)}>
-        <SummaryItem label="Medication Currently" value={v(m.medication)} />
-        <SummaryItem label="Medication List" value={v(m.medicationInfo)} />
+        <SummaryItem label="Current medications" value={v(m.medication)} />
+        <SummaryItem label="Medication list" value={v(m.medicationInfo)} />
         <SummaryItem label="Allergies" value={v(m.allergies)} />
-        <SummaryItem label="Allergy List" value={v(m.allergiesInfo)} />
+        <SummaryItem label="Allergy list" value={v(m.allergiesInfo)} />
       </ReviewCard>
       <ReviewCard title="Past Medical History" onEdit={() => onEdit(4)}>
-        <SummaryItem label="Medication Currently" value={list(form.medicalHistoryForm.selectedMedicalHistory)} />
+        <SummaryItem label="Current medications" value={list(form.medicalHistoryForm.selectedMedicalHistory)} />
       </ReviewCard>
       <ReviewCard title="Family History" onEdit={() => onEdit(5)}>
         {FAMILY_DISEASES.map(({ key, label }) => (
@@ -857,8 +810,8 @@ function Review({ form, payers, providers, homeFacilities, onEdit }: { form: Reg
       <ReviewCard title="Social History" onEdit={() => onEdit(6)}>
         <SummaryItem label="Tobacco" value={list(s.selectedtobaccoHistory)} />
         <SummaryItem label="Alcohol" value={list(s.selectedalcoholHistory)} />
-        <SummaryItem label="Drug/Abuse" value={list(s.selectedDrugAbuse)} />
-        <SummaryItem label="Cardio Vascular" value={list(s.selectedCardioVascular)} />
+        <SummaryItem label="Drug use" value={list(s.selectedDrugAbuse)} />
+        <SummaryItem label="Cardiovascular" value={list(s.selectedCardioVascular)} />
       </ReviewCard>
       <ReviewCard title="Surgical History" onEdit={() => onEdit(7)}>
         {surgeries.length ? surgeries.map(({ key, label }) => <SummaryItem key={key} label={label} value={form.SurgicalHistory[key]} />) : <SummaryItem label="Surgery" value={null} />}
@@ -867,7 +820,7 @@ function Review({ form, payers, providers, homeFacilities, onEdit }: { form: Reg
         {visits.length ? (
           visits.map((n) => <SummaryItem key={n} label={v(h[`PastVisit${n}`]) ?? 'Past Visit Date'} value={v(h[`Notes${n}`])} />)
         ) : (
-          <SummaryItem label="Past Visit Date" value={null} />
+          <SummaryItem label="Past visit date" value={null} />
         )}
       </ReviewCard>
     </>

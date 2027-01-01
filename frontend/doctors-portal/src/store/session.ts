@@ -174,12 +174,15 @@ export const useSession = create<SessionState>()(
 /** The signed-in staff member for the current persona. */
 const ROLE_LABEL: Record<string, string> = { MD: 'Physician', APP: 'Advanced practice provider', RN: 'Nurse', MA: 'Medical assistant', CO: 'Compliance officer' }
 
+/** "Dr." before a physician's name only (Vimal, 30 Dec): never an APP's, a nurse's or an assistant's. */
+export const titled = (name: string, roles: readonly string[]): string => (roles.includes('MD') && !/^dr\.?\s/i.test(name) ? `Dr. ${name}` : name)
+
 /** Who is working. With the SHRI_HEALTH API: the signed-in user's name and role, not a sample persona. */
 export function useCurrentStaff() {
   const persona = useSession((s) => s.persona)
   const { state } = useApiSession()
   const sample = staff(STAFF_FOR_PERSONA[persona])
-  if (typeof __SHRI_REAL_API__ === 'undefined' || !__SHRI_REAL_API__ || state.status !== 'signed-in') return sample
+  if (typeof __SHRI_REAL_API__ === 'undefined' || !__SHRI_REAL_API__ || state.status !== 'signed-in') return { ...sample, titledName: sample.name }
   const user = state.session.user
-  return { ...sample, name: user.displayName, personaLabel: ROLE_LABEL[user.roles[0] ?? ''] ?? user.roles[0] ?? sample.personaLabel }
+  return { ...sample, name: user.displayName, titledName: titled(user.displayName, user.roles), personaLabel: ROLE_LABEL[user.roles[0] ?? ''] ?? user.roles[0] ?? sample.personaLabel }
 }

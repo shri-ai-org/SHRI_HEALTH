@@ -25,4 +25,5 @@ export const ImagingFindingsCardTemplate = {
   'ct-bleed-1': 'ct-bleed-1',
   'ct-perfusion-1': 'ct-perfusion-1',
   'mri-ischemic-1': 'mri-ischemic-1',
+  'ct-lung-1': 'ct-lung-1',
 } as const;
