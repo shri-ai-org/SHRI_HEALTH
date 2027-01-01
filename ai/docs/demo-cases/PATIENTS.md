@@ -7,9 +7,9 @@ For Anand, who owns the seed. Asked for by Vimal on 28 Dec 2026. **Everything he
 | Brain bleed | 10 | Lorraine Harrington | 9 | Head CT | Bleed outline and volume |
 | Ischemic stroke | 2 | Leonard Haskins | 1 | None, text reports only | None |
 | Breast cancer | 4 | Patricia Davis | 3 | Mammogram, two views | None |
-| Lung cancer | 8 | None | 8 | Chest CT | Lung nodules, if the decision is recorded |
+| Lung cancer | 8 | None | 8 (4 in section 7) | Chest CT | Lung nodules, always computed ahead of time (D144) |
 
-Gerald Whitaker (a bleed in 2022, text reports only) stays as he is and isn't counted. The lung patients follow in a second version of this file.
+Gerald Whitaker (a bleed in 2022, text reports only) stays as he is and isn't counted. The first four lung patients are in section 7; the other four follow.
 
 ## 1. How the ten bleed scans were chosen
 
@@ -131,3 +131,56 @@ One folder per case, in the private image store and never in this repository:
 **All 12 are ready** (28 Dec): every image compared with its source, pixel for pixel; no name, date, institution or private tag; no burned-in text except the film's own side and view markers on the mammograms.
 
 **Space:** about 16 to 20 MB per head CT with its outline, and about 45 to 51 MB per mammogram pair; about 310 MB for all 12, and the servers keep each study twice (image store and file store).
+
+## 7. The lung cancer patients, first four (1 Jan 2027, D144)
+
+Chest CTs from LIDC-IDRI (TCIA, CC BY 3.0). **Chosen by size only, before any run:** of the eight scans on #873, the four with the fewest slices. All four are shown, whatever the model did.
+
+**The model was trained partly on this collection**, so a good result shows that the software runs and says nothing about accuracy (D144). Model: TotalSegmentator `lung_nodules` 2.18.0 on a laptop with 2 CPUs. "Marked by" counts the four radiologists who outlined nodules for the collection.
+
+| Case | Radiologists marked | Radiologists (mL) | Model (mL) | Overlap | What the model found | Run time |
+|---|---|---|---|---|---|---|
+| 0163 | One mass, by 4 of 4 | 5.5 | 3.3 | 0.74 | The mass | 11 min 15 s |
+| 0267 | A large mass, by 3 of 4; a 6 mm nodule, by 2 of 4 | 18.3 | 11.9 | 0.78 | Both, and a 3 mm speck that no radiologist marked | 18 min 23 s |
+| 0610 | A nodule, by 4 of 4; a 6 mm nodule, by 2 of 4 | 0.8 | 0.4 | 0.67 | Both | 22 min 40 s |
+| 0905 | One nodule, by 4 of 4 | 0.9 | 0.6 | 0.72 | The nodule, and a 3 mm speck that no radiologist marked | 12 min 12 s |
+
+**Everything is measured too small:** the model gives about 60% of the radiologists' volume. The card's fixed limit "may measure too small" covers this. The radiologists' volume is what at least half of them outlined.
+
+**What the scans don't say:** the collection doesn't tell us here whether a nodule was cancer. In these charts the diagnosis comes from an invented biopsy, never from the scan's report and never from the AI.
+
+| # | Patient | CT date | What the scan shows (report wording) | Diagnosis and course | Now |
+|---|---|---|---|---|---|
+| 1 | **Yvonne Hartigan**, 57, female. Case 0163, with contrast | 18 Mar 2025 | A solid mass at the base of the left lung, toward the front, against the outer chest wall. No other nodule is described | Found after six weeks of cough. Biopsy Mar 2025: adenocarcinoma. Left upper lobe removed Apr 2025 (the mass was in its lowest part, the lingula), lymph nodes clear, stage IB. No chemotherapy | No sign of it coming back (Z85.118, Z90.2). Former smoker, quit 2011. High blood pressure, hypothyroidism. Mild ache at the scar |
+| 2 | **Estelle Pomeroy**, 71, female. Case 0267, without contrast | 6 Aug 2024 | A large solid mass in the right lower lobe, at the back, against the chest wall. A tiny, hardened (calcified) nodule in the right upper lobe | Found on a scan for weight loss. Biopsy Aug 2024: squamous cell carcinoma. Right lower lobe removed Sep 2024, lymph nodes clear, stage IIB. Four rounds of chemotherapy, Nov 2024 to Jan 2025 | No sign of it coming back (Z85.118, Z90.2). COPD, short of breath on stairs. Mild hearing loss after chemotherapy. Quit smoking at diagnosis. Osteoporosis |
+| 3 | **Desmond Brannigan**, 68, male. Case 0610, without contrast | 10 Feb 2026 | A small solid nodule at the top of the right lung, at the back. A very small nodule on the left side | Biopsy Feb 2026: adenocarcinoma (C34.11), stage IA. His lungs were too weak for surgery, so five sessions of focused radiation, Mar 2026 | The treated spot has shrunk to a scar (Z85.118, Z92.3). The small left nodule is unchanged on two later scans. Severe COPD on inhalers, coronary artery disease, still smoking a little and working on quitting |
+| 4 | **Anita Deshpande**, 62, female. Case 0905, with contrast | 6 Oct 2026 | A solid nodule at the back of the right lung, beside the spine. No other nodule is described | Never smoked. Biopsy Oct 2026: adenocarcinoma (C34.31). Right lower lobe removed 4 Nov 2026; one lymph node inside the lung had cancer, stage IIB (C77.1). EGFR change found | **In treatment:** chemotherapy every 3 weeks since 16 Dec 2026, then a daily tablet (osimertinib) is planned. Blood counts before each round. Oncology leads; we follow type 2 diabetes, blood pressure and mood |
+
+**For the seed**
+
+- **Section 2's rules apply,** with one change: these scans are whole, so the report doesn't say anything was removed.
+- **No size or volume in any chart text,** the radiologists' numbers included. The card shows the model's numbers, and they are often too small.
+- **Later scans are text only,** and say what changed in words ("unchanged", "smaller"). Patients 1 and 2: a chest CT every 6 months. Patient 3: at 3 and 9 months after radiation.
+- **Reports name what the radiologists marked, also where the model missed it,** so the page shows a real gap and not a mistake in the chart.
+- **Report codes** (LOINC 2.83): `24628-0` (CT Chest W contrast IV) for 0163 and 0905, `106845-1` (CT Chest WO contrast IV) for 0267 and 0610. All the ICD-10 codes here are in our loaded table.
+- **Sex:** the source files give it for 0163 and 0267. For 0610 and 0905 it was read from the pictures.
+
+**To check with a clinician before the demo:** which lobe patients 1 and 4 had it in (the scans show the place, not the lobe border clearly), the four stages, and Anita's treatment dates.
+
+**Images, all four ready** (1 Jan): folders `lung-0163`, `lung-0267`, `lung-0610` and `lung-0905`, in the private image store only, about 350 MB with their outlines. Every picture was compared with its source, pixel for pixel; no name, age, sex, date, institution or private tag is left.
+
+- **Credit,** on every place an image or result is shown: *Armato SG III, et al. Data From LIDC-IDRI. The Cancer Imaging Archive, 2015. doi:10.7937/K9/TCIA.2015.LO9QL9SX, CC BY 3.0*, with the changes: values stored as Hounsfield units and limited to -1024 to 3071, and a new DICOM header.
+- **Case 0267 was scanned in three overlapping passes.** Only the main pass is used, 133 of 150 slices. The 17 left out are the lowest ones. This is in its credit as a change.
+
+**`Precomputed`:** kind `lung`, `TotalSegmentator lung_nodules`, 2.18.0, Apache-2.0, then:
+
+| Folder | Seconds | Nodules | Each one: longest diameter in mm, volume in mL |
+|---|---|---|---|
+| `lung-0163` | 675 | 1 | 19.3, 3.26 |
+| `lung-0267` | 1103 | 3 | 31.3, 11.78; 4.8, 0.08; 2.6, 0.01 |
+| `lung-0610` | 1360 | 2 | 10.1, 0.37; 5.1, 0.06 |
+| `lung-0905` | 732 | 2 | 11.3, 0.57; 2.9, 0.01 |
+
+The diameter is the longest line across the outline on any one slice. The two 3 mm specks stay in the lists: the contract counts every nodule the model outlined, and leaving them out would hide false alarms.
+
+The other four (0377, 0493, 0811 and 0875) follow by Wed 6 Jan, if dep still has 10 GB free.
