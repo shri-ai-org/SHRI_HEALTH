@@ -60,7 +60,7 @@ schema changes, never for serving a request.
 | `shri_integration` | the partner worker | narrow: order tables it reads to match a result, result tables it files into (select, insert, update; never delete; 0004), the three `integration_*` admin tables, `admin.erx_transaction` read with a column-limited update of the status, error message, vendor message ID, updater and `updated_at` (0015, for a pharmacy's answer; `set_transmission_status` runs as it), read-only what the NewRx and the eligibility request it builds at send time need, `admin.tenant`'s `id` and `timezone` only, and a column-limited update of `admin.eligibility_check` to time a request out (0018; `gen_db_rules.INTEGRATION_READ_TABLES`), the columns `finish_operation` reads and sets on an operation assigned to it (0005, 0018), and `audit.audit_event` `INSERT` only (0004). Since #498 (migration 0036), also `SELECT` on `admin.compendium_test`, `admin.lab_provider` and `clinical.annotation`, for the LabOrder it builds at send time; on `clinical.annotation` the RESTRICTIVE policy `integration_order_notes_only` limits it to the notes on orders (`service_request_id IS NOT NULL`), and every table keeps its clinic's `tenant_isolation`. Since 0055, `EXECUTE` on `admin.prepare_portal_invitation_email(uuid, text)` (D124), with no privilege on the invitation itself. Since 0058, `EXECUTE` on `admin.patient_notification_email(uuid)` and `admin.appointments_to_remind(timestamptz, timestamptz)` (#635 Stage 5, D81), with no privilege on `portal_account` or `contact_point`. Replies are filed as `shri_app`, by the inbound handlers |
 | `shri_reporting` | approved reports | nothing yet — no reporting views exist; grants come when they do |
 | `shri_migrator` | migrations only, and the development and test seed (`app.db.seed`; on staging only with `SEED_ALLOW_STAGING=1`, the synthetic-only test server, #187); never production onboarding, which needs its own design | owns all three schemas |
-| `shri_maintenance` | the scheduled purges only (D23) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005), the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014), the export purge's `admin.list_expired_exports(integer)` and `admin.delete_expired_exports(uuid[])` (0053), and the demo servers' `admin.purge_demo_pre_registrations()` (0054); no table privileges |
+| `shri_maintenance` | the scheduled purges (D23), and the scheduled audit chain check (0061) | `USAGE` on `admin` and `EXECUTE` on the purge functions: `admin.purge_expired_runtime_rows()` (0005), the file purge's `admin.list_unusable_files(integer)` and `admin.delete_unusable_files(uuid[])` (0014), the export purge's `admin.list_expired_exports(integer)` and `admin.delete_expired_exports(uuid[])` (0053), and the demo servers' `admin.purge_demo_pre_registrations()` (0054); since 0061, `USAGE` on `audit` and `EXECUTE` on `audit.verify_audit_chains()` (core's `python -m app.core.audit_verify`); no table privileges |
 | `shri_public` | the public pre-registration form (D96), the only write without a sign-in | `USAGE` on `admin` and `EXECUTE` on `admin.submit_pre_registration()`; no table privileges (0009) |
 | `shri_portal` | the patient portal's requests (`portal_db`, D93) | the chart in `app.current_patient_id` only, through generated RESTRICTIVE policies (`gen_db_rules.portal_sql`); bookings, cancellations and change requests; `audit_event` insert-only; no DELETE anywhere (0011); its messages only through `EXECUTE` on `admin.portal_message_threads`, `portal_message_thread`, `portal_create_message` and `portal_reply_to_thread` (0039), no privilege on `work_item`, `work_item_event` or `work_item_reply`; "My records" only through `EXECUTE` on `admin.portal_clinic()` and `admin.portal_record_export(...)` (0053), no privilege on `binary_object` or `portal_record_export`; its own sessions only through `EXECUTE` on `admin.portal_my_sessions(uuid)` and `admin.portal_end_my_sessions()` (0057), no privilege on `portal_session` or `portal_account` |
 
@@ -471,6 +471,23 @@ in `docs/contract_mapping.yaml`, shown in the data dictionary's "Contract to col
     as `shri_maintenance`: exports 24 hours past their expiry go, export row and file row
     together (or neither) and then the object; never a file of another purpose. Narrow
     policies TO `shri_migrator` (`migrator_export_purge*`) give the two functions that reach.
+- **The audit chain check (migration 0061, provisional number):** core's `python -m
+  app.core.audit_verify` calls `SELECT * FROM audit.verify_audit_chains()` as
+  `shri_maintenance`, with no clinic set (a caller's setting changes nothing and comes back).
+  It returns `tenant_id, head_seq, head_hash, seq, audit_id, problem`: for the platform chain
+  (`tenant_id` NULL) and then every clinic in `admin.tenant`, in id order, one **head row**
+  (`problem`, `seq` and `audit_id` NULL; `head_seq` the chain's last `chain_seq` and
+  `head_hash` that event's stored `hash`, both NULL for a chain with no events), followed by one
+  **problem row** per problem `public.shri_audit_verify` finds in that chain, in its order
+  (`head_seq` and `head_hash` NULL; `seq`, `audit_id` and its fixed `problem` text: `gap:
+  expected chain_seq <n>`, `prev_hash does not match the previous event` or `hash mismatch:
+  event content was altered`). No event content. A cut-off tail breaks no link, so the job
+  keeps each chain's last head as its anchor: a head that goes back, a head hash that changes
+  at the same seq, or a clinic whose head becomes NULL is a broken chain. The function reads
+  each clinic's events under that clinic's own `tenant_isolation`, clinic by clinic (as
+  0058), and the platform's through 0005's `migrator_platform_chain`; `audit_event` gains no
+  policy. Only the clinic list has one, `migrator_audit_verify_clinics` (SELECT on
+  `admin.tenant` TO `shri_migrator`).
 - **Idempotency-Key for portal writes (migration 0020):** `admin.idempotency_record` names
   exactly one owner, a staff `user_id` or, for the patient portal's writes, the session's
   `patient_id` (`ck_idempotency_record_one_owner`; the patient keeps the clinic-carrying key).

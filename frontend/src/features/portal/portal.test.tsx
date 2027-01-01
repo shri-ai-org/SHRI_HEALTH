@@ -441,8 +441,8 @@ describe('set up your account from the emailed invitation (D124)', () => {
 
   it('reads the token from the fragment only, and takes it out of the address bar (D13)', async () => {
     await toInvite()
+    await waitFor(() => expect(window.location.hash).toBe(''))
     expect(window.location.pathname).toBe('/portal/invite')
-    expect(window.location.hash).toBe('')
     expect(window.location.search).toBe('')
     expect(await axeViolations()).toEqual([])
   })
