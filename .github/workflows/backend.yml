@@ -23,10 +23,16 @@ concurrency:
 
 jobs:
   test:
+    # Two jobs run at the same time, each on its own runner with its own database, and every
+    # test file runs in exactly one of them. One job took 26-45 minutes and was cancelled at 45
+    # on a slow runner (main at ebc96c0b, 31 Dec); each takes about half (Vimal, #85).
+    name: test (${{ matrix.shard }} of 2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-24.04
-    # The suite takes 26-45 minutes on GitHub's runners (main at ebc96c0b was cancelled at 45
-    # with no test failed, 31 Dec); 60 leaves room and still stops a hung job (D106 rule 8, D122).
-    # Splitting the tests into two jobs that run at the same time comes in its own PR.
+    # 60 leaves room for a slow runner and still stops a hung job (D106 rule 8, D122).
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -74,16 +80,19 @@ jobs:
       # D75: every installed distribution's licence must be on the allowlist (issue #55). The dev
       # lock is a superset of requirements.lock, so this covers the API image too.
       - name: Licences (D75)
+        if: matrix.shard == 1
         working-directory: backend
         run: |
           python ../.github/licences/check_python.py
           python ../.github/licences/check_images.py
 
       - name: Lint
+        if: matrix.shard == 1
         working-directory: backend
         run: ruff check .
 
       - name: Type check
+        if: matrix.shard == 1
         working-directory: backend
         run: mypy app
 
@@ -126,14 +135,31 @@ jobs:
           TEST_DATABASE_IMAGE: shri
           # The real-OpenBao tests fail instead of skipping if the server above is missing.
           REQUIRE_OPENBAO: "1"
+          SHARD: ${{ matrix.shard }}
         run: |
           export TEST_DATABASE_URL="postgresql+asyncpg://postgres:${PG_PASSWORD}@127.0.0.1:5432/shri_health"
-          pytest -p no:cacheprovider -rs
+          # Every test file under app/ (pytest's own file patterns), in pytest's usual order. Shard 1
+          # runs the first half and shard 2 the rest, so together they run every file once. The cut
+          # is at the first module folder after the halfway point: files in one folder stay together
+          # and in their usual order, because some rely on the one before (31 Dec: test_seed.py
+          # resets the clinic's time zone that test_history_search.py changes).
+          find app \( -name 'test_*.py' -o -name '*_test.py' \) | LC_ALL=C sort > "$RUNNER_TEMP/all-tests"
+          awk -v k="$SHARD" '
+            { f[NR] = $0; d = $0; sub(/\/tests\/[^\/]*$/, "", d); dir[NR] = d }
+            END {
+              cut = NR + 1
+              for (i = int((NR + 1) / 2) + 1; i <= NR; i++) if (dir[i] != dir[i - 1]) { cut = i; break }
+              for (i = 1; i <= NR; i++) if ((i < cut) == (k == 1)) print f[i]
+            }' "$RUNNER_TEMP/all-tests" > "$RUNNER_TEMP/shard-tests"
+          echo "shard $SHARD of 2: $(wc -l < "$RUNNER_TEMP/shard-tests") of $(wc -l < "$RUNNER_TEMP/all-tests") test files"
+          mapfile -t files < "$RUNNER_TEMP/shard-tests"
+          pytest -p no:cacheprovider -rs "${files[@]}"
 
       # Q31: the API image carries the release version and the commit it was built from, stamped
       # here and never typed by hand. The check runs inside the container: the stamp is what CI
       # passed in, and the public /health still names no build.
       - name: Build the API image (stamped)
+        if: matrix.shard == 1
         working-directory: backend
         env:
           BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -144,6 +170,7 @@ jobs:
             --build-context contracts=../contracts/openapi/dist -t shri-health/api:ci .
 
       - name: Check the stamp and that /health names no build
+        if: matrix.shard == 1
         env:
           BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
