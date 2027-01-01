@@ -79,6 +79,8 @@ ARG VITE_FEATURE_PORTAL_THEME=off
 ARG VITE_FEATURE_PORTAL_DESIGN=off
 ARG VITE_FEATURE_PORTAL_SHORT_MENU=off
 ARG VITE_FEATURE_PORTAL_MESSAGES=off
+# The portal redesign (#977 to #980), patient portal: SHRI_PORTAL_REDESIGN=true on a demo host only (deploy.sh).
+ARG VITE_FEATURE_PORTAL_REDESIGN=off
 # The patient's video visit page (#635 Stage 4), patient portal: "on" only with SHRI_VIDEO=true (deploy.sh); "off" everywhere else.
 ARG VITE_FEATURE_PATIENT_VIDEO=off
 WORKDIR /web

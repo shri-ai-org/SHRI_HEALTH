@@ -267,6 +267,15 @@ load_env() {
         false) export SHRI_WEB_PORTAL_MESSAGES=off ;;
         *) die "SHRI_PORTAL_MESSAGES is true or false" ;;
     esac
+    # The patient portal redesign (#977 to #980; Vimal on #85, 1 Jan): settable, off by default,
+    # and only with SHRI_DEMO=true, as the secure messages page above.
+    case "${SHRI_PORTAL_REDESIGN:-false}" in
+        true) [ "${SHRI_DEMO:-false}" = true ] \
+                  || die "SHRI_PORTAL_REDESIGN=true needs SHRI_DEMO=true (the new portal design is demo-only, D130)"
+              export SHRI_WEB_PORTAL_REDESIGN=on ;;
+        false) export SHRI_WEB_PORTAL_REDESIGN=off ;;
+        *) die "SHRI_PORTAL_REDESIGN is true or false" ;;
+    esac
     # Mailpit, the demo mail catcher (its compose profile, switched on here only), and the screens'
     # password help that relies on it: demo hosts only, never production. The profile is
     # deploy.sh's alone, so a settings file or shell can't switch it on behind these checks.
