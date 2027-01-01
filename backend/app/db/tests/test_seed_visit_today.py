@@ -180,6 +180,57 @@ def test_lorraine_is_checked_in_and_roomed_first_in_the_second_exam_room(seeded:
 
 @pytest.mark.db
 @SKIP_WITHOUT_DATABASE
+def test_four_patients_wait_in_rooms_of_their_own_and_one_is_with_the_doctor(
+        seeded: None) -> None:
+    """Vimal's list of 30 Dec, item 1: after a reset several data-rich patients are already in,
+    Lorraine first, each in a room of their own with a different wait, and Leonard Haskins is
+    with the doctor (the step ``with-provider``, the encounter ``in-progress``, no note yet)."""
+    async def body(db: AsyncSession) -> list[Any]:
+        return await _rows(db, "SELECT a.id AS appointment, a.status, e.status AS visit, "
+                           "l.location_id AS room, (SELECT max(s.occurred_at) FROM "
+                           "admin.visit_flow_event s WHERE s.appointment_id = a.id AND "
+                           "s.step = 'roomed') AS roomed, (SELECT array_agg(s.step ORDER BY "
+                           "s.occurred_at) FROM admin.visit_flow_event s WHERE "
+                           "s.appointment_id = a.id) AS steps, (SELECT count(*) FROM "
+                           "clinical.composition c WHERE c.encounter_id = e.id) AS notes "
+                           "FROM clinical.appointment a JOIN clinical.encounter e ON "
+                           "e.appointment_id = a.id AND e.status <> 'entered-in-error' "
+                           "JOIN clinical.encounter_location l ON l.encounter_id = e.id AND "
+                           "l.status = 'active' WHERE a.id = ANY(:a)",
+                           a=[sid(demo.APPOINTMENT, t.patient) for t in visit_today.VISITS])
+
+    rows = {r.appointment: r for r in _rolled_back(body)}
+    by_patient = {t.patient: rows[sid(demo.APPOINTMENT, t.patient)] for t in visit_today.VISITS}
+    assert len(by_patient) == 4 and {r.status for r in rows.values()} == {"checked-in"}
+    assert len({r.room for r in rows.values()}) == 4                  # a room of their own
+    assert len({r.roomed for r in rows.values()}) == 4                # each wait differs
+    # At a reset every visit counts back from the reset (today's visits start after it), so
+    # the waits follow the minutes: Lorraine waits longest of those waiting for the doctor.
+    rooming = {t.patient: t.minutes[1] for t in visit_today.VISITS if not t.with_provider}
+    assert sorted(rooming, key=rooming.__getitem__, reverse=True) == [
+        visit_today.LORRAINE, visit_today.ROBERT, visit_today.LINDA]
+    leonard = by_patient[visit_today.LEONARD]
+    assert (leonard.visit, leonard.steps, leonard.notes) == (
+        "in-progress", ["checked-in", "roomed", "with-provider"], 0)
+    assert leonard.room == visit_today.EXAM_ROOM_4
+    for n in (visit_today.LORRAINE, visit_today.ROBERT, visit_today.LINDA):
+        assert (by_patient[n].visit, by_patient[n].steps) == ("triaged", ["checked-in", "roomed"])
+
+
+def test_the_doctor_arrives_after_rooming_even_just_after_midnight() -> None:
+    """The doctor's time is worked out with the other steps, so a reset in the clinic's first
+    minutes still keeps check-in, rooming, the consent and the doctor in that order."""
+    day = demo.DEMO_DAY
+    leonard = next(t for t in visit_today.VISITS if t.with_provider)
+    assert leonard.with_provider is not None
+    times = visit_today.step_times(_at(day, 0, 20), _at(day, 9, 0),
+                                   leonard.minutes + (leonard.with_provider[1],))
+    assert times is not None and list(times) == sorted(times)
+    assert times[0] >= _at(day, 0, 0)
+
+
+@pytest.mark.db
+@SKIP_WITHOUT_DATABASE
 def test_his_vitals_at_rooming_show_bmi(seeded: None) -> None:
     async def body(db: AsyncSession) -> list[Any]:
         return await _rows(db, "SELECT o.code_code, o.value_quantity_value, "

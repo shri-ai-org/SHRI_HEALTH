@@ -15,8 +15,8 @@ const AGREE_ML = 0.5
 const AGREE_SHARE = 0.03
 /** Fewer pixels than this on a slice give no size. */
 const ENOUGH = 20
-/** More than this is left alone, so a very long scan can't freeze the page. */
-const MOST_VOXELS = 80_000_000
+/** More pixels than this are left alone, so a very long scan can't freeze the page or fill its memory. */
+const MOST_VOXELS = 32_000_000
 
 export interface OutlineMeasures {
   volumeMl: number
@@ -190,6 +190,8 @@ export async function measureOutline(images: ScanImages, read: Readers, report: 
     return at < 0 ? [] : [{ s, at }]
   })
   if (places.length !== outline.slices.length) throw new Error('The outline does not lie on this scan')
+  // Checked before anything is read, so a scan that is too long costs no download.
+  if (places.length * image.rows * image.columns > MOST_VOXELS) throw new Error('The outline is too large to measure here')
   const marked: Marked[] = []
   for (const sop of new Set(places.map((p) => p.s.sop))) {
     const mine = places.filter((p) => p.s.sop === sop)

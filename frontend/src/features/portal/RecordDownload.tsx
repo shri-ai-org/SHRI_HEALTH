@@ -3,6 +3,10 @@ import { useState } from 'react'
 import { Alert, Button, problemCopy } from '../../design-system'
 import { usePortalApi } from './api/portalApi'
 import { toProblem } from './api/useResource'
+import { portalRedesignOn } from './features'
+
+/** The redesign's plain hairline block (VITE_FEATURE_PORTAL_REDESIGN). */
+const REDESIGN = portalRedesignOn()
 
 /**
  * "My records" (getPortalRecordDownloadUrl, D105): the patient's own record as a PDF, with only what
@@ -28,8 +32,8 @@ export function RecordDownload() {
   }
 
   return (
-    <section aria-labelledby="records-heading" className="accent-health h-fit overflow-hidden rounded-2xl border border-(--accent-line) bg-surface-1 shadow-card">
-      <h2 id="records-heading" className="flex items-center gap-2 bg-linear-to-r from-(--accent) to-(--accent-2) px-4 py-3 text-base font-bold text-white">
+    <section aria-labelledby="records-heading" className={REDESIGN ? 'h-fit overflow-hidden rounded-xl border border-(--rd-line) bg-(--rd-card)' : 'accent-health h-fit overflow-hidden rounded-2xl border border-(--accent-line) bg-surface-1 shadow-card'}>
+      <h2 id="records-heading" className={REDESIGN ? 'flex items-center gap-2 border-b border-(--rd-line) px-4 py-3 text-lg font-semibold text-(--rd-ink)' : 'flex items-center gap-2 bg-linear-to-r from-(--accent) to-(--accent-2) px-4 py-3 text-base font-bold text-white'}>
         <FileHeart aria-hidden="true" size={18} /> My records
       </h2>
       <div className="space-y-3 p-4">

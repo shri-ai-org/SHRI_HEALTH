@@ -25,6 +25,13 @@ export const portalShortMenuOn = (env: Record<string, unknown> = import.meta.env
 /** - Messages: threads on the real API (#475). On only where staff can read and answer them. */
 export const portalMessagesOn = (env: Record<string, unknown> = import.meta.env): boolean => env.VITE_FEATURE_PORTAL_MESSAGES === 'on'
 
+/**
+ * The patient-portal redesign (31 Dec): a light look of its own, a slim labelled rail, a new Home.
+ * Off by default; off, the portal is exactly as before. On, it replaces the Stage 5 theme classes.
+ */
+export const portalRedesignOn = (env: Record<string, unknown> = import.meta.env): boolean => env.VITE_FEATURE_PORTAL_REDESIGN === 'on'
+export const PORTAL_REDESIGN_CLASS = 'portal-redesign'
+
 /** The classes portalTheme.css hangs on <html> while the portal is mounted and the design is on. */
 export const PORTAL_THEME_CLASSES = ['portal-theme-family', 'portal-theme-accent'] as const
 

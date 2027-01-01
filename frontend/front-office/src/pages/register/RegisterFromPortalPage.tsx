@@ -29,7 +29,6 @@ import {
   LANGUAGES,
   MARITAL_STATUSES,
   MEDICAL_HISTORIES,
-  MOCK_PHARMACIES,
   SUBSCRIBER_RELATIONSHIPS,
   SURGERIES_FEMALE,
   SURGERIES_GENERAL,
@@ -110,7 +109,6 @@ export function RegisterFromPortalPage() {
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const [attempted, setAttempted] = useState<Record<number, boolean>>({})
   const [insuranceModal, setInsuranceModal] = useState(false)
-  const [pharmacyModal, setPharmacyModal] = useState(false)
 
   const [payers, setPayers] = useState<Option[]>([])
   const [payersError, setPayersError] = useState<string | null>(null)
@@ -300,7 +298,6 @@ export function RegisterFromPortalPage() {
 
   const b = form.basicInfo
   const c = form.choicesForm
-  const a = form.AddInfo
   const m = form.medicationForm
 
   const rail = PAGES.map((label, index) => ({ label, target: 'register-page', done: index < visited && index !== page, current: index === page }))
@@ -448,49 +445,10 @@ export function RegisterFromPortalPage() {
 
         {page === 2 ? (
           <>
-            {/* TODO(stage 2): mock — no pharmacy directory read for the desk yet (SCREEN_PORT gaps 12, 31). */}
-            <Section
-              title="Preferred Pharmacies"
-              action={
-                <Button type="button" size="sm" variant="secondary" onClick={() => setPharmacyModal(true)}>
-                  <Plus className="h-4 w-4" strokeWidth={1.75} />
-                  Add Pharmacy
-                </Button>
-              }
-            >
-              <FieldGrid>
-                <SelectField id="reg-pharmacyName" name="pharmacyName" label="Pharmacy name" placeholder="Select PharmacyName" options={MOCK_PHARMACIES} value={a.pharmacyName} onChange={(v) => set('AddInfo', 'pharmacyName', v)} />
-                <TextField id="reg-ph-City" name="City" label="City" value={a.City} onChange={(v) => set('AddInfo', 'City', v)} onBlur={touch('AddInfo', 'City')} error={shown('AddInfo', 'City')} maxLength={60} />
-                <SelectField id="reg-ph-State" name="State" label="State" placeholder="Select State" options={US_STATES} value={a.State} onChange={(v) => set('AddInfo', 'State', v)} />
-                <SelectField id="reg-ph-Country" name="Country" label="Country" placeholder="Select Country" options={COUNTRIES} value={a.Country} onChange={(v) => set('AddInfo', 'Country', v)} />
-                <TextField id="reg-ph-Zip" name="Zip" inputMode="numeric" label="ZIP code" value={a.Zip} onChange={(v) => set('AddInfo', 'Zip', v)} onBlur={touch('AddInfo', 'Zip')} error={shown('AddInfo', 'Zip')} maxLength={10} />
-              </FieldGrid>
+            {/* Hidden until the desk can read the pharmacy directory and save a preferred pharmacy (#972 review). */}
+            <Section title="Preferred pharmacy">
+              <p className="text-sm text-ink-muted">The preferred pharmacy isn&apos;t saved from this form yet.</p>
             </Section>
-            {/* TODO(stage 2): mock — adding a pharmacy needs a contract read and write. */}
-            <Modal
-              open={pharmacyModal}
-              onClose={() => setPharmacyModal(false)}
-              title="Add Pharmacy"
-              className="max-w-3xl"
-              footer={
-                <>
-                  <Button type="button" variant="outline" onClick={() => setPharmacyModal(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="button" onClick={() => setPharmacyModal(false)}>
-                    Ok
-                  </Button>
-                </>
-              }
-            >
-              <FieldGrid columns="sm:grid-cols-2">
-                <TextField id="reg-newPharmacyName" name="newPharmacyName" label="Pharmacy name" value={a.newPharmacyName} onChange={(v) => set('AddInfo', 'newPharmacyName', v)} onBlur={touch('AddInfo', 'newPharmacyName')} error={shown('AddInfo', 'newPharmacyName')} maxLength={200} />
-                <TextField id="reg-newPharmacyCity" name="newPharmacyCity" label="City" value={a.newPharmacyCity} onChange={(v) => set('AddInfo', 'newPharmacyCity', v)} onBlur={touch('AddInfo', 'newPharmacyCity')} error={shown('AddInfo', 'newPharmacyCity')} maxLength={60} />
-                <SelectField id="reg-newPharmacyState" name="newPharmacyState" label="State" placeholder="Select State" options={US_STATES} value={a.newPharmacyState} onChange={(v) => set('AddInfo', 'newPharmacyState', v)} />
-                <SelectField id="reg-newPharmacyCountry" name="newPharmacyCountry" label="Country" placeholder="Select Country" options={COUNTRIES} value={a.newPharmacyCountry} onChange={(v) => set('AddInfo', 'newPharmacyCountry', v)} />
-                <TextField id="reg-newPharmacyZip" name="newPharmacyZip" inputMode="numeric" label="ZIP code" value={a.newPharmacyZip} onChange={(v) => set('AddInfo', 'newPharmacyZip', v)} onBlur={touch('AddInfo', 'newPharmacyZip')} error={shown('AddInfo', 'newPharmacyZip')} maxLength={10} />
-              </FieldGrid>
-            </Modal>
           </>
         ) : null}
 
@@ -796,7 +754,6 @@ function SurgeryList({
 function Review({ form, payers, providers, homeFacilities, onEdit }: { form: RegistrationForm; payers: Option[]; providers: Option[]; homeFacilities: Option[]; onEdit: (page: number) => void }) {
   const b = form.basicInfo
   const c = form.choicesForm
-  const a = form.AddInfo
   const m = form.medicationForm
   const s = form.socialHistoryForm
   const f = form.familyHistoryForm
@@ -834,10 +791,7 @@ function Review({ form, payers, providers, homeFacilities, onEdit }: { form: Reg
         <SummaryItem label="Insurance name" value={v(c.planName) ?? labelOf(payers, c.insuranceCompany)} />
       </ReviewCard>
       <ReviewCard title="Additional Information" onEdit={() => onEdit(2)}>
-        <SummaryItem label="Pharmacy name" value={labelOf(MOCK_PHARMACIES, a.pharmacyName)} />
-        <SummaryItem label="City" value={v(a.City)} />
-        <SummaryItem label="State" value={v(a.State)} />
-        <SummaryItem label="Country" value={labelOf(COUNTRIES, a.Country)} />
+        <SummaryItem label="Preferred pharmacy" value="Not saved from this form yet" />
       </ReviewCard>
       <ReviewCard title="Medication And Allergy" onEdit={() => onEdit(3)}>
         <SummaryItem label="Current medications" value={v(m.medication)} />

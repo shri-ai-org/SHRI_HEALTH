@@ -9,7 +9,7 @@ const row = (serverVisitStatus?: string) => ({ stage: 'waiting', appointment: { 
 
 describe('the Outpatients row status', () => {
   it('reads Ready for clinician for a roomed visit', () => {
-    expect(statusOf(row('roomed'))).toEqual({ label: 'Ready for clinician', tone: 'stable', note: null })
+    expect(statusOf(row('roomed'))).toEqual({ label: 'Ready for clinician', tone: 'teal', note: null })
   })
 
   it('keeps Waiting for consultation for a checked-in visit not yet roomed', () => {
