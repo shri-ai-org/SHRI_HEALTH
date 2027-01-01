@@ -1,11 +1,13 @@
-import { Clock } from 'lucide-react'
+import { CalendarClock, ClipboardCheck, Clock, MapPin } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { newIdempotencyKey } from '../../../../api/client'
 import type { PortalAppointment, PortalAppointmentCreateReasonCode, PortalBookingFacility, PortalSlot } from '../../../../api/generated/model'
-import { Alert, Button, DateInput, EmptyState, Field, formatDate, formatTime, Modal, problemCopy, Select, Spinner, todayIn } from '../../../../design-system'
+import { Alert, Button, DateOfBirthInput, EmptyState, Field, formatDate, formatTime, Modal, problemCopy, Select, Spinner, todayIn } from '../../../../design-system'
 import { cn } from '../../../../design-system/lib/cn'
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem, useResource } from '../../api/useResource'
+import { portalRedesignOn } from '../../features'
+import { ActionBar, ChoiceGroup, FormSection, SummaryCard } from '../../redesign/formKit'
 import { useRouter } from '../../router'
 import { AsyncPanel, ErrorSummary, formatLongDay, PageHeader } from '../../ui'
 
@@ -28,6 +30,39 @@ const REASONS: { code: PortalAppointmentCreateReasonCode; label: string }[] = [
 
 /** The bookable window: today plus 30 days. */
 const WINDOW_DAYS = 30
+
+/** A visit's length as "30 min", or '' when it isn't a real number (never "undefined"). */
+export function visitLength(minutes: unknown): string {
+  return typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0 ? `${minutes} min` : ''
+}
+
+/** "Follow-up visit (30 min, video)"; the parentheses only hold what is known. */
+export function typeLabel(t: { name: string; durationMinutes?: unknown; telehealth?: boolean }): string {
+  const parts = [visitLength(t.durationMinutes), t.telehealth ? 'video' : ''].filter(Boolean)
+  return parts.length ? `${t.name} (${parts.join(', ')})` : t.name
+}
+
+/** The time field's hint: what is still missing, or that the date is outside the window. */
+export function timeHint(f: { facilityId: string; appointmentTypeId: string; providerId: string; date: string | null }, today: string, lastDay: string): string | undefined {
+  if (!(f.facilityId && f.appointmentTypeId && f.providerId && f.date)) return 'Select a location, type, provider and date first'
+  if (f.date < today || f.date > lastDay) return `Choose a date from ${formatDate(today)} to ${formatDate(lastDay)} first`
+  return undefined
+}
+
+/** Days after `date` (yyyy-mm-dd) up to `last`, at most `n`. */
+function nextDays(date: string, last: string, n: number): string[] {
+  const out: string[] = []
+  const d = new Date(`${date}T12:00:00Z`)
+  for (let i = 0; i < n; i++) {
+    d.setUTCDate(d.getUTCDate() + 1)
+    const iso = d.toISOString().slice(0, 10)
+    if (iso > last) break
+    out.push(iso)
+  }
+  return out
+}
+
+const REDESIGN = portalRedesignOn()
 
 interface Form {
   facilityId: string
@@ -107,6 +142,14 @@ function ScheduleForm({ facilities, existing }: { facilities: PortalBookingFacil
     return found
   }
 
+  // After a failed submit, each message goes away as soon as its field is fixed (adjusted during
+  // render when the form changes, not in an effect).
+  const [checked, setChecked] = useState(f)
+  if (checked !== f) {
+    setChecked(f)
+    if (errors.length > 0) setErrors(validate())
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     const found = validate()
@@ -149,132 +192,218 @@ function ScheduleForm({ facilities, existing }: { facilities: PortalBookingFacil
     )
   }
 
-  return (
-    <form noValidate onSubmit={submit} className="max-w-3xl space-y-5 rounded-2xl border border-(--accent-line) bg-surface-1 p-5 shadow-card sm:p-6">
-      <Alert tone="warning" title="If this is a medical emergency, hang up and call 911 or go to the nearest hospital.">
-        Appointments requested here are for routine visits. To schedule a different kind of visit, please call the clinic.
-      </Alert>
+  const hint = timeHint(f, today, lastDay)
+  const facilityName = facility?.name ?? existing?.facility.name
+  const provider = providers.status === 'ready' ? providers.data.find((x) => x.id === f.providerId) : undefined
+  const reasonLabel = REASONS.find((r) => r.code === f.reason)?.label
+  const length = visitLength(type?.durationMinutes)
+  const pickSlot = (s: PortalSlot) => {
+    set({ slot: s })
+    setPicking(false)
+  }
+
+  // Each field is built once; the old layout and the redesign only place them differently.
+  const intro = (
+    <Alert tone="warning" title="If this is a medical emergency, hang up and call 911 or go to the nearest hospital.">
+      Appointments requested here are for routine visits. To schedule a different kind of visit, please call the clinic.
+    </Alert>
+  )
+  const problems = (
+    <>
       <ErrorSummary errors={errors} />
-      {failure ? <Alert tone="critical" title="Not scheduled">{failure}</Alert> : null}
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="sc-facility" label="Select a location" required error={err('sc-facility')} {...(existing ? { hint: 'To change the location, cancel and book a new appointment' } : {})}>
-          {(p) => (
-            <Select {...p} disabled={Boolean(existing)} value={f.facilityId} onChange={(e) => set({ facilityId: e.target.value, appointmentTypeId: '', providerId: '', slot: null })}>
-              <option value="">Select an option</option>
-              {facilities.map((fa) => (
-                <option key={fa.id} value={fa.id}>
-                  {fa.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        <Field id="sc-type" label="Select appointment type" {...(f.facilityId ? {} : { hint: 'Select a location first' })} required error={err('sc-type')}>
-          {(p) => (
-            <Select {...p} disabled={Boolean(existing) || !f.facilityId || types.status !== 'ready'} value={f.appointmentTypeId} onChange={(e) => set({ appointmentTypeId: e.target.value, providerId: '', slot: null })}>
-              <option value="">{types.status === 'loading' && f.facilityId ? 'Loading appointment types…' : 'Select an option'}</option>
-              {types.status === 'ready'
-                ? types.data.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.durationMinutes} min{t.telehealth ? ', video' : ''})
-                    </option>
-                  ))
-                : existing ? <option value={existing.appointmentType.id}>{existing.appointmentType.name}</option> : null}
-            </Select>
-          )}
-        </Field>
-        <Field id="sc-reason" label="Select reason for visit" required error={err('sc-reason')}>
-          {(p) => (
-            <Select {...p} disabled={Boolean(existing)} value={f.reason} onChange={(e) => set({ reason: e.target.value })}>
-              <option value="">Select an option</option>
-              {REASONS.map((r) => (
-                <option key={r.code} value={r.code}>
-                  {r.label}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        <Field id="sc-provider" label="Your providers" {...(f.appointmentTypeId ? {} : { hint: 'Select an appointment type first' })} required error={err('sc-provider')}>
-          {(p) => (
-            <Select {...p} disabled={!f.appointmentTypeId || providers.status !== 'ready'} value={f.providerId} onChange={(e) => set({ providerId: e.target.value, slot: null })}>
-              <option value="">{providers.status === 'loading' && f.appointmentTypeId ? 'Loading providers…' : 'Select an option'}</option>
-              {providers.status === 'ready'
-                ? providers.data.map((pr) => (
-                    <option key={pr.id} value={pr.id}>
-                      {pr.displayName}
-                      {pr.specialty ? `, ${pr.specialty}` : ''}
-                    </option>
-                  ))
-                : null}
-            </Select>
-          )}
-        </Field>
-        <Field id="sc-date" label="Appointment preferred date" hint={`MM/DD/YYYY, up to ${formatDate(lastDay)}`} required error={err('sc-date')}>
-          {(p) => <DateInput {...p} value={f.date ?? ''} onValueChange={(v) => set({ date: v, slot: null })} />}
-        </Field>
-        <Field id="sc-time" label="Preferred time" {...(canPickTime ? {} : { hint: 'Select a location, type, provider and date first' })} required error={err('sc-time')}>
-          {(p) => (
-            <button
-              {...p}
-              // aria-required is not valid on a button; the label already says "(required)".
-              aria-required={undefined}
-              type="button"
-              disabled={!canPickTime}
-              onClick={() => setPicking(true)}
-              className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-border bg-surface-1 px-3.5 text-left text-sm text-ink hover:border-border-strong disabled:opacity-60 aria-invalid:border-critical-fg"
-            >
-              <Clock aria-hidden="true" size={16} className="text-ink-subtle" />
-              {f.slot ? formatTime(f.slot.startAt, tz) : 'Time'}
-            </button>
-          )}
-        </Field>
-      </div>
-
-      <p className="text-sm text-ink-muted">
-        {type ? `This visit takes ${type.durationMinutes} minutes. ` : ''}Please fill in all required fields and select Schedule to request your appointment.
-      </p>
-      <div className="flex flex-col-reverse gap-3 border-t border-border-soft pt-5 sm:flex-row sm:justify-end">
-        <Button variant="outline" onClick={() => navigate(existing ? `/appointments/${existing.id}` : '/appointments')}>
-          Cancel
-        </Button>
-        <Button type="submit" size="lg" loading={busy}>
-          Schedule
-        </Button>
-      </div>
-
-      {picking && f.date ? (
-        <SlotPicker
-          date={f.date}
-          facilityId={f.facilityId}
-          appointmentTypeId={f.appointmentTypeId}
-          providerId={f.providerId}
-          version={slotsVersion}
-          timeZone={tz}
-          selected={f.slot}
-          onPick={(s) => {
-            set({ slot: s })
-            setPicking(false)
-          }}
-          onClose={() => setPicking(false)}
-        />
+      {failure ? (
+        <Alert tone="critical" title="Not scheduled">
+          {failure}
+        </Alert>
       ) : null}
+    </>
+  )
+  const facilityField = (
+    <Field id="sc-facility" label="Select a location" required error={err('sc-facility')} {...(existing ? { hint: 'To change the location, cancel and book a new appointment' } : {})}>
+      {(p) => (
+        <Select {...p} disabled={Boolean(existing)} value={f.facilityId} onChange={(e) => set({ facilityId: e.target.value, appointmentTypeId: '', providerId: '', slot: null })}>
+          <option value="">Select an option</option>
+          {facilities.map((fa) => (
+            <option key={fa.id} value={fa.id}>
+              {fa.name}
+            </option>
+          ))}
+        </Select>
+      )}
+    </Field>
+  )
+  const typeOptions = types.status === 'ready' ? types.data.map((t) => ({ value: t.id, label: typeLabel(t) })) : existing ? [{ value: existing.appointmentType.id, label: existing.appointmentType.name }] : []
+  const typeHint = f.facilityId ? undefined : 'Select a location first'
+  const typeField =
+    REDESIGN && types.status === 'ready' && typeOptions.length > 0 && typeOptions.length <= 6 ? (
+      <ChoiceGroup id="sc-type" label="Select appointment type" required error={err('sc-type')} options={typeOptions} value={f.appointmentTypeId} onChange={(v) => set({ appointmentTypeId: v, providerId: '', slot: null })} disabled={Boolean(existing)} />
+    ) : (
+      <Field id="sc-type" label="Select appointment type" {...(typeHint ? { hint: typeHint } : {})} required error={err('sc-type')}>
+        {(p) => (
+          <Select {...p} disabled={Boolean(existing) || !f.facilityId || types.status !== 'ready'} value={f.appointmentTypeId} onChange={(e) => set({ appointmentTypeId: e.target.value, providerId: '', slot: null })}>
+            <option value="">{types.status === 'loading' && f.facilityId ? 'Loading appointment types…' : 'Select an option'}</option>
+            {typeOptions.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+    )
+  const reasonField = REDESIGN ? (
+    <ChoiceGroup id="sc-reason" label="Select reason for visit" required error={err('sc-reason')} options={REASONS.map((r) => ({ value: r.code, label: r.label }))} value={f.reason} onChange={(v) => set({ reason: v })} disabled={Boolean(existing)} />
+  ) : (
+    <Field id="sc-reason" label="Select reason for visit" required error={err('sc-reason')}>
+      {(p) => (
+        <Select {...p} disabled={Boolean(existing)} value={f.reason} onChange={(e) => set({ reason: e.target.value })}>
+          <option value="">Select an option</option>
+          {REASONS.map((r) => (
+            <option key={r.code} value={r.code}>
+              {r.label}
+            </option>
+          ))}
+        </Select>
+      )}
+    </Field>
+  )
+  const providerField = (
+    <Field id="sc-provider" label="Your providers" {...(f.appointmentTypeId ? {} : { hint: 'Select an appointment type first' })} required error={err('sc-provider')}>
+      {(p) => (
+        <Select {...p} disabled={!f.appointmentTypeId || providers.status !== 'ready'} value={f.providerId} onChange={(e) => set({ providerId: e.target.value, slot: null })}>
+          <option value="">{providers.status === 'loading' && f.appointmentTypeId ? 'Loading providers…' : 'Select an option'}</option>
+          {providers.status === 'ready'
+            ? providers.data.map((pr) => (
+                <option key={pr.id} value={pr.id}>
+                  {pr.displayName}
+                  {pr.specialty ? `, ${pr.specialty}` : ''}
+                </option>
+              ))
+            : null}
+        </Select>
+      )}
+    </Field>
+  )
+  const dateField = (
+    <Field id="sc-date" label="Appointment preferred date" hint={`MM/DD/YYYY, up to ${formatDate(lastDay)}`} required error={err('sc-date')}>
+      {(p) => <DateOfBirthInput {...p} id="sc-date" label="Appointment date" min={today} max={lastDay} autoComplete="off" value={f.date ?? ''} onValueChange={(v) => set({ date: v, slot: null })} />}
+    </Field>
+  )
+  const timeField = (
+    <Field id="sc-time" label="Preferred time" {...(hint ? { hint } : {})} required error={err('sc-time')}>
+      {(p) => (
+        <button
+          {...p}
+          // aria-required is not valid on a button; the label already says "(required)".
+          aria-required={undefined}
+          type="button"
+          disabled={!canPickTime}
+          onClick={() => setPicking(true)}
+          className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-border bg-surface-1 px-3.5 text-left text-sm text-ink hover:border-border-strong disabled:opacity-60 aria-invalid:border-critical-fg"
+        >
+          <Clock aria-hidden="true" size={16} className="text-ink-subtle" />
+          {f.slot ? formatTime(f.slot.startAt, tz) : 'Time'}
+        </button>
+      )}
+    </Field>
+  )
+  const lengthLine = (
+    <p className="text-sm text-ink-muted">
+      {length ? `This visit takes ${length.replace(' min', ' minutes')}. ` : ''}Please fill in all required fields and select Schedule to request your appointment.
+    </p>
+  )
+  const actions = (
+    <>
+      <Button variant="outline" onClick={() => navigate(existing ? `/appointments/${existing.id}` : '/appointments')}>
+        Cancel
+      </Button>
+      <Button type="submit" size="lg" loading={busy}>
+        Schedule
+      </Button>
+    </>
+  )
+  const picker =
+    picking && f.date ? (
+      <SlotPicker date={f.date} facilityId={f.facilityId} appointmentTypeId={f.appointmentTypeId} providerId={f.providerId} version={slotsVersion} timeZone={tz} lastDay={lastDay} selected={f.slot} onPick={pickSlot} onDate={(d) => set({ date: d, slot: null })} onClose={() => setPicking(false)} />
+    ) : null
+
+  if (!REDESIGN) {
+    return (
+      <form noValidate onSubmit={submit} className="max-w-3xl space-y-5 rounded-2xl border border-(--accent-line) bg-surface-1 p-5 shadow-card sm:p-6">
+        {intro}
+        {problems}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {facilityField}
+          {typeField}
+          {reasonField}
+          {providerField}
+          {dateField}
+          {timeField}
+        </div>
+        {lengthLine}
+        <div className="flex flex-col-reverse gap-3 border-t border-border-soft pt-5 sm:flex-row sm:justify-end">{actions}</div>
+        {picker}
+      </form>
+    )
+  }
+
+  return (
+    <form noValidate onSubmit={submit} className="rd-form grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="min-w-0 space-y-5">
+        {intro}
+        {problems}
+        <div className="rounded-xl border border-(--rd-line) bg-(--rd-card) p-4 sm:p-6">
+          <FormSection step={1} icon={MapPin} tone="teal" title="Where and who">
+            {facilityField}
+            {typeField}
+            {reasonField}
+            {providerField}
+          </FormSection>
+          <FormSection step={2} icon={CalendarClock} tone="violet" title="When">
+            <div className="grid gap-5 sm:grid-cols-2">
+              {dateField}
+              {timeField}
+            </div>
+            {canPickTime && f.date ? (
+              <div className="rounded-xl border border-(--rd-line) p-4">
+                <SlotList date={f.date} facilityId={f.facilityId} appointmentTypeId={f.appointmentTypeId} providerId={f.providerId} version={slotsVersion} timeZone={tz} lastDay={lastDay} selected={f.slot} onPick={pickSlot} onDate={(d) => set({ date: d, slot: null })} />
+              </div>
+            ) : null}
+          </FormSection>
+          <FormSection step={3} icon={ClipboardCheck} tone="blue" title="Confirm">
+            {lengthLine}
+          </FormSection>
+          <ActionBar>{actions}</ActionBar>
+        </div>
+      </div>
+      <SummaryCard
+        title="Your appointment"
+        rows={[
+          { term: 'Location', value: facilityName ?? 'Not chosen yet' },
+          { term: 'Type', value: type ? typeLabel(type) : existing ? existing.appointmentType.name : 'Not chosen yet' },
+          { term: 'Reason', value: reasonLabel ?? 'Not chosen yet' },
+          { term: 'Provider', value: provider?.displayName ?? 'Not chosen yet' },
+          { term: 'Date and time', value: f.slot ? `${formatLongDay(f.slot.startAt, tz)} at ${formatTime(f.slot.startAt, tz)}` : f.date ? `${formatDate(f.date)}, time not chosen` : 'Not chosen yet' },
+          ...(length ? [{ term: 'Length', value: length }] : []),
+        ]}
+      />
+      {picker}
     </form>
   )
 }
 
-/** The old "Select preferred timing" overlay: Morning (AM) and Afternoon (PM) time buttons. */
-function SlotPicker({
+/** The free times for one day: Morning (AM) and Afternoon (PM), or the next day that has some. */
+function SlotList({
   date,
   facilityId,
   appointmentTypeId,
   providerId,
   version,
   timeZone,
+  lastDay,
   selected,
   onPick,
-  onClose,
+  onDate,
 }: {
   date: string
   facilityId: string
@@ -282,22 +411,23 @@ function SlotPicker({
   providerId: string
   version: number
   timeZone: string
+  lastDay: string
   selected: PortalSlot | null
   onPick: (s: PortalSlot) => void
-  onClose: () => void
+  onDate: (date: string) => void
 }) {
   const api = usePortalApi()
   const slots = useResource(() => api.listSlots({ date, facilityId, appointmentTypeId, providerId }), [date, facilityId, appointmentTypeId, providerId, version])
   const heading = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: '2-digit', year: 'numeric' }).format(new Date(`${date}T12:00:00Z`))
   return (
-    <Modal open size="lg" title="Select preferred timing" onClose={onClose}>
+    <>
       <p className="mb-4 font-medium text-ink">{heading}</p>
       {slots.status === 'loading' ? (
         <Spinner label="Finding open times" />
       ) : (
         <AsyncPanel resource={slots} label="open times">
           {(open) => {
-            if (!open.length) return <EmptyState title="No slots available" description="Try another date." />
+            if (!open.length) return <NoSlots date={date} facilityId={facilityId} appointmentTypeId={appointmentTypeId} providerId={providerId} lastDay={lastDay} onDate={onDate} />
             const hour = (s: PortalSlot) => Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hour12: false }).format(new Date(s.startAt)))
             const groups = [
               { title: 'Morning (AM)', items: open.filter((s) => hour(s) < 12) },
@@ -335,6 +465,41 @@ function SlotPicker({
           }}
         </AsyncPanel>
       )}
+    </>
+  )
+}
+
+/** No free times that day: the old "No slots available / Try another date", plus the next day that has some (up to a week on). */
+function NoSlots({ date, facilityId, appointmentTypeId, providerId, lastDay, onDate }: { date: string; facilityId: string; appointmentTypeId: string; providerId: string; lastDay: string; onDate: (date: string) => void }) {
+  const api = usePortalApi()
+  const next = useResource(async () => {
+    for (const d of nextDays(date, lastDay, 7)) {
+      if ((await api.listSlots({ date: d, facilityId, appointmentTypeId, providerId })).length) return d
+    }
+    return null
+  }, [date, facilityId, appointmentTypeId, providerId, lastDay])
+  const short = (d: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(`${d}T12:00:00Z`))
+  return (
+    <div className="space-y-3">
+      <EmptyState title="No slots available" description="Try another date." />
+      {next.status === 'ready' && next.data ? (
+        <p className="text-center text-sm text-ink-muted">
+          No times on {short(date)}. Next available: {short(next.data)}.{' '}
+          <Button variant="outline" size="sm" className="ml-1" onClick={() => onDate(next.data as string)}>
+            Show {short(next.data)}
+          </Button>
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** The old "Select preferred timing" overlay, around the same list. */
+function SlotPicker(props: Parameters<typeof SlotList>[0] & { onClose: () => void }) {
+  const { onClose, ...list } = props
+  return (
+    <Modal open size="lg" title="Select preferred timing" onClose={onClose}>
+      <SlotList {...list} />
     </Modal>
   )
 }

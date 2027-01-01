@@ -302,6 +302,7 @@ services:
         VITE_FEATURE_PORTAL_DESIGN: ${SHRI_WEB_PORTAL_DESIGN:-off}
         VITE_FEATURE_PORTAL_SHORT_MENU: ${SHRI_WEB_PORTAL_SHORT_MENU:-off}
         VITE_FEATURE_PORTAL_MESSAGES: ${SHRI_WEB_PORTAL_MESSAGES:-off}
+        VITE_FEATURE_PORTAL_REDESIGN: ${SHRI_WEB_PORTAL_REDESIGN:-off}
         VITE_FEATURE_PATIENT_VIDEO: ${SHRI_WEB_PATIENT_VIDEO:-off}
     # SHRI_BIND is 127.0.0.1 behind a shared host's Nginx (deploy.sh sets it from SHRI_PUBLIC_URL),
     # so only that host reaches us; 0.0.0.0 on a host of our own.

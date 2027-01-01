@@ -1,4 +1,4 @@
-import { ChevronRight, Inbox, PenLine } from 'lucide-react'
+import { ChevronRight, Inbox, PenLine, Reply } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import type { PortalMessage, PortalMessageThread, PortalMessageThreadSummary } from '../../../api/generated/model'
 import { Alert, Badge, Button, Field, problemCopy, TextInput } from '../../../design-system'
@@ -6,6 +6,8 @@ import { cn } from '../../../design-system/lib/cn'
 import { usePortalApi } from '../api/portalApi'
 import { toProblem, useResource } from '../api/useResource'
 import { useClinicTimeZone } from '../clinicZone'
+import { portalRedesignOn } from '../features'
+import { ActionBar, FormSection } from '../redesign/formKit'
 import { Link, useRouter } from '../router'
 import { AsyncPanel, ErrorSummary, PageHeader } from '../ui'
 
@@ -60,7 +62,20 @@ export function MessageThreadsPage() {
                   <Link to={`/messages/${t.id}`} className="flex min-h-11 items-center gap-3 px-4 py-3 hover:bg-surface-2 sm:px-5">
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold break-words text-(--accent-text)">{t.subject}</span>
+                        {/* The redesign: a conversation where the care team wrote last reads in bold, with a dot. */}
+                        {portalRedesignOn() ? (
+                          t.status === 'open' && t.lastMessageFrom === 'clinic' ? (
+                            <span className="flex items-center gap-2 font-semibold break-words text-(--rd-ink)">
+                              <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-(--rd-violet-dot)" />
+                              {t.subject}
+                              <span className="sr-only">, reply waiting</span>
+                            </span>
+                          ) : (
+                            <span className="font-normal break-words text-(--rd-ink)">{t.subject}</span>
+                          )
+                        ) : (
+                          <span className="font-semibold break-words text-(--accent-text)">{t.subject}</span>
+                        )}
                         <StatusBadge status={t.status} />
                       </span>
                       <span className="mt-0.5 block text-sm text-ink-muted">
@@ -172,14 +187,32 @@ function ReplyForm({ thread, onReplied, onClosed }: { thread: PortalMessageThrea
   return (
     <form noValidate onSubmit={send} className="space-y-3 rounded-2xl border border-(--accent-line) bg-surface-1 p-4 shadow-card sm:p-5">
       {failure ? <Alert tone="critical" title="Reply not sent">{failure} Your reply is still here.</Alert> : null}
-      <Field id="msg-reply" label="Reply" hint={`${body.length} of ${BODY_MAX} characters`} required error={error}>
-        {(p) => <textarea {...p} rows={4} maxLength={BODY_MAX} value={body} onChange={(e) => setBody(e.target.value)} className={textareaClass} />}
-      </Field>
-      <div className="flex justify-end">
-        <Button type="submit" loading={busy} className="w-full sm:w-auto">
-          Send reply
-        </Button>
-      </div>
+      {(() => {
+        const field = (
+          <Field id="msg-reply" label="Reply" hint={`${body.length} of ${BODY_MAX} characters`} required error={error}>
+            {(p) => <textarea {...p} rows={4} maxLength={BODY_MAX} value={body} onChange={(e) => setBody(e.target.value)} className={textareaClass} />}
+          </Field>
+        )
+        const sendButton = (
+          <Button type="submit" loading={busy} className="w-full sm:w-auto">
+            Send reply
+          </Button>
+        )
+        // The redesign's form kit: a titled section and the action bar; same field and button.
+        return portalRedesignOn() ? (
+          <>
+            <FormSection icon={Reply} tone="blue" title="Your reply">
+              {field}
+            </FormSection>
+            <ActionBar>{sendButton}</ActionBar>
+          </>
+        ) : (
+          <>
+            {field}
+            <div className="flex justify-end">{sendButton}</div>
+          </>
+        )
+      })()}
     </form>
   )
 }
@@ -224,20 +257,42 @@ export function NewMessagePage() {
         <form noValidate onSubmit={send} className="space-y-4 rounded-2xl border border-(--accent-line) bg-surface-1 p-4 shadow-card sm:p-5">
           <ErrorSummary errors={errors} />
           {failure ? <Alert tone="critical" title="Message not sent">{failure} Your message is still here.</Alert> : null}
-          <Field id="nm-subject" label="Subject" required error={err('nm-subject')}>
-            {(p) => <TextInput {...p} maxLength={SUBJECT_MAX} value={subject} onChange={(e) => setSubject(e.target.value)} />}
-          </Field>
-          <Field id="nm-body" label="Message" hint={`${body.length} of ${BODY_MAX} characters`} required error={err('nm-body')}>
-            {(p) => <textarea {...p} rows={8} maxLength={BODY_MAX} value={body} onChange={(e) => setBody(e.target.value)} className={textareaClass} />}
-          </Field>
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <Button variant="outline" onClick={() => navigate('/messages')}>
-              Cancel
-            </Button>
-            <Button type="submit" size="lg" loading={busy}>
-              Send
-            </Button>
-          </div>
+          {(() => {
+            const fields = (
+              <>
+                <Field id="nm-subject" label="Subject" required error={err('nm-subject')}>
+                  {(p) => <TextInput {...p} maxLength={SUBJECT_MAX} value={subject} onChange={(e) => setSubject(e.target.value)} />}
+                </Field>
+                <Field id="nm-body" label="Message" hint={`${body.length} of ${BODY_MAX} characters`} required error={err('nm-body')}>
+                  {(p) => <textarea {...p} rows={8} maxLength={BODY_MAX} value={body} onChange={(e) => setBody(e.target.value)} className={textareaClass} />}
+                </Field>
+              </>
+            )
+            const actions = (
+              <>
+                <Button variant="outline" onClick={() => navigate('/messages')}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="lg" loading={busy}>
+                  Send
+                </Button>
+              </>
+            )
+            // The redesign's form kit: a titled section and the action bar; same fields and words.
+            return portalRedesignOn() ? (
+              <>
+                <FormSection icon={PenLine} tone="blue" title="Your message">
+                  {fields}
+                </FormSection>
+                <ActionBar>{actions}</ActionBar>
+              </>
+            ) : (
+              <>
+                {fields}
+                <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">{actions}</div>
+              </>
+            )
+          })()}
         </form>
       </div>
     </>

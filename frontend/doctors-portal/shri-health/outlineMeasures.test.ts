@@ -67,6 +67,13 @@ describe('measureOutline', () => {
     expect(told[1]).toMatchObject({ areas: 1, slices: 5, largestSlice: 7, side: 'right', rightShare: 1, densityHu: 60 })
   })
 
+  it('reads nothing at all when the outline is too large for the page', async () => {
+    const r = read()
+    const big = { rows: 1300, columns: 1300 }
+    await expect(measureOutline({ image: series(big), outline: { ...outline, ...big }, choices: [] } as ScanImages, r, () => undefined, true)).rejects.toThrow('too large')
+    expect(r.many).not.toHaveBeenCalled()
+  })
+
   it('gives no density unless the scan is in Hounsfield units, and nothing for an outline of another shape', async () => {
     const told: OutlineMeasures[] = []
     await measureOutline({ image: series({ hounsfield: undefined }), outline, choices: [] } as ScanImages, read(), (m) => told.push(m), true)

@@ -150,7 +150,15 @@ def _grant(admin: Engine, chart: dict[str, Any], *, expired: bool = False, futur
              "u": user or chart["user_id"], "g": start, "e": start + dt.timedelta(hours=4)})
 
 
+def _db_today(admin: Engine) -> dt.date:
+    """The database's date, which the care-team check compares with (the host's may differ)."""
+    with admin.connect() as c:
+        today: dt.date = c.execute(text("SELECT current_date")).scalar_one()
+    return today
+
+
 def _care_team(admin: Engine, chart: dict[str, Any], **member: Any) -> None:
+    today = _db_today(admin)
     with admin.begin() as c:
         c.execute(text(
             "INSERT INTO admin.care_team_member (id, tenant_id, patient_id, practitioner_id, "
@@ -158,7 +166,7 @@ def _care_team(admin: Engine, chart: dict[str, Any], **member: Any) -> None:
             "VALUES (:i, :t, :p, :pr, :u, 'PCP', :start, :end)"),
             {"i": uuid4(), "t": chart["tenant"], "p": member.get("patient", chart["patient"]),
              "pr": member.get("practitioner_id"), "u": member.get("user_id"),
-             "start": member.get("start", dt.date.today() - dt.timedelta(days=30)),
+             "start": member.get("start", today - dt.timedelta(days=30)),
              "end": member.get("end")})
 
 
@@ -224,9 +232,9 @@ def test_the_care_team_opens_it_without_break_glass(
 def test_a_past_care_team_member_needs_break_glass(
         client: TestClient, chart: dict[str, Any], admin_engine: Engine) -> None:  # noqa: F811
     _restrict(admin_engine, chart["patient"])
+    today = _db_today(admin_engine)
     _care_team(admin_engine, chart, user_id=chart["user_id"],
-               start=dt.date.today() - dt.timedelta(days=60),
-               end=dt.date.today() - dt.timedelta(days=1))
+               start=today - dt.timedelta(days=60), end=today - dt.timedelta(days=1))
     assert client.get(f"{API_PREFIX}/patients/{chart['patient']}").status_code == 403
 
 
@@ -276,7 +284,7 @@ def test_access_belongs_to_this_user_and_this_patient_only(
         _care_team(admin_engine, chart, practitioner_id=chart["colleague_practitioner_id"])
     elif case == "team-starts-tomorrow":
         _care_team(admin_engine, chart, user_id=chart["user_id"],
-                   start=dt.date.today() + dt.timedelta(days=1))
+                   start=_db_today(admin_engine) + dt.timedelta(days=1))
     r = client.get(f"{API_PREFIX}/patients/{chart['patient']}")
     assert r.status_code == 403 and r.json()["code"] == "break-glass-required", case
 
