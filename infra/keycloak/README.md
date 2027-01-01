@@ -59,7 +59,7 @@ Every run also weakens a copy of the realm file four ways (reset on, code CONDIT
 
 `reset-demo-users.sh` puts the demo's synthetic users back, with fixed Keycloak user IDs that the
 database seed refers to (#85): `demo.frontdesk`, `demo.ma`, `demo.doctor` and `demo.admin` in
-`shri-staff`, and `hannah.price`, `linda.thompson`, `james.wilson` and `maria.gonzalez` in `shri-patients`
+`shri-staff`, and `patient1` to `patient4` (Linda Thompson, James Wilson, Maria Gonzalez, Hannah Price) in `shri-patients`
 (`realms/shri-patients.json`), each of whom can also sign in with the chart's email (D147). Safe to
 run again, and every demo `deploy.sh up` and `reset` runs it:
 - a **missing** user is created with the password `DEMO_PASSWORD` and sets up the one-time code at its

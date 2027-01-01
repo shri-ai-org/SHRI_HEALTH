@@ -57,7 +57,8 @@ APP_ID=06d3f1e1-3f3e-4c07-93a3-79c73a1579bf
 PATIENT_ID=8e477695-3ea5-4082-8765-2b8edee9123c
 # The portal accounts for self-booking (D108 as amended, D112 as amended: realistic invented
 # names). The IDs are the seed's (backend/app/db/seed/demo.py PORTAL_USERS, #293), which links
-# them to portal_account rows. D147 (1): each signs in with a short name (the seed's username),
+# them to portal_account rows. D147 (1): each signs in with a short name (patient1 to patient4,
+# Vimal's choice on #85, 31 Dec; the seed lists the same),
 # or with the email, which is the one on the chart: the seed's own domain, starter.EMAIL_DOMAIN.
 LINDA_ID=0c68d15e-31b0-5304-a9cd-45249750cd9f
 JAMES_ID=feaa8ff7-9d2e-5daf-b8e3-f3cc17cf4884
@@ -223,19 +224,19 @@ if $CURL -o /dev/null -K "$auth" "$KC_URL/admin/realms/shri-patients" 2>/dev/nul
     # The patient signs in with the short name or the email (D147 (1)).
     email_not_username shri-patients
     D=$PATIENT_EMAIL_DOMAIN
-    sign_in_names shri-patients "$PATIENT_ID" hannah.price "hannah.price@$D" \
-        "$LINDA_ID" linda.thompson "linda.thompson@$D" "$JAMES_ID" james.wilson "james.wilson@$D" \
-        "$MARIA_ID" maria.gonzalez "maria.gonzalez@$D"
-    import shri-patients "$(user "$PATIENT_ID" hannah.price "hannah.price@$D" Hannah Price),\
-$(user "$LINDA_ID" linda.thompson "linda.thompson@$D" Linda Thompson),\
-$(user "$JAMES_ID" james.wilson "james.wilson@$D" James Wilson),\
-$(user "$MARIA_ID" maria.gonzalez "maria.gonzalez@$D" Maria Gonzalez)"
+    sign_in_names shri-patients "$PATIENT_ID" patient4 "hannah.price@$D" \
+        "$LINDA_ID" patient1 "linda.thompson@$D" "$JAMES_ID" patient2 "james.wilson@$D" \
+        "$MARIA_ID" patient3 "maria.gonzalez@$D"
+    import shri-patients "$(user "$PATIENT_ID" patient4 "hannah.price@$D" Hannah Price),\
+$(user "$LINDA_ID" patient1 "linda.thompson@$D" Linda Thompson),\
+$(user "$JAMES_ID" patient2 "james.wilson@$D" James Wilson),\
+$(user "$MARIA_ID" patient3 "maria.gonzalez@$D" Maria Gonzalez)"
     enable shri-patients "$PATIENT_ID" Hannah Price "$LINDA_ID" Linda Thompson \
         "$JAMES_ID" James Wilson "$MARIA_ID" Maria Gonzalez
     code_step shri-patients "shri patient browser forms"
     if [ "${DEMO_SKIP_AUTH_CODE:-}" = 1 ]; then login_events shri-patients; fi
-    echo "shri-patients: hannah.price ($PATIENT_ID), linda.thompson ($LINDA_ID),"
-    echo "  james.wilson ($JAMES_ID), maria.gonzalez ($MARIA_ID); each also signs in with @$D"
+    echo "shri-patients: patient1 Linda Thompson ($LINDA_ID), patient2 James Wilson ($JAMES_ID),"
+    echo "  patient3 Maria Gonzalez ($MARIA_ID), patient4 Hannah Price ($PATIENT_ID); each also with the email @$D"
 else
     echo "shri-patients: the realm doesn't exist yet (#148); skipped"
 fi
