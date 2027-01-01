@@ -52,7 +52,10 @@ Two rules that never bend here (Anand, 29 Dec; section 7), as in ``bleeds.py``:
   use), records the oncology team's plan: chemotherapy every 3 weeks from 16 December, then a
   daily tablet (osimertinib). We follow her type 2 diabetes, blood pressure and mood.
 - **To check with a clinician before the demo** (section 7): which lobe Yvonne's and Anita's
-  cancers were in, the four stages, and Anita's treatment dates. Yvonne's diagnosis code before
+  cancers were in, the four stages, Anita's treatment dates, and "No enlarged lymph nodes" on
+  the CT reports of Yvonne, Desmond and Anita (not in section 7; Vimal can't judge it from the
+  scans, #1002). Estelle's and Desmond's reports say nothing of emphysema: the scans don't show
+  it (Vimal's measurement, #1002), and their COPD stands without it. Yvonne's diagnosis code before
   surgery is C34.12 (left upper lobe, which holds the lingula) and Estelle's C34.31, Anand's
   choice on #870, as the spec gives only their history codes.
 - **Visits** go through the history's own helpers (``cohort._patient``), by the demo doctor at
@@ -663,15 +666,15 @@ def _estelle(a: dt.date) -> ChartPatient:
         _outside_ct(1, D(2024, 8, 6), False, "Unexplained weight loss in a heavy smoker",
                     "A large solid mass in the right lower lobe, at the back, against the "
                     "chest wall. A tiny, hardened (calcified) nodule in the right upper lobe. "
-                    "Emphysema in both upper lobes. No fluid around the lungs.",
+                    "No fluid around the lungs.",
                     "Solid mass in the right lower lobe, suspicious for lung cancer; tissue "
                     "diagnosis recommended. Tiny calcified nodule in the right upper lobe, "
-                    "most likely an old scar. Emphysema."),
+                    "most likely an old scar."),
         _follow_up_ct(4, CT_CHEST, D(2025, 3, 11),
                       "Lung cancer: 6 months after removal of the right lower lobe",
                       "Expected changes after removal of the right lower lobe. The tiny "
-                      "calcified nodule in the right upper lobe is unchanged. Emphysema. No "
-                      "new nodule or mass. No enlarged lymph nodes.",
+                      "calcified nodule in the right upper lobe is unchanged. No new nodule or "
+                      "mass. No enlarged lymph nodes.",
                       "Expected changes after surgery. No sign of recurrence."),
         _follow_up_ct(5, CT_CHEST, D(2025, 9, 23),
                       "Lung cancer: 1 year after surgery",
@@ -868,29 +871,26 @@ def _desmond(a: dt.date) -> ChartPatient:
         Scan(3, CHEST_XR, (D(2026, 1, 21), T(9, 0)), dt.timedelta(hours=3),
              "COPD flare; a long-term smoker",
              ("Technique: chest X-ray, front and side views.",
-              "Findings: overinflated lungs, as in emphysema. A small rounded shadow at the top "
+              "Findings: overinflated lungs. A small rounded shadow at the top "
               "of the right lung, at the back. No pneumonia. No fluid around the lungs. Normal "
               "heart size."),
-             "Possible nodule at the top of the right lung. CT of the chest recommended. "
-             "Emphysema."),
+             "Possible nodule at the top of the right lung. CT of the chest recommended."),
         _outside_ct(3, D(2026, 2, 10), False, "Possible nodule on the chest X-ray",
                     "A small solid nodule at the top of the right lung, at the back. A very "
-                    "small nodule on the left side. Emphysema in both lungs. No enlarged lymph "
-                    "nodes.",
+                    "small nodule on the left side. No enlarged lymph nodes.",
                     "Solid nodule at the top of the right lung, suspicious for lung cancer; "
                     "tissue diagnosis recommended. Very small nodule on the left, to be "
-                    "watched. Emphysema."),
+                    "watched."),
         _follow_up_ct(5, CT_CHEST, D(2026, 6, 9),
                       "Lung cancer: 3 months after focused radiation",
                       "The treated nodule at the top of the right lung is smaller, with a band "
                       "of scarring around it, as expected after radiation. The very small "
-                      "nodule on the left side is unchanged. Emphysema. No new nodule.",
+                      "nodule on the left side is unchanged. No new nodule.",
                       "Expected changes after radiation. Left nodule unchanged."),
         _follow_up_ct(6, CT_CHEST, D(2026, 12, 1),
                       "Lung cancer: 9 months after focused radiation",
                       "At the top of the right lung, the treated spot is now a thin scar. The "
-                      "very small nodule on the left side is unchanged. Emphysema. No new "
-                      "nodule.",
+                      "very small nodule on the left side is unchanged. No new nodule.",
                       "Expected scarring after radiation; no sign of recurrence. Left nodule "
                       "unchanged on two later scans."),
     )
@@ -976,7 +976,7 @@ def _anita(a: dt.date) -> ChartPatient:
               "Adjustment disorder with anxiety and low mood.",
               "HbA1c and metabolic panel after the visit, for the surgeon. Referral to the "
               "cancer center's counselor. Revisit after surgery.",
-              "Lung cancer in people who never smoked is common; nothing you did caused it. "
+              "Many people who never smoked get lung cancer; nothing you did caused it. "
               "Call us or 988 if you feel hopeless.",
               (C34_31, E11_9, I10, F43_23), ("138/86", 84, "152", "98.3", 16)),
         Visit(D(2026, 11, 9), "After lung surgery",
