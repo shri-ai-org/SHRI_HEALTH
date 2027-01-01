@@ -47,9 +47,17 @@ class Concept:
     #: Or any of these diagnoses (each an ICD-10-CM code, descendants included): a patient
     #: matches the criteria above, or one of these (the filter's ``anyOf``).
     or_conditions: tuple[str, ...] = ()
+    #: Or the concept's diagnoses with one of these instead of its own labs (the filter's
+    #: ``anyOf``): systolic 140 or more, or diastolic 90 or more (#694).
+    or_labs: tuple[LabRule, ...] = ()
+    #: One diagnosis item matching any of these ICD-10-CM codes (the condition's ``anyOf``).
+    any_conditions: tuple[str, ...] = ()
+    #: The name of that item on its chip.
+    group: str = ""
 
 
 A1C, LDL, EGFR, BMI = "4548-4", "13457-7", "98979-8", "39156-5"
+SYSTOLIC, DIASTOLIC = "8480-6", "8462-4"
 EGFR_UNIT = "mL/min/{1.73_m2}"
 
 CONCEPTS: tuple[Concept, ...] = (
@@ -107,9 +115,11 @@ CONCEPTS: tuple[Concept, ...] = (
          "blood pressure uncontrolled", "high bp", "high blood pressure", "elevated bp",
          "elevated blood pressure", "high bp readings", "high blood pressure readings",
          "raised blood pressure", "raised bp", "bp high", "blood pressure high"),
-        conditions=("I10",),
-        not_applied=("the latest blood pressure of 140/90 or higher (blood-pressure readings "
-                     "can't be searched yet)",)),
+        # Hypertension is I10 to I16 (I14 isn't a code), with either reading: the latest
+        # systolic of 140 or more, or the latest diastolic of 90 or more (Vimal, 23 Dec).
+        any_conditions=("I10", "I11", "I12", "I13", "I15", "I16"),
+        group="Hypertension (I10-I16)", labs=(LabRule(SYSTOLIC, "ge", "140", "mm[Hg]"),),
+        or_labs=(LabRule(DIASTOLIC, "ge", "90", "mm[Hg]"),)),
     Concept(
         "high-ldl", "a high LDL",
         ("high ldl", "elevated ldl", "raised ldl", "ldl high", "ldl elevated", "high ldl-c",

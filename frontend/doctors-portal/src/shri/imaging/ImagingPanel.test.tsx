@@ -13,18 +13,20 @@ import { ImagingPanel } from './ImagingPanel'
 const api = vi.hoisted(() => ({ studies: vi.fn(), study: vi.fn(), analyses: vi.fn(), run: vi.fn() }))
 vi.mock('../../../../src/api/generated/endpoints/imaging/imaging', async (o) => ({ ...(await o<object>()), listPatientImagingStudies: api.studies, getImagingStudy: api.study }))
 vi.mock('../../../../src/api/generated/endpoints/ai/ai', async (o) => ({ ...(await o<object>()), listImagingAnalyses: api.analyses }))
-vi.mock('../../../shri-health/scanAi', async (o) => ({ ...(await o<object>()), scanAiOn: () => true, runBleedAnalysis: api.run }))
+vi.mock('../../../shri-health/scanAi', async (o) => ({ ...(await o<object>()), scanAiOn: () => true, runScanAnalysis: api.run }))
 let may = true
 vi.mock('../../../shri-health/opd', async (o) => ({ ...(await o<object>()), hasPermission: () => may }))
-vi.mock('./ScanSlices', async (o) => ({ ...(await o<object>()), ScanSlices: ({ overlaySeriesUid, onOutlineSide }: { overlaySeriesUid?: string; onOutlineSide?: (s: string) => void }) => {
-  useEffect(() => { if (overlaySeriesUid) onOutlineSide?.('right') }, [overlaySeriesUid, onOutlineSide])
-  return <div data-testid="slices">{overlaySeriesUid ?? 'no outline'}</div>
+vi.mock('./ScanSlices', async (o) => ({ ...(await o<object>()), ScanSlices: ({ overlaySeriesUid, onMeasured, jump }: { overlaySeriesUid?: string; onMeasured?: (m: unknown) => void; jump?: { slice: number } }) => {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (overlaySeriesUid) onMeasured?.(MEASURED) }, [overlaySeriesUid])
+  return <><div data-testid="slices">{overlaySeriesUid ?? 'no outline'}</div>{jump && <p>jumped to {jump.slice}</p>}</>
 } }))
 vi.mock('../../../shri-health/kit', async (o) => ({ ...(await o<object>()), patient: () => ({ name: 'Test Patient', uhid: 'T-1', sex: 'F', age: 66, birthDate: '1960-04-12' }) }))
 let list: ReadList<ImagingReportRow>
 vi.mock('../../../shri-health/results', async (o) => ({ ...(await o<object>()), usePatientImagingReports: () => list }))
 vi.mock('../logic/imagingImages', async (o) => ({ ...(await o<object>()), loadImages: (images: { id: string }[]) => Promise.resolve(images.map((image) => ({ image, src: 'blob:test' }))) }))
 
+const MEASURED = { volumeMl: 37.55, areas: 2, specks: 0, largestMl: 32.5, sizeCm: [5.13, 3.24, 5.6], slices: 82, of: 166, largestSlice: 93, side: 'right', rightShare: 0.91, densityHu: 60.3 }
 const IMAGE = { id: 'i1', caption: 'Lumbar spine MRI, sagittal T2', label: 'T2', contentType: 'image/png', sizeBytes: 1 }
 const report = (id: string, name: string, studiedAt: string, over: object = {}) => ({ id, name, status: 'final', studiedAt, performer: 'Test Radiology', impression: `Impression of ${id}`, text: `Findings of ${id}`, images: [], ...over }) as unknown as ImagingReportRow
 const study = (id: string, reportId: string, startedAt: string, over: object = {}) => ({ id, reportId, startedAt, status: 'available', modalities: ['CT'], description: 'CT head', studyInstanceUid: `1.2.${id}`, attribution: { text: 'Test Collection (2023)', license: 'CC BY 4.0', changes: 'converted to DICOM' }, ...over })
@@ -71,6 +73,8 @@ describe('ImagingPanel', () => {
     expect((await screen.findByTestId('slices')).textContent).toBe('no outline')
     expect(screen.getByText(/Research use only, not for diagnosis/)).toBeTruthy()
     expect(screen.queryByText('Precomputed')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/detected|37\.5/)
+    expect(screen.getByRole('button', { name: 'I understand: show the result' })).toBeTruthy()
     cleanup()
     api.analyses.mockResolvedValue(listed([result({ acknowledgedAt: '2026-12-27T00:00:00Z', acknowledgedBy: { displayName: 'Test Clinician' } })]))
     show()
@@ -88,8 +92,13 @@ describe('ImagingPanel', () => {
     for (const words of ['Test Imaging Center', '1 Test Way, San Jose, CA 95112', '(408) 555-0142', 'Apr 12, 1960', 'Female', 'T-1', 'T-21-1', 'Test Orderer, MD', 'Called at 11:52 AM.', 'Electronically signed by Test Reader, MD']) expect(paper.textContent).toContain(words)
     expect([...paper.querySelectorAll('ol li')].map((l) => l.textContent)).toEqual(['Right temporal hematoma.', 'No fracture.'])
     const card = await screen.findByRole('region', { name: 'Shri-AI Stroke Pathway' })
-    expect(await screen.findByText('Bleed volume: 20 mL in the report, 37.5 mL by the AI.')).toBeTruthy()
-    expect(card.textContent).toContain('Compared: bleed side and volume only; thin bleeds can be missed.')
+    await waitFor(() => expect(card.textContent).toContain('Bleed detected·Right side·37.5 mL'))
+    expect(card.textContent).toContain('The largest holds 32.5 mL and measures 5.1 × 3.2 × 5.6 cm (length × width × height). 91% of the volume is on the right side and 9% on the left.')
+    expect([...card.querySelectorAll('tbody tr')].map((r) => [r.textContent, r.hasAttribute('data-differs')])).toEqual([['SideRightRight', false], ['VolumeDiffers20 mL37.5 mL', true], ['SizeNot stated5.1 × 3.2 × 5.6 cm', false]])
+    expect(card.textContent).toContain('Compared: side and volume only; thin bleeds can be missed. Not assessed: large vessel occlusion, midline shift, spread into the ventricles.')
+    expect(card.textContent).not.toContain('No high-confidence differences')
+    fireEvent.click(screen.getByRole('button', { name: /Largest slice\s*94/ }))
+    expect(await screen.findByText('jumped to 93')).toBeTruthy()
     expect(paper.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(await axeViolations()).toEqual([])
   })
@@ -113,6 +122,28 @@ describe('ImagingPanel', () => {
     show()
     await screen.findByTestId('slices')
     expect(screen.queryByRole('button', { name: 'Run stroke CT analysis' })).toBeNull()
+  })
+
+  it('offers a chest CT the lung analysis, and shows its nodules without the stroke line (D144)', async () => {
+    api.studies.mockResolvedValue(listed([study('s4', 'none', '2026-02-10T00:00:00Z', { description: 'CT chest without contrast' })]))
+    api.run.mockRejectedValue(new Error('This study has no lung nodule result'))
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Run lung nodule analysis' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('no lung nodule result')
+    expect(api.run).toHaveBeenCalledWith('s4', 'lung')
+    expect(screen.getByRole('region', { name: 'Shri-AI Lung Pathway' })).toBeTruthy()
+    cleanup()
+    const lines = [1, 2].map((n) => ({ measure: 'nodule-volume', label: `Nodule ${n}`, valueMl: 1.24, text: `Nodule ${n}: 15 mm, 1.2 mL` }))
+    const lung = { id: 'a4', kind: 'lung', acknowledgedAt: '2026-12-27T00:00:00Z' }
+    api.analyses.mockResolvedValue(listed([result({ ...lung, findings: { noduleCount: 3, nodules: [{ number: 1, diameterMm: 15, volumeMl: 1.24 }, { number: 2, diameterMm: 9, volumeMl: 0.4 }] }, findingsCard: { template: 'ct-lung-1', title: 'x', lines, largeVesselOcclusion: 'not-assessed', limits: [], credits: [] } })]))
+    show()
+    expect(await screen.findByText(/The largest is 15 mm across at its longest and 1\.2 mL in volume\. The other is 9 mm across\. The largest 2 of 3 are listed\./)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Large vessel')
+    expect(screen.queryByRole('button', { name: /^Run/ })).toBeNull()
+    cleanup()
+    api.analyses.mockResolvedValue(listed([result({ ...lung, findings: { noduleCount: 0, nodules: [] } })]))
+    show()
+    expect(await screen.findByText('The model outlined nothing. This does not mean there are no nodules.')).toBeTruthy()
   })
 
   it('shows a report’s own picture with its caption, and no label or credit', async () => {

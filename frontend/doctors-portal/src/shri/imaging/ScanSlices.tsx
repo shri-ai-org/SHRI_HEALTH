@@ -8,9 +8,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
+  forSlice,
   fullWindow,
   imageRefusal,
   loadFrame,
+  loadFrames,
   largestOutlineSlice,
   loadScanImages,
   paint,
@@ -20,8 +22,7 @@ import {
   type ScanStudy,
   type Window,
 } from '../../../shri-health/scanAi'
-import { outlineSide } from '../../../shri-health/outlineSide'
-import type { OutlineSide } from '../../../shri-health/pathway'
+import { measureOutline, type OutlineMeasures } from '../../../shri-health/outlineMeasures'
 import { Segmented } from '../ui/Segmented'
 import { PictureFailed, PictureLoading, Retry, useStalled } from './LoadState'
 import { Stage } from './Stage'
@@ -52,6 +53,9 @@ const AHEAD = 10
 /** Slices kept, so a long scan doesn't fill the browser's memory. */
 const KEEP = 240
 
+/** Outlines already measured on this page, so coming back to a scan doesn't read them again. */
+const measuredBefore = new Map<string, OutlineMeasures>()
+
 type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; images: ScanImages }
 
 export function ScanSlices({
@@ -59,7 +63,8 @@ export function ScanSlices({
   overlaySeriesUid,
   about = '',
   onSlice,
-  onOutlineSide,
+  onMeasured,
+  jump,
   height,
 }: {
   study: ScanStudy
@@ -68,8 +73,10 @@ export function ScanSlices({
   /** What was scanned, in the report's words; it picks a CT's windows. */
   about?: string
   onSlice?: (dataUrl: string, number: number, of: number, axial: boolean) => void
-  /** Which side of the head the outline lies on, on the slice where it is largest. */
-  onOutlineSide?: (side: OutlineSide) => void
+  /** The outline measured, once all of it is read; `failed` when it can't be. */
+  onMeasured?: (m: OutlineMeasures | 'failed') => void
+  /** Go to this slice (from 0) of the scan the outline is on; a new object each time it is asked for. */
+  jump?: { slice: number }
   height?: string
 }) {
   const [load, setLoad] = useState<Load>({ state: 'loading' })
@@ -116,6 +123,30 @@ export function ScanSlices({
     setDrawn(undefined)
     setRefused(undefined)
     setFailedSlice(false)
+    const measureOnce = async (opened: Slice, images: ScanImages) => {
+      const uid = images.outline!.seriesUid
+      const before = measuredBefore.get(uid)
+      if (before) return onMeasured?.(before)
+      let told = false
+      try {
+        // The picture on screen comes first; the outline is read behind it.
+        await cachedFrame(images.image, opened)
+        await measureOutline(
+          images,
+          { many: (series, slices) => loadFrames(study, series, slices, mine.signal), one: (series, slice) => loadFrame(study, series, slice, mine.signal) },
+          (m) => {
+            if (!live) return
+            told = true
+            if (m.densityHu !== undefined || !images.image.hounsfield) measuredBefore.set(uid, m)
+            onMeasured?.(m)
+          },
+          images.image.hounsfield === true,
+        )
+      } catch {
+        // The density alone may fail: the outline's own measures stay.
+        if (live && !told) onMeasured?.('failed')
+      }
+    }
     loadScanImages(study, overlaySeriesUid, seriesUid, mine.signal)
       .then(async (images) => {
         // With the outline shown, open on the slice where it is largest; without it, in the middle.
@@ -123,18 +154,11 @@ export function ScanSlices({
         if (!live) return
         setIndex(open)
         setLoad({ state: 'ready', images })
-        const { image, outline } = images
-        const over = outline?.slices.find((s) => Math.abs(s.z - image.slices[open]!.z) < 0.5)
-        if (!outline || !over || !onOutlineSide) return
-        // Both are kept from finding the slice, or are the ones it draws next.
-        Promise.all([cachedFrame(image, image.slices[open]!), cachedFrame(outline, over)]).then(
-          ([pixels, mask]) => live && onOutlineSide(outlineSide(image, pixels, mask)),
-          () => live && onOutlineSide('unclear'),
-        )
+        if (images.outline && onMeasured) void measureOnce(images.image.slices[open]!, images)
       })
       .catch((e: unknown) => {
         if (!live) return
-        if (overlaySeriesUid) onOutlineSide?.('unclear')
+        if (overlaySeriesUid) onMeasured?.('failed')
         if (imageRefusal(e) === 'failed') setLoad({ state: 'failed' })
         else setRefused(e)
       })
@@ -142,11 +166,21 @@ export function ScanSlices({
       live = false
       mine.abort()
     }
-    // onOutlineSide only reports what was read; reading again for a new callback would loop.
+    // onMeasured only reports what was read; reading again for a new callback would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [study, overlaySeriesUid, seriesUid, attempt])
 
   const images = load.state === 'ready' ? load.images : undefined
+  const place = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!jump || !images) return
+    // The outline lies on the main series: back to it, where it opens on the same largest slice.
+    if (images.image.seriesUid !== images.choices[0]!.uid) setSeriesUid(undefined)
+    else setIndex(Math.min(images.image.slices.length - 1, jump.slice))
+    place.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+    // Only when asked: a scan that loads later opens on its own slice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump])
 
   useEffect(() => {
     if (!images) return
@@ -154,16 +188,17 @@ export function ScanSlices({
     const slice = image.slices[index]
     if (!slice) return
     let live = true
+    const picture = forSlice(image, slice)
     const over = outline && outlineOn ? outline.slices.find((s) => Math.abs(s.z - slice.z) < 0.5) : undefined
     Promise.all([cachedFrame(image, slice), over && outline ? cachedFrame(outline, over) : Promise.resolve(undefined)]).then(
       ([pixels, mask]) => {
         const ctx = canvas.current?.getContext('2d')
         if (!live || !canvas.current || !ctx) return
         // A picture with no window of its own keeps the one its first slice gave, so brightness doesn't jump.
-        if (own.current?.series !== image.seriesUid) own.current = { series: image.seriesUid, window: image.window ?? fullWindow(image, pixels) }
+        if (own.current?.series !== image.seriesUid) own.current = { series: image.seriesUid, window: image.window ?? fullWindow(picture, pixels) }
         const window = ct ? (presets.find((w) => w.key === preset) ?? presets[0]!).window : own.current.window
-        const data = ctx.createImageData(image.columns, image.rows)
-        data.data.set(paint(image, pixels, window, mask))
+        const data = ctx.createImageData(picture.columns, picture.rows)
+        data.data.set(paint(picture, pixels, window, mask))
         ctx.putImageData(data, 0, 0)
         setFailedSlice(false)
         setDrawn(index)
@@ -180,7 +215,7 @@ export function ScanSlices({
         if (!live) return
         if (imageRefusal(e) !== 'failed') return setRefused(e)
         // Never another slice's picture under this one's number.
-        canvas.current?.getContext('2d')?.clearRect(0, 0, image.columns, image.rows)
+        canvas.current?.getContext('2d')?.clearRect(0, 0, picture.columns, picture.rows)
         setFailedSlice(true)
       },
     )
@@ -212,9 +247,12 @@ export function ScanSlices({
   if (!images) return <PictureLoading key={attempt} what="The scan" onRetry={retry} className={box} />
 
   const { image, outline, choices } = images
-  const width = image.columns * image.spacing[1]
-  const tall = image.rows * image.spacing[0]
+  const shown = image.slices[index]
+  const picture = shown ? forSlice(image, shown) : image
+  const width = picture.columns * picture.spacing[1]
+  const tall = picture.rows * picture.spacing[0]
   return (
+    <div ref={place}>
     <Stage
       label={`${about || study.description || 'Scan'}: slice ${index + 1} of ${image.slices.length}`}
       count={image.slices.length}
@@ -268,8 +306,8 @@ export function ScanSlices({
     >
       <canvas
         ref={canvas}
-        width={image.columns}
-        height={image.rows}
+        width={picture.columns}
+        height={picture.rows}
         role="img"
         aria-label={`Slice ${index + 1} of ${image.slices.length}`}
         aria-busy={drawn !== index}
@@ -277,5 +315,6 @@ export function ScanSlices({
         style={{ aspectRatio: `${width} / ${tall}`, height: '100%', width: 'auto', objectFit: 'contain' }}
       />
     </Stage>
+    </div>
   )
 }

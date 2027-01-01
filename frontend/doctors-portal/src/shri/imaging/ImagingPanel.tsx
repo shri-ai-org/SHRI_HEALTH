@@ -14,18 +14,17 @@ import { Component, Suspense, useCallback, useEffect, useState, type KeyboardEve
 import type { ImagingAnalysis } from '../../../../src/api/generated/model'
 import { formatClinicDateTime, formatDate } from '../../../shri-health/format'
 import { hasPermission } from '../../../shri-health/opd'
-import { hasPictures, hasResult, imagingTabs, isHeadCt, openingTab, usePatientScans, useScanStudy, type ImagingTab } from '../../../shri-health/patientImaging'
+import { analysisFor, hasPictures, hasResult, imagingTabs, openingTab, usePatientScans, useScanStudy, type ImagingTab } from '../../../shri-health/patientImaging'
 import { forget } from '../../../shri-health/resource'
-import type { OutlineSide } from '../../../shri-health/pathway'
+import { checked } from '../../../shri-health/pathway'
 import { usePatientImagingReports, type ImagingReportRow } from '../../../shri-health/results'
-import { imageRefusal, runBleedAnalysis, scanAiOn, shownAnalysis } from '../../../shri-health/scanAi'
+import { imageRefusal, runScanAnalysis, scanAiOn, shownAnalysis } from '../../../shri-health/scanAi'
 import { cn } from '../lib/cn'
 import { loadImages, pictureCaption, type LoadedImage } from '../logic/imagingImages'
 import { RecordEmpty, SectionCard, StatusChip } from '../record/recordUi'
 import { Icon, Pill } from '../ui/primitives'
-import { AI_NOTICE } from '../ui/AiNotice'
 import { PictureFailed, PictureLoading } from './LoadState'
-import { PATHWAY_TITLE, PathwayCard, PathwayFrame } from './PathwayCard'
+import { PATHWAY_TITLE, PathwayCard, PathwayFrame, type Measured } from './PathwayCard'
 import { RadiologyReport } from './RadiologyReport'
 import { ScanSlices } from './ScanSlices'
 import { Stage } from './Stage'
@@ -160,9 +159,9 @@ function ScanView({ patientId, tab, onChanged, onRun }: { patientId: string; tab
   const [read, retry] = useScanStudy(scan.study.id)
   const a = shownAnalysis(scan.analyses)
   const seen = a?.status === 'succeeded' && Boolean(a.acknowledgedAt)
-  const [side, setSide] = useState<OutlineSide>()
+  const [measured, setMeasured] = useState<Measured>('reading')
+  const [jump, setJump] = useState<{ slice: number }>()
   // No outline to read, or no pictures: the side is known to be unclear, never waited for.
-  const outlined = seen && a.overlaySeriesUid && read.state !== 'failed' ? side : 'unclear'
   // A restricted chart: the page shows its own sealed card (D37).
   if (read.state === 'failed' && imageRefusal(read.error) === 'restricted') throw read.error
   return (
@@ -177,31 +176,33 @@ function ScanView({ patientId, tab, onChanged, onRun }: { patientId: string; tab
             <PictureFailed what="The scan" onRetry={retry} className={VIEWER} />
           )
         ) : (
-          <ScanSlices study={read.study} about={tab.title} overlaySeriesUid={seen ? a.overlaySeriesUid : undefined} onOutlineSide={setSide} />
+          <ScanSlices study={read.study} about={tab.title} overlaySeriesUid={seen ? a.overlaySeriesUid : undefined} onMeasured={(m) => setMeasured(checked(a, m))} jump={jump} />
         )}
       </div>
       <div className="flex min-w-0 flex-col gap-[16px]">
         <Report patientId={patientId} tab={tab} />
-        <AiPart tab={tab} a={a} side={outlined} onChanged={onChanged} onRun={onRun} />
+        <AiPart tab={tab} a={a} measured={seen && a.overlaySeriesUid && read.state !== 'failed' ? measured : 'failed'} onSlice={(slice) => setJump({ slice })} onChanged={onChanged} onRun={onRun} />
       </div>
     </>
   )
 }
 
-/** The AI's result, or for a head CT without one, the button that asks for it. Nothing otherwise. */
-function AiPart({ tab, a, side, onChanged, onRun }: { tab: ImagingTab; a?: ImagingAnalysis; side?: OutlineSide; onChanged: (a: ImagingAnalysis) => void; onRun: () => Promise<void> }) {
+const RUN = { bleed: 'Run stroke CT analysis', lung: 'Run lung nodule analysis' }
+
+/** The AI's result, or for a head or chest CT without one, the button that asks for it. Nothing otherwise. */
+function AiPart({ tab, a, measured, onSlice, onChanged, onRun }: { tab: ImagingTab; a?: ImagingAnalysis; measured: Measured; onSlice: (slice: number) => void; onChanged: (a: ImagingAnalysis) => void; onRun: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const scan = tab.scan!
   if (scan.analysesFailed) return <p role="alert" className="text-[13px] text-sh-text">AI analysis: Result unavailable. It couldn't be loaded; open the chart again to retry.</p>
-  const mayRun = scanAiOn() && isHeadCt(tab) && hasPermission('imaging-analyses:create')
-  if (!a && !mayRun) return null
+  const kind = scanAiOn() && hasPermission('imaging-analyses:create') ? analysisFor(tab) : undefined
+  if (!a && !kind) return null
 
-  async function run() {
+  async function run(kind: 'bleed' | 'lung') {
     setBusy(true)
     setProblem('')
     try {
-      await runBleedAnalysis(scan.study.id)
+      await runScanAnalysis(scan.study.id, kind)
       await onRun()
     } catch (e) {
       setProblem(e instanceof Error && e.message ? e.message : 'The analysis could not be started.')
@@ -213,15 +214,15 @@ function AiPart({ tab, a, side, onChanged, onRun }: { tab: ImagingTab; a?: Imagi
   return (
     <div className="min-w-0">
       {a ? (
-        <PathwayCard a={a} report={tab.report} side={side} onChanged={onChanged} />
+        <PathwayCard a={a} report={tab.report} measured={measured} onSlice={onSlice} onChanged={onChanged} />
       ) : (
-        <PathwayFrame title={PATHWAY_TITLE.bleed}>
-          <p className="text-[13px]/[1.5]">No analysis has been run on this scan. {AI_NOTICE} Nothing is written to the chart.</p>
+        <PathwayFrame title={PATHWAY_TITLE[kind!]}>
+          <p className="text-[14px]/[1.5]">No analysis has been run on this scan. Nothing is written to the chart.</p>
         </PathwayFrame>
       )}
-      {mayRun && (!a || a.status === 'failed') && (
-        <Pill variant="control" size="lg" icon={Play} className="mt-[10px]" disabled={busy} onClick={() => void run()}>
-          {busy ? 'Starting…' : 'Run stroke CT analysis'}
+      {kind && (!a || a.status === 'failed') && (
+        <Pill variant="control" size="lg" icon={Play} className="mt-[10px]" disabled={busy} onClick={() => void run(kind)}>
+          {busy ? 'Starting…' : RUN[kind]}
         </Pill>
       )}
       {problem && (

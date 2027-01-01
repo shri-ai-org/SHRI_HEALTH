@@ -100,7 +100,7 @@ def test_the_front_desk_sees_the_demo_day(migrator_engine: Engine,
     assert required == {"treatment", "privacy-notice", "financial"}
     pharmacy = rows("SELECT p.name FROM admin.patient_pharmacy pp JOIN admin.pharmacy p "
                     "ON p.id = pp.pharmacy_id WHERE pp.is_default")
-    assert {r.name for r in pharmacy} == {"Demo Pharmacy (synthetic)"}
+    assert {r.name for r in pharmacy} == {"Larkwood Pharmacy"}
 
 
 def test_a_signed_prescription_has_one_connection_to_send_through(
@@ -129,15 +129,16 @@ def test_an_order_has_one_lab_to_go_to(migrator_engine: Engine, front_desk: Sess
     lab = ("SELECT id, adapter, environment, name, secret_ref FROM admin.integration_endpoint "
            "WHERE kind = 'lab' AND is_active")
     assert [tuple(r) for r in front_desk.execute(text(lab))] == [
-        (sid(demo.LAB_ENDPOINT, 1), "simulated-lab", "test", "Simulated lab (demo)", None)]
+        (sid(demo.LAB_ENDPOINT, 1), "simulated-lab", "test", "Reference laboratory interface",
+         None)]
     provider = front_desk.execute(text(
         "SELECT p.id, p.code, p.name, p.integration_endpoint_id, p.is_active, o.name AS org "
         "FROM admin.lab_provider p JOIN clinical.organization o ON o.id = p.organization_id"
     )).one()
-    assert tuple(provider) == (sid(demo.LAB_PROVIDER, 1), "SIM-LAB",
-                               "Example Reference Laboratory (synthetic)",
+    assert tuple(provider) == (sid(demo.LAB_PROVIDER, 1), "ARDMOOR",
+                               "Ardmoor Reference Laboratory",
                                sid(demo.LAB_ENDPOINT, 1), True,
-                               "Example Reference Laboratory (synthetic)")
+                               "Ardmoor Reference Laboratory")
     tests = front_desk.execute(text(
         "SELECT id, test_code FROM admin.compendium_test WHERE lab_provider_id = :p "
         "ORDER BY test_code"), {"p": provider.id}).all()
@@ -148,7 +149,7 @@ def test_an_order_has_one_lab_to_go_to(migrator_engine: Engine, front_desk: Sess
         "JOIN admin.compendium_test t ON t.id = c.compendium_test_id")).all()
     assert sorted(codes) == sorted(
         [(code, systems.LOINC, loinc) for _, code, loinc, *_ in demo.LAB_TESTS]
-        + [("SIM-CXR", systems.SNOMED, "363679005")])
+        + [("CXR", systems.SNOMED, "363679005")])
     db = open_session(app_engine, CLINIC_B)
     try:
         for table in ("admin.lab_provider", "admin.compendium_test"):
@@ -180,12 +181,12 @@ async def test_the_lab_compendium_lists_the_seeded_tests(migrator_engine: Engine
     finally:
         await database.dispose()
     assert sorted((t.test_code, t.name, t.category, t.provider_name) for t in listed) == sorted(
-        (code, name, "imaging" if code == "SIM-CXR" else "laboratory",
-         "Example Reference Laboratory (synthetic)")
-        for code, name in (("SIM-A1C", "Hemoglobin A1c"),
-                           ("SIM-UACR", "Urine albumin/creatinine ratio"),
-                           ("SIM-LIPID", "Lipid panel"), ("SIM-BMP", "Basic metabolic panel"),
-                           ("SIM-CBC", "Complete blood count"), ("SIM-CXR", "XR chest, 2 views")))
+        (code, name, "imaging" if code == "CXR" else "laboratory",
+         "Ardmoor Reference Laboratory")
+        for code, name in (("A1C", "Hemoglobin A1c"),
+                           ("UACR", "Urine albumin/creatinine ratio"),
+                           ("LIPID", "Lipid panel"), ("BMP", "Basic metabolic panel"),
+                           ("CBC", "Complete blood count"), ("CXR", "XR chest, 2 views")))
     assert all(len(t.loinc) == 1 for t in listed)
 
 
@@ -202,7 +203,7 @@ def test_the_order_sets_hold_only_what_applying_a_set_can_order() -> None:
         assert set(tests) <= set(lab) and len(tests) == len(set(tests)), code
         assert all(p in ("routine", "urgent", "asap", "stat") for _, p, _ in items), code
         assert any(ticked for *_, ticked in items), code
-        assert "Provisional" in description, code
+        assert not any(w in description.lower() for w in ("provisional", "demo")), code
     stroke = dict((test, priority) for test, priority, _ in demo.ORDER_SETS[2][5])
     assert stroke[5] == stroke[4] == "stat"                  # CBC and BMP first, STAT
 
@@ -488,19 +489,22 @@ def test_the_portal_accounts_have_their_posted_ids() -> None:
 
 def test_the_portal_accounts_match_the_realm_script_where_it_has_them() -> None:
     """Drift against Thulasi's realm script (D112): once it creates a portal user, its ID and
-    display name must be the seed's. Skips until the script has any of them."""
+    display name must be the seed's. Matched by the fixed account ID, which never changes, not
+    by the sign-in name, which D147 shortens; an account with a seeded patient's name but
+    another ID fails too. Skips until the script has any of them."""
     script = (Path(__file__).resolve().parents[4] / "infra" / "keycloak"
               / "reset-demo-users.sh").read_text()
     ids = dict(re.findall(r"^(\w+)_ID=([0-9a-f-]{36})$", script, re.MULTILINE))
-    accounts = {m[1]: (ids.get(m[0]), f"{m[2]} {m[3]}") for m in re.findall(
+    names = {ids.get(m[0]): f"{m[2]} {m[3]}" for m in re.findall(
         r'user "\$(\w+)_ID" (\S+) \S+ (\w+) (\w+)\)', script)}
     shown = {p.n: f"{p.given} {p.family}" for p in demo.SHOWN_PATIENTS}
     found = 0
-    for _n, patient, username, subject in demo.PORTAL_USERS:
-        account = next((a for u, a in accounts.items() if u.split("@")[0] == username), None)
-        if account is not None:
-            assert account == (subject, shown[patient]), username
+    for _n, patient, _username, subject in demo.PORTAL_USERS:
+        if subject in names:
+            assert names[subject] == shown[patient], subject
             found += 1
+        assert all(i == subject for i, name in names.items() if name == shown[patient]), (
+            shown[patient])
     if not found:
         pytest.skip("the realm script has none of the seeded portal users yet")
 
@@ -511,14 +515,15 @@ def test_the_seed_uses_the_keycloak_accounts_ids_and_names() -> None:
     script = (Path(__file__).resolve().parents[4] / "infra" / "keycloak"
               / "reset-demo-users.sh").read_text()
     ids = dict(re.findall(r"^(\w+)_ID=([0-9a-f-]{36})$", script, re.MULTILINE))
-    accounts = {m[1]: (ids[m[0]], f"{m[2]} {m[3]}") for m in re.findall(
-        r'user "\$(\w+)_ID" (\S+) \S+ (\w+) (\w+)\)', script)}
+    pattern = r'user "\$(\w+)_ID" (\S+) \S+ (\w+) (\w+)\)'
+    accounts = {m[1]: (ids[m[0]], f"{m[2]} {m[3]}") for m in re.findall(pattern, script)}
     staff = {username: (subject, name)
              for _, username, subject, name, _, _ in demo.DEMO_USERS}
-    # Patient realm users sign in with their email as the username (#300); staff never do.
-    assert staff == {u: a for u, a in accounts.items() if "@" not in u}
-    subject, name = accounts["demo.patient@example.com"]
-    assert subject == demo.DEMO_PATIENT_SUBJECT
+    # The staff realm's users are the script's `import shri-staff` block, whatever their
+    # usernames look like: D147 gives patients short sign-in names without an "@" too.
+    part = script[script.index("import shri-staff"):script.index("import shri-patients")]
+    assert staff == {m[1]: (ids[m[0]], f"{m[2]} {m[3]}") for m in re.findall(pattern, part)}
+    subject, name = next(a for a in accounts.values() if a[0] == demo.DEMO_PATIENT_SUBJECT)
     patient = next(p for p in demo.PATIENTS if p.n == demo.DEMO_PORTAL_PATIENT)
     assert f"{patient.given} {patient.family}" == name
     provider = next(p for p in starter.PROVIDERS if p[0] == "demo")
@@ -684,9 +689,10 @@ def test_the_500_are_the_same_people_every_run(
 
 
 #: SHA-256 of every non-name field of the 500 (n, birth date, sex, phone, street, payer, visit)
-#: as main made them with the digit names (c694d47b): the stream is drawn the same way, so
-#: nothing but the names may change.
-POPULATION_FIELDS = "ee4a4b81dbe284a1fb92b5ccd4a3b5f47da63bd82b672fd5c4131960c2ed7b64"
+#: as main made them with the digit names (c694d47b), with the street renamed from "Sample
+#: Avenue" to "Brenwick Avenue" (D146, 31 Dec): the stream is drawn the same way, so nothing
+#: but the names and that street name may change.
+POPULATION_FIELDS = "bee359e497d85f9389b4de79271322241d4be07c25cc7986e49790797c09e28b"
 
 
 def test_the_500_keep_every_field_but_their_names(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -766,11 +772,12 @@ def test_no_background_patient_has_a_shown_persons_surname(
         "Ramirez", "Chen", "Johnson"} | {
         "Whitaker", "Haskins", "Harrington"} | {
         "Delaney", "Ashworth", "Lindqvist", "Kowalski", "Adeyemi", "Marchetti", "Hadley",
-        "Barrett", "Ferrante"} == names.RESERVED_SURNAMES
-    from app.db.seed import bleeds, cohort, stroke
+        "Barrett", "Ferrante"} | {
+        "Vandermeer", "Rosenthal", "Hendricks", "Salcedo"} == names.RESERVED_SURNAMES
+    from app.db.seed import bleeds, breast_stroke, cohort, stroke
 
     named = {p.family for p in (*demo.PATIENTS, *cohort.PATIENTS, *stroke.PATIENTS,
-                                *bleeds.PATIENTS)} | {
+                                *bleeds.PATIENTS, *breast_stroke.PATIENTS)} | {
         family for _, family, *_ in starter.PROVIDERS} | {
         name.split()[-1] for _, _, _, name, _, _ in demo.DEMO_USERS}
     assert named <= names.RESERVED_SURNAMES
@@ -806,7 +813,7 @@ def test_eligibility_has_one_connection_to_send_through(
     payer = ("SELECT adapter, environment, name FROM admin.integration_endpoint "
              "WHERE kind = 'clearinghouse' AND is_active")
     assert [tuple(r) for r in front_desk.execute(text(payer))] == [
-        ("simulated-clearinghouse", "test", "Simulated payer (demo)")]
+        ("simulated-clearinghouse", "test", "Eligibility clearinghouse")]
     db = open_session(app_engine, CLINIC_B)
     try:
         assert list(db.execute(text(payer))) == []      # the other clinic has none of its own

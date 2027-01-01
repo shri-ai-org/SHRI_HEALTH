@@ -1,7 +1,7 @@
 import { ApiError } from '../../../api/client'
 import { completeUpload, createUploadUrl } from '../../../api/generated/endpoints/files/files'
 import { attachCoverageCardImage } from '../../../api/generated/endpoints/patients/patients'
-import type { CardImageAttachSide, Coverage } from '../../../api/generated/model'
+import type { CardImageAttachSide, Coverage, FilePurpose } from '../../../api/generated/model'
 
 /** M13: insurance cards are JPEG or PNG, at most 10 MB. */
 export const CARD_TYPES = ['image/jpeg', 'image/png'] as const
@@ -41,10 +41,15 @@ export class UploadFailedError extends Error {
  * to it, and finish the upload, which starts the scan. Returns the file ID. The upload link is a
  * bearer secret, so it is used once here and never logged or kept.
  */
-export async function uploadCardFile(file: File, onStage: (s: UploadStage) => void): Promise<string> {
+export function uploadCardFile(file: File, onStage: (s: UploadStage) => void): Promise<string> {
+  return uploadFileFor('insurance-card', file, onStage)
+}
+
+/** The same three steps for any file purpose (the doctors' portal files scans as `document`, #635 W11). */
+export async function uploadFileFor(purpose: FilePurpose, file: File, onStage: (s: UploadStage) => void): Promise<string> {
   onStage('preparing')
   const sha256 = await sha256Hex(file)
-  const ticket = await createUploadUrl({ purpose: 'insurance-card', contentType: file.type, sizeBytes: file.size, sha256 })
+  const ticket = await createUploadUrl({ purpose, contentType: file.type, sizeBytes: file.size, sha256 })
   if (ticket.status !== 201) throw new UploadFailedError()
   onStage('uploading')
   // Straight to the object store: no session cookie or CSRF token goes there.

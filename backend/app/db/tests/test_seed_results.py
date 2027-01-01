@@ -257,7 +257,10 @@ def test_the_seed_writes_every_study_once_and_hides_the_restricted_chart_on_fhir
             "ON x.diagnostic_report_id = r.id JOIN clinical.observation o "
             "ON o.id = x.observation_id WHERE r.code_code = '30679-5' GROUP BY r.conclusion"
         )).one()
-        assert "no nerve root compression" in mri[0] and mri[1].startswith("Technique:")
+        parts = mri[1].split(" | ")
+        assert "no nerve root compression" in mri[0]
+        assert parts[0] == "Indication: Chronic low back pain for more than 12 weeks"
+        assert parts[1].startswith("Technique:") and parts[2].startswith("Comparison:")
         c.execute(text("SET ROLE shri_fhir_reader"))
         c.execute(text("SELECT set_config('app.current_tenant_id', :t, false)"),
                   {"t": str(CLINIC_A)})
@@ -267,6 +270,37 @@ def test_the_seed_writes_every_study_once_and_hides_the_restricted_chart_on_fhir
         c.execute(text("RESET ROLE"))
     assert sid(demo.PATIENT, 6) not in seen               # David Nguyen: restricted (D22)
     assert seen[sid(demo.PATIENT, 2)] == expected[(2, "LAB")] + expected[(2, "RAD")]
+
+
+def test_a_report_reads_in_a_hospital_report_s_order() -> None:
+    """Vimal's item 3 of 30 Dec: indication, technique, comparison, findings, then the call of a
+    critical result; the impression is the conclusion, not a narrative part."""
+    reported = dt.datetime(2026, 3, 4, 15, 5, tzinfo=dt.UTC)          # 07:05 in San Jose
+    earlier = ("30799-1", dt.datetime(2021, 6, 9, 10, 0, tzinfo=demo.CLINIC_ZONE))
+    parts = results.report_text("Sudden weakness", ("Technique: axial images.", "No bleed."),
+                                "Acute infarct in the left MCA territory.", earlier, reported)
+    assert parts == ("Indication: Sudden weakness", "Technique: axial images.",
+                     f"Comparison: {results.SHORT['30799-1']} of 9 June 2021.", "No bleed.",
+                     "Critical result: discussed by phone with the ordering physician at "
+                     "7:05 AM, who confirmed it.")
+    plain = results.report_text("Cough", ("Technique: PA view.",), "No acute disease.", None,
+                                reported)
+    assert plain == ("Indication: Cough", "Technique: PA view.", "Comparison: None available.")
+
+
+def test_the_comparison_is_the_latest_earlier_study_of_the_same_part() -> None:
+    """A CT angiogram right after a head CT compares with that CT; a study never with itself
+    or a later one, and a breast study never with a head study."""
+    def at(y: int, m: int, d: int, h: int = 9) -> dt.datetime:
+        return dt.datetime(y, m, d, h, tzinfo=demo.CLINIC_ZONE)
+    studies = [("30799-1", at(2020, 1, 1)), ("37498-3", at(2023, 5, 2)),
+               ("36643-5", at(2024, 1, 1)), ("30799-1", at(2025, 1, 10, 9)),
+               ("30799-1", at(2025, 1, 11))]
+    assert results.earlier_study(studies, "37498-3", at(2025, 1, 10, 10)) == (
+        "30799-1", at(2025, 1, 10, 9))
+    assert results.earlier_study(studies, "30799-1", at(2025, 1, 10, 9)) == (
+        "37498-3", at(2023, 5, 2))
+    assert results.earlier_study(studies, "26346-7", at(2025, 1, 10)) is None
 
 
 def test_every_code_has_a_short_name_for_the_screen_and_keeps_its_loinc_name() -> None:
@@ -608,8 +642,7 @@ def test_roberts_eight_hba1c_values_and_his_care_gaps_on_the_demo_day(
                                                        "7.2", "7.1")]
     assert {r.report for r in a1c} == {"Hemoglobin A1c"}           # one series on the screen
     poc = [(r.why == results.POC_REASON, r.by) for r in a1c]
-    practice, lab = "Riverbend Family Medicine (synthetic)", "Example Reference Laboratory " \
-                                                             "(synthetic)"
+    practice, lab = "Riverbend Family Medicine", "Ardmoor Reference Laboratory"
     assert poc == [(False, lab)] * 5 + [(True, practice), (False, lab), (True, practice)]
     if not installed:
         pytest.skip("admin.care_gaps() is not installed: it comes with #484 (migration 0034)")

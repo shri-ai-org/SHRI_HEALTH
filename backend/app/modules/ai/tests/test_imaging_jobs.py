@@ -42,7 +42,7 @@ def finish(root: Path, job: UUID, result: Any, **files: bytes) -> None:
     (out / "result.json").write_text(json.dumps(body))
 
 
-def submit(jobs: ij.ImagingJobs, job: UUID, kind: ij.Kind, *slices: bytes,
+def submit(jobs: ij.ImagingJobs, job: UUID, kind: ij.LiveKind, *slices: bytes,
            interval: float | None = None) -> None:
     with jobs.job(job, kind, scan_interval_seconds=interval) as add:
         for data in slices:
@@ -131,11 +131,7 @@ def test_a_finished_perfusion_and_an_empty_bleed(jobs: ij.ImagingJobs, root: Pat
                              "atRiskVolumeMl": 48.5})
     assert jobs.result(perfusion, "perfusion").volumes == {"core_volume_ml": 12.0,
                                                            "at_risk_volume_ml": 48.5}
-    assert jobs.result(perfusion, "perfusion").model_name == "PyPeT"
-    ours = uuid4()  # our own perfusion maps name themselves (D75: PyPeT leaves before any pilot)
-    finish(root, ours, {**DONE, "model": "perfusion", "package": "shri_perfusion",
-                        "licence": "AGPL-3.0", "coreVolumeMl": 3, "atRiskVolumeMl": 20})
-    assert jobs.result(ours, "perfusion").model_name == "Shri AI perfusion (oSVD)"
+    assert jobs.result(perfusion, "perfusion").model_name == "Shri AI perfusion (oSVD)"
     finish(root, empty, {**DONE, "volumeMl": 0, "segSeriesInstanceUid": None})
     found = jobs.result(empty, "bleed")
     assert found.succeeded and found.volumes == {"bleed_volume_ml": 0.0}

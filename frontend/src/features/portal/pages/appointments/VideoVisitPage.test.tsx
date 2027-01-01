@@ -197,7 +197,7 @@ describe('VideoVisitPage', () => {
     const call = screen.getByRole('region', { name: 'Video visit' })
     expect(call.className).toMatch(/fixed inset-0/)
     expect(call).toContainElement(leave)
-    expect(document.activeElement).toBe(call)
+    await waitFor(() => expect(document.activeElement).toBe(call))
     expect(document.body.style.overflow).toBe('hidden')
     await userEvent.click(leave)
     expect(document.body.style.overflow).toBe('')

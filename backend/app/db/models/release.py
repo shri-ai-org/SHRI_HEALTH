@@ -54,6 +54,7 @@ TAGS: dict[str, str] = {
     # admin.comms
     "binary_object": P0,
     "communication_preference": P0,
+    "cover_sheet": P1,          # the Media tab's cover-sheet filing (#635 W11)
     "fax_transmission": P0,
     "message_template": P0,
     "outbound_communication": P0,

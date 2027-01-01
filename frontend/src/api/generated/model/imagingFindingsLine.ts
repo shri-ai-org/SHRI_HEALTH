@@ -34,7 +34,7 @@ export interface ImagingFindingsLine {
      */
   valueMl: number;
   /**
-     * The line as shown, from the template, the volume to one decimal place.
+     * The line as shown, from the template, the volume to one decimal place (a nodule also with its diameter, "Nodule 1: 15 mm, 1.2 mL").
      * @maxLength 120
      */
   text: string;

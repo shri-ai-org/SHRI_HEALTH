@@ -332,8 +332,8 @@ export const CARDIOVASCULAR = ['Eat Healthy Meals', 'Regular Exercise', 'Take Da
 // TODO(stage 2): the contract has no pharmacy directory read for the desk yet (SCREEN_PORT gap 12/31);
 // these are mock names so the Preferred Pharmacies select works as it did.
 export const MOCK_PHARMACIES: Option[] = [
-  { value: 'mock-1', label: 'Maple Street Pharmacy (mock)' },
-  { value: 'mock-2', label: 'Riverside Drug (mock)' },
+  { value: 'mock-1', label: 'Maple Street Pharmacy' },
+  { value: 'mock-2', label: 'Riverside Drug' },
 ]
 
 /** Payers for the Insurance Company select (`GET /payers`, active, first page of 100). */

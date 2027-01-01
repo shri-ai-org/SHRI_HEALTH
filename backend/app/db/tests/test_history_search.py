@@ -330,17 +330,26 @@ async def test_lab_comparisons_and_their_window(database: Database, clinic: dict
 async def test_the_window_is_the_clinics_local_dates(database: Database,
                                                     clinic: dict[str, Any],
                                                     admin_engine: Engine) -> None:
-    """3:00 on 1 January UTC is still 31 December in New York (the clinic's zone)."""
+    """3:00 on 1 January UTC is still 31 December in New York (the clinic's zone). The clinic's
+    own zone is put back afterwards, so later tests in any order see it (Thulasi on #85)."""
     with admin_engine.begin() as c:
+        zone = c.execute(text("SELECT timezone FROM admin.tenant WHERE id = :t"),
+                         {"t": clinic["tenant"]}).scalar_one()
         c.execute(text("UPDATE admin.tenant SET timezone = 'America/New_York' WHERE id = :t"),
                   {"t": clinic["tenant"]})
-    pid, enc = await _patient(database, clinic, at=dt.datetime(2025, 12, 31, 20, tzinfo=dt.UTC))
-    await _lab(database, clinic, admin_engine, pid, enc,
-               dt.datetime(2026, 1, 1, 3, tzinfo=dt.UTC), "8.0")
-    in_2025 = Lab("4548-4", date_from=dt.date(2025, 1, 1), date_to=dt.date(2025, 12, 31))
-    in_2026 = Lab("4548-4", date_from=dt.date(2026, 1, 1), date_to=dt.date(2026, 12, 31))
-    assert await _ids(database, clinic, F(labs=(in_2025,))) == {pid}
-    assert await _ids(database, clinic, F(labs=(in_2026,))) == set()
+    try:
+        pid, enc = await _patient(database, clinic,
+                                  at=dt.datetime(2025, 12, 31, 20, tzinfo=dt.UTC))
+        await _lab(database, clinic, admin_engine, pid, enc,
+                   dt.datetime(2026, 1, 1, 3, tzinfo=dt.UTC), "8.0")
+        in_2025 = Lab("4548-4", date_from=dt.date(2025, 1, 1), date_to=dt.date(2025, 12, 31))
+        in_2026 = Lab("4548-4", date_from=dt.date(2026, 1, 1), date_to=dt.date(2026, 12, 31))
+        assert await _ids(database, clinic, F(labs=(in_2025,))) == {pid}
+        assert await _ids(database, clinic, F(labs=(in_2026,))) == set()
+    finally:
+        with admin_engine.begin() as c:
+            c.execute(text("UPDATE admin.tenant SET timezone = :z WHERE id = :t"),
+                      {"z": zone, "t": clinic["tenant"]})
 
 
 async def test_latest_only_compares_each_patients_latest_result(

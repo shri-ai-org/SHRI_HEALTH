@@ -17,7 +17,7 @@ import { useNavigate } from 'react-router-dom'
 import type { ImagingAnalysis } from '../../../../src/api/generated/model'
 import { formatClinicDateTime } from '../../../shri-health/format'
 import { patient } from '../../../shri-health/kit'
-import type { OutlineSide } from '../../../shri-health/pathway'
+import { checked } from '../../../shri-health/pathway'
 import { usePatientImagingReports } from '../../../shri-health/results'
 import {
   KIND_TITLE,
@@ -25,13 +25,14 @@ import {
   shownAnalysis,
   useAnalysedScans,
   type ScanStudy,
+  resultLines,
 } from '../../../shri-health/scanAi'
 import { ScreenFrame } from '../app/ScreenFrame'
 import { recordPath } from '../logic/record'
 import { EmptyState } from '../ui/EmptyState'
 import { Card, Pill, PillTag, Skeleton } from '../ui/primitives'
 import { AI_NOTICE } from '../ui/AiNotice'
-import { PATHWAY_TITLE, PathwayCard } from './PathwayCard'
+import { PATHWAY_TITLE, PathwayCard, type Measured } from './PathwayCard'
 import { RadiologyReport } from './RadiologyReport'
 import { ScanSlices } from './ScanSlices'
 
@@ -91,7 +92,8 @@ function Analysis({
   const report = reports.items.find((r) => r.id === study.reportId)
   const [slice, setSlice] = useState<{ url: string; number: number; of: number; axial: boolean }>()
   const seen = a.status === 'succeeded' && !!a.acknowledgedAt
-  const [side, setSide] = useState<OutlineSide>()
+  const [measured, setMeasured] = useState<Measured>('reading')
+  const [jump, setJump] = useState<{ slice: number }>()
   const title = KIND_TITLE[a.kind]
   const scanDate = study.startedAt ? formatClinicDateTime(study.startedAt) : 'date not recorded'
 
@@ -135,7 +137,8 @@ function Analysis({
             study={study}
             about={report?.name}
             overlaySeriesUid={seen ? a.overlaySeriesUid : undefined}
-            onOutlineSide={setSide}
+            onMeasured={(m) => setMeasured(checked(a, m))}
+            jump={jump}
             onSlice={(url, number, of, axial) => setSlice({ url, number, of, axial })}
           />
         </div>
@@ -147,7 +150,7 @@ function Analysis({
               <p className="text-[13px] text-sh-text-2">No report is linked to this scan.</p>
             </Card>
           )}
-          <PathwayCard a={a} report={report} side={seen && a.overlaySeriesUid ? side : 'unclear'} onChanged={onChanged} />
+          <PathwayCard a={a} report={report} measured={seen && a.overlaySeriesUid ? measured : 'failed'} onSlice={(slice) => setJump({ slice })} onChanged={onChanged} />
         </div>
       </div>
       <Printed
@@ -181,7 +184,7 @@ function Printed({
   slice?: { url: string; number: number; of: number; axial: boolean }
   report?: string
 }) {
-  const card = a.status === 'succeeded' && a.acknowledgedAt ? a.findingsCard : undefined
+  const lines = a.status === 'succeeded' && a.acknowledgedAt ? resultLines(a) : undefined
   // Outside the app's own tree, so that nothing else is on the printed page.
   return createPortal(
     <div className="scan-print hidden text-[11px]/[1.45]">
@@ -199,13 +202,12 @@ function Printed({
           </figcaption>
         </figure>
       )}
-      {card ? (
+      {lines ? (
         <>
           <p className="font-semibold">{PATHWAY_TITLE[a.kind]}</p>
-          {card.lines.map((l) => (
-            <p key={l.measure}>{l.text}</p>
+          {lines.map((l) => (
+            <p key={l}>{l}</p>
           ))}
-          {card.largeVesselOcclusion === 'not-assessed' && <p>Large vessel occlusion: not assessed</p>}
         </>
       ) : (
         <p>Result unavailable.</p>

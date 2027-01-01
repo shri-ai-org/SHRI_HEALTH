@@ -177,7 +177,8 @@ class Mapped:
     unmapped: list[dict[str, str]] = field(default_factory=list)
     #: The concepts applied (clinical_concepts keys), for the answer's plain line.
     concepts: list[str] = field(default_factory=list)
-    #: Or any of these (the filter's ``anyOf``): each a set of conditions, from a concept.
+    #: Or any of these (the filter's ``anyOf``): each a set of conditions, and labs, from a
+    #: concept.
     alternatives: list[dict[str, Any]] = field(default_factory=list)
     #: Terms read differently from how they were typed (HistorySearchCorrection).
     corrections: list[dict[str, str]] = field(default_factory=list)
@@ -597,6 +598,21 @@ async def _expand(concept: cc.Concept, lookup: CodeLookup, out: Mapped,
             continue
         conditions.append({"code": hit.code, "display": hit.display,
                            "includeDescendants": True})
+    if concept.any_conditions:   # a group of diagnoses as one chip
+        codes: list[dict[str, str]] = []
+        for code in concept.any_conditions:
+            hit = await lookup(EXACT_ICD, code)
+            if hit is not None and all(c["code"] != hit.code for c in codes):
+                codes.append({"code": hit.code, "display": hit.display})
+        if not codes:
+            out.unmapped.append({"term": f"{concept.label} (not in our code table)"[:200],
+                                 "kind": "condition"})
+        else:
+            item: dict[str, Any] = {"code": codes[0]["code"], "display": concept.group,
+                                    "includeDescendants": True}
+            if len(codes) > 1:
+                item["anyOf"] = codes
+            conditions.append(item)
     for rule in concept.labs:
         hit = await lookup(EXACT_LOINC, rule.loinc)
         if hit is None:
@@ -630,6 +646,18 @@ async def _expand(concept: cc.Concept, lookup: CodeLookup, out: Mapped,
                                    for a in out.alternatives):
             out.alternatives.append({"conditions": [{"code": hit.code, "display": hit.display,
                                                      "includeDescendants": True}]})
+    for rule in concept.or_labs:   # its diagnoses with this reading instead (#694)
+        lab_hit = await lookup(EXACT_LOINC, rule.loinc)
+        if lab_hit is None or not conditions:
+            continue
+        alt_lab: dict[str, Any] = {"code": lab_hit.code, "display": lab_hit.display,
+                                   "comparator": rule.comparator, "value": rule.value,
+                                   "unit": rule.unit}
+        if rule.latest_only:
+            alt_lab["latestOnly"] = True
+        mine = [c for c in conditions if any(c["code"].startswith(code) for code in
+                                             concept.conditions + concept.any_conditions)]
+        out.alternatives.append({"conditions": mine[:3] or conditions[:1], "labs": [alt_lab]})
     for part in concept.not_applied:
         out.unmapped.append({"term": f"{concept.label}: {part}"[:200], "kind": "other"})
 

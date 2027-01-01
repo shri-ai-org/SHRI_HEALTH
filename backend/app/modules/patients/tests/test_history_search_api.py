@@ -290,9 +290,14 @@ class ByCondition(FakeBackend):
     on: dict[str, list[UUID]] = field(default_factory=dict)
     seen: list[tuple[list[str], int | None]] = field(default_factory=list)
 
+    labs: list[list[str]] = field(default_factory=list)
+    groups: list[list[str]] = field(default_factory=list)
+
     async def search(self, db: Any, f: schemas.HistorySearchFilter, *, user: Any, limit: int,
                      offset: int) -> HistoryFound:
         self.seen.append(([c.code for c in f.conditions], f.age_from))
+        self.labs.append([lab.code for lab in f.labs])
+        self.groups.append([f.conditions[0].code, *f.conditions[0].other_codes()])
         found = self.on.get(f.conditions[0].code, [])
         return HistoryFound(len(found), tuple(found[offset:offset + limit]), {})
 
@@ -314,3 +319,106 @@ def test_an_or_alternative_joins_its_matches_with_the_filters_age(
     assert {i["id"] for i in found.json()["items"]} == {str(a), str(b)}
     # The alternative ran on its own diagnoses, with the filter's age.
     assert (["E11.65"], 40) in backend.seen and (["E11"], 40) in backend.seen
+
+
+def test_an_alternative_carries_its_own_readings(client: Client, mounted: FastAPI,
+                                                 world: World) -> None:
+    """Uncontrolled hypertension (#787): hypertension with the latest systolic of 140 or more,
+    or hypertension with the latest diastolic of 90 or more; each runs with its own reading."""
+    module = importlib.import_module("app.modules.patients.history_search_api")
+    a = _registered(client, 7)
+    backend = ByCondition(on={"I10": [a]})
+    mounted.dependency_overrides[module.backend] = lambda: backend
+    reading = {"comparator": "ge", "unit": "mm[Hg]", "latestOnly": True}
+    body = {"filter": {"conditions": [{"code": "I10"}],
+                       "labs": [{"code": "8480-6", "value": "140", **reading}],
+                       "anyOf": [{"conditions": [{"code": "I10"}],
+                                  "labs": [{"code": "8462-4", "value": "90", **reading}]}]}}
+    found = client("md").post(URL, json=body)
+    assert found.status_code == 200, found.text
+    assert found.json()["count"] == 1
+    assert ["8480-6"] in backend.labs and ["8462-4"] in backend.labs
+    # An alternative's readings are only what it lists: never the filter's as well.
+    assert ["8480-6", "8462-4"] not in backend.labs and ["8462-4", "8480-6"] not in backend.labs
+    # The audit row names the alternative's reading too, though its diagnosis is the filter's.
+    assert '"labsAnyOf":["8462-4 ge 90 mm[Hg] latest"]' in str(world.details[-1][1])
+
+
+HYPERTENSION = ["I10", "I11", "I12", "I13", "I15", "I16"]
+
+
+def _group(codes: list[str]) -> dict[str, Any]:
+    return {"code": codes[0], "anyOf": [{"code": c} for c in codes]}
+
+
+def test_a_group_of_diagnoses_is_one_item_of_one_search(client: Client,
+                                                        mounted: FastAPI) -> None:
+    """Hypertension as one criterion, I10 to I16: one search for the filter and one for its
+    alternative, each with the whole group, which the database matches (#834)."""
+    module = importlib.import_module("app.modules.patients.history_search_api")
+    a, b = (_registered(client, n) for n in (9, 10))
+    backend = ByCondition(on={"I10": [a, b]})
+    mounted.dependency_overrides[module.backend] = lambda: backend
+    reading = {"comparator": "ge", "unit": "mm[Hg]", "latestOnly": True}
+    body = {"filter": {"conditions": [_group(HYPERTENSION)],
+                       "labs": [{"code": "8480-6", "value": "140", **reading}],
+                       "anyOf": [{"conditions": [_group(HYPERTENSION)],
+                                  "labs": [{"code": "8462-4", "value": "90", **reading}]}]}}
+    found = client("md").post(URL, json=body)
+    assert found.status_code == 200, found.text
+    assert found.json()["count"] == 2
+    assert backend.groups == [HYPERTENSION, HYPERTENSION]
+
+
+def test_a_group_with_a_large_medicine_class_stays_within_the_cap(client: Client,
+                                                                  mounted: FastAPI) -> None:
+    """"Uncontrolled hypertension on blood pressure medicines": 12 ingredients and the
+    alternative are 13 searches, whatever the group's size."""
+    module = importlib.import_module("app.modules.patients.history_search_api")
+    backend = ByCondition(on={"I10": [_registered(client, 11)]})
+    mounted.dependency_overrides[module.backend] = lambda: backend
+    body = {"filter": {"conditions": [_group(HYPERTENSION)],
+                       "medications": [_group([str(100 + i) for i in range(12)])],
+                       "anyOf": [{"conditions": [_group(HYPERTENSION)]}]}}
+    found = client("md").post(URL, json=body)
+    assert found.status_code == 200, found.text
+    assert found.json()["count"] == 1
+    assert backend.groups == [HYPERTENSION] * 13
+
+
+def test_the_database_gets_the_group_with_each_code_once() -> None:
+    from app.modules.patients.history_search_repository import HelperBackend
+    given = schemas.HistorySearchFilter.model_validate(
+        {"conditions": [_group(["I10", "I12", "I10"]), {"code": "E11"}]})
+    first, second = HelperBackend()._filter(given).conditions
+    assert first.codes == ("I10", "I12") and first.include_descendants
+    assert second.codes == ("E11",)
+
+
+def test_the_audit_names_the_codes_only_an_alternative_has(client: Client, mounted: FastAPI,
+                                                           world: World) -> None:
+    module = importlib.import_module("app.modules.patients.history_search_api")
+    backend = ByCondition(on={"I10": [_registered(client, 12)]})
+    mounted.dependency_overrides[module.backend] = lambda: backend
+    body = {"filter": {"conditions": [_group(["I10", "I11"])],
+                       "anyOf": [{"conditions": [_group(["I11", "I12", "I13"])]}]}}
+    assert client("md").post(URL, json=body).status_code == 200
+    assert '"conditionsAnyOf":["I12","I13"]' in str(world.details[-1][1])
+
+
+def test_the_audit_tells_readings_apart_by_their_window(client: Client, mounted: FastAPI,
+                                                        world: World) -> None:
+    """The same reading over another window is a different criterion, so the row names it."""
+    module = importlib.import_module("app.modules.patients.history_search_api")
+    backend = ByCondition(on={"I10": [_registered(client, 8)]})
+    mounted.dependency_overrides[module.backend] = lambda: backend
+    reading = {"code": "8480-6", "comparator": "ge", "value": "140", "unit": "mm[Hg]"}
+    body = {"filter": {"conditions": [{"code": "I10"}],
+                       "labs": [reading | {"from": "2026-01-01"}],
+                       "anyOf": [{"conditions": [{"code": "I10"}],
+                                  "labs": [reading | {"from": "2025-01-01",
+                                                      "to": "2025-12-31"}]}]}}
+    found = client("md").post(URL, json=body)
+    assert found.status_code == 200, found.text
+    assert ('"labsAnyOf":["8480-6 ge 140 mm[Hg] from 2025-01-01 to 2025-12-31"]'
+            in str(world.details[-1][1]))

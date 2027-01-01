@@ -46,6 +46,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
@@ -94,7 +95,7 @@ M = MAPPERS
 D, T = dt.date, dt.time
 #: The outside hospital whose emergency department did the August 2022 CT and CT angiography.
 HOSPITAL = sid(RESULT_ORG, 4)
-HOSPITAL_NAME = "Example Regional Medical Center (synthetic)"
+HOSPITAL_NAME = "Halvern Regional Medical Center"
 #: The first order and report numbers of the labs and of the imaging (``COHORT_ORDER`` and
 #: ``COHORT_REPORT``; pack 2's own are 1 to about 60). A later patient is appended after these.
 LAB_FIRST, SCAN_FIRST = 2001, 2101
@@ -171,6 +172,15 @@ class Scan:
 
     def performed(self) -> dt.datetime:
         return dt.datetime.combine(self.done[0], self.done[1], tzinfo=CLINIC_ZONE)
+
+
+def narratives(scans: Sequence[Scan], s: Scan) -> tuple[fs.ResultIn, ...]:
+    """``s``'s narrative results in a hospital report's order (``results.report_text``),
+    compared with the latest earlier of ``scans`` (the patient's own) of the same part."""
+    earlier = results.earlier_study([(x.code, x.performed()) for x in scans], s.code,
+                                    s.performed())
+    return tuple(fs.ResultIn(results.loinc("18782-3"), text=t) for t in results.report_text(
+        s.reason, s.findings, s.impression, earlier, s.performed() + s.read_after))
 
 
 @dataclass(frozen=True)
@@ -264,7 +274,7 @@ def patients(anchor: dt.date | None = None) -> tuple[StrokePatient, ...]:
               "(16 August to 2 September). Walking with a cane; speech slower but clear "
               "enough. Aspirin stopped in hospital.",
               "Blood pressure 148/88. Mild dysarthria; right arm and leg 4/5; right hand grip "
-              "weaker. Head CT 9 August: a left putaminal hemorrhage of about 18 mL, no blood "
+              "weaker. Head CT 9 August: a left putaminal hemorrhage, no blood "
               "in the ventricles; CT angiography without an aneurysm or malformation.",
               "Hypertensive intracerebral hemorrhage, left putamen (deep), with right-sided "
               "weakness and dysarthria. Hypertension above goal.",
@@ -319,7 +329,7 @@ def patients(anchor: dt.date | None = None) -> tuple[StrokePatient, ...]:
     gerald = CohortPatient(
         cohort._person(20, "Gerald", "Whitaker", BORN[20], "male", 2, "M", demo.WHITE,
                        demo.NOT_HISPANIC, "Retired machinist", "Manufacturing",
-                       "Example Tool Works (synthetic, retired)"),
+                       "Brenwick Tool Works (retired)"),
         Decimal("70"), visits,
         (Lab(0, 0, "24331-1", AFTER, "Lacunar infarct: lipids",
              results._lipids("196", "44", "122", "150")),
@@ -387,10 +397,10 @@ def patients(anchor: dt.date | None = None) -> tuple[StrokePatient, ...]:
              "Sudden right-sided weakness and slurred speech, blood pressure 212/118",
              ("Technique: axial images of the head without contrast.",
               "Findings: an acute hyperdense hemorrhage in the left putamen, 4.1 x 3.2 x "
-              "2.7 cm, about 18 mL (ABC/2), with mild surrounding edema and 2 mm effacement of "
+              "2.7 cm, with mild surrounding edema and 2 mm effacement of "
               "the left lateral ventricle. No intraventricular blood. No midline shift. An old "
               "lacune in the left corona radiata."),
-             "Acute left putaminal (deep) intracerebral hemorrhage, about 18 mL, without "
+             "Acute left putaminal (deep) intracerebral hemorrhage without "
              "intraventricular extension or midline shift.", HOSPITAL),
         Scan(3, CTA_HEAD_NECK, (D(2022, 8, 9), T(10, 50)), dt.timedelta(minutes=30),
              "Acute intracerebral hemorrhage: look for a vascular cause",
@@ -532,7 +542,7 @@ def _leonard(a: dt.date) -> StrokePatient:
     chart = CohortPatient(
         cohort._person(21, "Leonard", "Haskins", BORN[21], "male", 2, "W", demo.WHITE,
                        demo.NOT_HISPANIC, "Retired postal carrier", "Transportation and "
-                       "warehousing", "Example Postal Service (synthetic, retired)"),
+                       "warehousing", "Brenwick Postal Service (retired)"),
         Decimal("69"), visits,
         (Lab(0, 0, INR, POC, "Warfarin monitoring", _inr("2.4", "27.1")),
          Lab(1, 1, "24331-1", AFTER, "After the embolic stroke: lipids",
@@ -589,7 +599,7 @@ def _leonard(a: dt.date) -> StrokePatient:
              "thrombectomy",
              ("Technique: brain MRI without contrast, with diffusion-weighted images.",
               "Findings: Restricted diffusion in the right middle cerebral artery territory: "
-              "the frontal lobe, the insula and the basal ganglia, about 28 mL. The left "
+              "the frontal lobe, the insula and the basal ganglia. The left "
               "hemisphere is normal."),
              "Acute right middle cerebral artery infarct.", HOSPITAL, appended=True),
         Scan(5, CT_HEAD, (D(2025, 2, 3), T(11, 20)), dt.timedelta(minutes=30),
@@ -636,7 +646,8 @@ def _lorraine(a: dt.date) -> StrokePatient:
               "Outside records reviewed: the discharge summary of "
               f"{HOSPITAL_NAME} (21 June to 16 July 2021), where she was sent from here on "
               "21 June. CT showed a large hemorrhage inside the brain in the right temporal "
-              "region, about 4 x 6 x 6 cm; CT angiography showed no aneurysm or other vascular "
+              "region, 5.4 x 3.3 cm across and 6.0 cm from top to bottom; CT angiography "
+              "showed no aneurysm or other vascular "
               "cause. Treated in intensive care with blood pressure lowering, without surgery; "
               "put down to high blood pressure, untreated until then. Slower to plan and "
               "organize; left arm weaker.",
@@ -725,7 +736,7 @@ def _lorraine(a: dt.date) -> StrokePatient:
     chart = CohortPatient(
         cohort._person(22, "Lorraine", "Harrington", BORN[22], "female", 1, "D", demo.WHITE,
                        demo.NOT_HISPANIC, "Office manager", "Professional, scientific and "
-                       "technical services", "Example Engineering Group (synthetic)"),
+                       "technical services", "Brenwick Engineering Group"),
         Decimal("65"), visits,
         (Lab(1, 1, "24321-2", AFTER, "After the brain hemorrhage",
              _bmp(22, D(2021, 7, 27), "94", "14", "0.78", "4.1")),
@@ -764,7 +775,8 @@ def _lorraine(a: dt.date) -> StrokePatient:
              "Sudden severe headache with left arm weakness",
              ("Technique: axial images of the head without contrast.",
               "Findings: One large, solid acute blood clot in the right temporal region, "
-              "about 4 × 6 × 6 cm (38 mL), on the right only."),
+              "5.4 × 3.3 cm in the axial plane and 6.0 cm craniocaudal, irregular in shape, "
+              "on the right only; measured volume 38 mL."),
              "Large acute hematoma, right temporal region.", HOSPITAL),
         Scan(0, CTA_HEAD_NECK, (D(2021, 6, 21), T(11, 45)), dt.timedelta(minutes=30),
              "Right temporal intracerebral hemorrhage: look for a vascular cause",
@@ -918,8 +930,7 @@ async def _scans(store: fs.SqlFhirStore, db: AsyncSession, files: SeedFiles | No
             id=sid(COHORT_REPORT, k), patient_id=sid(PATIENT, n), encounter_id=encounter,
             order_id=sid(COHORT_ORDER, k), category="RAD", code=results.loinc(s.code),
             effective=s.performed(), issued=issued, performer_organization_id=s.performer,
-            results=tuple(fs.ResultIn(results.loinc("18782-3"), text=t) for t in s.findings),
-            conclusion=s.impression, images=tuple(images)))
+            results=narratives(p.scans, s), conclusion=s.impression, images=tuple(images)))
         written += 1
     return written
 

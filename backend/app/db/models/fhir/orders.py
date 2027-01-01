@@ -265,6 +265,12 @@ class DiagnosticReport(Base, ClinicalResourceMixin):
                         "issued IS NOT NULL", name="final_has_issued"),
         Index("ix_diagnostic_report_patient_issued", "subject_patient_id", "issued"),
         Index("ix_diagnostic_report_filler", "tenant_id", "ext_filler_order_number"),
+        CheckConstraint("ext_accession_number IS NULL OR (ext_accession_number = "
+                        "btrim(ext_accession_number) AND ext_accession_number <> '')",
+                        name="accession_number_text"),
+        CheckConstraint("ext_interpreter_name IS NULL OR (ext_interpreter_name = "
+                        "btrim(ext_interpreter_name) AND ext_interpreter_name <> '')",
+                        name="interpreter_name_text"),
     )
 
     status: Mapped[str] = code("status", DiagnosticReportStatus, required=True)
@@ -284,6 +290,10 @@ class DiagnosticReport(Base, ClinicalResourceMixin):
         "admin.app_user.id"))
     ext_inbound_message_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("admin.integration_message.id"))
+    #: The study's accession number and the radiologist who signed, as the report gives them
+    #: (contract #954's accessionNumber and signedBy; migration 0062).
+    ext_accession_number: Mapped[str | None] = mapped_column(String(64))
+    ext_interpreter_name: Mapped[str | None] = mapped_column(String(200))
 
     category = children("DiagnosticReportCategory", "diagnostic_report_id", None, spread=True)
     coding = children("DiagnosticReportCoding", "diagnostic_report_id", None)

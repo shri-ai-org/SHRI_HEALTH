@@ -22,7 +22,8 @@ from app.core.errors import Conflict, Forbidden, NotFound, ServiceUnavailable
 from app.core.long_running import Operation
 from app.modules.ai import imaging_analyses as ia
 from app.modules.ai import imaging_series
-from app.modules.ai.imaging_jobs import ImagingJobs, JobResult, Kind
+from app.modules.ai.imaging_jobs import ImagingJobs, JobResult, Kind, Nodule
+from app.modules.ai.imaging_schemas import as_contract
 from app.modules.imaging.repository import StudyRow
 from app.modules.imaging.tests.dicom_files import Spec, build
 
@@ -33,6 +34,9 @@ USER = CurrentUser(id=uuid4(), organization_id=CLINIC, roles=frozenset({"MD"}),
 READY = JobResult(succeeded=True, failure_reason=None, model_name="TotalSegmentator cerebral_bleed",
                   model_version="2.18.0", license="Apache-2.0", runtime_seconds=776,
                   volumes={"bleed_volume_ml": 37.55}, overlay_series_uid="2.25.900")
+NODULES = JobResult(succeeded=True, failure_reason=None, model_name="TotalSegmentator lung_nodules",
+                    model_version="2.18.0", license="Apache-2.0", runtime_seconds=300, volumes={},
+                    overlay_series_uid="2.25.901", nodule_count=1, nodules=(Nodule(1, 15.2, 1.24),))
 
 
 def ct(sop: int, z: float, **more: str) -> dict[str, Any]:
@@ -90,11 +94,13 @@ class Table:
         return self.ahead.get((study_id, kind))
 
     async def insert(self, db: Any, analysis_id: UUID, study: StudyRow, kind: Kind,
-                     operation_id: UUID, user_id: UUID) -> ia.Analysis:
+                     operation_id: UUID, user_id: UUID, *, precomputed: bool = False
+                     ) -> ia.Analysis:
+        assert kind != "lung" or precomputed  # the table's own check (0060)
         self.rows[analysis_id] = ia.Analysis(
             id=analysis_id, study_id=study.id, study_uid=study.store_study_uid,
             patient_id=study.patient_id,
-            facility_id=study.facility_id, kind=kind, status="queued", precomputed=False,
+            facility_id=study.facility_id, kind=kind, status="queued", precomputed=precomputed,
             requested_at=datetime.now(UTC), requested_by_id=user_id,
             requested_by_name="Dr. Test", operation_id=operation_id)
         return self.rows[analysis_id]
@@ -258,6 +264,24 @@ def test_a_result_computed_ahead_of_time_says_so(world: World) -> None:
     assert list((world.root / "in").iterdir()) == []
     with pytest.raises(ServiceUnavailable):  # only for its own kind
         world.run("perfusion", container=False)
+
+
+def test_a_lung_result_is_only_ever_computed_ahead_of_time(world: World) -> None:
+    for container in (True, False):  # never a live run, whatever this server has (D144)
+        with pytest.raises(Conflict) as none:
+            world.run("lung", container=container)
+        assert none.value.code == "invalid-state-transition"
+    assert world.table.rows == {} and world.operations == {}
+    world.table.ahead[world.study.id, "lung"] = NODULES
+    operation = world.run("lung", container=False)
+    row = world.only()
+    assert operation.status == "succeeded" and operation.result_id == row.id
+    assert row.precomputed and row.status == "succeeded" and row.result == NODULES
+    said = as_contract(row).model_dump(by_alias=True, exclude_none=True)
+    assert said["findings"] == {"noduleCount": 1, "nodules": [
+        {"number": 1, "diameterMm": 15.2, "volumeMl": 1.24}]}
+    assert said["findingsCard"]["lines"][0]["text"] == "Nodule 1: 15 mm, 1.2 mL"
+    assert said["precomputed"] is True
 
 
 def test_the_checks_before_anything_runs(world: World) -> None:

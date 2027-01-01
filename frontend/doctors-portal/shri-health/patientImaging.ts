@@ -71,9 +71,13 @@ export function openingTab(tabs: readonly ImagingTab[]): ImagingTab | undefined 
   return tabs.find(hasResult) ?? tabs.find(hasPictures) ?? tabs[0]
 }
 
-/** A head CT, from the scan's own words: the only scan "Run stroke CT analysis" is offered on. */
-export function isHeadCt(t: ImagingTab): boolean {
-  return Boolean(t.scan?.study.modalities.includes('CT')) && /\b(head|brain|skull)\b/i.test(`${t.title} ${t.scan?.study.description ?? ''}`)
+/** The analysis a scan is offered, from its own words: a bleed on a head CT, lung nodules on a chest CT (D133, D144); nothing on any other scan, or on one that names both. */
+export function analysisFor(t: ImagingTab): 'bleed' | 'lung' | undefined {
+  if (!t.scan?.study.modalities.includes('CT')) return undefined
+  const about = `${t.title} ${t.scan.study.description ?? ''}`
+  const head = /\b(head|brain|skull)\b/i.test(about)
+  const chest = /\b(chest|thorax|lungs?)\b/i.test(about)
+  return head === chest ? undefined : head ? 'bleed' : 'lung'
 }
 
 const refusedHere = (e: unknown) => e instanceof ApiError && (e.status === 403 || e.status === 404 || e.status === 503 || e.code === 'feature-disabled')

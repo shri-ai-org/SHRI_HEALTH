@@ -66,7 +66,7 @@ export function DesignSystemPreview() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-ink">Shri-AI Health design system</h1>
-          <p className="mt-1 text-sm text-ink-muted">U.S. ambulatory edition · synthetic data only</p>
+          <p className="mt-1 text-sm text-ink-muted">U.S. ambulatory edition</p>
         </div>
         <Button variant="outline" onClick={toggleTheme} aria-pressed={dark}>
           Dark mode
