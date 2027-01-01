@@ -24,7 +24,7 @@ from .. import pdf
 
 STORE = fs.SqlFhirStore()
 DETAILS = avs.AfterVisitSummaryDetails(
-    practice_name="Riverbend Family Medicine (synthetic)", patient_name="Mai Nguyen",
+    practice_name="Riverbend Family Medicine", patient_name="Mai Nguyen",
     visit_start=datetime(2026, 11, 3, 17, 30, tzinfo=UTC), time_zone="America/Los_Angeles",
     clinician_name="Dr. Elena Rivera", facility_name="Main office",
     reason_for_visit="Headaches for two weeks",
@@ -76,7 +76,7 @@ def test_a_long_summary_runs_onto_more_pages() -> None:
     many = avs.AfterVisitSummaryDetails(
         practice_name="P", patient_name="Mai Nguyen", clinician_name="Dr. R",
         visit_start=datetime(2026, 11, 3, tzinfo=UTC), time_zone="UTC",
-        diagnoses=tuple(f"Synthetic diagnosis {i}" for i in range(80)))
+        diagnoses=tuple(f"Diagnosis {i}" for i in range(80)))
     data = avs.render(many)
     pages = len(pdf.paginate(avs.lines(many)))
     assert pages > 1 and f"/Count {pages}".encode() in data
