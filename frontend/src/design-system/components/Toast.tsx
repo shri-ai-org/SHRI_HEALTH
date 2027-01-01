@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 
 type ToastTone = 'success' | 'info' | 'critical'
@@ -28,11 +28,25 @@ const TONE: Record<ToastTone, string> = {
 export function ToastProvider({ children, durationMs = 5000 }: { children: ReactNode; durationMs?: number }) {
   const [items, setItems] = useState<ToastItem[]>([])
   const nextId = useRef(1)
+  // Timers still waiting to hide a toast; cleared when the provider goes away,
+  // so none fires after the page (or a test) has ended.
+  const timers = useRef(new Set<number>())
+  useEffect(() => {
+    const open = timers.current
+    return () => {
+      open.forEach((t) => window.clearTimeout(t))
+      open.clear()
+    }
+  }, [])
   const show = useCallback(
     (message: string, tone: ToastTone = 'success') => {
       const id = nextId.current++
       setItems((list) => [...list, { id, tone, message }])
-      window.setTimeout(() => setItems((list) => list.filter((t) => t.id !== id)), durationMs)
+      const timer = window.setTimeout(() => {
+        timers.current.delete(timer)
+        setItems((list) => list.filter((t) => t.id !== id))
+      }, durationMs)
+      timers.current.add(timer)
     },
     [durationMs],
   )
