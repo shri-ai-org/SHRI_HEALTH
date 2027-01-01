@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { cn } from '../../utils/cn'
 import { initialsOf } from '../../utils/format'
 import { Avatar } from '../ui/Avatar'
 import { Badge } from '../ui/Badge'
@@ -12,7 +13,8 @@ import type { OutpatientRow } from '../../domain/outpatientSelectors'
 import type { Tone } from '../../utils/tone'
 import { formatTime } from '../../domain/time'
 
-/** What the row's status reads as, and the time beside it. */
+/** What the row's status reads as, and the time beside it. Tones match the page's filter tiles
+ * (waiting purple, with the doctor teal, done green); the label always says the status in words. */
 export function statusOf(row: OutpatientRow): { label: string; tone: Tone; note: string | null } {
   const token = row.token
   // For information only: it never holds up check-out (D98).
@@ -30,10 +32,10 @@ export function statusOf(row: OutpatientRow): { label: string; tone: Tone; note:
     case 'waiting':
       // A roomed visit waits in its room for the clinician: the row's one status says so (live test 28 Dec:
       // the row showed "Waiting for consultation" and a second "Roomed" badge).
-      if (row.appointment?.serverVisitStatus === 'roomed') return { label: 'Ready for clinician', tone: 'stable', note: null }
+      if (row.appointment?.serverVisitStatus === 'roomed') return { label: 'Ready for clinician', tone: 'teal', note: null }
       return {
         label: 'Waiting for consultation',
-        tone: 'info',
+        tone: 'purple',
         // How long since check-in, and their place in the doctor's queue — in words.
         note:
           token?.waitingMinutes != null
@@ -41,9 +43,9 @@ export function statusOf(row: OutpatientRow): { label: string; tone: Tone; note:
             : null,
       }
     case 'called':
-      return { label: 'Called', tone: 'info', note: token?.calledMinutes != null ? `Called ${token.calledMinutes} min ago` : null }
+      return { label: 'Called', tone: 'teal', note: token?.calledMinutes != null ? `Called ${token.calledMinutes} min ago` : null }
     case 'in-room':
-      return { label: 'In room', tone: 'stable', note: [token?.consultingMinutes != null ? `In the room for ${token.consultingMinutes} min` : null, unsigned].filter(Boolean).join(' · ') || null }
+      return { label: 'In room', tone: 'teal', note: [token?.consultingMinutes != null ? `In the room for ${token.consultingMinutes} min` : null, unsigned].filter(Boolean).join(' · ') || null }
     case 'done': {
       const word = token?.status === 'No-show' ? 'No-show' : token ? 'Completed' : row.appointment ? appointmentStatusLabel(row.appointment.status) : 'Completed'
       return { label: word, tone: word === 'Completed' ? 'stable' : word === 'Cancelled' || word === 'No-show' ? 'neutral' : 'info', note: unsigned }
@@ -59,7 +61,7 @@ function ordinal(n: number): string {
 /**
  * Outpatients, one row each — booked time or walk-in token, the patient,
  * the doctor and where (room), the stage, and
- * that stage's actions. Rows wrap on a phone rather than scroll sideways.
+ * that stage's actions. Narrow lists stack the status and actions under the patient, never sideways.
  */
 export function OutpatientList({
   rows,
@@ -81,46 +83,64 @@ export function OutpatientList({
     return <EmptyState illustration={<AppointmentIllustration className="h-11 w-11" />} title={emptyTitle} description={emptyDescription} />
   }
   return (
-    <ul className="divide-y divide-border-soft">
+    // One grid for the whole list (each row is a subgrid), so the time, patient, status and actions start
+    // at the same place on every row. The patient column is as wide as the longest patient line, up to 45%
+    // of the list, and the status column up to 14rem; the spare width sits left of the actions, never
+    // between a name and its status. Four columns once the list is 896 px wide; narrower lists put the
+    // actions (and on a phone the status, with the actions across the row) under the patient. The empty
+    // first and last columns, with the gap, are the row's side padding (a subgrid row's own padding would
+    // eat into its first and last columns). The status column is as wide as its widest badge (a note under
+    // it wraps, it doesn't widen it). A row without the more-options menu keeps the menu's width free on
+    // the right (its width, border and the gap), so the buttons before the menu end at the same edge on
+    // every row.
+    <div className="@container">
+    <ul className="grid grid-cols-[0_4.5rem_minmax(0,1fr)_0] gap-x-4 divide-y divide-border-soft @2xl:grid-cols-[0_4.75rem_fit-content(45%)_fit-content(14rem)_minmax(0,1fr)_0] @4xl:grid-cols-[0_4.75rem_fit-content(45%)_fit-content(14rem)_minmax(18rem,1fr)_0]">
       {rows.map((row) => {
         const status = statusOf(row)
         return (
-          <li key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-surface-2 sm:px-5">
-            {/* Just the time — the booked slot, or a walk-in's arrival. */}
-            <div className="w-20 shrink-0">
-              <p className="text-sm font-semibold tabular-nums text-ink">{formatTime(row.time)}</p>
+          <li
+            key={row.id}
+            data-testid="outpatient-row"
+            className="col-span-full grid min-h-16 grid-cols-subgrid items-center gap-y-2 py-3 transition-colors hover:bg-surface-2"
+          >
+            <div data-col="time" className="col-start-2 self-start pt-1.5 @2xl:self-center @2xl:pt-0">
+              <p className="text-sm font-semibold tabular-nums text-ink-muted">{formatTime(row.time)}</p>
               {row.stage === 'upcoming' ? <p className="truncate text-2xs text-ink-subtle">{relativeDayLabel(row.date, today)}</p> : null}
             </div>
-            <div className="flex min-w-0 flex-1 basis-48 items-center gap-2.5">
+            <div data-col="patient" className="flex min-w-0 items-center gap-2.5">
               {row.patient ? <Avatar name={row.patient.name} initials={initialsOf(row.patient.name)} size="sm" /> : null}
               <div className="min-w-0 flex-1">
-              <p className="flex min-w-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => row.patient && onOpenPatient(row.patient.patientId)}
-                  className="focus-ring -my-3 truncate rounded py-3 text-left text-sm font-medium text-ink underline-offset-2 hover:underline"
-                >
-                  {row.patient?.name ?? '—'}
-                </button>
-                <PatientStatusIcons status={row.patient ? care[row.patient.patientId] : undefined} />
-              </p>
-              <p className="truncate text-xs text-ink-muted">
-                {row.provider?.name ?? '—'} ·{' '}
-                {row.mode === 'Teleconsult' ? 'Video visit' : (row.provider?.room ?? 'In person')}{' '}
-                · {row.patient?.uhid}
-              </p>
+                <p className="flex min-w-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => row.patient && onOpenPatient(row.patient.patientId)}
+                    title={row.patient?.name}
+                    className="focus-ring -my-3 min-w-0 truncate rounded py-3 text-left text-sm font-semibold text-ink underline-offset-2 hover:underline"
+                  >
+                    {row.patient?.name ?? '—'}
+                  </button>
+                  <PatientStatusIcons status={row.patient ? care[row.patient.patientId] : undefined} />
+                </p>
+                <p className="truncate text-xs text-ink-muted">
+                  {row.provider?.name ?? '—'} ·{' '}
+                  {row.mode === 'Teleconsult' ? 'Video visit' : (row.provider?.room ?? 'In person')}{' '}
+                  · {row.patient?.uhid}
+                </p>
               </div>
             </div>
-            <div className="flex min-w-0 shrink-0 flex-col items-start gap-0.5 sm:w-56">
+            <div data-col="status" className="col-start-3 flex min-w-0 flex-col items-start gap-0.5 @2xl:col-start-auto">
               <Badge tone={status.tone}>{status.label}</Badge>
               {status.note ? (
-                <span className={row.lateMinutes ? 'text-2xs font-medium text-warning-fg' : 'text-2xs tabular-nums text-ink-muted'}>{status.note}</span>
+                <span className={cn('w-0 min-w-full', row.lateMinutes ? 'text-xs font-medium text-warning-fg' : 'text-xs tabular-nums text-ink-muted')}>{status.note}</span>
               ) : null}
             </div>
-            <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:w-[21rem] sm:shrink-0 sm:justify-end">{renderActions(row)}</div>
+            <div data-col="actions" className="col-[2/-2] flex min-w-0 flex-wrap items-center gap-2 @2xl:col-[3/span_3] @4xl:col-auto @4xl:justify-end @4xl:pr-[calc(3.25rem+2px)] @4xl:has-[[data-row-menu]]:pr-0">
+              {renderActions(row)}
+            </div>
           </li>
         )
       })}
     </ul>
+    </div>
   )
 }
