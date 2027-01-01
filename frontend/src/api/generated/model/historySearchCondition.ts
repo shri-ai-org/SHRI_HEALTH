@@ -14,6 +14,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft.1
  */
+import type { HistorySearchConditionAlternative } from './historySearchConditionAlternative';
 
 /**
  * A diagnosis or problem, by ICD-10-CM code (D125). It matches the patient's **active problem-list entries** and the **diagnoses of finished visits**; entered-in-error records never count.
@@ -32,4 +33,10 @@ export interface HistorySearchCondition {
   display?: string;
   /** True to match every code under it (E11 matches E11.9). */
   includeDescendants?: boolean;
+  /**
+     * A group of diagnoses shown as one criterion (hypertension, I10 to I16): any one of these codes matches, with this item's `includeDescendants`. `code` is one of them; `display` names the group.
+     * @minItems 2
+     * @maxItems 12
+     */
+  anyOf?: HistorySearchConditionAlternative[];
 }
