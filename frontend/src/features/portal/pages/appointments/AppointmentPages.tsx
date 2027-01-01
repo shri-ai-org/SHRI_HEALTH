@@ -4,7 +4,9 @@ import type { PortalAppointment } from '../../../../api/generated/model'
 import { Alert, Badge, Button, EmptyState, Field, formatAddressLines, formatTime, isOverLimit, Modal, problemCopy, Textarea, useToast } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem, useResource } from '../../api/useResource'
-import { pathEnabled } from '../../features'
+import { pathEnabled, portalRedesignOn } from '../../features'
+import { RedesignAppointmentList } from '../../redesign/RedesignAppointments'
+import { FormSection, SummaryCard } from '../../redesign/formKit'
 import { isJoinableVideoVisit, joinClosed, videoJoinWindow } from '../../videoVisit'
 import { Link, useRouter } from '../../router'
 import { AppointmentStatusBadge, AsyncPanel, Card, DefinitionList, formatLongDay, formatShortDate, HeldMarker, matches, PageHeader, Pager, SearchBox, Table, usePaged } from '../../ui'
@@ -22,13 +24,24 @@ export function AppointmentsPage() {
         title="My Appointments"
         back={{ to: '/', label: 'Home' }}
         actions={
-          <Button icon={<CalendarPlus aria-hidden="true" size={16} />} onClick={() => navigate('/appointments/schedule')}>
-            Add appointment
-          </Button>
+          <>
+            {/* The redesign has no menu entry for the video visits list, so it opens from here. */}
+            {portalRedesignOn() && pathEnabled('/video-consult') ? (
+              <Button variant="outline" icon={<Video aria-hidden="true" size={16} />} onClick={() => navigate('/video-consult')}>
+                Video visits
+              </Button>
+            ) : null}
+            <Button icon={<CalendarPlus aria-hidden="true" size={16} />} onClick={() => navigate('/appointments/schedule')}>
+              Add appointment
+            </Button>
+          </>
         }
       />
       <AsyncPanel resource={list} label="your appointments">
-        {([upcoming, past]) => (
+        {([upcoming, past]) =>
+          portalRedesignOn() ? (
+            <RedesignAppointmentList upcoming={upcoming} past={past} />
+          ) : (
           <div className="space-y-8">
             <section aria-labelledby="upcoming-heading">
               <h2 id="upcoming-heading" className="mb-3 text-lg font-semibold text-ink">
@@ -43,7 +56,8 @@ export function AppointmentsPage() {
               {past.length ? <PastTiles list={[...past].sort((a, b) => b.startAt.localeCompare(a.startAt))} /> : <EmptyState title="No past appointments" />}
             </section>
           </div>
-        )}
+          )
+        }
       </AsyncPanel>
     </>
   )
@@ -227,15 +241,36 @@ function CancelDialog({ appointment, when, onClose }: { appointment: PortalAppoi
         </>
       }
     >
-      <div className="space-y-3">
-        {failure ? <Alert tone="critical" title="Couldn't cancel">{failure}</Alert> : null}
-        <p>
-          Your appointment on {when} with {appointment.provider.displayName} will be canceled.
-        </p>
-        <Field label="Reason for canceling" required error={error ?? undefined}>
-          {(p) => <Textarea {...p} ref={reasonRef} value={reason} limit={CANCEL_REASON_LIMIT} onChange={(e) => setReason(e.target.value)} />}
-        </Field>
-      </div>
+      {portalRedesignOn() ? (
+        // The redesign's form kit: the same words and field, as a short summary and one step.
+        <div className="rd-form space-y-4">
+          {failure ? <Alert tone="critical" title="Couldn't cancel">{failure}</Alert> : null}
+          <SummaryCard
+            title="The appointment"
+            rows={[
+              { term: 'When', value: when },
+              { term: 'Provider', value: appointment.provider.displayName },
+              { term: 'Where', value: appointment.telehealth ? 'Video visit' : appointment.facility.name },
+            ]}
+            footer={`Your appointment on ${when} with ${appointment.provider.displayName} will be canceled.`}
+          />
+          <FormSection icon={CalendarX} tone="rose" title="Why you're canceling">
+            <Field label="Reason for canceling" required error={error ?? undefined}>
+              {(p) => <Textarea {...p} ref={reasonRef} value={reason} limit={CANCEL_REASON_LIMIT} onChange={(e) => setReason(e.target.value)} />}
+            </Field>
+          </FormSection>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {failure ? <Alert tone="critical" title="Couldn't cancel">{failure}</Alert> : null}
+          <p>
+            Your appointment on {when} with {appointment.provider.displayName} will be canceled.
+          </p>
+          <Field label="Reason for canceling" required error={error ?? undefined}>
+            {(p) => <Textarea {...p} ref={reasonRef} value={reason} limit={CANCEL_REASON_LIMIT} onChange={(e) => setReason(e.target.value)} />}
+          </Field>
+        </div>
+      )}
     </Modal>
   )
 }

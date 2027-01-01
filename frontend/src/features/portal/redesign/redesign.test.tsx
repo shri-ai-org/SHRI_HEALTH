@@ -6,7 +6,7 @@ import { axeViolations } from '../../../test/axe'
 import { createHttpPortalApi } from '../api/httpPortalApi'
 import { createMockPortalApi } from '../api/mockPortalApi'
 import type { PortalApi } from '../api/portalApi'
-import { fakePortalServer } from '../test/fakePortalServer'
+import { fakePortalServer, IDS } from '../test/fakePortalServer'
 
 // The redesign (VITE_FEATURE_PORTAL_REDESIGN) keeps every piece of content the old screens had.
 // The flag is read when the modules load, so they are loaded fresh with it on. Synthetic data only.
@@ -142,5 +142,54 @@ describe('redesign: home', () => {
     expect(screen.getByRole('button', { name: /Download my records/ })).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/undefined|NaN/)
     expect(await axeViolations()).toEqual([])
+  })
+})
+
+describe('redesign: appointments', () => {
+  it('lists upcoming first, past behind its tab, with Add appointment', async () => {
+    const { user } = setup('/portal/appointments')
+    await screen.findByRole('heading', { level: 1, name: 'My Appointments' })
+    expect(screen.getByRole('button', { name: 'Add appointment' })).toBeInTheDocument()
+    const upcoming = await screen.findByRole('tab', { name: /^Upcoming/ })
+    expect(upcoming).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { level: 2, name: 'Upcoming Appointments' })).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: /^Past/ }))
+    expect(screen.getByRole('heading', { level: 2, name: 'Past Appointments' })).toBeInTheDocument()
+  })
+
+  it('Visit summaries in the Health menu switches an open Visits list to Past and closes the menu', async () => {
+    const { user } = setup('/portal/appointments')
+    expect(await screen.findByRole('tab', { name: /^Upcoming/ })).toHaveAttribute('aria-selected', 'true')
+    await user.click(within(rail()).getByRole('button', { name: 'Health' }))
+    await user.click(within(screen.getByRole('region', { name: 'Health' })).getByRole('link', { name: 'Visit summaries' }))
+    expect(screen.getByRole('tab', { name: /^Past/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('region', { name: 'Health' })).toBeNull()
+  })
+})
+
+describe('redesign: forms', () => {
+  it('keeps everything in the cancel dialog: the sentence, the reason, both buttons, plus a summary', async () => {
+    const { user } = setup(`/portal/appointments/${IDS.upcoming}`)
+    await user.click(await screen.findByRole('button', { name: 'Cancel Appointment' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Cancel this appointment?' })
+    expect(within(dialog).getByRole('complementary', { name: 'The appointment' })).toBeInTheDocument()
+    expect(within(dialog).getByText(/will be canceled\.$/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('heading', { name: "Why you're canceling" })).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/Reason for canceling/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Keep appointment' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Cancel appointment' })).toBeInTheDocument()
+  })
+
+  it('shows the schedule form as three steps with every field and the summary card', async () => {
+    setup('/portal/appointments/schedule')
+    await screen.findByRole('heading', { level: 1, name: 'Schedule an appointment' })
+    await screen.findByRole('heading', { level: 2, name: /Where and who$/ }, { timeout: 3000 })
+    for (const step of [/^Step 1:\s*Where and who$/, /^Step 2:\s*When$/, /^Step 3:\s*Confirm$/]) expect(screen.getByRole('heading', { level: 2, name: step })).toBeInTheDocument()
+    for (const label of [/Select a location/, /Your providers/, /Appointment preferred date/, /Preferred time/]) expect(screen.getAllByLabelText(label).length).toBeGreaterThan(0)
+    expect(screen.getByRole('group', { name: /Select reason for visit/ })).toBeInTheDocument()
+    expect(screen.getByRole('complementary', { name: 'Your appointment' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Schedule' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/undefined/)
   })
 })
