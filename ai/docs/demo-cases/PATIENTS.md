@@ -225,4 +225,6 @@ Marks of 5 mm or less made by only one or two radiologists are left out of this 
 | `lung-0493` | 749 | 2 | 24.5, 6.80; 4.7, 0.05 |
 | `lung-0811` | 992 | 1 | 25.9, 4.50 |
 
-**Images:** folders `lung-0377`, `lung-0493`, `lung-0811` and `lung-0875`, in the private image store only. Checked like the first four: every picture matches its source and no identifying tag is left. All eight lung cases together are about 960 MB.
+**Images:** folders `lung-0377`, `lung-0493`, `lung-0811` and `lung-0875`, in the private image store only. Checked like the first four: every picture matches its source and no identifying tag is left.
+
+**Space:** these four are about 620 MB and all eight about 960 MB, and a server keeps each study twice. So the first four need about 0.7 GB on a server and these four another 1.2 GB. **They go to a server only when it stays above its free-space limit afterwards;** until then the first four are enough for the demo.
