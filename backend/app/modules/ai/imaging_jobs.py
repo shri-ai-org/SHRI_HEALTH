@@ -39,12 +39,10 @@ LiveKind = Literal["bleed", "perfusion"]
 Kind = Literal["bleed", "perfusion", "lung"]
 #: The model asked for, per kind the container runs (the contract's ImagingAnalysisKind).
 MODEL_FOR: dict[LiveKind, str] = {"bleed": "cerebral_bleed", "perfusion": "perfusion"}
-#: How the screens name each model (``model.name``).
+#: How the screens name each model (``model.name``). Perfusion is our own code
+#: (ai/perfusion/shri_perfusion; D75, D133).
 MODEL_NAMES = {"cerebral_bleed": "TotalSegmentator cerebral_bleed", "blast_ct": "BLAST-CT",
-               "perfusion": "PyPeT"}
-#: A runner package that replaces a model's default program names the result instead: our own
-#: perfusion maps (ai/perfusion/shri_perfusion), which replace PyPeT before any pilot (D75, D133).
-PACKAGE_NAMES = {"shri_perfusion": "Shri AI perfusion (oSVD)"}
+               "perfusion": "Shri AI perfusion (oSVD)"}
 #: The volumes a finished job must report, and the contract's name for each.
 VOLUMES: dict[LiveKind, dict[str, str]] = {
     "bleed": {"volumeMl": "bleed_volume_ml"},
@@ -216,7 +214,7 @@ class ImagingJobs:
         return JobResult(
             succeeded=done,
             failure_reason=None if done else FAILURES.get(str(said.get("error")), FAILED),
-            model_name=PACKAGE_NAMES.get(str(said.get("package"))) or MODEL_NAMES.get(str(model)),
+            model_name=MODEL_NAMES.get(str(model)),
             model_version=version, license=license_,
             volumes=volumes,
             runtime_seconds=_seconds(said.get("runtimeSeconds")),
