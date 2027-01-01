@@ -16,6 +16,7 @@ from app.db.seed import (
     cohort,
     history,
     linda,
+    lung,
     messages,
     pre_registration,
     results,
@@ -69,6 +70,7 @@ def main(argv: list[str]) -> int:
             stroke.run(engine)          # the stroke patients (#635)
             bleeds.run(engine)          # the nine brain-bleed patients (PR #870's spec)
             breast_stroke.run(engine)   # the ischemic stroke and breast patients (#870)
+            lung.run(engine)            # the first four lung cancer patients (#870)
             messages.run(engine)        # Linda's secure-message threads
             visit_today.run(engine)     # Robert Miller checked in and roomed (#635 Stage 2)
             telehealth.run(engine)      # two telehealth visits with demo.doctor (#635 Stage 4)

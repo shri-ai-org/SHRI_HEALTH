@@ -136,6 +136,9 @@ LOINC = {
     "6301-6": "INR in Platelet poor plasma by Coagulation assay",
     "5902-2": "Prothrombin time (PT)",
     "37498-3": "CTA Head vessels and Neck vessels W contrast IV",
+    # the lung cancer patients' chest CTs (seed/lung.py; NLM's service, 1 Jan 2027)
+    "24628-0": "CT Chest W contrast IV",
+    "106845-1": "CT Chest WO contrast IV",
 }
 #: The clinical short name of each code, the CodeableConcept's `text`, which the screens show
 #: (Vimal's A6 on #85); the coding keeps the LOINC code and NLM's long name above as `display`.
@@ -206,6 +209,8 @@ SHORT = {
     "6301-6": "INR",
     "5902-2": "Prothrombin time",
     "37498-3": "CT angiography, head and neck",
+    "24628-0": "CT chest with contrast",
+    "106845-1": "CT chest without contrast",
 }
 
 
@@ -611,7 +616,8 @@ def _narrative(text_: str) -> fs.ResultIn:
 #: study of the same part (Vimal's list of 30 Dec, item 3). A code not listed is its own part.
 REGION = {"30799-1": "head", "37498-3": "head", "30657-1": "head", "36881-1": "head",
           "26346-7": "breast", "26347-5": "breast", "26348-3": "breast",
-          "38268-9": "bone density", "36643-5": "chest", "79086-5": "chest"}
+          "38268-9": "bone density", "36643-5": "chest", "79086-5": "chest",
+          "24628-0": "chest", "106845-1": "chest"}
 #: The words of a finding that is called to the ordering physician at once (a critical result,
 #: D78): a new bleed or infarct, or a clot in an artery. Fixed rules on the impression's own
 #: words, never a judgement made here.
