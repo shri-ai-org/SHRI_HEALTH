@@ -37,7 +37,7 @@ function BackToSignIn() {
 const PROBLEM: Record<'rate-limited' | 'unavailable' | 'error', { tone: AlertTone; title: string; text: string }> = {
   'rate-limited': { tone: 'warning', title: 'Too many requests', text: 'Wait a few minutes, then try again.' },
   unavailable: { tone: 'warning', title: "Password help isn't available right now", text: "Contact your clinic's front desk." },
-  error: { tone: 'critical', title: "We couldn't send your request", text: 'Check your connection, then try again.' },
+  error: { tone: 'critical', title: "We couldn't send your request", text: 'Check your internet connection, then try again. If it keeps happening, call the clinic.' },
 }
 
 /** `/password-help`: the form and its answer, drawn from `state`; it never calls the API. */
@@ -177,7 +177,7 @@ export function PasswordHelpStatusView({ state, onRefresh }: { state: StatusView
           </Button>
         }
       >
-        {state.kind === 'error' ? 'Check your connection, then try again.' : 'Wait a few minutes, then try again.'}
+        {state.kind === 'error' ? 'Check your internet connection, then try again. If it keeps happening, call the clinic.' : 'Wait a few minutes, then try again.'}
       </Alert>
     )
   } else {

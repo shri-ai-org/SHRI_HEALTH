@@ -1,9 +1,11 @@
 import { MailQuestion } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { newIdempotencyKey } from '../../../../api/client'
-import { Alert, Button, DateOfBirthInput, Field, problemCopy } from '../../../../design-system'
+import { Alert, Button, DateOfBirthInput, Field } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem } from '../../api/useResource'
+import { FailureAlert } from '../../FailureAlert'
+import { failureText, keepsKey } from '../../failures'
 import { Link } from '../../router'
 import { ErrorSummary } from '../../ui'
 import { AuthLayout } from './AuthLayout'
@@ -59,10 +61,11 @@ export function SetUpAccountPage() {
       api.openSetPassword(result.redirectUrl)
     } catch (err) {
       const p = toProblem(err)
+      if (!keepsKey(p)) setKey(newIdempotencyKey())
       // Any refusal of the link or the date of birth reads the same (D124).
       if (p.status === 422) setErrors([{ fieldId: 'birth-date', message: COULD_NOT_USE }])
       else if (p.status === 429) setFailure('Too many attempts. Wait a few minutes, then try again.')
-      else setFailure(problemCopy(p).message)
+      else setFailure(failureText(p))
       setBusy(false)
     }
   }
@@ -92,7 +95,7 @@ export function SetUpAccountPage() {
     <AuthLayout title="Set up your account" intro="Confirm your date of birth. Next you'll choose a password and set up a second sign-in step.">
       <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4">
         <ErrorSummary errors={errors} />
-        {failure ? <Alert tone="critical" title="Couldn't set up your account">{failure}</Alert> : null}
+        {failure ? <FailureAlert title="Couldn't set up your account">{failure}</FailureAlert> : null}
         <Field id="birth-date" label="Date of birth" hint="MM/DD/YYYY" required error={err('birth-date')}>
           {(p) => (
             <DateOfBirthInput label="Date of birth"

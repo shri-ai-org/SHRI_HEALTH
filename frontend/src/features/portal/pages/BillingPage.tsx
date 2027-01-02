@@ -1,9 +1,11 @@
 import { CheckCircle2, Lock } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { Alert, Button, Field, formatMoney, Modal, parseMoneyInput, problemCopy, TextInput, type Money } from '../../../design-system'
+import { Alert, Button, Field, formatMoney, Modal, parseMoneyInput, TextInput, type Money } from '../../../design-system'
 import { usePortalApi } from '../api/portalApi'
 import type { Bill, Payment } from '../api/types'
 import { toProblem, useResource } from '../api/useResource'
+import { FailureAlert } from '../FailureAlert'
+import { failureText } from '../failures'
 import { AsyncPanel, formatShortDate, matches, PageHeader, SearchBox, Table } from '../ui'
 
 function cents(m: Money): number {
@@ -188,7 +190,7 @@ function PaymentDialog({ bill, onPaid, onClose }: { bill: Bill; onPaid: () => vo
       setPaid(await api.makePayment({ billId: bill.id, amount: { value: parsed, currency: 'USD' }, paymentToken: token }))
       onPaid()
     } catch (err) {
-      setFailure(problemCopy(toProblem(err)).message)
+      setFailure(failureText(toProblem(err)))
     } finally {
       setBusy(false)
     }
@@ -221,7 +223,7 @@ function PaymentDialog({ bill, onPaid, onClose }: { bill: Bill; onPaid: () => vo
       }
     >
       <form id="payment-form" noValidate onSubmit={pay} className="space-y-4">
-        {failure ? <Alert tone="critical" title="Payment failed">{failure}</Alert> : null}
+        {failure ? <FailureAlert title="Payment failed">{failure}</FailureAlert> : null}
         <p className="text-ink">
           {bill.visitReason}, {formatShortDate(bill.serviceDate)} · Amount due <strong>{formatMoney(bill.amountDue)}</strong>
         </p>

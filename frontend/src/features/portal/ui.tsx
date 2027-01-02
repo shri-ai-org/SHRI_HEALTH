@@ -1,10 +1,11 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Lock } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Badge, EmptyState, ErrorState, formatDate, Spinner, TextInput, problemCopy, todayIn, type BadgeTone } from '../../design-system'
+import { Badge, EmptyState, ErrorState, formatDate, Spinner, TextInput, todayIn, type BadgeTone } from '../../design-system'
 import type { PortalAppointmentStatus } from '../../api/generated/model'
 import type { Resource } from './api/useResource'
 import { accentFor } from './accent'
 import { portalRedesignOn } from './features'
+import { failureText } from './failures'
 import { CalmErrorSummary, type ErrorSummaryProps } from './redesign/formKit'
 import { bandFor } from './redesign/parts'
 import { Link, useRouter } from './router'
@@ -113,8 +114,7 @@ export function AsyncPanel<T>({ resource, label, children }: { resource: Resourc
     )
   }
   if (resource.status === 'error') {
-    const copy = problemCopy(resource.problem)
-    return <ErrorState title={`Couldn't load ${label}`} description={copy.message} reference={resource.problem.requestId} onRetry={resource.reload} />
+    return <ErrorState title={`Couldn't load ${label}`} description={failureText(resource.problem)} reference={resource.problem.requestId} onRetry={resource.reload} />
   }
   return <>{children(resource.data)}</>
 }

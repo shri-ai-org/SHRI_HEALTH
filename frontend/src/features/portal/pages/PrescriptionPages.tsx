@@ -1,11 +1,13 @@
 import { CheckCircle2, Search } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { Alert, Badge, Button, Field, formatPhone, problemCopy, Select, TextInput, type BadgeTone } from '../../../design-system'
+import { Alert, Badge, Button, Field, formatPhone, Select, TextInput, type BadgeTone } from '../../../design-system'
 import { usePortalApi } from '../api/portalApi'
 import type { PortalMedication } from '../../../api/generated/model'
 import type { Pharmacy, Prescription } from '../api/types'
 import { REAL_API } from '../features'
 import { toProblem, useResource } from '../api/useResource'
+import { FailureAlert } from '../FailureAlert'
+import { failureText } from '../failures'
 import { Link, useRouter } from '../router'
 import { AsyncPanel, Card, DefinitionList, ErrorSummary, formatInstantShort, formatShortDate, matches, PageHeader, Pager, SearchBox, usePaged } from '../ui'
 import { useClinicTimeZone } from '../clinicZone'
@@ -192,7 +194,7 @@ function RefillForm({ list, pharmacies }: { list: Prescription[]; pharmacies: Ph
       const req = await api.requestRefill({ prescriptionIds: selected, pharmacyId, message })
       navigate(`/prescriptions/requests/${req.id}`)
     } catch (error) {
-      setFailure(problemCopy(toProblem(error)).message)
+      setFailure(failureText(toProblem(error)))
     } finally {
       setBusy(false)
     }
@@ -201,7 +203,7 @@ function RefillForm({ list, pharmacies }: { list: Prescription[]; pharmacies: Ph
   return (
     <form noValidate onSubmit={submit} className="space-y-5">
       <ErrorSummary errors={errors} />
-      {failure ? <Alert tone="critical" title="Refill request not sent">{failure}</Alert> : null}
+      {failure ? <FailureAlert title="Refill request not sent">{failure}</FailureAlert> : null}
       <SearchBox value={q} onChange={setQ} label="Search here" />
       <div className="overflow-x-auto rounded-2xl border border-(--accent-line) bg-surface-1 shadow-card">
         <table className="w-full min-w-[48rem] text-left text-sm">

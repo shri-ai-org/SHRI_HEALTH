@@ -1,9 +1,11 @@
 import { Download, Eye, FileArchive, FileText, Upload } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
-import { Alert, Button, formatPhone, Modal, problemCopy, Spinner, toUsDisplay, useToast } from '../../../../design-system'
+import { Button, formatPhone, Modal, Spinner, toUsDisplay, useToast } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import type { PortalDocument } from '../../api/types'
 import { toProblem, useResource } from '../../api/useResource'
+import { FailureAlert } from '../../FailureAlert'
+import { failureText } from '../../failures'
 import { AsyncPanel, Card, formatInstantShort, formatShortDate, matches, PageHeader, saveBlob, SearchBox, Table } from '../../ui'
 import { useClinicTimeZone } from '../../clinicZone'
 
@@ -35,7 +37,7 @@ export function PatientDocumentsPage() {
       if (input.current) input.current.value = ''
       mine.reload()
     } catch (err) {
-      setFailure(problemCopy(toProblem(err)).message)
+      setFailure(failureText(toProblem(err)))
     } finally {
       setUploading(false)
     }
@@ -45,7 +47,7 @@ export function PatientDocumentsPage() {
     try {
       setViewing({ doc, text: await (await api.downloadDocument(doc.id)).text() })
     } catch (err) {
-      toast.show(problemCopy(toProblem(err)).message, 'critical')
+      toast.show(failureText(toProblem(err)), 'critical')
     }
   }
 
@@ -53,7 +55,7 @@ export function PatientDocumentsPage() {
     try {
       saveBlob(await api.downloadDocument(doc.id), doc.name)
     } catch (err) {
-      toast.show(problemCopy(toProblem(err)).message, 'critical')
+      toast.show(failureText(toProblem(err)), 'critical')
     }
   }
 
@@ -82,7 +84,7 @@ export function PatientDocumentsPage() {
               </Button>
             ) : null}
           </div>
-          {failure ? <div className="mb-4"><Alert tone="critical" title="Upload failed">{failure}</Alert></div> : null}
+          {failure ? <div className="mb-4"><FailureAlert title="Upload failed">{failure}</FailureAlert></div> : null}
           <AsyncPanel resource={mine} label="your documents">
             {(docs) => <DocumentTable docs={docs} empty="Documents not available" onView={view} onDownload={download} />}
           </AsyncPanel>
@@ -158,7 +160,7 @@ export function ReportsPage() {
       saveBlob(await api.downloadReport(kind), file.replace(/\.(zip|pdf)$/, '.txt'))
       toast.show('Report downloaded')
     } catch (err) {
-      toast.show(problemCopy(toProblem(err)).message, 'critical')
+      toast.show(failureText(toProblem(err)), 'critical')
     } finally {
       setBusy(null)
     }
