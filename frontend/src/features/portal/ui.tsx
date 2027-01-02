@@ -5,7 +5,7 @@ import type { PortalAppointmentStatus } from '../../api/generated/model'
 import type { Resource } from './api/useResource'
 import { accentFor } from './accent'
 import { portalRedesignOn } from './features'
-import { CalmErrorSummary } from './redesign/formKit'
+import { CalmErrorSummary, type ErrorSummaryProps } from './redesign/formKit'
 import { bandFor } from './redesign/parts'
 import { Link, useRouter } from './router'
 
@@ -123,15 +123,15 @@ export function AsyncPanel<T>({ resource, label, children }: { resource: Resourc
  * Listed at the top of a form after a failed submit, with links that move focus to each field
  * (WCAG 3.3.1). Focus moves to the summary so the user hears what to fix.
  */
-export function ErrorSummary({ errors }: { errors: Array<{ fieldId: string; message: string }> }) {
-  return REDESIGN ? <CalmErrorSummary errors={errors} /> : <ClassicErrorSummary errors={errors} />
+export function ErrorSummary(props: ErrorSummaryProps) {
+  return REDESIGN ? <CalmErrorSummary {...props} /> : <ClassicErrorSummary {...props} />
 }
 
-function ClassicErrorSummary({ errors }: { errors: Array<{ fieldId: string; message: string }> }) {
+function ClassicErrorSummary({ errors, focusKey = errors }: ErrorSummaryProps) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (errors.length > 0) box.current?.focus()
-  }, [errors])
+    box.current?.focus()
+  }, [focusKey])
   if (errors.length === 0) return null
   return (
     <div ref={box} tabIndex={-1} role="alert" className="rounded-lg border border-critical-fg/30 bg-critical-bg px-4 py-3 text-critical-fg outline-none">
@@ -143,7 +143,7 @@ function ClassicErrorSummary({ errors }: { errors: Array<{ fieldId: string; mess
           <li key={e.fieldId}>
             <a
               href={`#${e.fieldId}`}
-              className="underline"
+              className="inline-flex min-h-11 items-center underline lg:min-h-0"
               onClick={(ev) => {
                 ev.preventDefault()
                 document.getElementById(e.fieldId)?.focus()

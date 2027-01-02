@@ -245,7 +245,7 @@ describe('PatientAppointmentsPanel', () => {
     await screen.findByText('No appointments')
     const dialog = await chooseSlot(user)
     await user.click(within(dialog).getByRole('button', { name: 'Book appointment' }))
-    await within(dialog).findByText('Check the highlighted fields')
+    await within(dialog).findByText('Check what you entered')
     await user.type(within(dialog).getByLabelText(/Reason for visit/), 'New reason')
     await user.click(within(dialog).getByRole('button', { name: 'Book appointment' }))
     await vi.waitFor(() => expect(server.bodies('POST /api/v1/appointments')).toHaveLength(2))

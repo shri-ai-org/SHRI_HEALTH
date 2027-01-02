@@ -120,7 +120,7 @@ const COPY: Record<ProblemCode, ProblemCopy> = {
   'payload-too-large': { title: 'File too large', message: 'This file is larger than allowed. Choose a smaller file.', tone: 'warning', action: 'show-message' },
   'unsupported-media-type': { title: 'File type not supported', message: "This file type isn't accepted here.", tone: 'warning', action: 'show-message' },
   'validation-failed': { title: 'Check the highlighted fields', message: 'Some information is missing or not in the right format.', tone: 'critical', action: 'fix-fields' },
-  'business-rule-violation': { title: "Can't save this", message: 'Some information conflicts with practice rules. Check the highlighted fields.', tone: 'critical', action: 'fix-fields' },
+  'business-rule-violation': { title: "Can't save this", message: "This doesn't fit the practice's rules, so it wasn't saved. Check what you entered, then try again.", tone: 'critical', action: 'fix-fields' },
   'idempotency-key-reused': { title: 'Request not sent', message: 'Something went wrong sending this. Start the action again.', tone: 'critical', action: 'show-message' },
   'file-not-ready': { title: 'File not ready', message: 'The file is still being checked or could not be used. Wait a moment, or upload it again.', tone: 'warning', action: 'retry-later' },
   'precondition-required': { title: 'Reload needed', message: 'Reload this record before saving changes.', tone: 'warning', action: 'record-changed' },
@@ -146,8 +146,12 @@ export function isKnownProblemCode(code: string): code is ProblemCode {
   return (PROBLEM_CODES as readonly string[]).includes(code)
 }
 
-/** Screen copy for a Problem. Never uses the server's text, which may change. */
-export function problemCopy(problem: Pick<Problem, 'code'>): ProblemCopy {
+/**
+ * Screen copy for a Problem. Never uses the server's text, which may change. Only a problem that
+ * names fields may speak of highlighted ones: without any, there is nothing for the reader to find.
+ */
+export function problemCopy(problem: Pick<Problem, 'code' | 'errors'>): ProblemCopy {
+  if (problem.code === 'validation-failed' && !problem.errors?.length) return { ...COPY['validation-failed'], title: 'Check what you entered' }
   return isKnownProblemCode(problem.code) ? COPY[problem.code] : UNKNOWN
 }
 

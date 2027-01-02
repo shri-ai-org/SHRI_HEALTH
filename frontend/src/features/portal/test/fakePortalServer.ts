@@ -91,17 +91,32 @@ export interface FakeOptions {
   unauthorized?: string[]
   /** The held problem wrongly carries content, as a server bug might send (the screen must hide it, D90). */
   heldProblemLeaks?: boolean
+  /** Calls to this method and path fail this way (`status: 0` is no network), every time unless `times` is given. */
+  fail?: FakeFailure
+  /** Booked visits ahead, on top of the one the patient always has. */
+  moreUpcoming?: number
+}
+
+export interface FakeFailure {
+  method: string
+  /** The path, or a pattern for it. */
+  path: string | RegExp
+  status: number
+  code?: string
+  errors?: Array<{ in: string; pointer?: string; name?: string; code: string }>
+  times?: number
 }
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const empty = (status: number) => new Response(null, { status })
-const problem = (status: number, code: string) =>
-  new Response(JSON.stringify({ type: 'about:blank', title: code, status, code }), { status, headers: { 'Content-Type': 'application/problem+json' } })
+const problem = (status: number, code: string, errors?: FakeFailure['errors']) =>
+  new Response(JSON.stringify({ type: 'about:blank', title: code, status, code, ...(errors ? { errors } : {}) }), { status, headers: { 'Content-Type': 'application/problem+json' } })
 const list = <T>(items: T[]) => json(200, { items })
 
-export function fakePortalServer({ signedIn = true, bookingConflict = false, unauthorized = [], heldProblemLeaks = false }: FakeOptions = {}) {
+export function fakePortalServer({ signedIn = true, bookingConflict = false, unauthorized = [], heldProblemLeaks = false, fail, moreUpcoming = 0 }: FakeOptions = {}) {
   const calls: FakeCall[] = []
   let conflictLeft = bookingConflict
+  let failuresLeft = fail?.times ?? Infinity
   let slotReads = 0
 
   const session = (): PortalSession => ({
@@ -113,6 +128,7 @@ export function fakePortalServer({ signedIn = true, bookingConflict = false, una
 
   const appointments: PortalAppointment[] = [
     appointment({ id: IDS.upcoming, startAt: at(2) }),
+    ...Array.from({ length: moreUpcoming }, (_, i) => appointment({ id: id(6000 + i), startAt: at(3 + i) })),
     appointment({ id: IDS.past, startAt: at(-34), status: 'fulfilled', canCancel: false, canReschedule: false, visitSummaryId: IDS.summary, reasonForVisit: 'Annual Physical' }),
   ]
   const summaries: PortalVisitSummary[] = [
@@ -244,6 +260,11 @@ export function fakePortalServer({ signedIn = true, bookingConflict = false, una
     const method = init?.method ?? 'GET'
     const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ method, path, query: u.searchParams, body, headers: new Headers(init?.headers) })
+    if (fail && failuresLeft > 0 && method === fail.method && (typeof fail.path === 'string' ? path === fail.path : fail.path.test(path))) {
+      failuresLeft -= 1
+      if (fail.status === 0) throw new TypeError('Failed to fetch')
+      return problem(fail.status, fail.code ?? 'internal-error', fail.errors)
+    }
     return route(method, path, u.searchParams, (body ?? {}) as Record<string, unknown>)
   })
   vi.stubGlobal('fetch', fetchMock)

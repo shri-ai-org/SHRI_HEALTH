@@ -20,6 +20,15 @@ describe('problem codes', () => {
     expect(problemCopy({ code: 'validation-failed' }).action).toBe('fix-fields')
   })
 
+  it('speaks of highlighted fields only when the server named some', () => {
+    const errors = [{ in: 'body' as const, pointer: '/birthDate', code: 'out-of-range' }]
+    expect(problemCopy({ code: 'validation-failed', errors }).title).toBe('Check the highlighted fields')
+    for (const code of ['validation-failed', 'business-rule-violation']) {
+      const copy = problemCopy({ code })
+      expect(`${copy.title} ${copy.message}`).not.toMatch(/highlighted/)
+    }
+  })
+
   it('handles codes added after this release', () => {
     expect(problemCopy({ code: 'brand-new-code' })).toMatchObject({ title: 'Something went wrong', tone: 'critical' })
   })
