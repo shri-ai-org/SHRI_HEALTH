@@ -5447,6 +5447,8 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `ext_released_to_patient_at` | datetime | yes |  |  | — |
 | `ext_released_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 | `ext_inbound_message_id` | uuid | yes |  | admin.integration_message.id | — |
+| `ext_accession_number` | varchar(64) | yes |  |  | — |
+| `ext_interpreter_name` | varchar(200) | yes |  |  | — |
 | `meta_version_id` | integer | no |  |  | — |
 | `meta_last_updated` | datetime | no |  |  | — |
 | `meta_txid` | bigint | yes |  |  | — |
@@ -5465,7 +5467,7 @@ Contract: not mapped to a contract resource in DATA_OWNERSHIP.md.
 | `verified_by_user_id` | uuid | yes |  | admin.app_user.id | — |
 | `ai_suggestion_id` | uuid | yes |  | admin.ai_suggestion.id | — |
 
-Checks: `ck_diagnostic_report_ai_entry_verified`, `ck_diagnostic_report_entry_source_codes`, `ck_diagnostic_report_extension_is_array`, `ck_diagnostic_report_fhir_code_coding`, `ck_diagnostic_report_fhir_code_display`, `ck_diagnostic_report_fhir_code_required`, `ck_diagnostic_report_fhir_effective_period_per_1`, `ck_diagnostic_report_fhir_effective_x`, `ck_diagnostic_report_final_has_issued`, `ck_diagnostic_report_meta_security_codes`, `ck_diagnostic_report_release_has_releaser`, `ck_diagnostic_report_status_codes`
+Checks: `ck_diagnostic_report_accession_number_text`, `ck_diagnostic_report_ai_entry_verified`, `ck_diagnostic_report_entry_source_codes`, `ck_diagnostic_report_extension_is_array`, `ck_diagnostic_report_fhir_code_coding`, `ck_diagnostic_report_fhir_code_display`, `ck_diagnostic_report_fhir_code_required`, `ck_diagnostic_report_fhir_effective_period_per_1`, `ck_diagnostic_report_fhir_effective_x`, `ck_diagnostic_report_final_has_issued`, `ck_diagnostic_report_interpreter_name_text`, `ck_diagnostic_report_meta_security_codes`, `ck_diagnostic_report_release_has_releaser`, `ck_diagnostic_report_status_codes`
 
 Unique: `uq_diagnostic_report_subject_patient_id_id`, `uq_diagnostic_report_tenant_id_id`
 

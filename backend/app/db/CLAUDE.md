@@ -227,6 +227,16 @@ as its `presented_form` rows in the same flush; a lab report none. A report is n
 before its collection or in the future. The demo seed writes the six
 history patients' studies with them (`seed/results.py`, one table).
 
+A report may also carry its **accession number** and the **radiologist who signed it**
+(`ReportIn.accession_number` and `interpreter_name`; contract #954's `accessionNumber` and
+`signedBy`; migration 0062): `diagnostic_report.ext_accession_number` (at most 60 characters,
+the contract's limit, checked by the helper; the column allows 64) and
+`ext_interpreter_name` (at most 200; FHIR's resultsInterpreter by display, since an outside
+reader is not one of the clinic's practitioners), stored trimmed, both optional, never blank
+(`InvalidInput` at the contract's field; `ck_diagnostic_report_*_text`). Written when the report
+is recorded; once it is final the final-result guard keeps them, until it is amended or
+corrected. Neither is served on `/fhir` yet.
+
 `record_medication` (D28; demo step 7): a medication the patient already takes, on the list. A
 MedicationRequest with intent `plan`, `reportedBoolean` true and the patient as requester (the
 prescriber isn't known), with the sig and a note; never signed, and the database never lets one
@@ -992,7 +1002,7 @@ rerun, for a full-size table).
 
 ## Server tools (`app/db/tools`, the self-managed demo and test servers)
 
-- `python -m app.db.tools.server_check --patients 535` runs, as the master user, read-only, the
+- `python -m app.db.tools.server_check --patients 539` runs, as the master user, read-only, the
   database checks of server day: Alembic head, pgvector `0.8.2` (D31), row security on
   and forced on every clinic table (those with a `tenant_id`), collation C.UTF-8, no service role
   bypassing row security or a superuser, only `shri_migrator` able to create in our four
@@ -1181,6 +1191,17 @@ result, as cases 11 to 14: `CASE_STUDY` n 15 to 17 and `CASE_FILE` n 150001 to 1
 `cases.PENDING_CASES` (a folder the manifest may list before its chart exists: its credit is
 checked, then it is skipped with one log line, no file read and no row or ID written) is empty
 since they moved into `CASES`; any folder `CASES` doesn't know still stops the seed.
+
+The first four lung cancer patients (`seed/lung.py`, the same spec's section 7, D144; n 36 to 39:
+Yvonne Hartigan, Estelle Pomeroy, Desmond Brannigan and Anita Deshpande, their visits 361 to 399)
+reuse the same kinds the same way: the demo layer's patient and past-visit kinds, pack 2's order,
+report, acknowledgement and future-booking kinds (orders, reports and acknowledgements 5001
+onward for their labs and 5501 onward for their imaging; the booking's n is the patient's), and
+the outside hospital (`RESULT_ORG` n 4); no new kind. None is on today's list or booked in the
+next 30 days. Their outside chest CTs are the DICOM cases 18 to 21 (folders `lung-0163`,
+`lung-0267`, `lung-0610` and `lung-0905`), each with TotalSegmentator's lung nodules computed
+ahead of time: `CASE_STUDY` n 18 to 21, `CASE_FILE` n 180001 to 219999, and
+`CASE_PRECOMPUTED`, `CASE_ANALYSIS` and `CASE_OPERATION` n 181, 191, 201 and 211.
 
 Demo data pack 2's patients (n 13 to 19) and their past visits
 (n 131 to 193) reuse the demo layer's patient and past-visit kinds.

@@ -242,7 +242,7 @@ def test_a_known_case_the_manifest_doesnt_list_is_not_loaded(tmp_path: Path) -> 
     """Only listed cases are read and loaded: a manifest of Lorraine's case alone gives hers;
     nothing listed loads nothing (and never needs the stores or the database)."""
     [only] = cases.case_manifest(_manifest(tmp_path, [_entry(tmp_path, FOLDER, 3600)]))
-    assert only.folder == FOLDER and len(cases.CASES) == 17
+    assert only.folder == FOLDER and len(cases.CASES) == 21
     assert asyncio.run(cases.load_cases(None, None, None, ())) == 0  # type: ignore[arg-type]
 
 

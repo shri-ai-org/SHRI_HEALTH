@@ -33,7 +33,14 @@ and no analysis: no AI is run on them, and none is shown. ``PENDING_CASES`` (fol
 manifest may list before their charts exist: each must still carry a valid credit, and is then
 skipped with one log line naming the folder, none of its files read and nothing written) is
 empty since they moved into ``CASES``; the mechanism stays for the next case that arrives ahead
-of its chart. A case in ``CASES`` that the manifest doesn't list is simply not loaded.
+of its chart.
+**The four lung CTs** (the same spec's section 7, D144), folders ``lung-0163``, ``lung-0267``,
+``lung-0610`` and ``lung-0905`` (case numbers 18 to 21, from LIDC-IDRI, TCIA, CC BY 3.0), are the
+outside chest CTs of the lung cancer patients in ``lung.py``: Yvonne Hartigan's of 18 March 2025,
+Estelle Pomeroy's of 6 August 2024, Desmond Brannigan's of 10 February 2026 and Anita
+Deshpande's of 6 October 2026. Each has TotalSegmentator's lung nodule result, computed ahead of
+time as every lung result is (D144), with its outline, and its finished analysis (6). A case
+in ``CASES`` that the manifest doesn't list is simply not loaded.
 
 **The files are never in the repository (D131).** They are in Vimal's private cases folder on
 each demo server, with its ``manifest.json``, which the deploy kit mounts read-only into the
@@ -48,7 +55,7 @@ changed file never reaches a chart. With no ``SEED_CASES_DIR`` (development, CI)
 studies and nothing is written.
 
 **How a case is loaded,** in one transaction, as shri_migrator in the demo clinic, as the demo
-doctor, after ``results``, ``stroke``, ``bleeds`` and ``breast_stroke``:
+doctor, after ``results``, ``stroke``, ``bleeds``, ``breast_stroke`` and ``lung``:
 
 1. every UID the files (and the outline) carry is replaced, in place and at the same length,
    as the imaging import does (``dicom.reidentify``, D132: each import is stored under its own
@@ -102,7 +109,7 @@ from app.core.db import TENANT_ID_INFO_KEY
 from app.core.deps import CLINIC_A, FACILITY_A
 from app.db.imaging_studies import ImagingStudyIn, create_imaging_study
 from app.db.models import MAPPERS
-from app.db.seed import bleeds, breast_stroke, cohort, results, stroke
+from app.db.seed import bleeds, breast_stroke, cohort, lung, results, stroke
 from app.db.seed.demo import PATIENT
 from app.db.seed.history import DOCTOR_USER, _as_user
 from app.db.seed.images import ManifestMismatch, SeedFiles, seed_files
@@ -183,6 +190,19 @@ def _bleed(n: int, patient: int, day: dt.date, seconds: int, volume: str) -> Cas
                              seconds, Decimal(volume)),))
 
 
+def _lung(n: int, patient: int, day: dt.date, contrast: bool, seconds: int,
+          nodules: tuple[tuple[str, str], ...]) -> Case:
+    """One of the lung cancer patients' outside chest CTs (``lung.py``) and TotalSegmentator's
+    nodules, computed ahead of time (D144): the seconds, and each nodule's longest diameter in
+    mm and volume in mL, largest first (PATIENTS.md section 7)."""
+    code = lung.CT_CHEST_CONTRAST if contrast else lung.CT_CHEST
+    return Case(n, patient, code, day,
+                f"CT chest {'with' if contrast else 'without'} contrast",
+                (Precomputed("lung", "TotalSegmentator lung_nodules", "2.18.0", "Apache-2.0",
+                             seconds, None, nodule_count=len(nodules),
+                             nodules=tuple((Decimal(d), Decimal(v)) for d, v in nodules)),))
+
+
 def _mammogram(n: int, patient: int, day: dt.date, side: str) -> Case:
     """One of the three mammogram cases: the outside mammogram report of that patient and day
     (``breast_stroke.py``), one breast's two views, no precomputed result."""
@@ -218,6 +238,17 @@ CASES = {
     "mammo-00039": _mammogram(15, 33, dt.date(2025, 2, 4), "right"),    # Nadia Rosenthal
     "mammo-00051": _mammogram(16, 34, dt.date(2023, 8, 8), "left"),     # Carol Hendricks
     "mammo-01671": _mammogram(17, 35, dt.date(2026, 9, 1), "left"),     # Beatriz Salcedo
+    # The first four lung cancer patients' outside chest CTs (#870 section 7), with Vimal's
+    # runs: every nodule outlined stays in the list, the two 3 mm specks no radiologist
+    # marked included (false alarms are shown, not hidden).
+    "lung-0163": _lung(18, 36, dt.date(2025, 3, 18), True, 675,          # Yvonne Hartigan
+                       (("19.3", "3.26"),)),
+    "lung-0267": _lung(19, 37, dt.date(2024, 8, 6), False, 1103,         # Estelle Pomeroy
+                       (("31.3", "11.78"), ("4.8", "0.08"), ("2.6", "0.01"))),
+    "lung-0610": _lung(20, 38, dt.date(2026, 2, 10), False, 1360,        # Desmond Brannigan
+                       (("10.1", "0.37"), ("5.1", "0.06"))),
+    "lung-0905": _lung(21, 39, dt.date(2026, 10, 6), True, 732,          # Anita Deshpande
+                       (("11.3", "0.57"), ("2.9", "0.01"))),
 }
 
 
@@ -372,7 +403,8 @@ async def _stored(store: CaseStore, study_uid: str) -> int:
 
 def _report(case: Case) -> tuple[uuid.UUID, dt.datetime]:
     """The case's report and when its study was done: the imaging report of that patient, code
-    and day (exactly one) of the stroke, bleed or breast and stroke seed (``COHORT_REPORT``) or
+    and day (exactly one) of the stroke, bleed, breast and stroke or lung seed
+    (``COHORT_REPORT``) or
     of the history patients' (``results.STUDIES``, ``LAB_REPORT``: Linda Thompson's, Maria
     Gonzalez's)."""
     key = (case.patient, case.report_code, case.report_day)
@@ -383,6 +415,8 @@ def _report(case: Case) -> tuple[uuid.UUID, dt.datetime]:
     found += [(sid(cohort.COHORT_REPORT, k), s.performed())
               for k, c, s in breast_stroke.scan_ids()
               if (c.chart.person.n, s.code, s.done[0]) == key]
+    found += [(sid(cohort.COHORT_REPORT, k), s.performed()) for k, c, s in lung.scan_ids()
+              if (c.chart.person.n, s.code, s.done[0]) == key]
     found += [(sid(results.LAB_REPORT, k), results.performed(r))
               for k, r in enumerate(results.STUDIES, start=1)
               if r.category == "RAD" and (r.patient, r.code, r.done[0]) == key]
@@ -391,7 +425,7 @@ def _report(case: Case) -> tuple[uuid.UUID, dt.datetime]:
 
 
 def report_id(case: Case) -> uuid.UUID:
-    """The case's report: the stroke, bleed, breast and stroke, or history seed's report of
+    """The case's report: the stroke, bleed, breast and stroke, lung or history seed's report of
     that patient, code and day."""
     return _report(case)[0]
 
