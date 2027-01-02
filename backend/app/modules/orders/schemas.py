@@ -32,6 +32,23 @@ class LabObservation(Out):
     interpretation: Interpretation | None = None
 
 
+class ReportAddress(Out):
+    """The contract's U.S. Address, for a report's letterhead (an organization's)."""
+    lines: Annotated[list[Annotated[str, StringConstraints(max_length=100)]],
+                     Field(min_length=1, max_length=3)]
+    city: Annotated[str, StringConstraints(max_length=60)]
+    state: Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
+    postal_code: Annotated[str, StringConstraints(pattern=r"^\d{5}(-\d{4})?$")]
+    country: Literal["US"] = "US"
+
+
+class ReportFacility(Out):
+    """ReportFacility (#954): the lab's or radiology group's letterhead."""
+    name: Annotated[str, StringConstraints(max_length=200)]
+    address: ReportAddress | None = None
+    phone: Annotated[str, StringConstraints(pattern=r"^\+[1-9]\d{6,14}$")] | None = None
+
+
 class LabResult(Out):
     id: UUID
     patient_id: UUID
@@ -41,6 +58,9 @@ class LabResult(Out):
     collected_at: datetime | None = None
     issued_at: datetime | None = None
     performer: str | None = None
+    facility: ReportFacility | None = None
+    accession_number: Annotated[str, StringConstraints(max_length=60)] | None = None
+    ordering_provider: Annotated[str, StringConstraints(max_length=200)] | None = None
     conclusion: str | None = None
     observations: Annotated[list[LabObservation], Field(max_length=200)] = []
 
@@ -69,6 +89,10 @@ class ImagingReport(Out):
     studied_at: datetime | None = None
     issued_at: datetime | None = None
     performer: str | None = None
+    facility: ReportFacility | None = None
+    accession_number: Annotated[str, StringConstraints(max_length=60)] | None = None
+    ordering_provider: Annotated[str, StringConstraints(max_length=200)] | None = None
+    signed_by: Annotated[str, StringConstraints(max_length=200)] | None = None
     impression: str | None = None
     text: str | None = None
     images: Annotated[list[ImagingReportImage], Field(max_length=3)] | None = None
