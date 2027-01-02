@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,6 +17,7 @@ from sqlalchemy.pool import NullPool
 
 from app.db.tests.audit_coverage import audit_problems, audit_rows, phi_in
 from app.db.tests.conftest import sync_url
+from app.integration import patient_notifications
 from app.modules.scheduling.tests.conftest import setup_session
 from app.modules.scheduling.tests.portal_live import _appointment
 
@@ -527,6 +529,42 @@ def test_staff_answer_a_patient_message_and_close_it(client: Any, inbox: Clinic)
     for words in (SUBJECT, ASK, "creatinine", "food"):
         assert words not in everything
     assert [r.patient_id for r in _audit(c, "ma") if r.action != "read"] == [kaia] * 3
+
+
+def test_a_reply_to_the_patient_queues_their_new_item_email(
+        client: Any, inbox: Clinic, monkeypatch: pytest.MonkeyPatch) -> None:
+    """D81: a reply to the patient queues "You have a new item" in its own transaction, keyed
+    by the reply; an internal note never does, nor anything while the setting is off."""
+    c = inbox
+    kaia = c.practice.patients["kaia"]
+    owner("INSERT INTO admin.integration_endpoint (id, tenant_id, kind, adapter, name, "
+          "environment, baa_on_file, is_active) VALUES (:i, :t, 'notification', 'email', "
+          "'Clinic email', 'test', false, true)", i=uuid.uuid4(), t=c.clinic)
+    account = uuid.uuid4()
+    owner("INSERT INTO admin.portal_account (id, tenant_id, keycloak_user_id, patient_id, "
+          "status, enrolled_at) VALUES (:i, :t, :k, :p, 'active', now())",
+          i=account, t=c.clinic, k=f"kc-{account}", p=kaia)
+    thread = str(portal_message(c.clinic, kaia, SUBJECT, ASK))
+
+    def replied(text: str, to_patient: bool) -> None:
+        sent = client("ma").post(f"{INBOX}/{thread}/replies",
+                                 json={"text": text, "toPatient": to_patient})
+        assert sent.status_code == 200, sent.text
+
+    replied("Yes, with food.", True)  # the setting is off by default
+    monkeypatch.setattr(patient_notifications, "get_settings", lambda: SimpleNamespace(
+        patient_notifications=True))
+    replied("Internal: check her creatinine first.", False)
+    replied("And with a full glass of water.", True)
+
+    [_, reply] = owner("SELECT id FROM admin.work_item_reply WHERE work_item_id = :i "
+                       "AND to_patient AND author_user_id IS NOT NULL ORDER BY created_at",
+                       i=thread)
+    queued = owner("SELECT idempotency_key, payload FROM admin.integration_message "
+                   "WHERE tenant_id = :t AND message_type = 'patient-new-item'", t=c.clinic)
+    assert [(q.idempotency_key, q.payload) for q in queued] == [(
+        f"notify:message:{reply.id}",
+        {"patientId": str(kaia), "kind": "message", "refId": str(reply.id)})]
 
 
 def test_another_role_cannot_close_a_patient_message(client: Any, inbox: Clinic) -> None:
