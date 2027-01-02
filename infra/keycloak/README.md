@@ -75,7 +75,9 @@ gets only the jar, and no JDK.
 
 On a running server, `sync-client-urls.py`, which every `deploy.sh up` runs, adds `mobile_number`
 to the patient realm's user profile. It also puts our form where Keycloak's was in
-`shri patient browser forms`. `reset-demo-users.sh` gives the demo patients the numbers on their
+`shri patient browser forms`. With `MOBILE_SIGN_IN=off` it puts Keycloak's own form back. Run that
+from the current checkout **before rolling back** to a release whose image has no form (`infra/deploy/README.md`,
+Deploy); otherwise no patient could sign in. `reset-demo-users.sh` gives the demo patients the numbers on their
 charts. `app/core/tests/test_keycloak_demo_numbers.py` keeps those numbers equal to the seed's.
 
 `tests/check_patient_realm.py` requires the form and the admin-only attribute in the realm file.
