@@ -47,6 +47,7 @@ import {
   loadPayers,
   loadProviders,
   newSubmission,
+  refusedFields,
   notesError,
   submitRegistration,
   todayIso,
@@ -95,6 +96,7 @@ const SKIPPABLE: Partial<Record<number, Group>> = {
 const MANDATORY_PAGES = [0, 9] as const
 const CONSENT_PAGE = 9
 
+const BACK_TO_FINISH = 'Back to finish'
 const STEP_LABEL: Record<'patient' | 'contact' | 'coverage', string> = {
   patient: 'The patient was not registered',
   contact: 'The patient is registered, but the emergency contact was not saved',
@@ -113,6 +115,7 @@ export function RegisterFromPortalPage() {
   const [payers, setPayers] = useState<Option[]>([])
   const [payersError, setPayersError] = useState<string | null>(null)
   const [providers, setProviders] = useState<Option[]>([])
+  const [providersError, setProvidersError] = useState<string>()
   // D138: the home facility is asked only when the user works at several facilities.
   const [homeFacilities, setHomeFacilities] = useState<Option[]>([])
   const [homeFacilitiesError, setHomeFacilitiesError] = useState<string | null>(null)
@@ -129,6 +132,10 @@ export function RegisterFromPortalPage() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [duplicates, setDuplicates] = useState<Patient[]>([])
   const [allSet, setAllSet] = useState(false)
+  // What the server refused, by `group.key`, until that field changes.
+  const [refused, setRefused] = useState<Record<string, string>>({})
+  // Sent back from the last page to fix a field: one click returns there, not ten times Next.
+  const [fixing, setFixing] = useState(false)
   // A `409 possible-duplicate`: the candidates, and the desk's reason if it registers anyway.
   const [duplicateFound, setDuplicateFound] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
@@ -142,7 +149,7 @@ export function RegisterFromPortalPage() {
     // The Provider select: sent as generalPractitionerId (#225).
     loadProviders()
       .then((list) => live && setProviders(list))
-      .catch(() => undefined)
+      .catch(() => live && setProvidersError('The providers could not be loaded. You can register without one and add it later.'))
     loadConsentRequirements()
       .then((list) => live && setConsentRequirements(list))
       .catch((error: unknown) => live && setConsentsError(problemMessage(error)))
@@ -213,11 +220,13 @@ export function RegisterFromPortalPage() {
   function set<G extends Group, K extends keyof RegistrationForm[G]>(group: G, key: K, value: RegistrationForm[G][K]) {
     setForm((current) => ({ ...current, [group]: { ...current[group], [key]: value } }))
     setSubmitError(null)
+    setRefused((current) => Object.fromEntries(Object.entries(current).filter(([field]) => field !== `${group}.${String(key)}`)))
   }
 
   /** A field's message: once it has been left, or Next was tried on its page. */
   function shown<G extends keyof typeof errors>(group: G, key: keyof (typeof errors)[G] & string): string | undefined {
     const message = (errors[group] as Record<string, string | undefined>)[key]
+    if (!message && refused[`${group}.${key}`]) return refused[`${group}.${key}`]
     return touched[`${group}.${key}`] || attempted[page] ? message : undefined
   }
   const touch = (group: string, key: string) => () => setTouched((current) => ({ ...current, [`${group}.${key}`]: true }))
@@ -226,6 +235,16 @@ export function RegisterFromPortalPage() {
     setPage(next)
     setVisited((current) => Math.max(current, next))
     window.scrollTo({ top: 0 })
+  }
+
+  function onFixed() {
+    if (hasErrors(PAGE_ERRORS[page] ?? {})) {
+      setAttempted((current) => ({ ...current, [page]: true }))
+      revealFirstInvalid()
+      return
+    }
+    setFixing(false)
+    go(REVIEW)
   }
 
   function onNext() {
@@ -272,6 +291,7 @@ export function RegisterFromPortalPage() {
     }
     setSubmitting(true)
     setSubmitError(null)
+    setRefused({})
     const result = await submitRegistration(form, submission, override, consentRequirements)
     setSubmission(result.submission)
     setSubmitting(false)
@@ -283,7 +303,15 @@ export function RegisterFromPortalPage() {
       setDuplicateFound(true)
       setDuplicates(await loadCandidates(result.candidateIds).catch(() => []))
     } else {
-      setSubmitError(`${STEP_LABEL[result.step]}: ${problemMessage(result.error)}`)
+      const named = refusedFields(result.step, result.error)
+      const first = named[0]
+      setRefused(Object.fromEntries(named.map((f) => [f.field, f.message])))
+      setSubmitError(`${STEP_LABEL[result.step]}: ${problemMessage(result.error)}${first ? ` Then choose “${BACK_TO_FINISH}”.` : ''}`)
+      if (first) {
+        setFixing(true)
+        go(first.page)
+        revealFirstInvalid()
+      }
     }
   }
 
@@ -320,6 +348,11 @@ export function RegisterFromPortalPage() {
       </div>
 
       <div id="register-page" className="mt-2 flex flex-col gap-6">
+        {submitError && fixing && page < REVIEW ? (
+          <Alert tone="critical" live>
+            {submitError}
+          </Alert>
+        ) : null}
         {page === 0 ? (
           <>
             <Section title="Demographics" icon={UserPlus}>
@@ -368,7 +401,7 @@ export function RegisterFromPortalPage() {
                   <SelectField id="reg-homeFacility" name="homeFacility" label="Home facility" required placeholder="Select Home Facility" options={homeFacilities} value={c.homeFacility} onChange={(v) => set('choicesForm', 'homeFacility', v)} error={shown('choicesForm', 'homeFacility')} />
                 ) : null}
                 {/* Listed from GET /booking/providers; sent as generalPractitionerId (#225). */}
-                <SelectField id="reg-provider" name="provider" label="Provider" placeholder="Select Provider" options={providers} value={c.provider} onChange={(v) => set('choicesForm', 'provider', v)} />
+                <SelectField id="reg-provider" name="provider" label="Provider" placeholder="Select Provider" options={providers} value={c.provider} onChange={(v) => set('choicesForm', 'provider', v)} hint={providersError} />
                 {/* TODO(stage 1 gap): a portal invitation needs the photo-ID check at the desk; shown, not sent. */}
                 <RadioField id="reg-AllowPatientPortal" name="AllowPatientPortal" label="Allow patient portal" required options={['Yes', 'No']} value={c.AllowPatientPortal} onChange={(v) => set('choicesForm', 'AllowPatientPortal', v)} />
                 <RadioField id="reg-AllowSMS" name="AllowSMS" label="Allow text messages" required options={['Yes', 'No']} value={c.AllowSMS} onChange={(v) => set('choicesForm', 'AllowSMS', v)} />
@@ -400,7 +433,7 @@ export function RegisterFromPortalPage() {
                 </Alert>
               ) : null}
               <FieldGrid>
-                <SelectField id="reg-insuranceCompany" name="insuranceCompany" label="Insurance company" placeholder="Select Company" options={payers} value={c.insuranceCompany} onChange={(v) => set('choicesForm', 'insuranceCompany', v)} />
+                <SelectField id="reg-insuranceCompany" name="insuranceCompany" label="Insurance company" placeholder="Select Company" options={payers} value={c.insuranceCompany} onChange={(v) => set('choicesForm', 'insuranceCompany', v)} error={refused['choicesForm.insuranceCompany']} />
                 <TextField id="reg-planName" name="planName" label="Plan name" value={c.planName} onChange={(v) => set('choicesForm', 'planName', v)} onBlur={touch('choicesForm', 'planName')} error={shown('choicesForm', 'planName')} maxLength={200} />
                 <TextField id="reg-policyNumber" name="policyNumber" label="Policy number" value={c.policyNumber} onChange={(v) => set('choicesForm', 'policyNumber', v)} onBlur={touch('choicesForm', 'policyNumber')} error={shown('choicesForm', 'policyNumber')} maxLength={200} />
                 <TextField id="reg-groupNumber" name="groupNumber" label="Group number" value={c.groupNumber} onChange={(v) => set('choicesForm', 'groupNumber', v)} onBlur={touch('choicesForm', 'groupNumber')} error={shown('choicesForm', 'groupNumber')} maxLength={80} />
@@ -409,7 +442,7 @@ export function RegisterFromPortalPage() {
                 <SelectField id="reg-ins-State" name="State" label="State" placeholder="Select State" options={US_STATES} value={c.State} onChange={(v) => set('choicesForm', 'State', v)} />
                 <SelectField id="reg-ins-Country" name="Country" label="Country" placeholder="Select Country" options={COUNTRIES} value={c.Country} onChange={(v) => set('choicesForm', 'Country', v)} />
                 <TextField id="reg-ins-Zip" name="Zip" inputMode="numeric" label="ZIP code" value={c.Zip} onChange={(v) => set('choicesForm', 'Zip', v)} onBlur={touch('choicesForm', 'Zip')} error={shown('choicesForm', 'Zip')} maxLength={10} />
-                <SelectField id="reg-relationship" name="relationship" label="Relationship" placeholder="Select Relationship" options={SUBSCRIBER_RELATIONSHIPS} value={c.relationship} onChange={(v) => set('choicesForm', 'relationship', v)} />
+                <SelectField id="reg-relationship" name="relationship" label="Relationship" placeholder="Select Relationship" options={SUBSCRIBER_RELATIONSHIPS} value={c.relationship} onChange={(v) => set('choicesForm', 'relationship', v)} error={refused['choicesForm.relationship']} />
               </FieldGrid>
             </Section>
             {/* TODO(stage 1 gap): no way to create a payer from the desk (payers are set up by the platform, D48); kept, not sent. */}
@@ -637,7 +670,7 @@ export function RegisterFromPortalPage() {
           </Card>
         ) : null}
 
-        {submitError ? (
+        {submitError && !(fixing && page < REVIEW) ? (
           <Alert tone="critical" live>
             {submitError}
           </Alert>
@@ -658,7 +691,11 @@ export function RegisterFromPortalPage() {
                 Skip
               </Button>
             ) : null}
-            {page < REVIEW ? (
+            {fixing && page < REVIEW ? (
+              <Button type="button" onClick={onFixed}>
+                {BACK_TO_FINISH}
+              </Button>
+            ) : page < REVIEW ? (
               <Button type="button" onClick={onNext}>
                 Next
               </Button>

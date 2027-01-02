@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { DoorOpen } from 'lucide-react'
 import { FlowSheet } from '../../components/flow/FlowSheet'
+import { LoadFailed } from '../../components/flow/LoadFailed'
 import { AckCard } from '../../components/flow/AckCard'
 import { Quadrant, StepRail, SummaryItem, Waiting } from '../../components/flow/Quadrant'
 import { Button } from '../../components/ui/Button'
@@ -30,7 +31,7 @@ import {
   useMayRoom,
   type RoomingVisit,
 } from '../../../shri-health/rooming'
-import { newIdempotencyKey, problemMessage } from '../../../shri-health/client'
+import { keepsKey, newIdempotencyKey, problemMessage } from '../../../shri-health/client'
 import { loadAppointments } from '../../../shri-health/scheduling'
 
 /** The vitals the medical assistant takes at rooming, in U.S. units (src/features/clinical/vitals.ts). */
@@ -72,6 +73,7 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
   const [done, setDone] = useState(false)
   // One key per write, kept while that write is retried.
   const keys = useRef<Record<string, string>>({})
+  const [loadTry, setLoadTry] = useState(0)
   const keyFor = (what: string) => (keys.current[what] ??= newIdempotencyKey())
   const settle = (what: string) => delete keys.current[what]
 
@@ -89,7 +91,7 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
     return () => {
       live = false
     }
-  }, [appointmentId, mayRoom])
+  }, [appointmentId, mayRoom, loadTry])
 
   const subtitle = patient ? `${patient.name} · ${patient.uhid}` : 'Visit'
   const sheet = (body: ReactNode, footer?: ReactNode) => (
@@ -101,7 +103,7 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
   if (!appointment || !patient) return sheet(<Alert tone="warning">That visit no longer exists.</Alert>)
   if (!mayRoom) return sheet(<Alert tone="warning">Only a medical assistant or a nurse can room a patient.</Alert>)
   if (appointment.status !== 'Checked-in') return sheet(<Alert tone="warning">Check the patient in first; only a checked-in visit can be roomed.</Alert>)
-  if (loadError) return sheet(<Alert tone="critical" live>The visit could not be loaded. {loadError}</Alert>)
+  if (loadError) return sheet(<LoadFailed message={loadError} onRetry={() => { setLoadError(null); setLoadTry((n) => n + 1) }} />)
   if (!visit) return sheet(<Waiting>Loading the visit…</Waiting>)
 
   if (done) {
@@ -125,6 +127,7 @@ export function RoomingFlow({ params, onClose }: FlowProps) {
       await action()
       settle(what)
     } catch (e) {
+      if (!keepsKey(e)) settle(what)
       setError({ where, message: problemMessage(e) })
     } finally {
       setBusy(null)
