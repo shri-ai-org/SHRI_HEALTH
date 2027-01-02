@@ -1,10 +1,12 @@
 import { PenLine, Trash2 } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
-import { Alert, Button, ConfirmDialog, Field, Modal, problemCopy, Select, TextInput, useToast } from '../../../design-system'
+import { Alert, Button, ConfirmDialog, Field, Modal, Select, TextInput, useToast } from '../../../design-system'
 import { cn } from '../../../design-system/lib/cn'
 import { usePortalApi } from '../api/portalApi'
 import { MESSAGE_SUBJECTS, type Message, type MessageSubject } from '../api/types'
 import { toProblem, useResource } from '../api/useResource'
+import { FailureAlert } from '../FailureAlert'
+import { failureText } from '../failures'
 import { Link, useRouter } from '../router'
 import { useSession } from '../session'
 import { AsyncPanel, ErrorSummary, matches, PageHeader, Pager, SearchBox, usePaged } from '../ui'
@@ -89,7 +91,7 @@ function MessageTable({ folder, items, onChanged, onRead }: { folder: Folder; it
       setConfirmDelete(false)
       onChanged()
     } catch (err) {
-      toast.show(problemCopy(toProblem(err)).message, 'critical')
+      toast.show(failureText(toProblem(err)), 'critical')
     } finally {
       setBusy(false)
     }
@@ -251,7 +253,7 @@ export function ComposePage() {
       setSubject('')
       setBody('')
     } catch (error) {
-      setFailure(problemCopy(toProblem(error)).message)
+      setFailure(failureText(toProblem(error)))
     } finally {
       setBusy(false)
     }
@@ -267,7 +269,7 @@ export function ComposePage() {
           {(list) => (
             <form noValidate onSubmit={send} className="space-y-4 rounded-2xl border border-(--accent-line) bg-surface-1 p-5 shadow-card">
               <ErrorSummary errors={errors} />
-              {failure ? <Alert tone="critical" title="Message not sent">{failure} Your message is still here.</Alert> : null}
+              {failure ? <FailureAlert title="Message not sent">{failure} Your message is still here.</FailureAlert> : null}
               <Field id="cm-from" label="From">
                 {(p) => <TextInput {...p} readOnly value={session.patient.displayName} className="bg-surface-2" />}
               </Field>

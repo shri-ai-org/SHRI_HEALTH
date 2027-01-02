@@ -29,7 +29,11 @@ export function loadPortalJitsi(domain: string): Promise<PortalJitsiCtor> {
       const s = document.createElement('script')
       s.src = `https://${domain}/external_api.js`
       s.async = true
-      s.onload = () => (window.JitsiMeetExternalAPI ? resolve(window.JitsiMeetExternalAPI) : reject(new Error('The video service did not load.')))
+      s.onload = () => {
+        if (window.JitsiMeetExternalAPI) return resolve(window.JitsiMeetExternalAPI)
+        loading = null // so "Try again" loads it again
+        reject(new Error('The video service did not load.'))
+      }
       s.onerror = () => {
         loading = null
         s.remove()

@@ -1,9 +1,11 @@
 import { CalendarPlus, CalendarX, ExternalLink, FileText, MapPin, Video } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { PortalAppointment } from '../../../../api/generated/model'
-import { Alert, Badge, Button, EmptyState, Field, formatAddressLines, formatTime, isOverLimit, Modal, problemCopy, Textarea, useToast } from '../../../../design-system'
+import { Alert, Badge, Button, EmptyState, Field, fieldKey, formatAddressLines, formatTime, isOverLimit, Modal, Textarea, useToast, type Problem } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem, useResource } from '../../api/useResource'
+import { FailureAlert } from '../../FailureAlert'
+import { failureText, fieldIssues, focusField } from '../../failures'
 import { pathEnabled, portalRedesignOn } from '../../features'
 import { RedesignAppointmentList } from '../../redesign/RedesignAppointments'
 import { FormSection, SummaryCard } from '../../redesign/formKit'
@@ -194,6 +196,18 @@ export function UpcomingAppointmentPage({ appointmentId }: { appointmentId: stri
   )
 }
 
+const CANCEL_REASON_ID = 'cancel-reason'
+
+/** Why a visit couldn't be canceled online, and what to do. */
+function cancelFailure(p: Problem): string {
+  if (p.status === 409 && p.code !== 'idempotency-request-in-progress') return 'This appointment was already canceled, or it has started. Go back to your appointments to see it.'
+  const named = (p.errors ?? []).map(fieldKey)
+  if (named.includes('/startAt')) return "It's too late to cancel this appointment online. Please call the clinic."
+  if (named.includes('appointmentId')) return "Your clinic scheduled this visit as a follow-up, so it can't be canceled online. Please call the clinic."
+  if (p.status === 422) return "This appointment can't be canceled online. Please call the clinic."
+  return failureText(p)
+}
+
 /** Cancelling needs a reason (M20); the practice sees it, and it may be too late to cancel online. */
 function CancelDialog({ appointment, when, onClose }: { appointment: PortalAppointment; when: string; onClose: () => void }) {
   const api = usePortalApi()
@@ -218,7 +232,11 @@ function CancelDialog({ appointment, when, onClose }: { appointment: PortalAppoi
       navigate('/appointments')
     } catch (err) {
       const p = toProblem(err)
-      setFailure(p.status === 422 || p.status === 409 ? 'This appointment can no longer be canceled online. Please call the clinic.' : problemCopy(p).message)
+      const [field] = fieldIssues(p, { '/reasonText': { fieldId: CANCEL_REASON_ID, message: { 'too-long': `Shorten the reason to ${CANCEL_REASON_LIMIT} characters or fewer.` } } })
+      if (field) {
+        setError(field.message)
+        focusField(field.fieldId)
+      } else setFailure(cancelFailure(p))
     } finally {
       setBusy(false)
     }
@@ -244,7 +262,7 @@ function CancelDialog({ appointment, when, onClose }: { appointment: PortalAppoi
       {portalRedesignOn() ? (
         // The redesign's form kit: the same words and field, as a short summary and one step.
         <div className="rd-form space-y-4">
-          {failure ? <Alert tone="critical" title="Couldn't cancel">{failure}</Alert> : null}
+          {failure ? <FailureAlert title="Couldn't cancel">{failure}</FailureAlert> : null}
           <SummaryCard
             title="The appointment"
             rows={[
@@ -255,18 +273,18 @@ function CancelDialog({ appointment, when, onClose }: { appointment: PortalAppoi
             footer={`Your appointment on ${when} with ${appointment.provider.displayName} will be canceled.`}
           />
           <FormSection icon={CalendarX} tone="rose" title="Why you're canceling">
-            <Field label="Reason for canceling" required error={error ?? undefined}>
+            <Field id={CANCEL_REASON_ID} label="Reason for canceling" required error={error ?? undefined}>
               {(p) => <Textarea {...p} ref={reasonRef} value={reason} limit={CANCEL_REASON_LIMIT} onChange={(e) => setReason(e.target.value)} />}
             </Field>
           </FormSection>
         </div>
       ) : (
         <div className="space-y-3">
-          {failure ? <Alert tone="critical" title="Couldn't cancel">{failure}</Alert> : null}
+          {failure ? <FailureAlert title="Couldn't cancel">{failure}</FailureAlert> : null}
           <p>
             Your appointment on {when} with {appointment.provider.displayName} will be canceled.
           </p>
-          <Field label="Reason for canceling" required error={error ?? undefined}>
+          <Field id={CANCEL_REASON_ID} label="Reason for canceling" required error={error ?? undefined}>
             {(p) => <Textarea {...p} ref={reasonRef} value={reason} limit={CANCEL_REASON_LIMIT} onChange={(e) => setReason(e.target.value)} />}
           </Field>
         </div>
@@ -310,7 +328,7 @@ export function VisitSummaryPage({ visitSummaryId }: { visitSummaryId: string })
       setFailure(
         problem.status === 404 && !removed
           ? { tone: 'info', title: "This summary can't be downloaded yet", text: 'Ask your clinic for a copy of your visit summary.' }
-          : { tone: 'critical', title: "Couldn't open the visit summary", text: problemCopy(problem).message },
+          : { tone: 'critical', title: "Couldn't open the visit summary", text: failureText(problem) },
       )
     } finally {
       setOpening(false)

@@ -1,9 +1,11 @@
 import { Smartphone } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import type { PortalSession } from '../../../../api/generated/model'
-import { Alert, Button, DateOfBirthInput, Field, PhoneInput, problemCopy } from '../../../../design-system'
+import { Button, DateOfBirthInput, Field, PhoneInput } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem } from '../../api/useResource'
+import { FailureAlert } from '../../FailureAlert'
+import { failureText } from '../../failures'
 import { ErrorSummary } from '../../ui'
 
 type FieldId = 'demo-mobile' | 'demo-birth-date'
@@ -45,7 +47,7 @@ export function DemoSignInForm({ onSignedIn }: { onSignedIn: (session: PortalSes
       // the two can merge in either order. Neither says which detail was wrong.
       if (p.status === 401 || p.status === 422) setErrors([{ fieldId: 'demo-mobile', message: COULD_NOT }])
       else if (p.status === 429) setFailure('Too many attempts. Wait a few minutes, then try again.')
-      else setFailure(problemCopy(p).message)
+      else setFailure(failureText(p))
     } finally {
       setBusy(false)
     }
@@ -64,7 +66,7 @@ export function DemoSignInForm({ onSignedIn }: { onSignedIn: (session: PortalSes
       </div>
       <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4">
         <ErrorSummary errors={errors} />
-        {failure ? <Alert tone="critical" title="Couldn't sign you in">{failure}</Alert> : null}
+        {failure ? <FailureAlert title="Couldn't sign you in">{failure}</FailureAlert> : null}
         <Field id="demo-mobile" label="Mobile number" hint="For example (408) 555-0142" required error={err('demo-mobile')}>
           {(p) => <PhoneInput {...p} autoComplete="tel-national" value="" onValueChange={setMobile} />}
         </Field>

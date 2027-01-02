@@ -180,7 +180,8 @@ describe('Request refill under a medicine', () => {
     [{ kind: 'stale' } as const, 'Your medicines changed. The page has been updated; try again.', true],
     [{ kind: 'invalid' } as const, "That request couldn't be sent. Try again, or call your clinic.", false],
     [{ kind: 'rate-limited' } as const, 'Too many requests. Wait a few minutes, then try again.', false],
-    [{ kind: 'error' } as const, "We couldn't send your request. Check your connection, then try again.", false],
+    [{ kind: 'error' } as const, "Something went wrong on our side, so your request wasn't sent. Try again in a few minutes, or call your clinic.", false],
+    [{ kind: 'offline' } as const, "We couldn't send your request. Check your internet connection, then try again.", false],
   ])('says so for %o, and reads the requests again only when they changed', async (outcome, text, reload) => {
     expect(outcomeText(outcome).text).toBe(text)
     const { onChanged } = control(med(), undefined, outcome)

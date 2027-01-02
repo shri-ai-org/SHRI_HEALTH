@@ -1,9 +1,11 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { newIdempotencyKey } from '../../../api/client'
 import type { PortalChangeRequestChanges, PortalChangeRequestChangesMaritalStatus, PortalPhone, PortalProfile } from '../../../api/generated/model'
-import { Alert, Button, Field, isOverLimit, isValidZip, PhoneInput, problemCopy, Select, StateSelect, Textarea, TextInput } from '../../../design-system'
+import { Alert, Button, Field, isOverLimit, isValidZip, PhoneInput, Select, StateSelect, Textarea, TextInput } from '../../../design-system'
 import { usePortalApi } from '../api/portalApi'
 import { toProblem, useResource } from '../api/useResource'
+import { FailureAlert } from '../FailureAlert'
+import { failureText, fieldIssues, focusField, keepsKey, type FieldMap } from '../failures'
 import { useRouter } from '../router'
 import { SignaturePad, type SignaturePadHandle } from '../SignaturePad'
 import { AsyncPanel, ErrorSummary, formatInstantShort, PageHeader } from '../ui'
@@ -207,6 +209,20 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+const PROFILE_FIELDS: FieldMap = {
+  '/changes/name/given': { fieldId: 'dm-first', message: 'Enter your first name (letters only)' },
+  '/changes/name/family': { fieldId: 'dm-last', message: 'Enter your last name (letters only)' },
+  '/changes/address': { fieldId: 'dm-address', message: 'Check your address' },
+  '/changes/address/city': { fieldId: 'dm-city', message: 'Enter your city' },
+  '/changes/address/state': { fieldId: 'dm-state', message: 'Select your state' },
+  '/changes/address/postalCode': { fieldId: 'dm-zip', message: 'Enter a valid ZIP code' },
+  '/changes/email': { fieldId: 'dm-email', message: 'Enter a valid email address' },
+  '/changes/phones': { fieldId: 'dm-mobile', message: 'Check your phone numbers' },
+  '/changes/emergencyContact': { fieldId: 'dm-ec-name', message: "Check your emergency contact's details" },
+  '/changes/emergencyContact/phone': { fieldId: 'dm-ec-phone', message: 'Enter a valid 10-digit phone for your emergency contact' },
+  '/note': { fieldId: 'dm-note', message: `Shorten the note to ${NOTE_LIMIT} characters or fewer` },
+}
+
 function DemographicsForm({ profile, onEdit, onSent }: { profile: PortalProfile; onEdit: () => void; onSent: () => void }) {
   const tz = useClinicTimeZone()
   const api = usePortalApi()
@@ -264,7 +280,12 @@ function DemographicsForm({ profile, onEdit, onSent }: { profile: PortalProfile;
       // Reading the profile again shows the new request as pending.
       onSent()
     } catch (error) {
-      setFailure(problemCopy(toProblem(error)).message)
+      const p = toProblem(error)
+      if (!keepsKey(p)) setKey(newIdempotencyKey())
+      const named = fieldIssues(p, PROFILE_FIELDS)
+      setErrors(named)
+      if (named[0]) focusField(named[0].fieldId)
+      else setFailure(failureText(p))
     } finally {
       setBusy(false)
     }
@@ -299,7 +320,7 @@ function DemographicsForm({ profile, onEdit, onSent }: { profile: PortalProfile;
         </Alert>
       ) : null}
       <ErrorSummary errors={errors} />
-      {failure ? <Alert tone="critical" title="Not sent">{failure}</Alert> : null}
+      {failure ? <FailureAlert title="Not sent">{failure}</FailureAlert> : null}
 
       <Section title="Personal Details">
         <Field id="dm-first" label="First Name" required error={err('dm-first')}>
@@ -416,7 +437,7 @@ export function ESignaturePage() {
       pad.current.clear()
       setNotice({ tone: 'success', text: `Signature saved ${formatInstantShort(s.savedAt, tz)}. Select View to see it.` })
     } catch (err) {
-      setNotice({ tone: 'critical', text: problemCopy(toProblem(err)).message })
+      setNotice({ tone: 'critical', text: failureText(toProblem(err)) })
     } finally {
       setBusy(null)
     }
@@ -431,7 +452,7 @@ export function ESignaturePage() {
         setNotice({ tone: 'info', text: 'This is your saved signature.' })
       } else setNotice({ tone: 'info', text: "You haven't saved a signature yet." })
     } catch (err) {
-      setNotice({ tone: 'critical', text: problemCopy(toProblem(err)).message })
+      setNotice({ tone: 'critical', text: failureText(toProblem(err)) })
     } finally {
       setBusy(null)
     }

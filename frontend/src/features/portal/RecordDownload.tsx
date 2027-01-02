@@ -1,8 +1,9 @@
 import { Download, FileHeart } from 'lucide-react'
 import { useState } from 'react'
-import { Alert, Button, problemCopy } from '../../design-system'
+import { Alert, Button } from '../../design-system'
 import { usePortalApi } from './api/portalApi'
 import { toProblem } from './api/useResource'
+import { failureText } from './failures'
 import { portalRedesignOn } from './features'
 
 /** The redesign's plain hairline block (VITE_FEATURE_PORTAL_REDESIGN). */
@@ -25,7 +26,7 @@ export function RecordDownload() {
       const { url } = await api.getRecordDownloadUrl()
       window.location.assign(url)
     } catch (err) {
-      setError(problemCopy(toProblem(err)).message)
+      setError(failureText(toProblem(err)))
     } finally {
       setBusy(false)
     }

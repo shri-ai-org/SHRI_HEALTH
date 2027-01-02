@@ -1,9 +1,11 @@
 import { PenLine, Printer, Save, Send, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { Alert, Badge, Button, ConfirmDialog, DateInput, Field, formatDate, Modal, problemCopy, Select, TextInput, useToast, type BadgeTone } from '../../../../design-system'
+import { Alert, Badge, Button, ConfirmDialog, DateInput, Field, formatDate, Modal, Select, TextInput, useToast, type BadgeTone } from '../../../../design-system'
 import { usePortalApi } from '../../api/portalApi'
 import type { DocumentTemplate } from '../../api/types'
 import { toProblem, useResource } from '../../api/useResource'
+import { FailureAlert } from '../../FailureAlert'
+import { failureText } from '../../failures'
 import { Link } from '../../router'
 import { SignaturePad, type SignaturePadHandle } from '../../SignaturePad'
 import { AsyncPanel, formatInstantShort, PageHeader, Table, tableLink } from '../../ui'
@@ -81,7 +83,7 @@ function TemplateEditor({ t, onChange }: { t: DocumentTemplate; onChange: (t: Do
       return true
     } catch (err) {
       const p = toProblem(err)
-      setFailure(p.errors?.some((e) => e.pointer === '/signature') ? 'Sign the document before sending it for review.' : problemCopy(p).message)
+      setFailure(p.errors?.some((e) => e.pointer === '/signature') ? 'Sign the document before sending it for review.' : failureText(p))
       return false
     } finally {
       setBusy(null)
@@ -119,7 +121,7 @@ function TemplateEditor({ t, onChange }: { t: DocumentTemplate; onChange: (t: Do
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_14rem]">
       <article className="space-y-5 rounded-2xl border border-(--accent-line) bg-surface-1 p-6 shadow-card print:border-0 print:shadow-none">
-        {failure ? <Alert tone="critical" title="Couldn't do that">{failure}</Alert> : null}
+        {failure ? <FailureAlert title="Couldn't do that">{failure}</FailureAlert> : null}
         {locked ? <Alert tone="info" title={t.reviewStatus === 'accepted' ? 'Accepted by your clinic. This document can no longer be changed.' : 'Sent for review. You can change it again if the clinic sends it back.'} /> : null}
         <p className="text-sm leading-relaxed text-ink">{t.intro}</p>
         {t.fields.length ? <div className="grid gap-4 sm:grid-cols-2">{t.fields.map(input)}</div> : null}
